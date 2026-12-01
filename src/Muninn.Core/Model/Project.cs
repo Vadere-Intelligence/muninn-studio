@@ -42,6 +42,9 @@ public enum ClipKind
 
     /// <summary>An animated travel map (see <see cref="Clip.Map"/>): no source file, drawn by the renderer.</summary>
     Map,
+
+    /// <summary>Several photos on one scene (see <see cref="Clip.Collage"/>): no source file, drawn by the renderer.</summary>
+    Collage,
 }
 
 public enum FitMode
@@ -262,6 +265,9 @@ public sealed record Clip
 
     /// <summary>Map clips only: what the map shows.</summary>
     public MapSpec? Map { get; init; }
+
+    /// <summary>Collage clips only: the template and its photos.</summary>
+    public CollageSpec? Collage { get; init; }
 
     /// <summary>Where it was captured (null without GPS). Used for the chapter captions and the travel map.</summary>
     public ClipPlace? Place { get; init; }
@@ -510,6 +516,9 @@ public sealed record Film
 
     /// <summary>Switches for the chapter captions and the end credits.</summary>
     public AutoTextSettings AutoText { get; init; } = new();
+
+    /// <summary>Pictures, videos and stickers over the film (picture in picture, logos, decorations).</summary>
+    public List<OverlayItem> Overlays { get; init; } = new();
 
     /// <summary>Settings of the animated travel map.</summary>
     public MapSettings Map { get; init; } = new();

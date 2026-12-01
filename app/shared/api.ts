@@ -56,6 +56,10 @@ export const RPC_METHODS = [
   'look.faces',
   'look.restoreInfo',
   'look.restorePreview',
+  'overlay.stickers',
+  'overlay.create',
+  'collage.templates',
+  'collage.create',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];

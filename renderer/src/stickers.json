@@ -1,0 +1,274 @@
+{
+ "stickers": [
+  {
+   "id": "arrow-curved",
+   "name": "Flecha curva",
+   "group": "Flechas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M90 380 C 90 190 250 120 390 150\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"26\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M330 80 L420 150 L340 225\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"26\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "arrow-straight",
+   "name": "Flecha recta",
+   "group": "Flechas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M70 256 H410\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"30\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M300 140 L430 256 L300 372\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"30\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "arrow-bold",
+   "name": "Flecha gruesa",
+   "group": "Flechas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M60 190 H290 V110 L460 256 L290 402 V322 H60Z\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "arrow-loop",
+   "name": "Flecha con bucle",
+   "group": "Flechas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M70 400 C 150 330 230 400 230 320 C 230 240 130 250 150 330 C 170 400 330 330 400 190\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M320 170 L410 170 L410 262\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "arrow-down",
+   "name": "Flecha abajo",
+   "group": "Flechas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 60 V380\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"30\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M140 290 L256 420 L372 290\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"30\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "heart",
+   "name": "Corazón",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 343 C64 223 148 91 256 193 C364 91 448 223 256 343Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M150 195 C 160 150 200 135 225 160\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"16\" stroke-linecap=\"round\" opacity=\"0.7\"/></svg>"
+  },
+  {
+   "id": "heart-outline",
+   "name": "Corazón de línea",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 343 C64 223 148 91 256 193 C364 91 448 223 256 343Z\" fill=\"none\" stroke=\"#ef476f\" stroke-width=\"30\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "hearts",
+   "name": "Corazones",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M190 362 C62 282 118 194 190 262 C262 194 318 282 190 362Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M335 242.2 C242.2 184.2 282.8 120.4 335 169.7 C387.2 120.4 427.8 184.2 335 242.2Z\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M380 372.4 C322.4 336.4 347.6 296.8 380 327.4 C412.4 296.8 437.6 336.4 380 372.4Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "star",
+   "name": "Estrella",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><polygon points=\"256.0,60.0 312.4,192.3 455.7,205.1 347.3,299.7 379.4,439.9 256.0,366.0 132.6,439.9 164.7,299.7 56.3,205.1 199.6,192.3\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "star-outline",
+   "name": "Estrella de línea",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><polygon points=\"256.0,70.0 308.9,197.2 446.2,208.2 341.6,297.8 373.6,431.8 256.0,360.0 138.4,431.8 170.4,297.8 65.8,208.2 203.1,197.2\" fill=\"none\" stroke=\"#ffd166\" stroke-width=\"28\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "sparkles",
+   "name": "Destellos",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M200 70 Q215 195 340 210 Q215 225 200 350 Q185 225 60 210 Q185 195 200 70Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M375 260 Q383 325 450 335 Q383 345 375 410 Q367 345 300 335 Q367 325 375 260Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "burst",
+   "name": "Explosión",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><polygon points=\"256.0,26.0 289.4,109.8 355.8,48.8 349.5,138.7 435.8,112.6 391.1,190.9 480.2,204.8 406.0,256.0 480.2,307.2 391.1,321.1 435.8,399.4 349.5,373.3 355.8,463.2 289.4,402.2 256.0,486.0 222.6,402.2 156.2,463.2 162.5,373.3 76.2,399.4 120.9,321.1 31.8,307.2 106.0,256.0 31.8,204.8 120.9,190.9 76.2,112.6 162.5,138.7 156.2,48.8 222.6,109.8\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon points=\"256.0,116.0 276.0,168.3 316.7,129.9 312.1,185.6 365.5,168.7 337.1,217.0 392.5,224.8 346.0,256.0 392.5,287.2 337.1,295.0 365.5,343.3 312.1,326.4 316.7,382.1 276.0,343.7 256.0,396.0 236.0,343.7 195.3,382.1 199.9,326.4 146.5,343.3 174.9,295.0 119.5,287.2 166.0,256.0 119.5,224.8 174.9,217.0 146.5,168.7 199.9,185.6 195.3,129.9 236.0,168.3\" fill=\"#ffd166\"/></svg>"
+  },
+  {
+   "id": "smile",
+   "name": "Sonrisa",
+   "group": "Corazones y estrellas",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"256\" r=\"210\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"185\" cy=\"205\" r=\"26\" fill=\"#2b2d42\"/><circle cx=\"327\" cy=\"205\" r=\"26\" fill=\"#2b2d42\"/><path d=\"M150 300 C 190 400 322 400 362 300\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "bubble-round",
+   "name": "Bocadillo redondo",
+   "group": "Bocadillos",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 70 C 380 70 460 140 460 230 C 460 320 380 390 256 390 C 230 390 205 386 182 380 L 95 440 L 125 355 C 80 323 52 280 52 230 C 52 140 132 70 256 70Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "bubble-square",
+   "name": "Bocadillo cuadrado",
+   "group": "Bocadillos",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M80 80 H432 Q460 80 460 108 V300 Q460 328 432 328 H250 L150 430 V328 H80 Q52 328 52 300 V108 Q52 80 80 80Z\" fill=\"#fff8e7\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "bubble-thought",
+   "name": "Pensamiento",
+   "group": "Bocadillos",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><ellipse cx=\"256\" cy=\"195\" rx=\"205\" ry=\"130\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"130\" cy=\"372\" r=\"30\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"82\" cy=\"434\" r=\"18\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "bubble-shout",
+   "name": "¡Grito!",
+   "group": "Bocadillos",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><polygon points=\"256.0,10.0 294.8,90.1 368.5,40.1 362.1,128.9 450.9,122.5 400.9,196.2 481.0,235.0 400.9,273.8 450.9,347.5 362.1,341.1 368.5,429.9 294.8,379.9 256.0,460.0 217.2,379.9 143.5,429.9 149.9,341.1 61.1,347.5 111.1,273.8 31.0,235.0 111.1,196.2 61.1,122.5 149.9,128.9 143.5,40.1 217.2,90.1\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 450 L 215 345 L 300 345Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "bubble-oval",
+   "name": "Bocadillo ovalado",
+   "group": "Bocadillos",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><ellipse cx=\"256\" cy=\"220\" rx=\"215\" ry=\"150\" fill=\"#8ecae6\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M330 340 L 400 450 L 250 365Z\" fill=\"#8ecae6\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "plane",
+   "name": "Avión",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M60 300 L180 262 L110 90 L160 80 L290 235 L400 205 C 440 195 462 215 450 238 C 440 258 410 270 380 280 L 300 300 L 250 430 L 200 430 L 220 320 L 100 350Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"rotate(-10 256 256)\"/></svg>"
+  },
+  {
+   "id": "camera",
+   "name": "Cámara",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><rect x=\"50\" y=\"140\" width=\"412\" height=\"270\" rx=\"44\" fill=\"#2b2d42\"/><path d=\"M170 140 L196 95 H316 L342 140Z\" fill=\"#2b2d42\"/><circle cx=\"256\" cy=\"275\" r=\"92\" fill=\"#8ecae6\" stroke=\"#ffffff\" stroke-width=\"18\"/><circle cx=\"256\" cy=\"275\" r=\"44\" fill=\"#118ab2\"/><circle cx=\"405\" cy=\"190\" r=\"16\" fill=\"#ff9f1c\"/></svg>"
+  },
+  {
+   "id": "map-pin",
+   "name": "Chincheta de mapa",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 470 C 256 470 110 310 110 205 C 110 125 175 60 256 60 C 337 60 402 125 402 205 C 402 310 256 470 256 470Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"256\" cy=\"205\" r=\"64\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "compass",
+   "name": "Brújula",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"256\" r=\"205\" fill=\"#fff8e7\" stroke=\"#2b2d42\" stroke-width=\"20\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polygon points=\"256,95 305,256 256,417 207,256\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"rotate(40 256 256)\"/><polygon points=\"256,95 305,256 207,256\" fill=\"#2b2d42\" transform=\"rotate(40 256 256)\"/><circle cx=\"256\" cy=\"256\" r=\"22\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "suitcase",
+   "name": "Maleta",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><rect x=\"62\" y=\"150\" width=\"388\" height=\"270\" rx=\"36\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M190 150 V105 Q190 85 210 85 H302 Q322 85 322 105 V150\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M62 270 H450 M170 150 V420 M342 150 V420\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"14\"/></svg>"
+  },
+  {
+   "id": "sun",
+   "name": "Sol",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><g stroke=\"#ff9f1c\" stroke-width=\"26\" stroke-linecap=\"round\"><path d=\"M406 256 L471 256\"/><path d=\"M386 331 L442 364\"/><path d=\"M331 386 L364 442\"/><path d=\"M256 406 L256 471\"/><path d=\"M181 386 L149 442\"/><path d=\"M126 331 L70 364\"/><path d=\"M106 256 L41 256\"/><path d=\"M126 181 L70 149\"/><path d=\"M181 126 L148 70\"/><path d=\"M256 106 L256 41\"/><path d=\"M331 126 L364 70\"/><path d=\"M386 181 L442 148\"/></g><circle cx=\"256\" cy=\"256\" r=\"118\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "palm",
+   "name": "Palmera",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M250 480 C 250 380 270 300 290 230\" fill=\"none\" stroke=\"#8d5524\" stroke-width=\"30\" stroke-linecap=\"round\"/><g fill=\"#06d6a0\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M290 230 C 220 150 140 160 90 215 C 170 190 230 205 290 230Z\"/><path d=\"M290 230 C 300 140 360 90 430 105 C 370 135 330 175 290 230Z\"/><path d=\"M290 230 C 370 205 430 240 450 300 C 400 262 350 245 290 230Z\"/><path d=\"M290 230 C 220 245 170 300 175 360 C 215 300 250 265 290 230Z\"/></g></svg>"
+  },
+  {
+   "id": "wave",
+   "name": "Ola",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M40 300 C 90 220 150 220 200 300 C 250 380 310 380 360 300 C 400 240 440 230 475 270 V 440 H40Z\" fill=\"#118ab2\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M60 360 C 110 320 160 330 200 370\" fill=\"none\" stroke=\"#8ecae6\" stroke-width=\"14\" stroke-linecap=\"round\"/></svg>"
+  },
+  {
+   "id": "mountain",
+   "name": "Montaña",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M30 420 L200 130 L290 280 L350 200 L482 420Z\" fill=\"#118ab2\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M200 130 L150 215 L185 200 L205 230 L240 205Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "tent",
+   "name": "Tienda de campaña",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 90 L460 420 H52Z\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 90 L350 420 H162Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "anchor",
+   "name": "Ancla",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"110\" r=\"42\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"26\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 152 V430 M170 215 H342 M70 320 C 90 410 180 440 256 430 C 332 440 422 410 442 320\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"26\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "globe",
+   "name": "Mundo",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"256\" r=\"205\" fill=\"#8ecae6\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M120 190 C 160 140 230 150 235 200 C 240 250 170 250 175 305 C 140 300 110 250 120 190Z M300 120 C 360 110 420 160 400 215 C 380 255 330 240 320 300 C 340 360 300 400 270 400 C 300 330 260 300 270 250 C 280 190 250 150 300 120Z\" fill=\"#06d6a0\"/></svg>"
+  },
+  {
+   "id": "ticket",
+   "name": "Billete",
+   "group": "Viaje",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M50 130 H462 V215 A41 41 0 0 0 462 297 V382 H50 V297 A41 41 0 0 0 50 215Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M340 140 V372\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-dasharray=\"22 16\" fill=\"none\"/><path d=\"M110 230 H280 M110 290 H230\" stroke=\"#2b2d42\" stroke-width=\"20\" stroke-linecap=\"round\"/></svg>"
+  },
+  {
+   "id": "frame-polaroid",
+   "name": "Marco polaroid",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path fill-rule=\"evenodd\" d=\"M70 40 H442 V472 H70Z M105 75 V370 H407 V75Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "frame-ornate",
+   "name": "Marco dorado",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path fill-rule=\"evenodd\" d=\"M30 30 H482 V482 H30Z M90 90 V422 H422 V90Z\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M90 90 H422 V422 H90Z\" fill=\"none\" stroke=\"#ffd166\" stroke-width=\"14\"/></svg>"
+  },
+  {
+   "id": "frame-round",
+   "name": "Marco redondo",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path fill-rule=\"evenodd\" d=\"M256 30 A226 226 0 1 1 255.9 30Z M256 82 A174 174 0 1 0 256.1 82Z\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "tape",
+   "name": "Cinta adhesiva",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M60 190 L90 170 L110 200 L90 225 L120 255 L100 285 L60 320 H400 L430 290 L410 260 L440 230 L420 200 L440 170 L410 140 L80 150Z\" transform=\"translate(0 -20) rotate(-4 256 256)\" fill=\"#ffd166\" opacity=\"0.9\" stroke=\"#2b2d42\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "banner",
+   "name": "Cinta con pliegues",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M20 170 H110 V330 H20 L55 250Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M492 170 H402 V330 H492 L457 250Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"90\" y=\"140\" width=\"332\" height=\"190\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M110 330 L110 380 L180 330Z M402 330 L402 380 L332 330Z\" fill=\"#2b2d42\"/></svg>"
+  },
+  {
+   "id": "stamp",
+   "name": "Sello",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"256\" r=\"200\" fill=\"none\" stroke=\"#ef476f\" stroke-width=\"22\" stroke-dasharray=\"4 0\"/><circle cx=\"256\" cy=\"256\" r=\"158\" fill=\"none\" stroke=\"#ef476f\" stroke-width=\"10\"/><polygon points=\"256.0,172.0 277.2,226.9 335.9,230.0 290.2,267.1 305.4,324.0 256.0,292.0 206.6,324.0 221.8,267.1 176.1,230.0 234.8,226.9\" fill=\"#ef476f\"/></svg>"
+  },
+  {
+   "id": "ribbon",
+   "name": "Lazo",
+   "group": "Marcos y detalles",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 240 C 120 120 60 150 90 240 C 110 300 200 270 256 240 C 312 270 402 300 422 240 C 452 150 392 120 256 240Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M240 250 L170 440 L230 400 L256 450 L282 400 L342 440 L272 250Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"256\" cy=\"245\" r=\"32\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "balloon",
+   "name": "Globo",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 60 C 370 60 420 150 400 235 C 385 300 320 345 256 360 C 192 345 127 300 112 235 C 92 150 142 60 256 60Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M236 370 L256 392 L276 370Z\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 395 C 230 430 290 450 256 490\" fill=\"none\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M165 130 C 180 100 215 90 235 100\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"16\" stroke-linecap=\"round\" opacity=\"0.7\"/></svg>"
+  },
+  {
+   "id": "confetti",
+   "name": "Confeti",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><rect x=\"64\" y=\"100\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ef476f\" transform=\"rotate(20 90 110)\"/><rect x=\"204\" y=\"60\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ffd166\" transform=\"rotate(-30 230 70)\"/><rect x=\"354\" y=\"110\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#06d6a0\" transform=\"rotate(40 380 120)\"/><rect x=\"114\" y=\"240\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#118ab2\" transform=\"rotate(-15 140 250)\"/><rect x=\"274\" y=\"220\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ff8fab\" transform=\"rotate(25 300 230)\"/><rect x=\"404\" y=\"270\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ff9f1c\" transform=\"rotate(-40 430 280)\"/><rect x=\"64\" y=\"380\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ffd166\" transform=\"rotate(35 90 390)\"/><rect x=\"214\" y=\"390\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#ef476f\" transform=\"rotate(-20 240 400)\"/><rect x=\"354\" y=\"400\" width=\"52\" height=\"20\" rx=\"6\" fill=\"#8ecae6\" transform=\"rotate(15 380 410)\"/></svg>"
+  },
+  {
+   "id": "gift",
+   "name": "Regalo",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><rect x=\"70\" y=\"200\" width=\"372\" height=\"250\" rx=\"16\" fill=\"#118ab2\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"50\" y=\"140\" width=\"412\" height=\"85\" rx=\"16\" fill=\"#8ecae6\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 140 V450\" stroke=\"#ffd166\" stroke-width=\"44\"/><path d=\"M256 140 C 200 60 120 90 170 135 Z M256 140 C 312 60 392 90 342 135Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "cake",
+   "name": "Tarta",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><rect x=\"90\" y=\"270\" width=\"332\" height=\"170\" rx=\"20\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M90 310 C 130 350 170 270 210 330 C 250 390 290 270 330 330 C 360 370 400 290 422 320 V 290 H90Z\" fill=\"#ffffff\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 270 V190\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M256 100 C 285 140 285 175 256 185 C 227 175 227 140 256 100Z\" fill=\"#ff9f1c\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "crown",
+   "name": "Corona",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M60 400 L40 150 L160 260 L256 100 L352 260 L472 150 L452 400Z\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"256\" cy=\"330\" r=\"28\" fill=\"#ef476f\" stroke=\"#2b2d42\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"130\" cy=\"340\" r=\"18\" fill=\"#118ab2\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"382\" cy=\"340\" r=\"18\" fill=\"#06d6a0\" stroke=\"#2b2d42\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "party-hat",
+   "name": "Gorro de fiesta",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><path d=\"M256 60 L420 430 H92Z\" fill=\"#ff8fab\" stroke=\"#2b2d42\" stroke-width=\"18\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M205 190 L335 190 M165 285 L355 285\" stroke=\"#2b2d42\" stroke-width=\"14\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"256\" cy=\"60\" r=\"32\" fill=\"#ffd166\" stroke=\"#2b2d42\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M92 430 H420\" stroke=\"#2b2d42\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+  },
+  {
+   "id": "fireworks",
+   "name": "Fuegos artificiales",
+   "group": "Celebración",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"><g stroke-linecap=\"round\" stroke-width=\"16\"><path stroke=\"#ef476f\" d=\"M316 256 L446 256\"/><path stroke=\"#ff9f1c\" d=\"M308 286 L421 351\"/><path stroke=\"#ef476f\" d=\"M286 308 L351 421\"/><path stroke=\"#ff9f1c\" d=\"M256 316 L256 446\"/><path stroke=\"#ef476f\" d=\"M226 308 L161 421\"/><path stroke=\"#ff9f1c\" d=\"M204 286 L91 351\"/><path stroke=\"#ef476f\" d=\"M196 256 L66 256\"/><path stroke=\"#ff9f1c\" d=\"M204 226 L91 161\"/><path stroke=\"#ef476f\" d=\"M226 204 L161 91\"/><path stroke=\"#ff9f1c\" d=\"M256 196 L256 66\"/><path stroke=\"#ef476f\" d=\"M286 204 L351 91\"/><path stroke=\"#ff9f1c\" d=\"M308 226 L421 161\"/></g><circle cx=\"256\" cy=\"256\" r=\"28\" fill=\"#ffd166\"/></svg>"
+  }
+ ]
+}

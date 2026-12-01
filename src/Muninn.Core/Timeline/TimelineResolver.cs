@@ -70,7 +70,7 @@ public static class TimelineResolver
         return starts[^1] + clips[^1].Duration;
     }
 
-    public static RenderPlan Resolve(Film film, OutputSettings output, Func<Clip, ResolvedAsset> assetFor)
+    public static RenderPlan Resolve(Film film, OutputSettings output, Func<Clip, ResolvedAsset> assetFor, Func<string, ResolvedAsset?>? extraAssetFor = null)
     {
         var clips = film.Tracks.Visual;
         var fps = output.Fps.Value;
@@ -137,7 +137,7 @@ public static class TimelineResolver
         for (var i = 0; i < clips.Count; i++)
         {
             var clip = clips[i];
-            var asset = clip.Kind == ClipKind.Map ? new ResolvedAsset(string.Empty, 0, 0) : assetFor(clip);
+            var asset = clip.Kind is ClipKind.Map or ClipKind.Collage ? new ResolvedAsset(string.Empty, 0, 0) : assetFor(clip);
             plan.Clips.Add(new PlanClip
             {
                 Id = clip.Id,
@@ -150,6 +150,7 @@ public static class TimelineResolver
                 Fit = clip.Fit,
                 KenBurns = clip.KenBurns,
                 Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles } : null,
+                Collage = clip.Kind == ClipKind.Collage && clip.Collage is { } collage ? PlanCollageOf(clip, collage, extraAssetFor) : null,
                 Look = clip.Look,
             });
 
@@ -200,7 +201,74 @@ public static class TimelineResolver
             plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item });
         }
 
+        foreach (var overlay in film.Overlays)
+        {
+            var seconds = AnchorStart(overlay.Anchor, overlay.ClipId, overlay.Start, overlay.Duration, film, starts, duration);
+            if (seconds is not { } start)
+            {
+                continue;
+            }
+
+            var first = (int)Math.Round(Math.Max(0, start) * fps);
+            var frames = Math.Min(total - first, Math.Max(1, (int)Math.Round(overlay.Duration * fps)));
+            if (frames < 1 || (overlay.Kind != OverlayKind.Sticker && string.IsNullOrEmpty(overlay.Source)))
+            {
+                continue;
+            }
+
+            var asset = overlay.Kind == OverlayKind.Sticker ? null : extraAssetFor?.Invoke(OverlayKey(overlay.Id)) ?? new ResolvedAsset(overlay.Source, overlay.SourceWidth, overlay.SourceHeight);
+            plan.Overlays.Add(new PlanOverlay
+            {
+                Id = overlay.Id,
+                StartFrame = first,
+                Frames = frames,
+                Asset = asset?.Path ?? string.Empty,
+                AssetWidth = asset?.Width ?? overlay.SourceWidth,
+                AssetHeight = asset?.Height ?? overlay.SourceHeight,
+                Item = overlay,
+            });
+        }
+
         return plan;
+    }
+
+    /// <summary>Key under which the media of an overlay is looked up (see <see cref="Resolve"/>).</summary>
+    public static string OverlayKey(string overlayId)
+    {
+        return "ov:" + overlayId;
+    }
+
+    /// <summary>Key under which the photo of a collage cell is looked up.</summary>
+    public static string CellKey(string clipId, int index)
+    {
+        return clipId + "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static PlanCollage PlanCollageOf(Clip clip, CollageSpec spec, Func<string, ResolvedAsset?>? extraAssetFor)
+    {
+        var cells = spec.Cells
+            .Select((cell, i) =>
+            {
+                var asset = extraAssetFor?.Invoke(CellKey(clip.Id, i)) ?? new ResolvedAsset(cell.Source, cell.SourceWidth, cell.SourceHeight);
+                return new PlanCollageCell { Asset = asset.Path, AssetWidth = asset.Width, AssetHeight = asset.Height };
+            })
+            .ToList();
+        return new PlanCollage { Spec = spec, Cells = cells };
+    }
+
+    /// <summary>Start in seconds of something anchored like a text or an overlay; null when the clip it hangs on no longer exists.</summary>
+    public static double? AnchorStart(TextAnchor anchor, string? clipId, double start, double length, Film film, double[] clipStarts, double total)
+    {
+        switch (anchor)
+        {
+            case TextAnchor.Time:
+                return start;
+            case TextAnchor.End:
+                return Math.Max(0, total - length + start);
+            default:
+                var index = film.Tracks.Visual.FindIndex(c => c.Id == clipId);
+                return index < 0 ? null : clipStarts[index] + start;
+        }
     }
 
     /// <summary>Start of a text item on the film's timeline in seconds; null when the clip it hangs on no longer exists.</summary>

@@ -30,7 +30,7 @@ public static class OutputReframer
         var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);
         var ratio = (double)target.Width / target.Height;
         var fit = Math.Abs((aspect / ratio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
-        if (clip.Kind == ClipKind.Map)
+        if (clip.Kind is ClipKind.Map or ClipKind.Collage)
         {
             return clip;
         }

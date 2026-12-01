@@ -3,7 +3,7 @@
 
 import type { Look, PlanLut } from './look.js';
 
-export type ClipKind = 'photo' | 'video' | 'map';
+export type ClipKind = 'photo' | 'video' | 'map' | 'collage';
 export type FitMode = 'cover' | 'contain-blur';
 export type Easing = 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out' | 'ease-out-cubic' | 'ease-out-back';
 
@@ -34,6 +34,8 @@ export interface PlanClip {
   intro?: PlanIntro | null;
   /** Map clips (`kind` = 'map'): `asset` is empty and the renderer draws the travel map from bundled offline data. */
   map?: MapSpec | null;
+  /** Collage clips (`kind` = 'collage'): `asset` is empty; the renderer lays the photos out from the template. */
+  collage?: PlanCollage | null;
   /** The clip's own look (colour, filter, vignette, frame, crop, ...). The film-wide look is `RenderPlan.look`. */
   look?: Look | null;
 }
@@ -57,6 +59,112 @@ export interface MapSpec {
   title?: string | null;
   online?: boolean;
   auto?: boolean;
+}
+
+export interface CollageSpec {
+  template: string;
+  cells: { source: string; sourceWidth: number; sourceHeight: number; focusX: number; focusY: number }[];
+  gap: number;
+  radius: number;
+  background: string;
+  entrance: string;
+  stagger: number;
+  motion: number;
+}
+
+export interface PlanCollage {
+  spec: CollageSpec;
+  cells: { asset: string; assetWidth: number; assetHeight: number }[];
+}
+
+export type OverlayKind = 'photo' | 'video' | 'sticker';
+export type OverlayBlend = 'normal' | 'multiply' | 'screen' | 'overlay';
+
+export interface OverlayMask {
+  shape: string;
+  feather: number;
+  gradient?: { angle: number; from: number; to: number } | null;
+}
+
+export interface OverlayKey {
+  mode: string;
+  color: string;
+  tolerance: number;
+  softness: number;
+  spill: number;
+  invert: boolean;
+}
+
+export interface OverlayMotion {
+  x?: number | null;
+  y?: number | null;
+  width?: number | null;
+  rotation?: number | null;
+  opacity?: number | null;
+  easing: Easing;
+}
+
+export interface OverlayAnimation {
+  in: string;
+  inSeconds: number;
+  out: string;
+  outSeconds: number;
+  emphasis: string;
+}
+
+/** Mirror of `OverlayItem` in Muninn.Core (src/Muninn.Core/Model/Overlay.cs). */
+export interface OverlayItem {
+  id: string;
+  kind: OverlayKind;
+  source: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  in: number;
+  hdr: boolean;
+  anchor: 'clip' | 'time' | 'end';
+  clipId?: string | null;
+  start: number;
+  duration: number;
+  x: number;
+  y: number;
+  width: number;
+  aspect: number;
+  rotation: number;
+  opacity: number;
+  fit: 'cover' | 'contain';
+  focusX: number;
+  focusY: number;
+  zoom: number;
+  radius: number;
+  mask: OverlayMask;
+  border: number;
+  borderColor: string;
+  shadow: number;
+  key: OverlayKey;
+  blend: OverlayBlend;
+  motion?: OverlayMotion | null;
+  animation: OverlayAnimation;
+  role?: string | null;
+}
+
+export interface PlanOverlay {
+  id: string;
+  startFrame: number;
+  frames: number;
+  asset: string;
+  assetWidth: number;
+  assetHeight: number;
+  item: OverlayItem;
+}
+
+export interface ActiveOverlay {
+  overlay: PlanOverlay;
+  /** Seconds into the overlay. */
+  t: number;
+  /** Overlay length in seconds. */
+  duration: number;
+  /** Frame inside the overlay (for video overlays). */
+  localFrame: number;
 }
 
 export type TextAlign = 'left' | 'center' | 'right';
@@ -168,6 +276,8 @@ export interface RenderPlan {
   titles: PlanTitle[];
   /** Text items on the frame timeline (absent in plans made before the text layer). */
   texts?: PlanText[];
+  /** Pictures, videos and stickers over the film (absent in plans made before lot 6b). */
+  overlays?: PlanOverlay[];
   /** Film-wide look, added to every clip's own. */
   look?: Look | null;
   /** 3D LUTs by key (the `lut` field of a look). */
@@ -195,6 +305,8 @@ export interface FrameState {
   title: TitleState | null;
   /** Text items visible at this frame, in drawing order. */
   texts: ActiveText[];
+  /** Overlays visible at this frame, bottom first. */
+  overlays: ActiveOverlay[];
 }
 
 /**
@@ -314,5 +426,12 @@ export function describeFrame(plan: RenderPlan, frame: number): FrameState {
     }
   }
 
-  return { frame, layers, transition, progress, fade: Math.min(1, Math.max(0, fade)), title, texts };
+  const overlays: ActiveOverlay[] = [];
+  for (const o of plan.overlays ?? []) {
+    if (frame >= o.startFrame && frame < o.startFrame + o.frames) {
+      overlays.push({ overlay: o, t: (frame - o.startFrame) / fpsValue, duration: o.frames / fpsValue, localFrame: frame - o.startFrame });
+    }
+  }
+
+  return { frame, layers, transition, progress, fade: Math.min(1, Math.max(0, fade)), title, texts, overlays };
 }

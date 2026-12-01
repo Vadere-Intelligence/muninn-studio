@@ -11,3 +11,5 @@ export type { TextItem, TextAnimation, TextSecondary, PlanText, MapSpec, MapStop
 export { default as TEXT_TEMPLATES } from './text-templates.json';
 export { setTileProvider, planTiles, MAX_TILES, type TileProvider } from './map/tiles.js';
 export * from './look.js';
+export type { OverlayItem, OverlayMask, OverlayKey, OverlayMotion, OverlayAnimation, OverlayBlend, OverlayKind, PlanOverlay, ActiveOverlay, CollageSpec, PlanCollage } from './plan.js';
+export { overlayPose, overlayBox, overlayDraw, collageDraws, collageSlots, collageTemplate, COLLAGE_TEMPLATES, STICKER_CATALOG, STICKER_GROUPS, SHAPES, boxAspect, refHeight, parseColor, type OverlayDraw, type CollageTemplate, type Slot, type StickerEntry, type Pose } from './overlay.js';

@@ -37,6 +37,7 @@ public sealed partial class AppMethods
         rpc.Register("project.excluded", Excluded);
         rpc.Register("project.addMedia", AddMedia);
         RegisterText(rpc);
+        RegisterOverlay(rpc);
     }
 
     private static string CleanTitle(string file)

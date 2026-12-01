@@ -1,4 +1,4 @@
-import type { FrameState, PlanClip, RenderPlan } from './plan.js';
+import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
 import { ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
@@ -8,6 +8,8 @@ import { introTextAlpha, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
+import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
+import { OverlayPass } from './overlayGl.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
@@ -295,6 +297,10 @@ export class FrameRenderer {
   private readonly titleTextures = new Map<string, WebGLTexture>();
   private readonly introTextures = new Map<string, WebGLTexture>();
   private readonly emptyTexture: WebGLTexture;
+  private readonly overlayScratch: Target;
+  private readonly overlayPass: OverlayPass;
+  private readonly stickerTextures = new Map<string, Promise<ClipTexture | null>>();
+  private readonly overlayWarned = new Set<string>();
   private textCanvas: OffscreenCanvas | null = null;
   private textTexture: WebGLTexture | null = null;
   private textKey = '';
@@ -325,6 +331,15 @@ export class FrameRenderer {
     this.fromTarget = this.target(this.width, this.height);
     this.toTarget = this.target(this.width, this.height);
     this.output = this.target(this.width, this.height);
+    this.overlayScratch = this.target(this.width, this.height);
+    this.overlayPass = new OverlayPass(gl, {
+      program: (vs, fs, label) => this.program(vs, fs, label),
+      scratch: this.overlayScratch,
+      bindTarget: (t) => this.bindTarget(t),
+      bindTexture: (unit, tex) => this.bindTexture(unit, tex),
+      loc: (program, name) => this.loc(program, name),
+      vertexShader: VERTEX_SHADER,
+    });
     const bw = Math.max(16, Math.round(this.width / BLUR.divisor));
     const bh = Math.max(16, Math.round(this.height / BLUR.divisor));
     // 16-bit float targets: several blur passes in 8 bits accumulate rounding error and show as banding.
@@ -381,6 +396,7 @@ export class FrameRenderer {
       await this.drawLayer(layer.clip, layer.localFrame, this.scene, media);
     }
 
+    await this.drawOverlays(state, media);
     this.drawPost(state);
     this.release(state, media);
   }
@@ -425,6 +441,10 @@ export class FrameRenderer {
     }
     if (clip.map) {
       await this.drawMapClip(clip, localFrame, target);
+      return;
+    }
+    if (clip.collage) {
+      await this.drawCollage(clip, localFrame, target, media);
       return;
     }
     const tex = await this.textureFor(clip, localFrame, media);
@@ -578,6 +598,26 @@ export class FrameRenderer {
     }
     // Text first: uploading its texture rebinds the active texture unit.
     const text = this.introTexture(intro.place ?? '', intro.date ?? '');
+    this.drawBackdrop(target, hasBg);
+
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    const alpha = introTextAlpha(localFrame, fps);
+    if (alpha > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.overlayProgram);
+      this.bindTexture(0, text);
+      gl.uniform1i(this.loc(this.overlayProgram, 'uTex'), 0);
+      gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), alpha);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+    }
+  }
+
+  /** Blurred, darkened backdrop with a soft vignette (opening slide, collage). `blurA` must hold the blurred picture when `hasBg` is 1. */
+  private drawBackdrop(target: Target, hasBg: number): void {
+    const gl = this.gl;
+    const outAspect = this.width / this.height;
     this.bindTarget(target);
     gl.useProgram(this.layerProgram);
     this.bindTexture(0, this.emptyTexture);
@@ -596,19 +636,122 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), 0);
     this.setLookUniforms(this.layerProgram, NEUTRAL_LOOK, { width: 1, height: 1 }, false, 0, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
 
-    const fps = this.plan.fps.num / this.plan.fps.den;
-    const alpha = introTextAlpha(localFrame, fps);
-    if (alpha > 0) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.overlayProgram);
-      this.bindTexture(0, text);
-      gl.uniform1i(this.loc(this.overlayProgram, 'uTex'), 0);
-      gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), alpha);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
+  /** Collage scene: a backdrop, then every photo of the template with its slow zoom and its entrance. */
+  private async drawCollage(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+    const gl = this.gl;
+    const collage = clip.collage;
+    if (!collage) {
+      return;
     }
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    const textures: (ClipTexture | null)[] = [];
+    for (const pseudo of this.collageClips(clip)) {
+      try {
+        textures.push(pseudo.asset ? await this.textureFor(pseudo, localFrame, media) : null);
+      } catch (e) {
+        this.warnOnce(pseudo.id, e);
+        textures.push(null);
+      }
+    }
+    const bg = collage.spec.background;
+    const first = textures.find((t) => t !== null) ?? null;
+    if (bg === 'blur' && first) {
+      this.drawBlurBackground(first, first.width / first.height, this.width / this.height, BLUR.introIterations, NEUTRAL_LOOK, first);
+      this.drawBackdrop(target, 1);
+    } else if (bg === 'blur') {
+      this.drawBackdrop(target, 0);
+    } else {
+      const [r, g, b] = parseColor(bg, [0.06, 0.07, 0.09]);
+      this.bindTarget(target);
+      gl.clearColor(r, g, b, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    for (const { index, draw } of collageDraws(collage, localFrame, clip.frames, fps, this.width, this.height)) {
+      const tex = textures[index];
+      if (tex) {
+        draw.srcAspect = tex.width / tex.height;
+        this.overlayPass.paint(target, draw, tex.tex);
+      }
+    }
+  }
+
+  /** The photos of a collage as pseudo clips (their textures are cached and freed like a clip's). */
+  private collageClips(clip: PlanClip): PlanClip[] {
+    return (clip.collage?.cells ?? []).map((cell, i) => ({
+      id: `${clip.id}#${i}`,
+      kind: 'photo' as const,
+      asset: cell.asset,
+      assetWidth: cell.assetWidth,
+      assetHeight: cell.assetHeight,
+      startFrame: clip.startFrame,
+      frames: clip.frames,
+      fit: 'cover' as const,
+    }));
+  }
+
+  private warnOnce(key: string, error: unknown): void {
+    if (!this.overlayWarned.has(key)) {
+      this.overlayWarned.add(key);
+      console.warn(`Overlay media ${key} could not be drawn:`, error);
+    }
+  }
+
+  /** Pictures, videos and stickers over the finished scene, bottom first. */
+  private async drawOverlays(state: FrameState, media: MediaProvider): Promise<void> {
+    for (const active of state.overlays) {
+      const po = active.overlay;
+      let tex: ClipTexture | null = null;
+      try {
+        tex = await this.overlayTexture(po, active.localFrame, media);
+      } catch (e) {
+        this.warnOnce(po.id, e);
+      }
+      if (!tex) {
+        continue;
+      }
+      const item = po.item;
+      const w = item.sourceWidth > 0 ? item.sourceWidth : tex.width;
+      const h = item.sourceHeight > 0 ? item.sourceHeight : tex.height;
+      this.overlayPass.paint(this.scene, overlayDraw(po, w, h, active.t, active.duration, this.width, this.height), tex.tex);
+    }
+  }
+
+  private pseudoOverlayClip(po: PlanOverlay): PlanClip {
+    return { id: `ov:${po.id}`, kind: po.item.kind === 'video' ? 'video' : 'photo', asset: po.asset, assetWidth: po.assetWidth, assetHeight: po.assetHeight, startFrame: po.startFrame, frames: po.frames, fit: 'cover' };
+  }
+
+  private overlayTexture(po: PlanOverlay, localFrame: number, media: MediaProvider): Promise<ClipTexture | null> {
+    if (po.item.kind === 'sticker') {
+      return this.stickerTexture(po.item.source);
+    }
+    return po.asset ? this.textureFor(this.pseudoOverlayClip(po), localFrame, media) : Promise.resolve(null);
+  }
+
+  /** A bundled sticker drawn once from its SVG at 512 px. */
+  private stickerTexture(source: string): Promise<ClipTexture | null> {
+    let p = this.stickerTextures.get(source);
+    if (!p) {
+      p = (async () => {
+        const entry = STICKER_CATALOG.find((s) => `sticker:${s.id}` === source);
+        if (!entry) {
+          return null;
+        }
+        const img = new Image();
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(entry.svg);
+        await img.decode();
+        const canvas = new OffscreenCanvas(512, 512);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          return null;
+        }
+        ctx.drawImage(img, 0, 0, 512, 512);
+        return { tex: this.createTexture(512, 512, canvas as unknown as TexImageSource), width: 512, height: 512, video: false };
+      })();
+      this.stickerTextures.set(source, p);
+    }
+    return p;
   }
 
   private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number, iterations: number, look: ResolvedLook, size: { width: number; height: number }): void {
@@ -1037,6 +1180,14 @@ export class FrameRenderer {
   retainOnly(keep: Set<string>, media: MediaProvider): void {
     const gl = this.gl;
     for (const clip of this.plan.clips) {
+      for (const owned of this.collageClips(clip)) {
+        const cell = this.clipTextures.get(owned.id);
+        if (cell && !keep.has(clip.id)) {
+          gl.deleteTexture(cell.tex);
+          this.clipTextures.delete(owned.id);
+          media.release(owned);
+        }
+      }
       const entry = this.clipTextures.get(clip.id);
       if (entry && !keep.has(clip.id)) {
         gl.deleteTexture(entry.tex);
@@ -1051,16 +1202,29 @@ export class FrameRenderer {
     }
   }
 
-  /** Free textures of clips that are over. */
+  /** Free textures of clips (and overlays) that are over. */
   private release(state: FrameState, media: MediaProvider): void {
     const gl = this.gl;
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
-        const entry = this.clipTextures.get(clip.id);
+        for (const owned of [clip, ...this.collageClips(clip)]) {
+          const entry = this.clipTextures.get(owned.id);
+          if (entry) {
+            gl.deleteTexture(entry.tex);
+            this.clipTextures.delete(owned.id);
+            media.release(owned);
+          }
+        }
+      }
+    }
+    for (const po of this.plan.overlays ?? []) {
+      if (po.startFrame + po.frames < state.frame - 2 || po.startFrame > state.frame + 2 * this.plan.fps.num) {
+        const pseudo = this.pseudoOverlayClip(po);
+        const entry = this.clipTextures.get(pseudo.id);
         if (entry) {
           gl.deleteTexture(entry.tex);
-          this.clipTextures.delete(clip.id);
-          media.release(clip);
+          this.clipTextures.delete(pseudo.id);
+          media.release(pseudo);
         }
       }
     }

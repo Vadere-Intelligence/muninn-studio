@@ -31,6 +31,9 @@ public sealed record RenderPlan
     /// <summary>Text items with their frame range: titles, captions, lower thirds, credits.</summary>
     public List<PlanText> Texts { get; init; } = new();
 
+    /// <summary>Pictures, videos and stickers over the film with their frame range and normalised media.</summary>
+    public List<PlanOverlay> Overlays { get; init; } = new();
+
     /// <summary>Film-wide look (added to each clip's own).</summary>
     public Look? Look { get; init; }
 
@@ -59,7 +62,36 @@ public sealed record PlanClip
 
     /// <summary>Set on map clips (<see cref="Kind"/> = map): <see cref="Asset"/> is empty and the renderer draws the travel map.</summary>
     public MapSpec? Map { get; init; }
+
+    /// <summary>Set on collage clips (<see cref="Kind"/> = collage): <see cref="Asset"/> is empty and the renderer lays the photos out.</summary>
+    public PlanCollage? Collage { get; init; }
     public Look? Look { get; init; }
+}
+
+/// <summary>A collage with its photos resolved to the files the renderer reads.</summary>
+public sealed record PlanCollage
+{
+    public required CollageSpec Spec { get; init; }
+    public List<PlanCollageCell> Cells { get; init; } = new();
+}
+
+public sealed record PlanCollageCell
+{
+    public required string Asset { get; init; }
+    public int AssetWidth { get; init; }
+    public int AssetHeight { get; init; }
+}
+
+/// <summary>An overlay placed on the film's frame timeline. <see cref="Item"/> carries the whole look; <see cref="Asset"/> is the media the renderer reads (empty for stickers).</summary>
+public sealed record PlanOverlay
+{
+    public required string Id { get; init; }
+    public required int StartFrame { get; init; }
+    public required int Frames { get; init; }
+    public string Asset { get; init; } = string.Empty;
+    public int AssetWidth { get; init; }
+    public int AssetHeight { get; init; }
+    public required OverlayItem Item { get; init; }
 }
 
 public sealed record PlanIntro

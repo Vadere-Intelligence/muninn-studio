@@ -11,6 +11,8 @@
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
     <EmbeddedResource Include="Data\transitions.json" LogicalName="transitions.json" />
     <EmbeddedResource Include="..\..\renderer\src\text-templates.json" LogicalName="text-templates.json" />
+    <EmbeddedResource Include="..\..\renderer\src\stickers.json" LogicalName="stickers.json" />
+    <EmbeddedResource Include="..\..\renderer\src\collage-templates.json" LogicalName="collage-templates.json" />
   </ItemGroup>
 
 </Project>

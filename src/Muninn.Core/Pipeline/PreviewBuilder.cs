@@ -44,7 +44,7 @@ public static class PreviewBuilder
         var preview = PreviewOutput(output, previewWidth);
         var draft = SourcePlan(film, preview);
         var introClip = TimelineResolver.IntroClip(film);
-        var pairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind != ClipKind.Map).ToList();
+        var pairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind is not (ClipKind.Map or ClipKind.Collage)).ToList();
         var assets = new Dictionary<string, NormalizedAsset>();
         var thumbs = new Dictionary<string, string>();
         var sync = new object();
@@ -82,7 +82,8 @@ public static class PreviewBuilder
             assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
         }
 
-        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height)), film);
+        var extra = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, preview, cacheDir, true, ct).ConfigureAwait(false));
+        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
 
         var audioPath = AudioPathFor(film, plan, cacheDir);
         if (!File.Exists(audioPath) && deferAudio)
