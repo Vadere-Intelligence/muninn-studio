@@ -56,15 +56,17 @@ function useFit(aspect: number): { ref: React.RefObject<HTMLDivElement | null>; 
   return { ref, width, height: width / aspect };
 }
 
-function SaveBadge({ state }: { state: SaveState }): React.JSX.Element {
+function SaveBadge({ state, audioUpdating }: { state: SaveState; audioUpdating: boolean }): React.JSX.Element {
   const info =
-    state === 'saved'
+    state === 'saved' && audioUpdating
+      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: 'Actualizando música…', tone: 'text-muted-foreground' }
+      : state === 'saved'
       ? { icon: <Check className="size-3.5" />, text: 'Guardado', tone: 'text-muted-foreground' }
       : state === 'error'
         ? { icon: <AlertCircle className="size-3.5" />, text: 'Sin guardar', tone: 'text-destructive' }
         : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? 'Guardando…' : 'Actualizando…', tone: 'text-muted-foreground' };
   return (
-    <span role="status" aria-live="polite" className={cn('flex w-[104px] items-center gap-1.5 text-xs transition-colors', info.tone)}>
+    <span role="status" aria-live="polite" className={cn('flex w-[150px] items-center gap-1.5 text-xs transition-colors', info.tone)}>
       {info.icon}
       {info.text}
     </span>
@@ -122,6 +124,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const glowRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<Player | null>(null);
   const timeRef = useRef(0);
+  const audioRef = useRef<string | null>(preview.audio);
   const rangeEnd = useRef<number | null>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -153,7 +156,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     }
     let player: Player;
     try {
-      player = new Player(canvas, plan, preview.audio, {
+      player = new Player(canvas, plan, audioRef.current, {
         onTick: (t, p) => {
           const now = performance.now();
           timeRef.current = t;
@@ -200,7 +203,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
       player.dispose();
       playerRef.current = null;
     };
-  }, [plan, preview.audio, version]);
+  }, [plan, version]);
+
+  // A new mix arrives later than the picture: swap it in without restarting the player.
+  useEffect(() => {
+    audioRef.current = preview.audio;
+    playerRef.current?.setAudio(preview.audio);
+  }, [preview.audio]);
 
   const clipStarts = useMemo(() => plan.clips.map((c) => c.startFrame / fps), [plan, fps]);
   const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
@@ -487,7 +496,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               </Button>
             </Tip>
           </div>
-          <SaveBadge state={session.saveState} />
+          <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} />
         </div>
         <div className="flex items-center gap-2">
           <Tip label="Fotos que Muninn ha dejado fuera">

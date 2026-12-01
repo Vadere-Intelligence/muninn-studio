@@ -6,7 +6,14 @@ namespace Muninn.Core.Directing;
 
 public sealed record TransitionParam(string Type, JsonElement Default);
 
-public sealed record TransitionInfo(string Name, string License, string Author, string[] Tags, Dictionary<string, TransitionParam> Params);
+public sealed record TransitionInfo(string Name, string License, string Author, string[] Tags, Dictionary<string, TransitionParam> Params)
+{
+    /// <summary>Spanish display name ("Quemado de película").</summary>
+    public string? LabelEs { get; init; }
+
+    /// <summary>Picker family: Fundidos, Deslizamientos, Zoom, Formas, Distorsión or Efectos.</summary>
+    public string? Family { get; init; }
+}
 
 public sealed record ExcludedTransition(string Name, string Reason);
 

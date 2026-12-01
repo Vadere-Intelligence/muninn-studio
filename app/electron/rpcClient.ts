@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -26,7 +27,20 @@ export class RpcClient {
     private readonly onNotification: (method: string, params: Record<string, unknown>) => void,
   ) {}
 
+  /** Where the packaged app keeps its parts (server, exporter, scripts, fonts); null when running from the repository. */
+  static packagedRoot(): string | null {
+    return app.isPackaged ? process.resourcesPath : null;
+  }
+
   private serverCommand(): { command: string; args: string[] } {
+    const resources = RpcClient.packagedRoot();
+    if (resources && !process.env.MUNINN_SERVER_DLL) {
+      const exe = path.join(resources, 'server', 'muninn-server');
+      if (!existsSync(exe)) {
+        throw new Error(`The .NET server is missing from the app (${exe}).`);
+      }
+      return { command: exe, args: ['--cache', this.cacheDir] };
+    }
     const dll = process.env.MUNINN_SERVER_DLL ?? path.join(this.repoRoot, 'src/Muninn.Server/bin/Release/net10.0/muninn-server.dll');
     if (!existsSync(dll)) {
       throw new Error(`The .NET server is not built (${dll}). Run: dotnet build src/Muninn.Server -c Release`);
@@ -34,12 +48,27 @@ export class RpcClient {
     return { command: process.env.MUNINN_DOTNET ?? 'dotnet', args: [dll, '--cache', this.cacheDir] };
   }
 
+  /** What the server needs to find its sibling parts inside the AppImage. External tools (ffmpeg, models, OpenBDAuth...) still come from the machine. */
+  private packagedEnvironment(): Record<string, string> {
+    const resources = RpcClient.packagedRoot();
+    if (!resources || process.env.MUNINN_SERVER_DLL) {
+      return {};
+    }
+    const defined = (name: string, value: string): Record<string, string> => (process.env[name] ? {} : { [name]: value });
+    return {
+      ...defined('MUNINN_ROOT', resources),
+      ...defined('MUNINN_ELECTRON', process.execPath),
+      ...defined('MUNINN_RENDERER_MAIN', path.join(resources, 'renderer', 'dist', 'main.cjs')),
+      ...defined('MUNINN_FONT_DIR', path.join(resources, 'fonts')),
+    };
+  }
+
   private ensureStarted(): ChildProcessWithoutNullStreams {
     if (this.child) {
       return this.child;
     }
     const { command, args } = this.serverCommand();
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, DOTNET_NOLOGO: '1' } });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment() } });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => this.onData(chunk));
     child.stderr.setEncoding('utf8');

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Analysis.Integration;
+using Muninn.Core.Directing;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
@@ -30,11 +31,17 @@ public sealed record SaveParams(string Path, Project Project);
 
 public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true);
 
-public sealed record PreviewParams(Project Project, int Width = 960);
+public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
+
+public sealed record AudioWaitParams(string Path);
 
 public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0);
 
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18);
+/// <param name="Codec">"h264" (default) or "hevc".</param>
+/// <param name="Fps">Frame rate of the file; null keeps the project's.</param>
+/// <param name="Loudness">"file" (-16 LUFS, default) or "online" (-14 LUFS).</param>
+/// <param name="Hw">"auto" picks NVENC or VAAPI when they really work and falls back to the CPU; "nvenc" / "vaapi" force one (with the same fallback); null = CPU.</param>
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file");
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -65,12 +72,21 @@ public sealed partial class AppMethods
         rpc.Register("project.save", SaveProject);
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
+        rpc.Register("preview.audio", WaitPreviewAudio);
         rpc.Register("media.list", ListMedia);
         rpc.Register("media.thumbnail", Thumbnail);
         rpc.Register("render.start", StartRender);
         rpc.Register("render.cancel", CancelRender);
         RegisterEditing(rpc);
         RegisterDisc(rpc);
+        RegisterBurn(rpc);
+        rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
+    }
+
+    private static object RunSystemCheck()
+    {
+        var items = SystemCheck.Run(new RealSystemProbe());
+        return new { ok = SystemCheck.AllRequiredOk(items), items };
     }
 
     private static Film FirstFilm(Project project)
@@ -150,6 +166,8 @@ public sealed partial class AppMethods
         return Reply(project);
     }
 
+    private readonly Dictionary<string, (Task Task, CancellationTokenSource Cts)> _audioJobs = new(StringComparer.Ordinal);
+
     private async Task<object?> PreparePreview(RpcContext ctx)
     {
         var p = ctx.Get<PreviewParams>();
@@ -160,8 +178,85 @@ public sealed partial class AppMethods
             p.Width,
             _cacheDir,
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "preview", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
-            ctx.Cancellation).ConfigureAwait(false);
-        return new { plan = result.Plan, audio = result.AudioPath, thumbnails = result.Thumbnails };
+            ctx.Cancellation,
+            p.DeferAudio).ConfigureAwait(false);
+        if (result.AudioReady)
+        {
+            return new { plan = result.Plan, audio = result.AudioPath, audioPending = (string?)null, thumbnails = result.Thumbnails };
+        }
+
+        StartAudioJob(film, result.Plan, result.AudioPath!);
+        return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails };
+    }
+
+    /// <summary>Mixes the audio of a preview in the background (one mix at a time: a newer one replaces any other still running).</summary>
+    private void StartAudioJob(Film film, RenderPlan plan, string audioPath)
+    {
+        lock (_audioJobs)
+        {
+            if (_audioJobs.ContainsKey(audioPath))
+            {
+                return;
+            }
+
+            foreach (var (key, job) in _audioJobs.ToList())
+            {
+                job.Cts.Cancel();
+                _audioJobs.Remove(key);
+            }
+
+            var cts = new CancellationTokenSource();
+            var task = Task.Run(async () =>
+            {
+                try
+                {
+                    await PreviewBuilder.EnsureAudioAsync(film, plan, audioPath, cts.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    lock (_audioJobs)
+                    {
+                        if (_audioJobs.TryGetValue(audioPath, out var mine) && mine.Cts == cts)
+                        {
+                            _audioJobs.Remove(audioPath);
+                        }
+                    }
+
+                    cts.Dispose();
+                }
+            });
+            _audioJobs[audioPath] = (task, cts);
+        }
+    }
+
+    /// <summary><c>preview.audio</c>: waits for the background mix started by a deferred <c>preview.prepare</c> and returns its path.</summary>
+    private async Task<object?> WaitPreviewAudio(RpcContext ctx)
+    {
+        var p = ctx.Get<AudioWaitParams>();
+        Task? task;
+        lock (_audioJobs)
+        {
+            task = _audioJobs.TryGetValue(p.Path, out var job) ? job.Task : null;
+        }
+
+        if (task is not null)
+        {
+            try
+            {
+                await task.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
+            {
+                throw new RpcException(-32000, "The mix was replaced by a newer one.");
+            }
+        }
+
+        if (!File.Exists(p.Path))
+        {
+            throw new RpcException(-32000, "The mix is not available.");
+        }
+
+        return new { audio = p.Path };
     }
 
     private static Task<object?> ListMedia(RpcContext ctx)
@@ -213,8 +308,38 @@ public sealed partial class AppMethods
 
         try
         {
-            var project = p.Project with { Output = p.Project.Output.WithResolution(p.Resolution) };
-            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = p.Hw, Crf = p.Crf, FilmId = FirstFilm(project).Id };
+            if (p.Codec is not ("h264" or "hevc"))
+            {
+                throw new RpcException(-32602, $"Unknown codec '{p.Codec}': use h264 or hevc.");
+            }
+
+            var target = p.Project.Output.WithResolution(p.Resolution);
+            if (p.Fps is { } wantedFps)
+            {
+                if (wantedFps is < 10 or > 120)
+                {
+                    throw new RpcException(-32602, $"Unknown frame rate '{wantedFps}'.");
+                }
+
+                target = target with { Fps = Fps.Parse(wantedFps.ToString("0.###", CultureInfo.InvariantCulture)) };
+            }
+
+            var project = p.Project;
+            if (OutputReframer.NeedsReframe(project.Output, target))
+            {
+                // Another picture shape (vertical for the phone): photos get a new fit and a Ken Burns that aims at their faces in the new frame.
+                ctx.Notify("log", new { requestId = ctx.Id, line = $"reframing for {target.Width}x{target.Height}" });
+                var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
+                var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, cts.Token), cts.Token).ConfigureAwait(false);
+                project = OutputReframer.Reframe(project, target, insights);
+            }
+            else
+            {
+                project = project with { Output = target };
+            }
+
+            var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
+            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = p.Hw, Crf = p.Crf, Codec = p.Codec, Loudness = loudness, FilmId = FirstFilm(project).Id };
             void Log(string line)
             {
                 var n = NormalisedLine.Match(line);

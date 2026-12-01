@@ -121,6 +121,8 @@ export interface SongInfo {
 
 export interface TransitionInfo {
   name: string;
+  labelEs?: string;
+  family?: string;
   tags: string[];
   weights: Record<Style, number>;
   banned: boolean;
@@ -129,6 +131,8 @@ export interface TransitionInfo {
 export interface PreviewReply {
   plan: RenderPlan;
   audio: string | null;
+  /** Set when the mix is being built in the background (call `preview.audio` with it). */
+  audioPending?: string | null;
   thumbnails: Record<string, string>;
 }
 

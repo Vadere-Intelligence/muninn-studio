@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
 import { fileSize } from '@/lib/edit';
+import { DEFAULT_CUSTOM, PROFILES, isVertical, settingsFor, suffixFor, type CustomChoice, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
+import { BurnPanel } from '@/components/BurnPanel';
 import { clock } from '@/lib/format';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
@@ -37,7 +39,7 @@ const DISC_STEPS: { id: string; label: string; weight: number }[] = [
   { id: 'verify', label: 'Comprobando que funciona', weight: 0.1 },
 ];
 
-function Finished({ title, path, seconds, extra, onClose }: { title: string; path: string; seconds: number; extra?: string[]; onClose: () => void }): React.JSX.Element {
+function Finished({ title, path, seconds, extra, onClose, action }: { title: string; path: string; seconds: number; extra?: string[]; onClose: () => void; action?: { label: string; icon: React.ReactNode; onClick: () => void } }): React.JSX.Element {
   return (
     <div className="space-y-6">
       <h3 className="font-display text-xl font-semibold tracking-tight">{title}</h3>
@@ -57,9 +59,14 @@ function Finished({ title, path, seconds, extra, onClose }: { title: string; pat
         <Button variant="ghost" onClick={onClose}>
           Cerrar
         </Button>
-        <Button variant="primary" onClick={() => window.muninn.showInFolder(path)}>
+        <Button variant={action ? 'secondary' : 'primary'} onClick={() => window.muninn.showInFolder(path)}>
           <FolderOpen /> Abrir carpeta
         </Button>
+        {action ? (
+          <Button variant="primary" onClick={action.onClick}>
+            {action.icon} {action.label}
+          </Button>
+        ) : null}
       </div>
     </div>
   );
@@ -84,20 +91,22 @@ function Failed({ message, onClose, onRetry }: { message: string; onClose: () =>
 // ---- MP4 ----
 
 function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void }): React.JSX.Element {
-  const [resolution, setResolution] = useState<'1080p' | '2160p'>('1080p');
+  const [profile, setProfile] = useState<ProfileId>('hq');
+  const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
+  const settings = settingsFor(profile, custom);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
 
   const start = async (): Promise<void> => {
-    const out = await window.muninn.pickExportPath(project.name || 'Mi película');
+    const out = await window.muninn.pickExportPath((project.name || 'Mi película') + suffixFor(profile));
     if (!out) {
       return;
     }
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution, hw: info.hw }, (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness }, (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -141,14 +150,52 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
   if (phase.name === 'error') {
     return <Failed message={phase.message} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} />;
   }
+  const set = <K extends keyof CustomChoice>(key: K, value: CustomChoice[K]): void => setCustom((c) => ({ ...c, [key]: value }));
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Calidad</div>
-        <Segmented label="Calidad" value={resolution} onChange={setResolution} options={[{ value: '1080p', label: 'Full HD' }, { value: '2160p', label: '4K' }]} />
-        <p className="text-xs text-muted-foreground">{resolution === '1080p' ? 'Pantalla de 1920 × 1080. Rápido y ligero.' : 'Pantalla de 3840 × 2160. Más nítido, pero tarda más y pesa más.'}</p>
+    <div className="space-y-5">
+      <div role="radiogroup" aria-label="Para qué quieres la película" className="space-y-1.5">
+        {PROFILES.map((p) => {
+          const on = p.id === profile;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setProfile(p.id)}
+              className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
+            >
+              <span aria-hidden className={cn('mt-1 size-4 shrink-0 rounded-full border-2', on ? 'border-accent bg-accent shadow-[inset_0_0_0_3px_var(--raised)]' : 'border-border')} />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{p.title}</span>
+                <span className="block text-xs text-muted-foreground">{p.hint}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
-      <div className="flex justify-end gap-2">
+      {profile === 'custom' ? (
+        <div className="space-y-3 rounded-lg border border-border p-3">
+          <div className="space-y-1.5">
+            <div className="text-sm font-medium">Tamaño</div>
+            <Segmented<SizeChoice> label="Tamaño" value={custom.size} onChange={(v) => set('size', v)} options={[{ value: '720p', label: 'HD' }, { value: '1080p', label: 'Full HD' }, { value: '2160p', label: '4K' }, { value: '1080x1920', label: 'Vertical' }]} />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-sm font-medium">Fotogramas por segundo</div>
+            <Segmented<FpsChoice> label="Fotogramas por segundo" value={custom.fps} onChange={(v) => set('fps', v)} options={[{ value: 'same', label: 'Los de la película' }, { value: '24', label: '24' }, { value: '30', label: '30' }, { value: '60', label: '60' }]} />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-sm font-medium">Calidad</div>
+            <Segmented<QualityChoice> label="Calidad" value={custom.quality} onChange={(v) => set('quality', v)} options={[{ value: 'light', label: 'Ligera' }, { value: 'good', label: 'Buena' }, { value: 'max', label: 'Máxima' }]} />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-sm font-medium">Formato de vídeo</div>
+            <Segmented<'h264' | 'hevc'> label="Formato de vídeo" value={custom.codec} onChange={(v) => set('codec', v)} options={[{ value: 'h264', label: 'H.264 (el más compatible)' }, { value: 'hevc', label: 'HEVC (más pequeño)' }]} />
+          </div>
+        </div>
+      ) : null}
+      {isVertical(settings.resolution) ? <p className="text-xs text-muted-foreground">Las fotos horizontales se ven enteras sobre un fondo borroso, y el zoom sigue a las caras.</p> : null}
+      <div className="sticky -bottom-8 -mx-8 -mb-8 flex justify-end gap-2 rounded-b-xl border-t border-border bg-surface px-8 py-4">
         <Button variant="ghost" onClick={onClose}>
           Ahora no
         </Button>
@@ -169,6 +216,8 @@ function BluRayPanel({ project, onClose, setBusy }: { project: Project; onClose:
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
+  const [burning, setBurning] = useState(false);
+  const [existingIso, setExistingIso] = useState<string | null>(null);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
 
@@ -259,8 +308,14 @@ function BluRayPanel({ project, onClose, setBusy }: { project: Project; onClose:
       </div>
     );
   }
+  if (existingIso) {
+    return <BurnPanel iso={existingIso} onClose={onClose} onBack={() => setExistingIso(null)} setBusy={setBusy} />;
+  }
+  if (phase.name === 'done' && burning) {
+    return <BurnPanel iso={phase.path} onClose={onClose} onBack={() => setBurning(false)} setBusy={setBusy} />;
+  }
   if (phase.name === 'done') {
-    return <Finished title="Tu disco está listo" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} />;
+    return <Finished title="Tu disco está listo" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} action={{ label: 'Grabar en disco', icon: <Disc3 />, onClick: () => setBurning(true) }} />;
   }
   if (phase.name === 'error') {
     return <Failed message={phase.message} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} />;
@@ -329,6 +384,9 @@ function BluRayPanel({ project, onClose, setBusy }: { project: Project; onClose:
           Crear el disco
         </Button>
       </div>
+      <button type="button" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <Disc3 className="size-3.5" /> ¿Ya tienes la imagen? Grabar un fichero .iso
+      </button>
     </div>
   );
 }

@@ -28,13 +28,9 @@ const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac
 let mainWindow: BrowserWindow | null = null;
 let rpc: RpcClient | null = null;
 
-function detectHardwareEncoder(): 'nvenc' | null {
-  if (process.env.MUNINN_HW === 'none') {
-    return null;
-  }
-  const probe = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
-  const smi = spawnSync('nvidia-smi', ['-L'], { encoding: 'utf8' });
-  return probe.status === 0 && probe.stdout.includes('h264_nvenc') && smi.status === 0 ? 'nvenc' : null;
+function detectHardwareEncoder(): 'auto' | null {
+  // The server tests every encoder with a one-frame encode and falls back to the CPU on its own.
+  return process.env.MUNINN_HW === 'none' ? null : 'auto';
 }
 
 function recentFile(): string {
@@ -63,7 +59,15 @@ function registerIpc(): void {
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
 
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir() }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), firstRun: process.env.MUNINN_FIRST_RUN === '1' }));
+
+  ipcMain.handle('fs:size', (_event, p: string): number => {
+    try {
+      return statSync(p).size;
+    } catch {
+      return 0;
+    }
+  });
 
   ipcMain.handle('dialog:folder', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la carpeta con tus fotos y vídeos', properties: ['openDirectory'] });
@@ -84,6 +88,10 @@ function registerIpc(): void {
       filters: [{ name: 'Fotos y vídeos', extensions: [...PHOTO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }],
     });
     return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:open-iso', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la imagen del disco', properties: ['openFile'], filters: [{ name: 'Imagen de disco', extensions: ['iso'] }] });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:save-iso', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {

@@ -89,6 +89,21 @@ export interface FrameState {
   title: TitleState | null;
 }
 
+/**
+ * Text layout shared by the opening slide and the chapter cards. Sizes follow a reference height so that a portrait film (9:16) does not get
+ * giant letters, and the chapter card sits higher in portrait so it stays clear of the phone's own bottom controls (about the lowest 22 %).
+ */
+export function textLayout(width: number, height: number): { ref: number; portrait: boolean; titleBaseline: number; titleBandStart: number; maxTextWidth: number } {
+  const portrait = height > width;
+  return {
+    ref: Math.min(height, width * 0.75),
+    portrait,
+    titleBaseline: portrait ? 0.74 : 0.88,
+    titleBandStart: portrait ? 0.48 : 0.55,
+    maxTextWidth: portrait ? 0.84 : 0.8,
+  };
+}
+
 /** Fade-in of the opening slide's text, in seconds: it appears after a short beat and takes this long. */
 export const INTRO_TEXT = { delay: 0.35, fade: 1.0 } as const;
 

@@ -21,7 +21,7 @@ Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus);
 | `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `muninn disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
 | `scripts/make-fixtures.py` | synthetic photos/videos/songs for tests (written to `fixtures/`, gitignored) |
 
-Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, EBU R128 -16 LUFS) → mux with chapters → `film.mp4` + `film.chapters.json`.
+Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, two-pass EBU R128: -16 LUFS for files, -14 for YouTube, -23 for discs) → mux with chapters → `film.mp4` + `film.chapters.json`.
 
 ## Requirements
 
@@ -61,7 +61,20 @@ The flow is three steps: drop the photo folder, add the songs, press "Crear pel�
 * **Side panel** (opens when you select something): length with a lock, framing (automatic, still or by hand), video trim and sound, "¿Por qué esta foto?"; transitions as a grid of live previews; the opening slide text; film settings (style, pace, transition time, vary).
 * **Music lane** under the scrub bar: reorder, add and remove songs, with the wave and the bars of each song.
 * **Fuera**: the photos Muninn left out, with the reason, and a button to bring each one back in its place by date.
-* **Exportar**: an MP4 (Full HD or 4K) or a Blu-ray ISO (Full HD or 4K Ultra HD) with several films and a size estimate.
+* **Exportar**: an MP4 with a profile (*Alta calidad* H.264, *Más pequeño* HEVC, *Para el móvil* vertical 1080x1920, *YouTube 4K*, *Personalizado* with size, fps, quality and codec) or a Blu-ray ISO (Full HD or 4K Ultra HD) with several films and a size estimate; NVENC/VAAPI are used when they really work and the CPU otherwise. The ISO can be burned from the app (*Grabar en disco*: media check, speed, progress, read-back verification), see below.
+* **First run**: a check screen lists what Muninn needs (ffmpeg, models, exporter) and what is optional (GPU, GeoNames, libheif, disc tools, burning program), with the command that fixes each one.
+
+### Burning and AppImage
+
+Burning uses `growisofs` (`sudo pacman -S dvd+rw-tools`), or `xorriso` / `cdrecord`. Drives and media are read from udev; nothing is written unless you press *Grabar el disco*. For development and reviews `MUNINN_FAKE_DRIVE=1` pretends a blank BD-R and `MUNINN_BURN_DRYRUN=1` makes every burn a simulation (nothing is written to any device).
+
+```bash
+npm run app:dist      # out/dist/Muninn-<version>-x86_64.AppImage (self-contained .NET server + exporter + app, ~400 MB)
+node app/scripts/smoke-appimage.mjs   # launches the AppImage once and creates a small project (Playwright)
+node app/scripts/review-lot1.mjs      # the lot-1 review: fixes, export profiles, burn dialog (simulated), check screen -> out/review/lot1/
+```
+
+The AppImage does not bundle ffmpeg, the AI models, CUDA libraries or OpenBDAuth / tsMuxeR: it finds them on the machine (`MUNINN_MODELS`, `MUNINN_CUDA_LIBS`, `MUNINN_TOOLS`, ffmpeg in PATH) and says what is missing on the first-run screen.
 
 ## Run
 

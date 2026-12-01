@@ -38,6 +38,8 @@ page.on('console', (m) => (m.text().startsWith('[perf]') && console.log(m.text()
 page.on('pageerror', (e) => console.log(`[ui:error] ${e.message}`));
 page.setDefaultTimeout(20000);
 await page.waitForLoadState('domcontentloaded');
+// The first-run check screen (shown on a fresh profile): go through it.
+await page.getByRole('button', { name: 'Empezar' }).click({ timeout: 6000 }).catch(() => undefined);
 
 const size = async (w, h) => {
   curSize = `${w}x${h}`;
@@ -145,7 +147,7 @@ const chips = () => page.locator('button[aria-label^="Transición:"]');
 if (want('title')) {
   await page.getByRole('button', { name: /Nombre de la película/ }).click();
   await page.keyboard.press('Control+a');
-  await page.keyboard.type('Isla Mauricio · 2006–2026');
+  await page.keyboard.type('Nuestro viaje de 2026');
   await page.keyboard.press('Enter');
   await settle('title');
   await shot('11-title-renamed-1280x720');

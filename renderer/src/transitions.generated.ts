@@ -6,6 +6,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "AdvancedMosaic",
   "license": "MIT",
   "author": "Sergey Kosarevsky",
+  "labelEs": "Mosaico avanzado",
+  "family": "Formas",
   "tags": [
    "pixelate",
    "mosaic",
@@ -23,6 +25,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "BlockDissolve",
   "license": "MIT",
   "author": "nwoeanhinnogaehr",
+  "labelEs": "Disolución en bloques",
+  "family": "Fundidos",
   "tags": [
    "dissolve",
    "blocks",
@@ -40,6 +44,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "BookFlip",
   "license": "MIT",
   "author": "hong",
+  "labelEs": "Pasar página",
+  "family": "Deslizamientos",
   "tags": [
    "page",
    "flip",
@@ -52,6 +58,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Bounce",
   "license": "MIT",
   "author": "Adrian Purser",
+  "labelEs": "Rebote",
+  "family": "Deslizamientos",
   "tags": [
    "bounce",
    "slide",
@@ -83,6 +91,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "BowTieHorizontal",
   "license": "MIT",
   "author": "huynx",
+  "labelEs": "Pajarita horizontal",
+  "family": "Formas",
   "tags": [
    "wipe",
    "shape",
@@ -95,6 +105,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "BowTieVertical",
   "license": "MIT",
   "author": "huynx",
+  "labelEs": "Pajarita vertical",
+  "family": "Formas",
   "tags": [
    "wipe",
    "shape",
@@ -107,6 +119,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "BowTieWithParameter",
   "license": "MIT",
   "author": "KMojek",
+  "labelEs": "Pajarita",
+  "family": "Formas",
   "tags": [
    "wipe",
    "shape"
@@ -127,6 +141,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Box",
   "license": "MIT",
   "author": "lql",
+  "labelEs": "Caja",
+  "family": "Formas",
   "tags": [
    "box",
    "zoom",
@@ -148,6 +164,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ButterflyWaveScrawler",
   "license": "MIT",
   "author": "mandubian",
+  "labelEs": "Ondas de mariposa",
+  "family": "Distorsión",
   "tags": [
    "wave",
    "distort",
@@ -173,6 +191,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "CircleCrop",
   "license": "MIT",
   "author": "fkuteken",
+  "labelEs": "Círculo sobre negro",
+  "family": "Formas",
   "tags": [
    "circle",
    "iris",
@@ -195,6 +215,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ColourDistance",
   "license": "MIT",
   "author": "P-Seebauer",
+  "labelEs": "Fundido por color",
+  "family": "Fundidos",
   "tags": [
    "blend",
    "color"
@@ -211,6 +233,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "CrazyParametricFun",
   "license": "MIT",
   "author": "mandubian",
+  "labelEs": "Curvas locas",
+  "family": "Distorsión",
   "tags": [
    "distort",
    "psychedelic"
@@ -239,6 +263,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "CrossZoom",
   "license": "MIT",
   "author": "rectalogic",
+  "labelEs": "Zoom cruzado",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "blur",
@@ -256,6 +282,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "DefocusBlur",
   "license": "MIT",
   "author": "Sergey Kosarevsky",
+  "labelEs": "Desenfoque",
+  "family": "Distorsión",
   "tags": [
    "blur",
    "blend"
@@ -272,6 +300,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Directional",
   "license": "MIT",
   "author": "Gaëtan Renaudeau",
+  "labelEs": "Deslizamiento direccional",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "push",
@@ -292,6 +322,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "DirectionalScaled",
   "license": "MIT",
   "author": "Thibaut Foussard",
+  "labelEs": "Deslizamiento con zoom",
+  "family": "Zoom",
   "tags": [
    "slide",
    "push",
@@ -317,6 +349,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "DoomScreenTransition",
   "license": "MIT",
   "author": "Zeh Fernando",
+  "labelEs": "Cortina derretida",
+  "family": "Efectos",
   "tags": [
    "melt",
    "columns",
@@ -350,6 +384,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Dreamy",
   "license": "MIT",
   "author": "mikolalysenko",
+  "labelEs": "Ensueño",
+  "family": "Distorsión",
   "tags": [
    "wave",
    "blend"
@@ -361,6 +397,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "DreamyZoom",
   "license": "MIT",
   "author": "Zeh Fernando",
+  "labelEs": "Zoom de ensueño",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "rotate",
@@ -382,6 +420,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Drop_Zone_Flicker",
   "license": "MIT",
   "author": "bread",
+  "labelEs": "Parpadeo",
+  "family": "Efectos",
   "tags": [
    "glitch",
    "flicker",
@@ -420,6 +460,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "EdgeTransition",
   "license": "MIT",
   "author": "Woohyun Kim",
+  "labelEs": "Bordes",
+  "family": "Efectos",
   "tags": [
    "edges",
    "fade"
@@ -440,6 +482,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "FilmBurn",
   "license": "MIT",
   "author": "Anastasia Dunbar",
+  "labelEs": "Quemado de película",
+  "family": "Efectos",
   "tags": [
    "burn",
    "film",
@@ -457,6 +501,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Fold",
   "license": "MIT",
   "author": "nwoeanhinnogaehr",
+  "labelEs": "Plegado",
+  "family": "Deslizamientos",
   "tags": [
    "fold",
    "slide",
@@ -469,6 +515,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "GlitchDisplace",
   "license": "MIT",
   "author": "Matt DesLauriers",
+  "labelEs": "Fallo digital",
+  "family": "Efectos",
   "tags": [
    "glitch",
    "displace"
@@ -480,6 +528,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "GlitchMemories",
   "license": "MIT",
   "author": "Gunnar Roth",
+  "labelEs": "Recuerdos con fallos",
+  "family": "Efectos",
   "tags": [
    "glitch",
    "chromatic",
@@ -492,6 +542,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "GridFlip",
   "license": "MIT",
   "author": "TimDonselaar",
+  "labelEs": "Giro de cuadrícula",
+  "family": "Formas",
   "tags": [
    "grid",
    "tiles",
@@ -533,6 +585,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "HSVfade",
   "license": "MIT",
   "author": "nwoeanhinnogaehr",
+  "labelEs": "Fundido de color",
+  "family": "Fundidos",
   "tags": [
    "fade",
    "color",
@@ -545,6 +599,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "HorizontalClose",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Cierre horizontal",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "split"
@@ -556,6 +612,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "HorizontalOpen",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Apertura horizontal",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "split"
@@ -567,6 +625,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "InvertedPageCurl",
   "license": "BSD 3 Clause",
   "author": "Hewlett-Packard",
+  "labelEs": "Página al revés",
+  "family": "Deslizamientos",
   "tags": [
    "page",
    "curl",
@@ -579,6 +639,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "LeftRight",
   "license": "MIT",
   "author": "zhmy",
+  "labelEs": "Izquierda y derecha",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "zoom",
@@ -591,6 +653,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "LinearBlur",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Desenfoque lineal",
+  "family": "Distorsión",
   "tags": [
    "blur",
    "blend"
@@ -607,6 +671,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Mosaic",
   "license": "MIT",
   "author": "Xaychru",
+  "labelEs": "Mosaico",
+  "family": "Formas",
   "tags": [
    "mosaic",
    "tiles",
@@ -628,6 +694,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Overexposure",
   "license": "MIT",
   "author": "Ben Zhang",
+  "labelEs": "Sobreexposición",
+  "family": "Efectos",
   "tags": [
    "flash",
    "light",
@@ -645,6 +713,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "PolkaDotsCurtain",
   "license": "MIT",
   "author": "bobylito",
+  "labelEs": "Lunares",
+  "family": "Formas",
   "tags": [
    "dots",
    "pattern"
@@ -668,6 +738,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "PuzzleRight",
   "license": "MIT",
   "author": "JustKirillS",
+  "labelEs": "Puzle",
+  "family": "Formas",
   "tags": [
    "grid",
    "tiles",
@@ -696,6 +768,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Radial",
   "license": "MIT",
   "author": "Xaychru",
+  "labelEs": "Barrido radial",
+  "family": "Formas",
   "tags": [
    "wipe",
    "radial",
@@ -713,6 +787,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Rectangle",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Rectángulo",
+  "family": "Formas",
   "tags": [
    "box",
    "shape",
@@ -735,6 +811,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "RectangleCrop",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Marco rectangular",
+  "family": "Formas",
   "tags": [
    "box",
    "iris",
@@ -757,6 +835,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Revolve_Left",
   "license": "MIT",
   "author": "bread",
+  "labelEs": "Giro hacia la izquierda",
+  "family": "Deslizamientos",
   "tags": [
    "swirl",
    "zoom",
@@ -814,6 +894,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Rolls",
   "license": "MIT",
   "author": "Mark Craig",
+  "labelEs": "Rodillo",
+  "family": "Deslizamientos",
   "tags": [
    "rotate",
    "roll"
@@ -834,6 +916,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "RotateScaleVanish",
   "license": "MIT",
   "author": "Mark Craig",
+  "labelEs": "Giro y desvanecimiento",
+  "family": "Zoom",
   "tags": [
    "rotate",
    "zoom",
@@ -859,6 +943,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "SimpleFlip",
   "license": "MIT",
   "author": "nwoeanhinnogaehr",
+  "labelEs": "Voltear",
+  "family": "Deslizamientos",
   "tags": [
    "flip",
    "horizontal"
@@ -870,6 +956,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "SimpleZoom",
   "license": "MIT",
   "author": "0gust1",
+  "labelEs": "Zoom hacia dentro",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "fade"
@@ -886,6 +974,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "SimpleZoomOut",
   "license": "MIT",
   "author": "Tianshuo",
+  "labelEs": "Zoom hacia fuera",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "fade"
@@ -906,6 +996,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Slides",
   "license": "MIT",
   "author": "Mark Craig",
+  "labelEs": "Diapositivas",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "directional"
@@ -926,6 +1018,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "StarWipe",
   "license": "MIT",
   "author": "Ben Lucas",
+  "labelEs": "Estrella",
+  "family": "Formas",
   "tags": [
    "wipe",
    "shape",
@@ -963,6 +1057,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "StaticFade",
   "license": "MIT",
   "author": "Ben Lucas",
+  "labelEs": "Fundido con nieve",
+  "family": "Fundidos",
   "tags": [
    "static",
    "noise",
@@ -984,6 +1080,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "StereoViewer",
   "license": "BSD 2 Clause",
   "author": "Ted Schundler",
+  "labelEs": "Visor estéreo",
+  "family": "Efectos",
   "tags": [
    "cards",
    "zoom",
@@ -1005,6 +1103,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "StripDatamoshGlitch",
   "license": "MIT",
   "author": "bread",
+  "labelEs": "Bandas con fallos",
+  "family": "Efectos",
   "tags": [
    "glitch",
    "datamosh",
@@ -1054,6 +1154,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "Swirl",
   "license": "MIT",
   "author": "Sergey Kosarevsky",
+  "labelEs": "Remolino",
+  "family": "Distorsión",
   "tags": [
    "swirl",
    "rotate",
@@ -1066,6 +1168,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "TVStatic",
   "license": "MIT",
   "author": "Brandon Anzaldi",
+  "labelEs": "Interferencias de tele",
+  "family": "Efectos",
   "tags": [
    "static",
    "noise",
@@ -1083,6 +1187,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "TilesWave",
   "license": "MIT",
   "author": "numb3r23",
+  "labelEs": "Ola de baldosas",
+  "family": "Distorsión",
   "tags": [
    "tiles",
    "wave",
@@ -1111,6 +1217,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "TopBottom",
   "license": "MIT",
   "author": "zhmy",
+  "labelEs": "Arriba y abajo",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "zoom",
@@ -1123,6 +1231,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "VerticalClose",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Cierre vertical",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "split"
@@ -1134,6 +1244,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "VerticalOpen",
   "license": "MIT",
   "author": "martiniti",
+  "labelEs": "Apertura vertical",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "split"
@@ -1145,6 +1257,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "WaterDrop",
   "license": "MIT",
   "author": "Paweł Płóciennik",
+  "labelEs": "Gota de agua",
+  "family": "Distorsión",
   "tags": [
    "ripple",
    "water",
@@ -1166,6 +1280,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ZoomInCircles",
   "license": "MIT",
   "author": "dycm8009",
+  "labelEs": "Zoom en círculos",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "circle"
@@ -1177,6 +1293,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ZoomLeftWipe",
   "license": "MIT",
   "author": "Handk",
+  "labelEs": "Zoom con barrido a la izquierda",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "wipe",
@@ -1194,6 +1312,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ZoomRigthWipe",
   "license": "MIT",
   "author": "Handk",
+  "labelEs": "Zoom con barrido a la derecha",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "wipe",
@@ -1211,6 +1331,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "angular",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Barrido angular",
+  "family": "Formas",
   "tags": [
    "wipe",
    "radial",
@@ -1228,6 +1350,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "burn",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Quemado",
+  "family": "Efectos",
   "tags": [
    "fade",
    "color",
@@ -1249,6 +1373,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "burn0",
   "license": "MIT",
   "author": "liubailin2020@gmail.com",
+  "labelEs": "Quemado brillante",
+  "family": "Efectos",
   "tags": [
    "burn",
    "fire",
@@ -1270,6 +1396,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "cannabisleaf",
   "license": "MIT",
   "author": "@Flexi23",
+  "labelEs": "Hoja",
+  "family": "Formas",
   "tags": [
    "shape",
    "wipe"
@@ -1281,6 +1409,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "chessboard",
   "license": "MIT",
   "author": "lql",
+  "labelEs": "Tablero de ajedrez",
+  "family": "Formas",
   "tags": [
    "grid",
    "squares",
@@ -1298,6 +1428,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "circle",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Círculo",
+  "family": "Formas",
   "tags": [
    "circle",
    "iris",
@@ -1326,6 +1458,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "circleopen",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Apertura circular",
+  "family": "Formas",
   "tags": [
    "circle",
    "iris",
@@ -1347,6 +1481,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "colorphase",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Cambio de color",
+  "family": "Fundidos",
   "tags": [
    "fade",
    "color"
@@ -1377,6 +1513,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "coord-from-in",
   "license": "MIT",
   "author": "haiyoucuv",
+  "labelEs": "Deformación suave",
+  "family": "Distorsión",
   "tags": [
    "displace",
    "distort",
@@ -1389,6 +1527,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "crosshatch",
   "license": "MIT",
   "author": "pthrasher",
+  "labelEs": "Tramado",
+  "family": "Efectos",
   "tags": [
    "pattern",
    "lines",
@@ -1417,6 +1557,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "crosswarp",
   "license": "MIT",
   "author": "Eke Péter <peterekepeter@gmail.com>",
+  "labelEs": "Deformación cruzada",
+  "family": "Distorsión",
   "tags": [
    "warp",
    "zoom",
@@ -1429,6 +1571,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "cube",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Cubo",
+  "family": "Deslizamientos",
   "tags": [
    "3d",
    "cube",
@@ -1459,6 +1603,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "directional-easing",
   "license": "MIT",
   "author": "Max Plotnikov",
+  "labelEs": "Deslizamiento suave",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "push",
@@ -1479,6 +1625,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "directionalwarp",
   "license": "MIT",
   "author": "pschroen",
+  "labelEs": "Deslizamiento deformado",
+  "family": "Distorsión",
   "tags": [
    "wipe",
    "warp",
@@ -1503,6 +1651,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "directionalwipe",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Barrido direccional",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "directional"
@@ -1526,6 +1676,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "dissolve",
   "license": "MIT",
   "author": "hjm1fb",
+  "labelEs": "Disolución",
+  "family": "Fundidos",
   "tags": [
    "dissolve",
    "burn",
@@ -1567,6 +1719,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "doorway",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Puerta",
+  "family": "Deslizamientos",
   "tags": [
    "doors",
    "3d",
@@ -1592,6 +1746,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "fade",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Fundido",
+  "family": "Fundidos",
   "tags": [
    "fade",
    "blend"
@@ -1603,6 +1759,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "fadecolor",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Fundido a color",
+  "family": "Fundidos",
   "tags": [
    "fade",
    "color"
@@ -1627,6 +1785,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "fadegrayscale",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Fundido en gris",
+  "family": "Fundidos",
   "tags": [
    "fade",
    "grayscale",
@@ -1644,6 +1804,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "flyeye",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Ojo de mosca",
+  "family": "Distorsión",
   "tags": [
    "lens",
    "distort",
@@ -1669,6 +1831,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "fragment",
   "license": "MIT",
   "author": "lbl",
+  "labelEs": "Fragmentos",
+  "family": "Efectos",
   "tags": [
    "shatter",
    "fragments"
@@ -1680,6 +1844,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "heart",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Corazón",
+  "family": "Formas",
   "tags": [
    "shape",
    "wipe",
@@ -1692,6 +1858,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "hexagonalize",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Hexágonos",
+  "family": "Formas",
   "tags": [
    "pixelate",
    "hexagon",
@@ -1713,6 +1881,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "kaleidoscope",
   "license": "MIT",
   "author": "nwoeanhinnogaehr",
+  "labelEs": "Calidoscopio",
+  "family": "Distorsión",
   "tags": [
    "kaleidoscope",
    "distort",
@@ -1738,6 +1908,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "luminance_melt",
   "license": "MIT",
   "author": "0gust1",
+  "labelEs": "Derretido de luz",
+  "family": "Distorsión",
   "tags": [
    "melt",
    "noise",
@@ -1763,6 +1935,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "morph",
   "license": "MIT",
   "author": "paniq",
+  "labelEs": "Metamorfosis",
+  "family": "Distorsión",
   "tags": [
    "morph",
    "distort",
@@ -1780,6 +1954,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "mosaic_transition",
   "license": "MIT",
   "author": "YueDev",
+  "labelEs": "Mosaico animado",
+  "family": "Formas",
   "tags": [
    "mosaic",
    "pixelate",
@@ -1797,6 +1973,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "multiply_blend",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Mezcla multiplicada",
+  "family": "Fundidos",
   "tags": [
    "blend",
    "fade"
@@ -1808,6 +1986,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "old_tv_lost_signal",
   "license": "MIT",
   "author": "mernking (gitlab.com/Godswork)",
+  "labelEs": "Tele sin señal",
+  "family": "Efectos",
   "tags": [
    "retro",
    "glitch",
@@ -1820,6 +2000,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "parametric_glitch",
   "license": "MIT",
   "author": "Yoni Maltsman @friendlyspinach",
+  "labelEs": "Fallo de señal",
+  "family": "Efectos",
   "tags": [
    "glitch",
    "blend"
@@ -1840,6 +2022,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "perlin",
   "license": "MIT",
   "author": "Rich Harris",
+  "labelEs": "Disolución con ruido",
+  "family": "Fundidos",
   "tags": [
    "noise",
    "dissolve"
@@ -1864,6 +2048,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "pinwheel",
   "license": "MIT",
   "author": "Mr Speaker",
+  "labelEs": "Molinillo",
+  "family": "Formas",
   "tags": [
    "pinwheel",
    "radial",
@@ -1881,6 +2067,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "pixelize",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Pixelado",
+  "family": "Efectos",
   "tags": [
    "pixelate",
    "blend"
@@ -1904,6 +2092,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "polar_function",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Pétalos",
+  "family": "Formas",
   "tags": [
    "shape",
    "wipe",
@@ -1921,6 +2111,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "powerKaleido",
   "license": "MIT",
   "author": "Boundless",
+  "labelEs": "Calidoscopio intenso",
+  "family": "Distorsión",
   "tags": [
    "kaleidoscope",
    "distort"
@@ -1945,6 +2137,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "randomNoisex",
   "license": "MIT",
   "author": "towrabbit",
+  "labelEs": "Ruido aleatorio",
+  "family": "Efectos",
   "tags": [
    "dissolve",
    "noise"
@@ -1956,6 +2150,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "randomsquares",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Cuadrados al azar",
+  "family": "Formas",
   "tags": [
    "squares",
    "grid",
@@ -1980,6 +2176,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "ripple",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Ondas",
+  "family": "Distorsión",
   "tags": [
    "ripple",
    "wave",
@@ -2001,6 +2199,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "rotateTransition",
   "license": "MIT",
   "author": "haiyoucuv",
+  "labelEs": "Giro",
+  "family": "Distorsión",
   "tags": [
    "rotate",
    "spin",
@@ -2013,6 +2213,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "rotate_scale_fade",
   "license": "MIT",
   "author": "Fernando Kuteken",
+  "labelEs": "Giro con fundido",
+  "family": "Zoom",
   "tags": [
    "rotate",
    "zoom",
@@ -2050,6 +2252,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "scale-in",
   "license": "MIT",
   "author": "haiyoucuv",
+  "labelEs": "Entrada con zoom",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "fade"
@@ -2061,6 +2265,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideInHorizontal",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Entrada partida horizontal",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2078,6 +2284,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideInOutHorizontal",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Entrada y salida partidas horizontal",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2095,6 +2303,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideInOutVertical",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Entrada y salida partidas vertical",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2112,6 +2322,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideInVertical",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Entrada partida vertical",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2129,6 +2341,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideOutHorizontal",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Salida partida horizontal",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2146,6 +2360,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "splitSlideOutVertical",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Salida partida vertical",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "split",
@@ -2163,6 +2379,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "squareswire",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Cuadrados en malla",
+  "family": "Formas",
   "tags": [
    "squares",
    "grid",
@@ -2195,6 +2413,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "squeeze",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Aplastar",
+  "family": "Distorsión",
   "tags": [
    "squeeze",
    "chromatic",
@@ -2212,6 +2432,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "static_wipe",
   "license": "MIT",
   "author": "Ben Lucas",
+  "labelEs": "Barrido con estática",
+  "family": "Efectos",
   "tags": [
    "wipe",
    "static",
@@ -2234,6 +2456,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "swap",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Intercambio",
+  "family": "Deslizamientos",
   "tags": [
    "3d",
    "swap",
@@ -2259,6 +2483,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "tangentMotionBlur",
   "license": "MIT",
   "author": "chenkai",
+  "labelEs": "Movimiento borroso",
+  "family": "Distorsión",
   "tags": [
    "motion-blur",
    "rotate",
@@ -2271,6 +2497,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "undulatingBurnOut",
   "license": "MIT",
   "author": "pthrasher",
+  "labelEs": "Quemado ondulante",
+  "family": "Efectos",
   "tags": [
    "circle",
    "burn",
@@ -2303,6 +2531,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "wind",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Viento",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "horizontal",
@@ -2324,6 +2554,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "windowblinds",
   "license": "MIT",
   "author": "Fabien Benetou",
+  "labelEs": "Persianas",
+  "family": "Deslizamientos",
   "tags": [
    "blinds",
    "stripes",
@@ -2336,6 +2568,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "windowslice",
   "license": "MIT",
   "author": "gre",
+  "labelEs": "Rendijas",
+  "family": "Deslizamientos",
   "tags": [
    "slices",
    "stripes",
@@ -2357,6 +2591,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "wipeDown",
   "license": "MIT",
   "author": "Jake Nelson",
+  "labelEs": "Barrido hacia abajo",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "vertical"
@@ -2368,6 +2604,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "wipeLeft",
   "license": "MIT",
   "author": "Jake Nelson",
+  "labelEs": "Barrido hacia la izquierda",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "horizontal"
@@ -2379,6 +2617,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "wipeRight",
   "license": "MIT",
   "author": "Jake Nelson",
+  "labelEs": "Barrido hacia la derecha",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "horizontal"
@@ -2390,6 +2630,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "wipeUp",
   "license": "MIT",
   "author": "Jake Nelson",
+  "labelEs": "Barrido hacia arriba",
+  "family": "Deslizamientos",
   "tags": [
    "wipe",
    "vertical"
@@ -2401,6 +2643,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "x_axis_translation",
   "license": "MIT",
   "author": "lizhongjian",
+  "labelEs": "Desplazamiento lateral",
+  "family": "Deslizamientos",
   "tags": [
    "slide",
    "horizontal",
@@ -2413,6 +2657,8 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "zoomInOut",
   "license": "MIT",
   "author": "OllyOllyOlly",
+  "labelEs": "Zoom de ida y vuelta",
+  "family": "Zoom",
   "tags": [
    "zoom",
    "blur"

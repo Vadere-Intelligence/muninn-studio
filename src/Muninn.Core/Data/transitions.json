@@ -5,6 +5,8 @@
    "name": "AdvancedMosaic",
    "license": "MIT",
    "author": "Sergey Kosarevsky",
+   "labelEs": "Mosaico avanzado",
+   "family": "Formas",
    "tags": [
     "pixelate",
     "mosaic",
@@ -21,6 +23,8 @@
    "name": "BlockDissolve",
    "license": "MIT",
    "author": "nwoeanhinnogaehr",
+   "labelEs": "Disolución en bloques",
+   "family": "Fundidos",
    "tags": [
     "dissolve",
     "blocks",
@@ -37,6 +41,8 @@
    "name": "BookFlip",
    "license": "MIT",
    "author": "hong",
+   "labelEs": "Pasar página",
+   "family": "Deslizamientos",
    "tags": [
     "page",
     "flip",
@@ -48,6 +54,8 @@
    "name": "Bounce",
    "license": "MIT",
    "author": "Adrian Purser",
+   "labelEs": "Rebote",
+   "family": "Deslizamientos",
    "tags": [
     "bounce",
     "slide",
@@ -78,6 +86,8 @@
    "name": "BowTieHorizontal",
    "license": "MIT",
    "author": "huynx",
+   "labelEs": "Pajarita horizontal",
+   "family": "Formas",
    "tags": [
     "wipe",
     "shape",
@@ -89,6 +99,8 @@
    "name": "BowTieVertical",
    "license": "MIT",
    "author": "huynx",
+   "labelEs": "Pajarita vertical",
+   "family": "Formas",
    "tags": [
     "wipe",
     "shape",
@@ -100,6 +112,8 @@
    "name": "BowTieWithParameter",
    "license": "MIT",
    "author": "KMojek",
+   "labelEs": "Pajarita",
+   "family": "Formas",
    "tags": [
     "wipe",
     "shape"
@@ -119,6 +133,8 @@
    "name": "Box",
    "license": "MIT",
    "author": "lql",
+   "labelEs": "Caja",
+   "family": "Formas",
    "tags": [
     "box",
     "zoom",
@@ -139,6 +155,8 @@
    "name": "ButterflyWaveScrawler",
    "license": "MIT",
    "author": "mandubian",
+   "labelEs": "Ondas de mariposa",
+   "family": "Distorsión",
    "tags": [
     "wave",
     "distort",
@@ -163,6 +181,8 @@
    "name": "CircleCrop",
    "license": "MIT",
    "author": "fkuteken",
+   "labelEs": "Círculo sobre negro",
+   "family": "Formas",
    "tags": [
     "circle",
     "iris",
@@ -184,6 +204,8 @@
    "name": "ColourDistance",
    "license": "MIT",
    "author": "P-Seebauer",
+   "labelEs": "Fundido por color",
+   "family": "Fundidos",
    "tags": [
     "blend",
     "color"
@@ -199,6 +221,8 @@
    "name": "CrazyParametricFun",
    "license": "MIT",
    "author": "mandubian",
+   "labelEs": "Curvas locas",
+   "family": "Distorsión",
    "tags": [
     "distort",
     "psychedelic"
@@ -226,6 +250,8 @@
    "name": "CrossZoom",
    "license": "MIT",
    "author": "rectalogic",
+   "labelEs": "Zoom cruzado",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "blur",
@@ -242,6 +268,8 @@
    "name": "DefocusBlur",
    "license": "MIT",
    "author": "Sergey Kosarevsky",
+   "labelEs": "Desenfoque",
+   "family": "Distorsión",
    "tags": [
     "blur",
     "blend"
@@ -257,6 +285,8 @@
    "name": "Directional",
    "license": "MIT",
    "author": "Gaëtan Renaudeau",
+   "labelEs": "Deslizamiento direccional",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "push",
@@ -276,6 +306,8 @@
    "name": "DirectionalScaled",
    "license": "MIT",
    "author": "Thibaut Foussard",
+   "labelEs": "Deslizamiento con zoom",
+   "family": "Zoom",
    "tags": [
     "slide",
     "push",
@@ -300,6 +332,8 @@
    "name": "DoomScreenTransition",
    "license": "MIT",
    "author": "Zeh Fernando",
+   "labelEs": "Cortina derretida",
+   "family": "Efectos",
    "tags": [
     "melt",
     "columns",
@@ -332,6 +366,8 @@
    "name": "Dreamy",
    "license": "MIT",
    "author": "mikolalysenko",
+   "labelEs": "Ensueño",
+   "family": "Distorsión",
    "tags": [
     "wave",
     "blend"
@@ -342,6 +378,8 @@
    "name": "DreamyZoom",
    "license": "MIT",
    "author": "Zeh Fernando",
+   "labelEs": "Zoom de ensueño",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "rotate",
@@ -362,6 +400,8 @@
    "name": "Drop_Zone_Flicker",
    "license": "MIT",
    "author": "bread",
+   "labelEs": "Parpadeo",
+   "family": "Efectos",
    "tags": [
     "glitch",
     "flicker",
@@ -399,6 +439,8 @@
    "name": "EdgeTransition",
    "license": "MIT",
    "author": "Woohyun Kim",
+   "labelEs": "Bordes",
+   "family": "Efectos",
    "tags": [
     "edges",
     "fade"
@@ -418,6 +460,8 @@
    "name": "FilmBurn",
    "license": "MIT",
    "author": "Anastasia Dunbar",
+   "labelEs": "Quemado de película",
+   "family": "Efectos",
    "tags": [
     "burn",
     "film",
@@ -434,6 +478,8 @@
    "name": "Fold",
    "license": "MIT",
    "author": "nwoeanhinnogaehr",
+   "labelEs": "Plegado",
+   "family": "Deslizamientos",
    "tags": [
     "fold",
     "slide",
@@ -445,6 +491,8 @@
    "name": "GlitchDisplace",
    "license": "MIT",
    "author": "Matt DesLauriers",
+   "labelEs": "Fallo digital",
+   "family": "Efectos",
    "tags": [
     "glitch",
     "displace"
@@ -455,6 +503,8 @@
    "name": "GlitchMemories",
    "license": "MIT",
    "author": "Gunnar Roth",
+   "labelEs": "Recuerdos con fallos",
+   "family": "Efectos",
    "tags": [
     "glitch",
     "chromatic",
@@ -466,6 +516,8 @@
    "name": "GridFlip",
    "license": "MIT",
    "author": "TimDonselaar",
+   "labelEs": "Giro de cuadrícula",
+   "family": "Formas",
    "tags": [
     "grid",
     "tiles",
@@ -506,6 +558,8 @@
    "name": "HSVfade",
    "license": "MIT",
    "author": "nwoeanhinnogaehr",
+   "labelEs": "Fundido de color",
+   "family": "Fundidos",
    "tags": [
     "fade",
     "color",
@@ -517,6 +571,8 @@
    "name": "HorizontalClose",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Cierre horizontal",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "split"
@@ -527,6 +583,8 @@
    "name": "HorizontalOpen",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Apertura horizontal",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "split"
@@ -537,6 +595,8 @@
    "name": "InvertedPageCurl",
    "license": "BSD 3 Clause",
    "author": "Hewlett-Packard",
+   "labelEs": "Página al revés",
+   "family": "Deslizamientos",
    "tags": [
     "page",
     "curl",
@@ -548,6 +608,8 @@
    "name": "LeftRight",
    "license": "MIT",
    "author": "zhmy",
+   "labelEs": "Izquierda y derecha",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "zoom",
@@ -559,6 +621,8 @@
    "name": "LinearBlur",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Desenfoque lineal",
+   "family": "Distorsión",
    "tags": [
     "blur",
     "blend"
@@ -574,6 +638,8 @@
    "name": "Mosaic",
    "license": "MIT",
    "author": "Xaychru",
+   "labelEs": "Mosaico",
+   "family": "Formas",
    "tags": [
     "mosaic",
     "tiles",
@@ -594,6 +660,8 @@
    "name": "Overexposure",
    "license": "MIT",
    "author": "Ben Zhang",
+   "labelEs": "Sobreexposición",
+   "family": "Efectos",
    "tags": [
     "flash",
     "light",
@@ -610,6 +678,8 @@
    "name": "PolkaDotsCurtain",
    "license": "MIT",
    "author": "bobylito",
+   "labelEs": "Lunares",
+   "family": "Formas",
    "tags": [
     "dots",
     "pattern"
@@ -632,6 +702,8 @@
    "name": "PuzzleRight",
    "license": "MIT",
    "author": "JustKirillS",
+   "labelEs": "Puzle",
+   "family": "Formas",
    "tags": [
     "grid",
     "tiles",
@@ -659,6 +731,8 @@
    "name": "Radial",
    "license": "MIT",
    "author": "Xaychru",
+   "labelEs": "Barrido radial",
+   "family": "Formas",
    "tags": [
     "wipe",
     "radial",
@@ -675,6 +749,8 @@
    "name": "Rectangle",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Rectángulo",
+   "family": "Formas",
    "tags": [
     "box",
     "shape",
@@ -696,6 +772,8 @@
    "name": "RectangleCrop",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Marco rectangular",
+   "family": "Formas",
    "tags": [
     "box",
     "iris",
@@ -717,6 +795,8 @@
    "name": "Revolve_Left",
    "license": "MIT",
    "author": "bread",
+   "labelEs": "Giro hacia la izquierda",
+   "family": "Deslizamientos",
    "tags": [
     "swirl",
     "zoom",
@@ -773,6 +853,8 @@
    "name": "Rolls",
    "license": "MIT",
    "author": "Mark Craig",
+   "labelEs": "Rodillo",
+   "family": "Deslizamientos",
    "tags": [
     "rotate",
     "roll"
@@ -792,6 +874,8 @@
    "name": "RotateScaleVanish",
    "license": "MIT",
    "author": "Mark Craig",
+   "labelEs": "Giro y desvanecimiento",
+   "family": "Zoom",
    "tags": [
     "rotate",
     "zoom",
@@ -816,6 +900,8 @@
    "name": "SimpleFlip",
    "license": "MIT",
    "author": "nwoeanhinnogaehr",
+   "labelEs": "Voltear",
+   "family": "Deslizamientos",
    "tags": [
     "flip",
     "horizontal"
@@ -826,6 +912,8 @@
    "name": "SimpleZoom",
    "license": "MIT",
    "author": "0gust1",
+   "labelEs": "Zoom hacia dentro",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "fade"
@@ -841,6 +929,8 @@
    "name": "SimpleZoomOut",
    "license": "MIT",
    "author": "Tianshuo",
+   "labelEs": "Zoom hacia fuera",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "fade"
@@ -860,6 +950,8 @@
    "name": "Slides",
    "license": "MIT",
    "author": "Mark Craig",
+   "labelEs": "Diapositivas",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "directional"
@@ -879,6 +971,8 @@
    "name": "StarWipe",
    "license": "MIT",
    "author": "Ben Lucas",
+   "labelEs": "Estrella",
+   "family": "Formas",
    "tags": [
     "wipe",
     "shape",
@@ -915,6 +1009,8 @@
    "name": "StaticFade",
    "license": "MIT",
    "author": "Ben Lucas",
+   "labelEs": "Fundido con nieve",
+   "family": "Fundidos",
    "tags": [
     "static",
     "noise",
@@ -935,6 +1031,8 @@
    "name": "StereoViewer",
    "license": "BSD 2 Clause",
    "author": "Ted Schundler",
+   "labelEs": "Visor estéreo",
+   "family": "Efectos",
    "tags": [
     "cards",
     "zoom",
@@ -955,6 +1053,8 @@
    "name": "StripDatamoshGlitch",
    "license": "MIT",
    "author": "bread",
+   "labelEs": "Bandas con fallos",
+   "family": "Efectos",
    "tags": [
     "glitch",
     "datamosh",
@@ -1003,6 +1103,8 @@
    "name": "Swirl",
    "license": "MIT",
    "author": "Sergey Kosarevsky",
+   "labelEs": "Remolino",
+   "family": "Distorsión",
    "tags": [
     "swirl",
     "rotate",
@@ -1014,6 +1116,8 @@
    "name": "TVStatic",
    "license": "MIT",
    "author": "Brandon Anzaldi",
+   "labelEs": "Interferencias de tele",
+   "family": "Efectos",
    "tags": [
     "static",
     "noise",
@@ -1030,6 +1134,8 @@
    "name": "TilesWave",
    "license": "MIT",
    "author": "numb3r23",
+   "labelEs": "Ola de baldosas",
+   "family": "Distorsión",
    "tags": [
     "tiles",
     "wave",
@@ -1057,6 +1163,8 @@
    "name": "TopBottom",
    "license": "MIT",
    "author": "zhmy",
+   "labelEs": "Arriba y abajo",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "zoom",
@@ -1068,6 +1176,8 @@
    "name": "VerticalClose",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Cierre vertical",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "split"
@@ -1078,6 +1188,8 @@
    "name": "VerticalOpen",
    "license": "MIT",
    "author": "martiniti",
+   "labelEs": "Apertura vertical",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "split"
@@ -1088,6 +1200,8 @@
    "name": "WaterDrop",
    "license": "MIT",
    "author": "Paweł Płóciennik",
+   "labelEs": "Gota de agua",
+   "family": "Distorsión",
    "tags": [
     "ripple",
     "water",
@@ -1108,6 +1222,8 @@
    "name": "ZoomInCircles",
    "license": "MIT",
    "author": "dycm8009",
+   "labelEs": "Zoom en círculos",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "circle"
@@ -1118,6 +1234,8 @@
    "name": "ZoomLeftWipe",
    "license": "MIT",
    "author": "Handk",
+   "labelEs": "Zoom con barrido a la izquierda",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "wipe",
@@ -1134,6 +1252,8 @@
    "name": "ZoomRigthWipe",
    "license": "MIT",
    "author": "Handk",
+   "labelEs": "Zoom con barrido a la derecha",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "wipe",
@@ -1150,6 +1270,8 @@
    "name": "angular",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Barrido angular",
+   "family": "Formas",
    "tags": [
     "wipe",
     "radial",
@@ -1166,6 +1288,8 @@
    "name": "burn",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Quemado",
+   "family": "Efectos",
    "tags": [
     "fade",
     "color",
@@ -1186,6 +1310,8 @@
    "name": "burn0",
    "license": "MIT",
    "author": "liubailin2020@gmail.com",
+   "labelEs": "Quemado brillante",
+   "family": "Efectos",
    "tags": [
     "burn",
     "fire",
@@ -1206,6 +1332,8 @@
    "name": "cannabisleaf",
    "license": "MIT",
    "author": "@Flexi23",
+   "labelEs": "Hoja",
+   "family": "Formas",
    "tags": [
     "shape",
     "wipe"
@@ -1216,6 +1344,8 @@
    "name": "chessboard",
    "license": "MIT",
    "author": "lql",
+   "labelEs": "Tablero de ajedrez",
+   "family": "Formas",
    "tags": [
     "grid",
     "squares",
@@ -1232,6 +1362,8 @@
    "name": "circle",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Círculo",
+   "family": "Formas",
    "tags": [
     "circle",
     "iris",
@@ -1259,6 +1391,8 @@
    "name": "circleopen",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Apertura circular",
+   "family": "Formas",
    "tags": [
     "circle",
     "iris",
@@ -1279,6 +1413,8 @@
    "name": "colorphase",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Cambio de color",
+   "family": "Fundidos",
    "tags": [
     "fade",
     "color"
@@ -1308,6 +1444,8 @@
    "name": "coord-from-in",
    "license": "MIT",
    "author": "haiyoucuv",
+   "labelEs": "Deformación suave",
+   "family": "Distorsión",
    "tags": [
     "displace",
     "distort",
@@ -1319,6 +1457,8 @@
    "name": "crosshatch",
    "license": "MIT",
    "author": "pthrasher",
+   "labelEs": "Tramado",
+   "family": "Efectos",
    "tags": [
     "pattern",
     "lines",
@@ -1346,6 +1486,8 @@
    "name": "crosswarp",
    "license": "MIT",
    "author": "Eke Péter <peterekepeter@gmail.com>",
+   "labelEs": "Deformación cruzada",
+   "family": "Distorsión",
    "tags": [
     "warp",
     "zoom",
@@ -1357,6 +1499,8 @@
    "name": "cube",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Cubo",
+   "family": "Deslizamientos",
    "tags": [
     "3d",
     "cube",
@@ -1386,6 +1530,8 @@
    "name": "directional-easing",
    "license": "MIT",
    "author": "Max Plotnikov",
+   "labelEs": "Deslizamiento suave",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "push",
@@ -1405,6 +1551,8 @@
    "name": "directionalwarp",
    "license": "MIT",
    "author": "pschroen",
+   "labelEs": "Deslizamiento deformado",
+   "family": "Distorsión",
    "tags": [
     "wipe",
     "warp",
@@ -1428,6 +1576,8 @@
    "name": "directionalwipe",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Barrido direccional",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "directional"
@@ -1450,6 +1600,8 @@
    "name": "dissolve",
    "license": "MIT",
    "author": "hjm1fb",
+   "labelEs": "Disolución",
+   "family": "Fundidos",
    "tags": [
     "dissolve",
     "burn",
@@ -1490,6 +1642,8 @@
    "name": "doorway",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Puerta",
+   "family": "Deslizamientos",
    "tags": [
     "doors",
     "3d",
@@ -1514,6 +1668,8 @@
    "name": "fade",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Fundido",
+   "family": "Fundidos",
    "tags": [
     "fade",
     "blend"
@@ -1524,6 +1680,8 @@
    "name": "fadecolor",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Fundido a color",
+   "family": "Fundidos",
    "tags": [
     "fade",
     "color"
@@ -1547,6 +1705,8 @@
    "name": "fadegrayscale",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Fundido en gris",
+   "family": "Fundidos",
    "tags": [
     "fade",
     "grayscale",
@@ -1563,6 +1723,8 @@
    "name": "flyeye",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Ojo de mosca",
+   "family": "Distorsión",
    "tags": [
     "lens",
     "distort",
@@ -1587,6 +1749,8 @@
    "name": "fragment",
    "license": "MIT",
    "author": "lbl",
+   "labelEs": "Fragmentos",
+   "family": "Efectos",
    "tags": [
     "shatter",
     "fragments"
@@ -1597,6 +1761,8 @@
    "name": "heart",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Corazón",
+   "family": "Formas",
    "tags": [
     "shape",
     "wipe",
@@ -1608,6 +1774,8 @@
    "name": "hexagonalize",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Hexágonos",
+   "family": "Formas",
    "tags": [
     "pixelate",
     "hexagon",
@@ -1628,6 +1796,8 @@
    "name": "kaleidoscope",
    "license": "MIT",
    "author": "nwoeanhinnogaehr",
+   "labelEs": "Calidoscopio",
+   "family": "Distorsión",
    "tags": [
     "kaleidoscope",
     "distort",
@@ -1652,6 +1822,8 @@
    "name": "luminance_melt",
    "license": "MIT",
    "author": "0gust1",
+   "labelEs": "Derretido de luz",
+   "family": "Distorsión",
    "tags": [
     "melt",
     "noise",
@@ -1676,6 +1848,8 @@
    "name": "morph",
    "license": "MIT",
    "author": "paniq",
+   "labelEs": "Metamorfosis",
+   "family": "Distorsión",
    "tags": [
     "morph",
     "distort",
@@ -1692,6 +1866,8 @@
    "name": "mosaic_transition",
    "license": "MIT",
    "author": "YueDev",
+   "labelEs": "Mosaico animado",
+   "family": "Formas",
    "tags": [
     "mosaic",
     "pixelate",
@@ -1708,6 +1884,8 @@
    "name": "multiply_blend",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Mezcla multiplicada",
+   "family": "Fundidos",
    "tags": [
     "blend",
     "fade"
@@ -1718,6 +1896,8 @@
    "name": "old_tv_lost_signal",
    "license": "MIT",
    "author": "mernking (gitlab.com/Godswork)",
+   "labelEs": "Tele sin señal",
+   "family": "Efectos",
    "tags": [
     "retro",
     "glitch",
@@ -1729,6 +1909,8 @@
    "name": "parametric_glitch",
    "license": "MIT",
    "author": "Yoni Maltsman @friendlyspinach",
+   "labelEs": "Fallo de señal",
+   "family": "Efectos",
    "tags": [
     "glitch",
     "blend"
@@ -1748,6 +1930,8 @@
    "name": "perlin",
    "license": "MIT",
    "author": "Rich Harris",
+   "labelEs": "Disolución con ruido",
+   "family": "Fundidos",
    "tags": [
     "noise",
     "dissolve"
@@ -1771,6 +1955,8 @@
    "name": "pinwheel",
    "license": "MIT",
    "author": "Mr Speaker",
+   "labelEs": "Molinillo",
+   "family": "Formas",
    "tags": [
     "pinwheel",
     "radial",
@@ -1787,6 +1973,8 @@
    "name": "pixelize",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Pixelado",
+   "family": "Efectos",
    "tags": [
     "pixelate",
     "blend"
@@ -1809,6 +1997,8 @@
    "name": "polar_function",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Pétalos",
+   "family": "Formas",
    "tags": [
     "shape",
     "wipe",
@@ -1825,6 +2015,8 @@
    "name": "powerKaleido",
    "license": "MIT",
    "author": "Boundless",
+   "labelEs": "Calidoscopio intenso",
+   "family": "Distorsión",
    "tags": [
     "kaleidoscope",
     "distort"
@@ -1848,6 +2040,8 @@
    "name": "randomNoisex",
    "license": "MIT",
    "author": "towrabbit",
+   "labelEs": "Ruido aleatorio",
+   "family": "Efectos",
    "tags": [
     "dissolve",
     "noise"
@@ -1858,6 +2052,8 @@
    "name": "randomsquares",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Cuadrados al azar",
+   "family": "Formas",
    "tags": [
     "squares",
     "grid",
@@ -1881,6 +2077,8 @@
    "name": "ripple",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Ondas",
+   "family": "Distorsión",
    "tags": [
     "ripple",
     "wave",
@@ -1901,6 +2099,8 @@
    "name": "rotateTransition",
    "license": "MIT",
    "author": "haiyoucuv",
+   "labelEs": "Giro",
+   "family": "Distorsión",
    "tags": [
     "rotate",
     "spin",
@@ -1912,6 +2112,8 @@
    "name": "rotate_scale_fade",
    "license": "MIT",
    "author": "Fernando Kuteken",
+   "labelEs": "Giro con fundido",
+   "family": "Zoom",
    "tags": [
     "rotate",
     "zoom",
@@ -1948,6 +2150,8 @@
    "name": "scale-in",
    "license": "MIT",
    "author": "haiyoucuv",
+   "labelEs": "Entrada con zoom",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "fade"
@@ -1958,6 +2162,8 @@
    "name": "splitSlideInHorizontal",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Entrada partida horizontal",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -1974,6 +2180,8 @@
    "name": "splitSlideInOutHorizontal",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Entrada y salida partidas horizontal",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -1990,6 +2198,8 @@
    "name": "splitSlideInOutVertical",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Entrada y salida partidas vertical",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -2006,6 +2216,8 @@
    "name": "splitSlideInVertical",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Entrada partida vertical",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -2022,6 +2234,8 @@
    "name": "splitSlideOutHorizontal",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Salida partida horizontal",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -2038,6 +2252,8 @@
    "name": "splitSlideOutVertical",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Salida partida vertical",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "split",
@@ -2054,6 +2270,8 @@
    "name": "squareswire",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Cuadrados en malla",
+   "family": "Formas",
    "tags": [
     "squares",
     "grid",
@@ -2085,6 +2303,8 @@
    "name": "squeeze",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Aplastar",
+   "family": "Distorsión",
    "tags": [
     "squeeze",
     "chromatic",
@@ -2101,6 +2321,8 @@
    "name": "static_wipe",
    "license": "MIT",
    "author": "Ben Lucas",
+   "labelEs": "Barrido con estática",
+   "family": "Efectos",
    "tags": [
     "wipe",
     "static",
@@ -2122,6 +2344,8 @@
    "name": "swap",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Intercambio",
+   "family": "Deslizamientos",
    "tags": [
     "3d",
     "swap",
@@ -2146,6 +2370,8 @@
    "name": "tangentMotionBlur",
    "license": "MIT",
    "author": "chenkai",
+   "labelEs": "Movimiento borroso",
+   "family": "Distorsión",
    "tags": [
     "motion-blur",
     "rotate",
@@ -2157,6 +2383,8 @@
    "name": "undulatingBurnOut",
    "license": "MIT",
    "author": "pthrasher",
+   "labelEs": "Quemado ondulante",
+   "family": "Efectos",
    "tags": [
     "circle",
     "burn",
@@ -2188,6 +2416,8 @@
    "name": "wind",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Viento",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "horizontal",
@@ -2208,6 +2438,8 @@
    "name": "windowblinds",
    "license": "MIT",
    "author": "Fabien Benetou",
+   "labelEs": "Persianas",
+   "family": "Deslizamientos",
    "tags": [
     "blinds",
     "stripes",
@@ -2219,6 +2451,8 @@
    "name": "windowslice",
    "license": "MIT",
    "author": "gre",
+   "labelEs": "Rendijas",
+   "family": "Deslizamientos",
    "tags": [
     "slices",
     "stripes",
@@ -2239,6 +2473,8 @@
    "name": "wipeDown",
    "license": "MIT",
    "author": "Jake Nelson",
+   "labelEs": "Barrido hacia abajo",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "vertical"
@@ -2249,6 +2485,8 @@
    "name": "wipeLeft",
    "license": "MIT",
    "author": "Jake Nelson",
+   "labelEs": "Barrido hacia la izquierda",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "horizontal"
@@ -2259,6 +2497,8 @@
    "name": "wipeRight",
    "license": "MIT",
    "author": "Jake Nelson",
+   "labelEs": "Barrido hacia la derecha",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "horizontal"
@@ -2269,6 +2509,8 @@
    "name": "wipeUp",
    "license": "MIT",
    "author": "Jake Nelson",
+   "labelEs": "Barrido hacia arriba",
+   "family": "Deslizamientos",
    "tags": [
     "wipe",
     "vertical"
@@ -2279,6 +2521,8 @@
    "name": "x_axis_translation",
    "license": "MIT",
    "author": "lizhongjian",
+   "labelEs": "Desplazamiento lateral",
+   "family": "Deslizamientos",
    "tags": [
     "slide",
     "horizontal",
@@ -2290,6 +2534,8 @@
    "name": "zoomInOut",
    "license": "MIT",
    "author": "OllyOllyOlly",
+   "labelEs": "Zoom de ida y vuelta",
+   "family": "Zoom",
    "tags": [
     "zoom",
     "blur"

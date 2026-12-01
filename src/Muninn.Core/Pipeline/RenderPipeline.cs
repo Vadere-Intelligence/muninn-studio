@@ -16,6 +16,12 @@ public sealed record RenderOptions
     /// <summary>null (libx264), "vaapi" or "nvenc".</summary>
     public string? Hardware { get; init; }
     public int Crf { get; init; } = 18;
+
+    /// <summary>"h264" (default) or "hevc".</summary>
+    public string Codec { get; init; } = "h264";
+
+    /// <summary>Loudness target of the final mix (two-pass). Default: <see cref="LoudnessSpec.File"/> (-16 LUFS).</summary>
+    public LoudnessSpec? Loudness { get; init; }
     public string? FilmId { get; init; }
 
     /// <summary>When set, only dump this many PNG frames into <see cref="PreviewDir"/> instead of encoding the film.</summary>
@@ -140,15 +146,27 @@ public static class RenderPipeline
         // 2. GPU render (video only) and audio mix in parallel.
         var videoPath = System.IO.Path.Combine(workDir, $"{film.Id}.video.mp4");
         var audioPath = System.IO.Path.Combine(workDir, $"{film.Id}.audio.wav");
-        var rendererArgs = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--out", videoPath, "--crf", options.Crf.ToString(CultureInfo.InvariantCulture) }).ToList();
-        if (!string.IsNullOrEmpty(options.Hardware))
+        // "auto" (or a back end this machine cannot use) is resolved here, so the renderer only ever gets one that works.
+        var hardware = options.Hardware is null ? null : HardwareEncoders.Resolve(options.Hardware, options.Codec);
+        if (options.Hardware is not null and not "auto" && hardware is null)
         {
-            rendererArgs.AddRange(new[] { "--hw", options.Hardware });
+            log($"[{film.Id}] {options.Hardware} cannot encode {options.Codec} here; using the CPU");
         }
 
-        var audioTask = AudioMixer.MixAsync(film, plan, audioPath, ct);
+        List<string> RendererArgs(string? hw)
+        {
+            var list = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--out", videoPath, "--crf", options.Crf.ToString(CultureInfo.InvariantCulture), "--codec", options.Codec }).ToList();
+            if (!string.IsNullOrEmpty(hw))
+            {
+                list.AddRange(new[] { "--hw", hw });
+            }
+
+            return list;
+        }
+
+        var audioTask = AudioMixer.MixTwoPassAsync(film, plan, audioPath, options.Loudness ?? LoudnessSpec.File, ct, AudioMix.Full, log);
         var stats = new RendererStats();
-        var renderTask = RunRendererAsync(renderer, rendererArgs, log, ct, stats);
+        var renderTask = RenderWithFallbackAsync(renderer, RendererArgs, hardware, log, ct, stats);
         await Task.WhenAll(audioTask, renderTask).ConfigureAwait(false);
 
         // 3. mux with chapters.
@@ -223,6 +241,20 @@ public static class RenderPipeline
     {
         var t = TimeSpan.FromSeconds(seconds);
         return $"{(int)t.TotalHours:D2}:{t.Minutes:D2}:{t.Seconds:D2}.{t.Milliseconds:D3}";
+    }
+
+    /// <summary>Runs the renderer on the hardware encoder and, if that fails half way (driver, memory), once more on the CPU.</summary>
+    private static async Task RenderWithFallbackAsync(RendererLocator.Renderer renderer, Func<string?, List<string>> args, string? hardware, Action<string> log, CancellationToken ct, RendererStats stats)
+    {
+        try
+        {
+            await RunRendererAsync(renderer, args(hardware), log, ct, stats).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (hardware is not null && !ct.IsCancellationRequested)
+        {
+            log($"the {hardware} encoder failed; trying again on the CPU");
+            await RunRendererAsync(renderer, args(null), log, ct, stats).ConfigureAwait(false);
+        }
     }
 
     private sealed class RendererStats
@@ -323,6 +355,13 @@ public static class RendererLocator
 
     public static string FindRepoRoot()
     {
+        // The packaged app has no solution file: MUNINN_ROOT points at the folder that carries bluray/ and renderer/.
+        var fromEnv = Environment.GetEnvironmentVariable("MUNINN_ROOT");
+        if (!string.IsNullOrWhiteSpace(fromEnv) && Directory.Exists(fromEnv))
+        {
+            return System.IO.Path.GetFullPath(fromEnv);
+        }
+
         foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
         {
             var dir = new DirectoryInfo(start);

@@ -113,11 +113,9 @@ public static class AutoMontage
         if (string.IsNullOrWhiteSpace(request.Name))
         {
             // The film is named after what it opens with ("Maracaibo · 2006–2026"), never after the folder.
-            var intro = project.Films[0].Intro;
-            var parts = new[] { intro?.Place, intro?.Date }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()).ToList();
-            if (intro is { Enabled: true } && parts.Count > 0)
+            var title = IntroText.Title(project.Films[0].Intro);
+            if (title is not null)
             {
-                var title = string.Join(" · ", parts);
                 project = project with { Name = title, Films = project.Films.Select((f, i) => i == 0 ? f with { Name = title } : f).ToList() };
             }
         }

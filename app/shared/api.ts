@@ -7,6 +7,7 @@ export const RPC_METHODS = [
   'project.save',
   'project.retime',
   'preview.prepare',
+  'preview.audio',
   'media.list',
   'media.thumbnail',
   'render.start',
@@ -21,6 +22,10 @@ export const RPC_METHODS = [
   'disc.estimate',
   'disc.start',
   'disc.cancel',
+  'burn.devices',
+  'burn.start',
+  'burn.cancel',
+  'system.check',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -43,9 +48,11 @@ export interface PathInfo {
 
 export interface AppInfo {
   version: string;
-  /** Hardware H.264 encoder to use for exports, if the machine has one. */
-  hw: 'nvenc' | null;
+  /** `auto` lets the server pick NVENC or VAAPI when they really work (and fall back to the CPU); null forces the CPU. */
+  hw: 'auto' | null;
   home: string;
+  /** True when the check screen must show itself even if everything is fine (MUNINN_FIRST_RUN=1, used to review it). */
+  firstRun: boolean;
 }
 
 export interface MuninnApi {
@@ -59,6 +66,8 @@ export interface MuninnApi {
   pickProject(): Promise<string | null>;
   pickPhotos(): Promise<string[]>;
   pickIsoPath(defaultName: string): Promise<string | null>;
+  /** Opens an existing disc image (.iso) to burn it. */
+  pickIsoFile(): Promise<string | null>;
   /** A fresh path for the project file of a new film, in the user's Muninn folder. */
   defaultProjectPath(name: string): Promise<string>;
   pickProjectSavePath(defaultName: string): Promise<string | null>;
@@ -67,6 +76,8 @@ export interface MuninnApi {
   classify(paths: string[]): Promise<PathInfo[]>;
   pathForFile(file: File): string;
   showInFolder(path: string): void;
+  /** Size in bytes of a file (0 when it does not exist). */
+  fileSize(path: string): Promise<number>;
   recent: {
     list(): Promise<RecentProject[]>;
     add(entry: { path: string; name: string }): Promise<void>;

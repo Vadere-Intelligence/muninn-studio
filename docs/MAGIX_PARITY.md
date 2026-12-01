@@ -1,0 +1,217 @@
+# Muninn frente a MAGIX Photostory: matriz de paridad y lista de tareas
+
+Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`docs/PLAN.md`, `docs/APP_API.md`, el código).
+
+## Decisión y orden de los lotes
+
+**01/12/2026, Pedro: «todo lo de MAGIX dentro».** Esta matriz es la lista de comprobación: cada fila se pone en ✅ al terminarla, con su lote. Los lotes van en este orden y cada uno va detrás del anterior (la capa de texto y las pistas son la base de los lotes 2, 4 y 6).
+
+| Lote | Contenido | Estado |
+|---|---|---|
+| 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
+| 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | pendiente |
+| 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | pendiente |
+| 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | pendiente |
+| 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | pendiente |
+| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
+
+**Tiempos reales de agente (calibrados el 01/12/2026):** una función son 10–30 min de agente y una fase entera 1–3 h. Los «S/M/L/XL» de las tablas son más pesimistas que eso; sirven para ordenar, no para prometer plazos.
+
+## Alcance y fuentes
+
+- **Ediciones reales:** no existe «Photostory Premium». Hoy hay **Photostory deluxe 2027** y **Photostory deluxe Plus** (deluxe + Photo Manager Deluxe + proDAD Heroglyph V5), más la suscripción **365** (mismas funciones + créditos Hub/nube). Versión anterior: deluxe 2026 (IA para ordenar material, subtítulos resaltados, gestión de medios con IA); antes, 2025 (mejora de imagen con IA, voz en off IA en más de 100 idiomas, voz a texto). Fuente de la tabla deluxe/Plus: <https://www.magix.com/us/sem/photostory-deluxe/version-comparison>.
+- **Otras fuentes:** especificaciones <https://www.magix.com/us/sem/photostory-deluxe/specifications>; novedades 2027 <https://magix.com/us/sem/photostory-deluxe/whats-new>; producto <https://www.magix.com/us/sem/photostory-deluxe>; historial <https://www.magix.com/ie/photo-graphic/photostory/update-history>; nota de prensa de una versión antigua (2016) <https://magix.com/ie/press/detail/news/the-new-version-of-magix-photostory-deluxe>; foro de MAGIX (2024: seguimiento de objetos, chroma key, interfaz nueva; actualización 23.0.1.x) <https://www.magix.info/us/forum/release-of-photostory-deluxe-2024--1329406/>; discos y menús: manual antiguo <https://manualmachine.com/xara/photostoryondvdmx/2842234-instruction-manual> y foro <https://www.magix.info/us/forum/how-to-add-a-second-slideshow-so-you-can-burn-to-same-disk--1197969>.
+- **Límites:** `help.magix.com` y las reseñas independientes no se pudieron leer (no salieron en la búsqueda o piden verificación). Los números de transiciones, plantillas de menú y pistas de la versión actual **no los publica MAGIX** en las páginas leídas (solo «más de 1.500 efectos, sonidos y rutas»). Lo que viene de la nota de 2016 o del foro se marca como `histórico` o `⚠️ sin confirmar`: probablemente sigue en el producto, pero no está en la ficha 2027.
+- **Muninn:** leídos README, `docs/PLAN.md`, `docs/APP_API.md`, `bluray/UHD.md` y el código. Estado a 01/12/2026, tras el lote 1: la ronda de edición del paso 2 está hecha y las filas marcadas «lote 1» se han terminado en este repo.
+- **Leyenda Muninn:** ✅ tiene · 🟡 en curso o parcial · ❌ falta. **Esfuerzo agente:** tiempo efectivo de agente; S = 10–30 min, M = 30–60 min, L = 1–2 h (XL = más de 2 h, se indica). Medido el 01/12/2026, una función real son 10–30 min y una fase entera 1–3 h: estas letras son una cota alta. Uso personal: GPL y similares valen.
+- **Edición:** D = deluxe (y Plus), P = solo Plus, 365 = solo suscripción/créditos, «(n)» = novedad de esa versión.
+
+## 1. Importación y gestión de medios
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Importar fotos JPEG/PNG/BMP/GIF/TIF/TGA | D | ✅ (JPEG/PNG; el resto vía ffmpeg) | Ya normaliza con ffmpeg; probar GIF/TIF/TGA | S |
+| Importar RAW (formatos nuevos, caché) | D (2027) | ❌ | libraw (`dcraw_emu`) o `darktable-cli` a JPEG en caché; el plan ya lo cita | S |
+| Importar HEIC/HEIF | D | ✅ | `heif-convert` ya integrado | – |
+| Importar vídeo (MP4, MOV, MKV, AVI, M2TS, AV1, WMV, VOB, HEVC) | D | ✅ | ffmpeg normaliza todo; añadir AV1/VOB a las pruebas | S |
+| Vídeo de móvil vertical, fps variable, HDR a SDR | D | ✅ | Ya hecho (zscale/tonemap) | – |
+| Importar audio MP3/OGG/WAV/WMA | D | ✅ | ffmpeg lee todo, más FLAC/AAC | – |
+| Importar desde cámara o escáner (Photo Manager) | P | ❌ | `gphoto2`/montar tarjeta y copiar con fecha; escáner con SANE | M |
+| Biblioteca / pool de medios con miniaturas | D | 🟡 (carpeta + miniaturas; sin biblioteca persistente) | Índice SQLite de análisis (ya hay caché por hash) y vista de biblioteca | L |
+| Etiquetas propias (categorías, personas) | D (2027) | ❌ | Tabla de etiquetas en el índice; las auto-etiquetas CLIP ya existen (`TagClassifier`) | M |
+| Búsqueda inteligente (etiquetas, personas, lugares) | D (2027) | 🟡 (hay CLIP y personas, sin buscador) | Embeddings CLIP guardados + consulta de texto; filtros por lugar GPS | M |
+| Reconocimiento y agrupación de caras | D (2027) | ✅ (YuNet + SFace, agrupa personas) | Falta ponerles nombre en la UI | S |
+| Gestión de medios con IA (ordenar material) | D (2026) | ✅ (cribado, duplicados, capítulos) | – | – |
+| Asistente de selección: borrosas y duplicadas | P | ✅ (y lo explica en «Fuera») | – | – |
+| Selección automática de fotos | P | ✅ (director) | – | – |
+| Organización inteligente de la fototeca | P | 🟡 (agrupa por día/lugar al montar, no gestiona la fototeca) | No es el objetivo; solo exponer la biblioteca | – |
+| Creación de panoramas | P | ❌ | `hugin` (`pto_gen`/`nona`) o OpenCV stitcher | L |
+| Protección y recuperación de ficheros | P | ❌ | Fuera de alcance (copias con `restic`/`borg`) | – |
+| Proxies y caché para fluidez | D | ✅ (proxies, miniaturas, audio de preview) | – | – |
+| Contenido incluido (90 descargas: fotos, vídeos, música, sonidos) | D (365 más) | ❌ | Catálogo local de música CC0/CC-BY con créditos automáticos | M |
+| Almacenamiento en la nube / Hub | 365 | ❌ | No aplica (local y privado por diseño) | – |
+
+## 2. Funciones automáticas y de IA
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Asistente de pase de fotos (música, intensidad de efectos, cortes, duración) | D | ✅ (`auto`: estilo suave/viaje/enérgico, semilla, «Variar») | – | – |
+| Cortes sincronizados con la música | D (histórico) | ✅ (beat_this ONNX, ajuste al pulso) | – | – |
+| Efectos y transiciones aleatorios | D | ✅ (123 transiciones con pesos por estilo) | – | – |
+| Mejora de imagen con IA (nitidez, bruma, niebla, humo) | D (2025) | ❌ | Real-ESRGAN ONNX para ampliar/limpiar; `dehaze` con filtro oscuro-canal o modelo ONNX; nitidez con unsharp | L |
+| Colorear blanco y negro (AI Colorize) | D | ❌ | DDColor o DeOldify en ONNX | L |
+| Transferencia de estilo artístico | D | ❌ | Modelo de estilo rápido ONNX (AdaIN) en foto fija; baja prioridad | L |
+| Retoque: enmascarar imperfecciones, suavizar luces altas | D | ❌ | Auto-niveles + recuperación de luces; inpainting LaMa para imperfecciones | L |
+| Voz en off por IA (texto a voz) | D (2025; 10.000 caracteres en la nube) | ❌ | Piper TTS local (sin límite, castellano); voz sobre el carril de audio | M |
+| Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ❌ | Piper + Whisper local (`whisper.cpp`/faster-whisper) | M |
+| Subtítulos desde la voz, editables | D (2025) | ❌ | Whisper local a SRT y capa de texto | M |
+| Subtítulos con palabra resaltada | D (2026) | ❌ | Marcas de tiempo por palabra de Whisper + capa de texto animada | M |
+| Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ❌ | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
+| Difuminar caras con seguimiento | D (2024) | ❌ | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
+| Mejora de fotos con ajuste automático de tono | D | 🟡 (plan: auto-niveles; no implementado) | Auto-niveles/CLAHE en el normalizador | S |
+| Coincidencia de tono entre dos fotos (Shot Match) | D (histórico) | ❌ | Transferencia de histograma entre vecinas | S |
+| Elección de música según las fotos | – | ❌ (MAGIX no lo tiene) | Embeddings de ambiente + etiquetas de las canciones | L |
+
+## 3. Guion gráfico y línea de tiempo
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Guion gráfico (tarjetas) con reordenar arrastrando | D | ✅ (paso 2, 01/12/2026) | – | – |
+| Línea de tiempo multipista (8 pistas: foto, vídeo, texto, audio) | D (histórico) | ❌ (solo guion y carril de música; modelo `tracks.visual`) | Añadir pistas de texto/audio/superposición al modelo y a la UI | XL (3–4 h) |
+| Selección múltiple, copiar/pegar, borrar con aviso | D | 🟡 (selección múltiple y borrar con deshacer; falta copiar y pegar) | Copiar/pegar clips en `edit.ts` | S |
+| Deshacer/rehacer y autoguardado | D | ✅ (paso 2) | – | – |
+| Duración por foto con bloqueo | D | ✅ (paso 2) | – | – |
+| Recorte de vídeo (entrada/salida) y volumen | D | ✅ (paso 2) | – | – |
+| Dividir un clip de vídeo en dos | D | ❌ | `split` en el modelo y botón en el inspector | S |
+| Velocidad del vídeo: cámara lenta/rápida | D | ❌ | Campo `speed` por clip; `setpts` y `atempo`; interpolación con RIFE si se quiere suave | M |
+| Congelar fotograma | D | ❌ | Extraer fotograma como foto con duración | S |
+| Estabilización de vídeo | D | ❌ (en el plan) | vid.stab (dos pasadas en ffmpeg) al normalizar | M |
+| Zoom y encuadre sobre el vídeo (recorte/Ken Burns en vídeo) | D | ❌ | Reutilizar el rectángulo de encuadre del renderizador también para vídeo | M |
+| Rotar/voltear clips | D | 🟡 (EXIF automático; sin giro manual) | Campo `rotate` por clip | S |
+| Vista previa en tiempo real | D | ✅ (mismo renderizador WebGL2 que la exportación) | – | – |
+| Pegar efectos a varias escenas a la vez | D | ❌ | Aplicar propiedades a la selección múltiple | S |
+| Tamaño de proyecto y relación de aspecto (16:9, 9:16, 1:1) | D | 🟡 (16:9 en el montaje; la exportación vertical 9:16 ya existe, falta 1:1 y editar en vertical) | Parámetro de lienzo en el plan y el renderizador | M |
+
+## 4. Transiciones
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Biblioteca de transiciones (fundidos, cortinillas, disoluciones animadas) | D | ✅ (123 con GLSL de gl-transitions; MAGIX no publica el número) | – | – |
+| Transiciones 3D | D (introducción 3D) | 🟡 (cubo, giro y similares de gl-transitions; no 3D con perspectiva real) | Escribir 5–10 shaders propios (cubo, página, puerta) | M |
+| Duración de transición configurable | D | ✅ | – | – |
+| Elegir transición por escena | D | ✅ (rejilla con vista previa viva, nombres en castellano, familias y buscador; lote 1) | – | – |
+| Aleatorio con estilo, sin repetir seguidas, fijar lo que gusta | D | ✅ (y semilla) | MAGIX no deja fijar el resto | – |
+| Intros y finales («outros») animados | D | 🟡 (diapositiva de apertura con población y fecha; sin créditos finales) | Plantilla de cierre y créditos | M |
+| Transiciones personalizadas | D | 🟡 (se pueden añadir shaders a mano; sin editor) | Carpeta de shaders del usuario | S |
+
+## 5. Efectos, color y estilo
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Cámara: zoom, giro y barrido (Ken Burns) | D | ✅ (manual y automático hacia caras) | Ya mejor que MAGIX | – |
+| Corrección de color y brillo/contraste/saturación manual | D | ❌ | Uniformes en el shader (exposición, contraste, saturación, temperatura) | M |
+| Filtros y LUT de color (estilos, blanco y negro, sepia) | D | ❌ | Soporte `.cube` en WebGL2 y paquete de filtros | M |
+| Optimización de imagen automática | D | 🟡 (plan; sin hacer) | Auto-niveles al normalizar | S |
+| Recorte y cuadro de foto | D | 🟡 (encuadre del Ken Burns; no recorte libre) | Rectángulo de recorte fijo en el inspector | S |
+| Desenfoque y ambiente de fondo para bandas negras | D (histórico) | ✅ (fondo desenfocado para verticales) | – | – |
+| Máscaras y recortes con forma | D | ❌ | Máscaras alfa en el compositor (círculo, corazón, degradado) | L |
+| Chroma key (pantalla verde) | D (2024) | ❌ | Shader de clave de color en la capa de vídeo | M |
+| Foto sobre foto, imagen en imagen y collage | D | ❌ | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
+| Marcos, adornos y pegatinas | D | ❌ | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
+| Efectos de partículas y luz (brillo, nieve, destellos) | D | ❌ | Capa de partículas en el renderizador | L |
+| Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | ❌ | Pasadas de shader por clip | M |
+| Más de 1.500 efectos, sonidos y rutas | D | ❌ (123 transiciones, sin biblioteca de efectos) | Paquetes por categorías; el valor está en los más usados, no en el número | XL |
+| Mapa animado del viaje (Travel Maps) | D | ❌ (en el plan §3.3) | MapLibre GL con teselas OpenStreetMap, ruta por GPS de las fotos (hay GPS y geocodificación) | L |
+| Superposición de datos GPS / ruta en vídeo | – | ❌ | Mismo mapa, ruta desde los GPX o EXIF | M |
+| Temas y plantillas de estilo completas | D | 🟡 (3 estilos de ritmo y transiciones; sin tipografía ni color) | Tema = tipografía, color, transiciones, música; JSON | M |
+| Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | ❌ | Real-ESRGAN + restauración de caras GFPGAN | L |
+
+## 6. Títulos y texto
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Títulos y rótulos sobre cualquier escena | D | ❌ (solo portada y títulos de capítulo) | Capa de texto en el modelo y el renderizador con fuente, color, posición | L |
+| Plantillas de título (rótulos, esquinas, tercio inferior) | D | ❌ | 8–10 plantillas con animación de entrada/salida | L |
+| Animaciones de texto profesionales | P (Heroglyph V5) | ❌ | Animaciones por letra/palabra en el shader (fundido, subida, escritura) | L |
+| Créditos finales con desplazamiento | P (Heroglyph) | ❌ | Plantilla de créditos con texto largo | M |
+| Título de apertura con lugar y fecha automáticos | – (MAGIX no lo hace solo) | ✅ (diapositiva de apertura, GPS sin conexión, editable) | – | – |
+| Fechas y lugares automáticos por escena | – | 🟡 (datos disponibles; solo en portada y capítulos) | Rótulo opcional «lugar · fecha» por capítulo | S |
+| Subtítulos con palabra resaltada | D (2026) | ❌ | Ver sección 2 | M |
+| Texto pegado a un objeto en movimiento | D (2024) | ❌ | Ver seguimiento de objetos | L |
+
+## 7. Audio
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Música de fondo con varias canciones y fundido cruzado | D | ✅ (lista de canciones, acrossfade) | – | – |
+| Carril de música con onda, reordenar canciones | D | ✅ (paso 2; lote 1: los capítulos siguen a las fotos al reordenar o quitar canciones) | – | – |
+| Ajustar música a la duración de la película | D | ✅ (recorta en tiempo fuerte con fundido) | – | – |
+| Bajar música cuando hay voz (ducking) | D | ✅ (sidechaincompress) | – | – |
+| Normalización de volumen | D | ✅ (EBU R128 en dos pasadas en los ficheros finales: -16 LUFS MP4, -14 YouTube, -23 disco; lote 1) | – | – |
+| Fundidos por pista y volumen por clip | D | 🟡 (volumen de vídeo; fundidos solo automáticos) | Exponer fundidos y volumen por clip | S |
+| Varias pistas de audio paralelas (música, original, voz, efectos) | D | ❌ en la edición (el disco sí lleva varias pistas) | Pistas de audio en el modelo, con volumen y fundidos | L |
+| Grabar voz en off con el micrófono | D | ❌ | `MediaRecorder` en Electron, a un clip de audio en el proyecto | M |
+| Biblioteca de música y sonidos incluidos | D | ❌ | Paquete CC0/CC-BY local con créditos | M |
+| Efectos de sonido (clics, aplausos, ambientes) | D | ❌ | Biblioteca CC0 (Freesound CC0, Sonniss GDC) en la pista de efectos | M |
+| Reducción de ruido de la voz/vídeo | – (no en la ficha) | ❌ | rnnoise o filtro `arnndn` de ffmpeg | S |
+| Ecualizador y efectos de audio | D | ❌ | Filtros ffmpeg (`equalizer`, `compand`) en pista | M |
+| Mezcla con sonido original del vídeo | D | ✅ | – | – |
+
+## 8. Salida
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Exportar MP4 H.264 hasta 4K | D | ✅ (1080p/4K, VAAPI/NVENC) | – | – |
+| Exportar HEVC | D (con tarifa) | ✅ (perfil «Más pequeño», x265 / NVENC / VAAPI; lote 1) | – | – |
+| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (solo MP4) | Contenedores ffmpeg; prioridad baja | S |
+| Perfiles para móvil, TV y tableta | D | ✅ (Alta calidad, Más pequeño, Para el móvil, YouTube 4K, Personalizado; lote 1) | – | – |
+| Vídeo vertical 9:16 para móvil | D | ✅ (reencuadre de cada foto con zoom a las caras y textos con márgenes seguros; lote 1) | – | – |
+| Subida a YouTube y redes | D | ❌ | `youtube-upload`/API OAuth; o solo preset + fichero | M |
+| Media Share (compartir en línea) | D | ❌ | Fuera de alcance (local y privado); enlace por servidor propio si hace falta | – |
+| Exportar fotogramas sueltos (JPEG, BMP) | D | ❌ | Botón «guardar fotograma» | S |
+| Blu-ray con menú | D | ✅ (ISO con HDMV) | – | – |
+| Blu-ray Ultra HD 4K | – (MAGIX no lo da) | ✅ (UHD sin cifrar, sin probar en reproductor) | – | – |
+| DVD con menú | D | ❌ (en el plan) | `dvdauthor` + `spumux` desde el mismo modelo de disco | L |
+| AVCHD | D | ❌ | tsMuxer con estructura AVCHD en DVD/BD-R | M |
+| Grabar disco directamente | D | ✅ (desde la app: comprobación del disco, velocidad, progreso y verificación; probado solo en simulación, nunca en una grabadora real; lote 1) | – | – |
+| Reproducción en TV desde USB/NAS | D | ✅ (MP4) | – | – |
+| Varias películas en un disco | D | ✅ | – | – |
+| Disco con HDR10 | – | ❌ | Solo con material HDR; ver `bluray/UHD.md` | L |
+| Salida 8K | D (recomendado) | ❌ | No hace falta | – |
+
+## 9. Menús de disco
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Plantillas de menú animadas | D | 🟡 (un diseño generado, sin elegir) | 5–6 diseños con Skia (ya en `MenuPainter`) | M |
+| Menú de capítulos con miniaturas | D | ✅ | – | – |
+| Menú de audio (varias pistas) | D | ✅ | – | – |
+| Fondo de menú animado con música | D | ❌ (menú estático) | Vídeo de fondo en bucle en el IG/PG; riesgo de compatibilidad | L |
+| Personalizar textos, botones y colores | D | ❌ | Opciones de tema en `MenuLayout` y editor en la app | M |
+| Editor visual de menú | D | ❌ (en el plan) | Lienzo en la app que escribe `MenuLayout` | L |
+| Simulador del menú antes de grabar | – | ✅ (simulador de OpenBDAuth) | – | – |
+| Vista previa del disco dentro de la app | D | ❌ | Mostrar capturas del simulador en el diálogo | M |
+
+## 10. Rendimiento y plataforma
+
+| Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
+|---|---|---|---|---|
+| Aceleración por GPU en la exportación | D | ✅ (NVENC/VAAPI) | – | – |
+| Vista previa fluida con proxies | D | ✅ | – | – |
+| Proyecto de miles de fotos | D | 🟡 (probado con fixtures; falta medir 5.000+) | Prueba de carga con carpeta real | M |
+| Instalador | D | ✅ (AppImage con `npm run app:dist`, servidor .NET dentro; falta probarlo en otra máquina; lote 1) | – | – |
+| Windows y macOS | D (solo Windows) | ❌ (solo Linux, decisión) | No aplica | – |
+| Requiere internet y licencia | D | ✅ no la necesita | – | – |
+
+## Dónde Muninn ya supera a MAGIX
+
+- **Montaje automático de verdad:** carpeta y canciones, y sale una película. MAGIX tiene asistente, pero la selección de fotos (cribado, duplicados, ráfagas) es de Plus y no explica sus decisiones. Muninn lo hace todo y dice por qué («¿Por qué esta foto?», cajón «Fuera» con el motivo).
+- **Cortes al pulso de verdad:** beat_this ONNX con ajuste a tiempos fuertes; la duración de la película se adapta a la música.
+- **Ken Burns inteligente:** el zoom va hacia las caras y nunca corta cabezas, con encuadre manual si se quiere.
+- **Diapositiva de apertura automática** con población (GPS sin conexión) y fecha. En MAGIX hay que escribirla.
+- **Aleatorio con control:** semilla, «Variar» y fijar escenas o transiciones que gustan para regenerar solo el resto.
+- **IA local y privada** sin créditos ni límites (MAGIX cobra o limita caracteres/horas y exige nube para varias funciones).
+- **Blu-ray Ultra HD 4K con menú**, varias películas y varias pistas de audio; MAGIX llega a Blu-ray 1080 y AVCHD.
+- **Vista previa idéntica a la salida** (mismo renderizador WebGL2) y proyecto en JSON legible.
+- **Vídeos HDR de iPhone a SDR** bien mapeados.
+- **Sin suscripción, sin cuenta, funciona en Linux.**

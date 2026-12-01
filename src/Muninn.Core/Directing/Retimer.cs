@@ -60,6 +60,7 @@ public static class Retimer
             }
         }
 
+        var musicTrimmed = false;
         List<PlaylistEntry> entries;
         double[] ends;
         double crossfade;
@@ -84,16 +85,34 @@ public static class Retimer
             }
             else
             {
-                // Fit to the music the project already has.
+                // Automatic pace, as when the film was created: when the music the film has is longer than the pictures need at the style's pace,
+                // whole trailing songs go first and the last one is trimmed on a downbeat (instead of stretching every photo). Music is never added back.
+                var sources = music.Songs.Select(s => Math.Max(0, files.IndexOf(s.File))).ToList();
+                var inputs = music.Songs.Select((s, k) => songs[sources[k]].Song with { Duration = s.Duration }).ToList();
+                var analyses = sources.Select(i => songs[i].Analysis).ToList();
+                var used = music.Songs.Select(s => s.Duration).ToArray();
+                crossfade = inputs.Count > 1 ? music.Crossfade : 0;
+                var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (items.Count(i => i.Kind == CutKind.Flexible) * style.PaceSeconds);
+                var musicTotal = used.Sum() - ((inputs.Count - 1) * crossfade);
+                if (musicTotal - ideal > Math.Max(8.0, 3 * style.PaceSeconds))
+                {
+                    var trimmed = Directing.Director.TrimMusic(inputs, analyses, crossfade, ideal);
+                    if (trimmed.Songs.Count < inputs.Count || trimmed.Used[^1] < inputs[trimmed.Songs.Count - 1].Duration - 0.01)
+                    {
+                        used = trimmed.Used;
+                        sources = sources.Take(used.Length).ToList();
+                        crossfade = used.Length > 1 ? crossfade : 0;
+                        musicTrimmed = true;
+                    }
+                }
+
                 entries = new List<PlaylistEntry>();
                 var start = 0.0;
-                for (var k = 0; k < music.Songs.Count; k++)
+                for (var k = 0; k < used.Length; k++)
                 {
-                    var source = Math.Max(0, files.IndexOf(music.Songs[k].File));
-                    var used = music.Songs[k].Duration;
-                    var isLast = k == music.Songs.Count - 1;
-                    entries.Add(new PlaylistEntry(k, source, songs[source].Song, songs[source].Analysis, start, used, used - (isLast ? 0 : crossfade)));
-                    start += used - crossfade;
+                    var isLast = k == used.Length - 1;
+                    entries.Add(new PlaylistEntry(k, sources[k], songs[sources[k]].Song, songs[sources[k]].Analysis, start, used[k], used[k] - (isLast ? 0 : crossfade)));
+                    start += used[k] - crossfade;
                 }
             }
 
@@ -184,45 +203,20 @@ public static class Retimer
             newClips.Add(clips[i] with { Duration = duration, Transition = transition });
         }
 
-        // Chapters follow the clip (or the song) they were attached to.
-        var chapters = new List<Chapter>();
-        var distinct = files.Count;
-        var songChapters = distinct > 1 && film.Chapters.Count == distinct;
-        for (var c = 0; c < film.Chapters.Count; c++)
-        {
-            var old = film.Chapters[c];
-            double time;
-            if (songChapters)
-            {
-                // A song that no longer plays (the music was trimmed shorter) loses its chapter.
-                var entry = entries.FirstOrDefault(e => e.SourceIndex == c);
-                if (entry is null)
-                {
-                    continue;
-                }
-
-                time = entry.Start;
-            }
-            else
-            {
-                var index = 0;
-                var oldStarts = TimelineResolver.ClipStarts(film);
-                for (var i = 0; i < oldStarts.Length; i++)
-                {
-                    if (oldStarts[i] <= old.Time + 0.01)
-                    {
-                        index = i;
-                    }
-                }
-
-                time = old.Time <= 0.01 ? 0 : starts[index];
-            }
-
-            chapters.Add(old with { Time = Directing.Director.Round(time) });
-        }
+        // Chapters: one per song (several songs) take their title from the pictures that now play during the song, so reordering,
+        // adding or removing songs never leaves a title on the wrong part of the film; the others follow the clip they were attached to.
+        var oldStarts = TimelineResolver.ClipStarts(film);
+        var perSong = film.Chapters.Count > 0 && (film.Chapters.Any(c => c.Song is not null) || (files.Count > 1 && film.Chapters.Count == files.Count));
+        var chapters = perSong ? SongChapters(film, files, entries, clips, starts, oldStarts) : FollowClips(film, starts, oldStarts);
 
         var titles = film.Titles;
-        if (titles.Count == film.Chapters.Count && chapters.Count == film.Chapters.Count && titles.All(t => t.Kind == TitleKind.ChapterCard))
+        var cardsFollowChapters = titles.Count > 0 && titles.All(t => t.Kind == TitleKind.ChapterCard);
+        if (cardsFollowChapters && perSong)
+        {
+            var length = titles[0].Duration;
+            titles = chapters.Select(ch => new TextOverlay { Text = ch.Title, Start = Directing.Director.Round(Math.Max(ch.Time + 0.8, oldIntro is not null ? lead + 0.8 : 0)), Duration = length, Kind = TitleKind.ChapterCard }).ToList();
+        }
+        else if (cardsFollowChapters && titles.Count == film.Chapters.Count && chapters.Count == film.Chapters.Count)
         {
             titles = titles.Select((t, i) => t with { Start = Directing.Director.Round(Math.Max(chapters[i].Time + 0.8, oldIntro is not null ? lead + 0.8 : 0)) }).ToList();
         }
@@ -243,7 +237,79 @@ public static class Retimer
             Titles = titles,
             Intro = intro,
             Timing = timing,
-            FadeOut = Math.Min(2.0, totalDuration / 4),
+            FadeOut = Math.Min(musicTrimmed ? 3.0 : 2.0, totalDuration / 4),
         };
+    }
+
+    private static List<Chapter> FollowClips(Film film, double[] starts, double[] oldStarts)
+    {
+        var chapters = new List<Chapter>();
+        foreach (var old in film.Chapters)
+        {
+            var index = 0;
+            for (var i = 0; i < oldStarts.Length; i++)
+            {
+                if (oldStarts[i] <= old.Time + 0.01)
+                {
+                    index = i;
+                }
+            }
+
+            chapters.Add(old with { Time = Directing.Director.Round(old.Time <= 0.01 ? 0 : starts[index]) });
+        }
+
+        return chapters;
+    }
+
+    /// <summary>One chapter per distinct song, at the time it starts playing. Its title is that of the old chapter most of its pictures belonged to.</summary>
+    private static List<Chapter> SongChapters(Film film, IReadOnlyList<string> files, IReadOnlyList<PlaylistEntry> entries, IReadOnlyList<Clip> clips, double[] starts, double[] oldStarts)
+    {
+        var oldChapters = film.Chapters.OrderBy(c => c.Time).ToList();
+        int OwnerOf(int clip)
+        {
+            var owner = 0;
+            for (var c = 0; c < oldChapters.Count; c++)
+            {
+                if (oldChapters[c].Time <= oldStarts[clip] + 0.01)
+                {
+                    owner = c;
+                }
+            }
+
+            return owner;
+        }
+
+        // First play of every distinct song, in time order.
+        var firsts = entries.GroupBy(e => e.SourceIndex).Select(g => g.OrderBy(e => e.Start).First()).OrderBy(e => e.Start).ToList();
+        var chapters = new List<Chapter>();
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        for (var k = 0; k < firsts.Count; k++)
+        {
+            var from = k == 0 ? double.NegativeInfinity : firsts[k].Start - 0.01;
+            var to = k == firsts.Count - 1 ? double.PositiveInfinity : firsts[k + 1].Start - 0.01;
+            var votes = new Dictionary<int, double>();
+            for (var i = 0; i < clips.Count; i++)
+            {
+                if (starts[i] >= from && starts[i] < to)
+                {
+                    var owner = OwnerOf(i);
+                    votes[owner] = votes.GetValueOrDefault(owner) + clips[i].Duration;
+                }
+            }
+
+            var winner = votes.Count > 0 ? votes.OrderByDescending(v => v.Value).ThenBy(v => v.Key).First().Key : -1;
+            var title = winner >= 0 ? oldChapters[winner].Title : null;
+
+            // A title already used by an earlier chapter becomes "Parte N", unless nothing moved (the chapter keeps its own place and title).
+            if (title is null || (!used.Add(title) && winner != k))
+            {
+                title = $"Parte {k + 1}";
+                used.Add(title);
+            }
+
+            chapters.Add(new Chapter(title, k == 0 ? 0 : Directing.Director.Round(firsts[k].Start), files[firsts[k].SourceIndex]));
+        }
+
+        return chapters;
     }
 }

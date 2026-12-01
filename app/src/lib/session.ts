@@ -21,6 +21,8 @@ export interface Session {
   /** Grows with every new preview, so the player knows when to start over. */
   version: number;
   saveState: SaveState;
+  /** True while a new music mix is being built; the preview keeps playing the previous one. */
+  audioUpdating: boolean;
   path: string | null;
   canUndo: boolean;
   canRedo: boolean;
@@ -41,6 +43,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const [preview, setPreview] = useState<PreviewReply>(initial.preview);
   const [version, setVersion] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [audioUpdating, setAudioUpdating] = useState(false);
+  const audioSequence = useRef(0);
+  const audioJob = useRef<CallHandle<unknown> | null>(null);
   const [path, setPath] = useState<string | null>(initial.path);
   const pathRef = useRef(initial.path);
   const sequence = useRef(0);
@@ -51,7 +56,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   useEffect(
     () => () => {
       sequence.current++;
+      audioSequence.current++;
       running.current?.cancel();
+      audioJob.current?.cancel();
     },
     [],
   );
@@ -95,7 +102,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
           }
         }
         const t1 = performance.now();
-        const prep = rpc<PreviewReply>('preview.prepare', { project, width: 960 });
+        // The picture is ready first; a new music mix (6-15 s) is built in the background and the preview plays the previous mix meanwhile.
+        const prep = rpc<PreviewReply>('preview.prepare', { project, width: 960, deferAudio: true });
         running.current = prep;
         const fresh = await prep.promise;
         if (mine !== sequence.current) {
@@ -103,8 +111,33 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         }
         setHistory((h) => replacePresent(h, project));
         historyRef.current = replacePresent(historyRef.current, project);
-        setPreview(fresh);
+        const pending = fresh.audioPending ?? null;
+        setPreview((old) => (pending ? { ...fresh, audio: old.audio } : fresh));
         setVersion((v) => v + 1);
+        audioJob.current?.cancel();
+        const myAudio = ++audioSequence.current;
+        if (pending) {
+          setAudioUpdating(true);
+          const job = rpc<{ audio: string }>('preview.audio', { path: pending });
+          audioJob.current = job;
+          void job.promise
+            .then((r) => {
+              if (myAudio === audioSequence.current) {
+                setPreview((p) => ({ ...p, audio: r.audio }));
+                setAudioUpdating(false);
+              }
+            })
+            .catch((e: unknown) => {
+              if (myAudio === audioSequence.current) {
+                setAudioUpdating(false);
+                if (!isCancelled(e)) {
+                  toast.error('No se ha podido actualizar la música', { description: errorMessage(e) });
+                }
+              }
+            });
+        } else {
+          setAudioUpdating(false);
+        }
         const t2 = performance.now();
         await persist(project);
         console.debug(`[perf] update ${Math.round(t1 - t0)} ms, preview ${Math.round(t2 - t1)} ms, save ${Math.round(performance.now() - t2)} ms`);
@@ -182,6 +215,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     preview,
     version,
     saveState,
+    audioUpdating,
     path,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,

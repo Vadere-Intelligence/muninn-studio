@@ -20,22 +20,38 @@ export function findVaapiDevice(): string {
   return '/dev/dri/renderD128';
 }
 
-/** ffmpeg arguments that encode raw RGBA frames from stdin (bottom-up rows) into a video-only MP4. */
-export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefined, crf: number): string[] {
+/** Quality offsets: `crf` is the x264-equivalent quality; HEVC reaches it with a higher number (and about half the bitrate). */
+const HEVC_OFFSET = { software: 4, nvenc: 5, vaapi: 6 } as const;
+
+/** ffmpeg arguments that encode raw RGBA frames from stdin (bottom-up rows) into a video-only MP4 (H.264 or HEVC). */
+export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefined, crf: number, codec: string = 'h264'): string[] {
   const rate = `${plan.fps.num}/${plan.fps.den}`;
+  const hevc = codec === 'hevc' || codec === 'h265';
+  if (!hevc && codec !== 'h264') {
+    throw new Error(`Unknown --codec '${codec}' (use h264 or hevc)`);
+  }
   const args = [
     '-v', 'error', '-y',
     '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${plan.width}x${plan.height}`, '-framerate', rate, '-i', '-',
   ];
   const convert = 'vflip,scale=out_color_matrix=bt709:out_range=tv';
   if (hw === 'vaapi') {
-    args.push('-vaapi_device', findVaapiDevice(), '-vf', `${convert},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-qp', String(crf + 2));
+    args.push('-vaapi_device', findVaapiDevice(), '-vf', `${convert},format=nv12,hwupload`, '-c:v', hevc ? 'hevc_vaapi' : 'h264_vaapi', '-qp', String(crf + (hevc ? HEVC_OFFSET.vaapi : 2)));
   } else if (hw === 'nvenc') {
-    args.push('-vf', `${convert},format=yuv420p`, '-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', String(crf + 1), '-b:v', '0');
+    args.push('-vf', `${convert},format=yuv420p`, '-c:v', hevc ? 'hevc_nvenc' : 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', String(crf + (hevc ? HEVC_OFFSET.nvenc : 1)), '-b:v', '0');
   } else if (hw === undefined || hw === '') {
-    args.push('-vf', `${convert},format=yuv420p`, '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf));
+    args.push('-vf', `${convert},format=yuv420p`);
+    if (hevc) {
+      args.push('-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf + HEVC_OFFSET.software), '-x265-params', 'log-level=error');
+    } else {
+      args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf));
+    }
   } else {
     throw new Error(`Unknown --hw '${hw}' (use vaapi or nvenc)`);
+  }
+  if (hevc) {
+    // Apple players and most TVs only open HEVC in MP4 with the hvc1 tag.
+    args.push('-tag:v', 'hvc1');
   }
   args.push(
     '-r', rate,

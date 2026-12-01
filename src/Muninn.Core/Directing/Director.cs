@@ -375,7 +375,7 @@ public static partial class Director
 
             var songPaths = slots.Where(sl => sl.Song == i).Select(sl => sl.Media.Path).Distinct(StringComparer.Ordinal).ToList();
             var described = ChapterTitles.Describe(songPaths.Select(path => insights?.Meta(path)).OfType<ChapterMeta>().ToList());
-            chapters.Add(new Chapter(described ?? $"Parte {i + 1}", Round(starts[i])));
+            chapters.Add(new Chapter(described ?? $"Parte {i + 1}", Round(starts[i]), songList[i].File));
         }
 
         // Chapter rule: several songs = one chapter per song; a single song = the analysis' suggested chapters
@@ -478,7 +478,7 @@ public static partial class Director
     /// Plays the songs in order until the wanted length: whole trailing songs are dropped, the last kept one is trimmed on the downbeat
     /// nearest to the end (a last song that would play less than 20 s is dropped and the one before plays in full).
     /// </summary>
-    private static (List<SongInput> Songs, List<BeatAnalysis> Analyses, double[] Used) TrimMusic(List<SongInput> songs, List<BeatAnalysis> analyses, double crossfade, double length)
+    internal static (List<SongInput> Songs, List<BeatAnalysis> Analyses, double[] Used) TrimMusic(List<SongInput> songs, List<BeatAnalysis> analyses, double crossfade, double length)
     {
         const double MinTail = 20.0;
         var keptSongs = new List<SongInput>();

@@ -210,3 +210,16 @@ public class IntroDirectorTests
         Assert.Equal("A mano", again.Films[0].Intro!.Place);
     }
 }
+
+public class IntroTitleTests
+{
+    [Fact]
+    public void TitleJoinsPlaceAndDate()
+    {
+        Assert.Equal("Maracaibo · 2006–2026", IntroText.Title(new Intro { Enabled = true, Place = "Maracaibo", Date = "2006–2026" }));
+        Assert.Equal("Gijón", IntroText.Title(new Intro { Enabled = true, Place = " Gijón ", Date = null }));
+        Assert.Null(IntroText.Title(new Intro { Enabled = false, Place = "Gijón" }));
+        Assert.Null(IntroText.Title(new Intro { Enabled = true }));
+        Assert.Null(IntroText.Title(null));
+    }
+}

@@ -276,7 +276,8 @@ public sealed record Ducking
     public double ReleaseMs { get; init; } = 700;
 }
 
-public sealed record Chapter(string Title, double Time);
+/// <param name="Song">Music file the chapter was made for (one chapter per song); null for chapters that follow the pictures (day / place / theme).</param>
+public sealed record Chapter(string Title, double Time, string? Song = null);
 
 public enum TitleKind
 {

@@ -353,6 +353,7 @@ public sealed class DiscBuilder
                     Crf = options.Crf,
                     FilmId = film.Id,
                     KeepWork = true,
+                    Loudness = LoudnessSpec.Disc,
                 },
                 m => log("  " + m),
                 ct).ConfigureAwait(false);
@@ -365,7 +366,7 @@ public sealed class DiscBuilder
             var audioOriginal = Path.Combine(renderDir, "original.wav");
             if (hasOriginal)
             {
-                await AudioMixer.MixAsync(film, plan, audioOriginal, ct, AudioMix.OriginalOnly).ConfigureAwait(false);
+                await AudioMixer.MixTwoPassAsync(film, plan, audioOriginal, LoudnessSpec.Disc, ct, AudioMix.OriginalOnly, m => log("  " + m)).ConfigureAwait(false);
             }
 
             var videoTask = uhd

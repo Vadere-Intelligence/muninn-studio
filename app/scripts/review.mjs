@@ -29,6 +29,8 @@ const page = await app.firstWindow();
 page.on('console', (m) => console.log(`[ui:${m.type()}] ${m.text()}`));
 page.on('pageerror', (e) => console.log(`[ui:error] ${e.message}`));
 await page.waitForLoadState('domcontentloaded');
+// The first-run check screen (shown on a fresh profile): go through it.
+await page.getByRole('button', { name: 'Empezar' }).click({ timeout: 6000 }).catch(() => undefined);
 
 const size = async (w, h) => {
   await app.evaluate(({ BrowserWindow }, [cw, ch]) => {

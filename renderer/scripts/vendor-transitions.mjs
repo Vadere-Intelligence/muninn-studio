@@ -18,6 +18,9 @@ const PERMISSIVE = /^(MIT|BSD[ -]?[23][ -]?Clause|BSD|ISC|Apache[- ]?2(\.0)?|Unl
 const blockedPath = path.join(here, 'blocked-transitions.json');
 const blocked = existsSync(blockedPath) ? JSON.parse(readFileSync(blockedPath, 'utf8')) : {};
 
+// Spanish display names and picker families (single source for the app and the server).
+const labels = JSON.parse(readFileSync(path.join(root, 'renderer', 'src', 'transition-labels.es.json'), 'utf8'));
+
 const kept = [];
 const excluded = [];
 for (const t of all) {
@@ -36,6 +39,8 @@ const lib = kept.map((t) => ({
   name: t.name,
   license: t.license,
   author: t.author,
+  labelEs: labels[t.name]?.label ?? null,
+  family: labels[t.name]?.family ?? null,
   tags: t.tags ?? [],
   params: Object.fromEntries(
     Object.entries(t.paramsTypes).map(([k, type]) => [k, { type, default: t.defaultParams[k] }]),
@@ -61,6 +66,10 @@ writeFileSync(
     1,
   ) + '\n',
 );
+const unlabeled = lib.filter((t) => !t.labelEs).map((t) => t.name);
+if (unlabeled.length > 0) {
+  throw new Error('Transitions without a Spanish label in renderer/src/transition-labels.es.json: ' + unlabeled.join(', '));
+}
 console.log(`transitions: kept ${kept.length}, excluded ${excluded.length}`);
 for (const e of excluded) {
   console.log(`  excluded ${e.name}: ${e.reason}`);

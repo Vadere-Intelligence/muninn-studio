@@ -180,7 +180,7 @@ public sealed partial class AppMethods
         var list = TransitionCatalog.Default.All.Select(t =>
         {
             var weights = new { soft = soft.WeightOf(t), travel = travel.WeightOf(t), energetic = energetic.WeightOf(t) };
-            return new { name = t.Name, tags = t.Tags, weights, banned = weights.soft <= 0 && weights.travel <= 0 && weights.energetic <= 0 };
+            return new { name = t.Name, labelEs = t.LabelEs ?? t.Name, family = t.Family ?? "Efectos", tags = t.Tags, weights, banned = weights.soft <= 0 && weights.travel <= 0 && weights.energetic <= 0 };
         }).ToList();
         return Task.FromResult<object?>(new { transitions = list });
     }
@@ -301,7 +301,17 @@ public sealed partial class AppMethods
         var present = film.Tracks.Visual.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
         var added = new List<(MediaItem Media, Clip Clip)>();
         var ids = film.Tracks.Visual.Select(c => c.Id).ToList();
-        foreach (var source in p.Sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)))
+        var fresh = p.Sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)).ToList();
+        foreach (var source in fresh)
+        {
+            RequireFile(source);
+        }
+
+        // Face / saliency framing for the photos the user adds (cached by file hash, so a photo seen before is free).
+        var insights = p.UseAi
+            ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false)
+            : new Dictionary<string, PhotoInsight>();
+        foreach (var source in fresh)
         {
             RequireFile(source);
             if (!MediaProbe.IsPhoto(source) && !MediaProbe.IsVideo(source))
@@ -312,7 +322,7 @@ public sealed partial class AppMethods
             var media = MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ctx.Cancellation).ConfigureAwait(false));
             var id = ProjectEditor.NextClipId(ids);
             ids.Add(id);
-            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count)));
+            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count, insights.GetValueOrDefault(source))));
         }
 
         var existing = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);

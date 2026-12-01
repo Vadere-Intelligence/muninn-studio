@@ -39,26 +39,32 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `project.open` | `{ path }` | `{ project, plan }` |
 | `project.save` | `{ path, project }` | `{ path }` |
 | `project.retime` | `{ project, timing?, targetDuration?, useAi? }` | `{ project, plan }` |
-| `preview.prepare` | `{ project, width? }` (default 960) | `{ plan, audio, thumbnails }` |
+| `preview.prepare` | `{ project, width?, deferAudio? }` (default 960) | `{ plan, audio, audioPending, thumbnails }` |
+| `preview.audio` | `{ path }` (the `audioPending` of a deferred prepare) | `{ audio }` |
 | `media.list` | `{ folder }` | `{ photos[], videos[] }` |
 | `media.thumbnail` | `{ path, size?, at? }` (240 px) | `{ path }` (cached JPEG) |
-| `render.start` | `{ project, out, resolution?, hw?, crf? }` | `{ videoPath, chaptersPath, seconds, fps }` |
+| `render.start` | `{ project, out, resolution?, hw?, crf?, codec?, fps?, loudness? }` | `{ videoPath, chaptersPath, seconds, fps }` |
 | `render.cancel` | none | `{ cancelled }` |
 | `media.songs` | `{ files[] }` | `{ songs: [{ file, title, artist \| null, duration }] }` |
 | `media.waveform` | `{ file, buckets? }` (400, 8..4000) | `{ peaks[], duration }` |
 | `media.info` | `{ path }` | `{ kind: "photo" \| "video" \| "audio", width, height, duration }` |
-| `transition.list` | none | `{ transitions: [{ name, tags[], weights: { soft, travel, energetic }, banned }] }` |
+| `transition.list` | none | `{ transitions: [{ name, labelEs, family, tags[], weights: { soft, travel, energetic }, banned }] }` |
 | `project.update` | `{ project, durations?, shuffleTransitions?, style?, useAi? }` | `{ project, plan }` |
 | `project.excluded` | `{ project }` | `{ items: [{ source, kind, reasonCodes[], reasons[], duplicateOf?, capturedAt? }] }` |
 | `project.addMedia` | `{ project, sources[], useAi? }` | `{ project, plan }` |
 | `disc.estimate` | `{ films: [{ project? \| path? }], format? }` (`bd` default, `uhd`) | `{ films: [{ name, seconds, bytes }], bytes, media: { key, name, usableBytes } \| null, fits, warnings[] }` |
 | `disc.start` | `{ films: [{ project? \| path? }], out, title?, format?, hw? }` | `{ isoPath, bytes, media: { key, name } \| null, warnings[], problems[], seconds }` |
 | `disc.cancel` | none | `{ cancelled }` |
+| `burn.devices` | none | `{ tool, tools: { growisofs, xorriso, cdrecord }, installHint, dryRun, drives: [{ path, name, writesBluRay, media: { kind, state, capacityBytes, capacityIsNominal, blank, rewritable } \| null }] }` |
+| `burn.start` | `{ iso, device, speed?, verify?, dryRun? }` | `{ dryRun, verified, seconds, tool }` |
+| `burn.cancel` | none | `{ cancelled }` |
+| `system.check` | none | `{ ok, items: [{ id, label, required, ok, detail, hint }] }` |
 
 * `project.new` runs the whole `muninn auto` pipeline (probing, local AI analysis, beat analysis, director) with `progress` notifications. `style` is `soft | travel | energetic`, `timing` is the `films[].timing` block, `intro` is `auto | off`. `plan` is the render plan at the project's own size pointing at the **original** files (cheap to compute; useful for the timeline).
 * `project.retime` re-fits photo and transition times to the music (same as `muninn retime`) without running the director again.
 * `preview.prepare` builds what the editor plays in real time: `plan` is the same plan at preview size, with small proxies as assets (JPEG for photos, short-GOP H.264 for videos), `audio` is the mixed film audio (WAV, same `AudioMixer` as the export), `thumbnails` maps clip id to a 240 px JPEG. Everything is cached, so opening a project again is fast.
-* `render.start` renders the film to MP4 (+ `.chapters.json`) with the export path of the CLI. `resolution` is `720p | 1080p | 2160p | WxH`, `hw` is `nvenc | vaapi | null`. One render at a time; `render.cancel` (or `$/cancel`) stops it.
+* `preview.prepare` with `deferAudio: true` returns as soon as the picture is ready. When the mix is not cached yet, `audio` is null and `audioPending` is the path it will have: the server builds it in the background (one mix at a time, a newer one replaces an older one) and `preview.audio` waits for it. The app keeps playing the previous mix meanwhile ("Actualizando música…"). Without `deferAudio` the call waits for the mix as before. Video proxies are reused when a clip only changes length.
+* `render.start` renders the film to MP4 (+ `.chapters.json`) with the export path of the CLI. `resolution` is `720p | 1080p | 2160p | WxH` (a different shape, e.g. `1080x1920`, reframes every photo's fit and face-aware Ken Burns for that frame; analysis is cached), `codec` is `h264 | hevc`, `fps` overrides the project's frame rate, `loudness` is `file` (-16 LUFS) or `online` (-14 LUFS), `hw` is `auto | nvenc | vaapi | null`: `auto` uses a hardware encoder only if a one-frame test encode works and goes back to the CPU if it fails mid-render. The soundtrack uses two-pass EBU R128 (measure, then apply with the measured values). One render at a time; `render.cancel` (or `$/cancel`) stops it.
 * The render plan JSON is documented by `RenderPlan.cs` and `renderer/src/plan.ts`.
 
 ## Editing (step 2)
@@ -76,11 +82,20 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
   * The intro backdrop becomes the first photo. Music songs with `duration` 0 play in full (the server probes them). Durations, music, chapters, titles and fades follow the new order and the music (automatic mode) or the new pictures (fixed photo time).
   * A film without clips fails with -32602 (`La película no tiene escenas.`).
 * `project.excluded`: `reasons` are plain Spanish, `reasonCodes` stable ids (`blurry`, `dark`, `bright`, `exposure`, `screenshot`, `document`, `meme`, `blank`, `duplicate`, `burst`, `low-score`, `other`). `duplicateOf` is the source of the photo that was kept instead. `capturedAt` is ISO 8601 (EXIF or file date).
-* `project.addMedia`: probes the files, builds clips like the director does (note "Añadida por ti" in `why`), inserts them by capture date, removes them from `excluded` and normalises like `project.update`. Sources that are already in the film are ignored.
+* `project.addMedia`: probes the files, builds clips like the director does (note "Añadida por ti" in `why`; photos go through the face / saliency analysis, cached by file hash, so they get the same smart Ken Burns; videos keep their original sound, ducked, and the film gets its "original" audio track if it had none), inserts them by capture date, removes them from `excluded` and normalises like `project.update`. Sources that are already in the film are ignored.
 * `disc.estimate` / `disc.start` expand every film of every project given (a project object or a project file path). Sizes assume 15 Mbit/s (Blu-ray) or 30 Mbit/s (UHD) video plus 384 kbit/s per AC-3 track, with the play-all copies counted. `disc.start` runs `Muninn.Disc` exactly like `muninn disc` (simulator and click-through included, work folder removed at the end); problems found by the checks come back in `problems` and are not errors. One disc at a time; `disc.cancel` or `$/cancel` stops it.
 
 ## Montage rules the app relies on
 
 * Automatic pace: every style has a pleasant time per photo (soft 5.5 s, travel 4.5 s, energetic 3 s). When the music is longer than the pictures need, whole trailing songs are dropped and the last one is trimmed on a downbeat with a longer fade-out; when it is shorter, the density rules apply as before. Fixed photo time and `targetDuration` are not affected.
-* `project.new` names the project after its intro text (`Place · Date`), or `Mi película`; never after the folder. `songs[].title` / `artist` come from the tags.
+* `project.new` names the project after its intro text (`Place · Date`, `IntroText.Title`), or `Mi película`; never after the folder. The app builds the same title from the edited slide while the name is still the automatic one.
+* Chapters of several songs carry the `song` they were made for. When songs are reordered, added or removed, each song's chapter takes the title of the pictures that now play during it (and the chapter cards follow). In automatic mode the retimer re-applies the pace of project creation after every edit: trailing songs go first and the last one is trimmed on a downbeat when the music is longer than the pictures need; music is never added back. `songs[].title` / `artist` come from the tags.
 * The preview audio is cached by what the mix really depends on (songs, crossfades, fades and the sound of the video clips), so edits that do not touch the sound do not mix it again.
+
+## Disc burning and first-run check (lot 1)
+
+* `burn.devices` reads `/sys/class/block/sr*` and the udev database (`udevadm info --query=property`): nothing is sent to the drive. Media is blank / rewritable / full, with the nominal capacity of its type (25 GB for BD-R and BD-RE) unless a tool reports the real one. Programs are searched in PATH in this order: `growisofs` (package `dvd+rw-tools`), `xorriso` (`libisoburn`), `cdrecord`; with none, `installHint` says what to install.
+* `burn.start` checks the media (Blu-ray writer, BD-R blank or BD-RE, enough room), burns with the first program found (`growisofs -dvd-compat [-speed=N] -Z device=image`) and reads the disc back to compare SHA-256 with the image (`verify`, default true). Progress: `task: "burn"`, stages `burning`, `verifying`, `done`, `done/total` in thousandths. One burn at a time.
+* **Never written during development.** `MUNINN_BURN_DRYRUN=1` turns every burn into a simulation whatever the client sends (the simulated verify reads the image itself, no device is opened); `MUNINN_FAKE_DRIVE=1` lists a pretend blank BD-R and implies the simulation; `MUNINN_NO_BURN_TOOLS=1` pretends no program is installed.
+* `system.check` is what the first-run screen shows: ffmpeg, ffprobe, the exporter, the 8 AI models (required) and the optional parts (hardware encoder, CUDA, GeoNames, libheif, disc tools, burning program), each with a fix hint (Arch package or environment variable).
+* Packaged app: the AppImage carries the self-contained server, the exporter bundle (the app executable also acts as the headless exporter through `MUNINN_RENDERER_MAIN`), `bluray/` scripts and fonts; the server finds them through `MUNINN_ROOT`, `MUNINN_ELECTRON`, `MUNINN_RENDERER_MAIN` and `MUNINN_FONT_DIR`. External parts come from the machine (`MUNINN_MODELS`, `MUNINN_CUDA_LIBS`, `MUNINN_TOOLS`, `MUNINN_GEONAMES`, ffmpeg in PATH).

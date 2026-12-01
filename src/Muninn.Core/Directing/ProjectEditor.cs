@@ -90,12 +90,20 @@ public static class ProjectEditor
             intro = intro with { Backdrop = backdrop };
         }
 
-        var edited = film with { Tracks = film.Tracks with { Visual = clips }, Intro = intro };
+        // A video added by hand with sound needs the "original sound" track, which the director only creates when the first film had one.
+        var audio = film.Tracks.Audio;
+        if (clips.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0) && audio.All(t => t.Kind != AudioTrackKind.Original))
+        {
+            audio = audio.Concat(new[] { new AudioTrack { Id = "original", Kind = AudioTrackKind.Original, Volume = 1.0 } }).ToList();
+        }
+
+        var edited = film with { Tracks = film.Tracks with { Visual = clips, Audio = audio }, Intro = intro };
         return project with { Style = profile.Name, Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
     }
 
     /// <summary>A clip for a photo or video the user adds by hand: same fit and framing rules as the director, a default transition and a note saying it was added by hand.</summary>
-    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed)
+    /// <param name="insight">Face / saliency analysis of the photo: when given, the Ken Burns aims at it like the director's photos do.</param>
+    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed, PhotoInsight? insight = null)
     {
         var style = StyleProfile.Get(styleName);
         var rng = new Prng(seed);
@@ -104,6 +112,12 @@ public static class ProjectEditor
         var outputRatio = (double)output.Width / output.Height;
         var fit = Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
         var why = new List<string> { "Añadida por ti" };
+        var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why);
+        if (isVideo && media.HasAudio)
+        {
+            why.Add("original sound kept; the music ducks under it");
+        }
+
         return new Clip
         {
             Id = id,
@@ -114,10 +128,10 @@ public static class ProjectEditor
             In = 0,
             Duration = isVideo ? Director.Round(Math.Clamp(media.Duration, 1.0, 8.0)) : Director.Round(style.PaceSeconds),
             Fit = fit,
-            KenBurns = isVideo ? null : Director.MakeKenBurns(rng, style),
+            KenBurns = kenBurns,
             Transition = new Transition { Name = Director.PickTransition(TransitionCatalog.Default, style, rng, null), Duration = DefaultTransition(style) },
             HasAudio = isVideo && media.HasAudio,
-            Volume = 0,
+            Volume = isVideo && media.HasAudio ? 1.0 : 0.0,
             Hdr = media.Hdr,
             Why = why,
         };

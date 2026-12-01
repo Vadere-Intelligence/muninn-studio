@@ -9,7 +9,9 @@ using Muninn.Core.Timeline;
 namespace Muninn.Core.Pipeline;
 
 /// <summary>Everything the editor needs to play a film in real time: a render plan that points at small proxies, the mixed audio and one thumbnail per clip.</summary>
-public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails);
+/// <param name="AudioPath">Where the mixed audio is (or will be). Always set.</param>
+/// <param name="AudioReady">False when the mix was deferred (<c>deferAudio</c>) and has not been built yet: call <see cref="PreviewBuilder.EnsureAudioAsync"/>.</param>
+public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails, bool AudioReady = true);
 
 public sealed record PreviewProgress(string Stage, int Done, int Total, string? Current);
 
@@ -35,7 +37,8 @@ public static class PreviewBuilder
         return TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
     }
 
-    public static async Task<PreviewResult> BuildAsync(Film film, OutputSettings output, int previewWidth, string cacheDir, Action<PreviewProgress>? progress, CancellationToken ct)
+    /// <param name="deferAudio">Do not wait for a new mix: when it is not cached the result says so (<see cref="PreviewResult.AudioReady"/>) and the caller builds it in the background.</param>
+    public static async Task<PreviewResult> BuildAsync(Film film, OutputSettings output, int previewWidth, string cacheDir, Action<PreviewProgress>? progress, CancellationToken ct, bool deferAudio = false)
     {
         var preview = PreviewOutput(output, previewWidth);
         var draft = SourcePlan(film, preview);
@@ -80,20 +83,48 @@ public static class PreviewBuilder
 
         var plan = TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height));
 
+        var audioPath = AudioPathFor(film, plan, cacheDir);
+        if (!File.Exists(audioPath) && deferAudio)
+        {
+            return new PreviewResult(plan, audioPath, thumbs, false);
+        }
+
         progress?.Invoke(new PreviewProgress("audio", 0, 1, null));
+        await EnsureAudioAsync(film, plan, audioPath, ct).ConfigureAwait(false);
+        progress?.Invoke(new PreviewProgress("audio", 1, 1, null));
+        return new PreviewResult(plan, audioPath, thumbs);
+    }
+
+    /// <summary>Cache path of the mix of a film (named after what the mix depends on, see <see cref="AudioKeyText"/>).</summary>
+    public static string AudioPathFor(Film film, RenderPlan plan, string cacheDir)
+    {
         var audioDir = System.IO.Path.Combine(cacheDir, "preview-audio");
         Directory.CreateDirectory(audioDir);
         var audioKey = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(AudioKeyText(film, plan)))).ToLowerInvariant()[..20];
-        var audioPath = System.IO.Path.Combine(audioDir, audioKey + ".wav");
-        if (!File.Exists(audioPath))
+        return System.IO.Path.Combine(audioDir, audioKey + ".wav");
+    }
+
+    /// <summary>Mixes the film audio into <paramref name="audioPath"/> unless it is already cached.</summary>
+    public static async Task EnsureAudioAsync(Film film, RenderPlan plan, string audioPath, CancellationToken ct)
+    {
+        if (File.Exists(audioPath))
         {
-            var partial = audioPath + ".part.wav";
+            return;
+        }
+
+        var partial = audioPath + "." + Environment.CurrentManagedThreadId + ".part.wav";
+        try
+        {
             await AudioMixer.MixAsync(film, plan, partial, ct).ConfigureAwait(false);
             File.Move(partial, audioPath, overwrite: true);
         }
-
-        progress?.Invoke(new PreviewProgress("audio", 1, 1, null));
-        return new PreviewResult(plan, audioPath, thumbs);
+        finally
+        {
+            if (File.Exists(partial))
+            {
+                File.Delete(partial);
+            }
+        }
     }
 
     /// <summary>
@@ -122,17 +153,21 @@ public static class PreviewBuilder
         var dir = System.IO.Path.Combine(cacheDir, "video-proxies");
         Directory.CreateDirectory(dir);
         var filter = VideoNormalizer.BuildFilter(clip, preview);
-        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}");
-        var file = System.IO.Path.Combine(dir, key + ".mp4");
-        if (!File.Exists(file))
+        // The key does not hold the length: a clip that gets shorter or longer after an edit reuses a proxy that already has enough frames.
+        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}");
+        var file = ExistingProxy(dir, key, frames);
+        if (file is null)
         {
-            var partial = System.IO.Path.Combine(dir, key + ".part.mp4");
+            // A little extra, so small length changes (the retimer moves cuts by fractions of a second) keep hitting the cache.
+            var wanted = frames + (int)Math.Ceiling(preview.Fps.Value * 1.5);
+            file = System.IO.Path.Combine(dir, $"{key}.f{wanted}.mp4");
+            var partial = System.IO.Path.Combine(dir, $"{key}.f{wanted}.part.mp4");
             await ProcessRunner.RunCheckedAsync(
                 "ffmpeg",
                 new[]
                 {
                     "-v", "error", "-y", "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture), "-i", clip.Source,
-                    "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
+                    "-an", "-sn", "-vf", filter, "-frames:v", wanted.ToString(CultureInfo.InvariantCulture),
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "12", "-pix_fmt", "yuv420p",
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                     "-movflags", "+faststart", "-f", "mp4", partial,
@@ -147,5 +182,29 @@ public static class PreviewBuilder
             cancellationToken: ct).ConfigureAwait(false);
         var parts = probe.StdOut.Trim().Split(',');
         return new NormalizedAsset(file, int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A finished proxy of this clip with at least <paramref name="frames"/> frames, if one exists (the frame count is in the file name).</summary>
+    internal static string? ExistingProxy(string dir, string key, int frames)
+    {
+        string? best = null;
+        var bestFrames = int.MaxValue;
+        foreach (var candidate in Directory.EnumerateFiles(dir, key + ".f*.mp4"))
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(candidate);
+            if (name.EndsWith(".part", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var tag = name[(name.LastIndexOf(".f", StringComparison.Ordinal) + 2)..];
+            if (int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out var have) && have >= frames && have < bestFrames)
+            {
+                best = candidate;
+                bestFrames = have;
+            }
+        }
+
+        return best;
     }
 }

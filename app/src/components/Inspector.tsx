@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { friendlyWhy, humanize, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
+import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -230,7 +230,7 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
     <Shell title={isIntro ? 'Paso de la portada' : 'Transición'} subtitle={isIntro ? 'De la portada a la primera escena' : `Entre la escena ${index + 1} y la ${index + 2}`} onClose={onClose}>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">{humanize(transition.name)}</div>
+          <div className="truncate font-medium">{transitionLabel(transition.name)}</div>
           <div className="text-xs text-muted-foreground">{transition.locked ? 'Fijada: se mantiene al variar la película' : 'Muninn puede cambiarla al variar'}</div>
         </div>
         <RandomButton

@@ -1,0 +1,62 @@
+using Muninn.Core.Model;
+
+namespace Muninn.Core.Directing;
+
+/// <summary>
+/// A film is laid out for one picture shape (16:9 by default). Exporting it in another shape (a vertical 9:16 film for the phone) needs the fit and
+/// the Ken Burns of every clip worked out again for the new frame, because their windows are measured in the layout space of the output.
+/// Photos aim at their faces / subject (analysis insights, when known) exactly like the director does.
+/// </summary>
+public static class OutputReframer
+{
+    /// <summary>True when the two shapes differ enough to need new framing.</summary>
+    public static bool NeedsReframe(OutputSettings project, OutputSettings target)
+    {
+        var a = (double)project.Width / project.Height;
+        var b = (double)target.Width / target.Height;
+        return Math.Abs((a / b) - 1.0) > 0.01;
+    }
+
+    /// <param name="insights">Face / saliency data of the photos by source path (may be empty: the move is random then).</param>
+    public static Project Reframe(Project project, OutputSettings target, IReadOnlyDictionary<string, PhotoInsight>? insights = null)
+    {
+        var style = StyleProfile.Get(project.Style);
+        var films = project.Films.Select(film => film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => Reframe(c, target, style, project.Seed, insights)).ToList() } }).ToList();
+        return project with { Output = target, Films = films };
+    }
+
+    private static Clip Reframe(Clip clip, OutputSettings target, StyleProfile style, long seed, IReadOnlyDictionary<string, PhotoInsight>? insights)
+    {
+        var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);
+        var ratio = (double)target.Width / target.Height;
+        var fit = Math.Abs((aspect / ratio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+        if (clip.Kind == ClipKind.Video)
+        {
+            return clip with { Fit = fit };
+        }
+
+        // A photo the user chose to leave still stays still; everything else gets a move that suits the new frame.
+        if (clip.Locked && clip.KenBurns is null)
+        {
+            return clip with { Fit = fit };
+        }
+
+        var rng = new Prng(seed ^ StableHash(clip.Id));
+        var media = new MediaItem(clip.Source, ClipKind.Photo, clip.SourceWidth, clip.SourceHeight, 0, false, null, DateTimeOffset.UnixEpoch, false);
+        var scratch = new List<string>();
+        var insight = insights is not null && insights.TryGetValue(clip.Source, out var found) ? found : null;
+        var kenBurns = Director.MakeClipKenBurns(rng, style, media, fit, target, insight, scratch);
+        return clip with { Fit = fit, KenBurns = kenBurns };
+    }
+
+    private static long StableHash(string text)
+    {
+        long h = 1469598103934665603L;
+        foreach (var ch in text)
+        {
+            h = unchecked((h ^ ch) * 1099511628211L);
+        }
+
+        return h;
+    }
+}

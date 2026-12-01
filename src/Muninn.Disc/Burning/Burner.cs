@@ -1,0 +1,268 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Muninn.Core.Processing;
+
+namespace Muninn.Disc.Burning;
+
+/// <summary>A command line that writes an image to a disc.</summary>
+public sealed record BurnCommand(string Tool, string FileName, IReadOnlyList<string> Arguments);
+
+/// <summary>Which burning programs are installed and how to get the missing ones (Arch package names).</summary>
+public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord)
+{
+    public const string InstallHint = "sudo pacman -S dvd+rw-tools";
+
+    public string? Preferred => Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : null;
+
+    /// <summary>Looks for the programs in PATH (no program is run).</summary>
+    public static BurnTools Detect(IEnumerable<string>? pathDirs = null)
+    {
+        var dirs = (pathDirs ?? (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(System.IO.Path.PathSeparator)).Where(d => d.Length > 0).ToList();
+        bool Has(string tool)
+        {
+            return dirs.Any(d => File.Exists(System.IO.Path.Combine(d, tool)));
+        }
+
+        return new BurnTools(Has("growisofs"), Has("xorriso"), Has("cdrecord"));
+    }
+}
+
+public static class BurnCommands
+{
+    /// <summary>
+    /// growisofs: <c>-Z device=image</c> starts a new disc (blank BD-R or a rewritable disc that is overwritten); <c>-dvd-compat</c> closes it so any player reads it.
+    /// xorriso and cdrecord are the fallbacks. Speed 0 = let the drive choose.
+    /// </summary>
+    public static BurnCommand Build(string tool, string device, string iso, int speed)
+    {
+        var s = speed.ToString(CultureInfo.InvariantCulture);
+        return tool switch
+        {
+            "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
+            "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { "-eject", iso }).ToList()),
+            "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { "-eject", iso }).ToList()),
+            _ => throw new ArgumentException($"Unknown burning tool '{tool}'.", nameof(tool)),
+        };
+    }
+
+    private static readonly Regex GrowPercent = new(@"\((\d+(?:\.\d+)?)%\)", RegexOptions.Compiled);
+    private static readonly Regex CdrecordTrack = new(@"(\d+) of (\d+) MB written", RegexOptions.Compiled);
+
+    /// <summary>Progress (0..1) from a line of growisofs ("1234/5678 (21.7%) @4.0x") or xorriso / cdrecord ("120 of 4000 MB written"); null for other lines.</summary>
+    public static double? ParseProgress(string line)
+    {
+        var g = GrowPercent.Match(line);
+        if (g.Success && double.TryParse(g.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+        {
+            return Math.Clamp(percent / 100.0, 0, 1);
+        }
+
+        var c = CdrecordTrack.Match(line);
+        if (c.Success && double.Parse(c.Groups[2].Value, CultureInfo.InvariantCulture) > 0)
+        {
+            return Math.Clamp(double.Parse(c.Groups[1].Value, CultureInfo.InvariantCulture) / double.Parse(c.Groups[2].Value, CultureInfo.InvariantCulture), 0, 1);
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Runs a burn command. The real one starts the program; the dry run only pretends.</summary>
+public interface IBurnRunner
+{
+    Task RunAsync(BurnCommand command, Action<double> progress, CancellationToken ct);
+}
+
+public sealed class ProcessBurnRunner : IBurnRunner
+{
+    public async Task RunAsync(BurnCommand command, Action<double> progress, CancellationToken ct)
+    {
+        void Line(string line)
+        {
+            if (BurnCommands.ParseProgress(line) is { } p)
+            {
+                progress(p);
+            }
+        }
+
+        var result = await ProcessRunner.RunAsync(command.FileName, command.Arguments, Line, Line, cancellationToken: ct).ConfigureAwait(false);
+        if (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+
+        if (result.ExitCode != 0)
+        {
+            var tail = string.Join('\n', result.StdErr.Split('\n').Where(l => l.Trim().Length > 0).TakeLast(4));
+            throw new InvalidOperationException($"{command.Tool} ha terminado con error ({result.ExitCode}). {tail}");
+        }
+    }
+}
+
+/// <summary>Never starts a program and never opens a device. Records what it would have run, for tests and the app's review.</summary>
+public sealed class DryRunBurnRunner : IBurnRunner
+{
+    public List<BurnCommand> Commands { get; } = new();
+
+    /// <summary>Pause between the simulated progress steps.</summary>
+    public TimeSpan Step { get; init; } = TimeSpan.FromMilliseconds(120);
+
+    public async Task RunAsync(BurnCommand command, Action<double> progress, CancellationToken ct)
+    {
+        Commands.Add(command);
+        for (var i = 1; i <= 20; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Step > TimeSpan.Zero)
+            {
+                await Task.Delay(Step, ct).ConfigureAwait(false);
+            }
+
+            progress(i / 20.0);
+        }
+    }
+}
+
+public sealed record BurnRequest(string Iso, OpticalDrive Drive, int Speed = 0, bool Verify = true);
+
+public sealed record BurnResult(bool DryRun, bool Verified, double Seconds, string Tool);
+
+/// <summary>Checks the media, burns the image and reads it back to compare.</summary>
+public sealed class DiscBurner
+{
+    private readonly IBurnRunner _runner;
+    private readonly BurnTools _tools;
+    private readonly Func<OpticalDrive, long, Stream> _openForVerify;
+
+    /// <param name="openForVerify">Opens what was written (read-only): the device, or in tests any stream. Gets the drive and the number of bytes to compare.</param>
+    public DiscBurner(IBurnRunner runner, BurnTools tools, Func<OpticalDrive, long, Stream>? openForVerify = null)
+    {
+        _runner = runner;
+        _tools = tools;
+        _openForVerify = openForVerify ?? ((drive, _) => new FileStream(drive.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+    }
+
+    public bool DryRun => _runner is DryRunBurnRunner;
+
+    /// <summary>Why this disc cannot be burned, in plain Spanish; null when it can.</summary>
+    public static string? CheckMedia(OpticalDrive drive, long isoBytes)
+    {
+        if (!drive.WritesBluRay)
+        {
+            return "Esta grabadora no graba Blu-ray.";
+        }
+
+        var media = drive.Media;
+        if (media is null)
+        {
+            return "No hay ningún disco en la grabadora.";
+        }
+
+        if (!media.IsBluRay)
+        {
+            return $"El disco que hay ({media.Kind ?? "desconocido"}) no es un Blu-ray grabable. Pon un BD-R o un BD-RE.";
+        }
+
+        if (media.Kind == "BD-ROM")
+        {
+            return "Ese Blu-ray ya viene grabado de fábrica. Pon uno virgen (BD-R o BD-RE).";
+        }
+
+        if (!media.IsBlank && !media.IsRewritable)
+        {
+            return "Ese disco ya tiene datos y no se puede borrar. Pon un BD-R virgen o un BD-RE.";
+        }
+
+        if (media.CapacityBytes is { } capacity && isoBytes > capacity)
+        {
+            return $"La imagen ocupa {isoBytes / 1_000_000_000.0:F1} GB y al disco le caben {capacity / 1_000_000_000.0:F1} GB.";
+        }
+
+        return null;
+    }
+
+    public async Task<BurnResult> BurnAsync(BurnRequest request, Action<string, double> progress, CancellationToken ct)
+    {
+        var iso = new FileInfo(request.Iso);
+        if (!iso.Exists)
+        {
+            throw new FileNotFoundException("No encuentro la imagen del disco.", request.Iso);
+        }
+
+        if (CheckMedia(request.Drive, iso.Length) is { } problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        var tool = _tools.Preferred ?? (DryRun ? "growisofs" : throw new InvalidOperationException($"No hay ningún programa para grabar. Instala uno con: {BurnTools.InstallHint}"));
+        var command = BurnCommands.Build(tool, request.Drive.Path, iso.FullName, request.Speed);
+        var watch = Stopwatch.StartNew();
+        progress("burning", 0);
+        await _runner.RunAsync(command, p => progress("burning", p), ct).ConfigureAwait(false);
+
+        var verified = false;
+        if (request.Verify)
+        {
+            progress("verifying", 0);
+            verified = await VerifyAsync(request.Drive, iso, p => progress("verifying", p), ct).ConfigureAwait(false);
+            if (!verified)
+            {
+                throw new InvalidOperationException("El disco se ha grabado, pero al leerlo no coincide con la imagen. Prueba con otro disco o con menos velocidad.");
+            }
+        }
+
+        progress("done", 1);
+        return new BurnResult(DryRun, verified, watch.Elapsed.TotalSeconds, tool);
+    }
+
+    /// <summary>Reads back as many bytes as the image has and compares SHA-256 with the image.</summary>
+    private async Task<bool> VerifyAsync(OpticalDrive drive, FileInfo iso, Action<double> progress, CancellationToken ct)
+    {
+        await using var disc = _openForVerify(drive, iso.Length);
+        await using var image = iso.OpenRead();
+        using var a = SHA256.Create();
+        using var b = SHA256.Create();
+        var bufferA = new byte[1 << 20];
+        var bufferB = new byte[1 << 20];
+        long done = 0;
+        while (done < iso.Length)
+        {
+            ct.ThrowIfCancellationRequested();
+            var want = (int)Math.Min(bufferA.Length, iso.Length - done);
+            var readA = await ReadFullAsync(image, bufferA, want, ct).ConfigureAwait(false);
+            var readB = await ReadFullAsync(disc, bufferB, want, ct).ConfigureAwait(false);
+            if (readA != want || readB != want)
+            {
+                return false;
+            }
+
+            a.TransformBlock(bufferA, 0, readA, null, 0);
+            b.TransformBlock(bufferB, 0, readB, null, 0);
+            done += want;
+            progress((double)done / iso.Length);
+        }
+
+        a.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        b.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return a.Hash!.AsSpan().SequenceEqual(b.Hash!);
+    }
+
+    private static async Task<int> ReadFullAsync(Stream stream, byte[] buffer, int count, CancellationToken ct)
+    {
+        var total = 0;
+        while (total < count)
+        {
+            var n = await stream.ReadAsync(buffer.AsMemory(total, count - total), ct).ConfigureAwait(false);
+            if (n == 0)
+            {
+                break;
+            }
+
+            total += n;
+        }
+
+        return total;
+    }
+}

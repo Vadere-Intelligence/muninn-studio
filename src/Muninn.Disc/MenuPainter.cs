@@ -31,6 +31,13 @@ public sealed class MenuPainter : IDisposable
             candidates.Add(env);
         }
 
+        // The fonts that travel with the packaged app (NotoSans-Regular.ttf / NotoSans-Bold.ttf).
+        var fontDir = Environment.GetEnvironmentVariable("MUNINN_FONT_DIR");
+        if (!string.IsNullOrEmpty(fontDir))
+        {
+            candidates.Add(Path.Combine(fontDir, bold ? "NotoSans-Bold.ttf" : "NotoSans-Regular.ttf"));
+        }
+
         if (bold)
         {
             candidates.AddRange(new[] { "/usr/share/fonts/noto/NotoSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/liberation/LiberationSans-Bold.ttf" });

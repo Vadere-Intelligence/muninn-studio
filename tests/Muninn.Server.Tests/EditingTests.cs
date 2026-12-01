@@ -163,6 +163,23 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_transition_has_a_spanish_name_and_a_family()
+    {
+        var list = (await Call("transition.list", new JsonObject()))["result"]!["transitions"]!.AsArray();
+        var families = new[] { "Fundidos", "Deslizamientos", "Zoom", "Formas", "Distorsión", "Efectos" };
+        Assert.All(list, t =>
+        {
+            var name = t!["name"]!.GetValue<string>();
+            var label = t["labelEs"]!.GetValue<string>();
+            Assert.False(string.IsNullOrWhiteSpace(label));
+            Assert.NotEqual(name, label);
+            Assert.Contains(t["family"]!.GetValue<string>(), families);
+        });
+        Assert.Equal("Quemado de película", list.First(t => t!["name"]!.GetValue<string>() == "FilmBurn")!["labelEs"]!.GetValue<string>());
+        Assert.Equal(list.Count, list.Select(t => t!["labelEs"]!.GetValue<string>()).Distinct().Count());
+    }
+
+    [Fact]
     public async Task Update_normalises_transitions_after_a_move_and_locks_a_duration()
     {
         var song = Song("u.wav", 40);
@@ -257,6 +274,55 @@ public sealed class EditingTests : IDisposable
         Assert.Empty(result.Excluded);
         Assert.Contains("Añadida por ti", result.Tracks.Visual[1].Why);
         Assert.Equal(3, reply["result"]!["plan"]!["clips"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task AddMedia_keeps_the_sound_of_an_added_video_and_adds_the_original_track()
+    {
+        var song = Song("v.wav", 40);
+        var a = Photo("va.jpg", "red");
+        var b = Photo("vb.jpg", "blue");
+        var video = Path.Combine(_dir, "clip.mp4");
+        Ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x240:d=3:r=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", video);
+        var project = Sample(song, 2);
+        var film = project.Films[0];
+        film = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select((c, i) => c with { Source = i == 0 ? a : b }).ToList() } };
+        project = project with { Films = new List<Film> { film } };
+        var reply = await Call("project.addMedia", new JsonObject { ["project"] = ProjectNode(project), ["sources"] = new JsonArray(video), ["useAi"] = false });
+        var result = FromReply(reply).Films[0];
+        var added = result.Tracks.Visual.Single(c => c.Kind == ClipKind.Video);
+        Assert.True(added.HasAudio);
+        Assert.Equal(1.0, added.Volume);
+        Assert.Contains(result.Tracks.Audio, t => t.Kind == AudioTrackKind.Original);
+    }
+
+    [Fact]
+    public async Task Preview_can_defer_the_audio_mix_and_hand_it_over_when_it_is_ready()
+    {
+        var song = Song("d.wav", 8);
+        var a = Photo("da.jpg", "red");
+        var b = Photo("db.jpg", "blue");
+        var project = Sample(song, 2);
+        var film = project.Films[0];
+        film = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select((c, i) => c with { Source = i == 0 ? a : b, Duration = 3 }).ToList(), Audio = film.Tracks.Audio.Select(t => t with { Songs = t.Songs.Select(x => x with { Duration = 5 }).ToList() }).ToList() } };
+        project = project with { Films = new List<Film> { film } };
+
+        var first = (await Call("preview.prepare", new JsonObject { ["project"] = ProjectNode(project), ["width"] = 320, ["deferAudio"] = true }))["result"]!;
+        var pending = first["audioPending"]!.GetValue<string>();
+        Assert.Null(first["audio"]);
+        Assert.NotNull(first["plan"]);
+        var waited = (await Call("preview.audio", new JsonObject { ["path"] = pending }))["result"]!;
+        Assert.Equal(pending, waited["audio"]!.GetValue<string>());
+        Assert.True(File.Exists(pending));
+
+        // Same film again: the mix is cached, so it comes back at once and nothing is pending.
+        var second = (await Call("preview.prepare", new JsonObject { ["project"] = ProjectNode(project), ["width"] = 320, ["deferAudio"] = true }))["result"]!;
+        Assert.Equal(pending, second["audio"]!.GetValue<string>());
+        Assert.Null(second["audioPending"]);
+
+        // Without deferring, the call waits for the mix as before.
+        var plain = (await Call("preview.prepare", new JsonObject { ["project"] = ProjectNode(project), ["width"] = 320 }))["result"]!;
+        Assert.Equal(pending, plain["audio"]!.GetValue<string>());
     }
 
     [Fact]

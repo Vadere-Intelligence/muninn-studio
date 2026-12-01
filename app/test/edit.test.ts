@@ -89,3 +89,24 @@ describe('wording', () => {
     expect(humanize('x_axis_translation')).toBe('X axis translation');
   });
 });
+
+describe('film name follows the opening slide', () => {
+  it('builds one title from place and date', async () => {
+    const { introTitle } = await import('../src/lib/edit');
+    expect(introTitle({ enabled: true, place: 'Maracaibo', date: '2006–2026' })).toBe('Maracaibo · 2006–2026');
+    expect(introTitle({ enabled: true, place: ' Gijón ', date: null })).toBe('Gijón');
+    expect(introTitle({ enabled: false, place: 'Gijón' })).toBeNull();
+    expect(introTitle(null)).toBeNull();
+  });
+
+  it('keeps name and slide in step while the name is automatic, and respects a name the user wrote', () => {
+    const base = project();
+    const withSlide = setIntro({ ...base, name: 'Mi película' }, { enabled: true, place: 'Maracaibo', date: '2006–2026' });
+    expect(withSlide.name).toBe('Maracaibo · 2006–2026');
+    expect(withSlide.films[0]?.name).toBe('Maracaibo · 2006–2026');
+    const moved = setIntro(withSlide, { place: 'Isla Mauricio' });
+    expect(moved.name).toBe('Isla Mauricio · 2006–2026');
+    const custom = setIntro(setName(moved, 'Nuestro viaje'), { place: 'Caracas' });
+    expect(custom.name).toBe('Nuestro viaje');
+  });
+});

@@ -1,0 +1,108 @@
+import { Check as CheckIcon, CircleAlert, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
+import * as React from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { shouldShow, sortItems, summary, type CheckReply } from '@/lib/check';
+import { errorMessage, rpc } from '@/lib/rpc';
+import { cn } from '@/lib/utils';
+
+const SEEN_KEY = 'muninn.checked';
+
+function seenBefore(): boolean {
+  try {
+    return localStorage.getItem(SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Looks at what Muninn needs. Shows itself the first time, and again when something required is missing; otherwise it lets you straight in. */
+export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Element | null {
+  const [reply, setReply] = useState<CheckReply | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [quiet, setQuiet] = useState(true);
+
+  const run = useCallback(async (forced: boolean) => {
+    setFailed(null);
+    setReply(null);
+    try {
+      const info = await window.muninn.appInfo();
+      const r = await rpc<CheckReply>('system.check', {}).promise;
+      if (!shouldShow(r, seenBefore(), forced || info.firstRun)) {
+        onContinue();
+        return;
+      }
+      setQuiet(false);
+      setReply(r);
+    } catch (e) {
+      setQuiet(false);
+      setFailed(errorMessage(e));
+    }
+  }, [onContinue]);
+
+  useEffect(() => {
+    void run(false);
+    const timer = window.setTimeout(() => setSlow(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [run]);
+
+  const start = (): void => {
+    try {
+      localStorage.setItem(SEEN_KEY, '1');
+    } catch {
+      // not saved: the check just shows itself again next time
+    }
+    onContinue();
+  };
+
+  if (quiet && !slow) {
+    return null;
+  }
+
+  return (
+    <div className="screen-in flex h-full justify-center px-6 py-6">
+      <div className="my-auto flex max-h-full min-h-0 w-full max-w-[640px] flex-col gap-5">
+        <div className="shrink-0">
+          <h1 className="font-display text-[clamp(24px,3vw,34px)] font-semibold leading-tight tracking-tight">{reply || failed ? 'Esto es lo que Muninn necesita' : 'Comprobando lo que necesita Muninn…'}</h1>
+          <p className="mt-2 text-muted-foreground" aria-live="polite">
+            {failed ? 'No se ha podido hacer la comprobación.' : reply ? summary(reply) : 'Un momento.'}
+          </p>
+        </div>
+
+        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Comprobando" /> : null}
+        {failed ? <p className="text-sm text-destructive select-text">{failed}</p> : null}
+
+        {reply ? (
+          <ul className="min-h-0 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-surface" aria-label="Lo que necesita Muninn">
+            {sortItems(reply.items).map((item) => (
+              <li key={item.id} className="flex items-start gap-3 px-4 py-2.5">
+                <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden>
+                  {item.ok ? <CheckIcon className="size-3.5" /> : item.required ? <CircleAlert className="size-3.5" /> : <CircleDashed className="size-3.5" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="text-sm font-medium">{item.label}</span>
+                    {!item.required ? <span className="text-xs text-muted-foreground">opcional</span> : null}
+                  </span>
+                  {item.detail ? <span className="mt-0.5 block break-words text-xs text-muted-foreground select-text">{item.detail}</span> : null}
+                  {item.hint ? <span className="mt-1.5 block break-words rounded-md bg-raised px-2.5 py-1.5 font-mono text-xs select-text">{item.hint}</span> : null}
+                </span>
+                <span className="sr-only">{item.ok ? 'Listo' : item.required ? 'Falta' : 'No está'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <div className="flex shrink-0 justify-end gap-2">
+          <Button variant="ghost" onClick={() => void run(true)}>
+            <RefreshCw /> Comprobar de nuevo
+          </Button>
+          <Button variant="primary" disabled={!reply?.ok} onClick={start}>
+            Empezar
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

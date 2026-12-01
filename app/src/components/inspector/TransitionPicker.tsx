@@ -1,8 +1,8 @@
-import { Dices } from 'lucide-react';
+import { ChevronDown, Dices, Search, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { humanize } from '@/lib/edit';
+import { TRANSITION_FAMILIES, transitionFamily, transitionLabel } from '@/lib/edit';
 import { rpc } from '@/lib/rpc';
 import type { Style, TransitionInfo } from '@/lib/types';
 import { TransitionPreviewer } from '@/lib/transitionPreview';
@@ -77,11 +77,11 @@ function Tile({ info, selected, register, onHover, onPick, previewer, visible }:
       onFocus={() => onHover(info.name)}
       onBlur={() => onHover(null)}
       aria-pressed={selected}
-      aria-label={humanize(info.name)}
+      aria-label={transitionLabel(info.name)}
       className={cn('group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
     >
       <canvas ref={canvas} width={192} height={108} className="block aspect-video w-full" />
-      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-4 text-left text-[11px] leading-none text-white">{humanize(info.name)}</span>
+      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-1.5 pb-1 pt-5 text-left text-[11px] leading-tight text-white">{transitionLabel(info.name)}</span>
     </button>
   );
 }
@@ -95,14 +95,35 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
   const previewer = useMemo(() => new TransitionPreviewer(fromThumb, toThumb), [fromThumb, toThumb]);
   useEffect(() => () => previewer.dispose(), [previewer]);
 
-  const sorted = useMemo(() => {
+  const [query, setQuery] = useState('');
+  const [openFamilies, setOpenFamilies] = useState<Set<string>>(() => new Set(['Recomendadas']));
+  const groups = useMemo(() => {
     const usable = list.filter((t) => !t.banned);
-    const good = usable.filter((t) => t.weights[style] > 0).sort((a, b) => b.weights[style] - a.weights[style] || a.name.localeCompare(b.name));
-    const rest = usable.filter((t) => t.weights[style] <= 0).sort((a, b) => a.name.localeCompare(b.name));
-    return { recommended: good.slice(0, RECOMMENDED), more: [...good.slice(RECOMMENDED), ...rest] };
+    const byLabel = (a: TransitionInfo, b: TransitionInfo): number => transitionLabel(a.name).localeCompare(transitionLabel(b.name), 'es');
+    const recommended = usable.filter((t) => t.weights[style] > 0).sort((a, b) => b.weights[style] - a.weights[style] || byLabel(a, b)).slice(0, RECOMMENDED);
+    const families = TRANSITION_FAMILIES.map((family) => ({ title: family as string, items: usable.filter((t) => transitionFamily(t.name) === family).sort(byLabel) })).filter((g) => g.items.length > 0);
+    return [{ title: 'Recomendadas', items: recommended }, ...families];
   }, [list, style]);
-  const shown = all ? [...sorted.recommended, ...sorted.more] : sorted.recommended;
-  const withCurrent = shown.some((t) => t.name === current) ? shown : [...list.filter((t) => t.name === current), ...shown];
+  const needle = query.trim().toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const matches = useMemo(() => {
+    if (!needle) {
+      return null;
+    }
+    const fold = (x: string): string => x.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return list.filter((t) => !t.banned && (fold(transitionLabel(t.name)).includes(needle) || fold(transitionFamily(t.name)).includes(needle)));
+  }, [list, needle]);
+  const toggle = (title: string): void =>
+    setOpenFamilies((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(title)) {
+        next.add(title);
+      }
+      return next;
+    });
+  const currentFamily = transitionFamily(current);
+  useEffect(() => {
+    setOpenFamilies((prev) => (prev.has(currentFamily) ? prev : new Set([...prev, currentFamily])));
+  }, [currentFamily]);
 
   const register = React.useCallback((name: string, ctx: CanvasRenderingContext2D | null) => {
     if (ctx) {
@@ -150,18 +171,54 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
     };
   }, [previewer, current, hover]);
 
+  const tiles = (items: TransitionInfo[]): React.JSX.Element => (
+    <div className="grid grid-cols-3 gap-2" role="group">
+      {items.map((t) => (
+        <Tile key={t.name} info={t} selected={t.name === current} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} visible />
+      ))}
+    </div>
+  );
+
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Transiciones">
-        {withCurrent.map((t) => (
-          <Tile key={t.name} info={t} selected={t.name === current} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} visible />
-        ))}
+    <div className="space-y-3" role="group" aria-label="Transiciones">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar transición"
+          aria-label="Buscar transición"
+          className="h-10 w-full rounded-lg border border-border bg-raised pl-9 pr-9 text-sm outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-accent"
+        />
+        {query ? (
+          <button type="button" aria-label="Borrar búsqueda" onClick={() => setQuery('')} className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:text-foreground">
+            <X className="size-4" />
+          </button>
+        ) : null}
       </div>
-      {list.length > RECOMMENDED ? (
-        <Button variant="ghost" className="w-full" onClick={() => setAll((a) => !a)}>
-          {all ? 'Ver solo las recomendadas' : `Ver las ${sorted.recommended.length + sorted.more.length} transiciones`}
-        </Button>
-      ) : null}
+      {matches ? (
+        matches.length > 0 ? (
+          tiles(matches)
+        ) : (
+          <p className="py-6 text-center text-sm text-muted-foreground">No hay ninguna con ese nombre.</p>
+        )
+      ) : (
+        groups.map((g) => {
+          const open = openFamilies.has(g.title);
+          return (
+            <section key={g.title} className="space-y-2">
+              <button type="button" onClick={() => toggle(g.title)} aria-expanded={open} className="flex h-9 w-full items-center justify-between rounded-lg px-1 text-left text-sm font-medium hover:bg-raised">
+                <span>
+                  {g.title} <span className="font-normal text-muted-foreground">· {g.items.length}</span>
+                </span>
+                <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
+              </button>
+              {open ? tiles(g.items) : null}
+            </section>
+          );
+        })
+      )}
     </div>
   );
 }

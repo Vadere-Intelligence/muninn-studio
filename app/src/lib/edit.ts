@@ -1,4 +1,7 @@
+import labelsEs from 'muninn-renderer/transition-labels';
 import type { Clip, Film, KenBurns, Project, Song, Transition } from './types';
+
+const LABELS = labelsEs as Record<string, { label: string; family: string }>;
 
 /** Seconds of picture a clip carries on its own: its duration minus the halves of the transitions that overlap it. */
 export function visibleSeconds(film: Film, index: number): number {
@@ -68,8 +71,25 @@ export function setKenBurns(project: Project, clipId: string, kenBurns: KenBurns
   return mapClip(project, clipId, (c) => ({ ...c, kenBurns, locked: true }));
 }
 
+type IntroLike = { enabled?: boolean; place?: string | null; date?: string | null } | null | undefined;
+
+/** Default film name from the opening slide ("Maracaibo · 2006–2026"). Same rule as `IntroText.Title` in Muninn.Core: one source for the header and the slide. */
+export function introTitle(intro: IntroLike): string | null {
+  if (!intro || intro.enabled === false) {
+    return null;
+  }
+  const parts = [intro.place, intro.date].map((p) => p?.trim()).filter((p): p is string => !!p);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** Edits the opening slide. While the film still carries its automatic name, the name follows the slide text; a name the user wrote is kept. */
 export function setIntro(project: Project, change: Partial<NonNullable<Film['intro']>>): Project {
-  return withFilm(project, (film) => ({ ...film, intro: { ...(film.intro ?? { enabled: true }), ...change, locked: true } }));
+  const film = project.films[0];
+  const before = introTitle(film?.intro);
+  const next = withFilm(project, (f) => ({ ...f, intro: { ...(f.intro ?? { enabled: true }), ...change, locked: true } }));
+  const after = introTitle(next.films[0]?.intro);
+  const automatic = project.name === before || project.name === 'Mi película' || !project.name;
+  return automatic && after && after !== project.name ? setName(next, after) : next;
 }
 
 export function setName(project: Project, name: string): Project {
@@ -188,7 +208,18 @@ export function friendlyWhy(why: string[], kind: 'photo' | 'video'): string[] {
   return out;
 }
 
-/** "ZoomLeftWipe" -> "Zoom left wipe". */
+/** Spanish display name of a transition ("FilmBurn" -> "Quemado de película"); unknown names fall back to a tidied version. */
+export function transitionLabel(name: string): string {
+  return LABELS[name]?.label ?? humanize(name);
+}
+
+export const TRANSITION_FAMILIES = ['Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos'] as const;
+
+export function transitionFamily(name: string): string {
+  return LABELS[name]?.family ?? 'Efectos';
+}
+
+/** "ZoomLeftWipe" -> "Zoom left wipe" (fallback only). */
 export function humanize(name: string): string {
   const spaced = name
     .replace(/[_-]+/g, ' ')

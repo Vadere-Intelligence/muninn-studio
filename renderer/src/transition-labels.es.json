@@ -1,0 +1,494 @@
+{
+ "AdvancedMosaic": {
+  "label": "Mosaico avanzado",
+  "family": "Formas"
+ },
+ "BlockDissolve": {
+  "label": "Disolución en bloques",
+  "family": "Fundidos"
+ },
+ "BookFlip": {
+  "label": "Pasar página",
+  "family": "Deslizamientos"
+ },
+ "Bounce": {
+  "label": "Rebote",
+  "family": "Deslizamientos"
+ },
+ "BowTieHorizontal": {
+  "label": "Pajarita horizontal",
+  "family": "Formas"
+ },
+ "BowTieVertical": {
+  "label": "Pajarita vertical",
+  "family": "Formas"
+ },
+ "BowTieWithParameter": {
+  "label": "Pajarita",
+  "family": "Formas"
+ },
+ "Box": {
+  "label": "Caja",
+  "family": "Formas"
+ },
+ "ButterflyWaveScrawler": {
+  "label": "Ondas de mariposa",
+  "family": "Distorsión"
+ },
+ "CircleCrop": {
+  "label": "Círculo sobre negro",
+  "family": "Formas"
+ },
+ "ColourDistance": {
+  "label": "Fundido por color",
+  "family": "Fundidos"
+ },
+ "CrazyParametricFun": {
+  "label": "Curvas locas",
+  "family": "Distorsión"
+ },
+ "CrossZoom": {
+  "label": "Zoom cruzado",
+  "family": "Zoom"
+ },
+ "DefocusBlur": {
+  "label": "Desenfoque",
+  "family": "Distorsión"
+ },
+ "Directional": {
+  "label": "Deslizamiento direccional",
+  "family": "Deslizamientos"
+ },
+ "DirectionalScaled": {
+  "label": "Deslizamiento con zoom",
+  "family": "Zoom"
+ },
+ "DoomScreenTransition": {
+  "label": "Cortina derretida",
+  "family": "Efectos"
+ },
+ "Dreamy": {
+  "label": "Ensueño",
+  "family": "Distorsión"
+ },
+ "DreamyZoom": {
+  "label": "Zoom de ensueño",
+  "family": "Zoom"
+ },
+ "Drop_Zone_Flicker": {
+  "label": "Parpadeo",
+  "family": "Efectos"
+ },
+ "EdgeTransition": {
+  "label": "Bordes",
+  "family": "Efectos"
+ },
+ "FilmBurn": {
+  "label": "Quemado de película",
+  "family": "Efectos"
+ },
+ "Fold": {
+  "label": "Plegado",
+  "family": "Deslizamientos"
+ },
+ "GlitchDisplace": {
+  "label": "Fallo digital",
+  "family": "Efectos"
+ },
+ "GlitchMemories": {
+  "label": "Recuerdos con fallos",
+  "family": "Efectos"
+ },
+ "GridFlip": {
+  "label": "Giro de cuadrícula",
+  "family": "Formas"
+ },
+ "HSVfade": {
+  "label": "Fundido de color",
+  "family": "Fundidos"
+ },
+ "HorizontalClose": {
+  "label": "Cierre horizontal",
+  "family": "Deslizamientos"
+ },
+ "HorizontalOpen": {
+  "label": "Apertura horizontal",
+  "family": "Deslizamientos"
+ },
+ "InvertedPageCurl": {
+  "label": "Página al revés",
+  "family": "Deslizamientos"
+ },
+ "LeftRight": {
+  "label": "Izquierda y derecha",
+  "family": "Deslizamientos"
+ },
+ "LinearBlur": {
+  "label": "Desenfoque lineal",
+  "family": "Distorsión"
+ },
+ "Mosaic": {
+  "label": "Mosaico",
+  "family": "Formas"
+ },
+ "Overexposure": {
+  "label": "Sobreexposición",
+  "family": "Efectos"
+ },
+ "PolkaDotsCurtain": {
+  "label": "Lunares",
+  "family": "Formas"
+ },
+ "PuzzleRight": {
+  "label": "Puzle",
+  "family": "Formas"
+ },
+ "Radial": {
+  "label": "Barrido radial",
+  "family": "Formas"
+ },
+ "Rectangle": {
+  "label": "Rectángulo",
+  "family": "Formas"
+ },
+ "RectangleCrop": {
+  "label": "Marco rectangular",
+  "family": "Formas"
+ },
+ "Revolve_Left": {
+  "label": "Giro hacia la izquierda",
+  "family": "Deslizamientos"
+ },
+ "Rolls": {
+  "label": "Rodillo",
+  "family": "Deslizamientos"
+ },
+ "RotateScaleVanish": {
+  "label": "Giro y desvanecimiento",
+  "family": "Zoom"
+ },
+ "SimpleFlip": {
+  "label": "Voltear",
+  "family": "Deslizamientos"
+ },
+ "SimpleZoom": {
+  "label": "Zoom hacia dentro",
+  "family": "Zoom"
+ },
+ "SimpleZoomOut": {
+  "label": "Zoom hacia fuera",
+  "family": "Zoom"
+ },
+ "Slides": {
+  "label": "Diapositivas",
+  "family": "Deslizamientos"
+ },
+ "StarWipe": {
+  "label": "Estrella",
+  "family": "Formas"
+ },
+ "StaticFade": {
+  "label": "Fundido con nieve",
+  "family": "Fundidos"
+ },
+ "StereoViewer": {
+  "label": "Visor estéreo",
+  "family": "Efectos"
+ },
+ "StripDatamoshGlitch": {
+  "label": "Bandas con fallos",
+  "family": "Efectos"
+ },
+ "Swirl": {
+  "label": "Remolino",
+  "family": "Distorsión"
+ },
+ "TVStatic": {
+  "label": "Interferencias de tele",
+  "family": "Efectos"
+ },
+ "TilesWave": {
+  "label": "Ola de baldosas",
+  "family": "Distorsión"
+ },
+ "TopBottom": {
+  "label": "Arriba y abajo",
+  "family": "Deslizamientos"
+ },
+ "VerticalClose": {
+  "label": "Cierre vertical",
+  "family": "Deslizamientos"
+ },
+ "VerticalOpen": {
+  "label": "Apertura vertical",
+  "family": "Deslizamientos"
+ },
+ "WaterDrop": {
+  "label": "Gota de agua",
+  "family": "Distorsión"
+ },
+ "ZoomInCircles": {
+  "label": "Zoom en círculos",
+  "family": "Zoom"
+ },
+ "ZoomLeftWipe": {
+  "label": "Zoom con barrido a la izquierda",
+  "family": "Zoom"
+ },
+ "ZoomRigthWipe": {
+  "label": "Zoom con barrido a la derecha",
+  "family": "Zoom"
+ },
+ "angular": {
+  "label": "Barrido angular",
+  "family": "Formas"
+ },
+ "burn": {
+  "label": "Quemado",
+  "family": "Efectos"
+ },
+ "burn0": {
+  "label": "Quemado brillante",
+  "family": "Efectos"
+ },
+ "cannabisleaf": {
+  "label": "Hoja",
+  "family": "Formas"
+ },
+ "chessboard": {
+  "label": "Tablero de ajedrez",
+  "family": "Formas"
+ },
+ "circle": {
+  "label": "Círculo",
+  "family": "Formas"
+ },
+ "circleopen": {
+  "label": "Apertura circular",
+  "family": "Formas"
+ },
+ "colorphase": {
+  "label": "Cambio de color",
+  "family": "Fundidos"
+ },
+ "coord-from-in": {
+  "label": "Deformación suave",
+  "family": "Distorsión"
+ },
+ "crosshatch": {
+  "label": "Tramado",
+  "family": "Efectos"
+ },
+ "crosswarp": {
+  "label": "Deformación cruzada",
+  "family": "Distorsión"
+ },
+ "cube": {
+  "label": "Cubo",
+  "family": "Deslizamientos"
+ },
+ "directional-easing": {
+  "label": "Deslizamiento suave",
+  "family": "Deslizamientos"
+ },
+ "directionalwarp": {
+  "label": "Deslizamiento deformado",
+  "family": "Distorsión"
+ },
+ "directionalwipe": {
+  "label": "Barrido direccional",
+  "family": "Deslizamientos"
+ },
+ "dissolve": {
+  "label": "Disolución",
+  "family": "Fundidos"
+ },
+ "doorway": {
+  "label": "Puerta",
+  "family": "Deslizamientos"
+ },
+ "fade": {
+  "label": "Fundido",
+  "family": "Fundidos"
+ },
+ "fadecolor": {
+  "label": "Fundido a color",
+  "family": "Fundidos"
+ },
+ "fadegrayscale": {
+  "label": "Fundido en gris",
+  "family": "Fundidos"
+ },
+ "flyeye": {
+  "label": "Ojo de mosca",
+  "family": "Distorsión"
+ },
+ "fragment": {
+  "label": "Fragmentos",
+  "family": "Efectos"
+ },
+ "heart": {
+  "label": "Corazón",
+  "family": "Formas"
+ },
+ "hexagonalize": {
+  "label": "Hexágonos",
+  "family": "Formas"
+ },
+ "kaleidoscope": {
+  "label": "Calidoscopio",
+  "family": "Distorsión"
+ },
+ "luminance_melt": {
+  "label": "Derretido de luz",
+  "family": "Distorsión"
+ },
+ "morph": {
+  "label": "Metamorfosis",
+  "family": "Distorsión"
+ },
+ "mosaic_transition": {
+  "label": "Mosaico animado",
+  "family": "Formas"
+ },
+ "multiply_blend": {
+  "label": "Mezcla multiplicada",
+  "family": "Fundidos"
+ },
+ "old_tv_lost_signal": {
+  "label": "Tele sin señal",
+  "family": "Efectos"
+ },
+ "parametric_glitch": {
+  "label": "Fallo de señal",
+  "family": "Efectos"
+ },
+ "perlin": {
+  "label": "Disolución con ruido",
+  "family": "Fundidos"
+ },
+ "pinwheel": {
+  "label": "Molinillo",
+  "family": "Formas"
+ },
+ "pixelize": {
+  "label": "Pixelado",
+  "family": "Efectos"
+ },
+ "polar_function": {
+  "label": "Pétalos",
+  "family": "Formas"
+ },
+ "powerKaleido": {
+  "label": "Calidoscopio intenso",
+  "family": "Distorsión"
+ },
+ "randomNoisex": {
+  "label": "Ruido aleatorio",
+  "family": "Efectos"
+ },
+ "randomsquares": {
+  "label": "Cuadrados al azar",
+  "family": "Formas"
+ },
+ "ripple": {
+  "label": "Ondas",
+  "family": "Distorsión"
+ },
+ "rotateTransition": {
+  "label": "Giro",
+  "family": "Distorsión"
+ },
+ "rotate_scale_fade": {
+  "label": "Giro con fundido",
+  "family": "Zoom"
+ },
+ "scale-in": {
+  "label": "Entrada con zoom",
+  "family": "Zoom"
+ },
+ "splitSlideInHorizontal": {
+  "label": "Entrada partida horizontal",
+  "family": "Deslizamientos"
+ },
+ "splitSlideInOutHorizontal": {
+  "label": "Entrada y salida partidas horizontal",
+  "family": "Deslizamientos"
+ },
+ "splitSlideInOutVertical": {
+  "label": "Entrada y salida partidas vertical",
+  "family": "Deslizamientos"
+ },
+ "splitSlideInVertical": {
+  "label": "Entrada partida vertical",
+  "family": "Deslizamientos"
+ },
+ "splitSlideOutHorizontal": {
+  "label": "Salida partida horizontal",
+  "family": "Deslizamientos"
+ },
+ "splitSlideOutVertical": {
+  "label": "Salida partida vertical",
+  "family": "Deslizamientos"
+ },
+ "squareswire": {
+  "label": "Cuadrados en malla",
+  "family": "Formas"
+ },
+ "squeeze": {
+  "label": "Aplastar",
+  "family": "Distorsión"
+ },
+ "static_wipe": {
+  "label": "Barrido con estática",
+  "family": "Efectos"
+ },
+ "swap": {
+  "label": "Intercambio",
+  "family": "Deslizamientos"
+ },
+ "tangentMotionBlur": {
+  "label": "Movimiento borroso",
+  "family": "Distorsión"
+ },
+ "undulatingBurnOut": {
+  "label": "Quemado ondulante",
+  "family": "Efectos"
+ },
+ "wind": {
+  "label": "Viento",
+  "family": "Deslizamientos"
+ },
+ "windowblinds": {
+  "label": "Persianas",
+  "family": "Deslizamientos"
+ },
+ "windowslice": {
+  "label": "Rendijas",
+  "family": "Deslizamientos"
+ },
+ "wipeDown": {
+  "label": "Barrido hacia abajo",
+  "family": "Deslizamientos"
+ },
+ "wipeLeft": {
+  "label": "Barrido hacia la izquierda",
+  "family": "Deslizamientos"
+ },
+ "wipeRight": {
+  "label": "Barrido hacia la derecha",
+  "family": "Deslizamientos"
+ },
+ "wipeUp": {
+  "label": "Barrido hacia arriba",
+  "family": "Deslizamientos"
+ },
+ "x_axis_translation": {
+  "label": "Desplazamiento lateral",
+  "family": "Deslizamientos"
+ },
+ "zoomInOut": {
+  "label": "Zoom de ida y vuelta",
+  "family": "Zoom"
+ }
+}

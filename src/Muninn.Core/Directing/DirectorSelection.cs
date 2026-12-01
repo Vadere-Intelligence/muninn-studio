@@ -9,7 +9,7 @@ public sealed record VideoPlan(double Start, double End, bool Speech, IReadOnlyL
 public static partial class Director
 {
     /// <summary>Ken Burns for a photo: aimed at its focus region (faces / subject) when the analysis has one, otherwise random.</summary>
-    private static KenBurns? MakeClipKenBurns(Prng rng, StyleProfile style, MediaItem media, FitMode fit, OutputSettings output, PhotoInsight? insight, List<string> why)
+    internal static KenBurns? MakeClipKenBurns(Prng rng, StyleProfile style, MediaItem media, FitMode fit, OutputSettings output, PhotoInsight? insight, List<string> why)
     {
         if (insight is not null)
         {

@@ -1,5 +1,6 @@
 import type { FrameState, PlanClip, RenderPlan } from './plan.js';
-import { introTextAlpha, windowAt } from './plan.js';
+import { ensureTextFonts } from './fonts.js';
+import { introTextAlpha, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
@@ -211,6 +212,9 @@ export class FrameRenderer {
 
   /** Renders one frame into `this.output`. */
   async renderFrame(state: FrameState, media: MediaProvider): Promise<void> {
+    if (state.title || state.layers.some((l) => l.clip.intro)) {
+      await ensureTextFonts();
+    }
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
@@ -497,14 +501,16 @@ export class FrameRenderer {
       throw new Error('2D canvas not available');
     }
     ctx.clearRect(0, 0, this.width, this.height);
-    const band = ctx.createLinearGradient(0, this.height * 0.55, 0, this.height);
+    const layout = textLayout(this.width, this.height);
+    const bandTop = this.height * layout.titleBandStart;
+    const band = ctx.createLinearGradient(0, bandTop, 0, this.height * Math.min(1, layout.titleBaseline + 0.12));
     band.addColorStop(0, 'rgba(0,0,0,0)');
     band.addColorStop(1, 'rgba(0,0,0,0.55)');
     ctx.fillStyle = band;
-    ctx.fillRect(0, this.height * 0.55, this.width, this.height * 0.45);
-    let size = Math.round(this.height * 0.075);
+    ctx.fillRect(0, bandTop, this.width, this.height - bandTop);
+    let size = Math.round(layout.ref * 0.075);
     ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
-    while (ctx.measureText(text).width > this.width * 0.8 && size > 12) {
+    while (ctx.measureText(text).width > this.width * layout.maxTextWidth && size > 12) {
       size -= 2;
       ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
     }
@@ -513,7 +519,7 @@ export class FrameRenderer {
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = size * 0.2;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, this.width * 0.08, this.height * 0.88);
+    ctx.fillText(text, this.width * 0.08, this.height * layout.titleBaseline);
     const tex = this.createTexture(this.width, this.height, canvas as unknown as TexImageSource);
     this.titleTextures.set(text, tex);
     return tex;
@@ -528,6 +534,7 @@ export class FrameRenderer {
     }
     const w = this.width;
     const h = this.height;
+    const ref = textLayout(w, h).ref;
     const canvas = new OffscreenCanvas(w, h);
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -542,8 +549,8 @@ export class FrameRenderer {
 
     // Place: as large as fits on one line; below a minimum size it wraps on spaces (two lines at most).
     const fontAt = (px: number, weight: number): string => `${weight} ${px}px ${family}`;
-    const placeMin = Math.round(h * 0.06);
-    let placeSize = Math.round(h * 0.12);
+    const placeMin = Math.round(ref * 0.06);
+    let placeSize = Math.round(ref * 0.12);
     let placeLines: string[] = place ? [place] : [];
     const fits = (lines: string[]): boolean => lines.every((l) => ctx.measureText(l).width <= maxWidth);
     ctx.font = fontAt(placeSize, 700);
@@ -553,7 +560,7 @@ export class FrameRenderer {
     }
     if (place && !fits(placeLines)) {
       placeLines = wrapText(ctx, place, maxWidth, maxLines);
-      placeSize = Math.round(h * 0.085);
+      placeSize = Math.round(ref * 0.085);
       ctx.font = fontAt(placeSize, 700);
       while (!fits(placeLines) && placeSize > 12) {
         placeSize -= 2;
@@ -561,8 +568,8 @@ export class FrameRenderer {
       }
     }
 
-    let dateSize = Math.round(Math.min(placeSize * 0.4, h * 0.052));
-    dateSize = Math.max(dateSize, Math.round(h * 0.034));
+    let dateSize = Math.round(Math.min(placeSize * 0.4, ref * 0.052));
+    dateSize = Math.max(dateSize, Math.round(ref * 0.034));
     ctx.font = fontAt(dateSize, 400);
     while (date && ctx.measureText(date).width > maxWidth && dateSize > 12) {
       dateSize -= 2;
@@ -571,7 +578,7 @@ export class FrameRenderer {
 
     const lineHeight = placeSize * 1.12;
     const gap = place && date ? placeSize * 0.42 : 0;
-    const ruleHeight = place && date ? Math.max(2, Math.round(h * 0.003)) : 0;
+    const ruleHeight = place && date ? Math.max(2, Math.round(ref * 0.003)) : 0;
     const ruleGap = ruleHeight ? placeSize * 0.3 : 0;
     const blockHeight =
       (placeLines.length ? lineHeight * placeLines.length : 0) + (date ? gap + ruleHeight + ruleGap + dateSize : 0);

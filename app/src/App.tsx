@@ -1,3 +1,4 @@
+import { introTitle } from './lib/edit';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -8,12 +9,13 @@ import { baseName } from '@/lib/format';
 import { rpc } from '@/lib/rpc';
 import { useTheme } from '@/lib/theme';
 import type { Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
+import { Check } from '@/screens/Check';
 import { Editor } from '@/screens/Editor';
 import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'start' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
+type Screen = { name: 'check' } | { name: 'start' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
 
 /** Original media folder of a project that was opened from disk (the folder all its clips share). */
 function commonFolder(project: Project): string | null {
@@ -39,7 +41,7 @@ function requestFor(project: Project): NewProjectRequest | null {
   if (!film || !folder || songs.length === 0) {
     return null;
   }
-  return { mediaFolder: folder, songs: [...new Set(songs)], style: project.style as NewProjectRequest['style'], seed: project.seed, timing: film.timing, name: project.name };
+  return { mediaFolder: folder, songs: [...new Set(songs)], style: project.style as NewProjectRequest['style'], seed: project.seed, timing: film.timing, name: project.name === introTitle(film.intro) ? undefined : project.name };
 }
 
 function preparePreview(project: Project, onProgress: Parameters<typeof rpc>[2]): { promise: Promise<PreviewReply>; cancel: () => void } {
@@ -48,7 +50,7 @@ function preparePreview(project: Project, onProgress: Parameters<typeof rpc>[2])
 
 export function App(): React.JSX.Element {
   const { theme, toggle } = useTheme();
-  const [screen, setScreen] = useState<Screen>({ name: 'start' });
+  const [screen, setScreen] = useState<Screen>({ name: 'check' });
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
 
@@ -122,6 +124,8 @@ export function App(): React.JSX.Element {
 
   const body = ((): React.JSX.Element => {
     switch (screen.name) {
+      case 'check':
+        return <Check onContinue={() => setScreen({ name: 'start' })} />;
       case 'start':
         return (
           <Start

@@ -3,6 +3,15 @@
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/bricolage-grotesque';
 
+/* The opening slide and the chapter cards are drawn on a canvas with this family: it must be there before they are. */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-weight: 200 800;
+  font-display: block;
+  src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2');
+}
+
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 /* Muninn: ink-blue darkness, one projector-lamp amber. Dark is the default; light follows the system or the toggle. */

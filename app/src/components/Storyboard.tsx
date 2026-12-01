@@ -3,7 +3,7 @@ import { Reorder } from 'motion/react';
 import * as React from 'react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
-import { humanize, seconds1 } from '@/lib/edit';
+import { transitionLabel, seconds1 } from '@/lib/edit';
 import { fileUrl } from '@/lib/rpc';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -26,7 +26,7 @@ const TILE = 'h-[68px] w-[108px]';
 
 function Chip({ name, selected, onClick, label }: { name: string; selected: boolean; onClick: () => void; label: string }): React.JSX.Element {
   return (
-    <Tip label={`${label}: ${humanize(name)}`}>
+    <Tip label={`${label}: ${transitionLabel(name)}`}>
       <button
         type="button"
         onClick={(e) => {
@@ -34,7 +34,7 @@ function Chip({ name, selected, onClick, label }: { name: string; selected: bool
           onClick();
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        aria-label={`${label}: ${humanize(name)}. Cambiar`}
+        aria-label={`${label}: ${transitionLabel(name)}. Cambiar`}
         aria-pressed={selected}
         className={cn(
           'grid size-6 place-items-center rounded-full border text-muted-foreground transition-[background,color,border-color,transform] duration-150 hover:scale-110 hover:border-accent hover:text-accent-text',

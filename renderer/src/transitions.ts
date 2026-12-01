@@ -11,6 +11,9 @@ export interface TransitionDef {
   name: string;
   license: string;
   author: string;
+  /** Spanish display name and picker family (from transition-labels.es.json). */
+  labelEs?: string | null;
+  family?: string | null;
   tags: string[];
   params: Record<string, TransitionParamDef>;
   glsl: string;

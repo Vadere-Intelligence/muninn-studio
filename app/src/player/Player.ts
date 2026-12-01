@@ -151,7 +151,8 @@ export class Player {
   private readonly gl: WebGL2RenderingContext;
   private readonly renderer: FrameRenderer;
   private readonly media: PreviewMedia;
-  private readonly audio: HTMLAudioElement | null;
+  private audio: HTMLAudioElement | null;
+  private audioPath: string | null;
   private playing = false;
   private time = 0;
   private wallStart = 0;
@@ -184,6 +185,7 @@ export class Player {
     this.gl = gl;
     this.renderer = new FrameRenderer(gl, plan);
     this.media = new PreviewMedia(this.fps);
+    this.audioPath = audioPath;
     this.audio = audioPath ? new Audio() : null;
     if (this.audio && audioPath) {
       this.audio.src = fileUrl(audioPath);
@@ -247,6 +249,40 @@ export class Player {
       this.audio.currentTime = this.time;
       void this.audio.play().catch(() => undefined);
     }
+  }
+
+  /** Swaps the soundtrack without stopping: same playhead, keeps playing when it was playing. */
+  setAudio(audioPath: string | null): void {
+    if (this.disposed || audioPath === this.audioPath) {
+      return;
+    }
+    this.audioPath = audioPath;
+    const wasPlaying = this.playing;
+    const t = this.time;
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.audio = null;
+    }
+    if (!audioPath) {
+      return;
+    }
+    const next = new Audio();
+    next.src = fileUrl(audioPath);
+    next.preload = 'auto';
+    next.addEventListener('ended', () => this.pause());
+    this.audio = next;
+    const start = (): void => {
+      if (this.audio !== next) {
+        return;
+      }
+      next.currentTime = Math.min(t, next.duration || t);
+      if (wasPlaying && this.playing) {
+        void next.play().catch(() => undefined);
+      }
+    };
+    next.addEventListener('loadedmetadata', start, { once: true });
   }
 
   pause(): void {
