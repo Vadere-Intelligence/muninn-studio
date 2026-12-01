@@ -196,3 +196,38 @@ public class AudioMixTests
         Assert.False(Muninn.Core.Pipeline.AudioMixer.HasOriginalSound(muted));
     }
 }
+
+public class ResolutionTests
+{
+    [Theory]
+    [InlineData("720p", 1280, 720)]
+    [InlineData("1080p", 1920, 1080)]
+    [InlineData("2160p", 3840, 2160)]
+    [InlineData("4K", 3840, 2160)]
+    [InlineData("UHD", 3840, 2160)]
+    [InlineData("2560x1440", 2560, 1440)]
+    public void ResolutionNamesParse(string text, int width, int height)
+    {
+        Assert.True(OutputSettings.TryParseResolution(text, out var w, out var h));
+        Assert.Equal((width, height), (w, h));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("huge")]
+    [InlineData("1919x1080")]
+    [InlineData("0x0")]
+    public void BadResolutionsAreRejected(string text)
+    {
+        Assert.False(OutputSettings.TryParseResolution(text, out _, out _));
+        Assert.Throws<ArgumentException>(() => new OutputSettings().WithResolution(text));
+    }
+
+    [Fact]
+    public void WithResolutionKeepsTheFrameRate()
+    {
+        var output = new OutputSettings { Fps = new Fps(24000, 1001) }.WithResolution("2160p");
+        Assert.Equal((3840, 2160), (output.Width, output.Height));
+        Assert.Equal(new Fps(24000, 1001), output.Fps);
+    }
+}

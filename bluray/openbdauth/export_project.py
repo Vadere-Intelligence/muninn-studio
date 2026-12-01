@@ -15,10 +15,22 @@ from core.disc_model import load_disc_project  # noqa: E402
 from modules.disc_export import export_disc  # noqa: E402
 
 project = load_disc_project(project_json)
+if os.environ.get("MUNINN_UHD") == "1":
+    # Ultra HD Blu-ray: HEVC films and menus, BD-ROM version 3 files (see uhd_patch.py and bluray/UHD.md)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import uhd_patch  # noqa: E402
+
+    import json  # noqa: E402
+
+    uhd_patch.apply(float(json.load(open(project_json, encoding="utf-8"))["films"][0]["fps"]))
 os.makedirs(out_dir, exist_ok=True)
 project.settings.output_path = out_dir
 project.settings.export_format = fmt
 plan = build_export_plan(project)
-ok, message = export_disc(plan.project_state, lambda m: print("  ", m), lambda p: None, plan.pages_specs)
+on_ready = None
+if os.environ.get("MUNINN_UHD") == "1" and os.environ.get("MUNINN_UHD_REPORT"):
+    # Called when the BDMV folder is complete, before the ISO is made (and the folder removed).
+    on_ready = lambda dest: uhd_patch.write_report(os.path.join(dest, "BDMV"), os.environ["MUNINN_UHD_REPORT"])  # noqa: E731
+ok, message = export_disc(plan.project_state, lambda m: print("  ", m), lambda p: None, plan.pages_specs, on_ready)
 print("OK" if ok else f"FAILED: {message}")
 sys.exit(0 if ok else 1)

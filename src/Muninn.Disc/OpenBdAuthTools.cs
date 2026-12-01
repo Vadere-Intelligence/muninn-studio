@@ -5,6 +5,11 @@ namespace Muninn.Disc;
 
 public sealed record SimulationReport(int States, int Titles, IReadOnlyList<int> TitlesReached, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, IReadOnlyList<string> Hints);
 
+/// <summary>UHD export settings handed to export_project.py through the environment (see bluray/openbdauth/uhd_patch.py).</summary>
+/// <param name="TsRateKbps">Read-rate ceiling the muxer holds the transport stream to.</param>
+/// <param name="ReportPath">Where uhd_patch.py writes its structure checks (JSON).</param>
+public sealed record UhdExport(int TsRateKbps, string ReportPath);
+
 public sealed record ClickResult(string Path, string Outcome)
 {
     public bool IsDead => !Outcome.StartsWith("FILM", StringComparison.Ordinal) && !Outcome.StartsWith("menu", StringComparison.Ordinal);
@@ -89,23 +94,32 @@ public sealed class OpenBdAuthTools
         return true;
     }
 
-    private Dictionary<string, string> Environment_(string tempDir)
+    private Dictionary<string, string> Environment_(string tempDir, UhdExport? uhd = null)
     {
         Directory.CreateDirectory(tempDir);
         var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        return new Dictionary<string, string>
+        var env = new Dictionary<string, string>
         {
             ["PATH"] = TsMuxerDir + Path.PathSeparator + path,
             ["QT_QPA_PLATFORM"] = "offscreen",
             ["TMPDIR"] = tempDir,
             ["PYTHONUNBUFFERED"] = "1",
         };
+        if (uhd is not null)
+        {
+            env["MUNINN_UHD"] = "1";
+            env["MUNINN_UHD_MAXRATE"] = uhd.TsRateKbps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            env["MUNINN_UHD_REPORT"] = uhd.ReportPath;
+            env["MUNINN_TMP"] = tempDir;
+        }
+
+        return env;
     }
 
-    public async Task ExportAsync(string projectJson, string outDir, string format, string tempDir, Action<string> log, CancellationToken ct)
+    public async Task ExportAsync(string projectJson, string outDir, string format, string tempDir, Action<string> log, CancellationToken ct, UhdExport? uhd = null)
     {
         var args = new[] { Path.Combine(ScriptsDir, "export_project.py"), OpenBdAuthDir, projectJson, outDir, format };
-        var result = await ProcessRunner.RunAsync(Python, args, log, log, Environment_(tempDir), cancellationToken: ct).ConfigureAwait(false);
+        var result = await ProcessRunner.RunAsync(Python, args, log, log, Environment_(tempDir, uhd), cancellationToken: ct).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
             throw new InvalidOperationException($"OpenBDAuth export ({format}) failed with code {result.ExitCode}:\n{result.StdOut}\n{result.StdErr}");

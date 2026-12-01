@@ -109,6 +109,53 @@ public sealed record OutputSettings
     public int Width { get; init; } = 1920;
     public int Height { get; init; } = 1080;
     public Fps Fps { get; init; } = new(25, 1);
+
+    /// <summary>
+    /// Picture size from a name: <c>720p</c>, <c>1080p</c>, <c>2160p</c> (also <c>4k</c> / <c>uhd</c>) or <c>WIDTHxHEIGHT</c> (even numbers).
+    /// </summary>
+    public static bool TryParseResolution(string? text, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        var t = (text ?? string.Empty).Trim().ToLowerInvariant();
+        switch (t)
+        {
+            case "720p":
+                (width, height) = (1280, 720);
+                return true;
+            case "1080p":
+            case "hd":
+            case "fullhd":
+                (width, height) = (1920, 1080);
+                return true;
+            case "2160p":
+            case "4k":
+            case "uhd":
+                (width, height) = (3840, 2160);
+                return true;
+        }
+
+        var parts = t.Split('x');
+        if (parts.Length == 2 && int.TryParse(parts[0], out width) && int.TryParse(parts[1], out height) && width >= 16 && height >= 16 && width % 2 == 0 && height % 2 == 0)
+        {
+            return true;
+        }
+
+        width = 0;
+        height = 0;
+        return false;
+    }
+
+    /// <summary>Same settings with another picture size (the project layout is normalised, so a project can be rendered at any size of its aspect ratio).</summary>
+    public OutputSettings WithResolution(string text)
+    {
+        if (!TryParseResolution(text, out var w, out var h))
+        {
+            throw new ArgumentException($"Unknown resolution '{text}': use 720p, 1080p, 2160p (4k) or WIDTHxHEIGHT.");
+        }
+
+        return this with { Width = w, Height = h };
+    }
 }
 
 /// <summary>Normalised view window in layout space (0..1, origin top-left). The window aspect equals the output aspect, so W == H.</summary>

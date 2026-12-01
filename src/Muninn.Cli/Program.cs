@@ -39,11 +39,12 @@ public static class Program
         var previewClips = new Option<string[]>("--preview-clips") { Description = "Clip ids (e.g. c006 c014): dump one frame of each instead of evenly spaced frames.", AllowMultipleArgumentsPerToken = true };
         var previewFraction = new Option<double>("--preview-fraction") { Description = "Where in the clip the --preview-clips frame is taken (0..1).", DefaultValueFactory = _ => 0.5 };
         var crf = new Option<int>("--crf") { DefaultValueFactory = _ => 18 };
+        var resolution = new Option<string?>("--resolution") { Description = "Render at another size than the project's: 720p | 1080p | 2160p (4k) | WIDTHxHEIGHT." };
         var keep = new Option<bool>("--keep-work") { Description = "Keep the intermediate video/audio files." };
 
         var cmd = new Command("render", "Render a project to MP4 (+ chapters.json).");
         cmd.Arguments.Add(projectArg);
-        foreach (Option o in new Option[] { output, hw, cache, film, previewFrames, previewDir, previewClips, previewFraction, crf, keep })
+        foreach (Option o in new Option[] { output, hw, cache, film, previewFrames, previewDir, previewClips, previewFraction, crf, resolution, keep })
         {
             cmd.Options.Add(o);
         }
@@ -51,6 +52,11 @@ public static class Program
         cmd.SetAction(async (parse, ct) =>
         {
             var project = Project.Load(parse.GetValue(projectArg)!);
+            if (parse.GetValue(resolution) is { Length: > 0 } size)
+            {
+                project = project with { Output = project.Output.WithResolution(size) };
+            }
+
             var clipIds = parse.GetValue(previewClips) ?? Array.Empty<string>();
             var frames = clipIds.Length > 0 && parse.GetValue(previewFrames) == 0 ? clipIds.Length : parse.GetValue(previewFrames);
             return await RenderAsync(project, parse.GetValue(output)!, parse.GetValue(hw), parse.GetValue(cache)!, parse.GetValue(film), frames, parse.GetValue(previewDir), parse.GetValue(crf), parse.GetValue(keep), ct, clipIds, parse.GetValue(previewFraction)).ConfigureAwait(false);

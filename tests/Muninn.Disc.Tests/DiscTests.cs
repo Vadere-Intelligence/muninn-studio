@@ -269,3 +269,134 @@ public class MenuAndProjectTests
         Assert.Equal("1:02:03", MenuLayout.FormatDuration(3723));
     }
 }
+
+public class UhdEncodingTests
+{
+    [Theory]
+    [InlineData(24000, 1001, "24000/1001", "2160p23.976", 24)]
+    [InlineData(24, 1, "24/1", "2160p24", 24)]
+    [InlineData(25, 1, "25/1", "2160p25", 25)]
+    [InlineData(30000, 1001, "30000/1001", "2160p29.97", 30)]
+    [InlineData(30, 1, "30000/1001", "2160p29.97", 30)]
+    [InlineData(50, 1, "50/1", "2160p50", 50)]
+    [InlineData(60000, 1001, "60000/1001", "2160p59.94", 60)]
+    [InlineData(60, 1, "60000/1001", "2160p59.94", 60)]
+    public void ProjectFrameRateSnapsToAUhdRate(int num, int den, string rate, string label, int gop)
+    {
+        var format = UhdEncoding.ChooseFormat(new Fps(num, den));
+        Assert.Equal(rate, format.FrameRate);
+        Assert.Equal(label, format.Label);
+        Assert.Equal(gop, format.Gop);
+        Assert.False(format.FakeInterlaced);
+        Assert.Contains(format.FrameRate, UhdEncoding.AllowedRates);
+    }
+
+    [Fact]
+    public void FiftyAndSixtyAreKeptNotHalvedAsOnA1080Disc()
+    {
+        Assert.Equal("1080i50 (25 progressive frames)", BluRayEncoding.ChooseFormat(new Fps(50, 1)).Label);
+        Assert.Equal("2160p50", UhdEncoding.ChooseFormat(new Fps(50, 1)).Label);
+    }
+
+    [Fact]
+    public void X265ParametersAreTheUhdBlurayOnes()
+    {
+        var p = UhdEncoding.X265Params(UhdEncoding.ChooseFormat(new Fps(25, 1)), 60000);
+        foreach (var needed in new[] { "uhd-bd=1", "level-idc=5.1", "high-tier=1", "vbv-maxrate=60000", "vbv-bufsize=60000", "keyint=25", "open-gop=0", "aud=1", "repeat-headers=1", "hrd=1", "colorprim=bt709", "range=limited" })
+        {
+            Assert.Contains(needed, p);
+        }
+    }
+
+    [Fact]
+    public void FfmpegArgumentsMakeTenBitMain10At2160p()
+    {
+        var args = UhdEncoding.VideoArgs("in.mp4", "out.hevc", UhdEncoding.ChooseFormat(new Fps(24000, 1001)), "slow", 19, 80000);
+        var filter = args[args.IndexOf("-vf") + 1];
+        Assert.Contains("scale=3840:2160", filter);
+        Assert.Contains("pad=3840:2160", filter);
+        Assert.Contains("fps=24000/1001", filter);
+        Assert.Contains("format=yuv420p10le", filter);
+        Assert.Equal("libx265", args[args.IndexOf("-c:v") + 1]);
+        Assert.Equal("main10", args[args.IndexOf("-profile:v") + 1]);
+        Assert.Equal("slow", args[args.IndexOf("-preset") + 1]);
+        Assert.Equal("19", args[args.IndexOf("-crf") + 1]);
+        Assert.Contains("vbv-maxrate=80000", args[args.IndexOf("-x265-params") + 1]);
+        Assert.Equal("hevc", args[args.IndexOf("-f") + 1]);
+    }
+
+    [Fact]
+    public void StreamKeyOfABlurayIsUnchangedAndAUhdKeyDiffersByEveryEncoderSetting()
+    {
+        var project = new Project { Output = new OutputSettings { Fps = new Fps(25, 1) } };
+        var film = new Film { Id = "film-1", Name = "A" };
+        var bd = DiscBuilder.StreamKey(project, film);
+        Assert.Equal(bd, DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "x.iso" }));
+        var uhd = new DiscOptions { OutputIso = "x.iso", Format = DiscFormat.Uhd };
+        var key = DiscBuilder.StreamKey(project, film, uhd);
+        Assert.NotEqual(bd, key);
+        Assert.NotEqual(key, DiscBuilder.StreamKey(project, film, uhd with { UhdCrf = 20 }));
+        Assert.NotEqual(key, DiscBuilder.StreamKey(project, film, uhd with { X265Preset = "slow" }));
+        Assert.NotEqual(key, DiscBuilder.StreamKey(project, film, uhd with { UhdMaxRateKbps = 80000 }));
+    }
+}
+
+public class DiscSizingTests
+{
+    [Fact]
+    public void ABluRayPicksTheSmallestMediumAndAUhdAlsoKnowsTheBigOnes()
+    {
+        Assert.Equal("bd25", DiscSizing.Choose(DiscFormat.Bd, 10_000_000_000)!.Key);
+        Assert.Equal("bd50", DiscSizing.Choose(DiscFormat.Bd, 30_000_000_000)!.Key);
+        Assert.Null(DiscSizing.Choose(DiscFormat.Bd, 50_000_000_000));
+        Assert.Equal("bd25", DiscSizing.Choose(DiscFormat.Uhd, 1_000_000)!.Key);
+        Assert.Equal("bd50", DiscSizing.Choose(DiscFormat.Uhd, 40_000_000_000)!.Key);
+        Assert.Equal("bd66", DiscSizing.Choose(DiscFormat.Uhd, 50_000_000_000)!.Key);
+        Assert.Equal("bd100", DiscSizing.Choose(DiscFormat.Uhd, 80_000_000_000)!.Key);
+        Assert.Null(DiscSizing.Choose(DiscFormat.Uhd, 100_000_000_000));
+    }
+
+    [Fact]
+    public void StreamsOfAllButTheLastFilmCountTwiceBecauseOfPlayAll()
+    {
+        Assert.Equal(100, DiscSizing.EstimateDiscBytes(new long[] { 100 }, DiscFormat.Bd));
+        Assert.Equal(100 + 200 + 100, DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Bd));
+        Assert.Equal((long)((100 + 200 + 100) * 1.06), DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Uhd));
+        Assert.Equal(0, DiscSizing.EstimateDiscBytes(Array.Empty<long>(), DiscFormat.Uhd));
+    }
+
+    [Fact]
+    public void StreamEstimateIsBitrateTimesDuration()
+    {
+        // 100 s at 20 000 kbit/s video + two 384 kbit/s tracks = 20 768 kbit/s = 2 596 000 bytes/s
+        Assert.Equal(259_600_000, DiscSizing.EstimateStreamBytes(100, 20000, 2));
+        Assert.Equal(250_000_000, DiscSizing.EstimateStreamBytes(100, 20000, 0));
+    }
+
+    [Fact]
+    public void MediumNamesParseAndOnlyTheOnesOfTheFormatAreAccepted()
+    {
+        Assert.Equal("bd66", DiscSizing.Parse(DiscFormat.Uhd, "BD-66").Key);
+        Assert.Equal("bd25", DiscSizing.Parse(DiscFormat.Bd, "bd25").Key);
+        Assert.Throws<ArgumentException>(() => DiscSizing.Parse(DiscFormat.Bd, "bd66"));
+    }
+
+    [Fact]
+    public void WarnsWhenTheStreamsDoNotFitTheTargetAndAboutBigRecordableMedia()
+    {
+        var bd25 = DiscSizing.Parse(DiscFormat.Uhd, "bd25");
+        var tooBig = DiscSizing.Warnings(DiscFormat.Uhd, 30_000_000_000, bd25, true);
+        Assert.Contains(tooBig, w => w.Contains("will not fit") && w.Contains("--disc-size"));
+        Assert.Empty(DiscSizing.Warnings(DiscFormat.Uhd, 10_000_000_000, bd25, true));
+        Assert.Contains(DiscSizing.Warnings(DiscFormat.Uhd, 50_000_000_000, DiscSizing.Parse(DiscFormat.Uhd, "bd66"), false), w => w.Contains("BD-R XL"));
+        Assert.Empty(DiscSizing.Warnings(DiscFormat.Uhd, 40_000_000_000, DiscSizing.Parse(DiscFormat.Uhd, "bd50"), false));
+    }
+
+    [Fact]
+    public void TheTransportRateCeilingFollowsTheMedium()
+    {
+        Assert.Equal(81700, DiscBuilder.UhdTsRateKbps(DiscSizing.Parse(DiscFormat.Uhd, "bd50")));
+        Assert.Equal(81700, DiscBuilder.UhdTsRateKbps(DiscSizing.Parse(DiscFormat.Uhd, "bd25")));
+        Assert.Equal(109000, DiscBuilder.UhdTsRateKbps(DiscSizing.Parse(DiscFormat.Uhd, "bd100")));
+    }
+}

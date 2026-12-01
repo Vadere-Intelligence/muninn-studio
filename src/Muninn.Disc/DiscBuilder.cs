@@ -29,6 +29,17 @@ public sealed record DiscOptions
     public bool Rebuild { get; init; }
     public bool CleanWork { get; init; }
     public bool Verify { get; init; } = true;
+
+    /// <summary>Blu-ray (default) or Ultra HD Blu-ray.</summary>
+    public DiscFormat Format { get; init; } = DiscFormat.Bd;
+
+    /// <summary>Target medium key (<c>bd25</c>, <c>bd50</c>, <c>bd66</c>, <c>bd100</c>); null = the smallest that holds the streams.</summary>
+    public string? DiscSize { get; init; }
+
+    /// <summary>UHD only: x265 preset, constant rate factor and video peak in kbit/s.</summary>
+    public string X265Preset { get; init; } = "medium";
+    public int UhdCrf { get; init; } = UhdEncoding.DefaultCrf;
+    public int UhdMaxRateKbps { get; init; } = UhdEncoding.DefaultMaxRateKbps;
     public OpenBdAuthTools? Tools { get; init; }
     public string? Font { get; init; }
 }
@@ -43,19 +54,21 @@ public sealed record DiscResult(
     SimulationReport? Simulation,
     IReadOnlyList<ClickResult> Clicks,
     IReadOnlyList<string> Problems,
-    DiscTimings Timings)
+    DiscTimings Timings,
+    DiscFormat Format = DiscFormat.Bd,
+    DiscMedia? Media = null,
+    IReadOnlyList<string>? Warnings = null)
 {
     public bool Ok => Problems.Count == 0;
 }
 
 /// <summary>
-/// Films -> one Blu-ray: render, Blu-ray compliant encode (H.264 + AC-3 tracks), menu artwork, OpenBDAuth project, headless export, simulator.
+/// Films -> one Blu-ray or Ultra HD Blu-ray: render, compliant encode (H.264 or HEVC + AC-3 tracks), menu artwork, OpenBDAuth project, headless export, simulator.
 /// </summary>
 public sealed class DiscBuilder
 {
     private const string EncodeVersion = "bd3";
-    private const long Bd25Bytes = 23_000_000_000;
-    private const long Bd50Bytes = 46_000_000_000;
+    private const string UhdEncodeVersion = "uhd1";
 
     public sealed record FilmSource(Project Project, Film Film);
 
@@ -64,6 +77,13 @@ public sealed class DiscBuilder
         if (sources.Count == 0)
         {
             throw new ArgumentException("A disc needs at least one film.", nameof(sources));
+        }
+
+        var uhd = options.Format == DiscFormat.Uhd;
+        if (uhd)
+        {
+            // A UHD disc is rendered at 3840x2160 (the renderer works at any size; photos are normalised at up to 3840 px).
+            sources = sources.Select(s => s with { Project = s.Project with { Output = s.Project.Output with { Width = UhdEncoding.Width, Height = UhdEncoding.Height } } }).ToList();
         }
 
         var total = Stopwatch.StartNew();
@@ -118,16 +138,25 @@ public sealed class DiscBuilder
 
         // ---- authoring ----
         watch.Restart();
-        var chainCopies = films.Take(films.Count - 1).Sum(f => new FileInfo(f.VideoStream).Length + f.Audio.Sum(a => new FileInfo(a.Path).Length));
-        var estimate = films.Sum(f => new FileInfo(f.VideoStream).Length + f.Audio.Sum(a => new FileInfo(a.Path).Length)) + chainCopies;
+        var estimate = DiscSizing.EstimateDiscBytes(films.Select(f => new FileInfo(f.VideoStream).Length + f.Audio.Sum(a => new FileInfo(a.Path).Length)).ToList(), options.Format);
         var problems = new List<string>();
-        if (estimate > Bd50Bytes)
+        var warnings = new List<string>();
+        var explicitMedia = options.DiscSize is not null;
+        var media = explicitMedia ? DiscSizing.Parse(options.Format, options.DiscSize!) : DiscSizing.Choose(options.Format, estimate);
+        if (media is null)
         {
-            throw new InvalidOperationException($"The films need about {estimate / 1_000_000_000.0:F1} GB, more than a BD-50. Remove a film or lower the bitrate.");
+            var largest = DiscSizing.MediaFor(options.Format)[^1];
+            throw new InvalidOperationException($"The films need about {estimate / 1_000_000_000.0:F1} GB, more than a {largest.Name}. Remove a film or lower the bitrate.");
         }
 
-        var diskSize = estimate > Bd25Bytes ? "bd50" : "bd25";
-        log($"[disc] streams about {estimate / 1_000_000.0:F0} MB (play-all copies included) -> {diskSize.ToUpperInvariant()}");
+        warnings.AddRange(DiscSizing.Warnings(options.Format, estimate, media, explicitMedia));
+        // OpenBDAuth only knows BD-25 and BD-50 (it uses the figure for its own fill check); the bigger UHD media are plain BD-50 to it.
+        var diskSize = media.Key is "bd25" or "bd50" ? media.Key : "bd50";
+        log($"[disc] streams about {estimate / 1_000_000.0:F0} MB on the disc (play-all copies included) -> {media.Name}");
+        foreach (var warning in warnings)
+        {
+            log("  [warning] " + warning);
+        }
 
         var obdaDir = Path.Combine(work, "obda");
         if (Directory.Exists(obdaDir))
@@ -140,14 +169,16 @@ public sealed class DiscBuilder
         var projectJson = Path.Combine(obdaDir, "disc.obdproj.json");
         File.WriteAllText(projectJson, ObdaProject.Serialize(ObdaProject.Build(spec, painted, diskSize, Path.Combine(obdaDir, "iso"), "iso")), new UTF8Encoding(false));
         var isoDir = Path.Combine(obdaDir, "iso");
-        await tools.ExportAsync(projectJson, isoDir, "iso", tempDir, m => log("  [obda] " + m.Trim()), ct).ConfigureAwait(false);
+        var uhdReport = uhd ? Path.Combine(obdaDir, "uhd-report.json") : null;
+        var uhdRate = uhd ? UhdTsRateKbps(media) : 0;
+        await tools.ExportAsync(projectJson, isoDir, "iso", tempDir, m => log("  [obda] " + m.Trim()), ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
         var produced = Directory.GetFiles(isoDir, "*.iso").FirstOrDefault() ?? throw new InvalidOperationException("OpenBDAuth reported success but wrote no ISO.");
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
         File.Move(produced, isoPath, true);
         if (options.BdmvDirectory is { } bdmv)
         {
             var folderDir = Path.Combine(obdaDir, "folder");
-            await tools.ExportAsync(projectJson, folderDir, "folder", tempDir, m => log("  [obda] " + m.Trim()), ct).ConfigureAwait(false);
+            await tools.ExportAsync(projectJson, folderDir, "folder", tempDir, m => log("  [obda] " + m.Trim()), ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
             var root = Directory.GetDirectories(folderDir, "BDMV", SearchOption.AllDirectories).First();
             var target = Path.GetFullPath(bdmv);
             if (Directory.Exists(target))
@@ -160,6 +191,11 @@ public sealed class DiscBuilder
 
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
+
+        if (uhdReport is not null)
+        {
+            problems.AddRange(UhdVerification.Read(uhdReport, log));
+        }
 
         // ---- verification ----
         watch.Restart();
@@ -221,7 +257,7 @@ public sealed class DiscBuilder
             Directory.Delete(obdaDir, true);
         }
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds));
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
     }
 
     private static void CopyDirectory(string from, string to)
@@ -240,11 +276,17 @@ public sealed class DiscBuilder
 
     private sealed record FilmMeta(double Duration, string Format, bool FakeInterlaced, int Gop, string Label, bool HasOriginal);
 
-    /// <summary>Hash of everything an encode depends on: the film, the output settings, the encoder version and the media files (size and time).</summary>
-    public static string StreamKey(Project project, Film film)
+    /// <summary>Read rate the muxer holds a UHD disc to (kbit/s of the transport stream): 81.7 Mbit/s for a 50 GB disc, 109 Mbit/s for 66/100 GB (see bluray/UHD.md).</summary>
+    public static int UhdTsRateKbps(DiscMedia media)
+    {
+        return media.UsableBytes > 46_000_000_000 ? 109000 : 81700;
+    }
+
+    /// <summary>Hash of everything an encode depends on: the film, the output settings, the encoder version and the media files (size and time). A Blu-ray key is unchanged by the UHD support.</summary>
+    public static string StreamKey(Project project, Film film, DiscOptions? uhd = null)
     {
         var sb = new StringBuilder();
-        sb.Append(EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
+        sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
         var files = film.Tracks.Visual.Select(c => c.Source)
             .Concat(film.Tracks.Audio.SelectMany(t => t.Songs.Select(s => s.File)))
             .Concat(film.Tracks.Audio.SelectMany(t => t.Clips.Select(c => c.File)))
@@ -273,8 +315,10 @@ public sealed class DiscBuilder
     private static async Task<(DiscFilm Film, double RenderSeconds, double EncodeSeconds)> PrepareFilmAsync(FilmSource source, string id, string work, DiscOptions options, Action<string> log, CancellationToken ct)
     {
         var (project, film) = source;
-        var format = BluRayEncoding.ChooseFormat(project.Output.Fps);
-        var key = StreamKey(project, film);
+        var uhd = options.Format == DiscFormat.Uhd;
+        var format = uhd ? UhdEncoding.ChooseFormat(project.Output.Fps) : BluRayEncoding.ChooseFormat(project.Output.Fps);
+        var key = StreamKey(project, film, options);
+        var videoExt = uhd ? ".hevc" : ".264";
         var dir = Path.Combine(work, "streams", $"{id}-{key}");
         var metaPath = Path.Combine(dir, "meta.json");
         var chapters = DiscChapters(film);
@@ -297,7 +341,7 @@ public sealed class DiscBuilder
             Directory.CreateDirectory(dir);
             var renderDir = Path.Combine(dir, "render");
             var watch = Stopwatch.StartNew();
-            log($"[{id}] rendering '{film.Name}' ({project.Output.Width}x{project.Output.Height} @ {project.Output.Fps}) -> {format.Label}");
+            log($"[{id}] rendering '{film.Name}' ({project.Output.Width}x{project.Output.Height} @ {project.Output.Fps}) -> {format.Label}{(uhd ? " (HEVC Main 10)" : string.Empty)}");
             var results = await RenderPipeline.RenderAsync(
                 project,
                 new RenderOptions
@@ -324,7 +368,9 @@ public sealed class DiscBuilder
                 await AudioMixer.MixAsync(film, plan, audioOriginal, ct, AudioMix.OriginalOnly).ConfigureAwait(false);
             }
 
-            var videoTask = BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + ".264"), format, options.X264Preset, ct);
+            var videoTask = uhd
+                ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, options.UhdMaxRateKbps, ct)
+                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct);
             var audioTask = BluRayEncoding.EncodeAudioAsync(render.WorkAudioPath!, Path.Combine(dir, id + "_a1.ac3"), ct);
             var originalTask = hasOriginal ? BluRayEncoding.EncodeAudioAsync(audioOriginal, Path.Combine(dir, id + "_a2.ac3"), ct) : Task.CompletedTask;
             await Task.WhenAll(videoTask, audioTask, originalTask).ConfigureAwait(false);
@@ -356,7 +402,7 @@ public sealed class DiscBuilder
             Title = film.Name,
             Duration = meta.Duration,
             Format = new BdVideoFormat(meta.Format, meta.FakeInterlaced, meta.Gop, meta.Label),
-            VideoStream = Path.Combine(dir, id + ".264"),
+            VideoStream = Path.Combine(dir, id + videoExt),
             Audio = audio,
             Chapters = chapters,
             BackgroundFrame = Path.Combine(dir, "background.jpg"),

@@ -12,3 +12,4 @@ dist/
 *.png
 !docs/**/*.png
 renderer/dist/
+__pycache__/

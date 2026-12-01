@@ -25,6 +25,7 @@ public static class AutoCommand
         var fps = new Option<string>("--fps") { Description = "25, 24, 30, 23.976 or a fraction such as 24000/1001.", DefaultValueFactory = _ => "25" };
         var width = new Option<int>("--width") { DefaultValueFactory = _ => 1920 };
         var height = new Option<int>("--height") { DefaultValueFactory = _ => 1080 };
+        var resolution = new Option<string?>("--resolution") { Description = "720p | 1080p | 2160p (4k) | WIDTHxHEIGHT; replaces --width/--height." };
         var project = new Option<string>("--project") { Description = "Where to write the project JSON.", DefaultValueFactory = _ => "out/project.json" };
         var target = new Option<double?>("--target-duration") { Description = "Wanted film length in seconds (songs are trimmed on a downbeat). Default: full songs." };
         var render = new Option<string?>("--render") { Description = "Also render the film to this MP4." };
@@ -51,7 +52,7 @@ public static class AutoCommand
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate })
         {
             cmd.Options.Add(o);
         }
@@ -154,6 +155,11 @@ public static class AutoCommand
             }
 
             var output = new OutputSettings { Width = parse.GetValue(width), Height = parse.GetValue(height), Fps = Fps.Parse(parse.GetValue(fps)!) };
+            if (parse.GetValue(resolution) is { Length: > 0 } size)
+            {
+                output = output.WithResolution(size);
+            }
+
             var previousPath = parse.GetValue(lockFrom);
             var previous = previousPath is null ? null : Project.Load(previousPath);
             var inherited = previous?.Films.FirstOrDefault()?.Timing ?? new Timing();
