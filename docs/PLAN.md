@@ -9,6 +9,7 @@ Fecha: 01/12/2026 · Estado: **borrador para decidir** · Uso: **personal de Ped
 | 01/12/2026 | **Uso personal.** Sin restricciones de licencia comercial: GPL (x264, vid.stab, MLT) y OpenBDAuth (Commons Clause) son válidos. |
 | 01/12/2026 | Repositorio: `github.com/drheavymetal/photostory` (privado). |
 | 01/12/2026 | **Solo Linux de momento.** Empaquetado AppImage/Flatpak; aceleración VAAPI (Intel/AMD) y NVENC. Windows/macOS fuera de alcance hasta nueva decisión. |
+| 01/12/2026 | **Stack de siempre: .NET 10 (C#) + TypeScript.** Núcleo en .NET (modelo de proyecto, director automático, línea de tiempo → plan de render, normalización de medios, audio, FFmpeg, Blu-ray, IA con ONNX Runtime). TypeScript solo para lo gráfico: renderizador WebGL2 (gl-transitions) y, más adelante, interfaz Vite + React 19 + Tailwind v4 + shadcn dentro de Electron. El JSON del proyecto y del plan de render es el contrato entre ambos. Python solo como herramienta puntual si un modelo no se puede pasar a ONNX. |
 | 01/12/2026 | **Requisito: varias pistas y menú.** El montaje admite varias pistas de música (y de audio) y el disco lleva menú. Ver §3.6. |
 
 ## 1. Objetivo
@@ -144,13 +145,33 @@ Revisado el 01/12/2026 (estrellas en GitHub y fecha del último commit entre par
         └────────────────────────────┘
 ```
 
+**Actualización 01/12/2026 — stack de siempre (.NET 10 + TypeScript):**
+
+```
+Electron (TypeScript)                         .NET 10 (C#)
+┌───────────────────────────────┐   JSON     ┌──────────────────────────────────┐
+│ UI: Vite + React 19 + Tailwind│◀─────────▶ │ Photostory.Core                  │
+│     v4 + shadcn (fase 2)      │  proyecto  │  · modelo de proyecto            │
+│ Renderizador WebGL2           │  y plan de │  · director (montaje automático) │
+│  · gl-transitions, Ken Burns, │  render    │  · línea de tiempo → plan render │
+│    fondo desenfocado, títulos │            │  · normalización (HEIC, EXIF,    │
+│  · vista previa = exportación │            │    HDR→SDR, fps) con FFmpeg      │
+│  · exportación headless →     │            │  · audio (pistas, ducking, R128) │
+│    FFmpeg                     │            │  · Blu-ray (menús, ISO)          │
+└───────────────────────────────┘            │  · IA local con ONNX Runtime     │
+                                             │ Photostory.Cli · (fase 2) host   │
+                                             │ local para la app                │
+                                             └──────────────────────────────────┘
+```
+
 Decisiones clave (para confirmar en la fase 0):
 
-1. **Un solo motor de render en WebGL2** para la vista previa y la salida final. Las transiciones de gl-transitions son GLSL y funcionan sin adaptar. Así la vista previa es idéntica al resultado. La salida renderiza fuera de pantalla a resolución completa y pasa los fotogramas a FFmpeg.
-2. **Electron mejor que Tauri:** Tauri en Linux usa WebKitGTK, con WebCodecs y WebGL desiguales. Electron lleva Chromium igual en los tres sistemas. Pesa más, pero es predecible. *(Alternativa si el peso importa: núcleo en Rust + wgpu; más trabajo.)*
-3. **IA en un proceso aparte** (Python, después ONNX Runtime). Se cachea por fichero (hash), así que analizar 2000 fotos se hace una sola vez.
-4. **Proyecto = JSON versionado** (inspirado en el formato de editly), y el renderizado es determinista con la semilla.
-5. **FFmpeg como proceso aparte**, no enlazado: aísla licencias (x264 es GPL) y fallos.
+1. **Un solo renderizador WebGL2 (TypeScript)** para la vista previa y la salida final; consume el *plan de render* que calcula .NET. Nada de lógica de montaje en TypeScript.
+2. **Electron frente a Tauri:** Electron (Chromium igual en todo Linux; WebGL2/WebCodecs fiables).
+3. **Núcleo en .NET 10**: CLI ahora; en la fase 2, el mismo núcleo como proceso local que habla con la UI.
+4. **IA en .NET con ONNX Runtime** (CLIP, detección de caras, beat_this exportado a ONNX). Si un modelo no se deja exportar, herramienta Python aparte como excepción.
+5. **Proyecto = JSON versionado**, renderizado determinista con semilla.
+6. **FFmpeg como proceso aparte**, no enlazado.
 
 ## 6. Fases
 
