@@ -250,6 +250,37 @@ public sealed record FilmTracks
 /// <summary>A photo the director left out and the reasons (a future UI answers "why is this photo missing?").</summary>
 public sealed record ExcludedMedia(string Source, ClipKind Kind, List<string> Reasons);
 
+/// <summary>
+/// Opening slide: the town and the date over the first photo, heavily blurred and darkened. Played at the start of the film
+/// with the music already running; the director fills it in automatically and a hand-edited value always wins (set <see cref="Locked"/> to keep it when the director is re-run).
+/// </summary>
+public sealed record Intro
+{
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Large line, e.g. "Gijón".</summary>
+    public string? Place { get; init; }
+
+    /// <summary>Smaller line, e.g. "12–15 de agosto de 2025".</summary>
+    public string? Date { get; init; }
+
+    /// <summary>Seconds from the start of the film to the end of the intro, including the transition into the first clip.</summary>
+    public double Duration { get; init; } = 4.5;
+
+    /// <summary>Photo shown blurred behind the text (the first selected photo). Without it the background is plain dark.</summary>
+    public string? Backdrop { get; init; }
+
+    /// <summary>Transition into the first clip. Null is a hard cut.</summary>
+    public Transition? Transition { get; init; }
+
+    /// <summary>Kept when the director is re-run.</summary>
+    public bool Locked { get; init; }
+
+    /// <summary>The slide has something to say.</summary>
+    [JsonIgnore]
+    public bool Active => Enabled && (!string.IsNullOrWhiteSpace(Place) || !string.IsNullOrWhiteSpace(Date));
+}
+
 /// <summary>One title of the project (a disc can carry several films).</summary>
 public sealed record Film
 {
@@ -259,6 +290,9 @@ public sealed record Film
     public Ducking Ducking { get; init; } = new();
     public List<Chapter> Chapters { get; init; } = new();
     public List<TextOverlay> Titles { get; init; } = new();
+
+    /// <summary>Opening slide with the place and the date. Null or disabled: the film starts with its first clip.</summary>
+    public Intro? Intro { get; init; }
 
     /// <summary>Media found in the library that the director did not use, with reasons.</summary>
     public List<ExcludedMedia> Excluded { get; init; } = new();

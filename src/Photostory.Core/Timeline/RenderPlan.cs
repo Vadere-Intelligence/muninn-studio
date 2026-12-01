@@ -44,6 +44,15 @@ public sealed record PlanClip
     public required int Frames { get; init; }
     public required FitMode Fit { get; init; }
     public KenBurns? KenBurns { get; init; }
+
+    /// <summary>Set on the opening slide: <see cref="Asset"/> is only its blurred, darkened backdrop (empty = plain dark) and this is the text on top.</summary>
+    public PlanIntro? Intro { get; init; }
+}
+
+public sealed record PlanIntro
+{
+    public string? Place { get; init; }
+    public string? Date { get; init; }
 }
 
 public sealed record PlanTransition

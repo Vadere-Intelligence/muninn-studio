@@ -372,7 +372,7 @@ public sealed class DiscBuilder
     public static double StillTime(RenderPlan plan, double time)
     {
         var fps = plan.Fps.Value;
-        var clip = plan.Clips.FirstOrDefault(c => (c.StartFrame / fps) >= time - 0.75) ?? plan.Clips[^1];
+        var clip = plan.Clips.Where(c => c.Intro is null).FirstOrDefault(c => (c.StartFrame / fps) >= time - 0.75) ?? plan.Clips[^1];
         return (clip.StartFrame + (clip.Frames / 2.0)) / fps;
     }
 

@@ -83,7 +83,9 @@ public static class RenderPipeline
 
         var assets = new Dictionary<string, NormalizedAsset>();
         var sync = new object();
-        var clipPairs = film.Tracks.Visual.Zip(draft.Clips).ToList();
+        var introClip = TimelineResolver.IntroClip(film);
+        var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).ToList();
+
         var done = 0;
         await Parallel.ForEachAsync(
             clipPairs,
@@ -104,6 +106,12 @@ public static class RenderPipeline
                     }
                 }
             }).ConfigureAwait(false);
+
+        if (introClip is { Source.Length: > 0 })
+        {
+            // The backdrop of the opening slide is the normalised photo of the clip that shows it: no extra work.
+            assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
+        }
 
         var plan = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height));
         var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");

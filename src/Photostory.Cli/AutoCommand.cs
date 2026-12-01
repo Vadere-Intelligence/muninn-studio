@@ -41,10 +41,14 @@ public static class AutoCommand
         var cpu = new Option<bool>("--cpu") { Description = "Run the AI models on the CPU." };
         var maxPhotos = new Option<int?>("--max-photos") { Description = "Use at most this many photos (best first, people first)." };
         var minPhotoSeconds = new Option<double>("--min-photo-seconds") { Description = "Density: shortest average time per photo; the lowest-scoring photos are dropped beyond it.", DefaultValueFactory = _ => 2.0 };
+        var intro = new Option<string>("--intro") { Description = "Opening slide with the town and the date: auto (default; from GPS and real capture dates) | off.", DefaultValueFactory = _ => "auto" };
+        intro.AcceptOnlyFromAmong("auto", "off");
+        var introPlace = new Option<string?>("--intro-place") { Description = "Text of the opening slide's first line (replaces the town found from GPS)." };
+        var introDate = new Option<string?>("--intro-date") { Description = "Text of the opening slide's second line (replaces the date from the photos)." };
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, noSpeech })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, noSpeech, intro, introPlace, introDate })
         {
             cmd.Options.Add(o);
         }
@@ -160,6 +164,9 @@ public static class AutoCommand
                 MaxPhotos = parse.GetValue(maxPhotos),
                 MinPhotoSeconds = parse.GetValue(minPhotoSeconds),
                 PreferSpeech = !parse.GetValue(noSpeech),
+                Intro = parse.GetValue(intro) != "off",
+                IntroPlace = parse.GetValue(introPlace),
+                IntroDate = parse.GetValue(introDate),
             };
             var previousPath = parse.GetValue(lockFrom);
             var previous = previousPath is null ? null : Project.Load(previousPath);
@@ -167,6 +174,11 @@ public static class AutoCommand
             result2.Save(projectPath);
             var film = result2.Films[0];
             Console.WriteLine($"Project written to {projectPath}: {film.Tracks.Visual.Count} clips, {film.Chapters.Count} chapters, {Photostory.Core.Timeline.TimelineResolver.TotalDuration(film):F1} s");
+            if (film.Intro is { Active: true } openingSlide)
+            {
+                Console.WriteLine($"  opening slide: \"{openingSlide.Place}\" / \"{openingSlide.Date}\" ({openingSlide.Duration:F1} s)");
+            }
+
             if (insights is not null)
             {
                 Console.WriteLine($"  {film.Excluded.Count} media left out (reasons in the project JSON, 'excluded'); each clip has 'why'");

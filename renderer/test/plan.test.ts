@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeFrame, windowAt, type PlanClip, type RenderPlan } from '../src/plan.js';
+import { describeFrame, introTextAlpha, windowAt, type PlanClip, type RenderPlan } from '../src/plan.js';
 import { encoderArgs } from '../src/host/encoder.js';
 
 const clip = (id: string, startFrame: number, frames: number, kb = true): PlanClip => ({
@@ -61,5 +61,33 @@ describe('encoder arguments', () => {
   it('keeps the rational frame rate for Blu-ray', () => {
     const bd = { ...plan, fps: { num: 24000, den: 1001 } };
     expect(encoderArgs(bd, 'o.mp4', undefined, 18).join(' ')).toContain('-framerate 24000/1001');
+  });
+});
+
+describe('opening slide', () => {
+  const introPlan: RenderPlan = {
+    ...plan,
+    clips: [
+      { ...clip('intro', 0, 100, false), fit: 'cover', intro: { place: 'Gijón', date: '12–15 de agosto de 2025' } },
+      clip('a', 90, 80),
+    ],
+    transitions: [{ fromClip: 'intro', toClip: 'a', startFrame: 90, frames: 10, name: 'fade', params: {} }],
+    totalFrames: 170,
+    titles: [],
+  };
+
+  it('plays the intro alone, cross-fades into the first clip and carries its text in the plan', () => {
+    expect(describeFrame(introPlan, 30).layers.map((l) => l.clip.id)).toEqual(['intro']);
+    expect(describeFrame(introPlan, 30).layers[0]?.clip.intro?.place).toBe('Gijón');
+    expect(describeFrame(introPlan, 95).layers.map((l) => l.clip.id)).toEqual(['intro', 'a']);
+    expect(describeFrame(introPlan, 120).layers.map((l) => l.clip.id)).toEqual(['a']);
+  });
+
+  it('fades the text in after a short beat', () => {
+    expect(introTextAlpha(0, 25)).toBe(0);
+    expect(introTextAlpha(8, 25)).toBe(0);
+    expect(introTextAlpha(20, 25)).toBeGreaterThan(0.2);
+    expect(introTextAlpha(20, 25)).toBeLessThan(0.8);
+    expect(introTextAlpha(60, 25)).toBe(1);
   });
 });

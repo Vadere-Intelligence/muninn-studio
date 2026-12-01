@@ -37,6 +37,21 @@ public sealed class Gps
     public double? Alt { get; set; }
 }
 
+/// <summary>Town the media was captured in, from the offline GeoNames reverse geocoder (null without GPS or without the data).</summary>
+public sealed class PlaceDto
+{
+    /// <summary>Local name of the nearest populated place, e.g. "Gijón".</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>First-level administrative division, e.g. "Asturias".</summary>
+    public string? Region { get; set; }
+
+    /// <summary>ISO 3166 country code.</summary>
+    public string? Country { get; set; }
+
+    public string? CountryName { get; set; }
+}
+
 public sealed class ExposureDto
 {
     public double Score { get; set; }
@@ -91,6 +106,8 @@ public sealed class PhotoEntry
     public string TakenAtSource { get; set; } = "mtime";
 
     public Gps? Gps { get; set; }
+
+    public PlaceDto? Place { get; set; }
 
     /// <summary>0..1 normalised sharpness (75th percentile tile Laplacian variance, log scale).</summary>
     public double Sharpness { get; set; }
@@ -173,6 +190,8 @@ public sealed class VideoEntry
     public string TakenAtSource { get; set; } = "mtime";
 
     public Gps? Gps { get; set; }
+
+    public PlaceDto? Place { get; set; }
 
     public List<ShotDto> Shots { get; set; } = new();
 

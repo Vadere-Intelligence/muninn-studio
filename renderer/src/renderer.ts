@@ -1,5 +1,5 @@
 import type { FrameState, PlanClip, RenderPlan } from './plan.js';
-import { windowAt } from './plan.js';
+import { introTextAlpha, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
@@ -38,6 +38,8 @@ uniform vec4 uWindow;
 uniform float uSrcAspect;
 uniform float uOutAspect;
 uniform int uMode;
+uniform float uBgGain;
+uniform float uHasBg;
 in vec2 _uv;
 out vec4 o;
 vec2 coverUv(vec2 q) {
@@ -52,12 +54,22 @@ void main() {
   if (uMode == 0) {
     vec2 uv = coverUv(q);
     o = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
+  } else if (uMode == 2) {
+    // Opening slide backdrop: heavily blurred photo, darkened, with a soft vignette and the same dither as the blurred layout.
+    vec3 base = vec3(0.055, 0.065, 0.085);
+    vec3 bg = mix(base, texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, uHasBg);
+    vec2 d = q - 0.5;
+    bg *= 1.0 - 0.55 * dot(d, d);
+    float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float n2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 13.0), vec2(0.00583715, 0.06711056))));
+    bg += (n1 + n2 - 1.0) * (1.5 / 255.0);
+    o = vec4(bg, 1.0);
   } else {
     vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
     vec2 org = (1.0 - f) * 0.5;
     vec2 uv = (q - org) / f;
     vec4 bg = texture(uBlur, vec2(q.x, 1.0 - q.y));
-    bg.rgb *= 0.78;
+    bg.rgb *= uBgGain;
     // Triangular dither (about 1.5 LSB) hides 8-bit banding of the smooth blur.
     // Interleaved gradient noise (no sin(): its precision is poor on some GPUs and leaves row-correlated patterns).
     float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -107,6 +119,19 @@ void main() {
 }
 `;
 
+// Straight-alpha overlay (text of the opening slide) blended over the layer.
+const OVERLAY_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform float uAlpha;
+in vec2 _uv;
+out vec4 o;
+void main() {
+  vec4 t = texture(uTex, _uv);
+  o = vec4(t.rgb, t.a * uAlpha);
+}
+`;
+
 const POST_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uScene;
@@ -138,6 +163,7 @@ export class FrameRenderer {
   private readonly coverProgram: WebGLProgram;
   private readonly blurProgram: WebGLProgram;
   private readonly postProgram: WebGLProgram;
+  private readonly overlayProgram: WebGLProgram;
   private readonly transitionPrograms = new Map<string, WebGLProgram>();
   private readonly scene: Target;
   private readonly fromTarget: Target;
@@ -147,6 +173,7 @@ export class FrameRenderer {
   private readonly clipTextures = new Map<string, ClipTexture>();
   private readonly loading = new Map<string, Promise<ClipTexture>>();
   private readonly titleTextures = new Map<string, WebGLTexture>();
+  private readonly introTextures = new Map<string, WebGLTexture>();
   private readonly emptyTexture: WebGLTexture;
 
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
@@ -163,6 +190,7 @@ export class FrameRenderer {
     this.coverProgram = this.program(VERTEX_SHADER, COVER_FS, 'cover');
     this.blurProgram = this.program(VERTEX_SHADER, BLUR_FS, 'blur');
     this.postProgram = this.program(VERTEX_SHADER, POST_FS, 'post');
+    this.overlayProgram = this.program(VERTEX_SHADER, OVERLAY_FS, 'overlay');
     this.scene = this.target(this.width, this.height);
     this.fromTarget = this.target(this.width, this.height);
     this.toTarget = this.target(this.width, this.height);
@@ -230,6 +258,10 @@ export class FrameRenderer {
 
   private async drawLayer(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
     const gl = this.gl;
+    if (clip.intro) {
+      await this.drawIntro(clip, clip.intro, localFrame, target, media);
+      return;
+    }
     const tex = await this.textureFor(clip, localFrame, media);
     const win = windowAt(clip, localFrame);
     const srcAspect = tex.width / tex.height;
@@ -250,10 +282,52 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), srcAspect);
     gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), blur ? 1 : 0);
+    gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 0.78);
+    gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number): void {
+  /** Opening slide: the first photo blurred a lot and darkened, with the place and the date on top. */
+  private async drawIntro(clip: PlanClip, intro: NonNullable<PlanClip['intro']>, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+    const gl = this.gl;
+    const outAspect = this.width / this.height;
+    let hasBg = 0;
+    if (clip.asset) {
+      const tex = await this.textureFor(clip, localFrame, media);
+      this.drawBlurBackground(tex, tex.width / tex.height, outAspect, BLUR.introIterations);
+      hasBg = 1;
+    }
+    // Text first: uploading its texture rebinds the active texture unit.
+    const text = this.introTexture(intro.place ?? '', intro.date ?? '');
+    this.bindTarget(target);
+    gl.useProgram(this.layerProgram);
+    this.bindTexture(0, this.emptyTexture);
+    this.bindTexture(1, hasBg ? this.blurA.tex : this.emptyTexture);
+    gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
+    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
+    gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), outAspect);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
+    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 2);
+    gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), BLUR.introGain);
+    gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), hasBg);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    const alpha = introTextAlpha(localFrame, fps);
+    if (alpha > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.overlayProgram);
+      this.bindTexture(0, text);
+      gl.uniform1i(this.loc(this.overlayProgram, 'uTex'), 0);
+      gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), alpha);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+    }
+  }
+
+  private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number, iterations: number = BLUR.iterations): void {
     const gl = this.gl;
     this.bindTarget(this.blurA);
     gl.useProgram(this.coverProgram);
@@ -268,7 +342,7 @@ export class FrameRenderer {
     // Step of exactly one texel: a wider step skips texels and lets texel-scale noise through (banding/checker).
     const sx = BLUR.stepTexels / this.blurA.width;
     const sy = BLUR.stepTexels / this.blurA.height;
-    for (let i = 0; i < BLUR.iterations; i++) {
+    for (let i = 0; i < iterations; i++) {
       this.bindTarget(this.blurB);
       this.bindTexture(0, this.blurA.tex);
       gl.uniform2f(this.loc(this.blurProgram, 'uStep'), sx, 0);
@@ -413,6 +487,97 @@ export class FrameRenderer {
     return tex;
   }
 
+  /** Place (large, bold) and date (smaller) centred in the title-safe area, white with a soft shadow, on a transparent canvas. */
+  private introTexture(place: string, date: string): WebGLTexture {
+    const key = `${place}\u0000${date}`;
+    const cached = this.introTextures.get(key);
+    if (cached) {
+      return cached;
+    }
+    const w = this.width;
+    const h = this.height;
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('2D canvas not available');
+    }
+    ctx.clearRect(0, 0, w, h);
+    const family = '"Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif';
+    const maxWidth = w * 0.78; // inside the 90 % title-safe width with a margin
+    const maxLines = 2;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    // Place: as large as fits on one line; below a minimum size it wraps on spaces (two lines at most).
+    const fontAt = (px: number, weight: number): string => `${weight} ${px}px ${family}`;
+    const placeMin = Math.round(h * 0.06);
+    let placeSize = Math.round(h * 0.12);
+    let placeLines: string[] = place ? [place] : [];
+    const fits = (lines: string[]): boolean => lines.every((l) => ctx.measureText(l).width <= maxWidth);
+    ctx.font = fontAt(placeSize, 700);
+    while (place && !fits(placeLines) && placeSize > placeMin) {
+      placeSize -= 2;
+      ctx.font = fontAt(placeSize, 700);
+    }
+    if (place && !fits(placeLines)) {
+      placeLines = wrapText(ctx, place, maxWidth, maxLines);
+      placeSize = Math.round(h * 0.085);
+      ctx.font = fontAt(placeSize, 700);
+      while (!fits(placeLines) && placeSize > 12) {
+        placeSize -= 2;
+        ctx.font = fontAt(placeSize, 700);
+      }
+    }
+
+    let dateSize = Math.round(Math.min(placeSize * 0.4, h * 0.052));
+    dateSize = Math.max(dateSize, Math.round(h * 0.034));
+    ctx.font = fontAt(dateSize, 400);
+    while (date && ctx.measureText(date).width > maxWidth && dateSize > 12) {
+      dateSize -= 2;
+      ctx.font = fontAt(dateSize, 400);
+    }
+
+    const lineHeight = placeSize * 1.12;
+    const gap = place && date ? placeSize * 0.42 : 0;
+    const ruleHeight = place && date ? Math.max(2, Math.round(h * 0.003)) : 0;
+    const ruleGap = ruleHeight ? placeSize * 0.3 : 0;
+    const blockHeight =
+      (placeLines.length ? lineHeight * placeLines.length : 0) + (date ? gap + ruleHeight + ruleGap + dateSize : 0);
+    // Optical centre: a little above the geometric centre.
+    let y = h * 0.48 - blockHeight / 2;
+    const cx = w / 2;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = placeSize * 0.18;
+    ctx.shadowOffsetY = placeSize * 0.04;
+    ctx.font = fontAt(placeSize, 700);
+    for (const line of placeLines) {
+      y += lineHeight;
+      ctx.fillText(line, cx, y - (lineHeight - placeSize) * 0.4);
+    }
+    if (date) {
+      y += gap - (placeLines.length ? (lineHeight - placeSize) * 0.4 : 0);
+      if (ruleHeight) {
+        const ruleWidth = Math.round(w * 0.045);
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillRect(cx - ruleWidth / 2, y, ruleWidth, ruleHeight);
+        y += ruleHeight + ruleGap;
+        ctx.fillStyle = '#ffffff';
+      }
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = dateSize * 0.3;
+      ctx.shadowOffsetY = dateSize * 0.05;
+      ctx.font = fontAt(dateSize, 400);
+      ctx.fillText(date, cx, y + dateSize * 0.9);
+    }
+    const tex = this.createTexture(w, h, canvas as unknown as TexImageSource);
+    this.introTextures.set(key, tex);
+    return tex;
+  }
+
   private prefetchAhead(state: FrameState, media: MediaProvider): void {
     if (!media.prefetch) {
       return;
@@ -534,4 +699,22 @@ export class FrameRenderer {
     }
     return program;
   }
+}
+
+/** Greedy word wrap into at most `maxLines` lines (the last line takes the rest). */
+function wrapText(ctx: OffscreenCanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(candidate).width > maxWidth && lines.length < maxLines - 1) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  lines.push(line);
+  return lines;
 }

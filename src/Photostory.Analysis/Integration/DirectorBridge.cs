@@ -49,13 +49,20 @@ public static class DirectorBridge
             .Select(p => new ChapterMeta(
                 Path.GetFullPath(p.Path),
                 p.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : p.TakenAt,
-                p.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t.Label)).OrderByDescending(t => t.Score).ThenBy(t => t.Label, StringComparer.Ordinal).Select(t => t.LabelEs ?? t.Label).ToList()))
+                p.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t.Label)).OrderByDescending(t => t.Score).ThenBy(t => t.Label, StringComparer.Ordinal).Select(t => t.LabelEs ?? t.Label).ToList(),
+                ToPlaceInfo(p.Place)))
             .Concat(doc.Videos.Select(v => new ChapterMeta(
                 Path.GetFullPath(v.Path),
                 v.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : v.TakenAt,
-                v.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t)).Select(t => spanish.GetValueOrDefault(t, t)).ToList())))
+                v.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t)).Select(t => spanish.GetValueOrDefault(t, t)).ToList(),
+                ToPlaceInfo(v.Place))))
             .ToList();
         return new DirectorInsights(photos, videos, chapters, meta);
+    }
+
+    private static PlaceInfo? ToPlaceInfo(PlaceDto? place)
+    {
+        return place is null || string.IsNullOrWhiteSpace(place.Name) ? null : new PlaceInfo(place.Name, place.Region, place.Country);
     }
 
     public static Core.Beats.BeatAnalysis ToCore(Contract.BeatAnalysis b)

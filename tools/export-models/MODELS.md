@@ -40,3 +40,7 @@ runtime libraries from PyPI wheels (`nvidia-cuda-runtime`, `nvidia-cublas`, `nvi
 falls back to CPU with a reason if anything fails. To get the GPU path without those wheels, install the distro packages `cuda` (13.x runtime)
 and `cudnn` (9.x), or point `PHOTOSTORY_CUDA_LIBS` at any directory containing `libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13`,
 `libcurand.so.10`, `libcufft.so.12`, `libnvJitLink.so.13` and `libcudnn.so.9`. The NVIDIA driver must support CUDA 13 (driver >= 580).
+
+## GeoNames (offline reverse geocoding)
+
+`setup_models.sh` also downloads `cities1000.zip` (unzipped to `cities1000.txt`), `admin1CodesASCII.txt` and `countryInfo.txt` from https://download.geonames.org/export/dump/ into `<tools>/geonames` (licence CC-BY 4.0, attribution: GeoNames, https://www.geonames.org). Used by `Photostory.Analysis/Places/ReverseGeocoder.cs` for the opening slide; nothing is sent anywhere.

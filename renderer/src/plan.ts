@@ -28,6 +28,13 @@ export interface PlanClip {
   frames: number;
   fit: FitMode;
   kenBurns?: KenBurns | null;
+  /** Opening slide: `asset` is only its backdrop (empty = plain dark), blurred and darkened; this is the text drawn on top. */
+  intro?: PlanIntro | null;
+}
+
+export interface PlanIntro {
+  place?: string | null;
+  date?: string | null;
 }
 
 export interface PlanTransition {
@@ -80,6 +87,16 @@ export interface FrameState {
   /** Fade from/to black, 0..1. */
   fade: number;
   title: TitleState | null;
+}
+
+/** Fade-in of the opening slide's text, in seconds: it appears after a short beat and takes this long. */
+export const INTRO_TEXT = { delay: 0.35, fade: 1.0 } as const;
+
+/** Opacity (0..1) of the opening slide's text at a local frame: smooth fade-in. */
+export function introTextAlpha(localFrame: number, fps: number): number {
+  const t = (localFrame / fps - INTRO_TEXT.delay) / INTRO_TEXT.fade;
+  const c = Math.min(1, Math.max(0, t));
+  return 0.5 - 0.5 * Math.cos(Math.PI * c);
 }
 
 export function ease(easing: Easing, t: number): number {

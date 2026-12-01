@@ -30,6 +30,7 @@ and by `LibraryAnalyzer` / `MusicAnalyzer` in `Photostory.Analysis`. DTOs: `Cont
 | `takenAt` | EXIF DateTimeOriginal (wall clock, offset from EXIF when present, else `+00:00`); falls back to file mtime (see `takenAtSource`) |
 | `takenAtSource` | `exif` (real capture date), `container` (video creation_time, videos only) or `mtime` (file modification time: kept in `takenAt` for ordering only, never shown in titles or menus) |
 | `gps` | `{lat, lon, alt?}` from EXIF, omitted if absent |
+| `place` | `{name, region?, country?, countryName?}` nearest town from the offline GeoNames reverse geocoder (omitted without GPS or without the data; resolved when the document is built, not cached) |
 | `sharpness` | 0..1. 75th percentile tile of the Laplacian variance at a fixed 768 px long side, noise floor subtracted, log scaled. `< 0.30` is "blurry" |
 | `sharpnessRaw` | the raw variance behind it |
 | `exposure` | `{score 0..1, meanLuma 0..255, clippedDark, clippedBright}` (fractions of pixels <= 8 / >= 247). `score < 0.20` is rejected |

@@ -7,11 +7,48 @@ public sealed record ResolvedAsset(string Path, int Width, int Height);
 /// <summary>Turns a film into a frame-accurate render plan and answers "what is visible at frame N".</summary>
 public static class TimelineResolver
 {
+    /// <summary>Id of the synthetic clip that carries the opening slide.</summary>
+    public const string IntroClipId = "intro";
+
+    /// <summary>The opening slide as a clip (normalised like a photo, drawn by the renderer as a blurred backdrop with text), or null when the film has none.</summary>
+    public static Clip? IntroClip(Film film)
+    {
+        if (film.Intro is not { Active: true } intro || film.Tracks.Visual.Count == 0)
+        {
+            return null;
+        }
+
+        var backdrop = film.Tracks.Visual.FirstOrDefault(c => c.Kind == ClipKind.Photo && c.Source == intro.Backdrop)
+            ?? film.Tracks.Visual.FirstOrDefault(c => c.Kind == ClipKind.Photo);
+        return new Clip
+        {
+            Id = IntroClipId,
+            Kind = ClipKind.Photo,
+            Source = backdrop?.Source ?? string.Empty,
+            SourceWidth = backdrop?.SourceWidth ?? 0,
+            SourceHeight = backdrop?.SourceHeight ?? 0,
+            Duration = intro.Duration,
+            Fit = FitMode.Cover,
+            Transition = intro.Transition,
+        };
+    }
+
+    /// <summary>Seconds before the first clip starts: the length of the opening slide minus its transition overlap.</summary>
+    public static double IntroOffset(Film film)
+    {
+        return IntroClip(film) is { } intro ? Math.Max(0, intro.Duration - (intro.Transition?.Duration ?? 0)) : 0;
+    }
+
     /// <summary>Start time in seconds of every clip: clip i+1 starts when clip i ends minus the transition overlap.</summary>
     public static double[] ClipStarts(Film film)
     {
         var clips = film.Tracks.Visual;
         var starts = new double[clips.Count];
+        if (clips.Count > 0)
+        {
+            starts[0] = IntroOffset(film);
+        }
+
         for (var i = 1; i < clips.Count; i++)
         {
             var overlap = clips[i - 1].Transition?.Duration ?? 0;
@@ -60,6 +97,41 @@ public static class TimelineResolver
             FadeInFrames = (int)Math.Round(film.FadeIn * fps),
             FadeOutFrames = (int)Math.Round(film.FadeOut * fps),
         };
+
+        var introClip = IntroClip(film);
+        if (introClip is not null && clips.Count > 0)
+        {
+            var introAsset = string.IsNullOrEmpty(introClip.Source) ? new ResolvedAsset(string.Empty, 0, 0) : assetFor(introClip);
+            var introFrames = Math.Max(1, (int)Math.Round(introClip.Duration * fps));
+            plan.Clips.Add(new PlanClip
+            {
+                Id = introClip.Id,
+                Kind = ClipKind.Photo,
+                Asset = introAsset.Path,
+                AssetWidth = introAsset.Width,
+                AssetHeight = introAsset.Height,
+                StartFrame = 0,
+                Frames = introFrames,
+                Fit = FitMode.Cover,
+                Intro = new PlanIntro { Place = film.Intro!.Place, Date = film.Intro.Date },
+            });
+            if (introClip.Transition is { } introTransition)
+            {
+                var frames = introFrames - startFrames[0];
+                if (frames >= 1)
+                {
+                    plan.Transitions.Add(new PlanTransition
+                    {
+                        FromClip = introClip.Id,
+                        ToClip = clips[0].Id,
+                        StartFrame = startFrames[0],
+                        Frames = frames,
+                        Name = introTransition.Name,
+                        Params = introTransition.Params,
+                    });
+                }
+            }
+        }
 
         for (var i = 0; i < clips.Count; i++)
         {

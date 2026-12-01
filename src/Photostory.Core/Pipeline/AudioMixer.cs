@@ -101,7 +101,7 @@ public static class AudioMixer
         if (originalTrack is not null)
         {
             var labels = new List<string>();
-            var clips = film.Tracks.Visual.Zip(plan.Clips).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0).ToList();
+            var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0).ToList();
             foreach (var (clip, planned) in clips)
             {
                 var input = AddInput(clip.Source);

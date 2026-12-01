@@ -246,7 +246,10 @@ public sealed class LibraryAnalyzer : IDisposable
             }
         }
 
-        // 7. places + chapters
+        // 7. town names (offline GeoNames; resolved here, not cached, so installing the data later takes effect without re-analysing)
+        ResolveTowns(doc);
+
+        // 7b. places + chapters
         var located = doc.Photos.Where(p => p.Gps != null).Select(p => (p.Id, p.Gps!))
             .Concat(doc.Videos.Where(v => v.Gps != null).Select(v => (v.Id, v.Gps!))).ToList();
         var places = ChapterPlanner.AssignPlaces(located);
@@ -273,6 +276,38 @@ public sealed class LibraryAnalyzer : IDisposable
         doc.Stats.ElapsedSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
         doc.Stats.Device = _factory.DeviceDescription + (_factory.CudaUnavailableReason != null ? $" (CUDA unavailable: {_factory.CudaUnavailableReason})" : string.Empty);
         return doc;
+    }
+
+    private void ResolveTowns(AnalysisDocument doc)
+    {
+        var located = doc.Photos.Count(p => p.Gps != null) + doc.Videos.Count(v => v.Gps != null);
+        if (located == 0)
+        {
+            return;
+        }
+
+        var geocoder = Places.ReverseGeocoder.TryLoad();
+        if (geocoder is null)
+        {
+            Log?.Invoke($"warning: GeoNames data not found in {Places.ReverseGeocoder.DataDirectory()}; town names are skipped (run tools/export-models/setup_models.sh)");
+            return;
+        }
+
+        PlaceDto? Resolve(Gps? gps)
+        {
+            var hit = gps is null ? null : geocoder.Find(gps.Lat, gps.Lon);
+            return hit is null ? null : new PlaceDto { Name = hit.Name, Region = hit.Region, Country = hit.CountryCode, CountryName = hit.Country };
+        }
+
+        foreach (var p in doc.Photos)
+        {
+            p.Place = Resolve(p.Gps);
+        }
+
+        foreach (var v in doc.Videos)
+        {
+            v.Place = Resolve(v.Gps);
+        }
     }
 
     private void ClusterPeople(AnalysisDocument doc, Dictionary<string, PhotoRaw> rawById)

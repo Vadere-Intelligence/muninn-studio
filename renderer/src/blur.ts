@@ -6,6 +6,9 @@ export const BLUR = {
   /** The blur targets are the output size divided by this. */
   divisor: 16,
   iterations: 4,
+  /** The opening slide's backdrop is blurred much more, and darkened (gain on the blurred colour). */
+  introIterations: 14,
+  introGain: 0.42,
   /** Distance between kernel taps, in texels of the blur target. */
   stepTexels: 1,
   /** 5-tap linear-sampling Gaussian: offsets (texels) and weights, as used by the shader. */

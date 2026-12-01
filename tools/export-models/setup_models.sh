@@ -40,4 +40,12 @@ if [[ ! -f "$MODELS/beat_this.onnx" ]]; then "$PY" "$HERE/export_beat_this.py" "
 if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
   uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft
 fi
+# 6. GeoNames (CC-BY 4.0, https://www.geonames.org): offline reverse geocoding for the intro slide. Photo coordinates never leave the machine.
+GEO="$TOOLS/geonames"
+mkdir -p "$GEO"
+for f in cities1000.zip admin1CodesASCII.txt countryInfo.txt; do
+  if [[ ! -f "$GEO/$f" ]]; then curl -sSL --fail -o "$GEO/$f.part" "https://download.geonames.org/export/dump/$f" && mv "$GEO/$f.part" "$GEO/$f"; fi
+done
+if [[ ! -f "$GEO/cities1000.txt" ]]; then unzip -oq "$GEO/cities1000.zip" cities1000.txt -d "$GEO"; fi
+echo "ok geonames ($(wc -l < "$GEO/cities1000.txt") places)"
 echo "done. Export PHOTOSTORY_MODELS=$MODELS (and PHOTOSTORY_CUDA_LIBS=$CUDA_LIBS/nvidia/cu13/lib:$CUDA_LIBS/nvidia/cudnn/lib if not in the default place)"
