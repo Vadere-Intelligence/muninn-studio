@@ -325,6 +325,71 @@ public static class SubtitleWriter
     }
 }
 
+public static class SpeechRegions
+{
+    private static readonly Regex Start = new(@"silence_start:\s*(-?[\d.]+)", RegexOptions.Compiled);
+    private static readonly Regex End = new(@"silence_end:\s*(-?[\d.]+)", RegexOptions.Compiled);
+
+    /// <summary>Stretches with sound, from the log of ffmpeg's <c>silencedetect</c>: close ones are joined and every stretch gets a little room at both ends.</summary>
+    public static List<(double Start, double End)> FromSilenceLog(string log, double total, double pad = 0.3, double mergeGap = 1.2, double minLength = 0.35)
+    {
+        var silences = new List<(double Start, double End)>();
+        double? open = null;
+        foreach (var line in log.Split('\n'))
+        {
+            if (Start.Match(line) is { Success: true } s)
+            {
+                open = Math.Max(0, double.Parse(s.Groups[1].Value, CultureInfo.InvariantCulture));
+            }
+            else if (End.Match(line) is { Success: true } e)
+            {
+                silences.Add((open ?? 0, double.Parse(e.Groups[1].Value, CultureInfo.InvariantCulture)));
+                open = null;
+            }
+        }
+
+        if (open is { } tail)
+        {
+            silences.Add((tail, total));
+        }
+
+        var speech = new List<(double Start, double End)>();
+        var cursor = 0.0;
+        foreach (var (start, end) in silences.OrderBy(x => x.Start))
+        {
+            if (start > cursor + 0.001)
+            {
+                speech.Add((cursor, start));
+            }
+
+            cursor = Math.Max(cursor, end);
+        }
+
+        if (cursor < total - 0.001)
+        {
+            speech.Add((cursor, total));
+        }
+
+        var merged = new List<(double Start, double End)>();
+        foreach (var region in speech)
+        {
+            if (merged.Count > 0 && region.Start - merged[^1].End < mergeGap)
+            {
+                merged[^1] = (merged[^1].Start, region.End);
+            }
+            else
+            {
+                merged.Add(region);
+            }
+        }
+
+        return merged
+            .Where(r => r.End - r.Start >= minLength)
+            .Select(r => (Math.Max(0, r.Start - pad), Math.Min(total, r.End + pad)))
+            .ToList();
+    }
+}
+
 /// <summary>Automatic subtitles of a film: mixes its speech (video sound and voice-over), listens to it and builds the cues.</summary>
 public static class SubtitleService
 {
@@ -344,8 +409,30 @@ public static class SubtitleService
             log?.Invoke("mixing the speech of the film");
             await AudioMixer.MixAsync(film, plan, mixed, cancellationToken, AudioMix.OriginalOnly).ConfigureAwait(false);
             await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-i", mixed, "-af", "highpass=f=80,loudnorm=I=-18:TP=-2:LRA=11", "-ar", "16000", "-ac", "1", small }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            log?.Invoke("listening");
-            var words = await recognizer.RecognizeAsync(small, language, model, cancellationToken).ConfigureAwait(false);
+            // Whisper anchors the first word after a long silence at the start of the file, so the speech is cut into its own stretches and
+            // each one is listened to alone (this also keeps it from inventing text over music and noise).
+            var silence = await ProcessRunner.RunAsync("ffmpeg", new[] { "-hide_banner", "-nostats", "-i", small, "-af", "silencedetect=noise=-40dB:d=0.7", "-f", "null", "-" }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var regions = SpeechRegions.FromSilenceLog(silence.StdErr, plan.Duration);
+            log?.Invoke($"listening to {regions.Count} stretches of speech");
+            var words = new List<RecognizedWord>();
+            foreach (var (start, end) in regions)
+            {
+                var piece = Path.Combine(workDir, $"speech-{id}-{start:0.00}.wav");
+                try
+                {
+                    await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-ss", start.ToString("0.###", CultureInfo.InvariantCulture), "-t", (end - start).ToString("0.###", CultureInfo.InvariantCulture), "-i", small, "-ar", "16000", "-ac", "1", piece }, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    var heard = await recognizer.RecognizeAsync(piece, language, model, cancellationToken).ConfigureAwait(false);
+                    words.AddRange(heard.Select(w => w with { Start = w.Start + start, End = w.End + start }));
+                }
+                finally
+                {
+                    if (File.Exists(piece))
+                    {
+                        File.Delete(piece);
+                    }
+                }
+            }
+
             return SubtitleBuilder.Build(words);
         }
         finally

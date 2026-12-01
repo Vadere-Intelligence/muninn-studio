@@ -248,7 +248,7 @@ def process_effect(src, dst, kind, opts):
     if r.returncode != 0 or not os.path.exists(tmp):
         return False
     d = duration(tmp)
-    if d < 0.05:
+    if d < 0.005:
         os.remove(tmp)
         return False
     fin = 0.02 if kind == "effect" else 0.8

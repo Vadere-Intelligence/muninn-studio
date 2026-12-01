@@ -420,6 +420,28 @@ public class SoundTests
         Assert.Empty(await SubtitleService.GenerateAsync(silent, Plan(silent), fake, dir.Path, "es", "small", CancellationToken.None));
     }
 
+    [Fact]
+    public void SpeechStretchesComeFromTheSilenceLog()
+    {
+        const string log = """
+        [silencedetect @ 0x1] silence_start: 0
+        [silencedetect @ 0x1] silence_end: 8.02 | silence_duration: 8.02
+        [silencedetect @ 0x1] silence_start: 12.5
+        [silencedetect @ 0x1] silence_end: 13.2 | silence_duration: 0.7
+        [silencedetect @ 0x1] silence_start: 16
+        [silencedetect @ 0x1] silence_end: 30 | silence_duration: 14
+        [silencedetect @ 0x1] silence_start: 31.5
+        """;
+        var regions = SpeechRegions.FromSilenceLog(log, 40);
+        // 8.02-12.5 and 13.2-16 are one stretch (gap 0.7 s), 30-31.5 another, 31.5-40 is silence.
+        Assert.Equal(2, regions.Count);
+        Assert.Equal(7.72, regions[0].Start, 2);
+        Assert.Equal(16.3, regions[0].End, 2);
+        Assert.Equal(29.7, regions[1].Start, 2);
+        Assert.Empty(SpeechRegions.FromSilenceLog("[silencedetect @ 0x1] silence_start: 0", 10));
+        Assert.Single(SpeechRegions.FromSilenceLog(string.Empty, 10));
+    }
+
     // ---- speech ----
 
     private sealed class FakeSynth : ISpeechSynthesizer

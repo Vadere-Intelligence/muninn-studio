@@ -32,7 +32,7 @@ public sealed partial class AppMethods
     private ISpeechRecognizer? _recognizer;
 
     /// <summary>Replaceable by tests.</summary>
-    internal void UseAudioServices(SpeechService speech, ISpeechRecognizer recognizer)
+    public void UseAudioServices(SpeechService speech, ISpeechRecognizer recognizer)
     {
         _speech = speech;
         _recognizer = recognizer;

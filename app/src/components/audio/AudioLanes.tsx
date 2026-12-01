@@ -263,7 +263,7 @@ export function AudioLanes({
       </div>
       <div className="flex h-8 items-center gap-1.5" ref={open ? undefined : box}>
         {open ? (
-          <span className="text-xs text-muted-foreground">{total === 0 ? 'Aquí van tu voz y los sonidos. Pulsa + para empezar.' : ''}</span>
+          <span className="flex-1 text-xs text-muted-foreground">{total === 0 ? 'Aquí van tu voz y los sonidos. Pulsa + para empezar.' : ''}</span>
         ) : (
           <div className="relative h-5 flex-1 overflow-hidden rounded-md bg-raised/60" aria-label="Resumen de la voz y los sonidos">
             {(['voice', 'effects'] as const).flatMap((k) => clipsOf(k).map((c) => <span key={c.id} className="absolute inset-y-0.5 rounded-sm" style={{ left: `${(c.start / Math.max(1, duration)) * 100}%`, width: `max(4px, ${(c.duration / Math.max(1, duration)) * 100}%)`, background: TRACK_COLOR[k], opacity: 0.75 }} />))}

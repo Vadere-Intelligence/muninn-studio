@@ -11,7 +11,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
 | 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6; falta el clic para marcar ojos rojos en la interfaz) |
-| 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | pendiente |
+| 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | pendiente |
 | 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
 
@@ -48,7 +48,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Creación de panoramas | P | ❌ | `hugin` (`pto_gen`/`nona`) o OpenCV stitcher | L |
 | Protección y recuperación de ficheros | P | ❌ | Fuera de alcance (copias con `restic`/`borg`) | – |
 | Proxies y caché para fluidez | D | ✅ (proxies, miniaturas, audio de preview) | – | – |
-| Contenido incluido (90 descargas: fotos, vídeos, música, sonidos) | D (365 más) | ❌ | Catálogo local de música CC0/CC-BY con créditos automáticos | M |
+| Contenido incluido (90 descargas: fotos, vídeos, música, sonidos) | D (365 más) | 🟡 (lote 4: biblioteca local opcional de música y sonidos CC0/CC-BY con créditos automáticos; sin fotos ni vídeos de muestra) | `tools/setup-audio-library.sh` | – |
 | Almacenamiento en la nube / Hub | 365 | ❌ | No aplica (local y privado por diseño) | – |
 
 ## 2. Funciones automáticas y de IA
@@ -62,10 +62,10 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Colorear blanco y negro (AI Colorize) | D | ❌ | DDColor o DeOldify en ONNX | L |
 | Transferencia de estilo artístico | D | ❌ | Modelo de estilo rápido ONNX (AdaIN) en foto fija; baja prioridad | L |
 | Retoque: enmascarar imperfecciones, suavizar luces altas | D | 🟡 (lote 3: luces altas, sombras y brillo; sin inpainting de imperfecciones) | Auto-niveles + recuperación de luces; inpainting LaMa para imperfecciones | L |
-| Voz en off por IA (texto a voz) | D (2025; 10.000 caracteres en la nube) | ❌ | Piper TTS local (sin límite, castellano); voz sobre el carril de audio | M |
-| Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ❌ | Piper + Whisper local (`whisper.cpp`/faster-whisper) | M |
-| Subtítulos desde la voz, editables | D (2025) | ❌ | Whisper local a SRT y capa de texto | M |
-| Subtítulos con palabra resaltada | D (2026) | ❌ | Marcas de tiempo por palabra de Whisper + capa de texto animada | M |
+| Voz en off por IA (texto a voz) | D (2025; 10.000 caracteres en la nube) | ✅ (lote 4: Piper local, 3 voces en castellano, sin límite de texto; se puede editar y volver a decir) | – | – |
+| Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ✅ (lote 4: Piper + whisper.cpp, todo local) | – | – |
+| Subtítulos desde la voz, editables | D (2025) | ✅ (lote 4: Whisper small/medium; lista editable, pista activable en el MP4, `.srt` al lado y opción de pegarlos en la imagen; no usan aún la capa de texto del lote 2) | Pasarlos a la capa de texto cuando exista | S |
+| Subtítulos con palabra resaltada | D (2026) | ✅ (lote 4: tiempos por palabra de Whisper y relleno tipo karaoke con libass al pegarlos en la imagen) | – | – |
 | Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ❌ | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
 | Difuminar caras con seguimiento | D (2024) | ❌ | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
 | Mejora de fotos con ajuste automático de tono | D | ✅ (lote 3: botón «Auto» por foto y para toda la película, histograma → luz, contraste, sombras, luces y balance de blancos) | Auto-niveles/CLAHE en el normalizador | S |
@@ -148,13 +148,13 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Ajustar música a la duración de la película | D | ✅ (recorta en tiempo fuerte con fundido) | – | – |
 | Bajar música cuando hay voz (ducking) | D | ✅ (sidechaincompress) | – | – |
 | Normalización de volumen | D | ✅ (EBU R128 en dos pasadas en los ficheros finales: -16 LUFS MP4, -14 YouTube, -23 disco; lote 1) | – | – |
-| Fundidos por pista y volumen por clip | D | 🟡 (volumen de vídeo; fundidos solo automáticos) | Exponer fundidos y volumen por clip | S |
-| Varias pistas de audio paralelas (música, original, voz, efectos) | D | ❌ en la edición (el disco sí lleva varias pistas) | Pistas de audio en el modelo, con volumen y fundidos | L |
-| Grabar voz en off con el micrófono | D | ❌ | `MediaRecorder` en Electron, a un clip de audio en el proyecto | M |
-| Biblioteca de música y sonidos incluidos | D | ❌ | Paquete CC0/CC-BY local con créditos | M |
-| Efectos de sonido (clics, aplausos, ambientes) | D | ❌ | Biblioteca CC0 (Freesound CC0, Sonniss GDC) en la pista de efectos | M |
-| Reducción de ruido de la voz/vídeo | – (no en la ficha) | ❌ | rnnoise o filtro `arnndn` de ffmpeg | S |
-| Ecualizador y efectos de audio | D | ❌ | Filtros ffmpeg (`equalizer`, `compand`) en pista | M |
+| Fundidos por pista y volumen por clip | D | ✅ (lote 4: volumen, fundidos y curva de volumen por canción y por clip; volumen y curva por pista) | – | – |
+| Varias pistas de audio paralelas (música, original, voz, efectos) | D | ✅ (lote 4: música, sonido de los vídeos, voz y sonidos, con silenciar y solo; el ducking elige qué lo activa) | – | – |
+| Grabar voz en off con el micrófono | D | ✅ (lote 4: cuenta atrás, medidor de nivel, se graba mientras suena la película, grabar otra vez) | – | – |
+| Biblioteca de música y sonidos incluidos | D | ✅ (lote 4: biblioteca opcional con buscador y escucha previa; créditos CC BY automáticos) | – | – |
+| Efectos de sonido (clics, aplausos, ambientes) | D | ✅ (lote 4: pista de sonidos con la biblioteca) | – | – |
+| Reducción de ruido de la voz/vídeo | – (no en la ficha) | ✅ (lote 4: RNNoise con `arnndn`, por clip o para el sonido de los vídeos) | – | – |
+| Ecualizador y efectos de audio | D | 🟡 (lote 4: presets «Voz clara» y «Voz cálida» con EQ y compresor; sin ecualizador libre) | EQ de 3 bandas si se pide | S |
 | Mezcla con sonido original del vídeo | D | ✅ | – | – |
 
 ## 8. Salida
