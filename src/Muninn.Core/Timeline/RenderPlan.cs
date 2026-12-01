@@ -30,6 +30,12 @@ public sealed record RenderPlan
 
     /// <summary>Text items with their frame range: titles, captions, lower thirds, credits.</summary>
     public List<PlanText> Texts { get; init; } = new();
+
+    /// <summary>Film-wide look (added to each clip's own).</summary>
+    public Look? Look { get; init; }
+
+    /// <summary>3D LUTs used by the looks, by the path the look names.</summary>
+    public Dictionary<string, PlanLut>? Luts { get; init; }
 }
 
 public sealed record PlanClip
@@ -53,6 +59,7 @@ public sealed record PlanClip
 
     /// <summary>Set on map clips (<see cref="Kind"/> = map): <see cref="Asset"/> is empty and the renderer draws the travel map.</summary>
     public MapSpec? Map { get; init; }
+    public Look? Look { get; init; }
 }
 
 public sealed record PlanIntro

@@ -78,6 +78,7 @@ public sealed partial class AppMethods
         rpc.Register("render.start", StartRender);
         rpc.Register("render.cancel", CancelRender);
         RegisterEditing(rpc);
+        RegisterLooks(rpc);
         RegisterDisc(rpc);
         RegisterBurn(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));

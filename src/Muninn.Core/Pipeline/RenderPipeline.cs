@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
@@ -32,6 +33,9 @@ public sealed record RenderOptions
     public IReadOnlyList<string> PreviewClips { get; init; } = Array.Empty<string>();
     public double PreviewFraction { get; init; } = 0.5;
     public bool KeepWork { get; init; }
+
+    /// <summary>AI upscaler for small photos (null or unavailable: photos are used as they are).</summary>
+    public IPhotoEnhancer? PhotoEnhancer { get; init; } = PhotoEnhancers.Default;
 }
 
 public sealed record RenderResult(string FilmId, string? VideoPath, double RenderFps, double RenderSeconds, IReadOnlyList<string> PreviewFiles)
@@ -102,6 +106,13 @@ public static class RenderPipeline
                 var asset = clip.Kind == ClipKind.Photo
                     ? await PhotoNormalizer.NormalizeAsync(clip.Source, 3840, cacheDir, token).ConfigureAwait(false)
                     : await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false);
+                if (clip.Kind == ClipKind.Photo && options.PhotoEnhancer is { Available: true } enhancer && UpscalePolicy.ShouldUpscale(clip, output, asset.Width, asset.Height))
+                {
+                    var needed = Math.Max(UpscalePolicy.NeededScale(clip, output, asset.Width, asset.Height), 1.5);
+                    log($"[{film.Id}] upscaling {System.IO.Path.GetFileName(clip.Source)} ({asset.Width}x{asset.Height}) with AI");
+                    asset = await enhancer.UpscaleAsync(asset, UpscalePolicy.TargetLongSide(needed, asset.Width, asset.Height), cacheDir, token).ConfigureAwait(false);
+                }
+
                 lock (sync)
                 {
                     assets[clip.Id] = asset;
@@ -119,7 +130,7 @@ public static class RenderPipeline
             assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
         }
 
-        var plan = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height));
+        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height)), film);
         var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));
 

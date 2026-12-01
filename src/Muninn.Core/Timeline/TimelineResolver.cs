@@ -96,6 +96,7 @@ public static class TimelineResolver
             Duration = Math.Round(total / fps, 4),
             FadeInFrames = (int)Math.Round(film.FadeIn * fps),
             FadeOutFrames = (int)Math.Round(film.FadeOut * fps),
+            Look = film.Look,
         };
 
         var introClip = IntroClip(film);
@@ -149,6 +150,7 @@ public static class TimelineResolver
                 Fit = clip.Fit,
                 KenBurns = clip.KenBurns,
                 Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles } : null,
+                Look = clip.Look,
             });
 
             if (i < clips.Count - 1 && clip.Transition is { } transition)

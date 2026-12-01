@@ -36,6 +36,14 @@ if [[ ! -f "$MODELS/clip_vit_l14_image.onnx" ]]; then "$PY" "$HERE/export_clip.p
 # 4. beat_this (final0) -> ONNX + mel filterbank. Pass audio files after TOOLS to also write Python reference beats for parity checks.
 if [[ ! -f "$MODELS/beat_this.onnx" ]]; then "$PY" "$HERE/export_beat_this.py" "$MODELS" "${@:2}"; fi
 
+# 4 bis. Real-ESRGAN realesr-general-x4v3 (BSD-3-Clause) -> ONNX: upscaling of small photos ("Ampliar con IA")
+if [[ ! -f "$MODELS/realesrgan_x4v3.onnx" ]]; then
+  mkdir -p "$TOOLS/dl"
+  if [[ ! -f "$TOOLS/dl/realesr-general-x4v3.pth" ]]; then curl -sSL --fail -o "$TOOLS/dl/realesr-general-x4v3.pth" "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth"; fi
+  echo "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292  $TOOLS/dl/realesr-general-x4v3.pth" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for realesr-general-x4v3.pth" >&2; exit 1; }
+  "$PY" "$HERE/export_realesrgan.py" "$MODELS" "$TOOLS/dl/realesr-general-x4v3.pth"
+fi
+
 # 5. CUDA 13 + cuDNN 9 runtime libraries for ONNX Runtime GPU 1.30 (from PyPI nvidia-* wheels; no system install needed)
 if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
   uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft

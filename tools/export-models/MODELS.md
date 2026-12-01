@@ -14,6 +14,7 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | `silero_vad.onnx` | Silero VAD v5, speech probability per 32 ms window at 16 kHz | https://github.com/snakers4/silero-vad (`src/silero_vad/data/silero_vad.onnx`) | MIT | 2.2 MB | `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` |
 | `beat_this.onnx` | beat_this `final0` beat/downbeat transformer | https://github.com/CPJKU/beat_this checkpoint `final0` (SHA256 of the `.ckpt`: `8c328b45...b8331`), exported by `export_beat_this.py` | MIT (code and weights; some training audio has limited licences, see the beat_this README) | 83 MB | `82f2ca7d8c390d5841920b5b102cba0d752478c004a5873931a55e59b645d03c` |
 | `beat_this_melfb_513x128.f32` | torchaudio mel filterbank used by beat_this (float32 LE, [513 freqs][128 mels]), dumped so the C# front end is identical | `export_beat_this.py` | MIT | 0.26 MB | `399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03` |
+| `realesrgan_x4v3.onnx` | Real-ESRGAN `realesr-general-x4v3` (SRVGGNetCompact, 32 conv, x4; general photos, also softens noise), dynamic H and W, exported by `export_realesrgan.py` (opset 17, max abs diff vs torch 4e-6) | https://github.com/xinntao/Real-ESRGAN release v0.2.5.0 `realesr-general-x4v3.pth` (SHA256 `8dc7edb9...6292`) | BSD-3-Clause (code and weights) | 4.9 MB | `c7093bae91097cd424f041a45e3cf8ffcdf0cf9a590f528bb0212f05322af91b` |
 | `beat_this_reference.json` | Python reference beats/downbeats of the test songs (only for parity checks) | `export_beat_this.py <audio...>` | n/a | small | n/a |
 
 ## Shapes
@@ -26,6 +27,7 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | SFace | `data` float32 `[1,3,112,112]`, **RGB 0..255**, aligned crop (similarity transform to the 5 canonical points) | `fc1` `[1,128]` (cosine same-person threshold ~0.36) |
 | Silero VAD | `input` `[1,576]` (64 samples context + 512 new, 16 kHz mono), `state` `[2,1,128]`, `sr` int64 scalar | `output` `[1,1]` probability, `stateN` |
 | beat_this | `spect` float32 `[B,T,128]` (log-mel, 50 fps, any T; the C# code feeds 1500-frame chunks with 6-frame borders) | `beat` `[B,T]`, `downbeat` `[B,T]` (logits) |
+| Real-ESRGAN x4v3 | `image` float32 `[1,3,H,W]`, RGB 0..1 (the C# code feeds 256 px tiles with a 12 px border, clamped at the picture edges) | `upscaled` `[1,3,4H,4W]`, not clamped |
 
 ## Verification done
 

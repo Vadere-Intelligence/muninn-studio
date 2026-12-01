@@ -211,6 +211,9 @@ public sealed record Clip
     public FitMode Fit { get; init; } = FitMode.ContainBlur;
     public KenBurns? KenBurns { get; init; }
 
+    /// <summary>Colour, filter, frame, crop... of this clip (added to the film's look).</summary>
+    public Look? Look { get; init; }
+
     /// <summary>Transition into the next clip. Null on the last clip.</summary>
     public Transition? Transition { get; init; }
 
@@ -379,6 +382,9 @@ public sealed record Film
 
     /// <summary>Opening slide with the place and the date. Null or disabled: the film starts with its first clip.</summary>
     public Intro? Intro { get; init; }
+
+    /// <summary>Film-wide look: added to the look of every clip.</summary>
+    public Look? Look { get; init; }
 
     /// <summary>Media found in the library that the director did not use, with reasons.</summary>
     public List<ExcludedMedia> Excluded { get; init; } = new();

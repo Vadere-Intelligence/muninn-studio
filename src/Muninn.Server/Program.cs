@@ -16,6 +16,7 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
+Muninn.Core.Looks.PhotoEnhancers.Default = new Muninn.Analysis.Enhance.RealEsrganUpscaler();
 var rpc = new RpcDispatcher(line => wire.WriteLine(line));
 new AppMethods(cacheDir).Register(rpc);
 

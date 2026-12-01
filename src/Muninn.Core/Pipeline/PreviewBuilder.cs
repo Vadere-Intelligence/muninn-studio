@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
@@ -34,7 +35,7 @@ public static class PreviewBuilder
     /// <summary>The render plan of the film at the project's own size, pointing at the original files (cheap: no media is touched).</summary>
     public static RenderPlan SourcePlan(Film film, OutputSettings output)
     {
-        return TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
+        return LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight)), film);
     }
 
     /// <param name="deferAudio">Do not wait for a new mix: when it is not cached the result says so (<see cref="PreviewResult.AudioReady"/>) and the caller builds it in the background.</param>
@@ -81,7 +82,7 @@ public static class PreviewBuilder
             assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
         }
 
-        var plan = TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height));
+        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height)), film);
 
         var audioPath = AudioPathFor(film, plan, cacheDir);
         if (!File.Exists(audioPath) && deferAudio)

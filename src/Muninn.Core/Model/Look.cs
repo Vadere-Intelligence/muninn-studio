@@ -1,0 +1,79 @@
+namespace Muninn.Core.Model;
+
+/// <summary>Frame / border around a photo. Styles: none, thin, white, polaroid, rounded, shadow.</summary>
+public sealed record LookFrame
+{
+    public string Style { get; init; } = "none";
+
+    /// <summary>Matte colour <c>#rrggbb</c> (null: the style's own).</summary>
+    public string? Color { get; init; }
+
+    /// <summary>0..1, border width (null: the style's own).</summary>
+    public double? Size { get; init; }
+}
+
+/// <summary>A red-eye spot: centre in the upright source image (0..1, top-left) and radius as a fraction of the image height.</summary>
+public sealed record RedEyeSpot(double X, double Y, double R);
+
+/// <summary>
+/// The look of a clip or of a whole film (colour correction, filter, vignette, grain, glow, light leak, frame, crop, rotation).
+/// Every field is optional: null means "nothing" (adjustments) or "inherit from the film" (choices). Rendered by the shared WebGL shader
+/// (renderer/src/look.ts), so the preview and the export agree. The film-wide look adds to each clip's own.
+/// </summary>
+public sealed record Look
+{
+    /// <summary>Filter id (see the app's list); <c>none</c> switches the film's filter off for this clip.</summary>
+    public string? Preset { get; init; }
+
+    /// <summary>0..1, strength of the filter (default 1).</summary>
+    public double? Intensity { get; init; }
+
+    /// <summary>Path of a .cube 3D LUT; empty string switches the film's LUT off for this clip.</summary>
+    public string? Lut { get; init; }
+
+    public double? LutIntensity { get; init; }
+
+    /// <summary>Stops, -2..2.</summary>
+    public double? Exposure { get; init; }
+
+    public double? Brightness { get; init; }
+    public double? Contrast { get; init; }
+    public double? Saturation { get; init; }
+    public double? Vibrance { get; init; }
+    public double? Warmth { get; init; }
+    public double? Tint { get; init; }
+    public double? Highlights { get; init; }
+    public double? Shadows { get; init; }
+
+    /// <summary>0..1 each.</summary>
+    public double? Sharpen { get; init; }
+
+    public double? Dehaze { get; init; }
+    public double? Denoise { get; init; }
+    public double? Vignette { get; init; }
+    public double? Grain { get; init; }
+    public double? Glow { get; init; }
+
+    /// <summary>Light leak / bokeh: warm, sunset, cool, golden, bokeh, bokeh-gold.</summary>
+    public string? Leak { get; init; }
+
+    public double? LeakAmount { get; init; }
+    public LookFrame? Frame { get; init; }
+
+    /// <summary>Clip only: crop rectangle in the straightened picture (0..1, top-left).</summary>
+    public Rect? Crop { get; init; }
+
+    /// <summary>Clip only: clockwise quarter turns as degrees (0, 90, 180, 270).</summary>
+    public int? Rotate { get; init; }
+
+    /// <summary>Clip only: degrees clockwise, -30..30.</summary>
+    public double? Straighten { get; init; }
+
+    public List<RedEyeSpot>? RedEye { get; init; }
+
+    /// <summary>Clip only: AI upscaling for the export: <c>auto</c> (when the photo is too small for the frame), <c>on</c>, <c>off</c>.</summary>
+    public string? Upscale { get; init; }
+}
+
+/// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>
+public sealed record PlanLut(int Size, string Data);
