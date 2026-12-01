@@ -1,6 +1,6 @@
 # Plan — Photostory: vídeos con fotos, vídeos y música
 
-Fecha: 01/12/2026 · Estado: **borrador para decidir** · Uso: **personal de Pedro** (no es producto de Vadere)
+Fecha: 01/12/2026 · Estado: **fase 0 hecha** (prototipo CLI de extremo a extremo; ver §10) · Uso: **personal de Pedro** (no es producto de Vadere)
 
 ## 0. Decisiones tomadas
 
@@ -250,3 +250,13 @@ Fase 0 (2–3 días de agente): prototipo CLI con fotos reales de Pedro → MP4 
 - MediaPipe: https://github.com/google-ai-edge/mediapipe · OpenCLIP: https://github.com/mlfoundations/open_clip · PySceneDetect: https://github.com/Breakthrough/PySceneDetect
 - Licencia de Remotion: https://www.remotion.dev/docs/license
 - Comparativas de programas de pases de fotos: https://wnsoft.com/en/blog/best-photo-slideshow-software/
+
+## 10. Estado (01/12/2026)
+
+**Fase 0 terminada** (sin probar en reproductor físico):
+
+- `photostory auto`: análisis IA local (calidad, duplicados, personas, mejores segmentos, pulsos ONNX) → montaje automático con transiciones aleatorias por estilo, Ken Burns hacia caras, capítulos con título por contenido → MP4 1080p (≈109 fps de render con NVENC).
+- `photostory disc`: varias películas → ISO Blu-ray con menús HDMV en español (Reproducir todo, películas, capítulos con miniaturas, audio con 2 pistas), con OpenBDAuth + tsMuxer y simulador sin ventana.
+- Evaluación de autoría en `bluray/EVALUATION.md`.
+
+**Siguiente (fase 1–2):** probar el disco en reproductor real; normalizar loudnorm en dos pasadas y perfiles ICC; interfaz gráfica (Electron + Vite + React 19 + Tailwind v4 + shadcn) con guion gráfico, vista previa en tiempo real y edición de lo decidido por la IA.
