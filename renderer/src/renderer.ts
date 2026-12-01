@@ -2,6 +2,7 @@ import type { FrameState, PlanClip, RenderPlan } from './plan.js';
 import { windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
+import { BLUR } from './blur.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
 export interface MediaProvider {
@@ -57,6 +58,11 @@ void main() {
     vec2 uv = (q - org) / f;
     vec4 bg = texture(uBlur, vec2(q.x, 1.0 - q.y));
     bg.rgb *= 0.78;
+    // Triangular dither (about 1.5 LSB) hides 8-bit banding of the smooth blur.
+    // Interleaved gradient noise (no sin(): its precision is poor on some GPUs and leaves row-correlated patterns).
+    float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float n2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 13.0), vec2(0.00583715, 0.06711056))));
+    bg.rgb += (n1 + n2 - 1.0) * (1.5 / 255.0);
     vec4 fg = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
     bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
     o = inside ? fg : bg;
@@ -161,10 +167,12 @@ export class FrameRenderer {
     this.fromTarget = this.target(this.width, this.height);
     this.toTarget = this.target(this.width, this.height);
     this.output = this.target(this.width, this.height);
-    const bw = Math.max(16, Math.round(this.width / 10));
-    const bh = Math.max(16, Math.round(this.height / 10));
-    this.blurA = this.target(bw, bh);
-    this.blurB = this.target(bw, bh);
+    const bw = Math.max(16, Math.round(this.width / BLUR.divisor));
+    const bh = Math.max(16, Math.round(this.height / BLUR.divisor));
+    // 16-bit float targets: several blur passes in 8 bits accumulate rounding error and show as banding.
+    const half = gl.getExtension('EXT_color_buffer_float') !== null || gl.getExtension('EXT_color_buffer_half_float') !== null;
+    this.blurA = this.target(bw, bh, half);
+    this.blurB = this.target(bw, bh, half);
     this.emptyTexture = this.createTexture(1, 1, new Uint8Array([0, 0, 0, 0]));
   }
 
@@ -257,9 +265,10 @@ export class FrameRenderer {
 
     gl.useProgram(this.blurProgram);
     gl.uniform1i(this.loc(this.blurProgram, 'uTex'), 0);
-    const sx = 2.2 / this.blurA.width;
-    const sy = 2.2 / this.blurA.height;
-    for (let i = 0; i < 3; i++) {
+    // Step of exactly one texel: a wider step skips texels and lets texel-scale noise through (banding/checker).
+    const sx = BLUR.stepTexels / this.blurA.width;
+    const sy = BLUR.stepTexels / this.blurA.height;
+    for (let i = 0; i < BLUR.iterations; i++) {
       this.bindTarget(this.blurB);
       this.bindTexture(0, this.blurA.tex);
       gl.uniform2f(this.loc(this.blurProgram, 'uStep'), sx, 0);
@@ -431,7 +440,7 @@ export class FrameRenderer {
 
   // ---- GL helpers ----
 
-  private target(width: number, height: number): Target {
+  private target(width: number, height: number, half = false): Target {
     const gl = this.gl;
     const tex = gl.createTexture();
     const fbo = gl.createFramebuffer();
@@ -439,7 +448,11 @@ export class FrameRenderer {
       throw new Error('Cannot create a render target');
     }
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (half) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
