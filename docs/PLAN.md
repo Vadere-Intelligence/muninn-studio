@@ -1,0 +1,210 @@
+# Plan — Photostory: vídeos con fotos, vídeos y música
+
+Fecha: 01/12/2026 · Estado: **borrador para decidir** · Uso: **personal de Pedro** (no es producto de Vadere)
+
+## 0. Decisiones tomadas
+
+| Fecha | Decisión |
+|---|---|
+| 01/12/2026 | **Uso personal.** Sin restricciones de licencia comercial: GPL (x264, vid.stab, MLT) y OpenBDAuth (Commons Clause) son válidos. |
+| 01/12/2026 | Repositorio: `github.com/drheavymetal/photostory` (privado). |
+| 01/12/2026 | **Solo Linux de momento.** Empaquetado AppImage/Flatpak; aceleración VAAPI (Intel/AMD) y NVENC. Windows/macOS fuera de alcance hasta nueva decisión. |
+| 01/12/2026 | **Requisito: varias pistas y menú.** El montaje admite varias pistas de música (y de audio) y el disco lleva menú. Ver §3.6. |
+
+## 1. Objetivo
+
+El mejor programa que exista para convertir fotos y vídeos personales en una película con música:
+
+- **Automático de verdad:** le das una carpeta (un viaje, una boda, un año) y en un minuto tienes una película buena, sin tocar nada.
+- **Editable a fondo:** todo lo automático se puede retocar (orden, duración, transición, encuadre, textos, música).
+- **Lo que ves es lo que sale:** la vista previa en tiempo real es exactamente el vídeo final.
+- **Hasta el disco:** exporta a MP4 (1080p/4K) y a **Blu-ray con menús** (ISO o grabación directa).
+- **Local y privado:** la IA corre en el equipo, sin subir fotos a ningún sitio.
+
+## 2. Con quién competimos y dónde ganamos
+
+| Programa | Qué hace bien | Dónde falla |
+|---|---|---|
+| MAGIX Photostory | Muchos efectos, Ken Burns, salida a disco con menú | Solo Windows; montaje manual; IA flojita |
+| AquaSoft SlideShow | Muy completo (cientos de efectos, línea de tiempo potente) | Solo Windows; curva de aprendizaje alta |
+| Ashampoo / Movavi / Wondershare | Sencillos, plantillas | Resultado «de plantilla»; poco control fino |
+| Google Fotos / Apple Fotos («Recuerdos») | Automático y rápido | Casi no se puede editar; sin disco; en la nube (Google) |
+| CapCut | Plantillas con cortes al ritmo | Pensado para redes y vídeos cortos; nube; sin disco |
+
+**Hueco:** nadie junta (1) montaje automático con IA local de calidad, (2) edición fina tipo Photostory/AquaSoft, (3) vista previa idéntica al resultado y (4) Blu-ray con menús. Y casi nada de esto existe en Linux.
+
+## 3. Funciones que lo harían «el mejor»
+
+### 3.1 Montaje automático (lo que diferencia)
+- **Selección de las mejores fotos:** descarta borrosas, ojos cerrados, duplicados y ráfagas, y puntúa la estética (CLIP + modelo de estética).
+- **Historia:** ordena por fecha y lugar (EXIF/GPS) y agrupa en **capítulos** (día, lugar, evento). Los capítulos luego son los del Blu-ray.
+- **Al ritmo de la música:** detecta pulsos y compases (`beat_this`) y cambia de foto en el pulso. En las partes tranquilas, planos más largos.
+- **Ken Burns inteligente:** el zoom y el barrido van hacia las caras o el sujeto principal, nunca cortan cabezas.
+- **Vídeos:** recorta los mejores momentos (detección de escenas + puntuación), estabiliza si tiembla y baja la música cuando hay voz (ducking).
+- **Duración ajustada a la canción:** el montaje termina con la música, no a mitad.
+
+### 3.2 Transiciones aleatorias, pero con gusto
+- Más de 100 transiciones GLSL (gl-transitions) más las propias.
+- **Aleatorio con estilo:** paquetes («suave», «viaje», «boda», «enérgico») con pesos, sin repetir seguidas y con la duración ligada al tempo.
+- **Semilla:** «otra versión» regenera el montaje entero; puedes **fijar** lo que te gusta y regenerar solo el resto.
+
+### 3.3 Edición
+- Vista de **guion gráfico** (tarjetas) y de **línea de tiempo** (pistas de vídeo, texto y audio).
+- Títulos y textos animados, fechas y lugares automáticos y **mapa animado del viaje** (MapLibre con teselas libres).
+- Fotos verticales sobre fondo desenfocado de sí mismas; mezcla de formatos sin bandas negras feas.
+- Temas completos (tipografía, colores, transiciones, música) y plantillas reutilizables.
+- Deshacer y rehacer ilimitados; proyecto en un fichero JSON legible.
+
+### 3.4 Formatos de entrada
+- JPEG, PNG, **HEIC/HEIF**, RAW (vía libraw), Live Photos, rotación EXIF.
+- Vídeos de móvil: verticales, fps variable y **HDR (HLG/Dolby Vision de iPhone) → SDR** bien mapeado. Este fallo es muy habitual en la competencia.
+- Música: MP3, AAC, FLAC u OGG; normalización de volumen EBU R128.
+
+### 3.5 Salida
+- MP4 H.264/H.265/AV1 en 1080p y 4K, con perfiles para TV, móvil y redes.
+- **Blu-ray:** H.264 conforme (1080p23,976 o 1080i50), audio AC3/LPCM, **menú HDMV generado solo** (fondo animado, botón «Reproducir», menú de capítulos con miniaturas), simulador del menú antes de grabar, ISO UDF y grabación directa.
+- Opcional: DVD-Video (menú) y AVCHD.
+- Aceleración por hardware (VAAPI/NVENC/QSV) para MP4. Para Blu-ray se usa x264, por conformidad.
+
+### 3.6 Varias pistas y menú (requisito de Pedro, 01/12/2026)
+
+**Varias pistas de audio en el montaje:**
+- **Lista de canciones:** varias canciones seguidas, con fundido cruzado automático. Cada canción puede marcar un capítulo, y el montaje automático reparte las fotos por canción (ritmo y energía de cada una).
+- **Pistas paralelas** en la línea de tiempo: música, sonido original de los vídeos, voz en off o narración, efectos. Cada pista tiene volumen, fundidos y ducking automático (la música baja cuando hay voz).
+- En el Blu-ray, opcionalmente, **varias pistas de audio seleccionables** (por ejemplo «con música» y «solo sonido original», o un comentario grabado), elegibles desde el menú.
+
+**Menú del disco:**
+- **Varias películas (títulos) en un mismo disco**, por ejemplo «Viaje a Japón», «Boda» y «Resumen del año», cada una con sus capítulos.
+- Menú principal con fondo animado (un fragmento del propio montaje) y música en bucle: «Reproducir todo», una entrada por película, «Capítulos» y «Audio».
+- Submenú de capítulos con **miniaturas** generadas solas, y submenú de audio si hay varias pistas.
+- Temas de menú coherentes con el tema del montaje; editor visual para mover los botones; **simulador** con mando virtual antes de grabar.
+- Todo en HDMV nativo (sin BD-J/Java), que es lo que funciona en más reproductores.
+
+Consecuencia: **el menú deja de ser opcional**. Al ser uso personal, OpenBDAuth (el más probado en hardware) pasa a ser candidato principal junto a bdmvauthor (ver §4.3).
+
+## 4. De qué código abierto partimos
+
+Revisado el 01/12/2026 (estrellas en GitHub y fecha del último commit entre paréntesis).
+
+### 4.1 Se usa tal cual (librerías y herramientas)
+
+| Pieza | Para qué | Licencia | Estado |
+|---|---|---|---|
+| **FFmpeg** | Decodificar y codificar todo | LGPL (GPL con x264) | Referencia |
+| **gl-transitions** | 100+ transiciones GLSL | MIT por transición (revisar cada una) | Activo (2,3k, 12/2026) |
+| **beat_this** (CPJKU) | Pulsos y compases de la música, estado del arte | MIT | Activo (500, 05/2026) |
+| **librosa** | Análisis de audio (energía, secciones) | ISC | Activo (9,3k) |
+| **MediaPipe** | Caras y sujeto para el Ken Burns | Apache-2.0 | Activo |
+| **OpenCLIP** | Puntuación estética, duplicados, búsqueda | MIT (comprobar pesos) | Activo |
+| **PySceneDetect** | Escenas y mejores momentos de los vídeos | BSD-3 | Activo (5,7k) |
+| **vid.stab** (en FFmpeg) | Estabilizar vídeos | GPL-2 | Activo |
+| **libheif / libraw** | HEIC y RAW | LGPL | Activo |
+| **Real-ESRGAN** | Mejorar fotos antiguas o pequeñas | BSD-3 | Estable, sin cambios desde 2024 |
+| **tsMuxer** (fork teaching-droid) | Multiplexar BDMV e ISO UDF | Apache-2.0 | Activo (11/2026). El original justdan96 está archivado |
+
+### 4.2 Proyectos parecidos: inspiración, no base
+
+| Proyecto | Qué aporta | Por qué no lo usamos de base |
+|---|---|---|
+| **editly** (mifi) | Edición declarativa JSON + ffmpeg + gl-transitions. Es el modelo más cercano al motor que queremos | Sin commits desde 05/2025; sin vista previa en tiempo real; Node + headless-gl, delicado en Linux. **Sirve para el prototipo y como referencia de diseño** |
+| **kburns-slideshow** | Python + ffmpeg + aubio, cortes al ritmo | Pequeño (77★); solo CLI |
+| **PhotoFilmStrip** | Ken Burns clásico, maduro | GPL-2, poco activo, interfaz antigua |
+| **MLT** (motor de Kdenlive/Shotcut) | Motor NLE maduro, LGPL | Pensado para editores generales; las transiciones GL personalizadas y una vista previa idéntica cuestan más que hacerlo propio |
+| **Kdenlive / Shotcut / OpenShot** | Editores completos | GPL y generalistas: adaptarlos a un «Photostory» cuesta más que empezar con un motor enfocado |
+| **Remotion / Motion Canvas / Revideo** | Vídeo programático con web | Remotion exige licencia de empresa a partir de 4 personas; los otros dos están orientados a animación por código, no a fotos del usuario |
+
+### 4.3 Blu-ray con menús (la pieza más escasa)
+
+| Proyecto | Qué es | Licencia | Valoración |
+|---|---|---|---|
+| **bdmvauthor** (blenheimears) | Autoría BD/UHD/DVD con menús HDMV nativos, CLI + Qt6, capítulos, ISO | Apache-2.0 | **Mejor candidato a integrar** (tiene CLI). Muy nuevo (1★) y «experimental»: hay que probarlo en reproductores reales |
+| **OpenBDAuth** | Autoría BD 2D/3D con menús HDMV, simulador de disco, probado en Sony/Panasonic/PS3 | Apache-2.0 **+ Commons Clause** (no se puede vender) | El más probado en hardware. Bueno como referencia o si el uso es personal; **no** para un producto de pago |
+| **auto-bluray-tui** | Menú a partir de un .pptx | MIT | Incompleto por admisión propia |
+
+**Plan para el disco (actualizado: uso personal y menú obligatorio):** en la fase 0 se prueban **los dos**, OpenBDAuth y bdmvauthor, con un disco de 2 títulos + menú + capítulos + 2 pistas de audio en BD-RE y en el reproductor de Pedro, y se queda el que funcione. Nuestro programa genera el proyecto de autoría (títulos, capítulos, pistas, miniaturas, fondo del menú) y llama a esa herramienta. Si ninguna convence, plan B: generador propio de menús HDMV (IG stream + MovieObject) usando ambas como referencia de formato.
+
+## 5. Arquitectura propuesta
+
+```
+┌──────────── App de escritorio (Electron + TypeScript + React) ────────────┐
+│  Guion gráfico · Línea de tiempo · Inspector · Biblioteca · Exportar       │
+│                                                                            │
+│  Motor de composición (WebGL2)  ◀── MISMO motor para vista previa y salida │
+│   · Ken Burns, transiciones GLSL, textos, fondos desenfocados, LUT/tono    │
+│   · Decodificación con WebCodecs (vista previa) / FFmpeg (salida)         │
+└───────────────┬───────────────────────────────┬────────────────────────────┘
+                │ fotogramas RGBA               │ trabajos
+        ┌───────▼────────┐             ┌────────▼─────────────────────────┐
+        │ FFmpeg (proceso│             │ Servicio IA local (Python/ONNX)  │
+        │ aparte): MP4,  │             │ beat_this, CLIP, MediaPipe,      │
+        │ BD H.264+AC3   │             │ PySceneDetect, nitidez, duplic.  │
+        └───────┬────────┘             └──────────────────────────────────┘
+        ┌───────▼────────────────────┐
+        │ Blu-ray: bdmvauthor/tsMuxer│ → BDMV → ISO UDF → xorriso/growisofs
+        └────────────────────────────┘
+```
+
+Decisiones clave (para confirmar en la fase 0):
+
+1. **Un solo motor de render en WebGL2** para la vista previa y la salida final. Las transiciones de gl-transitions son GLSL y funcionan sin adaptar. Así la vista previa es idéntica al resultado. La salida renderiza fuera de pantalla a resolución completa y pasa los fotogramas a FFmpeg.
+2. **Electron mejor que Tauri:** Tauri en Linux usa WebKitGTK, con WebCodecs y WebGL desiguales. Electron lleva Chromium igual en los tres sistemas. Pesa más, pero es predecible. *(Alternativa si el peso importa: núcleo en Rust + wgpu; más trabajo.)*
+3. **IA en un proceso aparte** (Python, después ONNX Runtime). Se cachea por fichero (hash), así que analizar 2000 fotos se hace una sola vez.
+4. **Proyecto = JSON versionado** (inspirado en el formato de editly), y el renderizado es determinista con la semilla.
+5. **FFmpeg como proceso aparte**, no enlazado: aísla licencias (x264 es GPL) y fallos.
+
+## 6. Fases
+
+Estimaciones: **Persona** = un dev de Vadere a mano · **Agente** = agentes con supervisión (trabajo efectivo, sin contar esperas).
+
+| Fase | Contenido | Entregable | Persona | Agente |
+|---|---|---|---|---|
+| **0. Prototipo** | CLI: carpeta + **lista de canciones** → MP4 con gl-transitions aleatorias, Ken Burns, cortes al ritmo, fondos desenfocados en verticales. **Prueba de autoría con menú**: OpenBDAuth y bdmvauthor, 2 títulos + capítulos + 2 pistas de audio → ISO. Prueba del motor WebGL fuera de pantalla → FFmpeg | Vídeo y disco con menú reales que ver en la TV | 3–4 semanas | 2–3 días |
+| **1. Motor** | Modelo de proyecto JSON, motor WebGL2 determinista, caché, normalización de entradas (HEIC, EXIF, HDR→SDR, fps), audio (ducking, EBU R128, fades) | Librería `engine` con pruebas de fotograma de referencia | 6–8 semanas | 4–6 días |
+| **2. App básica** | Electron: importar, guion gráfico, vista previa en tiempo real, música, transición aleatoria con semilla y fijar, exportar MP4 | Primera versión usable | 6–8 semanas | 5–8 días |
+| **3. Montaje con IA** | Selección de mejores fotos, capítulos por fecha y lugar, Ken Burns a caras, mejores momentos de vídeo, estilos de transición ligados al tempo | «Carpeta → película» en un clic | 6–10 semanas | 5–8 días |
+| **4. Blu-ray completo** | Codificación conforme, disco con **varias películas**, menú HDMV automático (principal, capítulos con miniaturas, audio), editor visual de menú, simulador, varias pistas de audio seleccionables, ISO y grabación, pruebas en reproductores | Disco con menú que funciona en PS4/PS5 y sobremesa | 5–9 semanas | 5–8 días |
+| **5. Edición avanzada** | Línea de tiempo, textos animados, mapas de viaje, temas y plantillas, deshacer, Real-ESRGAN | Paridad con Photostory/AquaSoft | 8–12 semanas | 7–12 días |
+| **6. Producto** | Instaladores Linux (AppImage/Flatpak), aceleración VAAPI/NVENC, rendimiento con más de 5000 fotos | Versión 1.0 | 3–4 semanas | 3–4 días |
+| **Total** | | | **10–14 meses** | **~7–10 semanas** naturales con revisiones |
+
+**Qué alarga el plazo**, además de programar: rondas de revisión visual (gusto: duraciones, ritmo, transiciones), fases que van en orden (motor → app → IA), pruebas en reproductores de Blu-ray reales y grabadora, renderizados largos para comparar, presupuesto de uso semanal de agentes y lo que depende de Pedro (OK de cada fase, probar con sus fotos, decidir licencia).
+
+## 7. Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| Menús Blu-ray: herramientas libres jóvenes y poco probadas | Fase 0 ya graba un disco sin menú; menús en la fase 4 con BD-RE y varios reproductores; plan B: generador propio de menús estáticos |
+| Licencias: x264 y vid.stab son GPL; OpenBDAuth con Commons Clause; algunos pesos de modelos no comerciales | Decidir pronto si es uso personal, código abierto GPL o producto de pago. FFmpeg como proceso aparte. Auditar cada modelo y cada transición |
+| HDR de iPhone, fps variable, HEIC | Batería de ficheros de prueba reales desde la fase 1 |
+| Rendimiento con miles de fotos y 4K | Miniaturas y proxies, caché de análisis, render por tramos en paralelo |
+| La vista previa y la salida se desvían | Un solo motor; pruebas de fotograma de referencia (comparación de píxeles) |
+| Música con derechos | El usuario pone su música; opcional, catálogo libre (CC0/CC-BY) con créditos automáticos |
+
+## 8. Decisiones pendientes (de Pedro)
+
+1. ~~¿Uso personal, código abierto o producto de Vadere?~~ → **Personal** (01/12/2026).
+2. ~~Plataformas~~ → **Solo Linux de momento** (01/12/2026).
+3. **¿Ultra HD Blu-ray (4K HDR) o basta Blu-ray 1080?**
+4. **¿Hay grabadora de Blu-ray y reproductor para probar?** (BD-RE recomendado.)
+5. **Electron (predecible) o Tauri/Rust (ligero)?** Recomendación: Electron.
+6. **Nombre.**
+
+## 9. Siguiente paso propuesto
+
+Fase 0 (2–3 días de agente): prototipo CLI con fotos reales de Pedro → MP4 + ISO Blu-ray **con menú, 2 títulos y 2 pistas de audio**, para verlo en la TV y decidir con algo delante.
+
+## Fuentes consultadas (01/12/2026)
+
+- editly: https://github.com/mifi/editly
+- gl-transitions: https://github.com/gl-transitions/gl-transitions
+- tsMuxer (fork activo): https://github.com/teaching-droid/tsMuxer · original archivado: https://github.com/justdan96/tsMuxer
+- bdmvauthor: https://github.com/blenheimears/bdmvauthor
+- OpenBDAuth: https://github.com/ZClassified/OpenBDAuth
+- auto-bluray-tui: https://github.com/cheeseb1234/auto-bluray-tui
+- Herramientas de autoría BD: https://www.videohelp.com/software/sections/authoring-bd-hd-dvd
+- kburns-slideshow: https://github.com/Trekky12/kburns-slideshow
+- MLT: https://github.com/mltframework/mlt · Kdenlive: https://github.com/KDE/kdenlive · libopenshot: https://github.com/OpenShot/libopenshot
+- beat_this: https://github.com/CPJKU/beat_this · librosa: https://github.com/librosa/librosa
+- MediaPipe: https://github.com/google-ai-edge/mediapipe · OpenCLIP: https://github.com/mlfoundations/open_clip · PySceneDetect: https://github.com/Breakthrough/PySceneDetect
+- Licencia de Remotion: https://www.remotion.dev/docs/license
+- Comparativas de programas de pases de fotos: https://wnsoft.com/en/blog/best-photo-slideshow-software/
