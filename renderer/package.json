@@ -1,0 +1,21 @@
+{
+  "name": "photostory-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "photostory-renderer": "bin/photostory-renderer.mjs" },
+  "scripts": {
+    "vendor": "node scripts/vendor-transitions.mjs",
+    "build": "npm run vendor && tsc --noEmit && node scripts/build.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron": "^41.0.0",
+    "esbuild": "^0.28.2",
+    "gl-transitions": "^1.43.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

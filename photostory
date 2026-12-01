@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the built CLI (dotnet build -c Release first). Usage: ./photostory auto --media ... | render ... | transitions
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec dotnet "$here/src/Photostory.Cli/bin/Release/net10.0/photostory.dll" "$@"

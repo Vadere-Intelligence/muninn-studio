@@ -1,0 +1,14 @@
+node_modules/
+out/
+fixtures/
+cache/
+src/**/bin/
+tests/**/bin/
+**/obj/
+dist/
+*.mp4
+*.iso
+*.mkv
+*.png
+!docs/**/*.png
+renderer/dist/

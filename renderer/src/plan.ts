@@ -1,0 +1,166 @@
+// Types of the render plan produced by Photostory.Core (src/Photostory.Core/Timeline/RenderPlan.cs).
+// The renderer has no montage logic: it only plays this plan.
+
+export type ClipKind = 'photo' | 'video';
+export type FitMode = 'cover' | 'contain-blur';
+export type Easing = 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out';
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface KenBurns {
+  from: Rect;
+  to: Rect;
+  easing: Easing;
+}
+
+export interface PlanClip {
+  id: string;
+  kind: ClipKind;
+  asset: string;
+  assetWidth: number;
+  assetHeight: number;
+  startFrame: number;
+  frames: number;
+  fit: FitMode;
+  kenBurns?: KenBurns | null;
+}
+
+export interface PlanTransition {
+  fromClip: string;
+  toClip: string;
+  startFrame: number;
+  frames: number;
+  name: string;
+  params: Record<string, unknown>;
+}
+
+export interface PlanTitle {
+  text: string;
+  startFrame: number;
+  frames: number;
+  fadeFrames: number;
+}
+
+export interface RenderPlan {
+  version: number;
+  filmId: string;
+  width: number;
+  height: number;
+  fps: { num: number; den: number };
+  totalFrames: number;
+  duration: number;
+  fadeInFrames: number;
+  fadeOutFrames: number;
+  clips: PlanClip[];
+  transitions: PlanTransition[];
+  titles: PlanTitle[];
+}
+
+export interface LayerState {
+  clip: PlanClip;
+  localFrame: number;
+}
+
+export interface TitleState {
+  title: PlanTitle;
+  alpha: number;
+}
+
+export interface FrameState {
+  frame: number;
+  layers: LayerState[];
+  transition: PlanTransition | null;
+  /** Transition progress in 0..1 (only meaningful when `transition` is set). */
+  progress: number;
+  /** Fade from/to black, 0..1. */
+  fade: number;
+  title: TitleState | null;
+}
+
+export function ease(easing: Easing, t: number): number {
+  switch (easing) {
+    case 'ease-in':
+      return t * t;
+    case 'ease-out':
+      return 1 - (1 - t) * (1 - t);
+    case 'ease-in-out':
+      return 0.5 - 0.5 * Math.cos(Math.PI * t);
+    default:
+      return t;
+  }
+}
+
+/** Ken Burns window (layout space, top-left origin) at a local frame of a clip. Full frame when the clip has none. */
+export function windowAt(clip: PlanClip, localFrame: number): Rect {
+  const kb = clip.kenBurns;
+  if (!kb) {
+    return { x: 0, y: 0, w: 1, h: 1 };
+  }
+  const t = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
+  const e = ease(kb.easing, t);
+  return {
+    x: kb.from.x + (kb.to.x - kb.from.x) * e,
+    y: kb.from.y + (kb.to.y - kb.from.y) * e,
+    w: kb.from.w + (kb.to.w - kb.from.w) * e,
+    h: kb.from.h + (kb.to.h - kb.from.h) * e,
+  };
+}
+
+/** What is visible at an output frame: layers, transition progress, fade and title card. */
+export function describeFrame(plan: RenderPlan, frame: number): FrameState {
+  const clipById = new Map(plan.clips.map((c) => [c.id, c]));
+  const transition =
+    plan.transitions.find((t) => frame >= t.startFrame && frame < t.startFrame + t.frames) ?? null;
+  const layers: LayerState[] = [];
+  let progress = 0;
+
+  if (transition) {
+    const from = clipById.get(transition.fromClip);
+    const to = clipById.get(transition.toClip);
+    if (!from || !to) {
+      throw new Error(`Transition references unknown clip (${transition.fromClip} -> ${transition.toClip})`);
+    }
+    layers.push({ clip: from, localFrame: frame - from.startFrame });
+    layers.push({ clip: to, localFrame: frame - to.startFrame });
+    progress = (frame - transition.startFrame + 0.5) / transition.frames;
+  } else {
+    let current: PlanClip | undefined;
+    for (const c of plan.clips) {
+      if (frame >= c.startFrame && frame < c.startFrame + c.frames) {
+        current = c;
+      }
+    }
+    const clip = current ?? plan.clips[plan.clips.length - 1];
+    if (!clip) {
+      throw new Error('The plan has no clips.');
+    }
+    layers.push({ clip, localFrame: Math.min(clip.frames - 1, Math.max(0, frame - clip.startFrame)) });
+  }
+
+  let fade = 1;
+  if (plan.fadeInFrames > 0 && frame < plan.fadeInFrames) {
+    fade = Math.min(fade, (frame + 0.5) / plan.fadeInFrames);
+  }
+  const fromEnd = plan.totalFrames - frame;
+  if (plan.fadeOutFrames > 0 && fromEnd <= plan.fadeOutFrames) {
+    fade = Math.min(fade, (fromEnd - 0.5) / plan.fadeOutFrames);
+  }
+
+  let title: TitleState | null = null;
+  for (const t of plan.titles) {
+    if (frame >= t.startFrame && frame < t.startFrame + t.frames) {
+      const into = frame - t.startFrame;
+      const left = t.startFrame + t.frames - frame;
+      const f = Math.max(1, t.fadeFrames);
+      title = { title: t, alpha: Math.min(1, (into + 0.5) / f, (left - 0.5) / f) };
+      break;
+    }
+  }
+
+  return { frame, layers, transition, progress, fade: Math.min(1, Math.max(0, fade)), title };
+}

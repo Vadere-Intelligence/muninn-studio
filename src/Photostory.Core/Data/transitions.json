@@ -1,0 +1,2310 @@
+{
+ "source": "gl-transitions@1.76.1",
+ "transitions": [
+  {
+   "name": "AdvancedMosaic",
+   "license": "MIT",
+   "author": "Sergey Kosarevsky",
+   "tags": [
+    "pixelate",
+    "mosaic",
+    "blend"
+   ],
+   "params": {
+    "pixelSize": {
+     "type": "float",
+     "default": 50
+    }
+   }
+  },
+  {
+   "name": "BlockDissolve",
+   "license": "MIT",
+   "author": "nwoeanhinnogaehr",
+   "tags": [
+    "dissolve",
+    "blocks",
+    "noise"
+   ],
+   "params": {
+    "blocksize": {
+     "type": "float",
+     "default": 0.02
+    }
+   }
+  },
+  {
+   "name": "BookFlip",
+   "license": "MIT",
+   "author": "hong",
+   "tags": [
+    "page",
+    "flip",
+    "3d"
+   ],
+   "params": {}
+  },
+  {
+   "name": "Bounce",
+   "license": "MIT",
+   "author": "Adrian Purser",
+   "tags": [
+    "bounce",
+    "slide",
+    "vertical",
+    "shadow"
+   ],
+   "params": {
+    "shadow_colour": {
+     "type": "vec4",
+     "default": [
+      0,
+      0,
+      0,
+      0.6
+     ]
+    },
+    "shadow_height": {
+     "type": "float",
+     "default": 0.075
+    },
+    "bounces": {
+     "type": "float",
+     "default": 3
+    }
+   }
+  },
+  {
+   "name": "BowTieHorizontal",
+   "license": "MIT",
+   "author": "huynx",
+   "tags": [
+    "wipe",
+    "shape",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "BowTieVertical",
+   "license": "MIT",
+   "author": "huynx",
+   "tags": [
+    "wipe",
+    "shape",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "BowTieWithParameter",
+   "license": "MIT",
+   "author": "KMojek",
+   "tags": [
+    "wipe",
+    "shape"
+   ],
+   "params": {
+    "adjust": {
+     "type": "float",
+     "default": 0.5
+    },
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "Box",
+   "license": "MIT",
+   "author": "lql",
+   "tags": [
+    "box",
+    "zoom",
+    "shape"
+   ],
+   "params": {
+    "rectIn": {
+     "type": "int",
+     "default": 1
+    },
+    "location": {
+     "type": "int",
+     "default": 0
+    }
+   }
+  },
+  {
+   "name": "ButterflyWaveScrawler",
+   "license": "MIT",
+   "author": "mandubian",
+   "tags": [
+    "wave",
+    "distort",
+    "chromatic"
+   ],
+   "params": {
+    "amplitude": {
+     "type": "float",
+     "default": 1
+    },
+    "waves": {
+     "type": "float",
+     "default": 30
+    },
+    "colorSeparation": {
+     "type": "float",
+     "default": 0.3
+    }
+   }
+  },
+  {
+   "name": "CircleCrop",
+   "license": "MIT",
+   "author": "fkuteken",
+   "tags": [
+    "circle",
+    "iris",
+    "shape"
+   ],
+   "params": {
+    "bgcolor": {
+     "type": "vec4",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "ColourDistance",
+   "license": "MIT",
+   "author": "P-Seebauer",
+   "tags": [
+    "blend",
+    "color"
+   ],
+   "params": {
+    "power": {
+     "type": "float",
+     "default": 5
+    }
+   }
+  },
+  {
+   "name": "CrazyParametricFun",
+   "license": "MIT",
+   "author": "mandubian",
+   "tags": [
+    "distort",
+    "psychedelic"
+   ],
+   "params": {
+    "a": {
+     "type": "float",
+     "default": 4
+    },
+    "b": {
+     "type": "float",
+     "default": 1
+    },
+    "amplitude": {
+     "type": "float",
+     "default": 120
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 0.1
+    }
+   }
+  },
+  {
+   "name": "CrossZoom",
+   "license": "MIT",
+   "author": "rectalogic",
+   "tags": [
+    "zoom",
+    "blur",
+    "blend"
+   ],
+   "params": {
+    "strength": {
+     "type": "float",
+     "default": 0.4
+    }
+   }
+  },
+  {
+   "name": "DefocusBlur",
+   "license": "MIT",
+   "author": "Sergey Kosarevsky",
+   "tags": [
+    "blur",
+    "blend"
+   ],
+   "params": {
+    "blurSize": {
+     "type": "float",
+     "default": 0.02
+    }
+   }
+  },
+  {
+   "name": "Directional",
+   "license": "MIT",
+   "author": "Gaëtan Renaudeau",
+   "tags": [
+    "slide",
+    "push",
+    "directional"
+   ],
+   "params": {
+    "direction": {
+     "type": "vec2",
+     "default": [
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "DirectionalScaled",
+   "license": "MIT",
+   "author": "Thibaut Foussard",
+   "tags": [
+    "slide",
+    "push",
+    "zoom",
+    "directional"
+   ],
+   "params": {
+    "direction": {
+     "type": "vec2",
+     "default": [
+      0,
+      1
+     ]
+    },
+    "scale": {
+     "type": "float",
+     "default": 0.7
+    }
+   }
+  },
+  {
+   "name": "DoomScreenTransition",
+   "license": "MIT",
+   "author": "Zeh Fernando",
+   "tags": [
+    "melt",
+    "columns",
+    "retro"
+   ],
+   "params": {
+    "bars": {
+     "type": "int",
+     "default": 30
+    },
+    "amplitude": {
+     "type": "float",
+     "default": 2
+    },
+    "noise": {
+     "type": "float",
+     "default": 0.1
+    },
+    "frequency": {
+     "type": "float",
+     "default": 0.5
+    },
+    "dripScale": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
+   "name": "Dreamy",
+   "license": "MIT",
+   "author": "mikolalysenko",
+   "tags": [
+    "wave",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "DreamyZoom",
+   "license": "MIT",
+   "author": "Zeh Fernando",
+   "tags": [
+    "zoom",
+    "rotate",
+    "flash"
+   ],
+   "params": {
+    "rotation": {
+     "type": "float",
+     "default": 6
+    },
+    "scale": {
+     "type": "float",
+     "default": 1.2
+    }
+   }
+  },
+  {
+   "name": "Drop_Zone_Flicker",
+   "license": "MIT",
+   "author": "bread",
+   "tags": [
+    "glitch",
+    "flicker",
+    "chromatic",
+    "scanlines"
+   ],
+   "params": {
+    "frameRate": {
+     "type": "float",
+     "default": 24
+    },
+    "rgbOffset": {
+     "type": "float",
+     "default": 0.014
+    },
+    "blockAmount": {
+     "type": "float",
+     "default": 0.72
+    },
+    "ghostAmount": {
+     "type": "float",
+     "default": 0.62
+    },
+    "redCyan": {
+     "type": "float",
+     "default": 0.58
+    },
+    "scanline": {
+     "type": "float",
+     "default": 0.075
+    }
+   }
+  },
+  {
+   "name": "EdgeTransition",
+   "license": "MIT",
+   "author": "Woohyun Kim",
+   "tags": [
+    "edges",
+    "fade"
+   ],
+   "params": {
+    "edge_thickness": {
+     "type": "float",
+     "default": 0.001
+    },
+    "edge_brightness": {
+     "type": "float",
+     "default": 8
+    }
+   }
+  },
+  {
+   "name": "FilmBurn",
+   "license": "MIT",
+   "author": "Anastasia Dunbar",
+   "tags": [
+    "burn",
+    "film",
+    "light-leak"
+   ],
+   "params": {
+    "Seed": {
+     "type": "float",
+     "default": 2.31
+    }
+   }
+  },
+  {
+   "name": "Fold",
+   "license": "MIT",
+   "author": "nwoeanhinnogaehr",
+   "tags": [
+    "fold",
+    "slide",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "GlitchDisplace",
+   "license": "MIT",
+   "author": "Matt DesLauriers",
+   "tags": [
+    "glitch",
+    "displace"
+   ],
+   "params": {}
+  },
+  {
+   "name": "GlitchMemories",
+   "license": "MIT",
+   "author": "Gunnar Roth",
+   "tags": [
+    "glitch",
+    "chromatic",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "GridFlip",
+   "license": "MIT",
+   "author": "TimDonselaar",
+   "tags": [
+    "grid",
+    "tiles",
+    "flip"
+   ],
+   "params": {
+    "size": {
+     "type": "ivec2",
+     "default": [
+      4,
+      4
+     ]
+    },
+    "pause": {
+     "type": "float",
+     "default": 0.1
+    },
+    "dividerWidth": {
+     "type": "float",
+     "default": 0.05
+    },
+    "bgcolor": {
+     "type": "vec4",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ]
+    },
+    "randomness": {
+     "type": "float",
+     "default": 0.1
+    }
+   }
+  },
+  {
+   "name": "HSVfade",
+   "license": "MIT",
+   "author": "nwoeanhinnogaehr",
+   "tags": [
+    "fade",
+    "color",
+    "hue"
+   ],
+   "params": {}
+  },
+  {
+   "name": "HorizontalClose",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "wipe",
+    "split"
+   ],
+   "params": {}
+  },
+  {
+   "name": "HorizontalOpen",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "wipe",
+    "split"
+   ],
+   "params": {}
+  },
+  {
+   "name": "InvertedPageCurl",
+   "license": "BSD 3 Clause",
+   "author": "Hewlett-Packard",
+   "tags": [
+    "page",
+    "curl",
+    "3d"
+   ],
+   "params": {}
+  },
+  {
+   "name": "LeftRight",
+   "license": "MIT",
+   "author": "zhmy",
+   "tags": [
+    "slide",
+    "zoom",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "LinearBlur",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "blur",
+    "blend"
+   ],
+   "params": {
+    "intensity": {
+     "type": "float",
+     "default": 0.1
+    }
+   }
+  },
+  {
+   "name": "Mosaic",
+   "license": "MIT",
+   "author": "Xaychru",
+   "tags": [
+    "mosaic",
+    "tiles",
+    "zoom"
+   ],
+   "params": {
+    "endx": {
+     "type": "int",
+     "default": 2
+    },
+    "endy": {
+     "type": "int",
+     "default": -1
+    }
+   }
+  },
+  {
+   "name": "Overexposure",
+   "license": "MIT",
+   "author": "Ben Zhang",
+   "tags": [
+    "flash",
+    "light",
+    "fade"
+   ],
+   "params": {
+    "strength": {
+     "type": "float",
+     "default": 0.6
+    }
+   }
+  },
+  {
+   "name": "PolkaDotsCurtain",
+   "license": "MIT",
+   "author": "bobylito",
+   "tags": [
+    "dots",
+    "pattern"
+   ],
+   "params": {
+    "dots": {
+     "type": "float",
+     "default": 20
+    },
+    "center": {
+     "type": "vec2",
+     "default": [
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "PuzzleRight",
+   "license": "MIT",
+   "author": "JustKirillS",
+   "tags": [
+    "grid",
+    "tiles",
+    "flip"
+   ],
+   "params": {
+    "size": {
+     "type": "ivec2",
+     "default": [
+      4,
+      4
+     ]
+    },
+    "pause": {
+     "type": "float",
+     "default": 0.1
+    },
+    "dividerWidth": {
+     "type": "float",
+     "default": 0.005
+    }
+   }
+  },
+  {
+   "name": "Radial",
+   "license": "MIT",
+   "author": "Xaychru",
+   "tags": [
+    "wipe",
+    "radial",
+    "clock"
+   ],
+   "params": {
+    "smoothness": {
+     "type": "float",
+     "default": 1
+    }
+   }
+  },
+  {
+   "name": "Rectangle",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "box",
+    "shape",
+    "iris"
+   ],
+   "params": {
+    "bgcolor": {
+     "type": "vec4",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "RectangleCrop",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "box",
+    "iris",
+    "zoom"
+   ],
+   "params": {
+    "bgcolor": {
+     "type": "vec4",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "Revolve_Left",
+   "license": "MIT",
+   "author": "bread",
+   "tags": [
+    "swirl",
+    "zoom",
+    "rotate",
+    "blur"
+   ],
+   "params": {
+    "center": {
+     "type": "vec2",
+     "default": [
+      0.46,
+      0.52
+     ]
+    },
+    "direction": {
+     "type": "float",
+     "default": -1
+    },
+    "maxRotation": {
+     "type": "float",
+     "default": 1.95
+    },
+    "peakZoom": {
+     "type": "float",
+     "default": 2.22
+    },
+    "swirl": {
+     "type": "float",
+     "default": 2.85
+    },
+    "barrel": {
+     "type": "float",
+     "default": 0.38
+    },
+    "motionBlur": {
+     "type": "float",
+     "default": 1
+    },
+    "switchStart": {
+     "type": "float",
+     "default": 0.3
+    },
+    "switchEnd": {
+     "type": "float",
+     "default": 0.5
+    },
+    "shadow": {
+     "type": "float",
+     "default": 0.16
+    }
+   }
+  },
+  {
+   "name": "Rolls",
+   "license": "MIT",
+   "author": "Mark Craig",
+   "tags": [
+    "rotate",
+    "roll"
+   ],
+   "params": {
+    "type": {
+     "type": "int",
+     "default": 0
+    },
+    "RotDown": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "RotateScaleVanish",
+   "license": "MIT",
+   "author": "Mark Craig",
+   "tags": [
+    "rotate",
+    "zoom",
+    "spin"
+   ],
+   "params": {
+    "FadeInSecond": {
+     "type": "bool",
+     "default": true
+    },
+    "ReverseEffect": {
+     "type": "bool",
+     "default": false
+    },
+    "ReverseRotation": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "SimpleFlip",
+   "license": "MIT",
+   "author": "nwoeanhinnogaehr",
+   "tags": [
+    "flip",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "SimpleZoom",
+   "license": "MIT",
+   "author": "0gust1",
+   "tags": [
+    "zoom",
+    "fade"
+   ],
+   "params": {
+    "zoom_quickness": {
+     "type": "float",
+     "default": 0.8
+    }
+   }
+  },
+  {
+   "name": "SimpleZoomOut",
+   "license": "MIT",
+   "author": "Tianshuo",
+   "tags": [
+    "zoom",
+    "fade"
+   ],
+   "params": {
+    "zoom_quickness": {
+     "type": "float",
+     "default": 0.8
+    },
+    "fade": {
+     "type": "bool",
+     "default": true
+    }
+   }
+  },
+  {
+   "name": "Slides",
+   "license": "MIT",
+   "author": "Mark Craig",
+   "tags": [
+    "slide",
+    "directional"
+   ],
+   "params": {
+    "type": {
+     "type": "int",
+     "default": 0
+    },
+    "In": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "StarWipe",
+   "license": "MIT",
+   "author": "Ben Lucas",
+   "tags": [
+    "wipe",
+    "shape",
+    "star"
+   ],
+   "params": {
+    "border_thickness": {
+     "type": "float",
+     "default": 0.01
+    },
+    "star_rotation": {
+     "type": "float",
+     "default": 0.75
+    },
+    "border_color": {
+     "type": "vec4",
+     "default": [
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    "star_center": {
+     "type": "vec2",
+     "default": [
+      0.5,
+      0.5
+     ]
+    }
+   }
+  },
+  {
+   "name": "StaticFade",
+   "license": "MIT",
+   "author": "Ben Lucas",
+   "tags": [
+    "static",
+    "noise",
+    "retro"
+   ],
+   "params": {
+    "n_noise_pixels": {
+     "type": "float",
+     "default": 200
+    },
+    "static_luminosity": {
+     "type": "float",
+     "default": 0.8
+    }
+   }
+  },
+  {
+   "name": "StereoViewer",
+   "license": "BSD 2 Clause",
+   "author": "Ted Schundler",
+   "tags": [
+    "cards",
+    "zoom",
+    "retro"
+   ],
+   "params": {
+    "zoom": {
+     "type": "float",
+     "default": 0.88
+    },
+    "corner_radius": {
+     "type": "float",
+     "default": 0.22
+    }
+   }
+  },
+  {
+   "name": "StripDatamoshGlitch",
+   "license": "MIT",
+   "author": "bread",
+   "tags": [
+    "glitch",
+    "datamosh",
+    "chromatic"
+   ],
+   "params": {
+    "strength": {
+     "type": "float",
+     "default": 1
+    },
+    "horizontalBars": {
+     "type": "float",
+     "default": 42
+    },
+    "verticalSlits": {
+     "type": "float",
+     "default": 18
+    },
+    "tear": {
+     "type": "float",
+     "default": 0.18
+    },
+    "chroma": {
+     "type": "float",
+     "default": 0.032
+    },
+    "residue": {
+     "type": "float",
+     "default": 0.62
+    },
+    "noiseAmount": {
+     "type": "float",
+     "default": 0.16
+    },
+    "scanAmount": {
+     "type": "float",
+     "default": 0.13
+    },
+    "flashAmount": {
+     "type": "float",
+     "default": 0.2
+    }
+   }
+  },
+  {
+   "name": "Swirl",
+   "license": "MIT",
+   "author": "Sergey Kosarevsky",
+   "tags": [
+    "swirl",
+    "rotate",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "TVStatic",
+   "license": "MIT",
+   "author": "Brandon Anzaldi",
+   "tags": [
+    "static",
+    "noise",
+    "retro"
+   ],
+   "params": {
+    "offset": {
+     "type": "float",
+     "default": 0.05
+    }
+   }
+  },
+  {
+   "name": "TilesWave",
+   "license": "MIT",
+   "author": "numb3r23",
+   "tags": [
+    "tiles",
+    "wave",
+    "wipe"
+   ],
+   "params": {
+    "tileCount": {
+     "type": "ivec2",
+     "default": [
+      8,
+      8
+     ]
+    },
+    "flipX": {
+     "type": "bool",
+     "default": true
+    },
+    "flipY": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "TopBottom",
+   "license": "MIT",
+   "author": "zhmy",
+   "tags": [
+    "slide",
+    "zoom",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "VerticalClose",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "wipe",
+    "split"
+   ],
+   "params": {}
+  },
+  {
+   "name": "VerticalOpen",
+   "license": "MIT",
+   "author": "martiniti",
+   "tags": [
+    "wipe",
+    "split"
+   ],
+   "params": {}
+  },
+  {
+   "name": "WaterDrop",
+   "license": "MIT",
+   "author": "Paweł Płóciennik",
+   "tags": [
+    "ripple",
+    "water",
+    "blend"
+   ],
+   "params": {
+    "amplitude": {
+     "type": "float",
+     "default": 30
+    },
+    "speed": {
+     "type": "float",
+     "default": 30
+    }
+   }
+  },
+  {
+   "name": "ZoomInCircles",
+   "license": "MIT",
+   "author": "dycm8009",
+   "tags": [
+    "zoom",
+    "circle"
+   ],
+   "params": {}
+  },
+  {
+   "name": "ZoomLeftWipe",
+   "license": "MIT",
+   "author": "Handk",
+   "tags": [
+    "zoom",
+    "wipe",
+    "horizontal"
+   ],
+   "params": {
+    "zoom_quickness": {
+     "type": "float",
+     "default": 0.8
+    }
+   }
+  },
+  {
+   "name": "ZoomRigthWipe",
+   "license": "MIT",
+   "author": "Handk",
+   "tags": [
+    "zoom",
+    "wipe",
+    "horizontal"
+   ],
+   "params": {
+    "zoom_quickness": {
+     "type": "float",
+     "default": 0.8
+    }
+   }
+  },
+  {
+   "name": "angular",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "wipe",
+    "radial",
+    "clock"
+   ],
+   "params": {
+    "startingAngle": {
+     "type": "float",
+     "default": 90
+    }
+   }
+  },
+  {
+   "name": "burn",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "fade",
+    "color",
+    "flash"
+   ],
+   "params": {
+    "color": {
+     "type": "vec3",
+     "default": [
+      0.9,
+      0.4,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "name": "burn0",
+   "license": "MIT",
+   "author": "liubailin2020@gmail.com",
+   "tags": [
+    "burn",
+    "fire",
+    "noise"
+   ],
+   "params": {
+    "burnColor": {
+     "type": "vec3",
+     "default": [
+      1,
+      0.5,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "cannabisleaf",
+   "license": "MIT",
+   "author": "@Flexi23",
+   "tags": [
+    "shape",
+    "wipe"
+   ],
+   "params": {}
+  },
+  {
+   "name": "chessboard",
+   "license": "MIT",
+   "author": "lql",
+   "tags": [
+    "grid",
+    "squares",
+    "pattern"
+   ],
+   "params": {
+    "grid_num": {
+     "type": "float",
+     "default": 10
+    }
+   }
+  },
+  {
+   "name": "circle",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "circle",
+    "iris",
+    "shape"
+   ],
+   "params": {
+    "center": {
+     "type": "vec2",
+     "default": [
+      0.5,
+      0.5
+     ]
+    },
+    "backColor": {
+     "type": "vec3",
+     "default": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    }
+   }
+  },
+  {
+   "name": "circleopen",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "circle",
+    "iris",
+    "wipe"
+   ],
+   "params": {
+    "smoothness": {
+     "type": "float",
+     "default": 0.3
+    },
+    "opening": {
+     "type": "bool",
+     "default": true
+    }
+   }
+  },
+  {
+   "name": "colorphase",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "fade",
+    "color"
+   ],
+   "params": {
+    "fromStep": {
+     "type": "vec4",
+     "default": [
+      0,
+      0.2,
+      0.4,
+      0
+     ]
+    },
+    "toStep": {
+     "type": "vec4",
+     "default": [
+      0.6,
+      0.8,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "coord-from-in",
+   "license": "MIT",
+   "author": "haiyoucuv",
+   "tags": [
+    "displace",
+    "distort",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "crosshatch",
+   "license": "MIT",
+   "author": "pthrasher",
+   "tags": [
+    "pattern",
+    "lines",
+    "noise"
+   ],
+   "params": {
+    "center": {
+     "type": "vec2",
+     "default": [
+      0.5,
+      0.5
+     ]
+    },
+    "threshold": {
+     "type": "float",
+     "default": 3
+    },
+    "fadeEdge": {
+     "type": "float",
+     "default": 0.1
+    }
+   }
+  },
+  {
+   "name": "crosswarp",
+   "license": "MIT",
+   "author": "Eke Péter <peterekepeter@gmail.com>",
+   "tags": [
+    "warp",
+    "zoom",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "cube",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "3d",
+    "cube",
+    "rotate",
+    "reflection"
+   ],
+   "params": {
+    "persp": {
+     "type": "float",
+     "default": 0.7
+    },
+    "unzoom": {
+     "type": "float",
+     "default": 0.3
+    },
+    "reflection": {
+     "type": "float",
+     "default": 0.4
+    },
+    "floating": {
+     "type": "float",
+     "default": 3
+    }
+   }
+  },
+  {
+   "name": "directional-easing",
+   "license": "MIT",
+   "author": "Max Plotnikov",
+   "tags": [
+    "slide",
+    "push",
+    "directional"
+   ],
+   "params": {
+    "direction": {
+     "type": "vec2",
+     "default": [
+      0,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "directionalwarp",
+   "license": "MIT",
+   "author": "pschroen",
+   "tags": [
+    "wipe",
+    "warp",
+    "directional"
+   ],
+   "params": {
+    "smoothness": {
+     "type": "float",
+     "default": 0.1
+    },
+    "direction": {
+     "type": "vec2",
+     "default": [
+      -1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "directionalwipe",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "wipe",
+    "directional"
+   ],
+   "params": {
+    "direction": {
+     "type": "vec2",
+     "default": [
+      1,
+      -1
+     ]
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
+   "name": "dissolve",
+   "license": "MIT",
+   "author": "hjm1fb",
+   "tags": [
+    "dissolve",
+    "burn",
+    "glow"
+   ],
+   "params": {
+    "uLineWidth": {
+     "type": "float",
+     "default": 0.1
+    },
+    "uSpreadClr": {
+     "type": "vec3",
+     "default": [
+      1,
+      0,
+      0
+     ]
+    },
+    "uHotClr": {
+     "type": "vec3",
+     "default": [
+      0.9,
+      0.9,
+      0.2
+     ]
+    },
+    "uPow": {
+     "type": "float",
+     "default": 5
+    },
+    "uIntensity": {
+     "type": "float",
+     "default": 1
+    }
+   }
+  },
+  {
+   "name": "doorway",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "doors",
+    "3d",
+    "reflection"
+   ],
+   "params": {
+    "reflection": {
+     "type": "float",
+     "default": 0.4
+    },
+    "perspective": {
+     "type": "float",
+     "default": 0.4
+    },
+    "depth": {
+     "type": "float",
+     "default": 3
+    }
+   }
+  },
+  {
+   "name": "fade",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "fade",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "fadecolor",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "fade",
+    "color"
+   ],
+   "params": {
+    "color": {
+     "type": "vec3",
+     "default": [
+      0,
+      0,
+      0
+     ]
+    },
+    "colorPhase": {
+     "type": "float",
+     "default": 0.4
+    }
+   }
+  },
+  {
+   "name": "fadegrayscale",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "fade",
+    "grayscale",
+    "color"
+   ],
+   "params": {
+    "intensity": {
+     "type": "float",
+     "default": 0.3
+    }
+   }
+  },
+  {
+   "name": "flyeye",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "lens",
+    "distort",
+    "chromatic"
+   ],
+   "params": {
+    "size": {
+     "type": "float",
+     "default": 0.04
+    },
+    "zoom": {
+     "type": "float",
+     "default": 50
+    },
+    "colorSeparation": {
+     "type": "float",
+     "default": 0.3
+    }
+   }
+  },
+  {
+   "name": "fragment",
+   "license": "MIT",
+   "author": "lbl",
+   "tags": [
+    "shatter",
+    "fragments"
+   ],
+   "params": {}
+  },
+  {
+   "name": "heart",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "shape",
+    "wipe",
+    "heart"
+   ],
+   "params": {}
+  },
+  {
+   "name": "hexagonalize",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "pixelate",
+    "hexagon",
+    "blend"
+   ],
+   "params": {
+    "steps": {
+     "type": "int",
+     "default": 50
+    },
+    "horizontalHexagons": {
+     "type": "float",
+     "default": 20
+    }
+   }
+  },
+  {
+   "name": "kaleidoscope",
+   "license": "MIT",
+   "author": "nwoeanhinnogaehr",
+   "tags": [
+    "kaleidoscope",
+    "distort",
+    "blend"
+   ],
+   "params": {
+    "speed": {
+     "type": "float",
+     "default": 1
+    },
+    "angle": {
+     "type": "float",
+     "default": 1
+    },
+    "power": {
+     "type": "float",
+     "default": 1.5
+    }
+   }
+  },
+  {
+   "name": "luminance_melt",
+   "license": "MIT",
+   "author": "0gust1",
+   "tags": [
+    "melt",
+    "noise",
+    "luma"
+   ],
+   "params": {
+    "direction": {
+     "type": "bool",
+     "default": true
+    },
+    "l_threshold": {
+     "type": "float",
+     "default": 0.8
+    },
+    "above": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "morph",
+   "license": "MIT",
+   "author": "paniq",
+   "tags": [
+    "morph",
+    "distort",
+    "blend"
+   ],
+   "params": {
+    "strength": {
+     "type": "float",
+     "default": 0.1
+    }
+   }
+  },
+  {
+   "name": "mosaic_transition",
+   "license": "MIT",
+   "author": "YueDev",
+   "tags": [
+    "mosaic",
+    "pixelate",
+    "blend"
+   ],
+   "params": {
+    "mosaicNum": {
+     "type": "float",
+     "default": 10
+    }
+   }
+  },
+  {
+   "name": "multiply_blend",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "blend",
+    "fade"
+   ],
+   "params": {}
+  },
+  {
+   "name": "old_tv_lost_signal",
+   "license": "MIT",
+   "author": "mernking (gitlab.com/Godswork)",
+   "tags": [
+    "retro",
+    "glitch",
+    "scanlines"
+   ],
+   "params": {}
+  },
+  {
+   "name": "parametric_glitch",
+   "license": "MIT",
+   "author": "Yoni Maltsman @friendlyspinach",
+   "tags": [
+    "glitch",
+    "blend"
+   ],
+   "params": {
+    "ampx": {
+     "type": "float",
+     "default": 1
+    },
+    "ampy": {
+     "type": "float",
+     "default": 1
+    }
+   }
+  },
+  {
+   "name": "perlin",
+   "license": "MIT",
+   "author": "Rich Harris",
+   "tags": [
+    "noise",
+    "dissolve"
+   ],
+   "params": {
+    "scale": {
+     "type": "float",
+     "default": 4
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 0.01
+    },
+    "seed": {
+     "type": "float",
+     "default": 12.9898
+    }
+   }
+  },
+  {
+   "name": "pinwheel",
+   "license": "MIT",
+   "author": "Mr Speaker",
+   "tags": [
+    "pinwheel",
+    "radial",
+    "rotate"
+   ],
+   "params": {
+    "speed": {
+     "type": "float",
+     "default": 2
+    }
+   }
+  },
+  {
+   "name": "pixelize",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "pixelate",
+    "blend"
+   ],
+   "params": {
+    "squaresMin": {
+     "type": "ivec2",
+     "default": [
+      20,
+      20
+     ]
+    },
+    "steps": {
+     "type": "int",
+     "default": 50
+    }
+   }
+  },
+  {
+   "name": "polar_function",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "shape",
+    "wipe",
+    "polar"
+   ],
+   "params": {
+    "segments": {
+     "type": "int",
+     "default": 5
+    }
+   }
+  },
+  {
+   "name": "powerKaleido",
+   "license": "MIT",
+   "author": "Boundless",
+   "tags": [
+    "kaleidoscope",
+    "distort"
+   ],
+   "params": {
+    "scale": {
+     "type": "float",
+     "default": 2
+    },
+    "z": {
+     "type": "float",
+     "default": 1.5
+    },
+    "speed": {
+     "type": "float",
+     "default": 5
+    }
+   }
+  },
+  {
+   "name": "randomNoisex",
+   "license": "MIT",
+   "author": "towrabbit",
+   "tags": [
+    "dissolve",
+    "noise"
+   ],
+   "params": {}
+  },
+  {
+   "name": "randomsquares",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "squares",
+    "grid",
+    "dissolve"
+   ],
+   "params": {
+    "size": {
+     "type": "ivec2",
+     "default": [
+      10,
+      10
+     ]
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
+   "name": "ripple",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "ripple",
+    "wave",
+    "blend"
+   ],
+   "params": {
+    "amplitude": {
+     "type": "float",
+     "default": 100
+    },
+    "speed": {
+     "type": "float",
+     "default": 50
+    }
+   }
+  },
+  {
+   "name": "rotateTransition",
+   "license": "MIT",
+   "author": "haiyoucuv",
+   "tags": [
+    "rotate",
+    "spin",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "rotate_scale_fade",
+   "license": "MIT",
+   "author": "Fernando Kuteken",
+   "tags": [
+    "rotate",
+    "zoom",
+    "fade"
+   ],
+   "params": {
+    "center": {
+     "type": "vec2",
+     "default": [
+      0.5,
+      0.5
+     ]
+    },
+    "rotations": {
+     "type": "float",
+     "default": 1
+    },
+    "scale": {
+     "type": "float",
+     "default": 8
+    },
+    "backColor": {
+     "type": "vec4",
+     "default": [
+      0.15,
+      0.15,
+      0.15,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "name": "scale-in",
+   "license": "MIT",
+   "author": "haiyoucuv",
+   "tags": [
+    "zoom",
+    "fade"
+   ],
+   "params": {}
+  },
+  {
+   "name": "splitSlideInHorizontal",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "horizontal"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "splitSlideInOutHorizontal",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "horizontal"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "splitSlideInOutVertical",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "vertical"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "splitSlideInVertical",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "vertical"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "splitSlideOutHorizontal",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "horizontal"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "splitSlideOutVertical",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "slide",
+    "split",
+    "vertical"
+   ],
+   "params": {
+    "reverse": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "squareswire",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "squares",
+    "grid",
+    "wipe",
+    "directional"
+   ],
+   "params": {
+    "squares": {
+     "type": "ivec2",
+     "default": [
+      10,
+      10
+     ]
+    },
+    "direction": {
+     "type": "vec2",
+     "default": [
+      1,
+      -0.5
+     ]
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 1.6
+    }
+   }
+  },
+  {
+   "name": "squeeze",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "squeeze",
+    "chromatic",
+    "vertical"
+   ],
+   "params": {
+    "colorSeparation": {
+     "type": "float",
+     "default": 0.04
+    }
+   }
+  },
+  {
+   "name": "static_wipe",
+   "license": "MIT",
+   "author": "Ben Lucas",
+   "tags": [
+    "wipe",
+    "static",
+    "noise",
+    "vertical"
+   ],
+   "params": {
+    "u_transitionUpToDown": {
+     "type": "bool",
+     "default": true
+    },
+    "u_max_static_span": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
+   "name": "swap",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "3d",
+    "swap",
+    "reflection"
+   ],
+   "params": {
+    "reflection": {
+     "type": "float",
+     "default": 0.4
+    },
+    "perspective": {
+     "type": "float",
+     "default": 0.2
+    },
+    "depth": {
+     "type": "float",
+     "default": 3
+    }
+   }
+  },
+  {
+   "name": "tangentMotionBlur",
+   "license": "MIT",
+   "author": "chenkai",
+   "tags": [
+    "motion-blur",
+    "rotate",
+    "slide"
+   ],
+   "params": {}
+  },
+  {
+   "name": "undulatingBurnOut",
+   "license": "MIT",
+   "author": "pthrasher",
+   "tags": [
+    "circle",
+    "burn",
+    "wipe"
+   ],
+   "params": {
+    "smoothness": {
+     "type": "float",
+     "default": 0.03
+    },
+    "center": {
+     "type": "vec2",
+     "default": [
+      0.5,
+      0.5
+     ]
+    },
+    "color": {
+     "type": "vec3",
+     "default": [
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "wind",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "wipe",
+    "horizontal",
+    "noise"
+   ],
+   "params": {
+    "size": {
+     "type": "float",
+     "default": 0.2
+    },
+    "reversed": {
+     "type": "bool",
+     "default": false
+    }
+   }
+  },
+  {
+   "name": "windowblinds",
+   "license": "MIT",
+   "author": "Fabien Benetou",
+   "tags": [
+    "blinds",
+    "stripes",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "windowslice",
+   "license": "MIT",
+   "author": "gre",
+   "tags": [
+    "slices",
+    "stripes",
+    "wipe"
+   ],
+   "params": {
+    "count": {
+     "type": "float",
+     "default": 10
+    },
+    "smoothness": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
+   "name": "wipeDown",
+   "license": "MIT",
+   "author": "Jake Nelson",
+   "tags": [
+    "wipe",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "wipeLeft",
+   "license": "MIT",
+   "author": "Jake Nelson",
+   "tags": [
+    "wipe",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "wipeRight",
+   "license": "MIT",
+   "author": "Jake Nelson",
+   "tags": [
+    "wipe",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "wipeUp",
+   "license": "MIT",
+   "author": "Jake Nelson",
+   "tags": [
+    "wipe",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "x_axis_translation",
+   "license": "MIT",
+   "author": "lizhongjian",
+   "tags": [
+    "slide",
+    "horizontal",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "zoomInOut",
+   "license": "MIT",
+   "author": "OllyOllyOlly",
+   "tags": [
+    "zoom",
+    "blur"
+   ],
+   "params": {}
+  }
+ ],
+ "excluded": [
+  {
+   "name": "displacement",
+   "reason": "needs extra texture(s): displacementMap"
+  },
+  {
+   "name": "luma",
+   "reason": "needs extra texture(s): luma"
+  }
+ ]
+}

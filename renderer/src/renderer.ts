@@ -1,0 +1,524 @@
+import type { FrameState, PlanClip, RenderPlan } from './plan.js';
+import { windowAt } from './plan.js';
+import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
+import { getTransition } from './transitionLibrary.js';
+
+/** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
+export interface MediaProvider {
+  /** Decoded, upright image of a photo clip (loaded once per clip). */
+  loadImage(clip: PlanClip): Promise<TexImageSource>;
+  /** RGBA pixels (asset size) of a video clip at a local frame. */
+  getVideoFrame(clip: PlanClip, localFrame: number): Promise<{ data: Uint8Array; width: number; height: number }>;
+  /** The clip is no longer needed. */
+  release(clip: PlanClip): void;
+  /** Hint: these clips start soon. */
+  prefetch?(clips: PlanClip[]): void;
+}
+
+interface Target {
+  fbo: WebGLFramebuffer;
+  tex: WebGLTexture;
+  width: number;
+  height: number;
+}
+
+interface ClipTexture {
+  tex: WebGLTexture;
+  width: number;
+  height: number;
+  video: boolean;
+}
+
+const LAYER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+uniform sampler2D uBlur;
+uniform vec4 uWindow;
+uniform float uSrcAspect;
+uniform float uOutAspect;
+uniform int uMode;
+in vec2 _uv;
+out vec4 o;
+vec2 coverUv(vec2 q) {
+  if (uSrcAspect > uOutAspect) {
+    return vec2(0.5 + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
+  }
+  return vec2(q.x, 0.5 + (q.y - 0.5) * uSrcAspect / uOutAspect);
+}
+void main() {
+  vec2 pt = vec2(_uv.x, 1.0 - _uv.y);
+  vec2 q = uWindow.xy + pt * uWindow.zw;
+  if (uMode == 0) {
+    vec2 uv = coverUv(q);
+    o = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
+  } else {
+    vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
+    vec2 org = (1.0 - f) * 0.5;
+    vec2 uv = (q - org) / f;
+    vec4 bg = texture(uBlur, vec2(q.x, 1.0 - q.y));
+    bg.rgb *= 0.78;
+    vec4 fg = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
+    bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
+    o = inside ? fg : bg;
+  }
+  o.a = 1.0;
+}
+`;
+
+// Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
+const COVER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+uniform float uSrcAspect;
+uniform float uOutAspect;
+in vec2 _uv;
+out vec4 o;
+void main() {
+  vec2 q = vec2(_uv.x, 1.0 - _uv.y);
+  vec2 uv;
+  if (uSrcAspect > uOutAspect) {
+    uv = vec2(0.5 + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
+  } else {
+    uv = vec2(q.x, 0.5 + (q.y - 0.5) * uSrcAspect / uOutAspect);
+  }
+  o = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
+}
+`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uStep;
+in vec2 _uv;
+out vec4 o;
+void main() {
+  vec4 c = texture(uTex, _uv) * 0.2270270270;
+  c += texture(uTex, _uv + uStep * 1.3846153846) * 0.3162162162;
+  c += texture(uTex, _uv - uStep * 1.3846153846) * 0.3162162162;
+  c += texture(uTex, _uv + uStep * 3.2307692308) * 0.0702702703;
+  c += texture(uTex, _uv - uStep * 3.2307692308) * 0.0702702703;
+  o = c;
+}
+`;
+
+const POST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+uniform sampler2D uTitle;
+uniform float uFade;
+uniform float uTitleAlpha;
+in vec2 _uv;
+out vec4 o;
+void main() {
+  vec3 c = texture(uScene, _uv).rgb;
+  if (uTitleAlpha > 0.0) {
+    vec4 t = texture(uTitle, _uv);
+    c = mix(c, t.rgb, t.a * uTitleAlpha);
+  }
+  o = vec4(c * uFade, 1.0);
+}
+`;
+
+export class FrameRenderer {
+  readonly width: number;
+  readonly height: number;
+  /** Final frame target: rows are bottom-up (OpenGL order). */
+  readonly output: Target;
+
+  private readonly gl: WebGL2RenderingContext;
+  private readonly plan: RenderPlan;
+  private readonly vao: WebGLVertexArrayObject;
+  private readonly layerProgram: WebGLProgram;
+  private readonly coverProgram: WebGLProgram;
+  private readonly blurProgram: WebGLProgram;
+  private readonly postProgram: WebGLProgram;
+  private readonly transitionPrograms = new Map<string, WebGLProgram>();
+  private readonly scene: Target;
+  private readonly fromTarget: Target;
+  private readonly toTarget: Target;
+  private readonly blurA: Target;
+  private readonly blurB: Target;
+  private readonly clipTextures = new Map<string, ClipTexture>();
+  private readonly loading = new Map<string, Promise<ClipTexture>>();
+  private readonly titleTextures = new Map<string, WebGLTexture>();
+  private readonly emptyTexture: WebGLTexture;
+
+  constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
+    this.gl = gl;
+    this.plan = plan;
+    this.width = plan.width;
+    this.height = plan.height;
+    const vao = gl.createVertexArray();
+    if (!vao) {
+      throw new Error('Cannot create a vertex array');
+    }
+    this.vao = vao;
+    this.layerProgram = this.program(VERTEX_SHADER, LAYER_FS, 'layer');
+    this.coverProgram = this.program(VERTEX_SHADER, COVER_FS, 'cover');
+    this.blurProgram = this.program(VERTEX_SHADER, BLUR_FS, 'blur');
+    this.postProgram = this.program(VERTEX_SHADER, POST_FS, 'post');
+    this.scene = this.target(this.width, this.height);
+    this.fromTarget = this.target(this.width, this.height);
+    this.toTarget = this.target(this.width, this.height);
+    this.output = this.target(this.width, this.height);
+    const bw = Math.max(16, Math.round(this.width / 10));
+    const bh = Math.max(16, Math.round(this.height / 10));
+    this.blurA = this.target(bw, bh);
+    this.blurB = this.target(bw, bh);
+    this.emptyTexture = this.createTexture(1, 1, new Uint8Array([0, 0, 0, 0]));
+  }
+
+  /** Renders one frame into `this.output`. */
+  async renderFrame(state: FrameState, media: MediaProvider): Promise<void> {
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+
+    this.prefetchAhead(state, media);
+
+    if (state.transition && state.layers.length === 2) {
+      const [a, b] = state.layers;
+      if (!a || !b) {
+        throw new Error('Transition frame without two layers');
+      }
+      await this.drawLayer(a.clip, a.localFrame, this.fromTarget, media);
+      await this.drawLayer(b.clip, b.localFrame, this.toTarget, media);
+      this.drawTransition(state.transition.name, state.transition.params, state.progress);
+    } else {
+      const layer = state.layers[0];
+      if (!layer) {
+        throw new Error('Frame without layers');
+      }
+      await this.drawLayer(layer.clip, layer.localFrame, this.scene, media);
+    }
+
+    this.drawPost(state);
+    this.release(state, media);
+  }
+
+  readPixelsSync(): Uint8Array {
+    const gl = this.gl;
+    const out = new Uint8Array(this.width * this.height * 4);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
+    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return out;
+  }
+
+  /** Compiles every transition once; returns the ones that fail (name -> message). */
+  compileAllTransitions(names: string[]): Record<string, string> {
+    const failures: Record<string, string> = {};
+    for (const name of names) {
+      try {
+        this.transitionProgram(name);
+      } catch (e) {
+        failures[name] = e instanceof Error ? e.message : String(e);
+      }
+    }
+    return failures;
+  }
+
+  // ---- drawing ----
+
+  private async drawLayer(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+    const gl = this.gl;
+    const tex = await this.textureFor(clip, localFrame, media);
+    const win = windowAt(clip, localFrame);
+    const srcAspect = tex.width / tex.height;
+    const outAspect = this.width / this.height;
+    const blur = clip.fit === 'contain-blur';
+
+    if (blur) {
+      this.drawBlurBackground(tex, srcAspect, outAspect);
+    }
+
+    this.bindTarget(target);
+    gl.useProgram(this.layerProgram);
+    this.bindTexture(0, tex.tex);
+    this.bindTexture(1, blur ? this.blurA.tex : this.emptyTexture);
+    gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
+    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
+    gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), srcAspect);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
+    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), blur ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number): void {
+    const gl = this.gl;
+    this.bindTarget(this.blurA);
+    gl.useProgram(this.coverProgram);
+    this.bindTexture(0, tex.tex);
+    gl.uniform1i(this.loc(this.coverProgram, 'uSrc'), 0);
+    gl.uniform1f(this.loc(this.coverProgram, 'uSrcAspect'), srcAspect);
+    gl.uniform1f(this.loc(this.coverProgram, 'uOutAspect'), outAspect);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(this.blurProgram);
+    gl.uniform1i(this.loc(this.blurProgram, 'uTex'), 0);
+    const sx = 2.2 / this.blurA.width;
+    const sy = 2.2 / this.blurA.height;
+    for (let i = 0; i < 3; i++) {
+      this.bindTarget(this.blurB);
+      this.bindTexture(0, this.blurA.tex);
+      gl.uniform2f(this.loc(this.blurProgram, 'uStep'), sx, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      this.bindTarget(this.blurA);
+      this.bindTexture(0, this.blurB.tex);
+      gl.uniform2f(this.loc(this.blurProgram, 'uStep'), 0, sy);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+
+  private drawTransition(name: string, params: Record<string, unknown>, progress: number): void {
+    const gl = this.gl;
+    const program = this.transitionProgram(name);
+    this.bindTarget(this.scene);
+    gl.useProgram(program);
+    this.bindTexture(0, this.fromTarget.tex);
+    this.bindTexture(1, this.toTarget.tex);
+    gl.uniform1i(this.loc(program, '_from'), 0);
+    gl.uniform1i(this.loc(program, '_to'), 1);
+    gl.uniform1f(this.loc(program, 'progress'), progress);
+    gl.uniform1f(this.loc(program, 'ratio'), this.width / this.height);
+    applyUniforms(gl, program, paramUniforms(getTransition(name), params));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawPost(state: FrameState): void {
+    const gl = this.gl;
+    // Create the title texture first: uploading a texture rebinds the active texture unit.
+    let titleTex = this.emptyTexture;
+    let alpha = 0;
+    if (state.title) {
+      titleTex = this.titleTexture(state.title.title.text);
+      alpha = state.title.alpha;
+    }
+    this.bindTarget(this.output);
+    gl.useProgram(this.postProgram);
+    this.bindTexture(0, this.scene.tex);
+    this.bindTexture(1, titleTex);
+    gl.uniform1i(this.loc(this.postProgram, 'uScene'), 0);
+    gl.uniform1i(this.loc(this.postProgram, 'uTitle'), 1);
+    gl.uniform1f(this.loc(this.postProgram, 'uFade'), state.fade);
+    gl.uniform1f(this.loc(this.postProgram, 'uTitleAlpha'), alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---- textures ----
+
+  private async textureFor(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture> {
+    const gl = this.gl;
+    if (clip.kind === 'photo') {
+      const existing = this.clipTextures.get(clip.id);
+      if (existing) {
+        return existing;
+      }
+      let pending = this.loading.get(clip.id);
+      if (!pending) {
+        pending = (async () => {
+          const image = await media.loadImage(clip);
+          const width = (image as { width: number }).width;
+          const height = (image as { height: number }).height;
+          const tex = this.createTexture(width, height, image);
+          const entry: ClipTexture = { tex, width, height, video: false };
+          this.clipTextures.set(clip.id, entry);
+          this.loading.delete(clip.id);
+          return entry;
+        })();
+        this.loading.set(clip.id, pending);
+      }
+      return pending;
+    }
+
+    const frame = await media.getVideoFrame(clip, localFrame);
+    let entry = this.clipTextures.get(clip.id);
+    if (!entry || entry.width !== frame.width || entry.height !== frame.height) {
+      if (entry) {
+        gl.deleteTexture(entry.tex);
+      }
+      entry = { tex: this.createTexture(frame.width, frame.height, frame.data), width: frame.width, height: frame.height, video: true };
+      this.clipTextures.set(clip.id, entry);
+      return entry;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, frame.width, frame.height, gl.RGBA, gl.UNSIGNED_BYTE, frame.data);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return entry;
+  }
+
+  private createTexture(width: number, height: number, source: TexImageSource | Uint8Array): WebGLTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    if (!tex) {
+      throw new Error('Cannot create a texture');
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (source instanceof Uint8Array) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private titleTexture(text: string): WebGLTexture {
+    const cached = this.titleTextures.get(text);
+    if (cached) {
+      return cached;
+    }
+    const canvas = new OffscreenCanvas(this.width, this.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('2D canvas not available');
+    }
+    ctx.clearRect(0, 0, this.width, this.height);
+    const band = ctx.createLinearGradient(0, this.height * 0.55, 0, this.height);
+    band.addColorStop(0, 'rgba(0,0,0,0)');
+    band.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = band;
+    ctx.fillRect(0, this.height * 0.55, this.width, this.height * 0.45);
+    let size = Math.round(this.height * 0.075);
+    ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+    while (ctx.measureText(text).width > this.width * 0.8 && size > 12) {
+      size -= 2;
+      ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = size * 0.2;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, this.width * 0.08, this.height * 0.88);
+    const tex = this.createTexture(this.width, this.height, canvas as unknown as TexImageSource);
+    this.titleTextures.set(text, tex);
+    return tex;
+  }
+
+  private prefetchAhead(state: FrameState, media: MediaProvider): void {
+    if (!media.prefetch) {
+      return;
+    }
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    const horizon = state.frame + Math.round(fps * 2);
+    const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
+    media.prefetch(upcoming);
+  }
+
+  /** Free textures of clips that are over. */
+  private release(state: FrameState, media: MediaProvider): void {
+    const gl = this.gl;
+    for (const clip of this.plan.clips) {
+      if (clip.startFrame + clip.frames < state.frame - 2) {
+        const entry = this.clipTextures.get(clip.id);
+        if (entry) {
+          gl.deleteTexture(entry.tex);
+          this.clipTextures.delete(clip.id);
+          media.release(clip);
+        }
+      }
+    }
+  }
+
+  // ---- GL helpers ----
+
+  private target(width: number, height: number): Target {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) {
+      throw new Error('Cannot create a render target');
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('Incomplete framebuffer');
+    }
+    return { fbo, tex, width, height };
+  }
+
+  private bindTarget(target: Target): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.viewport(0, 0, target.width, target.height);
+  }
+
+  private bindTexture(unit: number, tex: WebGLTexture): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+  }
+
+  private uniformCache = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+
+  private loc(program: WebGLProgram, name: string): WebGLUniformLocation | null {
+    let map = this.uniformCache.get(program);
+    if (!map) {
+      map = new Map();
+      this.uniformCache.set(program, map);
+    }
+    if (!map.has(name)) {
+      map.set(name, this.gl.getUniformLocation(program, name));
+    }
+    return map.get(name) ?? null;
+  }
+
+  private transitionProgram(name: string): WebGLProgram {
+    let program = this.transitionPrograms.get(name);
+    if (!program) {
+      program = this.program(VERTEX_SHADER, buildFragmentShader(getTransition(name)), `transition ${name}`);
+      this.transitionPrograms.set(name, program);
+    }
+    return program;
+  }
+
+  private program(vs: string, fs: string, label: string): WebGLProgram {
+    const gl = this.gl;
+    const compile = (type: number, src: string): WebGLShader => {
+      const shader = gl.createShader(type);
+      if (!shader) {
+        throw new Error('Cannot create a shader');
+      }
+      gl.shaderSource(shader, src);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader) ?? '';
+        gl.deleteShader(shader);
+        throw new Error(`Shader compile error in ${label}: ${log}`);
+      }
+      return shader;
+    };
+    const program = gl.createProgram();
+    if (!program) {
+      throw new Error('Cannot create a program');
+    }
+    const v = compile(gl.VERTEX_SHADER, vs);
+    const f = compile(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(program, v);
+    gl.attachShader(program, f);
+    gl.linkProgram(program);
+    gl.deleteShader(v);
+    gl.deleteShader(f);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(program) ?? '';
+      gl.deleteProgram(program);
+      throw new Error(`Program link error in ${label}: ${log}`);
+    }
+    return program;
+  }
+}
