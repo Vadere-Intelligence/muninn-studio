@@ -17,7 +17,7 @@ Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus);
 | `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](docs/APP_API.md) |
 | `app/` | Desktop app: Electron + Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui. Live preview with the same WebGL2 renderer as the export (imports `renderer/`) |
 | `tests/*` | xUnit tests (Core, Analysis, Disc, Server) and vitest (renderer, app) |
-| `renderer/` | TypeScript (npm workspace): WebGL2 renderer + headless Electron exporter. Consumes the render plan JSON, contains no montage logic |
+| `renderer/` | TypeScript (npm workspace): WebGL2 renderer + headless Electron exporter. Consumes the render plan JSON, contains no montage logic. Also the text layer (`src/text.ts`, 24 templates in `src/text-templates.json`, 9 bundled OFL fonts in `fonts/`) and the offline travel map (`src/map/`, data in `geo/`) |
 | `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `muninn disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
 | `scripts/make-fixtures.py` | synthetic photos/videos/songs for tests (written to `fixtures/`, gitignored) |
 
@@ -156,6 +156,8 @@ Every film of every project becomes a title. Steps: render the film (GPU rendere
 * Nothing is verified on real hardware yet: see `bluray/EVALUATION.md`.
 
 `--intro auto|off` (default auto), `--intro-place "<text>"`, `--intro-date "<text>"` control the opening slide (a given text replaces the automatic one, also without AI).
+
+Text and map (lot 2): `--chapter-captions` puts a "place · date" lower third at the start of every chapter (town from the photos' GPS, offline; real capture dates), `--credits` adds the closing slide ("Fin" and the music credits from the song tags) and `--map auto|off` (default off) adds an animated travel map at the start when the photos come from places more than 30 km apart. The map is drawn offline from the bundled Natural Earth data and the GeoNames cities (see `renderer/geo/LICENSES.md`): the coordinates of your photos never leave the machine. A more detailed map from online tiles exists only as an opt-in per project (Settings in the app, `films[].map.onlineTiles`).
 
 Useful `auto` options: `--target-duration 90` (trim songs on a downbeat), `--fps 24000/1001` (Blu-ray), `--chapter-titles`, `--lock-from previous.json` (keep locked clips/transitions), `--hw`, `--cache`.
 Without AI and without `--beats` a 100 BPM 4/4 grid is used (see `src/Muninn.Core/BEAT_ANALYSIS.md`).

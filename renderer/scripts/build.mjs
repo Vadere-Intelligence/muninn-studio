@@ -1,6 +1,6 @@
 // Bundles the Electron main process and the export page into renderer/dist.
 import { build } from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -13,11 +13,14 @@ await build({ ...common, entryPoints: [path.join(root, 'src/host/main.ts')], out
 await build({ ...common, entryPoints: [path.join(root, 'src/host/page.ts')], outfile: path.join(dist, 'page.js'), external: ['electron'] });
 copyFileSync(path.join(root, 'src/host/index.html'), path.join(dist, 'index.html'));
 
-// The text font of the opening slide and chapter cards travels with the exporter (no dependency on what the system has installed).
-const fontFile = 'plus-jakarta-sans-latin-wght-normal.woff2';
-const fontSource = [path.join(root, 'node_modules', '@fontsource-variable', 'plus-jakarta-sans', 'files', fontFile), path.join(root, '..', 'node_modules', '@fontsource-variable', 'plus-jakarta-sans', 'files', fontFile)].find(existsSync);
-if (!fontSource) {
-  throw new Error('Run npm install: @fontsource-variable/plus-jakarta-sans is missing.');
-}
+// The text fonts travel with the exporter (no dependency on what the system has installed): every file of renderer/fonts, with its CSS.
 mkdirSync(path.join(dist, 'fonts'), { recursive: true });
-copyFileSync(fontSource, path.join(dist, 'fonts', fontFile));
+const fontsDir = path.join(root, 'fonts');
+if (!existsSync(path.join(fontsDir, 'fonts.css'))) {
+  throw new Error('renderer/fonts/fonts.css is missing.');
+}
+for (const file of readdirSync(fontsDir)) {
+  if (file.endsWith('.woff2') || file.endsWith('.css')) {
+    copyFileSync(path.join(fontsDir, file), path.join(dist, 'fonts', file));
+  }
+}

@@ -1,4 +1,6 @@
-import type { RenderPlan } from 'muninn-renderer';
+import type { MapSpec, RenderPlan, TextItem } from 'muninn-renderer';
+
+export type { MapSpec, TextItem };
 
 export type TimeSetting = 'auto' | number;
 
@@ -30,7 +32,7 @@ export interface Transition {
 
 export interface Clip {
   id: string;
-  kind: 'photo' | 'video';
+  kind: 'photo' | 'video' | 'map';
   source: string;
   sourceWidth: number;
   sourceHeight: number;
@@ -44,6 +46,10 @@ export interface Clip {
   locked?: boolean;
   durationLocked?: boolean;
   why?: string[];
+  /** Map clips only. */
+  map?: MapSpec | null;
+  place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
+  takenAt?: string | null;
 }
 
 export interface Song {
@@ -87,6 +93,31 @@ export interface Film {
   timing: Timing;
   intro?: Intro | null;
   excluded: ExcludedMedia[];
+  textItems?: TextItem[];
+  autoText?: AutoTextSettings;
+  map?: MapSettings;
+}
+
+export interface CreditsSettings {
+  enabled: boolean;
+  template: string;
+  closing: string;
+  showMusic: boolean;
+  lines: string[];
+  duration: number;
+}
+
+export interface AutoTextSettings {
+  chapterCaptions: boolean;
+  captionTemplate: string;
+  credits: CreditsSettings;
+}
+
+export interface MapSettings {
+  mode: 'auto' | 'off';
+  style: 'classic' | 'dark' | 'vintage';
+  transport: 'car' | 'plane' | 'walk' | 'train' | 'boat' | 'dot';
+  onlineTiles: boolean;
 }
 
 export interface Project {

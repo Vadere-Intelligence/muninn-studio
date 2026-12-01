@@ -287,7 +287,7 @@ public sealed class DiscBuilder
     {
         var sb = new StringBuilder();
         sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
-        var files = film.Tracks.Visual.Select(c => c.Source)
+        var files = film.Tracks.Visual.Select(c => c.Source).Where(f => f.Length > 0)
             .Concat(film.Tracks.Audio.SelectMany(t => t.Songs.Select(s => s.File)))
             .Concat(film.Tracks.Audio.SelectMany(t => t.Clips.Select(c => c.File)))
             .Distinct(StringComparer.Ordinal)

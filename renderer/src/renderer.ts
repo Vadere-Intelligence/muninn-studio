@@ -1,5 +1,9 @@
 import type { FrameState, PlanClip, RenderPlan } from './plan.js';
-import { ensureTextFonts } from './fonts.js';
+import { ensureTextFonts, ensureFontsFor } from './fonts.js';
+import { drawTexts, textLayerKey } from './text.js';
+import { drawMapFrame, PALETTES } from './map/mapDraw.js';
+import { loadGeo } from './map/geoData.js';
+import { loadTiles } from './map/tiles.js';
 import { introTextAlpha, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
@@ -142,8 +146,10 @@ const POST_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uScene;
 uniform sampler2D uTitle;
+uniform sampler2D uText;
 uniform float uFade;
 uniform float uTitleAlpha;
+uniform float uTextOn;
 in vec2 _uv;
 out vec4 o;
 void main() {
@@ -151,6 +157,10 @@ void main() {
   if (uTitleAlpha > 0.0) {
     vec4 t = texture(uTitle, _uv);
     c = mix(c, t.rgb, t.a * uTitleAlpha);
+  }
+  if (uTextOn > 0.0) {
+    vec4 u = texture(uText, _uv);
+    c = mix(c, u.rgb, u.a);
   }
   o = vec4(c * uFade, 1.0);
 }
@@ -181,6 +191,12 @@ export class FrameRenderer {
   private readonly titleTextures = new Map<string, WebGLTexture>();
   private readonly introTextures = new Map<string, WebGLTexture>();
   private readonly emptyTexture: WebGLTexture;
+  private textCanvas: OffscreenCanvas | null = null;
+  private textTexture: WebGLTexture | null = null;
+  private textKey = '';
+  private textHas = false;
+  private mapCanvas: OffscreenCanvas | null = null;
+  private readonly mapTextures = new Map<string, WebGLTexture>();
 
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
     this.gl = gl;
@@ -214,6 +230,13 @@ export class FrameRenderer {
   async renderFrame(state: FrameState, media: MediaProvider): Promise<void> {
     if (state.title || state.layers.some((l) => l.clip.intro)) {
       await ensureTextFonts();
+    }
+    if (state.texts.length > 0) {
+      await ensureFontsFor(state.texts.map((t) => t.text.item));
+    }
+    if (state.layers.some((l) => l.clip.map)) {
+      const style = state.layers.find((l) => l.clip.map)?.clip.map?.style ?? 'classic';
+      await ensureTextFonts([PALETTES[style]?.fontLabel ?? 'Plus Jakarta Sans', PALETTES[style]?.fontTitle ?? 'Plus Jakarta Sans']);
     }
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
@@ -280,6 +303,10 @@ export class FrameRenderer {
       await this.drawIntro(clip, clip.intro, localFrame, target, media);
       return;
     }
+    if (clip.map) {
+      await this.drawMapClip(clip, localFrame, target);
+      return;
+    }
     const tex = await this.textureFor(clip, localFrame, media);
     const win = windowAt(clip, localFrame);
     const srcAspect = tex.width / tex.height;
@@ -303,6 +330,98 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 0.78);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Travel map: drawn with Canvas 2D from the bundled offline data, then composited like a photo. */
+  private async drawMapClip(clip: PlanClip, localFrame: number, target: Target): Promise<void> {
+    const gl = this.gl;
+    const spec = clip.map;
+    if (!spec) {
+      return;
+    }
+    const geo = await loadGeo();
+    if (!this.mapCanvas) {
+      this.mapCanvas = new OffscreenCanvas(this.width, this.height);
+    }
+    const ctx = this.mapCanvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('2D canvas not available');
+    }
+    const p = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
+    const tiles = spec.online ? await loadTiles(spec, this.width, this.height) : null;
+    drawMapFrame(ctx, this.width, this.height, spec, p, geo, { tiles });
+    let tex = this.mapTextures.get(clip.id);
+    if (!tex) {
+      const made = gl.createTexture();
+      if (!made) {
+        throw new Error('Cannot create a texture');
+      }
+      tex = made;
+      this.mapTextures.set(clip.id, tex);
+    }
+    this.uploadCanvas(tex, this.mapCanvas);
+    const outAspect = this.width / this.height;
+    this.bindTarget(target);
+    gl.useProgram(this.layerProgram);
+    this.bindTexture(0, tex);
+    this.bindTexture(1, this.emptyTexture);
+    gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
+    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
+    gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), outAspect);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
+    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 0);
+    gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 1);
+    gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Uploads a canvas into an existing texture (no mipmaps: the canvas has the size of the frame). */
+  private uploadCanvas(tex: WebGLTexture, canvas: OffscreenCanvas): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, canvas.width, canvas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas as unknown as TexImageSource);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** The text layer of this frame (titles, captions, credits) as a transparent texture; null when no text is visible. */
+  private textLayer(state: FrameState): WebGLTexture | null {
+    const key = textLayerKey(this.width, this.height, state.texts);
+    if (key === '') {
+      return null;
+    }
+    if (!this.textCanvas) {
+      this.textCanvas = new OffscreenCanvas(this.width, this.height);
+    }
+    if (!this.textTexture) {
+      const made = this.gl.createTexture();
+      if (!made) {
+        throw new Error('Cannot create a texture');
+      }
+      this.textTexture = made;
+    }
+    if (key !== this.textKey) {
+      const ctx = this.textCanvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('2D canvas not available');
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.width, this.height);
+      this.textHas = drawTexts(ctx, this.width, this.height, state.texts);
+      this.uploadCanvas(this.textTexture, this.textCanvas);
+      this.textKey = key;
+    }
+    return this.textHas ? this.textTexture : null;
+  }
+
+  /** Forgets the cached text layer (the plan's texts were edited in place). */
+  invalidateText(): void {
+    this.textKey = '';
   }
 
   /** Opening slide: the first photo blurred a lot and darkened, with the place and the date on top. */
@@ -396,14 +515,18 @@ export class FrameRenderer {
       titleTex = this.titleTexture(state.title.title.text);
       alpha = state.title.alpha;
     }
+    const textTex = this.textLayer(state);
     this.bindTarget(this.output);
     gl.useProgram(this.postProgram);
     this.bindTexture(0, this.scene.tex);
     this.bindTexture(1, titleTex);
+    this.bindTexture(2, textTex ?? this.emptyTexture);
     gl.uniform1i(this.loc(this.postProgram, 'uScene'), 0);
     gl.uniform1i(this.loc(this.postProgram, 'uTitle'), 1);
+    gl.uniform1i(this.loc(this.postProgram, 'uText'), 2);
     gl.uniform1f(this.loc(this.postProgram, 'uFade'), state.fade);
     gl.uniform1f(this.loc(this.postProgram, 'uTitleAlpha'), alpha);
+    gl.uniform1f(this.loc(this.postProgram, 'uTextOn'), textTex ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -636,6 +759,11 @@ export class FrameRenderer {
         gl.deleteTexture(entry.tex);
         this.clipTextures.delete(clip.id);
         media.release(clip);
+      }
+      const mapTex = this.mapTextures.get(clip.id);
+      if (mapTex && !keep.has(clip.id)) {
+        gl.deleteTexture(mapTex);
+        this.mapTextures.delete(clip.id);
       }
     }
   }

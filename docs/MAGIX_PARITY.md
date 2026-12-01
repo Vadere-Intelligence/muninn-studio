@@ -9,7 +9,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Lote | Contenido | Estado |
 |---|---|---|
 | 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
-| 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | pendiente |
+| 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | pendiente |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | pendiente |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | pendiente |
@@ -22,7 +22,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 - **Ediciones reales:** no existe «Photostory Premium». Hoy hay **Photostory deluxe 2027** y **Photostory deluxe Plus** (deluxe + Photo Manager Deluxe + proDAD Heroglyph V5), más la suscripción **365** (mismas funciones + créditos Hub/nube). Versión anterior: deluxe 2026 (IA para ordenar material, subtítulos resaltados, gestión de medios con IA); antes, 2025 (mejora de imagen con IA, voz en off IA en más de 100 idiomas, voz a texto). Fuente de la tabla deluxe/Plus: <https://www.magix.com/us/sem/photostory-deluxe/version-comparison>.
 - **Otras fuentes:** especificaciones <https://www.magix.com/us/sem/photostory-deluxe/specifications>; novedades 2027 <https://magix.com/us/sem/photostory-deluxe/whats-new>; producto <https://www.magix.com/us/sem/photostory-deluxe>; historial <https://www.magix.com/ie/photo-graphic/photostory/update-history>; nota de prensa de una versión antigua (2016) <https://magix.com/ie/press/detail/news/the-new-version-of-magix-photostory-deluxe>; foro de MAGIX (2024: seguimiento de objetos, chroma key, interfaz nueva; actualización 23.0.1.x) <https://www.magix.info/us/forum/release-of-photostory-deluxe-2024--1329406/>; discos y menús: manual antiguo <https://manualmachine.com/xara/photostoryondvdmx/2842234-instruction-manual> y foro <https://www.magix.info/us/forum/how-to-add-a-second-slideshow-so-you-can-burn-to-same-disk--1197969>.
 - **Límites:** `help.magix.com` y las reseñas independientes no se pudieron leer (no salieron en la búsqueda o piden verificación). Los números de transiciones, plantillas de menú y pistas de la versión actual **no los publica MAGIX** en las páginas leídas (solo «más de 1.500 efectos, sonidos y rutas»). Lo que viene de la nota de 2016 o del foro se marca como `histórico` o `⚠️ sin confirmar`: probablemente sigue en el producto, pero no está en la ficha 2027.
-- **Muninn:** leídos README, `docs/PLAN.md`, `docs/APP_API.md`, `bluray/UHD.md` y el código. Estado a 01/12/2026, tras el lote 1: la ronda de edición del paso 2 está hecha y las filas marcadas «lote 1» se han terminado en este repo.
+- **Muninn:** leídos README, `docs/PLAN.md`, `docs/APP_API.md`, `bluray/UHD.md` y el código. Estado a 01/12/2026, tras el lote 2: la ronda de edición del paso 2 está hecha y las filas marcadas «lote 1» se han terminado en este repo.
 - **Leyenda Muninn:** ✅ tiene · 🟡 en curso o parcial · ❌ falta. **Esfuerzo agente:** tiempo efectivo de agente; S = 10–30 min, M = 30–60 min, L = 1–2 h (XL = más de 2 h, se indica). Medido el 01/12/2026, una función real son 10–30 min y una fase entera 1–3 h: estas letras son una cota alta. Uso personal: GPL y similares valen.
 - **Edición:** D = deluxe (y Plus), P = solo Plus, 365 = solo suscripción/créditos, «(n)» = novedad de esa versión.
 
@@ -77,7 +77,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Guion gráfico (tarjetas) con reordenar arrastrando | D | ✅ (paso 2, 01/12/2026) | – | – |
-| Línea de tiempo multipista (8 pistas: foto, vídeo, texto, audio) | D (histórico) | ❌ (solo guion y carril de música; modelo `tracks.visual`) | Añadir pistas de texto/audio/superposición al modelo y a la UI | XL (3–4 h) |
+| Línea de tiempo multipista (8 pistas: foto, vídeo, texto, audio) | D (histórico) | 🟡 (guion, carril de música y, desde el lote 2, un carril de textos; faltan pistas de audio y de superposición, lotes 4 y 6; modelo `tracks.visual`) | Añadir pistas de texto/audio/superposición al modelo y a la UI | XL (3–4 h) |
 | Selección múltiple, copiar/pegar, borrar con aviso | D | 🟡 (selección múltiple y borrar con deshacer; falta copiar y pegar) | Copiar/pegar clips en `edit.ts` | S |
 | Deshacer/rehacer y autoguardado | D | ✅ (paso 2) | – | – |
 | Duración por foto con bloqueo | D | ✅ (paso 2) | – | – |
@@ -101,7 +101,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Duración de transición configurable | D | ✅ | – | – |
 | Elegir transición por escena | D | ✅ (rejilla con vista previa viva, nombres en castellano, familias y buscador; lote 1) | – | – |
 | Aleatorio con estilo, sin repetir seguidas, fijar lo que gusta | D | ✅ (y semilla) | MAGIX no deja fijar el resto | – |
-| Intros y finales («outros») animados | D | 🟡 (diapositiva de apertura con población y fecha; sin créditos finales) | Plantilla de cierre y créditos | M |
+| Intros y finales («outros») animados | D | ✅ (diapositiva de apertura con población y fecha; cierre con «Fin» y créditos de la música, en pantalla fija o en rodillo, con 3 plantillas; lote 2) | – | – |
 | Transiciones personalizadas | D | 🟡 (se pueden añadir shaders a mano; sin editor) | Carpeta de shaders del usuario | S |
 
 ## 5. Efectos, color y estilo
@@ -121,21 +121,21 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Efectos de partículas y luz (brillo, nieve, destellos) | D | ❌ | Capa de partículas en el renderizador | L |
 | Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | ❌ | Pasadas de shader por clip | M |
 | Más de 1.500 efectos, sonidos y rutas | D | ❌ (123 transiciones, sin biblioteca de efectos) | Paquetes por categorías; el valor está en los más usados, no en el número | XL |
-| Mapa animado del viaje (Travel Maps) | D | ❌ (en el plan §3.3) | MapLibre GL con teselas OpenStreetMap, ruta por GPS de las fotos (hay GPS y geocodificación) | L |
-| Superposición de datos GPS / ruta en vídeo | – | ❌ | Mismo mapa, ruta desde los GPX o EXIF | M |
-| Temas y plantillas de estilo completas | D | 🟡 (3 estilos de ritmo y transiciones; sin tipografía ni color) | Tema = tipografía, color, transiciones, música; JSON | M |
+| Mapa animado del viaje (Travel Maps) | D | ✅ (escena de mapa con línea animada y marcador (coche, avión, tren, barco, a pie o punto), 3 aspectos, dibujada sin conexión con Natural Earth y GeoNames; mapa detallado con teselas en línea solo si el proyecto lo activa; lote 2) | – | – |
+| Superposición de datos GPS / ruta en vídeo | – | 🟡 (el mapa del viaje sale de los EXIF de las fotos; falta leer GPX y ponerlo como minimapa sobre un vídeo; lote 2 hizo la escena de mapa) | Minimapa en una esquina con la misma función de dibujo; ruta desde GPX | M |
+| Temas y plantillas de estilo completas | D | 🟡 (3 estilos de ritmo y transiciones y, desde el lote 2, 24 estilos de texto con tipografía, color y animación; falta juntarlos en un tema único) | Tema = estilo de texto + transiciones + música; JSON | S |
 | Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | ❌ | Real-ESRGAN + restauración de caras GFPGAN | L |
 
 ## 6. Títulos y texto
 
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
-| Títulos y rótulos sobre cualquier escena | D | ❌ (solo portada y títulos de capítulo) | Capa de texto en el modelo y el renderizador con fuente, color, posición | L |
-| Plantillas de título (rótulos, esquinas, tercio inferior) | D | ❌ | 8–10 plantillas con animación de entrada/salida | L |
-| Animaciones de texto profesionales | P (Heroglyph V5) | ❌ | Animaciones por letra/palabra en el shader (fundido, subida, escritura) | L |
-| Créditos finales con desplazamiento | P (Heroglyph) | ❌ | Plantilla de créditos con texto largo | M |
+| Títulos y rótulos sobre cualquier escena | D | ✅ (cualquier número de textos sobre una escena o un tramo de tiempo; 9 fuentes, contorno, sombra, fondo, posición en 9 sitios y arrastrando en la vista previa, márgenes seguros también en vertical; lote 2) | – | – |
+| Plantillas de título (rótulos, esquinas, tercio inferior) | D | ✅ (24 estilos en castellano agrupados en Viaje, Familia, Celebración, Minimal, Cine y Créditos, con vista previa viva; lote 2) | – | – |
+| Animaciones de texto profesionales | P (Heroglyph V5) | ✅ (aparecer, deslizar en 4 direcciones, máquina de escribir, rebote, desenfoque, letra a letra, palabra a palabra, zoom, zoom lento y flotar; mismo código en la vista previa y la exportación; lote 2) | – | – |
+| Créditos finales con desplazamiento | P (Heroglyph) | ✅ (rodillo o pantalla fija, con la música sacada de las etiquetas de las canciones y líneas propias; lote 2) | – | – |
 | Título de apertura con lugar y fecha automáticos | – (MAGIX no lo hace solo) | ✅ (diapositiva de apertura, GPS sin conexión, editable) | – | – |
-| Fechas y lugares automáticos por escena | – | 🟡 (datos disponibles; solo en portada y capítulos) | Rótulo opcional «lugar · fecha» por capítulo | S |
+| Fechas y lugares automáticos por escena | – | ✅ (rótulo «lugar · fecha» al empezar cada capítulo, con la población más frecuente y el rango de fechas reales; editable; lote 2) | – | – |
 | Subtítulos con palabra resaltada | D (2026) | ❌ | Ver sección 2 | M |
 | Texto pegado a un objeto en movimiento | D (2024) | ❌ | Ver seguimiento de objetos | L |
 

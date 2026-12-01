@@ -58,6 +58,11 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `burn.devices` | none | `{ tool, tools: { growisofs, xorriso, cdrecord }, installHint, dryRun, drives: [{ path, name, writesBluRay, media: { kind, state, capacityBytes, capacityIsNominal, blank, rewritable } \| null }] }` |
 | `burn.start` | `{ iso, device, speed?, verify?, dryRun? }` | `{ dryRun, verified, seconds, tool }` |
 | `burn.cancel` | none | `{ cancelled }` |
+| `text.templates` | none | `{ templates: [{ id, name, group, kind, text, duration, item }], groups[] }`: the text styles (Spanish names and groups); `item` is the partial look |
+| `text.create` | `{ templateId, text? }` | `{ item }`: a `TextItem` built from a template (the same code the automatic captions use) |
+| `project.autoText` | `{ project, useAi? }` | `{ project, plan }`: fills in missing places, applies the map, chapter-caption and credits switches of the film and fits the film to the music again |
+| `map.suggest` | `{ project }` | `{ suggestion: MapSpec \| null, stops[], spreadKm, project }`: a map is suggested when there are at least two stops more than 30 km apart |
+| `map.stops` | `{ project, clipIds? }` | `{ stops[], project }`: the places of the film (or of those clips) as map stops, in travel order |
 | `system.check` | none | `{ ok, items: [{ id, label, required, ok, detail, hint }] }` |
 
 * `project.new` runs the whole `muninn auto` pipeline (probing, local AI analysis, beat analysis, director) with `progress` notifications. `style` is `soft | travel | energetic`, `timing` is the `films[].timing` block, `intro` is `auto | off`. `plan` is the render plan at the project's own size pointing at the **original** files (cheap to compute; useful for the timeline).
@@ -99,3 +104,19 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
 * **Never written during development.** `MUNINN_BURN_DRYRUN=1` turns every burn into a simulation whatever the client sends (the simulated verify reads the image itself, no device is opened); `MUNINN_FAKE_DRIVE=1` lists a pretend blank BD-R and implies the simulation; `MUNINN_NO_BURN_TOOLS=1` pretends no program is installed.
 * `system.check` is what the first-run screen shows: ffmpeg, ffprobe, the exporter, the 8 AI models (required) and the optional parts (hardware encoder, CUDA, GeoNames, libheif, disc tools, burning program), each with a fix hint (Arch package or environment variable).
 * Packaged app: the AppImage carries the self-contained server, the exporter bundle (the app executable also acts as the headless exporter through `MUNINN_RENDERER_MAIN`), `bluray/` scripts and fonts; the server finds them through `MUNINN_ROOT`, `MUNINN_ELECTRON`, `MUNINN_RENDERER_MAIN` and `MUNINN_FONT_DIR`. External parts come from the machine (`MUNINN_MODELS`, `MUNINN_CUDA_LIBS`, `MUNINN_TOOLS`, `MUNINN_GEONAMES`, ffmpeg in PATH).
+
+## Text and travel map (lot 2)
+
+**Text layer.** `films[].textItems[]` holds any number of `TextItem`s (title, caption, lower third, title card, credits). Each one is timed against a clip (`anchor: "clip"`, `clipId`, `start` seconds after the clip begins; it follows the clip when the film is re-timed or reordered), an absolute time (`"time"`) or the end of the film (`"end"`, used by the credits). The look is stored in the item (font among the bundled families, `size` as a fraction of the reference height `min(h, 0.75 w)`, colour, outline, shadow, box, bar, `scrim`, `align`, `x`/`y` in the frame, `maxWidth`) and the animation in `animation { in, inSeconds, out, outSeconds, emphasis, easing }`:
+
+* `in`: `none fade slide-up slide-down slide-left slide-right typewriter pop blur-in letters words zoom roll` (roll scrolls the whole block, for credits);
+* `out`: `none fade slide-up slide-down slide-left slide-right pop blur-out`; `emphasis`: `none slow-zoom float`;
+* a line that starts with `# ` is a heading (credits); lines after the first use `secondary` when set.
+
+`x`/`y` is the left edge, centre or right edge (by `align`) and the top, centre or bottom (top below 1/3, bottom above 2/3) of the block. The renderer keeps the block inside the safe area (`safeRect`; in vertical frames the lowest 20 % stays free). `template` names the style it came from; `auto` is `chapter-caption` or `credits` for text Muninn writes itself, and `locked` marks one the user edited (it is kept when the automatic text is refreshed).
+
+**Automatic text.** `films[].autoText { chapterCaptions, captionTemplate, credits { enabled, template, closing, showMusic, lines[], duration } }`. Chapter captions are "place · date" (or two lines for lower-third styles): the place is the most frequent town of the chapter's clips (`clips[].place`, from the offline geocoder; ties go to the earliest), the date is the range of their real capture dates (`clips[].takenAt`). The first chapter does not repeat the opening slide. Credits are "Fin", "# Música" with the songs (from their tags) and the user's own lines, as one item that ends with the film.
+
+**Travel map.** A clip with `kind: "map"` (no source file) and `map { stops[], style, transport, title?, online?, auto? }`. `style`: `classic`, `dark`, `vintage` (Papel antiguo). `transport`: `car plane walk train boat dot`. `films[].map { mode: "auto" | "off", style, transport, onlineTiles }`: with `auto` the film gets one map at its start when it has places far apart; a map the user edits (`auto: false`) is never touched. The plan carries the map in `clips[].map` (`kind: "map"`, empty `asset`) and the renderer draws it with Canvas 2D from the bundled offline data (Natural Earth + GeoNames); `online` follows `films[].map.onlineTiles`, the per-project opt-in for a detailed map from online tiles (tile numbers of the route's area only, at most 36 tiles per map, User-Agent `Muninn`, disk cache for 30 days, attribution drawn on the map).
+
+**Plan.** `plan.texts[]` is `{ id, startFrame, frames, item }` for every visible item; `plan.clips[]` may carry `map`. Plans made before lot 2 have neither.

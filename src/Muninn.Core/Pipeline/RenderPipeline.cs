@@ -90,7 +90,7 @@ public static class RenderPipeline
         var assets = new Dictionary<string, NormalizedAsset>();
         var sync = new object();
         var introClip = TimelineResolver.IntroClip(film);
-        var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).ToList();
+        var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind != ClipKind.Map).ToList();
 
         var done = 0;
         await Parallel.ForEachAsync(

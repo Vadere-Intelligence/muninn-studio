@@ -50,12 +50,12 @@ public static class DirectorBridge
                 Path.GetFullPath(p.Path),
                 p.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : p.TakenAt,
                 p.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t.Label)).OrderByDescending(t => t.Score).ThenBy(t => t.Label, StringComparer.Ordinal).Select(t => t.LabelEs ?? t.Label).ToList(),
-                ToPlaceInfo(p.Place)))
+                ToPlaceInfo(p.Place), p.Gps?.Lat, p.Gps?.Lon))
             .Concat(doc.Videos.Select(v => new ChapterMeta(
                 Path.GetFullPath(v.Path),
                 v.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : v.TakenAt,
                 v.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t)).Select(t => spanish.GetValueOrDefault(t, t)).ToList(),
-                ToPlaceInfo(v.Place))))
+                ToPlaceInfo(v.Place), v.Gps?.Lat, v.Gps?.Lon)))
             .ToList();
         return new DirectorInsights(photos, videos, chapters, meta);
     }

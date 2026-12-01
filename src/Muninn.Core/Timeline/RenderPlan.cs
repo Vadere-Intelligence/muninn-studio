@@ -27,6 +27,9 @@ public sealed record RenderPlan
     public List<PlanClip> Clips { get; init; } = new();
     public List<PlanTransition> Transitions { get; init; } = new();
     public List<PlanTitle> Titles { get; init; } = new();
+
+    /// <summary>Text items with their frame range: titles, captions, lower thirds, credits.</summary>
+    public List<PlanText> Texts { get; init; } = new();
 }
 
 public sealed record PlanClip
@@ -47,6 +50,9 @@ public sealed record PlanClip
 
     /// <summary>Set on the opening slide: <see cref="Asset"/> is only its blurred, darkened backdrop (empty = plain dark) and this is the text on top.</summary>
     public PlanIntro? Intro { get; init; }
+
+    /// <summary>Set on map clips (<see cref="Kind"/> = map): <see cref="Asset"/> is empty and the renderer draws the travel map.</summary>
+    public MapSpec? Map { get; init; }
 }
 
 public sealed record PlanIntro
@@ -73,6 +79,15 @@ public sealed record PlanTitle
     public required int StartFrame { get; init; }
     public required int Frames { get; init; }
     public int FadeFrames { get; init; }
+}
+
+/// <summary>A text item placed on the film's frame timeline. <see cref="Item"/> carries the whole look (the renderer draws it; no montage logic).</summary>
+public sealed record PlanText
+{
+    public required string Id { get; init; }
+    public required int StartFrame { get; init; }
+    public required int Frames { get; init; }
+    public required TextItem Item { get; init; }
 }
 
 public sealed record LayerState(string ClipId, int LocalFrame);

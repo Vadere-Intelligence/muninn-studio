@@ -1,0 +1,50 @@
+# Bundled fonts
+
+All fonts are licensed under the SIL Open Font License 1.1 (OFL). Files are the Latin subset (covers Spanish) of the Fontsource packages, copied on 01/12/2026.
+
+## @fontsource-variable/plus-jakarta-sans
+    Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) PlusJakartaSans-Italic[wght].ttf: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource-variable/playfair-display
+    Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display". PlayfairDisplay-Italic[wght].ttf: Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display".
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource-variable/cormorant-garamond
+    Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant) CormorantGaramond-Italic[wght].ttf: Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource-variable/oswald
+    Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource-variable/dancing-script
+    Copyright 2016 The Dancing Script Project Authors (https://github.com/googlefonts/DancingScript), with Reserved Font Name 'Dancing Script'.
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource-variable/caveat
+    Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource/bebas-neue
+    Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource/cinzel
+    Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+## @fontsource/special-elite
+                                     Apache License
+                               Version 2.0, January 2004
+                            http://www.apache.org/licenses/
+
+Full OFL 1.1 text: https://openfontlicense.org/open-font-license-official-text/ (also in each package LICENSE file of Fontsource).

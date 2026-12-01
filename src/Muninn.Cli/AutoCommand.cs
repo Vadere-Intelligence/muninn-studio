@@ -49,10 +49,14 @@ public static class AutoCommand
         intro.AcceptOnlyFromAmong("auto", "off");
         var introPlace = new Option<string?>("--intro-place") { Description = "Text of the opening slide's first line (replaces the town found from GPS)." };
         var introDate = new Option<string?>("--intro-date") { Description = "Text of the opening slide's second line (replaces the date from the photos)." };
+        var chapterCaptions = new Option<bool>("--chapter-captions") { Description = "A \"place · date\" lower third at the start of every chapter (town from GPS, real capture dates)." };
+        var credits = new Option<bool>("--credits") { Description = "End credits: \"Fin\" and the music credits from the song tags." };
+        var map = new Option<string>("--map") { Description = "Animated travel map at the start when the photos come from places more than 30 km apart: auto | off (default). Drawn offline; photo coordinates never leave the machine.", DefaultValueFactory = _ => "off" };
+        map.AcceptOnlyFromAmong("auto", "off");
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map })
         {
             cmd.Options.Add(o);
         }
@@ -188,6 +192,7 @@ public static class AutoCommand
                 IntroDate = parse.GetValue(introDate),
             };
             var result2 = Director.Generate(items, songs, options, previous);
+            result2 = ApplyAutoText(result2, songs, parse.GetValue(chapterCaptions), parse.GetValue(credits), parse.GetValue(map));
             result2.Save(projectPath);
             var film = result2.Films[0];
             Console.WriteLine($"Project written to {projectPath}: {film.Tracks.Visual.Count} clips, {film.Chapters.Count} chapters, {Muninn.Core.Timeline.TimelineResolver.TotalDuration(film):F1} s");
@@ -215,5 +220,26 @@ public static class AutoCommand
             return 0;
         });
         return cmd;
+    }
+
+    /// <summary>The automatic extras: the travel map (a new scene, so the film is fitted to the music again), the chapter captions and the credits.</summary>
+    internal static Project ApplyAutoText(Project project, IReadOnlyList<SongInput> songs, bool chapterCaptions, bool credits, string mapMode)
+    {
+        project = project with
+        {
+            Films = project.Films.Select(f => f with
+            {
+                AutoText = f.AutoText with { ChapterCaptions = chapterCaptions, Credits = f.AutoText.Credits with { Enabled = credits } },
+                Map = f.Map with { Mode = mapMode },
+            }).ToList(),
+        };
+        var withMap = MapPlanner.Refresh(project);
+        if (withMap.Films[0].Tracks.Visual.Count != project.Films[0].Tracks.Visual.Count)
+        {
+            withMap = ProjectEditor.Normalize(withMap, null, null, null);
+            withMap = Retimer.Retime(withMap, file => songs.First(s => string.Equals(s.File, file, StringComparison.Ordinal)));
+        }
+
+        return AutoText.Refresh(withMap);
     }
 }

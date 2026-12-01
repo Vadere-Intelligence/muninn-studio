@@ -1,9 +1,9 @@
 // Types of the render plan produced by Muninn.Core (src/Muninn.Core/Timeline/RenderPlan.cs).
 // The renderer has no montage logic: it only plays this plan.
 
-export type ClipKind = 'photo' | 'video';
+export type ClipKind = 'photo' | 'video' | 'map';
 export type FitMode = 'cover' | 'contain-blur';
-export type Easing = 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out';
+export type Easing = 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out' | 'ease-out-cubic' | 'ease-out-back';
 
 export interface Rect {
   x: number;
@@ -30,6 +30,102 @@ export interface PlanClip {
   kenBurns?: KenBurns | null;
   /** Opening slide: `asset` is only its backdrop (empty = plain dark), blurred and darkened; this is the text drawn on top. */
   intro?: PlanIntro | null;
+  /** Map clips (`kind` = 'map'): `asset` is empty and the renderer draws the travel map from bundled offline data. */
+  map?: MapSpec | null;
+}
+
+export interface MapStop {
+  id: string;
+  label: string;
+  lat: number;
+  lon: number;
+  photos?: number;
+  showLabel?: boolean;
+}
+
+export type MapStyle = 'classic' | 'dark' | 'vintage';
+export type MapTransport = 'car' | 'plane' | 'walk' | 'train' | 'boat' | 'dot';
+
+export interface MapSpec {
+  stops: MapStop[];
+  style: MapStyle;
+  transport: MapTransport;
+  title?: string | null;
+  online?: boolean;
+  auto?: boolean;
+}
+
+export type TextAlign = 'left' | 'center' | 'right';
+
+export interface TextSecondary {
+  size: number;
+  weight: number;
+  color?: string | null;
+  font?: string | null;
+  uppercase?: boolean | null;
+  tracking?: number | null;
+  italic?: boolean | null;
+}
+
+export interface TextAnimation {
+  in: string;
+  inSeconds: number;
+  out: string;
+  outSeconds: number;
+  emphasis: string;
+  easing: Easing;
+}
+
+/** Mirror of `TextItem` in Muninn.Core (src/Muninn.Core/Model/Text.cs). */
+export interface TextItem {
+  id: string;
+  text: string;
+  anchor: 'clip' | 'time' | 'end';
+  clipId?: string | null;
+  start: number;
+  duration: number;
+  font: string;
+  weight: number;
+  italic: boolean;
+  size: number;
+  color: string;
+  opacity: number;
+  uppercase: boolean;
+  tracking: number;
+  lineHeight: number;
+  align: TextAlign;
+  outline: number;
+  outlineColor: string;
+  shadow: number;
+  boxColor?: string | null;
+  boxOpacity: number;
+  boxPadding: number;
+  boxRadius: number;
+  barColor?: string | null;
+  scrim: number;
+  secondary?: TextSecondary | null;
+  x: number;
+  y: number;
+  maxWidth: number;
+  animation: TextAnimation;
+  template?: string | null;
+  auto?: string | null;
+  locked?: boolean;
+}
+
+export interface PlanText {
+  id: string;
+  startFrame: number;
+  frames: number;
+  item: TextItem;
+}
+
+export interface ActiveText {
+  text: PlanText;
+  /** Seconds into the item. */
+  t: number;
+  /** Item length in seconds. */
+  duration: number;
 }
 
 export interface PlanIntro {
@@ -66,6 +162,8 @@ export interface RenderPlan {
   clips: PlanClip[];
   transitions: PlanTransition[];
   titles: PlanTitle[];
+  /** Text items on the frame timeline (absent in plans made before the text layer). */
+  texts?: PlanText[];
 }
 
 export interface LayerState {
@@ -87,6 +185,8 @@ export interface FrameState {
   /** Fade from/to black, 0..1. */
   fade: number;
   title: TitleState | null;
+  /** Text items visible at this frame, in drawing order. */
+  texts: ActiveText[];
 }
 
 /**
@@ -122,6 +222,10 @@ export function ease(easing: Easing, t: number): number {
       return 1 - (1 - t) * (1 - t);
     case 'ease-in-out':
       return 0.5 - 0.5 * Math.cos(Math.PI * t);
+    case 'ease-out-cubic':
+      return 1 - Math.pow(1 - t, 3);
+    case 'ease-out-back':
+      return 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2);
     default:
       return t;
   }
@@ -194,5 +298,13 @@ export function describeFrame(plan: RenderPlan, frame: number): FrameState {
     }
   }
 
-  return { frame, layers, transition, progress, fade: Math.min(1, Math.max(0, fade)), title };
+  const fpsValue = plan.fps.num / plan.fps.den;
+  const texts: ActiveText[] = [];
+  for (const t of plan.texts ?? []) {
+    if (frame >= t.startFrame && frame < t.startFrame + t.frames) {
+      texts.push({ text: t, t: (frame - t.startFrame) / fpsValue, duration: t.frames / fpsValue });
+    }
+  }
+
+  return { frame, layers, transition, progress, fade: Math.min(1, Math.max(0, fade)), title, texts };
 }

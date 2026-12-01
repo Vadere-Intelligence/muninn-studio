@@ -98,7 +98,7 @@ class PreviewMedia implements MediaProvider {
     for (const c of clips) {
       if (c.kind === 'photo') {
         void this.loadImage(c).catch(() => undefined);
-      } else {
+      } else if (c.kind === 'video') {
         void this.slot(c).ready.catch(() => undefined);
       }
     }
@@ -222,6 +222,12 @@ export class Player {
       forced: this.forced,
       videos: [...media.videos.entries()].map(([id, v]) => ({ id, ready: v.el.readyState, net: v.el.networkState, t: v.el.currentTime, err: v.el.error?.message ?? null, paused: v.el.paused, mean: this.meanBrightness(v.el), src: v.el.src.slice(-30) })),
     };
+  }
+
+  /** Redraws the current frame after the plan's texts were changed in place (live editing while dragging). */
+  refreshTexts(): void {
+    this.renderer.invalidateText();
+    this.forced = true;
   }
 
   get isPlaying(): boolean {

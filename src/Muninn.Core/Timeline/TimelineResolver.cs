@@ -136,7 +136,7 @@ public static class TimelineResolver
         for (var i = 0; i < clips.Count; i++)
         {
             var clip = clips[i];
-            var asset = assetFor(clip);
+            var asset = clip.Kind == ClipKind.Map ? new ResolvedAsset(string.Empty, 0, 0) : assetFor(clip);
             plan.Clips.Add(new PlanClip
             {
                 Id = clip.Id,
@@ -148,6 +148,7 @@ public static class TimelineResolver
                 Frames = Math.Max(1, endFrames[i] - startFrames[i]),
                 Fit = clip.Fit,
                 KenBurns = clip.KenBurns,
+                Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles } : null,
             });
 
             if (i < clips.Count - 1 && clip.Transition is { } transition)
@@ -179,7 +180,40 @@ public static class TimelineResolver
             });
         }
 
+        foreach (var item in film.TextItems)
+        {
+            var seconds = TextStart(item, film, starts, duration);
+            if (seconds is not { } start)
+            {
+                continue;
+            }
+
+            var first = (int)Math.Round(Math.Max(0, start) * fps);
+            var frames = Math.Min(total - first, Math.Max(1, (int)Math.Round(item.Duration * fps)));
+            if (frames < 1 || string.IsNullOrWhiteSpace(item.Text))
+            {
+                continue;
+            }
+
+            plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item });
+        }
+
         return plan;
+    }
+
+    /// <summary>Start of a text item on the film's timeline in seconds; null when the clip it hangs on no longer exists.</summary>
+    public static double? TextStart(TextItem item, Film film, double[] clipStarts, double total)
+    {
+        switch (item.Anchor)
+        {
+            case TextAnchor.Time:
+                return item.Start;
+            case TextAnchor.End:
+                return Math.Max(0, total - item.Duration + item.Start);
+            default:
+                var index = film.Tracks.Visual.FindIndex(c => c.Id == item.ClipId);
+                return index < 0 ? null : clipStarts[index] + item.Start;
+        }
     }
 
     /// <summary>Which layers are visible at <paramref name="frame"/>, with the transition progress and the fade-from/to-black factor.</summary>
@@ -238,6 +272,8 @@ public static class TimelineResolver
             Easing.EaseIn => t * t,
             Easing.EaseOut => 1 - ((1 - t) * (1 - t)),
             Easing.EaseInOut => 0.5 - (0.5 * Math.Cos(Math.PI * t)),
+            Easing.EaseOutCubic => 1 - Math.Pow(1 - t, 3),
+            Easing.EaseOutBack => 1 + (2.70158 * Math.Pow(t - 1, 3)) + (1.70158 * Math.Pow(t - 1, 2)),
             _ => t,
         };
     }

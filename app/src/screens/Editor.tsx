@@ -1,4 +1,5 @@
-import { AlertCircle, ArrowLeft, Check, Download, Images, Loader2, Pause, Play, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Download, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
+import { ensureFontsFor, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -7,11 +8,14 @@ import { ExportDialog } from '@/components/ExportDialog';
 import { Inspector } from '@/components/Inspector';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
+import { TextLabel, TextLane } from '@/components/text/TextLane';
+import { TextOverlay } from '@/components/text/TextOverlay';
 import { Storyboard, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
 import { orderClips, removeClips, setName, setSongs, visibleSeconds } from '@/lib/edit';
+import { patchText, setMapSettings, textItems } from '@/lib/text';
 import { clock } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { useSession, type SaveState } from '@/lib/session';
@@ -134,6 +138,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [excludedOpen, setExcludedOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [textRevision, setTextRevision] = useState(0);
+  const [mapOffer, setMapOffer] = useState<{ places: string[]; km: number } | null>(null);
+  const [offerDismissed, setOfferDismissed] = useState(false);
   const lastGlow = useRef(0);
   const lastTick = useRef(0);
   const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
@@ -204,6 +211,59 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
       playerRef.current = null;
     };
   }, [plan, version]);
+
+  // Text fonts: the boxes of the overlay are measured with them, so measure again once they are there.
+  useEffect(() => {
+    let alive = true;
+    void ensureFontsFor((plan.texts ?? []).map((t) => t.item)).then(() => alive && setTextRevision((n) => n + 1));
+    return () => {
+      alive = false;
+    };
+  }, [plan]);
+
+  /** Shows a change of a text in the preview straight away (sliders and dragging); saving happens when the gesture ends. */
+  const liveText = useCallback((id: string, change: Partial<TextItem>) => {
+    const entry = plan.texts?.find((t) => t.id === id);
+    if (!entry) {
+      return;
+    }
+    entry.item = { ...entry.item, ...change };
+    playerRef.current?.refreshTexts();
+    setTextRevision((n) => n + 1);
+  }, [plan]);
+
+  const commitText = useCallback((id: string, change: Partial<TextItem>) => session.edit((p) => patchText(p, id, change), { kind: 'none' }), [session]);
+
+  const revealText = useCallback(
+    (id: string) => {
+      const t = plan.texts?.find((x) => x.id === id);
+      if (t) {
+        rangeEnd.current = null;
+        playerRef.current?.pause();
+        playerRef.current?.seek(t.startFrame / fps + Math.min(1.2, t.frames / fps / 2));
+      }
+    },
+    [plan, fps],
+  );
+
+  // A map is offered when the pictures come from places far apart and the film has none.
+  const placesKey = film.tracks.visual.map((c) => c.id).join(',');
+  const hasMap = film.tracks.visual.some((c) => c.kind === 'map');
+  useEffect(() => {
+    if (hasMap || film.map?.mode === 'auto') {
+      setMapOffer(null);
+      return;
+    }
+    let alive = true;
+    const handle = rpc<{ suggestion: { stops: { label: string }[] } | null; spreadKm: number }>('map.suggest', { project }, undefined);
+    void handle.promise
+      .then((r) => alive && setMapOffer(r.suggestion ? { places: r.suggestion.stops.map((s) => s.label), km: r.spreadKm } : null))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placesKey, hasMap, film.map?.mode]);
 
   // A new mix arrives later than the picture: swap it in without restarting the player.
   useEffect(() => {
@@ -499,6 +559,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} />
         </div>
         <div className="flex items-center gap-2">
+          <Tip label="Añadir un título o un rótulo">
+            <Button
+              variant="outline"
+              aria-pressed={selection?.type === 'text'}
+              className={cn(selection?.type === 'text' && 'border-accent text-accent-text')}
+              onClick={() => {
+                setSettingsOpen(false);
+                setSelection({ type: 'text', id: null });
+              }}
+            >
+              <Type /> Texto
+            </Button>
+          </Tip>
           <Tip label="Fotos que Muninn ha dejado fuera">
             <Button variant="outline" onClick={() => setExcludedOpen(true)}>
               <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}
@@ -533,6 +606,33 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity" style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas key={version} ref={canvasRef} onClick={toggle} aria-label="Vista previa de la película" className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10" />
+                {mapOffer && !offerDismissed && !playing ? (
+                  <div role="status" title={`Lugares: ${mapOffer.places.join(', ')}`} className="pop-in absolute left-1/2 top-3 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
+                    <MapPin className="size-4 shrink-0 text-accent" />
+                    <span className="truncate">Tus fotos vienen de sitios lejanos. ¿Un mapa del viaje?</span>
+                    <Button variant="primary" className="h-8 shrink-0 px-3" onClick={() => session.edit((p) => setMapSettings(p, { mode: 'auto' }), { kind: 'update' })}>
+                      Añadir el mapa
+                    </Button>
+                    <Button variant="ghost" size="icon" className="size-8 shrink-0 text-white/80 hover:bg-white/15 hover:text-white" aria-label="No, gracias" onClick={() => setOfferDismissed(true)}>
+                      <X />
+                    </Button>
+                  </div>
+                ) : null}
+                <TextOverlay
+                  texts={plan.texts ?? []}
+                  frame={{ width: plan.width, height: plan.height }}
+                  fps={fps}
+                  time={time}
+                  shownWidth={fit.width}
+                  selectedId={selection?.type === 'text' ? selection.id : null}
+                  revision={textRevision}
+                  onSelect={(id) => {
+                    setSettingsOpen(false);
+                    setSelection({ type: 'text', id });
+                  }}
+                  onLive={liveText}
+                  onCommit={commitText}
+                />
                 {!playing && !error ? (
                   <button
                     type="button"
@@ -563,6 +663,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                 </span>
               </div>
               <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
+              <TextLabel count={textItems(film).length} />
+              <TextLane
+                texts={plan.texts ?? []}
+                fps={fps}
+                duration={duration}
+                time={time}
+                selectedId={selection?.type === 'text' ? selection.id : null}
+                onSelect={(id) => {
+                  setSettingsOpen(false);
+                  setSelection({ type: 'text', id });
+                  revealText(id);
+                }}
+                onAdd={() => setSelection({ type: 'text', id: null })}
+              />
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
               <MusicLane film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
             </div>
@@ -596,6 +710,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
               onRemove={remove}
               onVary={onVary}
+              text={{
+                frame: { width: plan.width, height: plan.height },
+                clipStarts: new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])),
+                time,
+                backdropSrc: preview.thumbnails[currentId ?? ''] ?? null,
+                onLive: liveText,
+                onReveal: revealText,
+              }}
             />
           </div>
         ) : null}

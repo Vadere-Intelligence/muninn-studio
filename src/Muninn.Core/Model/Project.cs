@@ -39,6 +39,9 @@ public enum ClipKind
 {
     Photo,
     Video,
+
+    /// <summary>An animated travel map (see <see cref="Clip.Map"/>): no source file, drawn by the renderer.</summary>
+    Map,
 }
 
 public enum FitMode
@@ -63,7 +66,14 @@ public enum Easing
     EaseInOut,
     EaseIn,
     EaseOut,
+    EaseOutCubic,
+
+    /// <summary>Ease out with a small overshoot (pop-in).</summary>
+    EaseOutBack,
 }
+
+/// <summary>Where a photo or video was captured: the town (offline reverse geocoding) and the exact GPS. Stays on this machine.</summary>
+public sealed record ClipPlace(string Name, string? Region, string? Country, double? Lat = null, double? Lon = null);
 
 /// <summary>Rational frame rate (24000/1001 for Blu-ray 23.976).</summary>
 public sealed record Fps(int Num, int Den = 1)
@@ -222,6 +232,15 @@ public sealed record Clip
     /// </summary>
     public bool DurationLocked { get; init; }
 
+    /// <summary>Map clips only: what the map shows.</summary>
+    public MapSpec? Map { get; init; }
+
+    /// <summary>Where it was captured (null without GPS). Used for the chapter captions and the travel map.</summary>
+    public ClipPlace? Place { get; init; }
+
+    /// <summary>Real capture time of the media (null when only the file date is known).</summary>
+    public DateTimeOffset? TakenAt { get; init; }
+
     /// <summary>Why the director chose and framed this clip (analysis reasons and director decisions), for a future "why?" UI.</summary>
     public List<string> Why { get; init; } = new();
 }
@@ -348,6 +367,15 @@ public sealed record Film
 
     /// <summary>Photo and transition times: automatic (default) or fixed. <c>muninn retime</c> applies edits of this block.</summary>
     public Timing Timing { get; init; } = new();
+
+    /// <summary>Text over the film (titles, captions, lower thirds, credits). Chapter cards of older films stay in <see cref="Titles"/>.</summary>
+    public List<TextItem> TextItems { get; init; } = new();
+
+    /// <summary>Switches for the chapter captions and the end credits.</summary>
+    public AutoTextSettings AutoText { get; init; } = new();
+
+    /// <summary>Settings of the animated travel map.</summary>
+    public MapSettings Map { get; init; } = new();
 
     /// <summary>Opening slide with the place and the date. Null or disabled: the film starts with its first clip.</summary>
     public Intro? Intro { get; init; }

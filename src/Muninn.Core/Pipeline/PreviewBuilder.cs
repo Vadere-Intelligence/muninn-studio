@@ -43,7 +43,7 @@ public static class PreviewBuilder
         var preview = PreviewOutput(output, previewWidth);
         var draft = SourcePlan(film, preview);
         var introClip = TimelineResolver.IntroClip(film);
-        var pairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).ToList();
+        var pairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind != ClipKind.Map).ToList();
         var assets = new Dictionary<string, NormalizedAsset>();
         var thumbs = new Dictionary<string, string>();
         var sync = new object();

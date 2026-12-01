@@ -26,6 +26,11 @@ export const RPC_METHODS = [
   'burn.start',
   'burn.cancel',
   'system.check',
+  'text.templates',
+  'text.create',
+  'project.autoText',
+  'map.suggest',
+  'map.stops',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -61,6 +66,8 @@ export interface MuninnApi {
   cancel(callId: number): void;
   onEvent(listener: (event: RpcEvent) => void): () => void;
   appInfo(): Promise<AppInfo>;
+  /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */
+  tile(z: number, x: number, y: number): Promise<Uint8Array | null>;
   pickFolder(): Promise<string | null>;
   pickSongs(): Promise<string[]>;
   pickProject(): Promise<string | null>;

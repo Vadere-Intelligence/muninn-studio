@@ -86,6 +86,7 @@ export class TransitionPreviewer {
         progress: Math.min(0.999, Math.max(0.001, progress)),
         fade: 1,
         title: null,
+        texts: [],
       };
       try {
         await this.renderer.renderFrame(state, this.media);

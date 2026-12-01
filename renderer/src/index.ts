@@ -2,4 +2,11 @@
 export { FrameRenderer, type MediaProvider } from './renderer.js';
 export { describeFrame, windowAt, ease, type RenderPlan, type PlanClip, type PlanTransition, type FrameState } from './plan.js';
 export { listTransitions } from './transitionLibrary.js';
-export { ensureTextFonts, TEXT_FONT } from './fonts.js';
+export { ensureTextFonts, ensureFontsFor, TEXT_FONT, FONT_CATALOG, type FontInfo } from './fonts.js';
+export { measureItem, layoutText, safeRect, slotPosition, textState, drawTexts, type Rect as TextRect } from './text.js';
+export { drawMapFrame, PALETTES, mapAttribution, type MapPalette } from './map/mapDraw.js';
+export { loadGeo, type GeoData } from './map/geoData.js';
+export { buildLegs, buildTimeline, cameraAt, markerAt, project as projectMercator, distanceKm } from './map/mapRoute.js';
+export type { TextItem, TextAnimation, TextSecondary, PlanText, MapSpec, MapStop, MapStyle, MapTransport, ActiveText } from './plan.js';
+export { default as TEXT_TEMPLATES } from './text-templates.json';
+export { setTileProvider, planTiles, MAX_TILES, type TileProvider } from './map/tiles.js';

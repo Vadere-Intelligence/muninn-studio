@@ -163,7 +163,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<RetimeParams>();
         var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation).ConfigureAwait(false);
-        return Reply(project);
+        return Reply(AutoText.Refresh(project));
     }
 
     private readonly Dictionary<string, (Task Task, CancellationTokenSource Cts)> _audioJobs = new(StringComparer.Ordinal);

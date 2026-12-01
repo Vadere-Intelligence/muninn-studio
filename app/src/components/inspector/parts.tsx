@@ -1,4 +1,4 @@
-import { Lock, LockOpen } from 'lucide-react';
+import { Lock, LockOpen, X } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -78,3 +78,21 @@ export function SecondsLock({
     </div>
   );
 }
+
+export function Shell({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={title}>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
+        <div className="min-w-0">
+          <h2 className="truncate font-display text-lg font-semibold tracking-tight">{title}</h2>
+          {subtitle ? <p className="-mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+        </div>
+        <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label="Cerrar el panel">
+          <X />
+        </Button>
+      </header>
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1">{children}</div>
+    </aside>
+  );
+}
+

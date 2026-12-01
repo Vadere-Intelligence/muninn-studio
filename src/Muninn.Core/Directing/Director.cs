@@ -883,10 +883,18 @@ public static partial class Director
                 Volume = volume,
                 Hdr = m.Hdr,
                 Why = why,
+                Place = PlaceOf(insights?.Meta(m.Path)),
+                TakenAt = insights?.Meta(m.Path)?.TakenAt,
             });
         }
 
         return clips;
+    }
+
+    /// <summary>Place stamp of a clip from the analysis (null without a town).</summary>
+    internal static ClipPlace? PlaceOf(ChapterMeta? meta)
+    {
+        return meta?.Place is { } p ? new ClipPlace(p.Name, p.Region, p.Country, meta.Lat, meta.Lon) : null;
     }
 
     internal static string PickTransition(TransitionCatalog catalog, StyleProfile style, Prng rng, string? previous)

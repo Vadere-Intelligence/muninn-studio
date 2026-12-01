@@ -36,6 +36,7 @@ public sealed partial class AppMethods
         rpc.Register("project.update", UpdateProject);
         rpc.Register("project.excluded", Excluded);
         rpc.Register("project.addMedia", AddMedia);
+        RegisterText(rpc);
     }
 
     private static string CleanTitle(string file)
@@ -228,6 +229,13 @@ public sealed partial class AppMethods
         try
         {
             project = await FillSongLengths(project, ct).ConfigureAwait(false);
+            var film = FirstFilm(project);
+            if (film.AutoText.ChapterCaptions || film.Map.Mode == "auto")
+            {
+                project = await Task.Run(() => _places.Enrich(project), ct).ConfigureAwait(false);
+            }
+
+            project = MapPlanner.Refresh(project);
             project = ProjectEditor.Normalize(project, durations, shuffle, style);
         }
         catch (ArgumentException ex)
@@ -235,7 +243,8 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? "La película no tiene escenas." : ex.Message);
         }
 
-        return await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct).ConfigureAwait(false);
+        project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct).ConfigureAwait(false);
+        return AutoText.Refresh(project);
     }
 
     private async Task<object?> UpdateProject(RpcContext ctx)

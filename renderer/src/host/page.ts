@@ -10,6 +10,8 @@ import { FrameRenderer, type MediaProvider } from '../renderer.js';
 import { RawVideoStream } from './ffmpegVideo.js';
 import { encoderArgs } from './encoder.js';
 import { listTransitions } from '../transitionLibrary.js';
+import { setTileProvider } from '../map/tiles.js';
+import { fetchTileBytes } from '../map/tileFetch.js';
 
 function log(line: string): void {
   ipcRenderer.send('log', line);
@@ -235,6 +237,14 @@ async function checkTransitions(dir: string, a: string, b: string): Promise<void
     }
   }
 }
+
+/** Online map tiles are only asked for by plans whose maps say `online` (the project's opt-in). */
+setTileProvider({
+  async get(z, x, y) {
+    const bytes = await fetchTileBytes(z, x, y);
+    return bytes ? createImageBitmap(new Blob([new Uint8Array(bytes)])) : null;
+  },
+});
 
 async function main(): Promise<void> {
   const checkDir = arg('check-transitions');

@@ -1,4 +1,5 @@
-import { Blend, ImagePlus, Lock, Film as FilmIcon } from 'lucide-react';
+import { Blend, ImagePlus, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
+import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
 import * as React from 'react';
 import { memo, useEffect, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { fileUrl } from '@/lib/rpc';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-export type Selection = { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
+export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
 
 interface Props {
   film: Film;
@@ -69,14 +70,20 @@ const Thumb = memo(function Thumb({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : ''}`}
+      aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : clip.kind === 'map' ? ', mapa del viaje' : ''}`}
       className={cn(
         'group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-[box-shadow,opacity,transform] duration-150',
         TILE,
         selected ? 'shadow-[0_0_0_2px_var(--accent),0_10px_22px_-10px_var(--accent)]' : current ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--accent)_55%,transparent)]' : 'opacity-80 hover:opacity-100',
       )}
     >
-      {thumbnail ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
+      {clip.kind === 'map' && clip.map ? <MapThumb spec={clip.map} className="size-full object-cover" /> : null}
+      {thumbnail && clip.kind !== 'map' ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
+      {clip.kind === 'map' ? (
+        <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
+          <MapIcon className="size-3" />
+        </span>
+      ) : null}
       {clip.kind === 'video' ? (
         <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
           <FilmIcon className="size-3" />

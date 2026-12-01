@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { RpcClient } from './rpcClient';
+import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const cacheDir = process.env.MUNINN_APP_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'), 'muninn', 'app');
@@ -59,6 +60,11 @@ function registerIpc(): void {
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
 
+  // Optional online map: one tile at a time, only the ones the map of an opted-in project needs (see renderer/src/map/tileFetch.ts for the usage policy).
+  ipcMain.handle('map:tile', async (_event, z: number, x: number, y: number): Promise<Uint8Array | null> => {
+    const bytes = await fetchTileBytes(z, x, y);
+    return bytes ? new Uint8Array(bytes) : null;
+  });
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), firstRun: process.env.MUNINN_FIRST_RUN === '1' }));
 
   ipcMain.handle('fs:size', (_event, p: string): number => {

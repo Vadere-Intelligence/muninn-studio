@@ -23,6 +23,16 @@ public sealed record AutoRequest
     public string Fps { get; init; } = "25";
     public double? TargetDuration { get; init; }
     public bool UseAi { get; init; } = true;
+
+    /// <summary>Chapter captions ("place · date" lower third at the start of every chapter).</summary>
+    public bool ChapterCaptions { get; init; }
+
+    /// <summary>End credits ("Fin" and the music credits).</summary>
+    public bool Credits { get; init; }
+
+    /// <summary>"off" (default) or "auto": an animated travel map at the start when the photos come from places far apart.</summary>
+    public string Map { get; init; } = "off";
+
     public string? AiCache { get; init; }
     public string CacheDir { get; init; } = "cache";
 }
@@ -110,6 +120,15 @@ public static class AutoMontage
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        project = project with
+        {
+            Films = project.Films.Select(f => f with
+            {
+                AutoText = f.AutoText with { ChapterCaptions = request.ChapterCaptions, Credits = f.AutoText.Credits with { Enabled = request.Credits } },
+                Map = f.Map with { Mode = request.Map == "auto" ? "auto" : "off" },
+            }).ToList(),
+        };
+        project = await ApplyAutoTextAsync(project, request.UseAi, request.AiCache, log, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.Name))
         {
             // The film is named after what it opens with ("Maracaibo · 2006–2026"), never after the folder.
@@ -121,6 +140,23 @@ public static class AutoMontage
         }
 
         return project;
+    }
+
+    /// <summary>
+    /// Brings the automatic extras up to date: the travel map (a new scene, so the film is fitted to the music again), then the chapter captions and the credits.
+    /// Cheap when nothing is switched on.
+    /// </summary>
+    public static async Task<Project> ApplyAutoTextAsync(Project project, bool useAi, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        var withMap = MapPlanner.Refresh(project);
+        static string Shape(Project p) => string.Join('|', p.Films.SelectMany(f => f.Tracks.Visual).Select(c => c.Id + ":" + c.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+        if (Shape(withMap) != Shape(project))
+        {
+            withMap = ProjectEditor.Normalize(withMap, null, null, null);
+            withMap = await RetimeAsync(withMap, null, null, useAi, aiCache, log, ct).ConfigureAwait(false);
+        }
+
+        return AutoText.Refresh(withMap);
     }
 
     /// <summary>Re-fits photo and transition times (the project's <c>films[].timing</c>, or <paramref name="timing"/>) to the music without running the director again.</summary>

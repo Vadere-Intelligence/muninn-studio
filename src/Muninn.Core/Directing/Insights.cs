@@ -31,7 +31,7 @@ public sealed record VideoInsight(string Path, IReadOnlyList<VideoSegmentInsight
 public sealed record ChapterInsight(string Title, IReadOnlyList<string> Paths);
 
 /// <summary>What the analysis knows about one photo or video for naming chapters: capture time and Spanish tag names, most relevant first.</summary>
-public sealed record ChapterMeta(string Path, DateTimeOffset? TakenAt, IReadOnlyList<string> Tags, PlaceInfo? Place = null);
+public sealed record ChapterMeta(string Path, DateTimeOffset? TakenAt, IReadOnlyList<string> Tags, PlaceInfo? Place = null, double? Lat = null, double? Lon = null);
 
 /// <summary>Town where a photo or video was captured (offline reverse geocoding of its GPS).</summary>
 public sealed record PlaceInfo(string Name, string? Region, string? Country);
