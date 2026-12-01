@@ -8,6 +8,7 @@ import { introTextAlpha, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
 import { getTransition } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
+import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
 export interface MediaProvider {
@@ -42,6 +43,7 @@ interface ClipTexture {
 
 const LAYER_FS = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 uniform sampler2D uSrc;
 uniform sampler2D uBlur;
 uniform vec4 uWindow;
@@ -50,22 +52,75 @@ uniform float uOutAspect;
 uniform int uMode;
 uniform float uBgGain;
 uniform float uHasBg;
+uniform int uLookOn;
+uniform float uOutHeight;
+uniform int uFrameStyle;
+uniform vec4 uFrameRect;
+uniform vec3 uFrameColor;
+uniform float uFrameRadius;
+uniform float uFrameBlur;
+${LOOK_GLSL}
 in vec2 _uv;
 out vec4 o;
+float gLod = 0.0;
 vec2 coverUv(vec2 q) {
   if (uSrcAspect > uOutAspect) {
     return vec2(0.5 + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
   }
   return vec2(q.x, 0.5 + (q.y - 0.5) * uSrcAspect / uOutAspect);
 }
+vec2 containUv(vec2 q) {
+  vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
+  vec2 org = (1.0 - f) * 0.5;
+  return (q - org) / f;
+}
+vec3 tone(vec3 c) {
+  return lookLut(lookGrade(c));
+}
+// A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
+vec3 photo(vec2 suv) {
+  vec2 tc = vec2(suv.x, 1.0 - suv.y);
+  vec3 c0 = texture(uSrc, tc).rgb;
+  if (uLookOn == 0) {
+    return c0;
+  }
+  float scale = log2(uOutHeight / 1080.0);
+  vec3 c = c0;
+  if (uDenoise > 0.0) {
+    vec3 b = textureLod(uSrc, tc, gLod + 1.3).rgb;
+    c = mix(c, b, uDenoise * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
+  }
+  if (uSharpen > 0.0) {
+    vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
+    c = clamp(c + uSharpen * 1.5 * (c - b), 0.0, 1.0);
+  }
+  for (int i = 0; i < 4; i++) {
+    if (i < uRedEyeCount) {
+      vec3 e = uRedEye[i];
+      float d = length((suv - e.xy) * vec2(uTexSize.x / uTexSize.y, 1.0)) / max(e.z, 0.0001);
+      float w = 1.0 - smoothstep(0.55, 1.0, d);
+      float target = min(c.r, 0.5 * (c.g + c.b)) * 0.85;
+      c.r = mix(c.r, target, w);
+    }
+  }
+  if (uDehaze > 0.0) {
+    vec3 coarse = textureLod(uSrc, tc, gLod + 5.0 + scale).rgb;
+    float dark = min(coarse.r, min(coarse.g, coarse.b));
+    float t = clamp(1.0 - uDehaze * 0.85 * dark / 0.95, 0.25, 1.0);
+    c = clamp((c - 0.95) / t + 0.95, 0.0, 1.0);
+  }
+  vec3 g = tone(c);
+  if (uGlow > 0.0) {
+    vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6 + scale).rgb);
+    g = mix(g, 1.0 - (1.0 - g) * (1.0 - wide), uGlow * 0.75);
+  }
+  return g;
+}
 void main() {
   vec2 pt = vec2(_uv.x, 1.0 - _uv.y);
-  vec2 q = uWindow.xy + pt * uWindow.zw;
-  if (uMode == 0) {
-    vec2 uv = coverUv(q);
-    o = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
-  } else if (uMode == 2) {
+  if (uMode == 2) {
     // Opening slide backdrop: heavily blurred photo, darkened, with a soft vignette and the same dither as the blurred layout.
+    vec2 q = uWindow.xy + pt * uWindow.zw;
     vec3 base = vec3(0.055, 0.065, 0.085);
     vec3 bg = mix(base, texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, uHasBg);
     vec2 d = q - 0.5;
@@ -74,21 +129,62 @@ void main() {
     float n2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 13.0), vec2(0.00583715, 0.06711056))));
     bg += (n1 + n2 - 1.0) * (1.5 / 255.0);
     o = vec4(bg, 1.0);
+    return;
+  }
+  // Frame: the picture lives in an inner rectangle of the output; the Ken Burns window moves inside it.
+  vec2 ptIn = pt;
+  if (uFrameStyle >= 2) {
+    ptIn = (pt - uFrameRect.xy) / (uFrameRect.zw - uFrameRect.xy);
+  }
+  vec2 q = uWindow.xy + ptIn * uWindow.zw;
+  vec2 e = uMode == 0 ? coverUv(q) : containUv(q);
+  vec2 suv0 = lookGeo(e);
+  gLod = max(0.0, log2(max(max(length(dFdx(suv0 * uTexSize)), length(dFdy(suv0 * uTexSize))), 1e-6)));
+
+  vec3 pic;
+  if (uMode == 0) {
+    pic = photo(suv0);
   } else {
-    vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
-    vec2 org = (1.0 - f) * 0.5;
-    vec2 uv = (q - org) / f;
-    vec4 bg = texture(uBlur, vec2(q.x, 1.0 - q.y));
-    bg.rgb *= uBgGain;
+    vec3 bg = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
     // Triangular dither (about 1.5 LSB) hides 8-bit banding of the smooth blur.
     // Interleaved gradient noise (no sin(): its precision is poor on some GPUs and leaves row-correlated patterns).
     float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float n2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 13.0), vec2(0.00583715, 0.06711056))));
-    bg.rgb += (n1 + n2 - 1.0) * (1.5 / 255.0);
-    vec4 fg = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
-    bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
-    o = inside ? fg : bg;
+    bg += (n1 + n2 - 1.0) * (1.5 / 255.0);
+    if (uLookOn != 0) {
+      bg = tone(bg);
+    }
+    bool inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0;
+    pic = inside ? photo(suv0) : bg;
   }
+  if (uLookOn != 0) {
+    pic = lookFinish(pic, ptIn, uOutAspect);
+  }
+  vec3 outc = pic;
+  if (uFrameStyle == 1) {
+    // Thin border drawn over the picture.
+    float aspect = uOutAspectReal;
+    float dEdge = min(min(pt.x * aspect, (1.0 - pt.x) * aspect), min(pt.y, 1.0 - pt.y));
+    outc = mix(uFrameColor, outc, smoothstep(uFrameRadius - 0.0015, uFrameRadius, dEdge));
+  } else if (uFrameStyle >= 2) {
+    float realAspect = uOutAspectReal;
+    vec2 hs = 0.5 * (uFrameRect.zw - uFrameRect.xy) * vec2(realAspect, 1.0);
+    vec2 p = (ptIn - 0.5) * 2.0 * hs;
+    float rad = uFrameRadius;
+    vec2 dd = abs(p) - hs + rad;
+    float sd = length(max(dd, 0.0)) + min(max(dd.x, dd.y), 0.0) - rad;
+    float mask = 1.0 - smoothstep(-0.0012, 0.0012, sd);
+    vec3 back = uFrameColor;
+    if (uFrameBlur > 0.5) {
+      back = texture(uBlur, vec2(pt.x, 1.0 - pt.y)).rgb * 0.62;
+      vec2 ps = p - vec2(0.0, -0.012);
+      vec2 ds = abs(ps) - hs + rad;
+      float shd = length(max(ds, 0.0)) + min(max(ds.x, ds.y), 0.0) - rad;
+      back *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.045, shd));
+    }
+    outc = mix(back, outc, mask);
+  }
+  o = vec4(outc, 1.0);
   o.a = 1.0;
 }
 `;
@@ -96,9 +192,11 @@ void main() {
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
 const COVER_FS = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 uniform sampler2D uSrc;
 uniform float uSrcAspect;
 uniform float uOutAspect;
+${LOOK_GLSL}
 in vec2 _uv;
 out vec4 o;
 void main() {
@@ -109,6 +207,7 @@ void main() {
   } else {
     uv = vec2(q.x, 0.5 + (q.y - 0.5) * uSrcAspect / uOutAspect);
   }
+  uv = lookGeo(uv);
   o = texture(uSrc, vec2(uv.x, 1.0 - uv.y));
 }
 `;
@@ -166,6 +265,9 @@ void main() {
 }
 `;
 
+const NEUTRAL_LOOK: ResolvedLook = resolveLook(null, null);
+const lutSizes = new WeakMap<WebGLTexture, number>();
+
 export class FrameRenderer {
   readonly width: number;
   readonly height: number;
@@ -197,6 +299,10 @@ export class FrameRenderer {
   private textHas = false;
   private mapCanvas: OffscreenCanvas | null = null;
   private readonly mapTextures = new Map<string, WebGLTexture>();
+  private readonly emptyLut: WebGLTexture;
+  private readonly lutTextures = new Map<string, WebGLTexture>();
+  private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
+  private looksOn = true;
 
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
     this.gl = gl;
@@ -224,7 +330,19 @@ export class FrameRenderer {
     this.blurA = this.target(bw, bh, half);
     this.blurB = this.target(bw, bh, half);
     this.emptyTexture = this.createTexture(1, 1, new Uint8Array([0, 0, 0, 0]));
+    this.emptyLut = this.createLut({ size: 2, data: '' });
   }
+
+  /** Live preview: looks that replace the plan's own (a slider being dragged). Null goes back to the plan. */
+  setLookOverrides(overrides: { film?: Look | null; clips?: Record<string, Look | null> } | null): void {
+    this.lookOverrides = overrides;
+  }
+
+  /** Live preview: false draws every photo without any look (hold to compare with the original). */
+  setLooksEnabled(on: boolean): void {
+    this.looksOn = on;
+  }
+
 
   /** Renders one frame into `this.output`. */
   async renderFrame(state: FrameState, media: MediaProvider): Promise<void> {
@@ -309,26 +427,42 @@ export class FrameRenderer {
     }
     const tex = await this.textureFor(clip, localFrame, media);
     const win = windowAt(clip, localFrame);
-    const srcAspect = tex.width / tex.height;
+    const look = this.lookFor(clip);
+    const lookOn = !isNeutral(look);
     const outAspect = this.width / this.height;
+    const srcAspect = lookOn ? effectiveAspect(tex.width, tex.height, look) : tex.width / tex.height;
+    const rect = look.frame.rect;
+    const innerAspect = look.frame.index >= 2 ? outAspect * ((rect[2] - rect[0]) / (rect[3] - rect[1])) : outAspect;
     const blur = clip.fit === 'contain-blur';
+    const needBlur = blur || (look.frame.index >= 2 && look.frame.blurBackdrop);
 
-    if (blur) {
-      this.drawBlurBackground(tex, srcAspect, outAspect);
+    if (needBlur) {
+      this.drawBlurBackground(tex, srcAspect, blur ? innerAspect : outAspect, BLUR.iterations, look, tex);
     }
 
     this.bindTarget(target);
     gl.useProgram(this.layerProgram);
     this.bindTexture(0, tex.tex);
-    this.bindTexture(1, blur ? this.blurA.tex : this.emptyTexture);
+    this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyTexture);
+    const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
+    this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLut'), 2);
     gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), srcAspect);
-    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), innerAspect);
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), blur ? 1 : 0);
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 0.78);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 1);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), lookOn ? 1 : 0);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutHeight'), this.height);
+    gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), look.frame.index);
+    gl.uniform4f(this.loc(this.layerProgram, 'uFrameRect'), rect[0], rect[1], rect[2], rect[3]);
+    gl.uniform3f(this.loc(this.layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
+    gl.uniform1f(this.loc(this.layerProgram, 'uFrameRadius'), look.frame.radius);
+    gl.uniform1f(this.loc(this.layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
+    this.setLookUniforms(this.layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -431,7 +565,7 @@ export class FrameRenderer {
     let hasBg = 0;
     if (clip.asset) {
       const tex = await this.textureFor(clip, localFrame, media);
-      this.drawBlurBackground(tex, tex.width / tex.height, outAspect, BLUR.introIterations);
+      this.drawBlurBackground(tex, tex.width / tex.height, outAspect, BLUR.introIterations, NEUTRAL_LOOK, tex);
       hasBg = 1;
     }
     // Text first: uploading its texture rebinds the active texture unit.
@@ -448,6 +582,9 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 2);
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), BLUR.introGain);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), hasBg);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), 0);
+    this.setLookUniforms(this.layerProgram, NEUTRAL_LOOK, { width: 1, height: 1 }, false, 0, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const fps = this.plan.fps.num / this.plan.fps.den;
@@ -464,14 +601,17 @@ export class FrameRenderer {
     }
   }
 
-  private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number, iterations: number = BLUR.iterations): void {
+  private drawBlurBackground(tex: ClipTexture, srcAspect: number, outAspect: number, iterations: number, look: ResolvedLook, size: { width: number; height: number }): void {
     const gl = this.gl;
     this.bindTarget(this.blurA);
     gl.useProgram(this.coverProgram);
     this.bindTexture(0, tex.tex);
+    this.bindLut(this.emptyLut);
     gl.uniform1i(this.loc(this.coverProgram, 'uSrc'), 0);
+    gl.uniform1i(this.loc(this.coverProgram, 'uLut'), 2);
     gl.uniform1f(this.loc(this.coverProgram, 'uSrcAspect'), srcAspect);
     gl.uniform1f(this.loc(this.coverProgram, 'uOutAspect'), outAspect);
+    this.setLookUniforms(this.coverProgram, look, size, false, 0, outAspect, true);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.useProgram(this.blurProgram);
@@ -528,6 +668,137 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.postProgram, 'uTitleAlpha'), alpha);
     gl.uniform1f(this.loc(this.postProgram, 'uTextOn'), textTex ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---- looks ----
+
+  /** The look of a clip: the plan's (or the live override's) merged with the film's. */
+  private lookFor(clip: PlanClip): ResolvedLook {
+    if (!this.looksOn || clip.intro) {
+      return NEUTRAL_LOOK;
+    }
+    const o = this.lookOverrides;
+    const own = o?.clips && clip.id in o.clips ? o.clips[clip.id] : clip.look;
+    const film = o && 'film' in o ? o.film : this.plan.look;
+    return resolveLook(own, film, this.width, this.height);
+  }
+
+  private lutFor(key: string): WebGLTexture | null {
+    let tex = this.lutTextures.get(key);
+    if (!tex) {
+      const lut = this.plan.luts?.[key];
+      if (!lut) {
+        return null;
+      }
+      tex = this.createLut(lut);
+      this.lutTextures.set(key, tex);
+    }
+    return tex;
+  }
+
+  /** RGBA16F 3D texture from a plan LUT (red fastest, like the .cube order). An empty `data` makes an identity cube. */
+  private createLut(lut: PlanLut): WebGLTexture {
+    const gl = this.gl;
+    const n = lut.size;
+    const rgba = new Float32Array(n * n * n * 4);
+    if (lut.data) {
+      const bytes = Uint8Array.from(atob(lut.data), (ch) => ch.charCodeAt(0));
+      const view = new DataView(bytes.buffer);
+      for (let i = 0; i < n * n * n; i++) {
+        rgba[i * 4] = view.getUint16(i * 6, true) / 65535;
+        rgba[i * 4 + 1] = view.getUint16(i * 6 + 2, true) / 65535;
+        rgba[i * 4 + 2] = view.getUint16(i * 6 + 4, true) / 65535;
+        rgba[i * 4 + 3] = 1;
+      }
+    } else {
+      for (let b = 0; b < n; b++) {
+        for (let g = 0; g < n; g++) {
+          for (let r = 0; r < n; r++) {
+            const i = (r + n * (g + n * b)) * 4;
+            rgba[i] = r / (n - 1);
+            rgba[i + 1] = g / (n - 1);
+            rgba[i + 2] = b / (n - 1);
+            rgba[i + 3] = 1;
+          }
+        }
+      }
+    }
+    const tex = gl.createTexture();
+    if (!tex) {
+      throw new Error('Cannot create a 3D texture');
+    }
+    gl.activeTexture(gl.TEXTURE0 + 2);
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, n, n, n, 0, gl.RGBA, gl.FLOAT, rgba);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    lutSizes.set(tex, n);
+    return tex;
+  }
+
+  private bindLut(tex: WebGLTexture): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + 2);
+    gl.bindTexture(gl.TEXTURE_3D, tex);
+  }
+
+  /** Sets every look uniform of `program` (the layer and cover shaders share the same block). `geometryOnly` skips the colour part. */
+  private setLookUniforms(program: WebGLProgram, look: ResolvedLook, size: { width: number; height: number }, hasLut: boolean, localFrame: number, outAspect: number, geometryOnly = false): void {
+    const gl = this.gl;
+    const f = (name: string, v: number): void => gl.uniform1f(this.loc(program, name), v);
+    const odd = look.rotateSteps % 2 === 1;
+    const rw = odd ? size.height : size.width;
+    const rh = odd ? size.width : size.height;
+    gl.uniform4f(this.loc(program, 'uCrop'), look.crop.x, look.crop.y, look.crop.w, look.crop.h);
+    gl.uniform1i(this.loc(program, 'uRot'), look.rotateSteps);
+    f('uAngle', (look.straighten * Math.PI) / 180);
+    f('uZoom', straightenZoom(look.straighten, rw, rh));
+    gl.uniform2f(this.loc(program, 'uRotDims'), rw, rh);
+    gl.uniform2f(this.loc(program, 'uTexSize'), size.width, size.height);
+    if (geometryOnly) {
+      return;
+    }
+    const eyes = new Float32Array(12);
+    look.redEye.forEach((e, i) => {
+      eyes[i * 3] = e.x;
+      eyes[i * 3 + 1] = e.y;
+      eyes[i * 3 + 2] = e.r;
+    });
+    gl.uniform3fv(this.loc(program, 'uRedEye[0]'), eyes);
+    gl.uniform1i(this.loc(program, 'uRedEyeCount'), look.redEye.length);
+    f('uExposure', look.exposure);
+    f('uBrightness', look.brightness);
+    f('uContrast', look.contrast);
+    f('uSaturation', look.saturation);
+    f('uVibrance', look.vibrance);
+    f('uWarmth', look.warmth);
+    f('uTint', look.tint);
+    f('uHighlights', look.highlights);
+    f('uShadows', look.shadows);
+    f('uSharpen', look.sharpen);
+    f('uDehaze', look.dehaze);
+    f('uDenoise', look.denoise);
+    const p = look.preset;
+    f('uPresetMix', p ? look.presetIntensity : 0);
+    gl.uniform4f(this.loc(program, 'uPA'), p?.contrast ?? 0, p?.saturation ?? 0, p?.fade ?? 0, p?.mono ?? 0);
+    gl.uniform3f(this.loc(program, 'uPGain'), p?.gain[0] ?? 1, p?.gain[1] ?? 1, p?.gain[2] ?? 1);
+    gl.uniform3f(this.loc(program, 'uPShadow'), p?.shadowTint[0] ?? 0, p?.shadowTint[1] ?? 0, p?.shadowTint[2] ?? 0);
+    gl.uniform3f(this.loc(program, 'uPHigh'), p?.highlightTint[0] ?? 0, p?.highlightTint[1] ?? 0, p?.highlightTint[2] ?? 0);
+    f('uLutMix', hasLut ? look.lutIntensity : 0);
+    const lutTex = hasLut && look.lut ? this.lutTextures.get(look.lut) : undefined;
+    f('uLutSize', lutTex ? (lutSizes.get(lutTex) ?? 2) : 2);
+    f('uVignette', look.vignette);
+    f('uGrain', look.grain);
+    f('uGlow', look.glow);
+    gl.uniform1i(this.loc(program, 'uLeak'), look.leak);
+    f('uLeakAmount', look.leakAmount);
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    f('uTime', localFrame / fps);
+    f('uFrameNo', localFrame);
+    f('uOutAspectReal', outAspect);
   }
 
   // ---- textures ----

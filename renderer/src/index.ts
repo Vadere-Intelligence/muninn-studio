@@ -10,3 +10,4 @@ export { buildLegs, buildTimeline, cameraAt, markerAt, project as projectMercato
 export type { TextItem, TextAnimation, TextSecondary, PlanText, MapSpec, MapStop, MapStyle, MapTransport, ActiveText } from './plan.js';
 export { default as TEXT_TEMPLATES } from './text-templates.json';
 export { setTileProvider, planTiles, MAX_TILES, type TileProvider } from './map/tiles.js';
+export * from './look.js';

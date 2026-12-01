@@ -1,6 +1,8 @@
 // Types of the render plan produced by Muninn.Core (src/Muninn.Core/Timeline/RenderPlan.cs).
 // The renderer has no montage logic: it only plays this plan.
 
+import type { Look, PlanLut } from './look.js';
+
 export type ClipKind = 'photo' | 'video' | 'map';
 export type FitMode = 'cover' | 'contain-blur';
 export type Easing = 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out' | 'ease-out-cubic' | 'ease-out-back';
@@ -32,6 +34,8 @@ export interface PlanClip {
   intro?: PlanIntro | null;
   /** Map clips (`kind` = 'map'): `asset` is empty and the renderer draws the travel map from bundled offline data. */
   map?: MapSpec | null;
+  /** The clip's own look (colour, filter, vignette, frame, crop, ...). The film-wide look is `RenderPlan.look`. */
+  look?: Look | null;
 }
 
 export interface MapStop {
@@ -164,6 +168,10 @@ export interface RenderPlan {
   titles: PlanTitle[];
   /** Text items on the frame timeline (absent in plans made before the text layer). */
   texts?: PlanText[];
+  /** Film-wide look, added to every clip's own. */
+  look?: Look | null;
+  /** 3D LUTs by key (the `lut` field of a look). */
+  luts?: Record<string, PlanLut> | null;
 }
 
 export interface LayerState {
