@@ -22,6 +22,11 @@ export const RPC_METHODS = [
   'disc.estimate',
   'disc.start',
   'disc.cancel',
+  'disc.themes',
+  'disc.menuPreview',
+  'disc.artwork',
+  'export.extra',
+  'export.frame',
   'burn.devices',
   'burn.start',
   'burn.cancel',
@@ -102,6 +107,14 @@ export interface MuninnApi {
   classify(paths: string[]): Promise<PathInfo[]>;
   pathForFile(file: File): string;
   showInFolder(path: string): void;
+  /** Save dialog for any extension (GIF, audio, picture...). */
+  pickSavePath(defaultName: string, ext: string, label: string): Promise<string | null>;
+  /** A folder to write into (not to read from). */
+  pickOutputFolder(): Promise<string | null>;
+  /** One file of a kind: a photo, a video or a song. */
+  pickFile(kind: 'image' | 'video' | 'audio'): Promise<string | null>;
+  /** Opens an https page in the default browser. */
+  openExternal(url: string): void;
   /** Size in bytes of a file (0 when it does not exist). */
   fileSize(path: string): Promise<number>;
   /** Saves what the microphone recorded (WebM/Opus) in the app folder and returns its path. */

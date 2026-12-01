@@ -12,7 +12,7 @@ Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus);
 |---|---|
 | `src/Muninn.Core` | .NET 10 library: project model (JSON), director (auto-montage), beat analysis contract, timeline resolver / render plan, media probing, input normalisation, audio mix, mux + chapters |
 | `src/Muninn.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
-| `src/Muninn.Disc` | Blu-ray: compliant H.264/AC-3 encode, Spanish menu artwork (Skia), OpenBDAuth project writer and headless export, simulator checks |
+| `src/Muninn.Disc` | Blu-ray, DVD and AVCHD: compliant encodes, 8 menu templates and moving menu backgrounds (Skia), OpenBDAuth project writer and headless export, dvdauthor/spumux, simulator and libdvdnav checks, printable disc labels and covers |
 | `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
 | `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](docs/APP_API.md) |
 | `app/` | Desktop app: Electron + Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui. Live preview with the same WebGL2 renderer as the export (imports `renderer/`) |
@@ -61,7 +61,7 @@ The flow is three steps: drop the photo folder, add the songs, press "Crear pel�
 * **Side panel** (opens when you select something): length with a lock, framing (automatic, still or by hand), video trim and sound, "¿Por qué esta foto?"; transitions as a grid of live previews; the opening slide text; film settings (style, pace, transition time, vary).
 * **Music lane** under the scrub bar: reorder, add and remove songs, with the wave and the bars of each song.
 * **Fuera**: the photos Muninn left out, with the reason, and a button to bring each one back in its place by date.
-* **Exportar**: an MP4 with a profile (*Alta calidad* H.264, *Más pequeño* HEVC, *Para el móvil* vertical 1080x1920, *YouTube 4K*, *Personalizado* with size, fps, quality and codec) or a Blu-ray ISO (Full HD or 4K Ultra HD) with several films and a size estimate; NVENC/VAAPI are used when they really work and the CPU otherwise. The ISO can be burned from the app (*Grabar en disco*: media check, speed, progress, read-back verification), see below.
+* **Exportar**: tabs *Vídeo MP4*, *Blu-ray*, *DVD* and *Más*. Blu-ray and DVD have a *Menú* step before the disc is made (template row, live preview you can drive with the arrow keys, *Personalizar* for texts, photo, moving background, music and chapter pictures); *Más* makes a GIF, a picture, a picture sequence, the sound alone, the printable label and case cover, or a YouTube-ready file. An MP4 with a profile (*Alta calidad* H.264, *Más pequeño* HEVC, *Para el móvil* vertical 1080x1920, *YouTube 4K*, *Personalizado* with size, fps, quality and codec) or a Blu-ray ISO (Full HD or 4K Ultra HD) with several films and a size estimate; NVENC/VAAPI are used when they really work and the CPU otherwise. The ISO can be burned from the app (*Grabar en disco*: media check, speed, progress, read-back verification), see below.
 * **First run**: a check screen lists what Muninn needs (ffmpeg, models, exporter) and what is optional (GPU, GeoNames, libheif, disc tools, burning program), with the command that fixes each one.
 
 ### Burning and AppImage
@@ -144,6 +144,19 @@ Every film of every project becomes a title. Steps: render the film (GPU rendere
 * **Chapters** are those of the project (a chapter at 0 is always added).
 * **Menus** (Spanish): main menu "Reproducir todo" (with several films), one entry per film, "Capítulos", "Audio" (with a second audio track). The background is a clean frame of the film (never a transition) under a gentle dark overlay, with the title text; chapter pages show a thumbnail of every chapter start (5 per row, 2 rows per page, "Anterior"/"Siguiente" chain the pages); the audio page sets the audio track (PSR1) used by the next film played.
 * **"Reproducir todo"**: OpenBDAuth has no play-all that is separate from a title (a title's end can jump to one place only). Workaround: the first n-1 films are authored twice. The copy `<film>_all` jumps at its end to the next film's copy and the last element of the chain is the plain last film, which returns to the menu. "Reproducir todo" starts the first copy; the single-film buttons start the plain titles, which return to the menu. Cost: the streams of films 1..n-1 are on the disc twice (the command prints the size and picks BD-25 or BD-50, and refuses more than a BD-50). A single film has no "Reproducir todo". `bluray/simulate_chain.py` shows the chains: `btn1: pl3 > pl2 > menu`.
+### Menu templates, DVD, AVCHD, labels (lot 5)
+
+```
+./muninn disc film.project.json --template viaje --animated --menu-music song.mp3 --out out/disc.iso     # Blu-ray with a moving menu
+./muninn disc film.project.json --template boda --menu-title "Nuestra boda" --menu-background photo.jpg   # static, custom texts and photo
+./muninn disc film.project.json other.project.json --format dvd [--dvd-system pal|ntsc] --out out/dvd.iso  # DVD-Video with the same menus
+./muninn disc film.project.json --format avchd --out out/avchd.iso                                         # AVCHD, no menus
+./muninn disc film.project.json --template all --preview-menus out/menus                                   # only paint the menu pages
+./muninn disc-art film.project.json --template cine --case bd|dvd [--bleed] --out out/art                  # label.png/pdf, cover.png/pdf
+```
+
+Templates: `cine`, `viaje`, `familia`, `boda`, `navidad`, `minimal`, `elegante`, `verano` (`MenuThemes`). `--animated` loops 16 s of the film (cross-faded so the join is invisible) or a slow zoom of the photo behind the main menu, encoded Blu-ray compliant with the menu texts baked in, plus the song as an AC-3 loop; OpenBDAuth plays both behind the button graphics (Blu-ray 1080 only: DVD and UHD menus stay still). DVD: ffmpeg MPEG-2 + AC-3, menu stills with spumux highlights, one dvdauthor titleset (play-all is a register, no film is stored twice); needs `dvdauthor` (`sudo pacman -S dvdauthor cdrtools`, or unpack the package into `photostory-tools/dl/dvdauthor`, or set `MUNINN_DVDAUTHOR_DIR`). The DVD is verified by `bluray/dvd_click.py` (libdvdnav through ctypes) and the AVCHD by ffprobe. Nothing here has been tested in a physical player.
+
 ### Ultra HD Blu-ray (4K)
 
 ```bash

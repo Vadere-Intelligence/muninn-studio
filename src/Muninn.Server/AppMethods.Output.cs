@@ -1,10 +1,11 @@
+using System.Globalization;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Disc;
 
 namespace Muninn.Server;
 
-public sealed record ExtraParams(string Kind, string Source, string Out, double Start = 0, double Seconds = 8, int Width = 480, int Fps = 12, double PerSecond = 1, string Format = "jpg");
+public sealed record ExtraParams(string Kind, string Out, string? Source = null, Project? Project = null, double Start = 0, double Seconds = 8, int Width = 480, int Fps = 12, double PerSecond = 1, string Format = "jpg");
 
 public sealed record FrameParams(Project Project, double At, string Out);
 
@@ -132,14 +133,27 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"Unknown picture format '{p.Format}': use {string.Join(", ", OutputExtras.ImageFormats)}.");
         }
 
-        if (!File.Exists(p.Source))
+        string? temp = null;
+        var source = p.Source;
+        if (source is null)
         {
-            throw new RpcException(-32602, $"The video does not exist: {p.Source}");
+            if (p.Project is null)
+            {
+                throw new RpcException(-32602, "Give a project or the path of a finished video.");
+            }
+
+            temp = await RenderTemporaryAsync(ctx, p.Project).ConfigureAwait(false);
+            source = temp;
+        }
+
+        if (!File.Exists(source))
+        {
+            throw new RpcException(-32602, $"The video does not exist: {source}");
         }
 
         try
         {
-            var path = await OutputExtras.RunAsync(kind, p.Source, p.Out, ctx.Cancellation, p.Start, p.Seconds, p.Width, p.Fps, p.PerSecond, p.Format).ConfigureAwait(false);
+            var path = await OutputExtras.RunAsync(kind, source, p.Out, ctx.Cancellation, p.Start, p.Seconds, p.Width, p.Fps, p.PerSecond, p.Format).ConfigureAwait(false);
             var isFolder = kind == ExtraKind.Frames;
             return new { path, bytes = isFolder ? Directory.GetFiles(path).Sum(f => new FileInfo(f).Length) : new FileInfo(path).Length, files = isFolder ? Directory.GetFiles(path).Length : 1 };
         }
@@ -147,6 +161,39 @@ public sealed partial class AppMethods
         {
             throw new RpcException(-32000, "No se ha podido crear: " + ex.Message.Split('\n')[0]);
         }
+        finally
+        {
+            if (temp is not null)
+            {
+                try
+                {
+                    File.Delete(temp);
+                    File.Delete(Path.ChangeExtension(temp, ".chapters.json"));
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+    }
+
+    /// <summary>A quick 720p render of the film in the cache folder, only to cut a GIF, pictures or the sound out of it. The caller deletes it.</summary>
+    private async Task<string> RenderTemporaryAsync(RpcContext ctx, Project project)
+    {
+        var target = project.Output.WithResolution("720p");
+        var temp = Path.Combine(_cacheDir, "extra-" + Guid.NewGuid().ToString("N")[..8] + ".mp4");
+        var options = new RenderOptions { OutputPath = temp, CacheDir = _cacheDir, Hardware = "auto", Crf = 23, FilmId = FirstFilm(project).Id };
+        void Log(string line)
+        {
+            var f = FrameLine.Match(line);
+            if (f.Success)
+            {
+                ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "rendering", done = int.Parse(f.Groups[1].Value, CultureInfo.InvariantCulture), total = int.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture), fps = double.Parse(f.Groups[3].Value, CultureInfo.InvariantCulture) });
+            }
+        }
+
+        var results = await RenderPipeline.RenderAsync(project with { Output = target }, options, Log, ctx.Cancellation).ConfigureAwait(false);
+        return results[0].VideoPath ?? throw new RpcException(-32000, "The render produced no file.");
     }
 
     /// <summary>One picture of the film at a moment: the renderer draws the scene that is on screen then, no need to render the whole film.</summary>

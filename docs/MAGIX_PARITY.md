@@ -12,7 +12,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6; falta el clic para marcar ojos rojos en la interfaz) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
-| 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | pendiente |
+| 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
 | 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
 
 **Tiempos reales de agente (calibrados el 01/12/2026):** una función son 10–30 min de agente y una fase entera 1–3 h. Los «S/M/L/XL» de las tablas son más pesimistas que eso; sirven para ordenar, no para prometer plazos.
@@ -163,16 +163,16 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 |---|---|---|---|---|
 | Exportar MP4 H.264 hasta 4K | D | ✅ (1080p/4K, VAAPI/NVENC) | – | – |
 | Exportar HEVC | D (con tarifa) | ✅ (perfil «Más pequeño», x265 / NVENC / VAAPI; lote 1) | – | – |
-| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (solo MP4) | Contenedores ffmpeg; prioridad baja | S |
+| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (MP4; MPEG-2 solo dentro del DVD, lote 5) | Contenedores ffmpeg; prioridad baja | S |
 | Perfiles para móvil, TV y tableta | D | ✅ (Alta calidad, Más pequeño, Para el móvil, YouTube 4K, Personalizado; lote 1) | – | – |
 | Vídeo vertical 9:16 para móvil | D | ✅ (reencuadre de cada foto con zoom a las caras y textos con márgenes seguros; lote 1) | – | – |
-| Subida a YouTube y redes | D | ❌ | `youtube-upload`/API OAuth; o solo preset + fichero | M |
+| Subida a YouTube y redes | D | ✅ (exporta con el perfil YouTube 4K y abre la página de subida; sin claves ni cuenta; lote 5) | Hecho sin API: el vídeo se sube a mano desde su web | M |
 | Media Share (compartir en línea) | D | ❌ | Fuera de alcance (local y privado); enlace por servidor propio si hace falta | – |
-| Exportar fotogramas sueltos (JPEG, BMP) | D | ❌ | Botón «guardar fotograma» | S |
+| Exportar fotogramas sueltos (JPEG, BMP) | D | ✅ («Más»: foto de un momento en JPEG/PNG y secuencia de imágenes; también GIF y solo sonido; lote 5) | Hecho | S |
 | Blu-ray con menú | D | ✅ (ISO con HDMV) | – | – |
 | Blu-ray Ultra HD 4K | – (MAGIX no lo da) | ✅ (UHD sin cifrar, sin probar en reproductor) | – | – |
-| DVD con menú | D | ❌ (en el plan) | `dvdauthor` + `spumux` desde el mismo modelo de disco | L |
-| AVCHD | D | ❌ | tsMuxer con estructura AVCHD en DVD/BD-R | M |
+| DVD con menú | D | ✅ (MPEG-2 PAL/NTSC 16:9 con dvdauthor + spumux, mismo menú que el Blu-ray, comprobado con libdvdnav; lote 5) | Hecho | L |
+| AVCHD | D | 🟡 (carpeta AVCHD con tsMuxeR en un DVD o BD-R, sin menús; comprobada con ffprobe, sin probar en reproductor; lote 5) | Hecho salvo prueba en un reproductor AVCHD real | M |
 | Grabar disco directamente | D | ✅ (desde la app: comprobación del disco, velocidad, progreso y verificación; probado solo en simulación, nunca en una grabadora real; lote 1) | – | – |
 | Reproducción en TV desde USB/NAS | D | ✅ (MP4) | – | – |
 | Varias películas en un disco | D | ✅ | – | – |
@@ -183,14 +183,14 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
-| Plantillas de menú animadas | D | 🟡 (un diseño generado, sin elegir) | 5–6 diseños con Skia (ya en `MenuPainter`) | M |
+| Plantillas de menú animadas | D | ✅ (8 plantillas propias: Cine, Viaje, Familia, Boda, Navidad, Minimal, Elegante, Verano; lote 5) | Hecho | M |
 | Menú de capítulos con miniaturas | D | ✅ | – | – |
 | Menú de audio (varias pistas) | D | ✅ | – | – |
-| Fondo de menú animado con música | D | ❌ (menú estático) | Vídeo de fondo en bucle en el IG/PG; riesgo de compatibilidad | L |
-| Personalizar textos, botones y colores | D | ❌ | Opciones de tema en `MenuLayout` y editor en la app | M |
-| Editor visual de menú | D | ❌ (en el plan) | Lienzo en la app que escribe `MenuLayout` | L |
+| Fondo de menú animado con música | D | ✅ (bucle de la película o Ken Burns de una foto, con la canción elegida; Blu-ray 1080; lote 5) | Hecho con el soporte de vídeo de fondo de OpenBDAuth (.264 + AC-3) | L |
+| Personalizar textos, botones y colores | D | ✅ (textos, botones, foto de fondo, música e imagen de cada capítulo; colores y letra por plantilla; lote 5) | Hecho | M |
+| Editor visual de menú | D | ✅ (paso «Menú» al exportar: plantillas, vista previa y simulador con las flechas del teclado; lote 5) | Hecho | L |
 | Simulador del menú antes de grabar | – | ✅ (simulador de OpenBDAuth) | – | – |
-| Vista previa del disco dentro de la app | D | ❌ | Mostrar capturas del simulador en el diálogo | M |
+| Vista previa del disco dentro de la app | D | ✅ (el mismo dibujo del disco y los mismos enlaces del mando; lote 5) | Hecho | M |
 
 ## 10. Rendimiento y plataforma
 
@@ -202,6 +202,11 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Instalador | D | ✅ (AppImage con `npm run app:dist`, servidor .NET dentro; falta probarlo en otra máquina; lote 1) | – | – |
 | Windows y macOS | D (solo Windows) | ❌ (solo Linux, decisión) | No aplica | – |
 | Requiere internet y licencia | D | ✅ no la necesita | – | – |
+
+## Añadido por el lote 5 (no está en MAGIX)
+
+- **Etiqueta redonda y carátula de la caja** (Blu-ray y DVD) en PNG y PDF a tamaño real, con las fotos y el título de la película.
+- **Simulador del mando** en la app con las mismas flechas que llevará el disco, y comprobación del DVD con un reproductor de software (libdvdnav).
 
 ## Dónde Muninn ya supera a MAGIX
 

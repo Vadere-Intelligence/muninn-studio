@@ -1,0 +1,266 @@
+import { ChevronDown, ImagePlus, Music2, Sparkles, X } from 'lucide-react';
+import * as React from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { MenuSimulator } from '@/components/MenuSimulator';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { cleanMenu, fileName, loadThemes, type MenuCustomization, type MenuPage, type MenuPreviewReply, type MenuTheme } from '@/lib/disc';
+import { errorMessage, rpc } from '@/lib/rpc';
+import { cn } from '@/lib/utils';
+
+/** A little drawing of the template made of its own colours: no pictures to load, so the row appears at once. */
+function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected: boolean; onPick: () => void }): React.JSX.Element {
+  const c = theme.colors;
+  const align = theme.layout === 'center' || theme.layout === 'cards' ? 'items-center' : theme.layout === 'right' ? 'items-end' : 'items-start';
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={`${theme.name}: ${theme.description}`}
+      onClick={onPick}
+      className={cn('group w-[132px] shrink-0 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
+    >
+      <div className="relative aspect-video w-full overflow-hidden rounded-lg" style={{ background: `linear-gradient(150deg, ${c.top}, ${c.bottom})` }}>
+        {theme.decor === 'cinema' ? (
+          <>
+            <span className="absolute inset-x-0 top-0 h-[10%] bg-black" />
+            <span className="absolute inset-x-0 bottom-0 h-[10%] bg-black" />
+          </>
+        ) : null}
+        {theme.decor === 'frame' ? <span className="absolute inset-[9%] rounded-[2px] border" style={{ borderColor: c.accent }} /> : null}
+        {theme.decor === 'sunset' ? <span className="absolute right-[12%] top-[14%] size-[34%] rounded-full" style={{ background: `radial-gradient(${c.accent}, transparent 70%)` }} /> : null}
+        {theme.decor === 'snow' ? <span className="absolute inset-0 opacity-70" style={{ backgroundImage: 'radial-gradient(circle, #fff 0 1px, transparent 1.5px)', backgroundSize: '14px 11px' }} /> : null}
+        {theme.decor === 'bokeh' ? <span className="absolute -right-2 top-2 size-8 rounded-full opacity-40 blur-[2px]" style={{ background: c.accent }} /> : null}
+        <div className={cn('absolute inset-0 flex flex-col justify-center gap-[5px] px-[14%]', align)}>
+          <span className="h-[5px] w-[46%] rounded-full" style={{ background: c.text }} />
+          <span className="h-[3px] w-[28%] rounded-full opacity-60" style={{ background: c.muted }} />
+          {theme.layout === 'cards' ? (
+            <span className="mt-1 flex gap-1">
+              <span className="h-3.5 w-6 rounded-[2px] bg-white/70" />
+              <span className="h-3.5 w-6 rounded-[2px] bg-white/70" />
+            </span>
+          ) : (
+            <span className={cn('mt-1 flex flex-col gap-[4px]', align)}>
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="flex items-center gap-1">
+                  {i === 0 ? <span className="size-[5px] rotate-45" style={{ background: c.highlight }} /> : null}
+                  <span className="h-[3px] rounded-full opacity-80" style={{ width: 26 - i * 4, background: c.text }} />
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="px-1 pb-0.5 pt-1.5 text-sm font-medium">{theme.name}</div>
+    </button>
+  );
+}
+
+function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }): React.JSX.Element {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+      {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}
+    </label>
+  );
+}
+
+/** Menu step of a disc: template row, a live preview that behaves like the disc's remote, and the details behind «Personalizar». */
+export function MenuEditor({
+  films,
+  title,
+  value,
+  onChange,
+  format,
+  songs,
+  filmNames,
+}: {
+  films: unknown[];
+  title: string;
+  value: MenuCustomization;
+  onChange: (value: MenuCustomization) => void;
+  format: 'bd' | 'uhd' | 'dvd';
+  songs: string[];
+  filmNames: string[];
+}): React.JSX.Element {
+  const [themes, setThemes] = useState<MenuTheme[]>([]);
+  const [preview, setPreview] = useState<MenuPreviewReply | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState<{ page: MenuPage; id: string } | null>(null);
+
+  useEffect(() => {
+    void loadThemes(() => rpc<{ themes: MenuTheme[] }>('disc.themes', {}).promise)
+      .then(setThemes)
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+
+  const request = useMemo(() => JSON.stringify({ films, title, menu: cleanMenu({ ...value, animated: false }) }), [films, title, value]);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      const params = JSON.parse(request) as unknown;
+      rpc<MenuPreviewReply>('disc.menuPreview', params)
+        .promise.then((r) => {
+          if (alive) {
+            setPreview(r);
+            setError(null);
+          }
+        })
+        .catch((e) => alive && setError(errorMessage(e)))
+        .finally(() => alive && setLoading(false));
+    }, 280);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [request]);
+
+  const set = (patch: Partial<MenuCustomization>): void => onChange({ ...value, ...patch });
+  const setLabel = (key: string, text: string): void => onChange({ ...value, labels: { ...(value.labels ?? {}), [key]: text } });
+  const canMove = format === 'bd';
+  const chapterButton = focused?.page.buttons.find((b) => b.id === focused.id && b.role === 'chapter');
+
+  const pickBackground = async (): Promise<void> => {
+    const file = await window.muninn.pickFile('image');
+    if (file) {
+      set({ backgroundImage: file });
+    }
+  };
+  const pickMusic = async (): Promise<void> => {
+    const file = await window.muninn.pickFile('audio');
+    if (file) {
+      set({ musicFile: file });
+    }
+  };
+  const pickChapterImage = async (): Promise<void> => {
+    const file = await window.muninn.pickFile('image');
+    if (file && chapterButton?.contentRef) {
+      set({ chapterImages: { ...(value.chapterImages ?? {}), [chapterButton.contentRef]: file } });
+    }
+  };
+
+  const labels = value.labels ?? {};
+  return (
+    <div className="space-y-5">
+      <div role="radiogroup" aria-label="Plantilla del menú" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+        {themes.map((t) => (
+          <TemplateCard key={t.id} theme={t} selected={t.id === value.template} onPick={() => set({ template: t.id })} />
+        ))}
+        {themes.length === 0 ? <div className="h-[108px] w-full animate-pulse rounded-xl bg-raised/60" /> : null}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
+        <div className={cn('mx-auto w-full transition-opacity', loading ? 'opacity-70' : 'opacity-100')} style={{ maxWidth: 'max(380px, calc((100vh - 480px) * 1.7778))' }}>
+          {preview ? (
+            <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
+          ) : (
+            <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : 'Dibujando el menú…'}</div>
+          )}
+          {preview && preview.problems.length > 0 ? <p className="mt-2 text-xs text-destructive">{preview.problems.join(' · ')}</p> : null}
+          {error && preview ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+        </div>
+
+        <div className="w-full space-y-3 lg:w-[290px]">
+          <Button variant="secondary" className="w-full justify-between" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <span className="flex items-center gap-2">
+              <Sparkles /> Personalizar
+            </span>
+            <ChevronDown className={cn('transition-transform', open ? 'rotate-180' : '')} />
+          </Button>
+          {open ? (
+            <div className="space-y-4 rounded-xl border border-border p-3.5">
+              <Field label="Título del menú">
+                <Input className="w-full" value={value.title ?? ''} placeholder={title} onChange={(e) => set({ title: e.target.value })} />
+              </Field>
+              <Field label="Línea de debajo">
+                <Input className="w-full" value={value.subtitle ?? ''} placeholder="2 películas · 3:01" onChange={(e) => set({ subtitle: e.target.value })} />
+              </Field>
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="Todo">
+                  <Input className="w-full" value={labels.play_all ?? ''} placeholder="Reproducir todo" onChange={(e) => setLabel('play_all', e.target.value)} />
+                </Field>
+                <Field label="Capítulos">
+                  <Input className="w-full" value={labels.chapters ?? ''} placeholder="Capítulos" onChange={(e) => setLabel('chapters', e.target.value)} />
+                </Field>
+                <Field label="Audio">
+                  <Input className="w-full" value={labels.audio ?? ''} placeholder="Audio" onChange={(e) => setLabel('audio', e.target.value)} />
+                </Field>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">Foto de fondo</div>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" onClick={() => void pickBackground()}>
+                    <ImagePlus /> {value.backgroundImage ? 'Cambiar' : 'Elegir una foto'}
+                  </Button>
+                  {value.backgroundImage ? (
+                    <>
+                      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{fileName(value.backgroundImage)}</span>
+                      <button type="button" aria-label="Quitar la foto de fondo" onClick={() => set({ backgroundImage: null })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
+                        <X className="size-3.5" />
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium">Fondo en movimiento</div>
+                    <div className="text-xs text-muted-foreground">{canMove ? 'Un trocito de tu película en bucle.' : 'Solo en discos Blu-ray Full HD.'}</div>
+                  </div>
+                  <Switch checked={!!value.animated && canMove} disabled={!canMove} aria-label="Fondo en movimiento" onCheckedChange={(v) => set({ animated: v })} />
+                </div>
+                {value.animated && canMove ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Music2 className="size-3.5" /> Música del menú
+                    </div>
+                    <select
+                      aria-label="Música del menú"
+                      value={songs.includes(value.musicFile ?? '') ? (value.musicFile as string) : value.musicFile ? '__other' : ''}
+                      onChange={(e) => (e.target.value === '__other' ? void pickMusic() : set({ musicFile: e.target.value || null }))}
+                      className="h-10 w-full rounded-lg border border-border bg-raised px-3 text-sm"
+                    >
+                      <option value="">Sin música</option>
+                      {songs.map((s) => (
+                        <option key={s} value={s}>
+                          {fileName(s)}
+                        </option>
+                      ))}
+                      <option value="__other">{value.musicFile && !songs.includes(value.musicFile) ? fileName(value.musicFile) : 'Otra canción…'}</option>
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <div className="text-xs font-medium text-muted-foreground">Imagen de un capítulo</div>
+                {chapterButton ? (
+                  <div className="flex items-center gap-2">
+                    <Button variant="secondary" onClick={() => void pickChapterImage()}>
+                      <ImagePlus /> Cambiar «{chapterButton.label.replace(/^\d+\.\s*/, '')}»
+                    </Button>
+                    {value.chapterImages?.[chapterButton.contentRef ?? ''] ? (
+                      <button type="button" aria-label="Volver a la imagen original" onClick={() => set({ chapterImages: Object.fromEntries(Object.entries(value.chapterImages ?? {}).filter(([k]) => k !== chapterButton.contentRef)) })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
+                        <X className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Ve a la página «Capítulos» de la vista previa y elige uno con las flechas.</p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Prueba el menú con las flechas del teclado, como con el mando del reproductor.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

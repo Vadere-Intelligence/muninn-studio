@@ -188,6 +188,29 @@ function registerIpc(): void {
     }),
   );
   ipcMain.on('shell:show', (_event, p: string) => shell.showItemInFolder(p));
+  ipcMain.on('shell:open-url', (_event, url: string) => {
+    if (/^https:\/\//.test(url)) {
+      void shell.openExternal(url);
+    }
+  });
+  ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
+    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Guardar', defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    return r.canceled ? null : (r.filePath ?? null);
+  });
+  ipcMain.handle('dialog:out-folder', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige dónde guardar', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+  ipcMain.handle('dialog:file', async (_event, kind: 'image' | 'video' | 'audio') => {
+    const filters =
+      kind === 'audio'
+        ? [{ name: 'Música', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] }]
+        : kind === 'video'
+          ? [{ name: 'Vídeos', extensions: [...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }]
+          : [{ name: 'Fotos', extensions: [...PHOTO_EXTENSIONS].map((e) => e.slice(1)) }];
+    const r = await dialog.showOpenDialog(mainWindow!, { title: kind === 'audio' ? 'Elige una canción' : kind === 'video' ? 'Elige un vídeo' : 'Elige una foto', properties: ['openFile'], filters });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
   ipcMain.handle('recent:list', () => readRecent());
   ipcMain.handle('recent:add', (_event, entry: { path: string; name: string }) => {
     writeRecent([{ ...entry, openedAt: Date.now() }, ...readRecent().filter((r) => r.path !== entry.path)]);

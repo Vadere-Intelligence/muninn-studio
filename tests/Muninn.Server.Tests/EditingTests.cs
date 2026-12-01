@@ -355,4 +355,41 @@ public sealed class EditingTests : IDisposable
         var cancel = await Call("disc.cancel", new JsonObject());
         Assert.False(cancel["result"]!["cancelled"]!.GetValue<bool>());
     }
+
+    [Fact]
+    public async Task Disc_themes_lists_the_eight_templates_with_their_colours()
+    {
+        var reply = (await Call("disc.themes", new JsonObject()))["result"]!["themes"]!.AsArray();
+        Assert.Equal(8, reply.Count);
+        Assert.Equal("cine", reply[0]!["id"]!.GetValue<string>());
+        Assert.Equal("Cine", reply[0]!["name"]!.GetValue<string>());
+        Assert.Matches("^#[0-9A-Fa-f]{6}$", reply[0]!["colors"]!["accent"]!.GetValue<string>());
+        Assert.Contains(reply, t => t!["layout"]!.GetValue<string>() == "cards");
+    }
+
+    [Fact]
+    public async Task Dvd_and_avchd_are_estimated_with_their_own_media_and_without_the_play_all_copies()
+    {
+        var song = Song("d.wav", 10);
+        var project = Sample(song, 3);
+        var films = new JsonArray(new JsonObject { ["project"] = ProjectNode(project) }, new JsonObject { ["project"] = ProjectNode(project) });
+        var dvd = (await Call("disc.estimate", new JsonObject { ["films"] = films.DeepClone(), ["format"] = "dvd" }))["result"]!;
+        Assert.Equal("dvd5", dvd["media"]!["key"]!.GetValue<string>());
+        Assert.Equal(dvd["films"]![0]!["bytes"]!.GetValue<long>() * 2, dvd["bytes"]!.GetValue<long>());
+        var avchd = (await Call("disc.estimate", new JsonObject { ["films"] = films.DeepClone(), ["format"] = "avchd" }))["result"]!;
+        Assert.Contains(avchd["warnings"]!.AsArray(), w => w!.GetValue<string>().Contains("menús"));
+    }
+
+    [Fact]
+    public async Task Output_extras_validate_their_arguments()
+    {
+        var kind = await Call("export.extra", new JsonObject { ["kind"] = "hologram", ["out"] = "/tmp/x", ["source"] = "/no/such.mp4" });
+        Assert.Equal(-32602, kind["error"]!["code"]!.GetValue<int>());
+        var format = await Call("export.extra", new JsonObject { ["kind"] = "audio", ["out"] = "/tmp/x.ogg", ["source"] = "/no/such.mp4", ["format"] = "ogg" });
+        Assert.Equal(-32602, format["error"]!["code"]!.GetValue<int>());
+        var source = await Call("export.extra", new JsonObject { ["kind"] = "gif", ["out"] = "/tmp/x.gif", ["source"] = "/no/such.mp4" });
+        Assert.Equal(-32602, source["error"]!["code"]!.GetValue<int>());
+        var template = await Call("disc.artwork", new JsonObject { ["project"] = ProjectNode(Sample(Song("d.wav", 10), 2)), ["outDir"] = "/tmp/x", ["template"] = "neon" });
+        Assert.Equal(-32602, template["error"]!["code"]!.GetValue<int>());
+    }
 }
