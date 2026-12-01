@@ -73,6 +73,12 @@ public sealed record Look
 
     /// <summary>Clip only: AI upscaling for the export: <c>auto</c> (when the photo is too small for the frame), <c>on</c>, <c>off</c>.</summary>
     public string? Upscale { get; init; }
+
+    /// <summary>Clip only: restoration at export: <c>faces</c> (AI face restoration for blurry or old portraits) or <c>old</c> (dust and scratches, enlargement and faces: "Restaurar foto antigua"); null or <c>off</c> = nothing.</summary>
+    public string? Restore { get; init; }
+
+    /// <summary>0..1, how much of the restored faces is blended in (null: 1).</summary>
+    public double? RestoreAmount { get; init; }
 }
 
 /// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>

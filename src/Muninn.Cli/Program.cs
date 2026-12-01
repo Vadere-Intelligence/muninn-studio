@@ -13,6 +13,7 @@ public static class Program
     public static async Task<int> Main(string[] args)
     {
         Muninn.Core.Looks.PhotoEnhancers.Default = new Muninn.Analysis.Enhance.RealEsrganUpscaler();
+        Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceRestorer();
         var root = new RootCommand("Muninn: turn photos, videos and music into a film.");
         root.Subcommands.Add(AutoCommand.Build());
         foreach (var command in AnalysisCommands.Build())

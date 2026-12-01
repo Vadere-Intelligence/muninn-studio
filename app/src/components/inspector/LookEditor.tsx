@@ -1,9 +1,11 @@
-import { ChevronDown, Eye, Frame, ImagePlus, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Frame, ImagePlus, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
-import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut } from 'muninn-renderer';
+import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, type RedEyeSpot, type RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Section } from '@/components/inspector/parts';
+import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
+import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
@@ -29,6 +31,18 @@ export interface LookEditorProps {
   onImportLut: () => void;
   /** Clip only: the photo is smaller than the film's frame needs. */
   smallPhoto?: { width: number; height: number; available: boolean } | null;
+  /** Clip only: path of the photo (for the red-eye editor) and what the server found in it (faces, eyes, red pupils). */
+  source?: string;
+  faces?: FaceInfo | null;
+  /** Clip only: before / after of the restoration of this photo. */
+  onRestorePreview?: (mode: RestoreMode, amount: number) => Promise<RestorePair>;
+}
+
+export interface FaceInfo {
+  available: boolean;
+  faces: number;
+  eyes: EyeCandidate[];
+  spots: RedEyeSpot[];
 }
 
 function Fold({ title, hint, open, onOpenChange, badge, children }: { title: string; hint?: string; open?: boolean; onOpenChange?: (o: boolean) => void; badge?: boolean; children: React.ReactNode }): React.JSX.Element {
@@ -212,13 +226,14 @@ const MATTES: { label: string; color: string | null }[] = [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview }: LookEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
   useEffect(() => () => previewer?.dispose(), [previewer]);
   const [fold, setFold] = useState<Record<string, boolean>>({});
   const toggleFold = (k: string) => (o: boolean) => setFold((f) => ({ ...f, [k]: o }));
+  const [marking, setMarking] = useState(false);
 
   const commit = (patch: Partial<Look>): void => {
     const next = patchLook(draft, patch);
@@ -267,6 +282,16 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
           </Button>
         </Tip>
       </div>
+
+      {scope === 'clip' && faces && faces.spots.length > 0 && (draft?.redEye?.length ?? 0) === 0 ? (
+        <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="redeye-suggestion">
+          <EyeOff className="size-4 shrink-0 text-accent-text" />
+          <p className="min-w-0 flex-1 text-xs text-foreground">Parece que hay ojos rojos.</p>
+          <Button className="h-8 px-3 text-xs" onClick={() => commit({ redEye: faces.spots })} data-testid="redeye-auto">
+            Quitar ojos rojos
+          </Button>
+        </div>
+      ) : null}
 
       {previewer ? (
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtros">
@@ -381,6 +406,42 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
               Quitar recorte y giro
             </Button>
           ) : null}
+        </Fold>
+      ) : null}
+
+      {scope === 'clip' && source ? (
+        <Fold title="Ojos rojos" hint="Quita el rojo de las pupilas. Se detectan solos o los marcas tú en la foto." open={fold.redeye} onOpenChange={toggleFold('redeye')} badge={(draft?.redEye?.length ?? 0) > 0}>
+          <p className="text-xs text-muted-foreground" data-testid="redeye-state">
+            {(draft?.redEye?.length ?? 0) > 0 ? `${draft?.redEye?.length} ${draft?.redEye?.length === 1 ? 'marca aplicada' : 'marcas aplicadas'}.` : faces && faces.spots.length > 0 ? 'Se han detectado ojos rojos.' : faces?.available === false ? 'Falta el modelo de caras en este equipo: marca los ojos a mano.' : faces && faces.faces > 0 ? 'No se ven ojos rojos.' : 'No se ven caras en esta foto.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" className="h-9" disabled={!faces || faces.spots.length === 0} onClick={() => faces && commit({ redEye: faces.spots })}>
+              Quitar ojos rojos
+            </Button>
+            <Button variant="secondary" className="h-9" onClick={() => setMarking(true)} data-testid="redeye-manual">
+              Marcar a mano…
+            </Button>
+            {(draft?.redEye?.length ?? 0) > 0 ? (
+              <Button variant="ghost" className="h-9" onClick={() => commit({ redEye: null })}>
+                Quitar marcas
+              </Button>
+            ) : null}
+          </div>
+          <RedEyeEditor open={marking} onOpenChange={setMarking} source={source} spots={draft?.redEye ?? []} eyes={faces?.eyes ?? []} onDone={(spots) => commit({ redEye: spots.length > 0 ? spots : null })} />
+        </Fold>
+      ) : null}
+
+      {scope === 'clip' && onRestorePreview ? (
+        <Fold title="Restaurar foto" hint="Para fotos antiguas o borrosas: limpia el polvo y devuelve nitidez a las caras con IA, sin internet." open={fold.restore} onOpenChange={toggleFold('restore')} badge={!!draft?.restore && draft.restore !== 'off'}>
+          <RestorePanel
+            mode={(draft?.restore ?? 'off') as RestoreMode}
+            amount={draft?.restoreAmount ?? 1}
+            faceModel={faces?.available ?? true}
+            faces={faces ? faces.faces : null}
+            onMode={(m) => commit({ restore: m === 'off' ? null : m, restoreAmount: m === 'off' ? null : draft?.restoreAmount ?? null })}
+            onAmount={(a) => commit({ restoreAmount: a === 1 ? null : a })}
+            preview={onRestorePreview}
+          />
         </Fold>
       ) : null}
 

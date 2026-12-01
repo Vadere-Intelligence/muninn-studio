@@ -8,6 +8,7 @@ import type { Rect } from './plan.js';
 export type LookFrameStyle = 'none' | 'thin' | 'white' | 'polaroid' | 'rounded' | 'shadow';
 export type LeakStyle = 'none' | 'warm' | 'sunset' | 'cool' | 'golden' | 'bokeh' | 'bokeh-gold';
 export type UpscaleMode = 'auto' | 'off' | 'on';
+export type RestoreMode = 'off' | 'faces' | 'old';
 
 export interface LookFrame {
   style: LookFrameStyle;
@@ -67,6 +68,10 @@ export interface Look {
   redEye?: RedEyeSpot[] | null;
   /** Clip only: AI upscaling of the photo for the export (server side; the renderer ignores it). */
   upscale?: UpscaleMode | null;
+  /** Clip only: restoration at export ("faces": AI face restoration, "old": dust and scratches, enlargement and faces). Server side; the renderer ignores it. */
+  restore?: RestoreMode | null;
+  /** 0..1, how much of the restored faces is blended in. */
+  restoreAmount?: number | null;
 }
 
 export interface PlanLut {
@@ -285,7 +290,7 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
     rotateSteps: ((Math.round(num(c.rotate) / 90) % 4) + 4) % 4,
     straighten: clamp(num(c.straighten), -45, 45),
     crop: { x: clamp(crop.x, 0, 1), y: clamp(crop.y, 0, 1), w: clamp(crop.w, 0.02, 1), h: clamp(crop.h, 0.02, 1) },
-    redEye: (c.redEye ?? []).slice(0, 4),
+    redEye: (c.redEye ?? []).slice(0, 16),
     exposure: sum(c.exposure, f.exposure, -3, 3),
     brightness: sum(c.brightness, f.brightness, -1, 1),
     contrast: sum(c.contrast, f.contrast, -1, 1),
@@ -430,7 +435,7 @@ uniform int uRot;
 uniform float uAngle;
 uniform float uZoom;
 uniform vec2 uRotDims;
-uniform vec3 uRedEye[4];
+uniform vec3 uRedEye[16];
 uniform int uRedEyeCount;
 uniform vec2 uTexSize;
 

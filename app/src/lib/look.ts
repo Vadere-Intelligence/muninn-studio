@@ -56,6 +56,12 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     if (k === 'redEye' && (v as unknown[]).length === 0) {
       continue;
     }
+    if (k === 'restore' && v === 'off') {
+      continue;
+    }
+    if (k === 'restoreAmount' && v === 1) {
+      continue;
+    }
     if (k === 'frame' && (v as { style: string }).style === 'none') {
       continue;
     }
@@ -69,6 +75,9 @@ export function tidyLook(look: Look | null | undefined): Look | null {
   }
   if ('intensity' in out && !('preset' in out)) {
     delete out.intensity;
+  }
+  if (!('restore' in out)) {
+    delete out.restoreAmount;
   }
   return Object.keys(out).length === 0 ? null : (out as Look);
 }

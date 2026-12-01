@@ -32,6 +32,8 @@ public class LookTests
             Straighten = -2.5,
             RedEye = new List<RedEyeSpot> { new(0.4, 0.3, 0.02) },
             Upscale = "on",
+            Restore = "old",
+            RestoreAmount = 0.7,
         };
         var project = new Project { Films = new List<Film> { FilmWith(new Look { Contrast = 0.2 }, Photo("a", look)) } };
         var json = ProjectJson.Serialize(project);
@@ -42,6 +44,8 @@ public class LookTests
         Assert.Equal(0.2, back.Films[0].Look!.Contrast);
         Assert.Equal(0.1, back.Films[0].Tracks.Visual[0].Look!.Crop!.X);
         Assert.Equal(0.4, back.Films[0].Tracks.Visual[0].Look!.RedEye![0].X);
+        Assert.Equal("old", back.Films[0].Tracks.Visual[0].Look!.Restore);
+        Assert.Equal(0.7, back.Films[0].Tracks.Visual[0].Look!.RestoreAmount);
     }
 
     [Fact]

@@ -15,6 +15,7 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | `beat_this.onnx` | beat_this `final0` beat/downbeat transformer | https://github.com/CPJKU/beat_this checkpoint `final0` (SHA256 of the `.ckpt`: `8c328b45...b8331`), exported by `export_beat_this.py` | MIT (code and weights; some training audio has limited licences, see the beat_this README) | 83 MB | `82f2ca7d8c390d5841920b5b102cba0d752478c004a5873931a55e59b645d03c` |
 | `beat_this_melfb_513x128.f32` | torchaudio mel filterbank used by beat_this (float32 LE, [513 freqs][128 mels]), dumped so the C# front end is identical | `export_beat_this.py` | MIT | 0.26 MB | `399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03` |
 | `realesrgan_x4v3.onnx` | Real-ESRGAN `realesr-general-x4v3` (SRVGGNetCompact, 32 conv, x4; general photos, also softens noise), dynamic H and W, exported by `export_realesrgan.py` (opset 17, max abs diff vs torch 4e-6) | https://github.com/xinntao/Real-ESRGAN release v0.2.5.0 `realesr-general-x4v3.pth` (SHA256 `8dc7edb9...6292`) | BSD-3-Clause (code and weights) | 4.9 MB | `c7093bae91097cd424f041a45e3cf8ffcdf0cf9a590f528bb0212f05322af91b` |
+| `gfpgan_v14.onnx` | GFPGAN v1.4 face restoration (StyleGAN2-clean decoder with SFT, 512x512 aligned face in, restored face out), deterministic (stored noise buffers), exported by `export_gfpgan.py` (opset 17, max abs diff vs torch 1.5e-5) | https://github.com/TencentARC/GFPGAN release v1.3.4 `GFPGANv1.4.pth` (SHA256 `e2cd4703...e5ad`); network code from the `gfpgan` pip package | Apache-2.0 (code and weights). CodeFormer was not used: its S-Lab licence is non-commercial | 325 MB | `8fa71ac5ca7d494467594d6637d3c6588b46ca9ccf4c0c2e5bdff9c182bf5643` |
 | `beat_this_reference.json` | Python reference beats/downbeats of the test songs (only for parity checks) | `export_beat_this.py <audio...>` | n/a | small | n/a |
 
 ## Shapes
@@ -27,6 +28,7 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | SFace | `data` float32 `[1,3,112,112]`, **RGB 0..255**, aligned crop (similarity transform to the 5 canonical points) | `fc1` `[1,128]` (cosine same-person threshold ~0.36) |
 | Silero VAD | `input` `[1,576]` (64 samples context + 512 new, 16 kHz mono), `state` `[2,1,128]`, `sr` int64 scalar | `output` `[1,1]` probability, `stateN` |
 | beat_this | `spect` float32 `[B,T,128]` (log-mel, 50 fps, any T; the C# code feeds 1500-frame chunks with 6-frame borders) | `beat` `[B,T]`, `downbeat` `[B,T]` (logits) |
+| GFPGAN v1.4 | `face` float32 `[1,3,512,512]`, RGB, **-1..1** (mean 0.5, std 0.5), the face aligned to the FFHQ 512 template (similarity transform of the 5 YuNet landmarks, see `FaceAlignment.Ffhq512`) | `restored` `[1,3,512,512]`, -1..1 |
 | Real-ESRGAN x4v3 | `image` float32 `[1,3,H,W]`, RGB 0..1 (the C# code feeds 256 px tiles with a 12 px border, clamped at the picture edges) | `upscaled` `[1,3,4H,4W]`, not clamped |
 
 ## Verification done

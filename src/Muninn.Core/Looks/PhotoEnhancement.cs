@@ -75,6 +75,49 @@ public static class UpscalePolicy
     }
 }
 
+/// <summary>Restores old or blurry portraits (implemented in Muninn.Analysis: classic dust / scratch removal and GFPGAN face restoration).</summary>
+public interface IPhotoRestorer
+{
+    /// <summary>True when the face model is installed (cleaning needs no model).</summary>
+    bool Available { get; }
+
+    /// <summary>The photo without dust specks and thin scratches (classic filter, cached).</summary>
+    Task<NormalizedAsset> CleanAsync(NormalizedAsset source, string cacheDir, CancellationToken ct);
+
+    /// <summary>Every face found is restored by the model and pasted back with a soft mask (<paramref name="amount"/> 0..1, cached).</summary>
+    Task<NormalizedAsset> RestoreFacesAsync(NormalizedAsset source, double amount, string cacheDir, CancellationToken ct);
+}
+
+/// <summary>What a clip's <see cref="Look.Restore"/> asks for.</summary>
+public static class RestorePolicy
+{
+    public const string Faces = "faces";
+    public const string Old = "old";
+
+    public static bool Wants(Clip clip)
+    {
+        return clip.Kind == ClipKind.Photo && clip.Look?.Restore is Faces or Old;
+    }
+
+    /// <summary>"Restaurar foto antigua": clean first, enlarge unless the clip says never, then restore the faces.</summary>
+    public static bool IsOld(Clip clip)
+    {
+        return clip.Look?.Restore == Old;
+    }
+
+    /// <summary>Blend of the restored faces, 0..1 (default 1), quantised to 0.05 so cache keys stay stable.</summary>
+    public static double Amount(Clip clip)
+    {
+        return Math.Round(Math.Clamp(clip.Look?.RestoreAmount ?? 1, 0, 1) * 20) / 20;
+    }
+}
+
+/// <summary>Process-wide default restorer, registered like <see cref="PhotoEnhancers"/>.</summary>
+public static class PhotoRestorers
+{
+    public static IPhotoRestorer? Default { get; set; }
+}
+
 /// <summary>Process-wide default upscaler; the CLI and the app server register theirs at start-up.</summary>
 public static class PhotoEnhancers
 {

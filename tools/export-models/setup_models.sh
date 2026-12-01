@@ -44,6 +44,15 @@ if [[ ! -f "$MODELS/realesrgan_x4v3.onnx" ]]; then
   "$PY" "$HERE/export_realesrgan.py" "$MODELS" "$TOOLS/dl/realesr-general-x4v3.pth"
 fi
 
+# 4 ter. GFPGAN v1.4 (Apache-2.0) -> ONNX: face restoration ("Restaurar foto"). The network definition comes from the `gfpgan` pip package (no deps, only its archs/ files are read).
+if [[ ! -f "$MODELS/gfpgan_v14.onnx" ]]; then
+  mkdir -p "$TOOLS/dl"
+  if [[ ! -f "$TOOLS/dl/GFPGANv1.4.pth" ]]; then curl -sSL --fail -o "$TOOLS/dl/GFPGANv1.4.pth" "https://github.com/TencentARC/GFPGAN/releases/download/v1.3.4/GFPGANv1.4.pth"; fi
+  echo "e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad  $TOOLS/dl/GFPGANv1.4.pth" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for GFPGANv1.4.pth" >&2; exit 1; }
+  if [[ ! -d "$TOOLS/dl/gfpgan-src/gfpgan" ]]; then uv pip install --python "$PY" --target "$TOOLS/dl/gfpgan-src" --no-deps gfpgan; fi
+  "$PY" "$HERE/export_gfpgan.py" "$MODELS" "$TOOLS/dl/GFPGANv1.4.pth" "$TOOLS/dl/gfpgan-src"
+fi
+
 # 5. CUDA 13 + cuDNN 9 runtime libraries for ONNX Runtime GPU 1.30 (from PyPI nvidia-* wheels; no system install needed)
 if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
   uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft

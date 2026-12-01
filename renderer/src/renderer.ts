@@ -94,13 +94,15 @@ vec3 photo(vec2 suv) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
     c = clamp(c + uSharpen * 1.5 * (c - b), 0.0, 1.0);
   }
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i < uRedEyeCount) {
       vec3 e = uRedEye[i];
       float d = length((suv - e.xy) * vec2(uTexSize.x / uTexSize.y, 1.0)) / max(e.z, 0.0001);
       float w = 1.0 - smoothstep(0.55, 1.0, d);
-      float target = min(c.r, 0.5 * (c.g + c.b)) * 0.85;
-      c.r = mix(c.r, target, w);
+      // Turn the red of the pupil into a dark neutral: how red a pixel is (against its own green and blue) decides how much of it changes, so skin is left alone.
+      float m = 0.5 * (c.g + c.b);
+      float redness = smoothstep(0.45, 0.75, (c.r - m) / (c.r + 0.01));
+      c = mix(c, vec3(min(c.r, m) * 0.85), w * redness);
     }
   }
   if (uDehaze > 0.0) {
@@ -771,7 +773,7 @@ export class FrameRenderer {
     if (geometryOnly) {
       return;
     }
-    const eyes = new Float32Array(12);
+    const eyes = new Float32Array(48);
     look.redEye.forEach((e, i) => {
       eyes[i * 3] = e.x;
       eyes[i * 3 + 1] = e.y;

@@ -53,6 +53,9 @@ export const RPC_METHODS = [
   'library.list',
   'library.preview',
   'library.use',
+  'look.faces',
+  'look.restoreInfo',
+  'look.restorePreview',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];

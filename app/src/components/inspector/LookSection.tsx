@@ -2,8 +2,10 @@ import type { Look } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { LookEditor } from '@/components/inspector/LookEditor';
+import { LookEditor, type FaceInfo } from '@/components/inspector/LookEditor';
+import type { RestorePair } from '@/components/inspector/RestorePanel';
 import { patchLook, setClipLooks, setFilmLook } from '@/lib/look';
+import type { RestoreMode } from 'muninn-renderer';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
@@ -19,11 +21,25 @@ interface UpscaleInfo {
   items: { clipId: string; width: number; height: number; scale: number }[];
 }
 
+const faceCache = new Map<string, Promise<FaceInfo>>();
+
+/** What the server sees in a photo (faces, eyes, red pupils), asked once per file. */
+function photoFaces(source: string): Promise<FaceInfo> {
+  let p = faceCache.get(source);
+  if (!p) {
+    p = rpc<FaceInfo>('look.faces', { source }).promise;
+    faceCache.set(source, p);
+    p.catch(() => faceCache.delete(source));
+  }
+  return p;
+}
+
 /** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
 export function LookSection({ session, ids, live }: { session: Session; ids: string[] | null; live: LiveLook }): React.JSX.Element | null {
   const { project, preview, edit } = session;
   const film = project.films[0];
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
+  const [faces, setFaces] = useState<{ source: string; info: FaceInfo } | null>(null);
   const clips = film?.tracks.visual ?? [];
   const targets = ids ? clips.filter((c) => ids.includes(c.id) && c.kind === 'photo') : [];
   const photos = clips.filter((c) => c.kind === 'photo');
@@ -43,6 +59,18 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     // The answer depends on the clips and the output size, not on every look tweak.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids?.join(','), outputKey, clips.length]);
+
+  const singleSource = ids && targets.length === 1 ? targets[0]?.source : undefined;
+  useEffect(() => {
+    if (!singleSource) {
+      return;
+    }
+    let alive = true;
+    void photoFaces(singleSource).then((info) => alive && setFaces({ source: singleSource, info })).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [singleSource]);
 
   if (!film || (ids && targets.length === 0)) {
     return null;
@@ -82,6 +110,10 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     }
   };
 
+  const restorePreview = async (mode: RestoreMode, amount: number): Promise<RestorePair> => {
+    return rpc<RestorePair>('look.restorePreview', { source: singleSource, mode, amount }).promise;
+  };
+
   return (
     <LookEditor
       key={ids ? targetIds.join(',') : 'film'}
@@ -95,6 +127,9 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
       onCompare={live.compare}
       onAuto={() => void auto()}
       onImportLut={() => void importLut()}
+      source={singleSource}
+      faces={singleSource && faces?.source === singleSource ? faces.info : null}
+      onRestorePreview={singleSource ? restorePreview : undefined}
       smallPhoto={small ? { width: small.width, height: small.height, available: upscale?.available ?? false } : null}
     />
   );

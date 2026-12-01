@@ -10,7 +10,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 |---|---|---|
 | 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
 | 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
-| 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6; falta el clic para marcar ojos rojos en la interfaz) |
+| 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6); ojos rojos (detección + editor con zoom) y restauración de caras / foto antigua hechos en el lote 3b (02/12/2026) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
 | 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
@@ -124,7 +124,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Mapa animado del viaje (Travel Maps) | D | ✅ (escena de mapa con línea animada y marcador (coche, avión, tren, barco, a pie o punto), 3 aspectos, dibujada sin conexión con Natural Earth y GeoNames; mapa detallado con teselas en línea solo si el proyecto lo activa; lote 2) | – | – |
 | Superposición de datos GPS / ruta en vídeo | – | 🟡 (el mapa del viaje sale de los EXIF de las fotos; falta leer GPX y ponerlo como minimapa sobre un vídeo; lote 2 hizo la escena de mapa) | Minimapa en una esquina con la misma función de dibujo; ruta desde GPX | M |
 | Temas y plantillas de estilo completas | D | 🟡 (3 estilos de ritmo y transiciones y, desde el lote 2, 24 estilos de texto con tipografía, color y animación; falta juntarlos en un tema único) | Tema = estilo de texto + transiciones + música; JSON | S |
-| Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | 🟡 (lote 3: ampliar con Real-ESRGAN; falta restaurar caras con GFPGAN) | Real-ESRGAN + restauración de caras GFPGAN | L |
+| Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | ✅ (lote 3b: ampliar con Real-ESRGAN, limpiar polvo y rayas, restaurar caras con GFPGAN; falta colorear) | Real-ESRGAN + restauración de caras GFPGAN | L |
 
 ## 6. Títulos y texto
 
