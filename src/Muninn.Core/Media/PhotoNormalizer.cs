@@ -14,15 +14,16 @@ public static class PhotoNormalizer
 {
     private const string CacheVersion = "p3";
 
-    public static async Task<NormalizedAsset> NormalizeAsync(string source, int maxSide, string cacheDir, CancellationToken cancellationToken = default)
+    public static async Task<NormalizedAsset> NormalizeAsync(string source, int maxSide, string cacheDir, CancellationToken cancellationToken = default, bool jpeg = false)
     {
-        var dir = System.IO.Path.Combine(cacheDir, "photos");
+        // jpeg = small lossy proxy for the editor (previews and thumbnails); the export always uses the PNG.
+        var dir = System.IO.Path.Combine(cacheDir, jpeg ? "photos-jpg" : "photos");
         Directory.CreateDirectory(dir);
-        var key = CacheKey(source, $"{CacheVersion}|{maxSide}");
-        var output = System.IO.Path.Combine(dir, key + ".png");
+        var key = CacheKey(source, $"{CacheVersion}|{maxSide}{(jpeg ? "|jpg" : string.Empty)}");
+        var output = System.IO.Path.Combine(dir, key + (jpeg ? ".jpg" : ".png"));
         if (File.Exists(output))
         {
-            return ReadPngSize(output);
+            return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
         var ext = System.IO.Path.GetExtension(source).ToLowerInvariant();
@@ -68,12 +69,14 @@ public static class PhotoNormalizer
         }
 
         filters.Add($"scale=w='if(gt(iw,ih),min({maxSide},iw),-2)':h='if(gt(iw,ih),-2,min({maxSide},ih))':flags=lanczos");
-        filters.Add("format=rgb24");
+        filters.Add(jpeg ? "format=yuvj420p" : "format=rgb24");
 
-        var partial = output + ".part.png";
+        var partial = output + (jpeg ? ".part.jpg" : ".part.png");
         await ProcessRunner.RunCheckedAsync(
             "ffmpeg",
-            new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
+            jpeg
+                ? new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-q:v", "4", partial }
+                : new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
             cancellationToken: cancellationToken).ConfigureAwait(false);
         File.Move(partial, output, overwrite: true);
         foreach (var leftover in Directory.GetFiles(dir, key + ".heif*.png"))
@@ -81,7 +84,51 @@ public static class PhotoNormalizer
             File.Delete(leftover);
         }
 
-        return ReadPngSize(output);
+        return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
+    }
+
+    /// <summary>Width and height from the first start-of-frame marker of a JPEG.</summary>
+    public static NormalizedAsset ReadJpegSize(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var b = new byte[4];
+        stream.ReadExactly(b, 0, 2);
+        while (stream.Read(b, 0, 1) == 1)
+        {
+            if (b[0] != 0xFF)
+            {
+                continue;
+            }
+
+            int marker;
+            do
+            {
+                marker = stream.ReadByte();
+            }
+            while (marker == 0xFF);
+            if (marker < 0)
+            {
+                break;
+            }
+
+            if (marker is 0xD8 or 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+            {
+                continue;
+            }
+
+            stream.ReadExactly(b, 0, 2);
+            var length = (b[0] << 8) | b[1];
+            if (marker is >= 0xC0 and <= 0xCF && marker is not (0xC4 or 0xC8 or 0xCC))
+            {
+                var data = new byte[5];
+                stream.ReadExactly(data, 0, 5);
+                return new NormalizedAsset(path, (data[3] << 8) | data[4], (data[1] << 8) | data[2]);
+            }
+
+            stream.Seek(length - 2, SeekOrigin.Current);
+        }
+
+        throw new InvalidDataException($"Not a JPEG with a frame header: {path}");
     }
 
     public static int ReadOrientation(string path)

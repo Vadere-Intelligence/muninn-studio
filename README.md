@@ -4,7 +4,7 @@ Muninn is named after one of Odin's two ravens, the one of memory: it keeps your
 
 Personal app to turn photos, videos and music into a film — with random transitions, beat-synced cuts, AI-assisted editing, multiple audio tracks and Blu-ray discs with menus.
 
-Status: phase 0/3 (CLI prototype with local AI montage and Blu-ray discs with menus). See [docs/PLAN.md](docs/PLAN.md) (Spanish).
+Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus); phase 2 started (desktop app: create, preview in real time, export MP4). See [docs/PLAN.md](docs/PLAN.md) (Spanish).
 
 ## Layout
 
@@ -14,7 +14,9 @@ Status: phase 0/3 (CLI prototype with local AI montage and Blu-ray discs with me
 | `src/Muninn.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
 | `src/Muninn.Disc` | Blu-ray: compliant H.264/AC-3 encode, Spanish menu artwork (Skia), OpenBDAuth project writer and headless export, simulator checks |
 | `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
-| `tests/*` | xUnit tests (Core, Analysis, Disc) |
+| `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](docs/APP_API.md) |
+| `app/` | Desktop app: Electron + Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui. Live preview with the same WebGL2 renderer as the export (imports `renderer/`) |
+| `tests/*` | xUnit tests (Core, Analysis, Disc, Server) and vitest (renderer, app) |
 | `renderer/` | TypeScript (npm workspace): WebGL2 renderer + headless Electron exporter. Consumes the render plan JSON, contains no montage logic |
 | `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `muninn disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
 | `scripts/make-fixtures.py` | synthetic photos/videos/songs for tests (written to `fixtures/`, gitignored) |
@@ -41,6 +43,18 @@ npm test               # vitest (renderer) + xUnit (core)
 ```
 
 `npm run build -w renderer` also regenerates the transition library from `gl-transitions` (`renderer/src/transitions.generated.ts` and `src/Muninn.Core/Data/transitions.json`).
+
+## Desktop app
+
+```bash
+export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
+./muninn-app            # builds what is missing, then opens the app
+npm run app:dev         # development: Vite with hot reload + Electron
+npm run app:build       # renderer bundle, .NET server (Release) and the app
+node app/scripts/review.mjs --songs 4 [--export]   # drives the real app with Playwright and saves screenshots to out/review/app/
+```
+
+The flow is three steps: drop the photo folder, add the songs, press "Crear película". Style, photo and transition times and the opening slide are under "Ajustes". The editor plays the film in real time (space bar = play/pause, Ctrl+S saves, Ctrl+E exports; the arrows move 5 s, Shift+arrows move one scene). Exporting makes an MP4 at Full HD or 4K.
 
 ## Run
 

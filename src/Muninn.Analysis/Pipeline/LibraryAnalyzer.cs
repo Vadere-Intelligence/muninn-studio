@@ -28,6 +28,9 @@ public sealed class AnalysisOptions
     public DuplicateGrouper.Thresholds Duplicates { get; set; } = new();
 }
 
+/// <summary>Progress of <see cref="LibraryAnalyzer.Analyze"/>: stage id (hashing, photos, people, duplicates, videos, places), items done, items in the stage, and the file being worked on.</summary>
+public sealed record AnalysisProgress(string Stage, int Done, int Total, string? Current);
+
 /// <summary>Analyses a media folder end to end and produces the <see cref="AnalysisDocument"/>.</summary>
 public sealed class LibraryAnalyzer : IDisposable
 {
@@ -47,6 +50,12 @@ public sealed class LibraryAnalyzer : IDisposable
     public OnnxRuntimeFactory Factory => _factory;
 
     public Action<string>? Log { get; set; }
+
+    /// <summary>Structured progress for a UI (optional).</summary>
+    public Action<AnalysisProgress>? Progress { get; set; }
+
+    /// <summary>Checked between work items; cancels the analysis with an <see cref="OperationCanceledException"/>.</summary>
+    public CancellationToken CancellationToken { get; set; }
 
     private PhotoAnalyzer Photos => _photoAnalyzer ??= new PhotoAnalyzer(_factory);
 
@@ -70,7 +79,10 @@ public sealed class LibraryAnalyzer : IDisposable
 
         // 1. hashes
         var hashes = new ConcurrentDictionary<string, string>();
-        Parallel.ForEach(photoFiles.Concat(videoFiles), new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism }, f =>
+        var hashTotal = photoFiles.Count + videoFiles.Count;
+        var hashed = 0;
+        Progress?.Invoke(new AnalysisProgress("hashing", 0, hashTotal, null));
+        Parallel.ForEach(photoFiles.Concat(videoFiles), new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
         {
             try
             {
@@ -79,6 +91,12 @@ public sealed class LibraryAnalyzer : IDisposable
             catch (Exception ex)
             {
                 errors.Add($"{f}: hashing failed: {ex.Message}");
+            }
+
+            var n = Interlocked.Increment(ref hashed);
+            if (n % 8 == 0 || n == hashTotal)
+            {
+                Progress?.Invoke(new AnalysisProgress("hashing", n, hashTotal, f));
             }
         });
 
@@ -107,8 +125,10 @@ public sealed class LibraryAnalyzer : IDisposable
 
         var swPhotos = Stopwatch.StartNew(); // steady-state throughput: model loading excluded
 
+        Progress?.Invoke(new AnalysisProgress("photos", 0, todo.Count, null));
         for (var i = 0; i < todo.Count; i += 32)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             var chunk = todo.Skip(i).Take(32).ToList();
             var prepared = new ConcurrentBag<PhotoAnalyzer.Prepared>();
             Parallel.ForEach(chunk, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism }, f =>
@@ -138,6 +158,7 @@ public sealed class LibraryAnalyzer : IDisposable
 
             analysed += chunk.Count;
             Log?.Invoke($"  photos {analysed}/{todo.Count}");
+            Progress?.Invoke(new AnalysisProgress("photos", analysed, todo.Count, list.Count > 0 ? list[^1].Path : null));
         }
 
         swPhotos.Stop();
@@ -189,9 +210,12 @@ public sealed class LibraryAnalyzer : IDisposable
         }
 
         // 4. people
+        CancellationToken.ThrowIfCancellationRequested();
+        Progress?.Invoke(new AnalysisProgress("people", 0, 1, null));
         ClusterPeople(doc, rawById);
 
         // 5. duplicates
+        Progress?.Invoke(new AnalysisProgress("duplicates", 0, 1, null));
         var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, p.TakenAt)).ToList();
         var groups = DuplicateGrouper.Group(dupItems, _options.Duplicates);
         var photoIndex = doc.Photos.ToDictionary(p => p.Id);
@@ -224,8 +248,12 @@ public sealed class LibraryAnalyzer : IDisposable
         if (videoFiles.Count > 0)
         {
             _videoAnalyzer ??= new VideoAnalyzer(Photos, _factory);
-            foreach (var f in videoFiles.Where(hashes.ContainsKey))
+            var videoDone = 0;
+            var videoList = videoFiles.Where(hashes.ContainsKey).ToList();
+            foreach (var f in videoList)
             {
+                CancellationToken.ThrowIfCancellationRequested();
+                Progress?.Invoke(new AnalysisProgress("videos", videoDone++, videoList.Count, f));
                 try
                 {
                     var cached = _options.UseCache ? _cache.TryGetVideo(hashes[f]) : null;
@@ -245,6 +273,8 @@ public sealed class LibraryAnalyzer : IDisposable
                 }
             }
         }
+
+        Progress?.Invoke(new AnalysisProgress("places", 0, 1, null));
 
         // 7. town names (offline GeoNames; resolved here, not cached, so installing the data later takes effect without re-analysing)
         ResolveTowns(doc);

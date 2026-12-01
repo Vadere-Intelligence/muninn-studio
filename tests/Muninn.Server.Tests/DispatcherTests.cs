@@ -1,0 +1,176 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Muninn.Core.Model;
+using Muninn.Server;
+
+namespace Muninn.Server.Tests;
+
+public sealed class DispatcherTests : IDisposable
+{
+    private readonly List<string> _lines = new();
+    private readonly RpcDispatcher _rpc;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-server-tests-" + Guid.NewGuid().ToString("N"));
+
+    public DispatcherTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _rpc = new RpcDispatcher(line =>
+        {
+            lock (_lines)
+            {
+                _lines.Add(line);
+            }
+        });
+        new AppMethods(Path.Combine(_dir, "cache")).Register(_rpc);
+        _rpc.Register("test.echo", ctx => Task.FromResult<object?>(new { echo = ctx.Get<JsonElement>().GetProperty("value").GetString() }));
+        _rpc.Register("test.progress", ctx =>
+        {
+            ctx.Notify("progress", new { requestId = ctx.Id, task = "test", stage = "one", done = 1, total = 2 });
+            return Task.FromResult<object?>("ok");
+        });
+        _rpc.Register("test.wait", async ctx =>
+        {
+            await Task.Delay(Timeout.Infinite, ctx.Cancellation);
+            return null;
+        });
+        _rpc.Register("test.boom", _ => throw new InvalidOperationException("boom"));
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
+
+    private List<JsonObject> Sent()
+    {
+        lock (_lines)
+        {
+            return _lines.Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        }
+    }
+
+    [Fact]
+    public async Task Request_returns_result_with_the_same_id()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":7,"method":"test.echo","params":{"value":"hola"}}""");
+        var reply = Assert.Single(Sent());
+        Assert.Equal(7, reply["id"]!.GetValue<int>());
+        Assert.Equal("hola", reply["result"]!["echo"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Unknown_method_is_32601()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"nope"}""");
+        Assert.Equal(-32601, Assert.Single(Sent())["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Invalid_json_is_32700_with_null_id()
+    {
+        await _rpc.HandleLineAsync("{not json");
+        var reply = Assert.Single(Sent());
+        Assert.Equal(-32700, reply["error"]!["code"]!.GetValue<int>());
+        Assert.Null(reply["id"]);
+    }
+
+    [Fact]
+    public async Task Missing_or_invalid_params_are_32602()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.open"}""");
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":2,"method":"project.open","params":{"path":"/definitely/not/here.json"}}""");
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":3,"method":"media.thumbnail","params":{"path":42}}""");
+        Assert.All(Sent(), m => Assert.Equal(-32602, m["error"]!["code"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public async Task Notification_without_id_gets_no_reply()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","method":"test.echo","params":{"value":"x"}}""");
+        Assert.Empty(Sent());
+    }
+
+    [Fact]
+    public async Task Handler_exception_is_32000_and_the_server_keeps_working()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"test.boom"}""");
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":2,"method":"test.echo","params":{"value":"still alive"}}""");
+        var sent = Sent();
+        Assert.Equal(-32000, sent[0]["error"]!["code"]!.GetValue<int>());
+        Assert.Equal("boom", sent[0]["error"]!["message"]!.GetValue<string>());
+        Assert.Equal("still alive", sent[1]["result"]!["echo"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Notifications_are_sent_before_the_result()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":"abc","method":"test.progress"}""");
+        var sent = Sent();
+        Assert.Equal(2, sent.Count);
+        Assert.Equal("progress", sent[0]["method"]!.GetValue<string>());
+        Assert.Null(sent[0]["id"]);
+        Assert.Equal(2, sent[0]["params"]!["total"]!.GetValue<int>());
+        Assert.Equal("ok", sent[1]["result"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Cancel_notification_stops_a_request_in_flight()
+    {
+        var running = _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":5,"method":"test.wait"}""");
+        await Task.Delay(100);
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","method":"$/cancel","params":{"id":5}}""");
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(-32800, Assert.Single(Sent())["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Server_info_lists_the_methods_of_the_contract()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"server.info"}""");
+        var methods = Sent()[0]["result"]!["methods"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        foreach (var m in new[] { "project.new", "project.open", "project.save", "project.retime", "media.list", "media.thumbnail", "preview.prepare", "render.start", "render.cancel" })
+        {
+            Assert.Contains(m, methods);
+        }
+    }
+
+    [Fact]
+    public async Task Save_then_open_round_trips_the_project_and_returns_a_plan()
+    {
+        var clip = new Clip { Id = "c001", Kind = ClipKind.Photo, Source = "/x/a.jpg", SourceWidth = 4000, SourceHeight = 3000, Duration = 4, Fit = FitMode.Cover };
+        var film = new Film { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = new List<Clip> { clip } } };
+        var project = new Project { Name = "Prueba", Films = new List<Film> { film } };
+        var path = Path.Combine(_dir, "p.json");
+        var save = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "project.save",
+            ["params"] = new JsonObject { ["path"] = path, ["project"] = JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options)) },
+        };
+        await _rpc.HandleLineAsync(save.ToJsonString());
+        Assert.True(File.Exists(path));
+        var quoted = JsonSerializer.Serialize(path);
+        await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"project.open\",\"params\":{\"path\":" + quoted + "}}");
+        var reply = Sent()[1]["result"]!;
+        Assert.Equal("Prueba", reply["project"]!["name"]!.GetValue<string>());
+        Assert.Equal(100, reply["plan"]!["totalFrames"]!.GetValue<int>());
+        Assert.Equal("c001", reply["plan"]!["clips"]![0]!["id"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task New_project_rejects_a_missing_folder_and_empty_songs()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.new","params":{"mediaFolder":"/no/such/folder","songs":["/a.mp3"]}}""");
+        var dir = JsonSerializer.Serialize(_dir);
+        await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"project.new\",\"params\":{\"mediaFolder\":" + dir + ",\"songs\":[]}}");
+        Assert.All(Sent(), m => Assert.Equal(-32602, m["error"]!["code"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public async Task Render_cancel_without_a_render_is_harmless()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"render.cancel"}""");
+        Assert.False(Sent()[0]["result"]!["cancelled"]!.GetValue<bool>());
+    }
+}

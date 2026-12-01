@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "muninn-renderer": "bin/muninn-renderer.mjs" },
+  "bin": {
+    "muninn-renderer": "bin/muninn-renderer.mjs"
+  },
   "scripts": {
     "vendor": "node scripts/vendor-transitions.mjs",
     "build": "npm run vendor && tsc --noEmit && node scripts/build.mjs",
@@ -17,5 +19,9 @@
     "gl-transitions": "^1.43.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
+  },
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

@@ -1,0 +1,28 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { MuninnApi, RpcEvent } from '../shared/api';
+
+const api: MuninnApi = {
+  call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
+  cancel: (callId) => ipcRenderer.send('rpc:cancel', callId),
+  onEvent: (listener) => {
+    const handler = (_event: unknown, payload: RpcEvent): void => listener(payload);
+    ipcRenderer.on('rpc:event', handler);
+    return () => ipcRenderer.removeListener('rpc:event', handler);
+  },
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  pickFolder: () => ipcRenderer.invoke('dialog:folder'),
+  pickSongs: () => ipcRenderer.invoke('dialog:songs'),
+  pickProject: () => ipcRenderer.invoke('dialog:project'),
+  pickProjectSavePath: (defaultName) => ipcRenderer.invoke('dialog:save-project', defaultName),
+  pickExportPath: (defaultName) => ipcRenderer.invoke('dialog:save-export', defaultName),
+  classify: (paths) => ipcRenderer.invoke('fs:classify', paths),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  showInFolder: (p) => ipcRenderer.send('shell:show', p),
+  recent: {
+    list: () => ipcRenderer.invoke('recent:list'),
+    add: (entry) => ipcRenderer.invoke('recent:add', entry),
+    remove: (p) => ipcRenderer.invoke('recent:remove', p),
+  },
+};
+
+contextBridge.exposeInMainWorld('muninn', api);

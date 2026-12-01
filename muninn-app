@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Starts the desktop app. Builds what is missing first (renderer bundle, .NET server, app).
+# If npm is not installed system-wide: export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$here"
+[ -d node_modules ] || npm install
+[ -f renderer/dist/main.cjs ] || npm run build -w renderer
+[ -f src/Muninn.Server/bin/Release/net10.0/muninn-server.dll ] || dotnet build src/Muninn.Server -c Release
+[ -f app/dist/index.html ] || npm run build -w app
+exec node_modules/electron/dist/electron --no-sandbox "$here/app" "$@"

@@ -1,0 +1,193 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/bricolage-grotesque';
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Muninn: ink-blue darkness, one projector-lamp amber. Dark is the default; light follows the system or the toggle. */
+:root {
+  color-scheme: dark;
+  --background: #0a0c11;
+  --surface: #11141b;
+  --raised: #181c26;
+  --border: #252a37;
+  --foreground: #eceef3;
+  --muted-foreground: #9aa1b3;
+  --accent: #f4b24b;
+  --accent-foreground: #1a1204;
+  --accent-text: #f4b24b;
+  --destructive: #ff7b7b;
+  --ring: #f4b24b;
+  --glow-opacity: 0.55;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --background: #f1f3f7;
+    --surface: #ffffff;
+    --raised: #e7ebf2;
+    --border: #d3d9e4;
+    --foreground: #11141b;
+    --muted-foreground: #4b5367;
+    --accent: #f0a22e;
+    --accent-foreground: #1d1300;
+    --accent-text: #8a5300;
+    --destructive: #b42318;
+    --ring: #b86e00;
+    --glow-opacity: 0.16;
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --background: #f1f3f7;
+  --surface: #ffffff;
+  --raised: #e7ebf2;
+  --border: #d3d9e4;
+  --foreground: #11141b;
+  --muted-foreground: #4b5367;
+  --accent: #f0a22e;
+  --accent-foreground: #1d1300;
+  --accent-text: #8a5300;
+  --destructive: #b42318;
+  --ring: #b86e00;
+  --glow-opacity: 0.16;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-text: var(--accent-text);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Geist Variable', ui-sans-serif, sans-serif;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+    font-variation-settings: 'wdth' 90;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.screen-in {
+  animation: screen-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pop-in {
+  animation: pop-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.breathe {
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Thin scrollbars that match the dark UI. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+  background-clip: content-box;
+  border: 2px solid transparent;
+}

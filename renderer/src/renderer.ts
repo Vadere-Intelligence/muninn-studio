@@ -10,6 +10,11 @@ export interface MediaProvider {
   loadImage(clip: PlanClip): Promise<TexImageSource>;
   /** RGBA pixels (asset size) of a video clip at a local frame. */
   getVideoFrame(clip: PlanClip, localFrame: number): Promise<{ data: Uint8Array; width: number; height: number }>;
+  /**
+   * Optional, live preview: a decoded video element / bitmap to upload directly (no pixel copy through JS). Return null to fall back to
+   * `getVideoFrame`. The source must show the clip at `localFrame` when this resolves.
+   */
+  getVideoSource?(clip: PlanClip, localFrame: number): Promise<{ source: TexImageSource; width: number; height: number } | null>;
   /** The clip is no longer needed. */
   release(clip: PlanClip): void;
   /** Hint: these clips start soon. */
@@ -233,6 +238,15 @@ export class FrameRenderer {
     this.release(state, media);
   }
 
+  /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
+  present(): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, this.width, this.height, 0, 0, this.width, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
   readPixelsSync(): Uint8Array {
     const gl = this.gl;
     const out = new Uint8Array(this.width * this.height * 4);
@@ -415,6 +429,24 @@ export class FrameRenderer {
       return pending;
     }
 
+    const live = media.getVideoSource ? await media.getVideoSource(clip, localFrame) : null;
+    if (live) {
+      let existing = this.clipTextures.get(clip.id);
+      if (!existing || existing.width !== live.width || existing.height !== live.height) {
+        if (existing) {
+          gl.deleteTexture(existing.tex);
+        }
+        existing = { tex: this.createTexture(live.width, live.height, live.source), width: live.width, height: live.height, video: true };
+        this.clipTextures.set(clip.id, existing);
+        return existing;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, existing.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, live.source);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      return existing;
+    }
+
     const frame = await media.getVideoFrame(clip, localFrame);
     let entry = this.clipTextures.get(clip.id);
     if (!entry || entry.width !== frame.width || entry.height !== frame.height) {
@@ -586,6 +618,19 @@ export class FrameRenderer {
     const horizon = state.frame + Math.round(fps * 2);
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
     media.prefetch(upcoming);
+  }
+
+  /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
+  retainOnly(keep: Set<string>, media: MediaProvider): void {
+    const gl = this.gl;
+    for (const clip of this.plan.clips) {
+      const entry = this.clipTextures.get(clip.id);
+      if (entry && !keep.has(clip.id)) {
+        gl.deleteTexture(entry.tex);
+        this.clipTextures.delete(clip.id);
+        media.release(clip);
+      }
+    }
   }
 
   /** Free textures of clips that are over. */

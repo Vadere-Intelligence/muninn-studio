@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { baseName, clock, plural, songTitle } from '../src/lib/format';
+import { spread } from '../src/lib/media';
+import { errorMessage, fileUrl, isCancelled } from '../src/lib/rpc';
+
+describe('format', () => {
+  it('formats clock times', () => {
+    expect(clock(0)).toBe('0:00');
+    expect(clock(65.9)).toBe('1:05');
+    expect(clock(3725)).toBe('1:02:05');
+  });
+  it('builds readable names', () => {
+    expect(baseName('/a/b/c.mp3')).toBe('c.mp3');
+    expect(songTitle('/music/Mi_viaje - 2.mp3')).toBe('Mi viaje - 2');
+    expect(plural(1, 'foto', 'fotos')).toBe('1 foto');
+    expect(plural(3, 'foto', 'fotos')).toBe('3 fotos');
+  });
+});
+
+describe('media helpers', () => {
+  it('spreads picks over the whole list', () => {
+    const items = Array.from({ length: 100 }, (_, i) => i);
+    const picks = spread(items, 4);
+    expect(picks).toEqual([0, 25, 50, 75]);
+    expect(spread([1, 2], 5)).toEqual([1, 2]);
+  });
+});
+
+describe('rpc helpers', () => {
+  it('encodes cache paths for the file protocol', () => {
+    expect(fileUrl('/home/u/.cache/muninn/app/a b#1.jpg')).toBe('muninn-file://local/home/u/.cache/muninn/app/a%20b%231.jpg');
+  });
+  it('recognises cancellation and strips the IPC wrapper', () => {
+    expect(isCancelled(new Error("Error invoking remote method 'rpc:call': Error: Cancelled."))).toBe(true);
+    expect(isCancelled(new Error('boom'))).toBe(false);
+    expect(errorMessage(new Error("Error invoking remote method 'rpc:call': Error: The folder does not exist"))).toBe('The folder does not exist');
+  });
+});

@@ -1,0 +1,153 @@
+using Muninn.Analysis.Pipeline;
+using Muninn.Analysis.Runtime;
+using Muninn.Core.Directing;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+using CoreBeats = Muninn.Core.Beats;
+
+namespace Muninn.Analysis.Integration;
+
+/// <summary>What a UI asks for when it creates a project (the same knobs as <c>muninn auto</c>).</summary>
+public sealed record AutoRequest
+{
+    public required string MediaFolder { get; init; }
+    public required IReadOnlyList<string> Songs { get; init; }
+    public string Style { get; init; } = "soft";
+    public long Seed { get; init; } = 1;
+    public Timing? Timing { get; init; }
+
+    /// <summary>"auto" (default) or "off".</summary>
+    public string Intro { get; init; } = "auto";
+    public string? Name { get; init; }
+    public string Resolution { get; init; } = "1080p";
+    public string Fps { get; init; } = "25";
+    public double? TargetDuration { get; init; }
+    public bool UseAi { get; init; } = true;
+    public string? AiCache { get; init; }
+    public string CacheDir { get; init; } = "cache";
+}
+
+/// <summary>A progress step of <see cref="AutoMontage.BuildAsync"/>: stage id, items done / total, and the file being handled.</summary>
+public sealed record MontageProgress(string Stage, int Done, int Total, string? Current);
+
+/// <summary>Library + songs -> project: probing, local AI analysis, beat analysis and the director. Shared by the CLI-like callers (the app server).</summary>
+public static class AutoMontage
+{
+    public static async Task<Project> BuildAsync(AutoRequest request, Action<MontageProgress>? progress, Action<string>? log, CancellationToken ct)
+    {
+        var mediaDir = Path.GetFullPath(request.MediaFolder);
+        if (!Directory.Exists(mediaDir))
+        {
+            throw new DirectoryNotFoundException($"The media folder does not exist: {mediaDir}");
+        }
+
+        if (request.Songs.Count == 0)
+        {
+            throw new ArgumentException("At least one song is needed.");
+        }
+
+        foreach (var song in request.Songs)
+        {
+            if (!File.Exists(song))
+            {
+                throw new FileNotFoundException($"Song not found: {song}", song);
+            }
+        }
+
+        progress?.Invoke(new MontageProgress("probing", 0, 1, null));
+        var files = MediaProbe.FindMedia(mediaDir).ToList();
+        if (files.Count == 0)
+        {
+            throw new InvalidOperationException("No photos or videos found in the folder.");
+        }
+
+        var probed = new ProbedMedia[files.Count];
+        var probedCount = 0;
+        await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
+        {
+            probed[i] = await MediaProbe.ProbeAsync(files[i], request.CacheDir, token).ConfigureAwait(false);
+            var n = Interlocked.Increment(ref probedCount);
+            progress?.Invoke(new MontageProgress("probing", n, files.Count, files[i]));
+        }).ConfigureAwait(false);
+        var items = probed.Select(MediaProbe.ToMediaItem).ToList();
+
+        DirectorInsights? insights = null;
+        var factory = new OnnxRuntimeFactory(ComputeMode.Auto);
+        if (request.UseAi)
+        {
+            using var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = factory.Mode, CacheDirectory = request.AiCache })
+            {
+                Log = log,
+                CancellationToken = ct,
+                Progress = p => progress?.Invoke(new MontageProgress(p.Stage, p.Done, p.Total, p.Current)),
+            };
+            var doc = await Task.Run(() => analyzer.Analyze(mediaDir), ct).ConfigureAwait(false);
+            insights = DirectorBridge.ToInsights(doc);
+        }
+
+        var songs = new List<SongInput>();
+        for (var i = 0; i < request.Songs.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = Path.GetFullPath(request.Songs[i]);
+            progress?.Invoke(new MontageProgress("music", i, request.Songs.Count, file));
+            songs.Add(await LoadSongAsync(file, request.UseAi, factory, request.AiCache, log, ct).ConfigureAwait(false));
+        }
+
+        progress?.Invoke(new MontageProgress("directing", 0, 1, null));
+        var name = string.IsNullOrWhiteSpace(request.Name) ? Path.GetFileName(mediaDir.TrimEnd(Path.DirectorySeparatorChar)) : request.Name!;
+        var options = new DirectorOptions
+        {
+            Timing = request.Timing ?? new Timing(),
+            Seed = request.Seed,
+            Style = request.Style,
+            Output = new OutputSettings { Fps = Fps.Parse(request.Fps) }.WithResolution(request.Resolution),
+            TargetDuration = request.TargetDuration,
+            ProjectName = name,
+            FilmName = name,
+            Insights = insights,
+            Intro = request.Intro != "off",
+        };
+        var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
+        progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        return project;
+    }
+
+    /// <summary>Re-fits photo and transition times (the project's <c>films[].timing</c>, or <paramref name="timing"/>) to the music without running the director again.</summary>
+    public static async Task<Project> RetimeAsync(Project project, Timing? timing, double? targetDuration, bool useAi, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        var files = project.Films
+            .SelectMany(f => f.Tracks.Audio.Where(a => a.Kind == AudioTrackKind.Music).SelectMany(a => a.Songs.Select(s => s.File)))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var factory = new OnnxRuntimeFactory(ComputeMode.Auto);
+        var songs = new Dictionary<string, SongInput>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            songs[file] = await LoadSongAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
+        }
+
+        return Retimer.Retime(project, file => songs[file], timing, targetDuration);
+    }
+
+    private static async Task<SongInput> LoadSongAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        var duration = await MediaProbe.ProbeAudioDurationAsync(file, ct).ConfigureAwait(false);
+        CoreBeats.BeatAnalysis? beats = null;
+        if (useAi)
+        {
+            try
+            {
+                using var music = new CachedMusicAnalysis(factory, aiCache) { Log = log };
+                beats = DirectorBridge.ToCore(await Task.Run(() => music.Analyze(file), ct).ConfigureAwait(false));
+                beats.Validate();
+            }
+            catch (FileNotFoundException ex)
+            {
+                log?.Invoke($"beat model not available ({ex.Message}); using the fixed grid");
+            }
+        }
+
+        return new SongInput(file, duration, beats);
+    }
+}

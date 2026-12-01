@@ -1,0 +1,236 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Muninn.Core.Model;
+
+namespace Muninn.Server;
+
+/// <summary>JSON options of the wire: the project JSON conventions (camelCase, kebab-case enums), compact.</summary>
+public static class RpcJson
+{
+    public static readonly JsonSerializerOptions Options = Create();
+
+    private static JsonSerializerOptions Create()
+    {
+        var options = new JsonSerializerOptions(ProjectJson.Options) { WriteIndented = false };
+        return options;
+    }
+}
+
+/// <summary>A JSON-RPC error with its code (-32601 unknown method, -32602 invalid params, -32000 application error).</summary>
+public sealed class RpcException : Exception
+{
+    public RpcException(int code, string message, object? data = null)
+        : base(message)
+    {
+        Code = code;
+        Data = data;
+    }
+
+    public int Code { get; }
+
+    public new object? Data { get; }
+}
+
+/// <summary>What a handler gets: its params, a way to send notifications and the cancellation token of the request.</summary>
+public sealed class RpcContext
+{
+    private readonly Action<string, object> _notify;
+
+    public RpcContext(JsonElement parameters, object? id, Action<string, object> notify, CancellationToken cancellation)
+    {
+        Params = parameters;
+        Id = id;
+        _notify = notify;
+        Cancellation = cancellation;
+    }
+
+    public JsonElement Params { get; }
+
+    public object? Id { get; }
+
+    public CancellationToken Cancellation { get; }
+
+    /// <summary>Sends a notification (no reply expected) to the client.</summary>
+    public void Notify(string method, object payload)
+    {
+        _notify(method, payload);
+    }
+
+    public T Get<T>()
+    {
+        if (Params.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            throw new RpcException(-32602, "Missing params.");
+        }
+
+        try
+        {
+            return Params.Deserialize<T>(RpcJson.Options) ?? throw new RpcException(-32602, "Empty params.");
+        }
+        catch (JsonException ex)
+        {
+            throw new RpcException(-32602, "Invalid params: " + ex.Message);
+        }
+    }
+}
+
+public delegate Task<object?> RpcHandler(RpcContext context);
+
+/// <summary>
+/// JSON-RPC 2.0 over newline-delimited JSON. Requests run concurrently; <c>$/cancel</c> {id} cancels one in flight. Everything written
+/// goes through <c>write</c> (one line per message), serialised by a lock.
+/// </summary>
+public sealed class RpcDispatcher
+{
+    private readonly Dictionary<string, RpcHandler> _handlers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CancellationTokenSource> _inFlight = new(StringComparer.Ordinal);
+    private readonly object _lock = new();
+    private readonly Action<string> _write;
+
+    public RpcDispatcher(Action<string> write)
+    {
+        _write = write;
+    }
+
+    public void Register(string method, RpcHandler handler)
+    {
+        _handlers[method] = handler;
+    }
+
+    public IReadOnlyCollection<string> Methods => _handlers.Keys;
+
+    public void Notify(string method, object payload)
+    {
+        Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method, ["params"] = JsonSerializer.SerializeToNode(payload, RpcJson.Options) });
+    }
+
+    /// <summary>Handles one line. The reply (if the message is a request) is written when the handler finishes.</summary>
+    public async Task HandleLineAsync(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return;
+        }
+
+        JsonObject message;
+        try
+        {
+            message = JsonNode.Parse(line) as JsonObject ?? throw new JsonException("The message is not a JSON object.");
+        }
+        catch (JsonException ex)
+        {
+            SendError(null, -32700, "Parse error: " + ex.Message);
+            return;
+        }
+
+        var idNode = message["id"];
+        var hasId = message.ContainsKey("id") && idNode is not null;
+        var method = message["method"]?.GetValue<string>();
+        if (method is null)
+        {
+            if (hasId)
+            {
+                SendError(idNode, -32600, "Invalid request: no method.");
+            }
+
+            return;
+        }
+
+        var parameters = message["params"] is { } p ? JsonSerializer.SerializeToElement(p) : default;
+
+        if (method == "$/cancel")
+        {
+            var target = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("id", out var t) ? t.ToString() : null;
+            lock (_lock)
+            {
+                if (target is not null && _inFlight.TryGetValue(target, out var cts))
+                {
+                    cts.Cancel();
+                }
+            }
+
+            return;
+        }
+
+        if (!_handlers.TryGetValue(method, out var handler))
+        {
+            if (hasId)
+            {
+                SendError(idNode, -32601, $"Method not found: {method}");
+            }
+
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        var key = hasId ? idNode!.ToJsonString() : null;
+        if (key is not null)
+        {
+            lock (_lock)
+            {
+                _inFlight[key] = cancellation;
+            }
+        }
+
+        try
+        {
+            var context = new RpcContext(parameters, hasId ? idNode!.ToJsonString() : null, Notify, cancellation.Token);
+            var result = await handler(context).ConfigureAwait(false);
+            if (hasId)
+            {
+                Send(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = idNode!.DeepClone(), ["result"] = JsonSerializer.SerializeToNode(result, RpcJson.Options) });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (hasId)
+            {
+                SendError(idNode, -32800, "Cancelled.");
+            }
+        }
+        catch (RpcException ex)
+        {
+            if (hasId)
+            {
+                SendError(idNode, ex.Code, ex.Message, ex.Data);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (hasId)
+            {
+                SendError(idNode, -32000, ex.Message, new { type = ex.GetType().Name });
+            }
+        }
+        finally
+        {
+            if (key is not null)
+            {
+                lock (_lock)
+                {
+                    _inFlight.Remove(key);
+                }
+            }
+        }
+    }
+
+    private void SendError(JsonNode? id, int code, string message, object? data = null)
+    {
+        var error = new JsonObject { ["code"] = code, ["message"] = message };
+        if (data is not null)
+        {
+            error["data"] = JsonSerializer.SerializeToNode(data, RpcJson.Options);
+        }
+
+        Send(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["error"] = error });
+    }
+
+    private void Send(JsonObject message)
+    {
+        var text = message.ToJsonString(RpcJson.Options);
+        lock (_lock)
+        {
+            _write(text);
+        }
+    }
+}
