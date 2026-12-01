@@ -1,6 +1,6 @@
 # Analysis output format (version 1)
 
-JSON, UTF-8, `System.Text.Json` camelCase, nulls omitted, times in seconds unless stated. Produced by `photostory-analysis` (`Photostory.Analysis.Tool`)
+JSON, UTF-8, `System.Text.Json` camelCase, nulls omitted, times in seconds unless stated. Produced by `photostory analyze` (`Photostory.Cli`, which replaced the separate `Photostory.Analysis.Tool`)
 and by `LibraryAnalyzer` / `MusicAnalyzer` in `Photostory.Analysis`. DTOs: `Contract/AnalysisDocument.cs`.
 
 ## 1. `analysis.json` (one per media library)
@@ -77,12 +77,17 @@ The best of a group maximises `quality` + people terms (more faces up to 4: +0.1
 embeddings, so duplicate groups, people clusters, tags, selection and chapters are always recomputed from the cache without re-running any model.
 `AnalysisCache.Schema` is bumped whenever a measurement changes; stale entries are ignored. `--no-cache` forces recomputation.
 
-## 4. Tool commands
+## 4. Commands (`photostory`)
 
 ```
-photostory-analysis analyze <mediaDir> --out analysis.json [--gpu|--cpu] [--no-cache] [--cache-dir D] [--no-video] [--report report.html]
-photostory-analysis music <file...> --out-dir <dir> [--gpu|--cpu]
-photostory-analysis report analysis.json --html report.html
-photostory-analysis parity reference.json <audio...>      # beat_this C# vs Python
-photostory-analysis device
+photostory analyze <mediaDir> --out analysis.json [--gpu|--cpu] [--no-cache] [--cache-dir D] [--no-video] [--report report.html] [--music-dir dir] [--face-sim 0.45]
+photostory music <file...> --out-dir <dir> [--gpu|--cpu]
+photostory report analysis.json --html report.html [--music-dir dir]
+photostory parity reference.json <audio...>      # beat_this C# vs Python
+photostory device
+photostory auto ...                              # runs the analysis itself (cached), or reuses one with --analysis analysis.json
 ```
+
+The old `gputest` and `faces` debug commands of the separate tool were dropped.
+
+Beat analysis of songs used by `photostory auto` is cached in `<cache>/beats/<sha256 of the audio>.v1.beats.json`.

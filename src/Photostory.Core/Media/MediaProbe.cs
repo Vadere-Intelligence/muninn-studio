@@ -40,7 +40,9 @@ public static class MediaProbe
 
     public static IEnumerable<string> FindMedia(string directory)
     {
+        // Same rule as the analysis: skip hidden entries and the work/.git/node_modules folders, so both see the same library.
         return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Where(f => !System.IO.Path.GetRelativePath(directory, f).Split(System.IO.Path.DirectorySeparatorChar).Any(seg => seg.StartsWith('.') || seg is "work" or "node_modules"))
             .Where(f => IsPhoto(f) || IsVideo(f))
             .OrderBy(f => f, StringComparer.Ordinal);
     }

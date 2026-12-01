@@ -1,8 +1,8 @@
 # Beat analysis contract
 
-One JSON file per song, produced by an external analysis tool (the Python service
-based on `beat_this` / `librosa`). The director reads it with `--beats <json>...`
-(matched to `--music` files by position).
+One JSON file per song. `photostory auto` produces it itself with the ONNX `beat_this` analysis
+(`Photostory.Analysis`, cached by audio hash); `photostory music` writes it to disk, and
+`--beats <json>...` (matched to `--music` files by position) overrides the automatic analysis.
 
 ```json
 {
@@ -30,7 +30,8 @@ Times are relative to the start of the audio file.
 
 ## Fallback
 
-When a song has no analysis the director uses a constant grid: **100 BPM, 4/4**,
+Only when the AI is switched off (`--no-ai`) or the beat model is missing, and no `--beats` file is given,
+the director uses a constant grid: **100 BPM, 4/4**,
 first downbeat at 0 s (`BeatAnalysis.Fallback`). Cuts still land on that grid, but
 not on the real music beats.
 

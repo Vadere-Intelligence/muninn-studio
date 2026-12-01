@@ -140,3 +140,13 @@ python3 render_menu_pages.py ~/projects/photostory-tools/OpenBDAuth <iso> <carpe
 ```
 
 Todo lo generado (fuentes, ISO, carpetas de trabajo) va a `~/projects/photostory-tools/work/` y no entra en el repositorio (`.gitignore`).
+
+## Integración en Photostory (01/12/2026)
+
+`photostory disc <proyectos…> --out disc.iso` (ver `README.md`) ya usa la recomendación: OpenBDAuth manejado con un proyecto JSON generado desde C# (`src/Photostory.Disc`) y el fork de tsMuxer.
+
+- **Parche `--demux`:** se aplica solo, de forma idempotente, a la copia local de OpenBDAuth (`modules/menu_author.py`).
+- **«Reproducir todo»:** OpenBDAuth no tiene un «reproducir todo» aparte. Solución: las películas 1 a n-1 se crean dos veces; la copia `<peli>_all` salta al final a la copia siguiente y la última es la película normal (que vuelve al menú). El botón «Reproducir todo» arranca la primera copia y los botones de película arrancan las normales. Coste: los flujos de las películas 1 a n-1 van dos veces en el disco. `simulate_chain.py` lo comprueba: `btn1: pl3 > pl2 > menu`.
+- **Audio:** pista 1 = mezcla completa (con música), pista 2 = solo sonido original. En OpenBDAuth el botón de audio fija la pista (PSR1) y vuelve al menú, así que la página «Audio» es una lista de opciones válida para todas las películas, no una fila por película.
+- **Menús:** el fondo de cada página se dibuja en C# (Skia) y los botones son formas de resalte (triángulo o línea) colocadas encima, como recomienda OpenBDAuth; los textos van en el fondo, en español.
+- **Comprobaciones automáticas:** simulador (0 errores), recorrido de todos los botones (`simulate_clicks.py`) y reproducción hasta el final de cada título (`simulate_chain.py`). Siguen sin probarse en un reproductor real.

@@ -168,6 +168,9 @@ public sealed record Clip
 
     /// <summary>Kept when the director is re-run with another seed.</summary>
     public bool Locked { get; init; }
+
+    /// <summary>Why the director chose and framed this clip (analysis reasons and director decisions), for a future "why?" UI.</summary>
+    public List<string> Why { get; init; } = new();
 }
 
 public sealed record Song
@@ -244,6 +247,9 @@ public sealed record FilmTracks
     public List<AudioTrack> Audio { get; init; } = new();
 }
 
+/// <summary>A photo the director left out and the reasons (a future UI answers "why is this photo missing?").</summary>
+public sealed record ExcludedMedia(string Source, ClipKind Kind, List<string> Reasons);
+
 /// <summary>One title of the project (a disc can carry several films).</summary>
 public sealed record Film
 {
@@ -253,6 +259,9 @@ public sealed record Film
     public Ducking Ducking { get; init; } = new();
     public List<Chapter> Chapters { get; init; } = new();
     public List<TextOverlay> Titles { get; init; } = new();
+
+    /// <summary>Media found in the library that the director did not use, with reasons.</summary>
+    public List<ExcludedMedia> Excluded { get; init; } = new();
 
     /// <summary>Fade from black at the start, in seconds.</summary>
     public double FadeIn { get; init; } = 0.6;

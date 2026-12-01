@@ -159,3 +159,40 @@ public class TimelineTests
         Assert.DoesNotContain("sidechaincompress", graph);
     }
 }
+
+public class AudioMixTests
+{
+    [Fact]
+    public void OriginalOnlyMixHasNoMusicAndNoDucking()
+    {
+        var film = TestData.Project(3).Films[0];
+        var withSound = film with
+        {
+            Tracks = film.Tracks with
+            {
+                Visual = film.Tracks.Visual.Select(c => c.Kind == Photostory.Core.Model.ClipKind.Video ? c with { HasAudio = true, Volume = 1 } : c).ToList(),
+                Audio = film.Tracks.Audio.Where(a => a.Kind == Photostory.Core.Model.AudioTrackKind.Music).Concat(new[] { new Photostory.Core.Model.AudioTrack { Id = "original", Kind = Photostory.Core.Model.AudioTrackKind.Original } }).ToList(),
+            },
+        };
+        var plan = Photostory.Core.Timeline.TimelineResolver.Resolve(withSound, TestData.Project(3).Output, c => new Photostory.Core.Timeline.ResolvedAsset(c.Source, 1920, 1080));
+        Assert.True(Photostory.Core.Pipeline.AudioMixer.HasOriginalSound(withSound));
+
+        var full = string.Join(' ', Photostory.Core.Pipeline.AudioMixer.BuildArgs(withSound, plan, "x.wav"));
+        Assert.Contains("acrossfade", full);
+        Assert.Contains("sidechaincompress", full);
+
+        var original = string.Join(' ', Photostory.Core.Pipeline.AudioMixer.BuildArgs(withSound, plan, "x.wav", Photostory.Core.Pipeline.AudioMix.OriginalOnly));
+        Assert.DoesNotContain("acrossfade", original);
+        Assert.DoesNotContain("sidechaincompress", original);
+        Assert.DoesNotContain("a.mp3", original);
+        Assert.Contains("loudnorm", original);
+    }
+
+    [Fact]
+    public void MutedVideosHaveNoOriginalSound()
+    {
+        var film = TestData.Project(3).Films[0];
+        var muted = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => c with { HasAudio = true, Volume = 0 }).ToList() } };
+        Assert.False(Photostory.Core.Pipeline.AudioMixer.HasOriginalSound(muted));
+    }
+}

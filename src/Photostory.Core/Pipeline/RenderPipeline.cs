@@ -21,10 +21,20 @@ public sealed record RenderOptions
     /// <summary>When set, only dump this many PNG frames into <see cref="PreviewDir"/> instead of encoding the film.</summary>
     public int PreviewFrames { get; init; }
     public string? PreviewDir { get; init; }
+
+    /// <summary>With <see cref="PreviewFrames"/> > 0: dump one frame per listed clip id (at <see cref="PreviewFraction"/> of the clip) instead of evenly spaced frames.</summary>
+    public IReadOnlyList<string> PreviewClips { get; init; } = Array.Empty<string>();
+    public double PreviewFraction { get; init; } = 0.5;
     public bool KeepWork { get; init; }
 }
 
-public sealed record RenderResult(string FilmId, string? VideoPath, double RenderFps, double RenderSeconds, IReadOnlyList<string> PreviewFiles);
+public sealed record RenderResult(string FilmId, string? VideoPath, double RenderFps, double RenderSeconds, IReadOnlyList<string> PreviewFiles)
+{
+    /// <summary>Silent video and full-mix audio of the film, kept when <see cref="RenderOptions.KeepWork"/> is set (used by the Blu-ray step).</summary>
+    public string? WorkVideoPath { get; init; }
+    public string? WorkAudioPath { get; init; }
+    public RenderPlan? Plan { get; init; }
+}
 
 public sealed record ChapterEntry(int Index, string Title, double Time, string Timecode);
 
@@ -104,7 +114,7 @@ public static class RenderPipeline
         {
             var previewDir = System.IO.Path.GetFullPath(options.PreviewDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "review"));
             Directory.CreateDirectory(previewDir);
-            var picks = PreviewPicker.Pick(plan, options.PreviewFrames);
+            var picks = options.PreviewClips.Count > 0 ? PreviewPicker.PickClips(plan, options.PreviewClips, options.PreviewFraction) : PreviewPicker.Pick(plan, options.PreviewFrames);
             var args = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--frames", string.Join(',', picks.Select(p => p.Frame)), "--frames-dir", workDir }).ToList();
             await RunRendererAsync(renderer, args, log, ct).ConfigureAwait(false);
             var files = new List<string>();
@@ -159,7 +169,12 @@ public static class RenderPipeline
             }
         }
 
-        return new RenderResult(film.Id, outputFull, stats.Fps, stats.Seconds, Array.Empty<string>());
+        return new RenderResult(film.Id, outputFull, stats.Fps, stats.Seconds, Array.Empty<string>())
+        {
+            WorkVideoPath = options.KeepWork ? videoPath : null,
+            WorkAudioPath = options.KeepWork ? audioPath : null,
+            Plan = plan,
+        };
     }
 
     public static string BuildFfMetadata(Film film, double duration)
@@ -234,6 +249,20 @@ public static class RenderPipeline
 public static class PreviewPicker
 {
     public sealed record PreviewFrame(int Frame, string Label);
+
+    /// <summary>One frame per requested clip, <paramref name="fraction"/> of the way through the clip's own (non-overlapped) time.</summary>
+    public static List<PreviewFrame> PickClips(RenderPlan plan, IReadOnlyList<string> clipIds, double fraction)
+    {
+        var picks = new List<PreviewFrame>();
+        foreach (var id in clipIds)
+        {
+            var clip = plan.Clips.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException($"The plan has no clip '{id}'.");
+            var frame = clip.StartFrame + (int)Math.Round((clip.Frames - 1) * Math.Clamp(fraction, 0, 1));
+            picks.Add(new PreviewFrame(Math.Min(frame, plan.TotalFrames - 1), $"{id}-{clip.Kind.ToString().ToLowerInvariant()}"));
+        }
+
+        return picks.OrderBy(p => p.Frame).ToList();
+    }
 
     public static List<PreviewFrame> Pick(RenderPlan plan, int count)
     {

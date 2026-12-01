@@ -13,6 +13,8 @@
   <ItemGroup>
     <PackageReference Include="System.CommandLine" Version="3.0.0" />
     <ProjectReference Include="..\Photostory.Core\Photostory.Core.csproj" />
+    <ProjectReference Include="..\Photostory.Analysis\Photostory.Analysis.csproj" />
+    <ProjectReference Include="..\Photostory.Disc\Photostory.Disc.csproj" />
   </ItemGroup>
 
 </Project>

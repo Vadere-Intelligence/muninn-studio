@@ -9,6 +9,15 @@ namespace Photostory.Core.Pipeline;
 /// Builds the film soundtrack with one ffmpeg run: music playlist (acrossfade), original clip sound (adelay),
 /// voice clips, ducking (sidechaincompress), EBU R128 loudness normalisation and a final fade-out.
 /// </summary>
+public enum AudioMix
+{
+    /// <summary>Music, original sound and voice, with ducking.</summary>
+    Full,
+
+    /// <summary>Original sound of the clips and voice only (no music): the second audio track of a Blu-ray title.</summary>
+    OriginalOnly,
+}
+
 public static class AudioMixer
 {
     public const double TargetLufs = -16;
@@ -18,7 +27,14 @@ public static class AudioMixer
         return v.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
-    public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath)
+    /// <summary>True when the film has sound other than music (a video clip with audio that is not muted, or voice clips).</summary>
+    public static bool HasOriginalSound(Film film)
+    {
+        return film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0)
+            || film.Tracks.Audio.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
+    }
+
+    public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath, AudioMix kind = AudioMix.Full)
     {
         var fps = plan.Fps.Value;
         var total = plan.TotalFrames / fps;
@@ -35,7 +51,7 @@ public static class AudioMixer
         // ---- music ----
         var musicLabels = new List<string>();
         var trackNumber = 0;
-        foreach (var track in film.Tracks.Audio.Where(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0))
+        foreach (var track in film.Tracks.Audio.Where(t => kind == AudioMix.Full && t.Kind == AudioTrackKind.Music && t.Songs.Count > 0))
         {
             var segment = new List<string>();
             for (var j = 0; j < track.Songs.Count; j++)
@@ -193,9 +209,9 @@ public static class AudioMixer
         return name;
     }
 
-    public static async Task MixAsync(Film film, RenderPlan plan, string outputPath, CancellationToken cancellationToken = default)
+    public static async Task MixAsync(Film film, RenderPlan plan, string outputPath, CancellationToken cancellationToken = default, AudioMix kind = AudioMix.Full)
     {
-        var args = BuildArgs(film, plan, outputPath);
+        var args = BuildArgs(film, plan, outputPath, kind);
         await ProcessRunner.RunCheckedAsync("ffmpeg", args, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 }
