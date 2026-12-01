@@ -35,6 +35,19 @@ export const RPC_METHODS = [
   'look.autoAll',
   'look.importLut',
   'look.upscaleInfo',
+
+  'audio.tools',
+  'audio.import',
+  'audio.fromRecording',
+  'audio.export',
+  'audio.credits',
+  'tts.voices',
+  'tts.speak',
+  'subtitles.generate',
+  'subtitles.save',
+  'library.list',
+  'library.preview',
+  'library.use',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -91,6 +104,10 @@ export interface MuninnApi {
   showInFolder(path: string): void;
   /** Size in bytes of a file (0 when it does not exist). */
   fileSize(path: string): Promise<number>;
+  /** Saves what the microphone recorded (WebM/Opus) in the app folder and returns its path. */
+  saveRecording(bytes: ArrayBuffer): Promise<string>;
+  /** Save dialog for a file of the given extension (`srt`, `wav`, `mp3`...). */
+  pickSavePath(defaultName: string, extension: string, title: string): Promise<string | null>;
   recent: {
     list(): Promise<RecentProject[]>;
     add(entry: { path: string; name: string }): Promise<void>;

@@ -53,6 +53,16 @@ export interface Clip {
   takenAt?: string | null;
 }
 
+export interface VolumePoint {
+  time: number;
+  gain: number;
+}
+
+export interface LoopRange {
+  start: number;
+  end: number;
+}
+
 export interface Song {
   file: string;
   in?: number;
@@ -60,14 +70,86 @@ export interface Song {
   title?: string;
   artist?: string | null;
   bpm?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  envelope?: VolumePoint[];
+  loop?: LoopRange | null;
+  libraryId?: string | null;
+  credit?: string | null;
 }
+
+export type AudioOrigin = 'import' | 'recording' | 'speech' | 'library';
+
+/** A piece of sound on a voice or effects track. */
+export interface AudioClip {
+  id: string;
+  file: string;
+  /** Seconds on the film timeline. */
+  start: number;
+  volume?: number;
+  in?: number;
+  duration: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  envelope?: VolumePoint[];
+  label?: string | null;
+  origin?: AudioOrigin;
+  text?: string | null;
+  voice?: string | null;
+  denoise?: boolean;
+  enhance?: string | null;
+  libraryId?: string | null;
+  credit?: string | null;
+}
+
+export type AudioTrackKind = 'music' | 'original' | 'voice' | 'effects';
 
 export interface AudioTrack {
   id: string;
-  kind: 'music' | 'original' | 'voice';
+  kind: AudioTrackKind;
   volume: number;
   songs: Song[];
   crossfade?: number;
+  clips?: AudioClip[];
+  muted?: boolean;
+  solo?: boolean;
+  envelope?: VolumePoint[];
+  denoise?: boolean;
+  enhance?: string | null;
+}
+
+export interface Ducking {
+  enabled?: boolean;
+  threshold?: number;
+  ratio?: number;
+  attackMs?: number;
+  releaseMs?: number;
+  voice?: boolean;
+  original?: boolean;
+  effects?: boolean;
+}
+
+export interface SubtitleWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface SubtitleCue {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  words?: SubtitleWord[];
+}
+
+export interface SubtitleTrack {
+  enabled?: boolean;
+  burn?: boolean;
+  language?: string;
+  style?: { size?: number; position?: 'bottom' | 'top'; background?: boolean; highlight?: boolean };
+  cues: SubtitleCue[];
 }
 
 export interface Intro {
@@ -90,6 +172,8 @@ export interface Film {
   id: string;
   name: string;
   tracks: { visual: Clip[]; audio: AudioTrack[] };
+  ducking?: Ducking;
+  subtitles?: SubtitleTrack | null;
   chapters: { title: string; time: number }[];
   timing: Timing;
   intro?: Intro | null;
@@ -182,7 +266,7 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio';
   stage: string;
   done: number;
   total: number;

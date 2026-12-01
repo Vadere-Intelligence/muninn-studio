@@ -25,6 +25,8 @@ const api: MuninnApi = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   showInFolder: (p) => ipcRenderer.send('shell:show', p),
   fileSize: (p) => ipcRenderer.invoke('fs:size', p),
+  saveRecording: (bytes) => ipcRenderer.invoke('recording:save', bytes),
+  pickSavePath: (defaultName, extension, title) => ipcRenderer.invoke('dialog:save-file', defaultName, extension, title),
   recent: {
     list: () => ipcRenderer.invoke('recent:list'),
     add: (entry) => ipcRenderer.invoke('recent:add', entry),

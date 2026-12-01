@@ -1,8 +1,10 @@
-import { AlertCircle, ArrowLeft, Check, Download, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, Download, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
 import { ensureFontsFor, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { AudioLanes } from '@/components/audio/AudioLanes';
+import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { ExportDialog } from '@/components/ExportDialog';
 import { Inspector } from '@/components/Inspector';
@@ -14,6 +16,7 @@ import { Storyboard, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
+import { cueAt } from '@/lib/audio';
 import { orderClips, removeClips, setName, setSongs, visibleSeconds } from '@/lib/edit';
 import { patchText, setMapSettings, textItems } from '@/lib/text';
 import { clock } from '@/lib/format';
@@ -137,6 +140,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [selection, setSelection] = useState<Selection>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [excludedOpen, setExcludedOpen] = useState(false);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioTab, setAudioTab] = useState<AudioTab>('voice');
+  const [audioClip, setAudioClip] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [textRevision, setTextRevision] = useState(0);
   const [mapOffer, setMapOffer] = useState<{ places: string[]; km: number } | null>(null);
@@ -153,7 +159,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const fps = plan.fps.num / plan.fps.den;
   const duration = plan.totalFrames / fps;
   const fit = useFit(plan.width / plan.height);
-  const panelOpen = settingsOpen || selection !== null;
+  const panelOpen = settingsOpen || selection !== null || audioOpen;
 
   const version = session.version;
   useEffect(() => {
@@ -271,6 +277,34 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     playerRef.current?.setAudio(preview.audio);
   }, [preview.audio]);
 
+  const transport = useMemo(
+    () => ({
+      time: () => playerRef.current?.currentTime ?? timeRef.current,
+      play: () => playerRef.current?.play(),
+      pause: () => playerRef.current?.pause(),
+      seek: (t: number) => playerRef.current?.seek(t),
+      duration,
+      isPlaying: () => !!playerRef.current?.isPlaying,
+    }),
+    [duration],
+  );
+  const videoSpans = useMemo(
+    () =>
+      film.tracks.visual
+        .map((c, i) => ({ c, p: plan.clips.find((x) => x.id === c.id), i }))
+        .filter((x) => x.c.kind === 'video' && x.c.hasAudio && (x.c.volume ?? 1) > 0 && x.p)
+        .map((x) => ({ id: x.c.id, start: x.p!.startFrame / fps, end: (x.p!.startFrame + x.p!.frames) / fps })),
+    [film.tracks.visual, plan.clips, fps],
+  );
+  const subtitle = cueAt(film, time);
+  const openAudio = useCallback((tab: AudioTab, clip: string | null = null) => {
+    setAudioTab(tab);
+    setAudioClip(clip);
+    setAudioOpen(true);
+    setSelection(null);
+    setSettingsOpen(false);
+  }, []);
+
   const clipStarts = useMemo(() => plan.clips.map((c) => c.startFrame / fps), [plan, fps]);
   const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
 
@@ -355,6 +389,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     (sel: Selection, seek: { clipId: string } | null) => {
       setSelection(sel);
       setSettingsOpen(false);
+      if (sel) {
+        setAudioOpen(false);
+      }
       if (seek) {
         const at = shownAt(seek.clipId);
         if (at !== null) {
@@ -585,6 +622,22 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}
             </Button>
           </Tip>
+          <Tip label="Voz, sonidos y subtítulos">
+            <Button
+              variant="outline"
+              aria-pressed={audioOpen}
+              className={cn(audioOpen && 'border-accent text-accent-text')}
+              onClick={() => {
+                if (audioOpen) {
+                  setAudioOpen(false);
+                } else {
+                  openAudio(audioTab, null);
+                }
+              }}
+            >
+              <AudioLines /> Sonido
+            </Button>
+          </Tip>
           <Tip label="Estilo, ritmo y portada">
             <Button
               variant="outline"
@@ -593,6 +646,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               onClick={() => {
                 setSettingsOpen((o) => !o);
                 setSelection(null);
+                setAudioOpen(false);
               }}
             >
               <SlidersHorizontal /> Ajustes
@@ -641,6 +695,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                   onLive={liveText}
                   onCommit={commitText}
                 />
+                {subtitle ? (
+                  <p className="pointer-events-none absolute inset-x-[6%] bottom-[7%] z-10 text-center font-medium leading-snug text-white" style={{ fontSize: `${Math.max(11, fit.height * ((film.subtitles?.style?.size ?? 5.2) / 100))}px`, [film.subtitles?.style?.position === 'top' ? 'top' : 'bottom']: '7%', ...(film.subtitles?.style?.position === 'top' ? { bottom: 'auto' } : {}) }}>
+                    <span className={cn('whitespace-pre-line rounded-md px-2.5 py-0.5 [box-decoration-break:clone]', film.subtitles?.style?.background === false ? '[text-shadow:0_1px_6px_rgba(0,0,0,.9)]' : 'bg-black/55')}>{subtitle.text}</span>
+                  </p>
+                ) : null}
                 {!playing && !error ? (
                   <button
                     type="button"
@@ -687,6 +746,16 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               />
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
               <MusicLane film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
+              <AudioLanes
+                film={film}
+                duration={duration}
+                time={time}
+                session={session}
+                videoSpans={videoSpans}
+                selectedClip={audioOpen ? audioClip : null}
+                onSelectClip={(id) => openAudio(audioTab, id)}
+                onAdd={(kind) => openAudio(kind === 'voice' ? 'voice' : 'sounds', null)}
+              />
             </div>
           </main>
 
@@ -706,6 +775,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
 
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
+            {audioOpen ? (
+              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} />
+            ) : (
             <Inspector
               session={session}
               selection={selection}
@@ -728,6 +800,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               }}
               live={live}
             />
+            )}
           </div>
         ) : null}
       </div>

@@ -145,6 +145,22 @@ function registerIpc(): void {
     });
     return r.canceled ? null : (r.filePath ?? null);
   });
+  ipcMain.handle('dialog:save-file', async (_event, defaultName: string, extension: string, title: string) => {
+    const ext = extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'wav';
+    const r = await dialog.showSaveDialog(mainWindow!, {
+      title,
+      defaultPath: path.join(app.getPath('music'), `${defaultName}.${ext}`),
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    return r.canceled ? null : (r.filePath ?? null);
+  });
+  ipcMain.handle('recording:save', (_event, bytes: ArrayBuffer): string => {
+    const dir = path.join(cacheDir, 'recordings');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `rec-${Date.now()}.webm`);
+    writeFileSync(file, Buffer.from(bytes));
+    return file;
+  });
   ipcMain.handle('fs:classify', (_event, paths: string[]): PathInfo[] =>
     paths.map((p) => {
       try {
@@ -261,7 +277,10 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // The only thing the app may ask for is the microphone (voice-over), and only for audio.
+  const micOnly = (permission: string, details: { mediaTypes?: string[] }): boolean => permission === 'media' && (details.mediaTypes ?? []).every((t) => t === 'audio');
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(micOnly(permission, details as { mediaTypes?: string[] })));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'media' && (details as { mediaType?: string }).mediaType === 'audio');
   rpc = new RpcClient(repoRoot, cacheDir, (method, params) => {
     mainWindow?.webContents.send('rpc:event', { method, params });
   });

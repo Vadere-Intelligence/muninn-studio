@@ -8,14 +8,14 @@ import { rpc } from '@/lib/rpc';
 import type { Film, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-interface Wave {
+export interface Wave {
   peaks: number[];
   duration: number;
 }
 
 const waves = new Map<string, Promise<Wave>>();
 
-function waveform(file: string): Promise<Wave> {
+export function waveform(file: string): Promise<Wave> {
   let p = waves.get(file);
   if (!p) {
     p = rpc<Wave>('media.waveform', { file, buckets: 400 }).promise;

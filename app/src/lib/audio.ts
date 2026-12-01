@@ -1,0 +1,199 @@
+import type { AudioClip, AudioTrack, AudioTrackKind, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
+
+/** Pure edits of the soundtrack (tracks, clips, music, ducking, subtitles). Every function returns a new project. */
+
+export const TRACK_LABEL: Record<AudioTrackKind, string> = { music: 'Música', original: 'Vídeos', voice: 'Voz', effects: 'Sonidos' };
+
+/** Lanes under the preview, top to bottom (the music lane has its own component). */
+export const LANE_KINDS: AudioTrackKind[] = ['voice', 'effects', 'original'];
+
+export const DUCK_LEVELS = {
+  soft: { ratio: 4, threshold: 0.04 },
+  normal: { ratio: 12, threshold: 0.015 },
+  strong: { ratio: 20, threshold: 0.008 },
+} as const;
+
+export type DuckLevel = keyof typeof DUCK_LEVELS;
+
+export const PRESETS = [
+  { id: 'voice-clear', label: 'Voz clara' },
+  { id: 'warm', label: 'Voz cálida' },
+] as const;
+
+export function trackOf(film: Film, kind: AudioTrackKind): AudioTrack | undefined {
+  return film.tracks.audio.find((t) => t.kind === kind);
+}
+
+function withFilm(project: Project, change: (film: Film) => Film): Project {
+  const film = project.films[0];
+  return film ? { ...project, films: [change(film), ...project.films.slice(1)] } : project;
+}
+
+function newTrack(kind: AudioTrackKind): AudioTrack {
+  return { id: kind, kind, volume: 1, songs: [], clips: [] };
+}
+
+/** Changes the track of a kind, creating it when the film does not have one yet. */
+export function withTrack(project: Project, kind: AudioTrackKind, change: (track: AudioTrack) => AudioTrack): Project {
+  return withFilm(project, (film) => {
+    const found = film.tracks.audio.some((t) => t.kind === kind);
+    const audio = found ? film.tracks.audio.map((t) => (t.kind === kind ? change(t) : t)) : [...film.tracks.audio, change(newTrack(kind))];
+    return { ...film, tracks: { ...film.tracks, audio } };
+  });
+}
+
+export function allClips(film: Film): AudioClip[] {
+  return film.tracks.audio.flatMap((t) => t.clips ?? []);
+}
+
+export function nextClipId(film: Film, prefix: string): string {
+  const used = new Set(allClips(film).map((c) => c.id));
+  for (let i = 1; ; i++) {
+    const id = `${prefix}${i}`;
+    if (!used.has(id)) {
+      return id;
+    }
+  }
+}
+
+export function addClip(project: Project, kind: 'voice' | 'effects', clip: AudioClip): Project {
+  return withTrack(project, kind, (t) => ({ ...t, clips: [...(t.clips ?? []), clip] }));
+}
+
+export function updateClip(project: Project, clipId: string, patch: Partial<AudioClip>): Project {
+  const film = project.films[0];
+  if (!film || !allClips(film).some((c) => c.id === clipId)) {
+    return project;
+  }
+  return withFilm(project, (f) => ({ ...f, tracks: { ...f.tracks, audio: f.tracks.audio.map((t) => (t.clips?.some((c) => c.id === clipId) ? { ...t, clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)) } : t)) } }));
+}
+
+export function removeClip(project: Project, clipId: string): Project {
+  return withFilm(project, (f) => ({ ...f, tracks: { ...f.tracks, audio: f.tracks.audio.map((t) => (t.clips?.some((c) => c.id === clipId) ? { ...t, clips: t.clips.filter((c) => c.id !== clipId) } : t)) } }));
+}
+
+/** Moves a clip to another start (never before 0 and never past the end of the film). */
+export function moveClip(project: Project, clipId: string, start: number, filmSeconds: number): Project {
+  const clip = allClips(project.films[0]!).find((c) => c.id === clipId);
+  if (!clip) {
+    return project;
+  }
+  const latest = Math.max(0, filmSeconds - Math.min(clip.duration, 0.5));
+  return updateClip(project, clipId, { start: Math.round(Math.min(latest, Math.max(0, start)) * 100) / 100 });
+}
+
+export function setTrack(project: Project, kind: AudioTrackKind, patch: Partial<AudioTrack>): Project {
+  return withTrack(project, kind, (t) => ({ ...t, ...patch }));
+}
+
+export function setDucking(project: Project, patch: Partial<Ducking>): Project {
+  return withFilm(project, (f) => ({ ...f, ducking: { ...f.ducking, ...patch } }));
+}
+
+export function duckLevel(film: Film): DuckLevel {
+  const d = film.ducking;
+  if (!d?.ratio) {
+    return 'normal';
+  }
+  const found = (Object.keys(DUCK_LEVELS) as DuckLevel[]).find((k) => DUCK_LEVELS[k].ratio === d.ratio);
+  return found ?? 'normal';
+}
+
+export function updateSong(project: Project, index: number, patch: Partial<Song>): Project {
+  return withTrack(project, 'music', (t) => ({ ...t, songs: t.songs.map((s, i) => (i === index ? { ...s, ...patch } : s)) }));
+}
+
+// ---- envelopes ----
+
+export function sortedPoints(points: VolumePoint[] | undefined): VolumePoint[] {
+  return [...(points ?? [])].sort((a, b) => a.time - b.time);
+}
+
+export function gainAt(points: VolumePoint[] | undefined, time: number): number {
+  const p = sortedPoints(points);
+  if (p.length === 0) {
+    return 1;
+  }
+  if (time <= p[0]!.time) {
+    return p[0]!.gain;
+  }
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i]!;
+    const b = p[i + 1]!;
+    if (time < b.time) {
+      return a.gain + ((b.gain - a.gain) * (time - a.time)) / Math.max(0.001, b.time - a.time);
+    }
+  }
+  return p[p.length - 1]!.gain;
+}
+
+/** Adds a keyframe (replacing one that is very close); a first point also adds the end so the line has two. */
+export function addPoint(points: VolumePoint[] | undefined, time: number, gain: number, length: number): VolumePoint[] {
+  const t = Math.round(Math.min(length, Math.max(0, time)) * 100) / 100;
+  const g = Math.round(Math.min(2, Math.max(0, gain)) * 100) / 100;
+  const base = sortedPoints(points).filter((p) => Math.abs(p.time - t) > 0.15);
+  const next = [...base, { time: t, gain: g }].sort((a, b) => a.time - b.time);
+  if (next.length === 1) {
+    return [{ time: 0, gain: 1 }, ...(t > 0.1 ? next : []), { time: length, gain: 1 }].sort((a, b) => a.time - b.time);
+  }
+  return next;
+}
+
+// ---- subtitles ----
+
+export function setSubtitles(project: Project, change: (s: SubtitleTrack) => SubtitleTrack): Project {
+  return withFilm(project, (f) => ({ ...f, subtitles: change(f.subtitles ?? { enabled: true, language: 'es', cues: [] }) }));
+}
+
+export function updateCue(project: Project, id: string, patch: Partial<SubtitleCue>): Project {
+  return setSubtitles(project, (s) => ({ ...s, cues: s.cues.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+}
+
+export function removeCue(project: Project, id: string): Project {
+  return setSubtitles(project, (s) => ({ ...s, cues: s.cues.filter((c) => c.id !== id) }));
+}
+
+export function addCue(project: Project, at: number): Project {
+  return setSubtitles(project, (s) => {
+    let n = 1;
+    while (s.cues.some((c) => c.id === `s${n}`)) {
+      n++;
+    }
+    const cue: SubtitleCue = { id: `s${n}`, start: Math.round(at * 10) / 10, end: Math.round((at + 2.5) * 10) / 10, text: 'Escribe aquí' };
+    return { ...s, cues: [...s.cues, cue].sort((a, b) => a.start - b.start) };
+  });
+}
+
+/** Text that changed by hand loses its word times (they no longer match). */
+export function editCueText(project: Project, id: string, text: string): Project {
+  return updateCue(project, id, { text, words: [] });
+}
+
+export function cueAt(film: Film, time: number): SubtitleCue | null {
+  const s = film.subtitles;
+  if (!s || s.enabled === false) {
+    return null;
+  }
+  return s.cues.find((c) => time >= c.start && time < c.end) ?? null;
+}
+
+/** Credit lines the film needs (CC BY music and sounds), once each. */
+export function creditLines(film: Film): string[] {
+  const lines: string[] = [];
+  const add = (c?: string | null): void => {
+    if (c && c.trim() && !lines.includes(c)) {
+      lines.push(c);
+    }
+  };
+  for (const t of film.tracks.audio) {
+    t.songs.forEach((s) => add(s.credit));
+    [...(t.clips ?? [])].sort((a, b) => a.start - b.start).forEach((c) => add(c.credit));
+  }
+  return lines;
+}
+
+/** Visual hint of a track's state for the lanes. */
+export function trackAudible(film: Film, track: AudioTrack): boolean {
+  const anySolo = film.tracks.audio.some((t) => t.solo && !t.muted);
+  return !track.muted && (!anySolo || !!track.solo);
+}

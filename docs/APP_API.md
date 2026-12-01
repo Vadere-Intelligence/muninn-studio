@@ -132,3 +132,34 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
 * The render plan carries `plan.look`, `clip.look` and `plan.luts` (`{ [path]: { size, data } }`, `data` = base64 of uint16 little-endian RGB, red fastest). Missing or broken `.cube` files are left out.
 * `look.auto` reads a 320 px copy: exposure from the mean (damped), contrast from the 1 to 99 percentile spread, shadows / highlights from the 5 / 95 percentiles, grey-world warmth and tint (limited), vibrance 0.2, sharpen 0.25. A photo that is already fine gets almost nothing.
 * The export (`render.start`, `muninn render`) runs photos through Real-ESRGAN when `look.upscale` is `on`, or `auto` and the photo (after crop, rotation and the tightest Ken Burns window) has fewer pixels than the frame needs (scale >= 1.2). The result is cached in `<cache>/photos-sr/` by file version and target size. Model: `realesrgan_x4v3.onnx` in `MUNINN_MODELS` (see `tools/export-models/MODELS.md`); without it photos are used as they are.
+
+## Sound and voice (lot 4)
+
+Project model (`ProjectJson`, all optional, old projects load unchanged):
+
+* `films[].tracks.audio[]` has four kinds: `music` (playlist of `songs`), `original` (sound of the videos), `voice` and `effects` (both hold `clips`). Every track has `volume`, `muted`, `solo`, `envelope` (keyframes in film seconds), and `denoise` / `enhance` (cleaning of the whole track; used for `original`). With any `solo` track only solo tracks are heard.
+* `songs[]` also carry `volume`, `fadeIn`, `fadeOut`, `envelope` (seconds from the start of the song as played), `loop` (`{ start, end }` in file seconds: play from `in` to `end`, then repeat the section until `duration` is filled), `libraryId`, `credit`. The retimer keeps all of these (and `in`) when it re-fits the film.
+* `clips[]` (`AudioClip`): `id`, `file`, `start` (film seconds), `in`, `duration` (0 = to the end of the file; the app always fills it in), `volume`, `fadeIn`, `fadeOut`, `envelope` (seconds from the start of the clip, straight lines between points, gain 0..4), `label`, `origin` (`import | recording | speech | library`), `text` and `voice` (spoken clips), `denoise`, `enhance` (`voice-clear | warm`), `libraryId`, `credit`.
+* `films[].ducking`: `enabled`, `threshold`, `ratio`, `attackMs`, `releaseMs` and the sources that make the music go down: `voice` (default true), `original` (true), `effects` (false). The key is padded to the length of the film, so the music is never cut where the voice stops.
+* `films[].subtitles`: `{ enabled, burn, language, style: { size (% of picture height), position: bottom|top, background, highlight }, cues: [{ id, start, end, text, words: [{ text, start, end }] }] }`. On export the MP4 carries them as a selectable `mov_text` track (language `spa`) and a `.srt` is written next to it; with `burn: true` they are painted on the picture with libass (`highlight` lights up the word being said, using the word times). Hand-edited text drops the word times of its cue.
+
+Methods:
+
+| Method | Params | Result |
+|---|---|---|
+| `audio.tools` | none | `{ speech: { available, voices[] }, subtitles: { available, models[] }, denoise: { neural }, presets[], library: { installed, count }, formats[] }` |
+| `audio.import` | `{ files[] }` | `{ items: [{ file, title, duration }] }` |
+| `audio.fromRecording` | `{ path, denoise? }` (a WebM/Opus the app saved in the cache) | `{ file, duration }` (48 kHz mono WAV in `<cache>/voice`; the WebM is deleted) |
+| `tts.voices` | none | `{ voices: [{ id, name, gender, model, speaker, license, credit }] }` |
+| `tts.speak` | `{ text, voice?, speed? }` (speed 0.5..2) | `{ file, duration, voice, credit }` (cached by text, voice and speed in `<cache>/tts`) |
+| `subtitles.generate` | `{ project, language?, model? }` (`es`, `small`) | `{ cues[] }`. Mixes the speech (video sound + voice-over, no music) and runs whisper.cpp; progress task `subtitles` |
+| `subtitles.save` | `{ cues[], path, format? }` (`srt` or `vtt`) | `{ path }` |
+| `library.list` | `{ query?, kind?, category? }` (`kind`: `music`, `effect`, `ambience`, `sound` = effects and ambiences) | `{ installed, total, items[], categories[] }` |
+| `library.preview` | `{ id }` | `{ path, duration }` (a copy in `<cache>/library-preview` that the UI can play) |
+| `library.use` | `{ id }` | `{ item, file, song \| null, clip \| null }` ready to put in the project, with its `credit` |
+| `audio.credits` | `{ project }` | `{ lines[] }` credit lines for CC BY music and sounds |
+| `audio.export` | `{ project, out, format?, loudness? }` (`wav`, `mp3`, `flac`; `file`, `online`, `disc`) | `{ path, seconds, bytes }`; the same mix and two-pass loudness as the film |
+
+* The mic is the only permission the app grants (audio only). The UI records with `MediaRecorder`, hands the bytes to the main process (`saveRecording`, written to `<cache>/recordings`) and calls `audio.fromRecording`.
+* Optional parts live in `MUNINN_TOOLS` (default `~/projects/photostory-tools`): `piper/` (Piper 2023.11.14-2 and the `es_ES` voices), `whisper/` (`whisper-cli` and `ggml-*.bin`), `models/rnnoise-bd.rnnn` (neural noise reduction; without it `afftdn` is used), `library/` (`manifest.json` and the files). `tools/setup-audio.sh` and `tools/setup-audio-library.sh` install them. `system.check` lists them as optional items.
+* CLI: `muninn say "text" --out voz.wav`, `muninn voiceover project.json --text "..." --at 12.5 [--clear-voice]`, `muninn subtitles project.json [--srt f.srt] [--write] [--burn] [--highlight]`, `muninn audio project.json --out mix.mp3 [--loudness online]`.
