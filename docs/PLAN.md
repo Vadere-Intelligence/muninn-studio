@@ -1,4 +1,4 @@
-# Plan — Photostory: vídeos con fotos, vídeos y música
+# Plan — Muninn: vídeos con fotos, vídeos y música
 
 Fecha: 01/12/2026 · Estado: **fase 0 hecha** (prototipo CLI de extremo a extremo; ver §10) · Uso: **personal de Pedro** (no es producto de Vadere)
 
@@ -10,6 +10,9 @@ Fecha: 01/12/2026 · Estado: **fase 0 hecha** (prototipo CLI de extremo a extrem
 | 01/12/2026 | Repositorio: `github.com/drheavymetal/photostory` (privado). |
 | 01/12/2026 | **Solo Linux de momento.** Empaquetado AppImage/Flatpak; aceleración VAAPI (Intel/AMD) y NVENC. Windows/macOS fuera de alcance hasta nueva decisión. |
 | 01/12/2026 | **Stack de siempre: .NET 10 (C#) + TypeScript.** Núcleo en .NET (modelo de proyecto, director automático, línea de tiempo → plan de render, normalización de medios, audio, FFmpeg, Blu-ray, IA con ONNX Runtime). TypeScript solo para lo gráfico: renderizador WebGL2 (gl-transitions) y, más adelante, interfaz Vite + React 19 + Tailwind v4 + shadcn dentro de Electron. El JSON del proyecto y del plan de render es el contrato entre ambos. Python solo como herramienta puntual si un modelo no se puede pasar a ONNX. |
+| 01/12/2026 | **Blu-ray de destino: Ultra HD 4K** (decidido por Pedro). El 1080p se mantiene como opción. |
+| 01/12/2026 | **Interfaz: Electron** (decidido por Pedro; Tauri descartado). |
+| 01/12/2026 | **Nombre: Muninn** (el cuervo de la memoria de Odín; decidido por Pedro). El repositorio y la carpeta local siguen llamándose `photostory`. |
 | 01/12/2026 | **Requisito: varias pistas y menú.** El montaje admite varias pistas de música (y de audio) y el disco lleva menú. Ver §3.6. |
 
 ## 1. Objetivo
@@ -171,7 +174,7 @@ Revisado el 01/12/2026 (estrellas en GitHub y fecha del último commit entre par
 ```
 Electron (TypeScript)                         .NET 10 (C#)
 ┌───────────────────────────────┐   JSON     ┌──────────────────────────────────┐
-│ UI: Vite + React 19 + Tailwind│◀─────────▶ │ Photostory.Core                  │
+│ UI: Vite + React 19 + Tailwind│◀─────────▶ │ Muninn.Core                  │
 │     v4 + shadcn (fase 2)      │  proyecto  │  · modelo de proyecto            │
 │ Renderizador WebGL2           │  y plan de │  · director (montaje automático) │
 │  · gl-transitions, Ken Burns, │  render    │  · línea de tiempo → plan render │
@@ -180,7 +183,7 @@ Electron (TypeScript)                         .NET 10 (C#)
 │  · exportación headless →     │            │  · audio (pistas, ducking, R128) │
 │    FFmpeg                     │            │  · Blu-ray (menús, ISO)          │
 └───────────────────────────────┘            │  · IA local con ONNX Runtime     │
-                                             │ Photostory.Cli · (fase 2) host   │
+                                             │ Muninn.Cli · (fase 2) host   │
                                              │ local para la app                │
                                              └──────────────────────────────────┘
 ```
@@ -226,10 +229,10 @@ Estimaciones: **Persona** = un dev de Vadere a mano · **Agente** = agentes con 
 
 1. ~~¿Uso personal, código abierto o producto de Vadere?~~ → **Personal** (01/12/2026).
 2. ~~Plataformas~~ → **Solo Linux de momento** (01/12/2026).
-3. **¿Ultra HD Blu-ray (4K HDR) o basta Blu-ray 1080?**
+3. ~~¿Ultra HD Blu-ray (4K HDR) o basta Blu-ray 1080?~~ → **Ultra HD 4K**, con 1080p como opción (01/12/2026).
 4. **¿Hay grabadora de Blu-ray y reproductor para probar?** (BD-RE recomendado.)
-5. **Electron (predecible) o Tauri/Rust (ligero)?** Recomendación: Electron.
-6. **Nombre.**
+5. ~~Electron o Tauri/Rust~~ → **Electron** (01/12/2026).
+6. ~~Nombre~~ → **Muninn** (01/12/2026).
 
 ## 9. Siguiente paso propuesto
 
@@ -255,8 +258,8 @@ Fase 0 (2–3 días de agente): prototipo CLI con fotos reales de Pedro → MP4 
 
 **Fase 0 terminada** (sin probar en reproductor físico):
 
-- `photostory auto`: análisis IA local (calidad, duplicados, personas, mejores segmentos, pulsos ONNX) → montaje automático con transiciones aleatorias por estilo, Ken Burns hacia caras, capítulos con título por contenido → MP4 1080p (≈109 fps de render con NVENC).
-- `photostory disc`: varias películas → ISO Blu-ray con menús HDMV en español (Reproducir todo, películas, capítulos con miniaturas, audio con 2 pistas), con OpenBDAuth + tsMuxer y simulador sin ventana.
+- `muninn auto`: análisis IA local (calidad, duplicados, personas, mejores segmentos, pulsos ONNX) → montaje automático con transiciones aleatorias por estilo, Ken Burns hacia caras, capítulos con título por contenido → MP4 1080p (≈109 fps de render con NVENC).
+- `muninn disc`: varias películas → ISO Blu-ray con menús HDMV en español (Reproducir todo, películas, capítulos con miniaturas, audio con 2 pistas), con OpenBDAuth + tsMuxer y simulador sin ventana.
 - Evaluación de autoría en `bluray/EVALUATION.md`.
 - **Diapositiva inicial automática (01/12/2026):** la película abre con una diapositiva propia (4,5 s aprox.) con la población y la fecha (p. ej. «Gijón» / «12–15 de agosto de 2025») sobre la primera foto muy desenfocada y oscurecida, y transición aleatoria a la primera foto. La población sale del GPS con geocodificación inversa **sin conexión** (GeoNames `cities1000`, CC-BY 4.0); la fecha solo de fechas reales (nunca mtime). Termina en un tiempo fuerte, así que los cortes siguen al pulso y el capítulo 1 empieza en 0. Está en `films[].intro` del JSON del proyecto (editable a mano, `locked` la conserva) y se controla con `--intro auto|off`, `--intro-place`, `--intro-date`.
 

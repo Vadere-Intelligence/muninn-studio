@@ -1,4 +1,6 @@
-# Photostory
+# Muninn
+
+Muninn is named after one of Odin's two ravens, the one of memory: it keeps your photos, videos and music and turns them into a film.
 
 Personal app to turn photos, videos and music into a film — with random transitions, beat-synced cuts, AI-assisted editing, multiple audio tracks and Blu-ray discs with menus.
 
@@ -8,16 +10,16 @@ Status: phase 0/3 (CLI prototype with local AI montage and Blu-ray discs with me
 
 | Path | What |
 |---|---|
-| `src/Photostory.Core` | .NET 10 library: project model (JSON), director (auto-montage), beat analysis contract, timeline resolver / render plan, media probing, input normalisation, audio mix, mux + chapters |
-| `src/Photostory.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
-| `src/Photostory.Disc` | Blu-ray: compliant H.264/AC-3 encode, Spanish menu artwork (Skia), OpenBDAuth project writer and headless export, simulator checks |
-| `src/Photostory.Cli` | `photostory` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
+| `src/Muninn.Core` | .NET 10 library: project model (JSON), director (auto-montage), beat analysis contract, timeline resolver / render plan, media probing, input normalisation, audio mix, mux + chapters |
+| `src/Muninn.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
+| `src/Muninn.Disc` | Blu-ray: compliant H.264/AC-3 encode, Spanish menu artwork (Skia), OpenBDAuth project writer and headless export, simulator checks |
+| `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
 | `tests/*` | xUnit tests (Core, Analysis, Disc) |
 | `renderer/` | TypeScript (npm workspace): WebGL2 renderer + headless Electron exporter. Consumes the render plan JSON, contains no montage logic |
-| `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `photostory disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
+| `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `muninn disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
 | `scripts/make-fixtures.py` | synthetic photos/videos/songs for tests (written to `fixtures/`, gitignored) |
 
-Flow of `photostory render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, EBU R128 -16 LUFS) → mux with chapters → `film.mp4` + `film.chapters.json`.
+Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, EBU R128 -16 LUFS) → mux with chapters → `film.mp4` + `film.chapters.json`.
 
 ## Requirements
 
@@ -38,48 +40,48 @@ npm run build          # renderer bundle (renderer/dist) + dotnet build -c Relea
 npm test               # vitest (renderer) + xUnit (core)
 ```
 
-`npm run build -w renderer` also regenerates the transition library from `gl-transitions` (`renderer/src/transitions.generated.ts` and `src/Photostory.Core/Data/transitions.json`).
+`npm run build -w renderer` also regenerates the transition library from `gl-transitions` (`renderer/src/transitions.generated.ts` and `src/Muninn.Core/Data/transitions.json`).
 
 ## Run
 
 ```bash
 python3 scripts/make-fixtures.py fixtures            # optional test media
 
-./photostory auto --media fixtures \
+./muninn auto --media fixtures \
   --music fixtures/music/song_a_120bpm.mp3 fixtures/music/song_b_96bpm.mp3 \
   --beats fixtures/music/song_a_120bpm.beats.json fixtures/music/song_b_96bpm.beats.json \
   --seed 7 --style travel --project out/project.json --render out/film.mp4
 
-./photostory render out/project.json --out out/film.mp4 [--hw vaapi|nvenc]
-./photostory render out/project.json --preview-frames 12      # PNGs in out/review/
-./photostory transitions [--excluded]
+./muninn render out/project.json --out out/film.mp4 [--hw vaapi|nvenc]
+./muninn render out/project.json --preview-frames 12      # PNGs in out/review/
+./muninn transitions [--excluded]
 ```
 
 ### Montage with local AI
 
-`photostory auto` analyses the library first (cached by file hash in `~/.cache/photostory/analysis`) and the director uses the result:
+`muninn auto` analyses the library first (cached by file hash in `~/.cache/photostory/analysis`) and the director uses the result:
 
 * **Selection.** Photos the analysis rejects (blurry, bad exposure, screenshots) and the non-best members of duplicate groups / bursts are left out. The reasons are kept in the project JSON (`films[].excluded[]`, and `clips[].why` for the photos kept), so a UI can answer "why is this photo missing?". Locked clips are never dropped. A person cluster that would not appear at all gets its best photo back, even if it was rejected (unless it is a screenshot).
 * **Density.** `--max-photos N` and `--min-photo-seconds S` (default 2): when the library is bigger than the music allows the lowest scores go first (quality, +0.10 for photos with faces, +0.04 for several people). The best photo of every person is protected.
 * **Ken Burns toward faces.** The move aims at the centre of the analysis `focusRegion`; the faces (main faces plus room for hair and chin) must stay inside the window at both ends of the move, so they stay in frame the whole time. Zoom in, zoom out or pan, all measured in the renderer's layout space (cover or blurred-contain, see `FocusKenBurns`). When the faces fill the frame the photo stays still; for saliency regions without faces a still-too-big region falls back to the random move.
 * **Videos.** Each video enters at its best analysed segment (score; +0.20 when it overlaps speech and `--no-prefer-speech` is not given), widened to whole spoken phrases. The cut is the beat-grid cell, and the in-point is centred on the segment (speech: at its start). The original sound is kept (volume 1, the music ducks under it) for speech segments and muted otherwise.
 * **Chapters.** Several songs: one chapter per song, titled by content (dominant Spanish tags plus the date range from real capture dates; mtime-only dates are never used; fallback "Parte N"). A single song: the analysis' suggested chapters (day / place / theme), each placed where its first photo appears, at least 10 s apart (closer ones merge into the previous one); the first one always starts at 0.
-* **Opening slide.** The film starts with a slide of its own (not an overlay on the first photo): the first selected photo heavily blurred and darkened, the town large and the date smaller in Spanish ("Gijón" / "12–15 de agosto de 2025"), with a fade-in and then a random transition into the first clip. The town is the most frequent place of the selected media with GPS, found **offline** (GeoNames `cities1000`, CC-BY 4.0, installed by `tools/export-models/setup_models.sh` into `~/projects/photostory-tools/geonames`, or `PHOTOSTORY_GEONAMES`; photo coordinates never leave the machine). Without a clear majority: "A · B" for two towns, else the region. The date comes only from real capture dates (mtime is never shown). No place and no date: no slide. It lasts about 4.5 s and ends on a downbeat while the music already plays, so the cuts stay on the beat and the film still ends with the music; the first chapter still starts at 0. The slide is `films[].intro` in the project JSON (`enabled`, `place`, `date`, `duration`, `backdrop`, `transition`, `locked`): edit it by hand, and `"locked": true` keeps it when the director is re-run. If the GeoNames data is missing a one-line warning is printed and no town is shown.
+* **Opening slide.** The film starts with a slide of its own (not an overlay on the first photo): the first selected photo heavily blurred and darkened, the town large and the date smaller in Spanish ("Gijón" / "12–15 de agosto de 2025"), with a fade-in and then a random transition into the first clip. The town is the most frequent place of the selected media with GPS, found **offline** (GeoNames `cities1000`, CC-BY 4.0, installed by `tools/export-models/setup_models.sh` into `~/projects/photostory-tools/geonames`, or `MUNINN_GEONAMES`; photo coordinates never leave the machine). Without a clear majority: "A · B" for two towns, else the region. The date comes only from real capture dates (mtime is never shown). No place and no date: no slide. It lasts about 4.5 s and ends on a downbeat while the music already plays, so the cuts stay on the beat and the film still ends with the music; the first chapter still starts at 0. The slide is `films[].intro` in the project JSON (`enabled`, `place`, `date`, `duration`, `backdrop`, `transition`, `locked`): edit it by hand, and `"locked": true` keeps it when the director is re-run. If the GeoNames data is missing a one-line warning is printed and no town is shown.
 * **Beats** come from the ONNX beat_this analysis (cached by audio hash in `<cache>/beats`); the fixed 100 BPM grid is only used with `--no-ai` or when the model is missing. `--beats` still overrides.
 * Everything is deterministic: same inputs + seed give an identical project JSON.
 
 ```bash
-./photostory auto --media ~/photos --music a.mp3 b.mp3 --seed 7 --style travel --target-duration 110 \
+./muninn auto --media ~/photos --music a.mp3 b.mp3 --seed 7 --style travel --target-duration 110 \
   --project out/p.json --render out/film.mp4            # analysis runs, analysis.json is written next to the project
-./photostory auto ... --analysis out/analysis.json       # reuse an analysis
-./photostory auto ... --no-ai                            # old behaviour: every photo, random Ken Burns
-./photostory analyze ~/photos --out analysis.json --report report.html   # analysis only (what the old photostory-analysis tool did)
+./muninn auto ... --analysis out/analysis.json       # reuse an analysis
+./muninn auto ... --no-ai                            # old behaviour: every photo, random Ken Burns
+./muninn analyze ~/photos --out analysis.json --report report.html   # analysis only (what the old muninn-analysis tool did)
 ```
 
 ### Blu-ray disc
 
 ```bash
-./photostory disc out/film1.project.json out/film2.project.json --title "Viajes" --out out/disc.iso [--bdmv out/BDMV]
+./muninn disc out/film1.project.json out/film2.project.json --title "Viajes" --out out/disc.iso [--bdmv out/BDMV]
 ```
 
 Every film of every project becomes a title. Steps: render the film (GPU renderer) -> encode a **Blu-ray compliant** stream (x264 `bluray-compat`, High@4.1, closed GOP of one second, VBV 30 Mbit / 25 Mbps max, AUD, NAL-HRD; the settings of `bluray/encode_bd.sh`) plus **two AC-3 tracks** (1 = full mix with music, 2 = original sound only; track 2 only if the film has unmuted original sound) -> stills for the menus -> OpenBDAuth project JSON -> headless export to ISO -> simulator + click-through + play-through checks (the command fails with exit code 3 and lists the problems if any check fails; the ISO is kept).
@@ -88,14 +90,18 @@ Every film of every project becomes a title. Steps: render the film (GPU rendere
 * **Chapters** are those of the project (a chapter at 0 is always added).
 * **Menus** (Spanish): main menu "Reproducir todo" (with several films), one entry per film, "Capítulos", "Audio" (with a second audio track). The background is a clean frame of the film (never a transition) under a gentle dark overlay, with the title text; chapter pages show a thumbnail of every chapter start (5 per row, 2 rows per page, "Anterior"/"Siguiente" chain the pages); the audio page sets the audio track (PSR1) used by the next film played.
 * **"Reproducir todo"**: OpenBDAuth has no play-all that is separate from a title (a title's end can jump to one place only). Workaround: the first n-1 films are authored twice. The copy `<film>_all` jumps at its end to the next film's copy and the last element of the chain is the plain last film, which returns to the menu. "Reproducir todo" starts the first copy; the single-film buttons start the plain titles, which return to the menu. Cost: the streams of films 1..n-1 are on the disc twice (the command prints the size and picks BD-25 or BD-50, and refuses more than a BD-50). A single film has no "Reproducir todo". `bluray/simulate_chain.py` shows the chains: `btn1: pl3 > pl2 > menu`.
-* **OpenBDAuth** is driven through its own JSON project (`bdauthmax-disc-graph`, schema 2, version 1.40.1 pinned: other versions give a warning). `photostory disc` applies the one-word `--demux` patch to the local OpenBDAuth copy (idempotent) so the tsMuxeR fork 4.0.0 accepts its menu clips. Tools are found through `PHOTOSTORY_TOOLS` (default `~/projects/photostory-tools`: `OpenBDAuth/`, `obda-venv-lite/bin/python` with Pillow only, `tsMuxer/bin/tsMuxeR`) or `--obda`, `--python`, `--tsmuxer`. Its temporary files go to the work folder (not `/tmp`).
-* **Reuse.** Encoded streams live in `--work` (default `disc-work` next to the ISO) under a key made of the film, the output settings and the media files (size and time); the next run reuses them (`--rebuild` forces, `--clean-work` deletes). Menu font: Noto Sans (`--font` or `PHOTOSTORY_FONT`).
+* **OpenBDAuth** is driven through its own JSON project (`bdauthmax-disc-graph`, schema 2, version 1.40.1 pinned: other versions give a warning). `muninn disc` applies the one-word `--demux` patch to the local OpenBDAuth copy (idempotent) so the tsMuxeR fork 4.0.0 accepts its menu clips. Tools are found through `MUNINN_TOOLS` (default `~/projects/photostory-tools`: `OpenBDAuth/`, `obda-venv-lite/bin/python` with Pillow only, `tsMuxer/bin/tsMuxeR`) or `--obda`, `--python`, `--tsmuxer`. Its temporary files go to the work folder (not `/tmp`).
+* **Reuse.** Encoded streams live in `--work` (default `disc-work` next to the ISO) under a key made of the film, the output settings and the media files (size and time); the next run reuses them (`--rebuild` forces, `--clean-work` deletes). Menu font: Noto Sans (`--font` or `MUNINN_FONT`).
 * Nothing is verified on real hardware yet: see `bluray/EVALUATION.md`.
 
 `--intro auto|off` (default auto), `--intro-place "<text>"`, `--intro-date "<text>"` control the opening slide (a given text replaces the automatic one, also without AI).
 
 Useful `auto` options: `--target-duration 90` (trim songs on a downbeat), `--fps 24000/1001` (Blu-ray), `--chapter-titles`, `--lock-from previous.json` (keep locked clips/transitions), `--hw`, `--cache`.
-Without AI and without `--beats` a 100 BPM 4/4 grid is used (see `src/Photostory.Core/BEAT_ANALYSIS.md`).
+Without AI and without `--beats` a 100 BPM 4/4 grid is used (see `src/Muninn.Core/BEAT_ANALYSIS.md`).
 
-The renderer can also run standalone: `node renderer/bin/photostory-renderer.mjs --plan plan.json --out video.mp4 [--hw vaapi|nvenc] [--crf 18]`.
+The renderer can also run standalone: `node renderer/bin/muninn-renderer.mjs --plan plan.json --out video.mp4 [--hw vaapi|nvenc] [--crf 18]`.
 The Electron window is created with `show: false`, so nothing appears on the desktop.
+
+## Naming note
+
+The project was called Photostory before. The old `PHOTOSTORY_*` environment variables still work as a fallback for the `MUNINN_*` ones. The cache and data folders keep their old names so existing caches are reused: `~/.cache/photostory/analysis`, `~/.local/share/photostory/` (models, CUDA libs, GeoNames), and the external `~/projects/photostory-tools` / `photostory-media` folders.

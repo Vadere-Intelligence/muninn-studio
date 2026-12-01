@@ -117,7 +117,7 @@ OpenBDAuth usó esas pistas tal cual; bdmvauthor hizo su propia codificación de
 - Su filosofía encaja con la nuestra: el fondo del menú lo hacemos nosotros (fondo animado, miniaturas, tema) y la herramienta solo coloca botones, páginas y los saltos. Con bdmvauthor por CLI no pudimos poner miniaturas en capítulos.
 - Tiene simulador y funciona sin ventana, útil para una prueba automática antes de grabar.
 - Cómo conectarlo: nuestro programa (.NET) genera el JSON del proyecto (títulos, `.264`, `.ac3`, capítulos, imágenes de fondo y posiciones de los botones) y lanza `python export_project.py` con el entorno de Pillow; después ejecuta `simulate_disc.py` y mira el código de salida. Pasos de integración: fijar la versión de OpenBDAuth, parchar la línea `--demux`, y añadir al disco de prueba un test que falle si cambia el esquema.
-- Licencia: la Commons Clause solo molesta si algún día Photostory se vende; para uso personal no hay problema. Si eso cambiara, el plan B no tiene esa restricción.
+- Licencia: la Commons Clause solo molesta si algún día Muninn se vende; para uso personal no hay problema. Si eso cambiara, el plan B no tiene esa restricción.
 
 **Plan B: bdmvauthor.** Tiene la CLI más completa (menús, submenús, «Play all» correcto, miniaturas en el menú principal) y licencia Apache-2.0 limpia. Antes de usarlo habría que parchar el CLI (`--project` para cargar `.bdmvproject`, o colocar botones en submenús) y probarlo en un reproductor real. Es el más nuevo (0.1.x) y está declarado experimental.
 
@@ -141,9 +141,9 @@ python3 render_menu_pages.py ~/projects/photostory-tools/OpenBDAuth <iso> <carpe
 
 Todo lo generado (fuentes, ISO, carpetas de trabajo) va a `~/projects/photostory-tools/work/` y no entra en el repositorio (`.gitignore`).
 
-## Integración en Photostory (01/12/2026)
+## Integración en Muninn (01/12/2026)
 
-`photostory disc <proyectos…> --out disc.iso` (ver `README.md`) ya usa la recomendación: OpenBDAuth manejado con un proyecto JSON generado desde C# (`src/Photostory.Disc`) y el fork de tsMuxer.
+`muninn disc <proyectos…> --out disc.iso` (ver `README.md`) ya usa la recomendación: OpenBDAuth manejado con un proyecto JSON generado desde C# (`src/Muninn.Disc`) y el fork de tsMuxer.
 
 - **Parche `--demux`:** se aplica solo, de forma idempotente, a la copia local de OpenBDAuth (`modules/menu_author.py`).
 - **«Reproducir todo»:** OpenBDAuth no tiene un «reproducir todo» aparte. Solución: las películas 1 a n-1 se crean dos veces; la copia `<peli>_all` salta al final a la copia siguiente y la última es la película normal (que vuelve al menú). El botón «Reproducir todo» arranca la primera copia y los botones de película arrancan las normales. Coste: los flujos de las películas 1 a n-1 van dos veces en el disco. `simulate_chain.py` lo comprueba: `btn1: pl3 > pl2 > menu`.

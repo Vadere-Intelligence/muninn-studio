@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the built CLI (dotnet build -c Release first). Usage: ./muninn auto --media ... | render ... | transitions
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec dotnet "$here/src/Muninn.Cli/bin/Release/net10.0/muninn.dll" "$@"

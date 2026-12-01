@@ -1,0 +1,342 @@
+using System.Globalization;
+using System.Text;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+using Muninn.Core.Processing;
+using Muninn.Core.Timeline;
+
+namespace Muninn.Core.Pipeline;
+
+public sealed record RenderOptions
+{
+    public required string OutputPath { get; init; }
+    public string CacheDir { get; init; } = "cache";
+    public string? WorkDir { get; init; }
+
+    /// <summary>null (libx264), "vaapi" or "nvenc".</summary>
+    public string? Hardware { get; init; }
+    public int Crf { get; init; } = 18;
+    public string? FilmId { get; init; }
+
+    /// <summary>When set, only dump this many PNG frames into <see cref="PreviewDir"/> instead of encoding the film.</summary>
+    public int PreviewFrames { get; init; }
+    public string? PreviewDir { get; init; }
+
+    /// <summary>With <see cref="PreviewFrames"/> > 0: dump one frame per listed clip id (at <see cref="PreviewFraction"/> of the clip) instead of evenly spaced frames.</summary>
+    public IReadOnlyList<string> PreviewClips { get; init; } = Array.Empty<string>();
+    public double PreviewFraction { get; init; } = 0.5;
+    public bool KeepWork { get; init; }
+}
+
+public sealed record RenderResult(string FilmId, string? VideoPath, double RenderFps, double RenderSeconds, IReadOnlyList<string> PreviewFiles)
+{
+    /// <summary>Silent video and full-mix audio of the film, kept when <see cref="RenderOptions.KeepWork"/> is set (used by the Blu-ray step).</summary>
+    public string? WorkVideoPath { get; init; }
+    public string? WorkAudioPath { get; init; }
+    public RenderPlan? Plan { get; init; }
+}
+
+public sealed record ChapterEntry(int Index, string Title, double Time, string Timecode);
+
+/// <summary>Chapter list written next to the output, consumed by the Blu-ray authoring step.</summary>
+public sealed record ChaptersFile(string FilmId, string FilmName, double Duration, Fps Fps, string Video, IReadOnlyList<ChapterEntry> Chapters);
+
+/// <summary>Normalise inputs, write the render plan, run the GPU renderer, mix the audio and mux everything.</summary>
+public static class RenderPipeline
+{
+    public static async Task<List<RenderResult>> RenderAsync(Project project, RenderOptions options, Action<string> log, CancellationToken cancellationToken = default)
+    {
+        var films = project.Films.Where(f => options.FilmId is null || f.Id == options.FilmId).ToList();
+        if (films.Count == 0)
+        {
+            throw new InvalidOperationException("The project has no film to render.");
+        }
+
+        var results = new List<RenderResult>();
+        foreach (var film in films)
+        {
+            var output = films.Count == 1 ? options.OutputPath : SuffixPath(options.OutputPath, film.Id);
+            results.Add(await RenderFilmAsync(project, film, options with { OutputPath = output }, log, cancellationToken).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    private static string SuffixPath(string path, string suffix)
+    {
+        var dir = System.IO.Path.GetDirectoryName(path) ?? "";
+        return System.IO.Path.Combine(dir, $"{System.IO.Path.GetFileNameWithoutExtension(path)}-{suffix}{System.IO.Path.GetExtension(path)}");
+    }
+
+    private static async Task<RenderResult> RenderFilmAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct)
+    {
+        var output = project.Output;
+        var outputFull = System.IO.Path.GetFullPath(options.OutputPath);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outputFull)!);
+        var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
+        var workDir = System.IO.Path.GetFullPath(options.WorkDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "work", film.Id));
+        Directory.CreateDirectory(workDir);
+
+        // 1. frame-accurate layout, then normalise every clip to exactly the frames it needs.
+        var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
+        log($"[{film.Id}] {draft.TotalFrames} frames, {draft.Duration:F1} s, {output.Width}x{output.Height}@{output.Fps}, {film.Tracks.Visual.Count} clips");
+
+        var assets = new Dictionary<string, NormalizedAsset>();
+        var sync = new object();
+        var introClip = TimelineResolver.IntroClip(film);
+        var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).ToList();
+
+        var done = 0;
+        await Parallel.ForEachAsync(
+            clipPairs,
+            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct },
+            async (pair, token) =>
+            {
+                var (clip, planned) = pair;
+                var asset = clip.Kind == ClipKind.Photo
+                    ? await PhotoNormalizer.NormalizeAsync(clip.Source, 3840, cacheDir, token).ConfigureAwait(false)
+                    : await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false);
+                lock (sync)
+                {
+                    assets[clip.Id] = asset;
+                    done++;
+                    if (done % 10 == 0 || done == clipPairs.Count)
+                    {
+                        log($"[{film.Id}] normalised {done}/{clipPairs.Count} inputs");
+                    }
+                }
+            }).ConfigureAwait(false);
+
+        if (introClip is { Source.Length: > 0 })
+        {
+            // The backdrop of the opening slide is the normalised photo of the clip that shows it: no extra work.
+            assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
+        }
+
+        var plan = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height));
+        var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
+        File.WriteAllText(planPath, ProjectJson.Serialize(plan));
+
+        var renderer = RendererLocator.Find();
+        if (options.PreviewFrames > 0)
+        {
+            var previewDir = System.IO.Path.GetFullPath(options.PreviewDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "review"));
+            Directory.CreateDirectory(previewDir);
+            var picks = options.PreviewClips.Count > 0 ? PreviewPicker.PickClips(plan, options.PreviewClips, options.PreviewFraction) : PreviewPicker.Pick(plan, options.PreviewFrames);
+            var args = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--frames", string.Join(',', picks.Select(p => p.Frame)), "--frames-dir", workDir }).ToList();
+            await RunRendererAsync(renderer, args, log, ct).ConfigureAwait(false);
+            var files = new List<string>();
+            for (var i = 0; i < picks.Count; i++)
+            {
+                var from = System.IO.Path.Combine(workDir, $"f{picks[i].Frame:D6}.png");
+                var to = System.IO.Path.Combine(previewDir, $"{i + 1:D2}_f{picks[i].Frame:D5}_{picks[i].Label}.png");
+                File.Move(from, to, overwrite: true);
+                files.Add(to);
+            }
+
+            return new RenderResult(film.Id, null, 0, 0, files);
+        }
+
+        // 2. GPU render (video only) and audio mix in parallel.
+        var videoPath = System.IO.Path.Combine(workDir, $"{film.Id}.video.mp4");
+        var audioPath = System.IO.Path.Combine(workDir, $"{film.Id}.audio.wav");
+        var rendererArgs = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--out", videoPath, "--crf", options.Crf.ToString(CultureInfo.InvariantCulture) }).ToList();
+        if (!string.IsNullOrEmpty(options.Hardware))
+        {
+            rendererArgs.AddRange(new[] { "--hw", options.Hardware });
+        }
+
+        var audioTask = AudioMixer.MixAsync(film, plan, audioPath, ct);
+        var stats = new RendererStats();
+        var renderTask = RunRendererAsync(renderer, rendererArgs, log, ct, stats);
+        await Task.WhenAll(audioTask, renderTask).ConfigureAwait(false);
+
+        // 3. mux with chapters.
+        var metaPath = System.IO.Path.Combine(workDir, $"{film.Id}.ffmetadata");
+        File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
+        await ProcessRunner.RunCheckedAsync(
+            "ffmpeg",
+            new[]
+            {
+                "-v", "error", "-y", "-i", videoPath, "-i", audioPath, "-i", metaPath,
+                "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "2", "-map_chapters", "2",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", outputFull,
+            },
+            cancellationToken: ct).ConfigureAwait(false);
+
+        // 4. chapters.json for the Blu-ray step.
+        var chaptersPath = System.IO.Path.ChangeExtension(outputFull, ".chapters.json");
+        File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
+        log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
+
+        if (!options.KeepWork)
+        {
+            foreach (var path in new[] { videoPath, audioPath })
+            {
+                File.Delete(path);
+            }
+        }
+
+        return new RenderResult(film.Id, outputFull, stats.Fps, stats.Seconds, Array.Empty<string>())
+        {
+            WorkVideoPath = options.KeepWork ? videoPath : null,
+            WorkAudioPath = options.KeepWork ? audioPath : null,
+            Plan = plan,
+        };
+    }
+
+    public static string BuildFfMetadata(Film film, double duration)
+    {
+        var sb = new StringBuilder();
+        sb.Append(";FFMETADATA1\n");
+        sb.Append("title=").Append(Escape(film.Name)).Append('\n');
+        sb.Append("encoder=Muninn\n");
+        var chapters = film.Chapters.OrderBy(c => c.Time).ToList();
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            var start = (long)Math.Round(chapters[i].Time * 1000);
+            var end = (long)Math.Round((i + 1 < chapters.Count ? chapters[i + 1].Time : duration) * 1000);
+            sb.Append("[CHAPTER]\nTIMEBASE=1/1000\n");
+            sb.Append("START=").Append(start.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("END=").Append(Math.Max(end, start + 1).ToString(CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("title=").Append(Escape(chapters[i].Title)).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    private static string Escape(string text)
+    {
+        return text.Replace("\\", "\\\\").Replace("=", "\\=").Replace(";", "\\;").Replace("#", "\\#").Replace("\n", "\\\n");
+    }
+
+    public static ChaptersFile BuildChaptersFile(Film film, RenderPlan plan, string videoPath)
+    {
+        var entries = film.Chapters
+            .OrderBy(c => c.Time)
+            .Select((c, i) => new ChapterEntry(i + 1, c.Title, c.Time, Timecode(c.Time)))
+            .ToList();
+        return new ChaptersFile(film.Id, film.Name, plan.Duration, plan.Fps, System.IO.Path.GetFileName(videoPath), entries);
+    }
+
+    private static string Timecode(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        return $"{(int)t.TotalHours:D2}:{t.Minutes:D2}:{t.Seconds:D2}.{t.Milliseconds:D3}";
+    }
+
+    private sealed class RendererStats
+    {
+        public double Fps { get; set; }
+        public double Seconds { get; set; }
+    }
+
+    private static async Task RunRendererAsync(RendererLocator.Renderer renderer, List<string> args, Action<string> log, CancellationToken ct, RendererStats? stats = null)
+    {
+        void Handle(string line)
+        {
+            if (line.StartsWith("RENDER_STATS ", StringComparison.Ordinal) && stats is not null)
+            {
+                var doc = System.Text.Json.JsonDocument.Parse(line["RENDER_STATS ".Length..]);
+                stats.Fps = doc.RootElement.GetProperty("fps").GetDouble();
+                stats.Seconds = doc.RootElement.GetProperty("seconds").GetDouble();
+            }
+
+            log("  [renderer] " + line);
+        }
+
+        var result = await ProcessRunner.RunAsync(renderer.Executable, args, Handle, Handle, renderer.Environment, cancellationToken: ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"The renderer exited with code {result.ExitCode}.");
+        }
+    }
+}
+
+/// <summary>Picks the frames for <c>--preview-frames</c>: half evenly spaced, half in the middle of transitions.</summary>
+public static class PreviewPicker
+{
+    public sealed record PreviewFrame(int Frame, string Label);
+
+    /// <summary>One frame per requested clip, <paramref name="fraction"/> of the way through the clip's own (non-overlapped) time.</summary>
+    public static List<PreviewFrame> PickClips(RenderPlan plan, IReadOnlyList<string> clipIds, double fraction)
+    {
+        var picks = new List<PreviewFrame>();
+        foreach (var id in clipIds)
+        {
+            var clip = plan.Clips.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException($"The plan has no clip '{id}'.");
+            var frame = clip.StartFrame + (int)Math.Round((clip.Frames - 1) * Math.Clamp(fraction, 0, 1));
+            picks.Add(new PreviewFrame(Math.Min(frame, plan.TotalFrames - 1), $"{id}-{clip.Kind.ToString().ToLowerInvariant()}"));
+        }
+
+        return picks.OrderBy(p => p.Frame).ToList();
+    }
+
+    public static List<PreviewFrame> Pick(RenderPlan plan, int count)
+    {
+        var picks = new List<PreviewFrame>();
+        var transitionCount = Math.Min(plan.Transitions.Count, count / 2);
+        for (var i = 0; i < transitionCount; i++)
+        {
+            var index = (int)(((i + 0.5) * plan.Transitions.Count) / transitionCount);
+            var t = plan.Transitions[Math.Min(index, plan.Transitions.Count - 1)];
+            picks.Add(new PreviewFrame(t.StartFrame + (t.Frames / 2), "transition-" + t.Name));
+        }
+
+        var rest = count - picks.Count;
+        for (var i = 0; i < rest; i++)
+        {
+            var frame = (int)(((i + 0.5) * plan.TotalFrames) / rest);
+            var clip = plan.Clips.LastOrDefault(c => frame >= c.StartFrame && frame < c.StartFrame + c.Frames) ?? plan.Clips[^1];
+            picks.Add(new PreviewFrame(Math.Min(frame, plan.TotalFrames - 1), $"{clip.Kind.ToString().ToLowerInvariant()}-{(clip.Fit == FitMode.ContainBlur ? "blur" : "cover")}"));
+        }
+
+        // Unique frames, in time order.
+        return picks.GroupBy(p => p.Frame).Select(g => g.First()).OrderBy(p => p.Frame).ToList();
+    }
+}
+
+public static class RendererLocator
+{
+    public sealed record Renderer(string Executable, List<string> BaseArgs, Dictionary<string, string> Environment);
+
+    public static Renderer Find()
+    {
+        var root = FindRepoRoot();
+        var electron = (Environment.GetEnvironmentVariable("MUNINN_ELECTRON") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_ELECTRON"))
+            ?? System.IO.Path.Combine(root, "node_modules", "electron", "dist", "electron");
+        var main = (Environment.GetEnvironmentVariable("MUNINN_RENDERER_MAIN") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_RENDERER_MAIN"))
+            ?? System.IO.Path.Combine(root, "renderer", "dist", "main.cjs");
+        if (!File.Exists(electron))
+        {
+            throw new FileNotFoundException($"Electron not found at {electron}. Run 'npm install' in the repository root (see README).");
+        }
+
+        if (!File.Exists(main))
+        {
+            throw new FileNotFoundException($"Renderer bundle not found at {main}. Run 'npm run build -w renderer'.");
+        }
+
+        // --no-sandbox: the Chromium sandbox helper is not setuid in a user-space npm install.
+        return new Renderer(electron, new List<string> { "--no-sandbox", main }, new Dictionary<string, string>());
+    }
+
+    public static string FindRepoRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            var dir = new DirectoryInfo(start);
+            while (dir is not null)
+            {
+                if (File.Exists(System.IO.Path.Combine(dir.FullName, "Muninn.sln")))
+                {
+                    return dir.FullName;
+                }
+
+                dir = dir.Parent;
+            }
+        }
+
+        throw new DirectoryNotFoundException("Cannot locate the Muninn repository root (Muninn.sln).");
+    }
+}

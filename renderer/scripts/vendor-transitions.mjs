@@ -1,6 +1,6 @@
 // Generates the transition library from the `gl-transitions` npm package.
 //  - renderer/src/transitions.generated.ts : GLSL + params (consumed by the WebGL2 renderer)
-//  - src/Photostory.Core/Data/transitions.json : catalog without GLSL (consumed by the .NET director/CLI)
+//  - src/Muninn.Core/Data/transitions.json : catalog without GLSL (consumed by the .NET director/CLI)
 // Only permissively licensed transitions that need no extra texture are kept.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,7 @@ writeFileSync(
     'export const TRANSITION_LIBRARY: TransitionDef[] = ' + JSON.stringify(lib, null, 1) + ';\n',
 );
 writeFileSync(
-  path.join(root, 'src', 'Photostory.Core', 'Data', 'transitions.json'),
+  path.join(root, 'src', 'Muninn.Core', 'Data', 'transitions.json'),
   JSON.stringify(
     {
       source: 'gl-transitions@' + pkgVersion,

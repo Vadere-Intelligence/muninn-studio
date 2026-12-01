@@ -37,8 +37,8 @@ def thumb(name, second, idx):
 
 # --- films ---------------------------------------------------------------------------------------------
 graph = starter_project("en")
-graph.settings.project_name = "PHOTOSTORY_TEST"
-graph.settings.disc_title = "Photostory test disc"
+graph.settings.project_name = "MUNINN_TEST"
+graph.settings.disc_title = "Muninn test disc"
 graph.settings.export_format = "folder"
 main = graph.main_menu
 

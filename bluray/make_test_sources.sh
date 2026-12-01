@@ -39,13 +39,13 @@ make_title boda  45 smptebars  "BODA"  330 660
 # Menu background still: dark gradient with a title, buttons are drawn by the authoring tool.
 ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "gradients=size=${SIZE}:rate=1:duration=1:c0=0x101030:c1=0x303070:x0=0:y0=0:x1=1920:y1=1080" \
-  -vf "drawtext=fontfile=${FONT}:text='Photostory test disc':fontsize=96:fontcolor=white:x=(w-text_w)/2:y=120" \
+  -vf "drawtext=fontfile=${FONT}:text='Muninn test disc':fontsize=96:fontcolor=white:x=(w-text_w)/2:y=120" \
   -frames:v 1 "${SRC}/menu_bg.png"
 
 # Motion background (silent, 6 s loop) for tools that accept video menus.
 ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "gradients=size=${SIZE}:rate=${FPS}:duration=6:speed=0.05:c0=0x101030:c1=0x703030" \
-  -vf "drawtext=fontfile=${FONT}:text='Photostory test disc':fontsize=96:fontcolor=white:x=(w-text_w)/2:y=120" \
+  -vf "drawtext=fontfile=${FONT}:text='Muninn test disc':fontsize=96:fontcolor=white:x=(w-text_w)/2:y=120" \
   -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p "${SRC}/menu_bg.mkv"
 
 echo "Sources in ${SRC}"

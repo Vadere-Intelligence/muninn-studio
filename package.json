@@ -1,10 +1,10 @@
 {
-  "name": "photostory-root",
+  "name": "muninn-root",
   "private": true,
   "version": "0.1.0",
   "workspaces": ["renderer"],
   "scripts": {
-    "build": "npm run build -w renderer && dotnet build Photostory.sln -c Release",
-    "test": "npm test -w renderer && dotnet test Photostory.sln -c Release"
+    "build": "npm run build -w renderer && dotnet build Muninn.sln -c Release",
+    "test": "npm test -w renderer && dotnet test Muninn.sln -c Release"
   }
 }

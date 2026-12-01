@@ -1,0 +1,89 @@
+namespace Muninn.Disc;
+
+/// <summary>A chapter of a disc title.</summary>
+public sealed record DiscChapter(string Title, double Time);
+
+/// <summary>One AC-3 audio track of a title.</summary>
+public sealed record DiscAudioTrack(string Id, string Path, string Language, string Label);
+
+/// <summary>An encoded film ready to be authored: elementary streams plus the artwork of its menus.</summary>
+public sealed record DiscFilm
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required double Duration { get; init; }
+    public required BdVideoFormat Format { get; init; }
+
+    /// <summary>H.264 elementary stream.</summary>
+    public required string VideoStream { get; init; }
+    public required IReadOnlyList<DiscAudioTrack> Audio { get; init; }
+    public required IReadOnlyList<DiscChapter> Chapters { get; init; }
+
+    /// <summary>A still of the film for the menu background.</summary>
+    public required string BackgroundFrame { get; init; }
+
+    /// <summary>One still per chapter (same order as <see cref="Chapters"/>).</summary>
+    public required IReadOnlyList<string> ChapterThumbnails { get; init; }
+}
+
+public sealed record DiscSpec(string Title, IReadOnlyList<DiscFilm> Films);
+
+/// <summary>Pixel rectangle on the 1920x1080 menu canvas.</summary>
+public sealed record MenuRect(int X, int Y, int W, int H);
+
+public enum MenuTextAlign
+{
+    Left,
+    Center,
+    Right,
+}
+
+/// <summary>Things drawn into a menu background picture (the buttons themselves are separate highlight shapes).</summary>
+public abstract record MenuDraw;
+
+public sealed record MenuText(string Text, int X, int Y, int Size, string Color = "#FFFFFF", bool Bold = false, MenuTextAlign Align = MenuTextAlign.Left) : MenuDraw;
+
+/// <summary>A picture scaled to cover <see cref="Rect"/>, with a thin light border.</summary>
+public sealed record MenuImage(string Path, MenuRect Rect) : MenuDraw;
+
+public enum MenuButtonRole
+{
+    Navigate,
+    Chapter,
+    Audio,
+}
+
+/// <param name="Target">Navigation target: a menu page id or a film id.</param>
+public sealed record MenuButtonDef(string Id, MenuButtonRole Role, string Label, MenuRect Rect, string? Target = null, string? FilmId = null, string? ContentRef = null);
+
+public enum MenuButtonShape
+{
+    /// <summary>Marker to the left of a text item.</summary>
+    TriangleRight,
+
+    /// <summary>Underline below a thumbnail or a text.</summary>
+    Line,
+}
+
+public sealed record MenuPageDef(string Id, string Name, string BackgroundFrame, double Darkness, MenuButtonShape Shape, IReadOnlyList<MenuDraw> Draws, IReadOnlyList<MenuButtonDef> Buttons)
+{
+    /// <summary>Path of the rendered background PNG (set by the painter).</summary>
+    public string? BackgroundPng { get; init; }
+}
+
+public sealed record MenuSet(MenuPageDef Main, IReadOnlyList<MenuPageDef> ChapterPages, MenuPageDef? Audio)
+{
+    public IEnumerable<MenuPageDef> All()
+    {
+        yield return Main;
+        foreach (var page in ChapterPages)
+        {
+            yield return page;
+        }
+
+        if (Audio is not null)
+        {
+            yield return Audio;
+        }
+    }
+}

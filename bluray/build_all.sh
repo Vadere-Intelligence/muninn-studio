@@ -15,7 +15,7 @@ export TOOLS WORK OBDA
 "${HERE}/bdmvauthor/build_disc.sh"
 "${HERE}/openbdauth/build_disc.sh"
 
-for iso in "${WORK}/out/tsmuxer/disc.iso" "${WORK}/out/bdmvauthor/disc.iso" "${WORK}/out/openbdauth/iso/PHOTOSTORY_TEST.iso"; do
+for iso in "${WORK}/out/tsmuxer/disc.iso" "${WORK}/out/bdmvauthor/disc.iso" "${WORK}/out/openbdauth/iso/MUNINN_TEST.iso"; do
   echo "################ ${iso}"
   "${HERE}/verify_disc.sh" "${iso}"
   python3 "${HERE}/simulate_clicks.py" "${OBDA}" "${iso}" | head -40

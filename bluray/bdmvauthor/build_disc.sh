@@ -39,7 +39,7 @@ MAIN_ARGS=(
 
 
 rm -rf "${OUT}/disc.iso" "${OUT}/work"
-"${CLI}" -o "${OUT}/disc.iso" --label PHOTOSTORY_TEST \
+"${CLI}" -o "${OUT}/disc.iso" --label MUNINN_TEST \
   --keep-work --work "${OUT}/work" --no-cache \
   --menu-background "${SRC}/menu_bg.png" --menu-name "Main" \
   --video-codec x264 --video-maxrate 25000 --audio-codec ac3 --audio-bitrate 384 \

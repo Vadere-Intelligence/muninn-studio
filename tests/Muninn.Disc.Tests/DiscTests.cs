@@ -1,0 +1,271 @@
+using System.Text.Json;
+using Muninn.Core.Model;
+using Muninn.Core.Timeline;
+using Muninn.Disc;
+
+namespace Muninn.Disc.Tests;
+
+public class BluRayEncodingTests
+{
+    [Theory]
+    [InlineData(24000, 1001, "24000/1001", false, "1080p23.976")]
+    [InlineData(24, 1, "24/1", false, "1080p24")]
+    [InlineData(25, 1, "25/1", true, "1080i50 (25 progressive frames)")]
+    [InlineData(30000, 1001, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    [InlineData(30, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    [InlineData(50, 1, "25/1", true, "1080i50 (25 progressive frames)")]
+    [InlineData(60, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    [InlineData(60000, 1001, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    public void ProjectFrameRateMapsToABlurayFormat(int num, int den, string rate, bool fake, string label)
+    {
+        var format = BluRayEncoding.ChooseFormat(new Fps(num, den));
+        Assert.Equal(rate, format.FrameRate);
+        Assert.Equal(fake, format.FakeInterlaced);
+        Assert.Equal(label, format.Label);
+    }
+
+    [Fact]
+    public void X264ParametersAreTheBlurayCompatOnes()
+    {
+        var p = BluRayEncoding.X264Params(BluRayEncoding.ChooseFormat(new Fps(24000, 1001)));
+        foreach (var needed in new[] { "bluray-compat=1", "level=4.1", "vbv-maxrate=25000", "vbv-bufsize=30000", "keyint=24", "open-gop=0", "aud=1", "nal-hrd=vbr", "colormatrix=bt709" })
+        {
+            Assert.Contains(needed, p);
+        }
+
+        Assert.DoesNotContain("fake-interlaced", p);
+        var interlaced = BluRayEncoding.X264Params(BluRayEncoding.ChooseFormat(new Fps(25, 1)));
+        Assert.Contains("keyint=25", interlaced);
+        Assert.Contains("fake-interlaced=1", interlaced);
+        Assert.Contains("tff=1", interlaced);
+    }
+
+    [Fact]
+    public void FfmpegArgumentsScaleToFullHdAndSetTheFrameRate()
+    {
+        var args = BluRayEncoding.VideoArgs("in.mp4", "out.264", BluRayEncoding.ChooseFormat(new Fps(25, 1)));
+        var filter = args[args.IndexOf("-vf") + 1];
+        Assert.Contains("scale=1920:1080", filter);
+        Assert.Contains("pad=1920:1080", filter);
+        Assert.Contains("fps=25/1", filter);
+        Assert.Contains("format=yuv420p", filter);
+        Assert.Equal("h264", args[args.IndexOf("-f") + 1]);
+
+        var audio = BluRayEncoding.AudioArgs("in.wav", "a.ac3");
+        Assert.Equal("ac3", audio[audio.IndexOf("-c:a") + 1]);
+        Assert.Equal("384k", audio[audio.IndexOf("-b:a") + 1]);
+        Assert.Equal("48000", audio[audio.IndexOf("-ar") + 1]);
+    }
+}
+
+public class MenuAndProjectTests
+{
+    private static DiscFilm Film(string id, string title, int chapters, int audio = 2, double duration = 100)
+    {
+        return new DiscFilm
+        {
+            Id = id,
+            Title = title,
+            Duration = duration,
+            Format = BluRayEncoding.ChooseFormat(new Fps(24000, 1001)),
+            VideoStream = $"/w/{id}.264",
+            Audio = Enumerable.Range(1, audio).Select(i => new DiscAudioTrack($"{id}_a{i}", $"/w/{id}_a{i}.ac3", "spa", i == 1 ? "Con música" : "Solo sonido original")).ToList(),
+            Chapters = Enumerable.Range(0, chapters).Select(i => new DiscChapter($"Cap {i + 1}", i * 20.0)).ToList(),
+            BackgroundFrame = $"/w/{id}.jpg",
+            ChapterThumbnails = Enumerable.Range(0, chapters).Select(i => $"/w/{id}_{i}.jpg").ToList(),
+        };
+    }
+
+    private static MenuSet Menus(DiscSpec disc)
+    {
+        return MenuLayout.Build(disc, disc.Films.ToDictionary(f => f.Id, f => f.Id), ObdaProject.PlayAllTarget(disc));
+    }
+
+    [Fact]
+    public void MainMenuHasPlayAllOneButtonPerFilmChaptersAndAudioInSpanish()
+    {
+        var disc = new DiscSpec("Viajes", new[] { Film("film1", "Viaje", 3), Film("film2", "Boda", 2) });
+        var menus = Menus(disc);
+        var labels = menus.Main.Buttons.Select(b => b.Label).ToList();
+        Assert.Equal(new[] { "Reproducir todo", "Viaje", "Boda", "Capítulos", "Audio" }, labels);
+        Assert.Equal("film1_all", menus.Main.Buttons[0].Target);
+        Assert.Equal("film1", menus.Main.Buttons[1].Target);
+        Assert.Equal("film2", menus.Main.Buttons[2].Target);
+        Assert.Equal(MenuLayout.ChapterPageId(0), menus.Main.Buttons[3].Target);
+        Assert.Equal(MenuLayout.AudioId, menus.Main.Buttons[4].Target);
+    }
+
+    [Fact]
+    public void ASingleFilmHasNoPlayAllAndNoAudioPageWithoutASecondTrack()
+    {
+        var disc = new DiscSpec("Solo", new[] { Film("film1", "Viaje", 2, audio: 1) });
+        var menus = Menus(disc);
+        Assert.DoesNotContain(menus.Main.Buttons, b => b.Label == "Reproducir todo");
+        Assert.DoesNotContain(menus.Main.Buttons, b => b.Label == "Audio");
+        Assert.Null(menus.Audio);
+        Assert.Null(ObdaProject.PlayAllTarget(disc));
+    }
+
+    [Fact]
+    public void ChaptersPagesHoldTwoRowsOfFiveAndAreChained()
+    {
+        var disc = new DiscSpec("D", new[] { Film("film1", "A", 12), Film("film2", "B", 3) });
+        var menus = Menus(disc);
+        // film1: rows of 5,5,2 ; film2: row of 3 -> 4 rows -> 2 pages
+        Assert.Equal(2, menus.ChapterPages.Count);
+        var first = menus.ChapterPages[0];
+        Assert.Equal(10, first.Buttons.Count(b => b.Role == MenuButtonRole.Chapter));
+        Assert.Contains(first.Buttons, b => b.Label == "Siguiente" && b.Target == MenuLayout.ChapterPageId(1));
+        Assert.DoesNotContain(first.Buttons, b => b.Label == "Anterior");
+        var second = menus.ChapterPages[1];
+        Assert.Equal(5, second.Buttons.Count(b => b.Role == MenuButtonRole.Chapter));
+        Assert.Contains(second.Buttons, b => b.Label == "Anterior" && b.Target == MenuLayout.ChapterPageId(0));
+        var every = menus.ChapterPages.SelectMany(p => p.Buttons).Where(b => b.Role == MenuButtonRole.Chapter).Select(b => b.ContentRef).ToList();
+        Assert.Equal(15, every.Distinct().Count());
+    }
+
+    [Fact]
+    public void AllButtonsStayInsideTheTitleSafeArea()
+    {
+        var disc = new DiscSpec("Un título bastante largo para comprobar el recorte del texto", new[] { Film("film1", "Viaje muy largo a un sitio con un nombre larguísimo", 12), Film("film2", "B", 7), Film("film3", "C", 1) });
+        foreach (var page in Menus(disc).All())
+        {
+            foreach (var b in page.Buttons)
+            {
+                Assert.InRange(b.Rect.X, 96, 1824);
+                Assert.InRange(b.Rect.X + b.Rect.W, 96, 1824);
+                Assert.InRange(b.Rect.Y, 54, 1026);
+                Assert.InRange(b.Rect.Y + b.Rect.H, 54, 1026);
+            }
+        }
+    }
+
+    [Fact]
+    public void ObdaProjectUsesDuplicatedPlayAllChainAndSnakeCaseFields()
+    {
+        var disc = new DiscSpec("Viajes de prueba", new[] { Film("film1", "Viaje", 2), Film("film2", "Boda", 2), Film("film3", "Fin", 1) });
+        var menus = Menus(disc);
+        var painted = new MenuSet(
+            menus.Main with { BackgroundPng = "/m/main.png" },
+            menus.ChapterPages.Select(p => p with { BackgroundPng = "/m/" + p.Id + ".png" }).ToList(),
+            menus.Audio! with { BackgroundPng = "/m/audio.png" });
+        var doc = ObdaProject.Build(disc, painted, "bd25", "/o", "iso");
+        var json = ObdaProject.Serialize(doc);
+        using var parsed = JsonDocument.Parse(json);
+        var root = parsed.RootElement;
+        Assert.Equal("bdauthmax-disc-graph", root.GetProperty("format").GetString());
+        Assert.Equal(2, root.GetProperty("schema").GetInt32());
+        Assert.Equal("menu_main", root.GetProperty("start_target").GetString());
+
+        var films = root.GetProperty("films").EnumerateArray().ToDictionary(f => f.GetProperty("id").GetString()!);
+        Assert.Equal(new[] { "film1", "film2", "film3", "film1_all", "film2_all" }, films.Keys.ToArray());
+        Assert.Equal("film2_all", films["film1_all"].GetProperty("end_target").GetString());
+        Assert.Equal("film3", films["film2_all"].GetProperty("end_target").GetString());
+        Assert.False(films["film3"].TryGetProperty("end_target", out _));
+        Assert.Equal(2, films["film1"].GetProperty("audio_tracks").GetArrayLength());
+        Assert.Equal("film1_c2", films["film1"].GetProperty("chapters")[1].GetProperty("id").GetString());
+        Assert.Equal("00:00:20.000", films["film1"].GetProperty("chapters")[1].GetProperty("time").GetString());
+        Assert.Equal(23.976, films["film1"].GetProperty("fps").GetDouble());
+
+        var menu = root.GetProperty("menus").EnumerateArray().First(m => m.GetProperty("id").GetString() == "menu_main");
+        Assert.Equal("shape", menu.GetProperty("button_style").GetProperty("kind").GetString());
+        Assert.Equal("triangle_right", menu.GetProperty("button_style").GetProperty("shape").GetString());
+        var playAll = menu.GetProperty("buttons")[0];
+        Assert.Equal("nav", playAll.GetProperty("kind").GetString());
+        Assert.Equal("film1_all", playAll.GetProperty("target").GetString());
+        var chapterMenu = root.GetProperty("menus").EnumerateArray().First(m => m.GetProperty("id").GetString() == "menu_chapters_1");
+        var chapterButton = chapterMenu.GetProperty("buttons").EnumerateArray().First(b => b.GetProperty("kind").GetString() == "chapter");
+        Assert.Equal("film1", chapterButton.GetProperty("film_id").GetString());
+        Assert.Equal("film1_c1", chapterButton.GetProperty("content_ref").GetString());
+        var audioMenu = root.GetProperty("menus").EnumerateArray().First(m => m.GetProperty("id").GetString() == "menu_audio");
+        Assert.Equal("audio", audioMenu.GetProperty("buttons")[0].GetProperty("kind").GetString());
+        Assert.Equal("film1_a1", audioMenu.GetProperty("buttons")[0].GetProperty("content_ref").GetString());
+    }
+
+    [Fact]
+    public void MenusRenderToPngs()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-disc-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Jpg(string name)
+            {
+                var path = Path.Combine(dir, name);
+                using var bmp = new SkiaSharp.SKBitmap(640, 360);
+                using (var canvas = new SkiaSharp.SKCanvas(bmp))
+                {
+                    canvas.Clear(new SkiaSharp.SKColor(30, 90, 160));
+                }
+
+                using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+                File.WriteAllBytes(path, img.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90).ToArray());
+                return path;
+            }
+
+            var film = Film("film1", "Viaje", 2) with { BackgroundFrame = Jpg("bg.jpg"), ChapterThumbnails = new[] { Jpg("t1.jpg"), Jpg("t2.jpg") } };
+            var disc = new DiscSpec("Prueba", new[] { film });
+            var menus = Menus(disc);
+            using var painter = new MenuPainter();
+            foreach (var page in menus.All())
+            {
+                var png = painter.Paint(page, Path.Combine(dir, page.Id + ".png"));
+                using var decoded = SkiaSharp.SKBitmap.Decode(png);
+                Assert.Equal(1920, decoded.Width);
+                Assert.Equal(1080, decoded.Height);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void ChaptersAlwaysStartAtZero()
+    {
+        var withoutChapters = new Film { Id = "f", Name = "Peli" };
+        Assert.Equal(new[] { 0.0 }, DiscBuilder.DiscChapters(withoutChapters).Select(c => c.Time));
+        var late = new Film { Id = "f", Name = "Peli", Chapters = new List<Chapter> { new("B", 30), new("A", 10) } };
+        var chapters = DiscBuilder.DiscChapters(late);
+        Assert.Equal(new[] { 0.0, 10.0, 30.0 }, chapters.Select(c => c.Time));
+        Assert.Equal("A", chapters[1].Title);
+    }
+
+    [Fact]
+    public void StillsAreTakenInTheMiddleOfAClipNeverInATransition()
+    {
+        var plan = new RenderPlan
+        {
+            FilmId = "f", Width = 1920, Height = 1080, Fps = new Fps(25, 1), TotalFrames = 500, Duration = 20,
+            Clips =
+            {
+                new PlanClip { Id = "a", Kind = ClipKind.Photo, Asset = "a", AssetWidth = 1, AssetHeight = 1, StartFrame = 0, Frames = 150, Fit = FitMode.Cover },
+                new PlanClip { Id = "b", Kind = ClipKind.Photo, Asset = "b", AssetWidth = 1, AssetHeight = 1, StartFrame = 125, Frames = 150, Fit = FitMode.Cover },
+                new PlanClip { Id = "c", Kind = ClipKind.Photo, Asset = "c", AssetWidth = 1, AssetHeight = 1, StartFrame = 250, Frames = 250, Fit = FitMode.Cover },
+            },
+        };
+        Assert.Equal(3.0, DiscBuilder.StillTime(plan, 0), 3);
+        Assert.Equal((125 + 75) / 25.0, DiscBuilder.StillTime(plan, 5.0), 3);
+        Assert.Equal((250 + 125) / 25.0, DiscBuilder.StillTime(plan, 100), 3);
+    }
+
+    [Fact]
+    public void TheStreamCacheKeyChangesWithTheFilmAndTheMedia()
+    {
+        var project = new Project { Output = new OutputSettings() };
+        var a = new Film { Id = "f", Name = "A" };
+        var b = new Film { Id = "f", Name = "B" };
+        Assert.Equal(DiscBuilder.StreamKey(project, a), DiscBuilder.StreamKey(project, a));
+        Assert.NotEqual(DiscBuilder.StreamKey(project, a), DiscBuilder.StreamKey(project, b));
+        Assert.NotEqual(DiscBuilder.StreamKey(project, a), DiscBuilder.StreamKey(project with { Output = new OutputSettings { Fps = new Fps(24000, 1001) } }, a));
+    }
+
+    [Fact]
+    public void TimecodesAndDurationsAreFormattedForTheDisc()
+    {
+        Assert.Equal("00:01:05.250", ObdaProject.Timecode(65.25));
+        Assert.Equal("1:48", MenuLayout.FormatDuration(108.2));
+        Assert.Equal("1:02:03", MenuLayout.FormatDuration(3723));
+    }
+}

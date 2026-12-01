@@ -1,9 +1,9 @@
 {
-  "name": "photostory-renderer",
+  "name": "muninn-renderer",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "photostory-renderer": "bin/photostory-renderer.mjs" },
+  "bin": { "muninn-renderer": "bin/muninn-renderer.mjs" },
   "scripts": {
     "vendor": "node scripts/vendor-transitions.mjs",
     "build": "npm run vendor && tsc --noEmit && node scripts/build.mjs",

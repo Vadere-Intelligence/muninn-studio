@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce every model Photostory.Analysis needs. Idempotent. No sudo.
+# Reproduce every model Muninn.Analysis needs. Idempotent. No sudo.
 #   tools/export-models/setup_models.sh [TOOLS_DIR]    (default TOOLS_DIR=~/projects/photostory-tools)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -48,4 +48,4 @@ for f in cities1000.zip admin1CodesASCII.txt countryInfo.txt; do
 done
 if [[ ! -f "$GEO/cities1000.txt" ]]; then unzip -oq "$GEO/cities1000.zip" cities1000.txt -d "$GEO"; fi
 echo "ok geonames ($(wc -l < "$GEO/cities1000.txt") places)"
-echo "done. Export PHOTOSTORY_MODELS=$MODELS (and PHOTOSTORY_CUDA_LIBS=$CUDA_LIBS/nvidia/cu13/lib:$CUDA_LIBS/nvidia/cudnn/lib if not in the default place)"
+echo "done. Export MUNINN_MODELS=$MODELS (and MUNINN_CUDA_LIBS=$CUDA_LIBS/nvidia/cu13/lib:$CUDA_LIBS/nvidia/cudnn/lib if not in the default place)"

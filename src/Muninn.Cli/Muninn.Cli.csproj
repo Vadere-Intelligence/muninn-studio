@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>muninn</AssemblyName>
+    <RootNamespace>Muninn.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" Version="3.0.0" />
+    <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
+    <ProjectReference Include="..\Muninn.Analysis\Muninn.Analysis.csproj" />
+    <ProjectReference Include="..\Muninn.Disc\Muninn.Disc.csproj" />
+  </ItemGroup>
+
+</Project>

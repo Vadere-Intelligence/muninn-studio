@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readlinkSync } from 'node:fs';
 import type { RenderPlan } from '../plan.js';
 
-/** VAAPI render node: PHOTOSTORY_VAAPI_DEVICE, else the first node driven by i915/xe/amdgpu (skips NVIDIA). */
+/** VAAPI render node: MUNINN_VAAPI_DEVICE, else the first node driven by i915/xe/amdgpu (skips NVIDIA). */
 export function findVaapiDevice(): string {
-  const fromEnv = process.env.PHOTOSTORY_VAAPI_DEVICE;
+  const fromEnv = (process.env.MUNINN_VAAPI_DEVICE ?? process.env.PHOTOSTORY_VAAPI_DEVICE);
   if (fromEnv) {
     return fromEnv;
   }

@@ -1,4 +1,4 @@
-// Types of the render plan produced by Photostory.Core (src/Photostory.Core/Timeline/RenderPlan.cs).
+// Types of the render plan produced by Muninn.Core (src/Muninn.Core/Timeline/RenderPlan.cs).
 // The renderer has no montage logic: it only plays this plan.
 
 export type ClipKind = 'photo' | 'video';

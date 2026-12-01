@@ -1,0 +1,368 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Muninn.Analysis.Contract;
+using Muninn.Analysis.Faces;
+using Muninn.Analysis.Grouping;
+using Muninn.Analysis.Imaging;
+using Muninn.Analysis.Runtime;
+using Muninn.Analysis.Video;
+
+namespace Muninn.Analysis.Pipeline;
+
+public sealed class AnalysisOptions
+{
+    public ComputeMode Mode { get; set; } = ComputeMode.Auto;
+
+    public string? CacheDirectory { get; set; }
+
+    public bool UseCache { get; set; } = true;
+
+    public int Parallelism { get; set; } = Math.Max(2, Environment.ProcessorCount - 4);
+
+    public int ClipBatch { get; set; } = 16;
+
+    public bool SkipVideos { get; set; }
+
+    public double FaceClusterSimilarity { get; set; } = 0.45;
+
+    public DuplicateGrouper.Thresholds Duplicates { get; set; } = new();
+}
+
+/// <summary>Analyses a media folder end to end and produces the <see cref="AnalysisDocument"/>.</summary>
+public sealed class LibraryAnalyzer : IDisposable
+{
+    private readonly AnalysisOptions _options;
+    private readonly OnnxRuntimeFactory _factory;
+    private readonly AnalysisCache _cache;
+    private PhotoAnalyzer? _photoAnalyzer;
+    private VideoAnalyzer? _videoAnalyzer;
+
+    public LibraryAnalyzer(AnalysisOptions? options = null)
+    {
+        _options = options ?? new AnalysisOptions();
+        _factory = new OnnxRuntimeFactory(_options.Mode);
+        _cache = new AnalysisCache(_options.CacheDirectory);
+    }
+
+    public OnnxRuntimeFactory Factory => _factory;
+
+    public Action<string>? Log { get; set; }
+
+    private PhotoAnalyzer Photos => _photoAnalyzer ??= new PhotoAnalyzer(_factory);
+
+    public static readonly string[] VideoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".3gp" };
+
+    public AnalysisDocument Analyze(string mediaDir)
+    {
+        var sw = Stopwatch.StartNew();
+        var root = Path.GetFullPath(mediaDir);
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Where(f => !Path.GetFileName(f).StartsWith('.'))
+            .Where(f => !Path.GetRelativePath(root, f).Split(Path.DirectorySeparatorChar).Any(seg => seg is "work" or ".git" or "node_modules" || seg.StartsWith('.')))
+            .OrderBy(f => f, StringComparer.Ordinal)
+            .ToList();
+        var photoFiles = files.Where(ImageLoader.IsPhoto).ToList();
+        var videoFiles = _options.SkipVideos ? new List<string>() : files.Where(f => VideoExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
+        Log?.Invoke($"{photoFiles.Count} photos, {videoFiles.Count} videos in {root}");
+
+        var doc = new AnalysisDocument { MediaRoot = root };
+        var errors = new ConcurrentBag<string>();
+
+        // 1. hashes
+        var hashes = new ConcurrentDictionary<string, string>();
+        Parallel.ForEach(photoFiles.Concat(videoFiles), new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism }, f =>
+        {
+            try
+            {
+                hashes[f] = AnalysisCache.HashFile(f);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{f}: hashing failed: {ex.Message}");
+            }
+        });
+
+        // 2. photos
+        var raws = new Dictionary<string, PhotoRaw>();
+        var todo = new List<string>();
+        foreach (var f in photoFiles.Where(hashes.ContainsKey))
+        {
+            var cached = _options.UseCache ? _cache.TryGetPhoto(hashes[f]) : null;
+            if (cached != null)
+            {
+                raws[f] = cached;
+            }
+            else
+            {
+                todo.Add(f);
+            }
+        }
+
+        Log?.Invoke($"photos: {raws.Count} cached, {todo.Count} to analyse on {_factory.DeviceDescription}");
+        var analysed = 0;
+        if (todo.Count > 0)
+        {
+            _ = Photos; // create the models once, before the parallel loop
+        }
+
+        var swPhotos = Stopwatch.StartNew(); // steady-state throughput: model loading excluded
+
+        for (var i = 0; i < todo.Count; i += 32)
+        {
+            var chunk = todo.Skip(i).Take(32).ToList();
+            var prepared = new ConcurrentBag<PhotoAnalyzer.Prepared>();
+            Parallel.ForEach(chunk, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism }, f =>
+            {
+                try
+                {
+                    prepared.Add(Photos.Prepare(f, hashes[f]));
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{f}: {ex.Message}");
+                }
+            });
+
+            var list = prepared.OrderBy(p => p.Path, StringComparer.Ordinal).ToList();
+            for (var b = 0; b < list.Count; b += _options.ClipBatch)
+            {
+                var batch = list.Skip(b).Take(_options.ClipBatch).ToList();
+                Photos.Encode(batch);
+            }
+
+            foreach (var p in list)
+            {
+                raws[p.Path] = p.Raw;
+                _cache.PutPhoto(p.Raw);
+            }
+
+            analysed += chunk.Count;
+            Log?.Invoke($"  photos {analysed}/{todo.Count}");
+        }
+
+        swPhotos.Stop();
+        doc.Stats.PhotosPerSecond = todo.Count > 0 ? Math.Round(todo.Count / swPhotos.Elapsed.TotalSeconds, 2) : 0;
+
+        // 3. build entries (tags are recomputed from the cached embedding so label edits never need re-analysis)
+        var tagger = new TagClassifier();
+        var usedIds = new HashSet<string>();
+        var rawById = new Dictionary<string, PhotoRaw>();
+        foreach (var f in photoFiles.Where(raws.ContainsKey))
+        {
+            var r = raws[f];
+            var id = "p" + r.Hash[..10];
+            var n = 2;
+            while (!usedIds.Add(id))
+            {
+                id = "p" + r.Hash[..10] + "-" + n++;
+            }
+
+            var entry = new PhotoEntry
+            {
+                Id = id,
+                Path = f,
+                Hash = r.Hash,
+                Width = r.Width,
+                Height = r.Height,
+                TakenAt = r.TakenAt,
+                TakenAtSource = r.TakenAtSource,
+                Gps = r.Gps,
+                Sharpness = r.Sharpness,
+                SharpnessRaw = r.SharpnessRaw,
+                Exposure = new ExposureDto { Score = r.ExposureScore, MeanLuma = r.MeanLuma, ClippedDark = r.ClippedDark, ClippedBright = r.ClippedBright },
+                Noise = r.Noise,
+                Aesthetic = r.Aesthetic,
+                Quality = Selection.Composite(r.Sharpness, r.Aesthetic, r.ExposureScore, r.Noise),
+                Tags = tagger.Classify(r.Embedding),
+                FocusRegion = r.Focus,
+                Faces = r.Faces.Select(fc => new FaceDto
+                {
+                    Box = new Rect { X = Math.Round(fc.X, 4), Y = Math.Round(fc.Y, 4), W = Math.Round(fc.W, 4), H = Math.Round(fc.H, 4) },
+                    Score = Math.Round(fc.Score, 3),
+                    EyesClosed = fc.EyesClosed,
+                    EyeOpenness = fc.EyeOpenness,
+                    CutOff = fc.CutOff,
+                }).ToList(),
+            };
+            doc.Photos.Add(entry);
+            rawById[id] = r;
+        }
+
+        // 4. people
+        ClusterPeople(doc, rawById);
+
+        // 5. duplicates
+        var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, p.TakenAt)).ToList();
+        var groups = DuplicateGrouper.Group(dupItems, _options.Duplicates);
+        var photoIndex = doc.Photos.ToDictionary(p => p.Id);
+        var gi = 1;
+        foreach (var g in groups)
+        {
+            var members = g.Members.Select(i => doc.Photos[i]).ToList();
+            var best = members.OrderByDescending(Selection.GroupScore).ThenByDescending(m => m.Quality).First();
+            var gid = $"g{gi++}";
+            foreach (var m in members)
+            {
+                m.DuplicateGroupId = gid;
+                m.IsBestInGroup = m.Id == best.Id;
+            }
+
+            var others = members.Where(m => m.Id != best.Id).ToList();
+            doc.Groups.Add(new GroupDto
+            {
+                Id = gid,
+                Kind = g.Kind,
+                MediaIds = members.Select(m => m.Id).ToList(),
+                BestId = best.Id,
+                Explanation = Selection.Describe(best, others),
+            });
+        }
+
+        Selection.Decide(doc.Photos, doc.Groups);
+
+        // 6. videos
+        if (videoFiles.Count > 0)
+        {
+            _videoAnalyzer ??= new VideoAnalyzer(Photos, _factory);
+            foreach (var f in videoFiles.Where(hashes.ContainsKey))
+            {
+                try
+                {
+                    var cached = _options.UseCache ? _cache.TryGetVideo(hashes[f]) : null;
+                    if (cached == null)
+                    {
+                        Log?.Invoke($"video {Path.GetFileName(f)}");
+                        cached = _videoAnalyzer.Analyze(f, hashes[f]);
+                        _cache.PutVideo(cached);
+                    }
+
+                    cached.Path = f;
+                    doc.Videos.Add(cached);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{f}: {ex.Message}");
+                }
+            }
+        }
+
+        // 7. town names (offline GeoNames; resolved here, not cached, so installing the data later takes effect without re-analysing)
+        ResolveTowns(doc);
+
+        // 7b. places + chapters
+        var located = doc.Photos.Where(p => p.Gps != null).Select(p => (p.Id, p.Gps!))
+            .Concat(doc.Videos.Where(v => v.Gps != null).Select(v => (v.Id, v.Gps!))).ToList();
+        var places = ChapterPlanner.AssignPlaces(located);
+        foreach (var p in doc.Photos)
+        {
+            if (places.TryGetValue(p.Id, out var pl))
+            {
+                p.PlaceId = pl;
+            }
+        }
+
+        var chapterItems = doc.Photos.Where(p => p.Include)
+            .Select(p => new ChapterPlanner.Item(p.Id, p.TakenAt, p.Gps, p.Tags, p.PlaceId, p.TakenAtSource != TakenAtSources.Mtime))
+            .Concat(doc.Videos.Select(v => new ChapterPlanner.Item(v.Id, v.TakenAt, v.Gps, v.Tags.Select(t => new TagScore { Label = t, Score = 1 }).ToList(), places.GetValueOrDefault(v.Id), v.TakenAtSource != TakenAtSources.Mtime)))
+            .ToList();
+        doc.SuggestedChapters = ChapterPlanner.Plan(chapterItems);
+
+        sw.Stop();
+        doc.Stats.Photos = doc.Photos.Count;
+        doc.Stats.Videos = doc.Videos.Count;
+        doc.Stats.PhotosIncluded = doc.Photos.Count(p => p.Include);
+        doc.Stats.Failed = errors.Count;
+        doc.Stats.Errors = errors.OrderBy(e => e).ToList();
+        doc.Stats.ElapsedSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
+        doc.Stats.Device = _factory.DeviceDescription + (_factory.CudaUnavailableReason != null ? $" (CUDA unavailable: {_factory.CudaUnavailableReason})" : string.Empty);
+        return doc;
+    }
+
+    private void ResolveTowns(AnalysisDocument doc)
+    {
+        var located = doc.Photos.Count(p => p.Gps != null) + doc.Videos.Count(v => v.Gps != null);
+        if (located == 0)
+        {
+            return;
+        }
+
+        var geocoder = Places.ReverseGeocoder.TryLoad();
+        if (geocoder is null)
+        {
+            Log?.Invoke($"warning: GeoNames data not found in {Places.ReverseGeocoder.DataDirectory()}; town names are skipped (run tools/export-models/setup_models.sh)");
+            return;
+        }
+
+        PlaceDto? Resolve(Gps? gps)
+        {
+            var hit = gps is null ? null : geocoder.Find(gps.Lat, gps.Lon);
+            return hit is null ? null : new PlaceDto { Name = hit.Name, Region = hit.Region, Country = hit.CountryCode, CountryName = hit.Country };
+        }
+
+        foreach (var p in doc.Photos)
+        {
+            p.Place = Resolve(p.Gps);
+        }
+
+        foreach (var v in doc.Videos)
+        {
+            v.Place = Resolve(v.Gps);
+        }
+    }
+
+    private void ClusterPeople(AnalysisDocument doc, Dictionary<string, PhotoRaw> rawById)
+    {
+        var faceRefs = new List<(PhotoEntry photo, int index, RawFace raw)>();
+        foreach (var p in doc.Photos)
+        {
+            var raw = rawById[p.Id];
+            for (var i = 0; i < raw.Faces.Count; i++)
+            {
+                var f = raw.Faces[i];
+                // Only decent faces define identity: confident, not cut off, not tiny.
+                if (f.Score >= 0.88f && !f.CutOff && f.W * raw.Width >= 40 && f.Embedding.Length > 0)
+                {
+                    faceRefs.Add((p, i, f));
+                }
+            }
+        }
+
+        var labels = FaceClustering.Cluster(faceRefs.Select(f => f.raw.Embedding).ToList(), _options.FaceClusterSimilarity);
+        var perCluster = new Dictionary<int, List<int>>();
+        for (var i = 0; i < labels.Length; i++)
+        {
+            if (!perCluster.TryGetValue(labels[i], out var l))
+            {
+                l = new List<int>();
+                perCluster[labels[i]] = l;
+            }
+
+            l.Add(i);
+        }
+
+        foreach (var (cluster, members) in perCluster.OrderByDescending(kv => kv.Value.Count))
+        {
+            var id = "person" + (cluster + 1);
+            foreach (var m in members)
+            {
+                faceRefs[m].photo.Faces[faceRefs[m].index].PersonId = id;
+            }
+
+            // avatar: biggest, most confident face
+            var sample = members.OrderByDescending(m => faceRefs[m].raw.Score * faceRefs[m].raw.W).First();
+            doc.People.Add(new PersonDto
+            {
+                Id = id,
+                FaceCount = members.Count,
+                PhotoCount = members.Select(m => faceRefs[m].photo.Id).Distinct().Count(),
+                SampleFaceRef = new FaceRef { MediaId = faceRefs[sample].photo.Id, FaceIndex = faceRefs[sample].index },
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        _videoAnalyzer?.Dispose();
+        _photoAnalyzer?.Dispose();
+    }
+}
