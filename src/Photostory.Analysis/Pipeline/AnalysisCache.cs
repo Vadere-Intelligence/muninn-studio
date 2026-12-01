@@ -1,0 +1,165 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Photostory.Analysis.Contract;
+
+namespace Photostory.Analysis.Pipeline;
+
+public sealed class RawFace
+{
+    public float X { get; set; }
+
+    public float Y { get; set; }
+
+    public float W { get; set; }
+
+    public float H { get; set; }
+
+    public float Score { get; set; }
+
+    public float[] Landmarks { get; set; } = Array.Empty<float>();
+
+    /// <summary>SFace 128-d unit vector.</summary>
+    public float[] Embedding { get; set; } = Array.Empty<float>();
+
+    public double EyeOpenness { get; set; }
+
+    public bool EyesClosed { get; set; }
+
+    public bool CutOff { get; set; }
+}
+
+/// <summary>Everything computed from a single photo file; cached by content hash so groups/people can be recomputed cheaply.</summary>
+public sealed class PhotoRaw
+{
+    public int Schema { get; set; }
+
+    public string Hash { get; set; } = "";
+
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
+    public DateTimeOffset? TakenAt { get; set; }
+
+    public Gps? Gps { get; set; }
+
+    public double Sharpness { get; set; }
+
+    public double SharpnessRaw { get; set; }
+
+    public double ExposureScore { get; set; }
+
+    public double MeanLuma { get; set; }
+
+    public double ClippedDark { get; set; }
+
+    public double ClippedBright { get; set; }
+
+    public double Noise { get; set; }
+
+    public double Aesthetic { get; set; }
+
+    public ulong PHash { get; set; }
+
+    public ulong DHash { get; set; }
+
+    /// <summary>CLIP ViT-L/14 unit vector.</summary>
+    public float[] Embedding { get; set; } = Array.Empty<float>();
+
+    public List<RawFace> Faces { get; set; } = new();
+
+    public FocusRegionDto Focus { get; set; } = new();
+}
+
+public sealed class AnalysisCache
+{
+    /// <summary>Bump when the analysis changes in a way that invalidates cached results.</summary>
+    public const int Schema = 7;
+
+    private readonly string _dir;
+
+    public AnalysisCache(string? directory = null)
+    {
+        _dir = directory ?? DefaultDirectory();
+        Directory.CreateDirectory(_dir);
+    }
+
+    public static string DefaultDirectory()
+    {
+        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        var root = string.IsNullOrEmpty(xdg)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache")
+            : xdg;
+        return Path.Combine(root, "photostory", "analysis");
+    }
+
+    public string Directory_ => _dir;
+
+    public static string HashFile(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
+    public PhotoRaw? TryGetPhoto(string hash)
+    {
+        var path = Path.Combine(_dir, hash + ".photo.json");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = JsonSerializer.Deserialize<PhotoRaw>(File.ReadAllBytes(path), AnalysisJson.Compact);
+            return raw is { } r && r.Schema == Schema ? r : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public void PutPhoto(PhotoRaw raw)
+    {
+        raw.Schema = Schema;
+        var path = Path.Combine(_dir, raw.Hash + ".photo.json");
+        var tmp = path + "." + Environment.CurrentManagedThreadId + ".tmp";
+        File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(raw, AnalysisJson.Compact));
+        File.Move(tmp, path, true);
+    }
+
+    public VideoEntry? TryGetVideo(string hash)
+    {
+        var path = Path.Combine(_dir, hash + ".video.json");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var wrapper = JsonSerializer.Deserialize<VideoCacheEntry>(File.ReadAllBytes(path), AnalysisJson.Compact);
+            return wrapper is { Schema: Schema } w ? w.Video : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public void PutVideo(VideoEntry video)
+    {
+        var path = Path.Combine(_dir, video.Hash + ".video.json");
+        var tmp = path + "." + Environment.CurrentManagedThreadId + ".tmp";
+        File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(new VideoCacheEntry { Schema = Schema, Video = video }, AnalysisJson.Compact));
+        File.Move(tmp, path, true);
+    }
+
+    private sealed class VideoCacheEntry
+    {
+        public int Schema { get; set; }
+
+        public VideoEntry Video { get; set; } = new();
+    }
+}

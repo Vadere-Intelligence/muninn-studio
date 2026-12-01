@@ -1,0 +1,153 @@
+{
+ "templates": [
+  "a photo of {}.",
+  "a picture of {}.",
+  "a photo showing {}."
+ ],
+ "labels": [
+  {
+   "id": "beach",
+   "es": "playa",
+   "en": "a beach with sand and sea"
+  },
+  {
+   "id": "mountain",
+   "es": "montaña",
+   "en": "mountains and hiking"
+  },
+  {
+   "id": "city",
+   "es": "ciudad",
+   "en": "a city street with buildings"
+  },
+  {
+   "id": "food",
+   "es": "comida",
+   "en": "food on a plate or a meal at a table"
+  },
+  {
+   "id": "party",
+   "es": "fiesta",
+   "en": "a party, celebration or crowd having fun at night"
+  },
+  {
+   "id": "snow",
+   "es": "nieve",
+   "en": "snow and winter landscape"
+  },
+  {
+   "id": "kids",
+   "es": "niños",
+   "en": "small children playing"
+  },
+  {
+   "id": "pet",
+   "es": "mascota",
+   "en": "a pet, a dog or a cat"
+  },
+  {
+   "id": "sunset",
+   "es": "atardecer",
+   "en": "a sunset or sunrise sky"
+  },
+  {
+   "id": "nature",
+   "es": "naturaleza",
+   "en": "a forest, trees and wild nature"
+  },
+  {
+   "id": "landscape",
+   "es": "paisaje",
+   "en": "a wide scenic landscape with sky"
+  },
+  {
+   "id": "portrait",
+   "es": "retrato",
+   "en": "a portrait of a person"
+  },
+  {
+   "id": "group",
+   "es": "grupo de personas",
+   "en": "a group of people posing together for a photo"
+  },
+  {
+   "id": "family",
+   "es": "familia",
+   "en": "a family together"
+  },
+  {
+   "id": "wedding",
+   "es": "boda",
+   "en": "a wedding"
+  },
+  {
+   "id": "architecture",
+   "es": "arquitectura",
+   "en": "historic architecture, a church or a monument"
+  },
+  {
+   "id": "museum",
+   "es": "museo",
+   "en": "an indoor museum or art gallery"
+  },
+  {
+   "id": "vehicle",
+   "es": "vehículo",
+   "en": "a car, a train or a plane"
+  },
+  {
+   "id": "sport",
+   "es": "deporte",
+   "en": "people playing a team sport or exercising"
+  },
+  {
+   "id": "night",
+   "es": "noche",
+   "en": "a night scene with city lights"
+  },
+  {
+   "id": "water",
+   "es": "agua",
+   "en": "a lake, a river or a waterfall"
+  },
+  {
+   "id": "flowers",
+   "es": "flores",
+   "en": "flowers and plants"
+  },
+  {
+   "id": "selfie",
+   "es": "selfi",
+   "en": "a selfie"
+  },
+  {
+   "id": "indoor",
+   "es": "interior",
+   "en": "the inside of a room at home"
+  },
+  {
+   "id": "screenshot",
+   "es": "captura de pantalla",
+   "en": "a screenshot of a phone or computer screen",
+   "exclude": true
+  },
+  {
+   "id": "document",
+   "es": "documento",
+   "en": "a scanned document, a receipt or a page of text",
+   "exclude": true
+  },
+  {
+   "id": "meme",
+   "es": "meme / imagen con texto",
+   "en": "a meme or an image with overlaid text",
+   "exclude": true
+  },
+  {
+   "id": "blank",
+   "es": "foto inútil",
+   "en": "a blurry, dark or accidental photo of nothing",
+   "exclude": true
+  }
+ ]
+}

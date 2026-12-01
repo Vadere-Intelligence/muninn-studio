@@ -1,0 +1,42 @@
+# Models used by Photostory.Analysis
+
+All models run through ONNX Runtime from .NET. Python is used only once, to export them (isolated `uv` environment, CPU torch).
+Files live in `$PHOTOSTORY_MODELS` (default `~/.local/share/photostory/models`, dev machine: `~/projects/photostory-tools/models`).
+Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Hashes below were taken on 01/12/2026.
+
+| File | What | Source | Licence | Size | SHA256 |
+|---|---|---|---|---|---|
+| `clip_vit_l14_image.onnx` | CLIP ViT-L/14 image encoder (OpenAI weights), un-normalised 768-d embedding | open_clip `ViT-L-14-quickgelu` / `openai` (HF `timm/vit_large_patch14_clip_224.openai`), exported by `export_clip.py` (opset 17) | MIT (OpenAI CLIP) | 1.2 GB | `ea16a909fadd4ebd2b8d9d87ad9e4e488f6c473e03e1c4ed5fcca4e4824e2dd1` |
+| `aesthetic_l14.onnx` | LAION "improved aesthetic predictor" MLP (`sac+logos+ava1-l14-linearMSE`), input = CLIP embedding (L2-normalised inside the graph), output = score ~1..10 | https://github.com/christophschuhmann/improved-aesthetic-predictor (`.pth` SHA256 `21dd590f...f0e0`) | Apache-2.0 (code and weights). Training data includes AVA (research use): fine for personal use, check before commercial distribution | 3.7 MB | `2c9bd62ba21890d1c34437b89eb08657d46732ecc6b136cb1d765538d131ccd7` |
+| `clip_tags.json` | Precomputed CLIP text embeddings of the zero-shot labels (ES+EN names, `exclude` flag for screenshots/documents/memes), logit scale | `tag-labels.json` + `export_clip.py` | MIT (derived from CLIP) | 0.2 MB | regenerated on label edits (`--tags-only`, seconds) |
+| `yunet.onnx` | YuNet face detector (2023mar): boxes, 5 landmarks, score | opencv_zoo `face_detection_yunet_2023mar.onnx` | MIT | 0.23 MB | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
+| `sface.onnx` | SFace face recognition (2021dec), 128-d embedding | opencv_zoo `face_recognition_sface_2021dec.onnx` | Apache-2.0 | 38.7 MB | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` |
+| `silero_vad.onnx` | Silero VAD v5, speech probability per 32 ms window at 16 kHz | https://github.com/snakers4/silero-vad (`src/silero_vad/data/silero_vad.onnx`) | MIT | 2.2 MB | `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` |
+| `beat_this.onnx` | beat_this `final0` beat/downbeat transformer | https://github.com/CPJKU/beat_this checkpoint `final0` (SHA256 of the `.ckpt`: `8c328b45...b8331`), exported by `export_beat_this.py` | MIT (code and weights; some training audio has limited licences, see the beat_this README) | 83 MB | `82f2ca7d8c390d5841920b5b102cba0d752478c004a5873931a55e59b645d03c` |
+| `beat_this_melfb_513x128.f32` | torchaudio mel filterbank used by beat_this (float32 LE, [513 freqs][128 mels]), dumped so the C# front end is identical | `export_beat_this.py` | MIT | 0.26 MB | `399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03` |
+| `beat_this_reference.json` | Python reference beats/downbeats of the test songs (only for parity checks) | `export_beat_this.py <audio...>` | n/a | small | n/a |
+
+## Shapes
+
+| Model | Input | Output |
+|---|---|---|
+| CLIP image | `pixel_values` float32 `[N,3,224,224]`, RGB, resize short side to 224 + centre crop, mean `[0.4815,0.4578,0.4082]`, std `[0.2686,0.2613,0.2758]` | `embedding` `[N,768]` |
+| Aesthetic MLP | `clip_embedding` `[N,768]` | `score` `[N,1]` |
+| YuNet | `input` float32 `[1,3,640,640]`, **BGR 0..255** (letterboxed top-left) | `cls_{8,16,32}` `[1,HW,1]`, `obj_*` `[1,HW,1]`, `bbox_*` `[1,HW,4]`, `kps_*` `[1,HW,10]` (anchor-free, decoded in `FaceService`) |
+| SFace | `data` float32 `[1,3,112,112]`, **RGB 0..255**, aligned crop (similarity transform to the 5 canonical points) | `fc1` `[1,128]` (cosine same-person threshold ~0.36) |
+| Silero VAD | `input` `[1,576]` (64 samples context + 512 new, 16 kHz mono), `state` `[2,1,128]`, `sr` int64 scalar | `output` `[1,1]` probability, `stateN` |
+| beat_this | `spect` float32 `[B,T,128]` (log-mel, 50 fps, any T; the C# code feeds 1500-frame chunks with 6-frame borders) | `beat` `[B,T]`, `downbeat` `[B,T]` (logits) |
+
+## Verification done
+
+* CLIP ONNX vs torch on a random tensor: cosine 1.0000, max abs diff 4e-6. The first export used the non-QuickGELU config by mistake (a degraded model); `ViT-L-14-quickgelu` is required for the OpenAI weights.
+* beat_this ONNX vs torch for T = 700/1500/1800: max logit diff 8e-6. End-to-end C# vs Python on 4 real songs + 2 synthetic ones: see the main report (recall/precision of beats within +-30 ms >= 99 %).
+
+## GPU runtime
+
+ONNX Runtime GPU 1.30 targets **CUDA 13 + cuDNN 9**. Nothing is installed system-wide on this machine, so `setup_models.sh` pulls the
+runtime libraries from PyPI wheels (`nvidia-cuda-runtime`, `nvidia-cublas`, `nvidia-curand`, `nvidia-cufft`, `nvidia-cudnn-cu13`, ~2.1 GB) into
+`<TOOLS>/cuda13-libs`. `OnnxRuntimeFactory` preloads them with `dlopen` (so no `LD_LIBRARY_PATH` is needed), runs a real probe inference and
+falls back to CPU with a reason if anything fails. To get the GPU path without those wheels, install the distro packages `cuda` (13.x runtime)
+and `cudnn` (9.x), or point `PHOTOSTORY_CUDA_LIBS` at any directory containing `libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13`,
+`libcurand.so.10`, `libcufft.so.12`, `libnvJitLink.so.13` and `libcudnn.so.9`. The NVIDIA driver must support CUDA 13 (driver >= 580).

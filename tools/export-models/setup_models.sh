@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Reproduce every model Photostory.Analysis needs. Idempotent. No sudo.
+#   tools/export-models/setup_models.sh [TOOLS_DIR]    (default TOOLS_DIR=~/projects/photostory-tools)
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TOOLS="${1:-$HOME/projects/photostory-tools}"
+MODELS="$TOOLS/models"
+ENVDIR="$TOOLS/export-env"
+CUDA_LIBS="$TOOLS/cuda13-libs"
+mkdir -p "$MODELS"
+
+fetch() { # url file sha256
+  if [[ ! -f "$MODELS/$2" ]]; then curl -sSL -o "$MODELS/$2" "$1"; fi
+  echo "$3  $MODELS/$2" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for $2" >&2; exit 1; }
+  echo "ok $2"
+}
+
+# 1. models that ship as ONNX (opencv_zoo, silero) + the LAION MLP weights
+fetch "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" yunet.onnx 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+fetch "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" sface.onnx 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
+fetch "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx" silero_vad.onnx f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
+fetch "https://github.com/christophschuhmann/improved-aesthetic-predictor/raw/main/sac%2Blogos%2Bava1-l14-linearMSE.pth" aesthetic_l14.pth 21dd590f3ccdc646f0d53120778b296013b096a035a2718c9cb0d511bff0f1e0
+
+# 2. isolated export environment (CPU torch; only used to export, never at runtime)
+if [[ ! -x "$ENVDIR/.venv/bin/python" ]]; then
+  mkdir -p "$ENVDIR"
+  uv venv --python 3.12 "$ENVDIR/.venv"
+  uv pip install --python "$ENVDIR/.venv/bin/python" torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
+  uv pip install --python "$ENVDIR/.venv/bin/python" onnx onnxruntime onnxscript open_clip_torch beat_this numpy soundfile soxr huggingface_hub pillow
+fi
+PY="$ENVDIR/.venv/bin/python"
+
+# 3. CLIP ViT-L/14 image encoder + aesthetic MLP + tag text embeddings
+if [[ ! -f "$MODELS/clip_vit_l14_image.onnx" ]]; then "$PY" "$HERE/export_clip.py" "$MODELS"; else "$PY" "$HERE/export_clip.py" "$MODELS" --tags-only; fi
+
+# 4. beat_this (final0) -> ONNX + mel filterbank. Pass audio files after TOOLS to also write Python reference beats for parity checks.
+if [[ ! -f "$MODELS/beat_this.onnx" ]]; then "$PY" "$HERE/export_beat_this.py" "$MODELS" "${@:2}"; fi
+
+# 5. CUDA 13 + cuDNN 9 runtime libraries for ONNX Runtime GPU 1.30 (from PyPI nvidia-* wheels; no system install needed)
+if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
+  uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft
+fi
+echo "done. Export PHOTOSTORY_MODELS=$MODELS (and PHOTOSTORY_CUDA_LIBS=$CUDA_LIBS/nvidia/cu13/lib:$CUDA_LIBS/nvidia/cudnn/lib if not in the default place)"
