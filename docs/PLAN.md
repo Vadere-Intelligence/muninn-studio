@@ -44,6 +44,27 @@ El mejor programa que exista para convertir fotos y vídeos personales en una pe
 - **Vídeos:** recorta los mejores momentos (detección de escenas + puntuación), estabiliza si tiembla y baja la música cuando hay voz (ducking).
 - **Duración ajustada a la canción:** el montaje termina con la música, no a mitad.
 
+### 3.1 bis IA local: detalle (requisito de Pedro, 01/12/2026)
+
+Todo en el equipo, con **ONNX Runtime en .NET** (GPU NVIDIA con CUDA, o CPU si no hay). Resultados cacheados por hash de fichero: analizar miles de fotos se hace una vez.
+
+| Función | Qué hace | Cómo (modelo o técnica) |
+|---|---|---|
+| **Cribar fotos** | Puntúa cada foto y propone qué entra y qué no; el usuario solo revisa | Nitidez (varianza del laplaciano), exposición (histograma), ruido, estética (CLIP + predictor estético LAION), caras y ojos |
+| **Duplicados y ráfagas** | Agrupa casi iguales (ráfagas, la misma foto en dos móviles, capturas de WhatsApp) y se queda con la mejor de cada grupo | Hash perceptual (pHash/dHash) + similitud de embeddings CLIP + cercanía en tiempo |
+| **Mejor escena de cada vídeo** | Corta el vídeo en planos y elige los mejores segundos | Detección de cambios de plano, nitidez, temblor, caras, estética CLIP por fotograma, sonido (voz, risas, aplausos) |
+| **Personas** | Detecta caras, agrupa por persona y prioriza fotos con gente (y que no falte nadie) | YuNet (detección) + SFace (reconocimiento), de opencv_zoo |
+| **Ojos cerrados y caras cortadas** | Penaliza esas fotos dentro de su grupo | Puntos de la cara (landmarks) |
+| **Encuadre inteligente** | Ken Burns y recorte hacia caras y sujeto; nunca corta cabezas | Cajas de caras + mapa de prominencia |
+| **Temas y capítulos** | Etiqueta (playa, montaña, comida, ciudad, fiesta…) y agrupa por día, lugar (GPS) y tema; propone títulos de capítulo | CLIP zero-shot, agrupación GPS (DBSCAN), geocodificación inversa sin conexión (GeoNames) |
+| **Búsqueda** | «Fotos de la playa con Marta» | Embeddings CLIP + personas |
+| **Música** | Pulsos, compases, energía y secciones para cortar al ritmo | beat_this exportado a ONNX + energía RMS |
+| **Voz en vídeos** | Detecta voz para bajar la música automáticamente | Silero VAD (ONNX) |
+| **Mejorar** | Ampliar fotos pequeñas o antiguas, estabilizar vídeos temblorosos, corrección automática de tono | Real-ESRGAN (ONNX), vid.stab (FFmpeg), auto-niveles |
+| **Más adelante** | Títulos y textos sugeridos, elegir música según el ambiente de las fotos, narración | Modelo de visión local (Ollama) |
+
+El director automático usa estas puntuaciones para elegir, ordenar y montar. Todo lo que decide la IA se puede ver y cambiar en la app («¿por qué ha quitado esta foto?»).
+
 ### 3.2 Transiciones aleatorias, pero con gusto
 - Más de 100 transiciones GLSL (gl-transitions) más las propias.
 - **Aleatorio con estilo:** paquetes («suave», «viaje», «boda», «enérgico») con pesos, sin repetir seguidas y con la duración ligada al tempo.
