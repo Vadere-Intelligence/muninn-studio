@@ -204,7 +204,7 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
             session.edit((p) => setTrack(p, kind, { volume: v }), { kind: 'none' });
           }
         }}
-        className="h-2.5 w-full cursor-pointer accent-[var(--accent)]"
+        className="lane-volume h-3 w-full cursor-pointer"
         defaultValue={vol}
         key={`${kind}-${vol}`}
       />
@@ -270,11 +270,13 @@ export function AudioLanes({
             <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: `${Math.min(1, time / Math.max(1, duration)) * 100}%` }} />
           </div>
         )}
-        <Tip label="Grabar o añadir una voz">
-          <button type="button" onClick={() => onAdd('voice')} aria-label="Grabar o añadir una voz" className="grid h-7 w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
-            {hasVoice ? <Plus className="size-4" /> : <Mic className="size-4" />}
-          </button>
-        </Tip>
+        {open ? null : (
+          <Tip label="Grabar o añadir una voz">
+            <button type="button" onClick={() => onAdd('voice')} aria-label="Grabar o añadir una voz" className="grid h-7 w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
+              {hasVoice ? <Plus className="size-4" /> : <Mic className="size-4" />}
+            </button>
+          </Tip>
+        )}
       </div>
 
       {open

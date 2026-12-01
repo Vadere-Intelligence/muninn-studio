@@ -110,8 +110,16 @@ public static class WhisperJson
             words.Add(new RecognizedWord(trimmed, start, Math.Max(end, start + 0.05)));
         }
 
+        // Over noise or music Whisper likes to "hear" the credit of a subtitling community: a stretch that says only that is dropped.
+        if (Hallucination.IsMatch(string.Join(' ', words.Select(w => w.Text))))
+        {
+            words.Clear();
+        }
+
         return words;
     }
+
+    private static readonly Regex Hallucination = new(@"^\W*(subt[ií]tulos?|traducci[oó]n)\s+(realizados?\s+)?por\s+(la\s+)?comunidad(\s+de)?(\s+amara(\.org)?)?\W*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static bool IsNoise(string text)
     {

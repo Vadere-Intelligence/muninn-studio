@@ -194,3 +194,23 @@
   background-clip: content-box;
   border: 2px solid transparent;
 }
+
+/* Thin volume slider of a track label (native range, so it stays light in the lanes). */
+.lane-volume {
+  appearance: none;
+  background: transparent;
+}
+.lane-volume::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.lane-volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 0;
+}

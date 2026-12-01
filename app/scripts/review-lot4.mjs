@@ -184,7 +184,7 @@ if ((await page.getByRole('textbox', { name: 'Buscar' }).count()) > 0) {
   await page.getByRole('textbox', { name: 'Buscar' }).fill('aplausos');
   await page.waitForTimeout(800);
   await s.shots4('05-sounds');
-  const adds = page.getByRole('button', { name: /^Añadir / });
+  const adds = page.locator('aside[aria-label="Sonido"]').getByRole('button', { name: /^Añadir / });
   note(`library search "aplausos": ${await adds.count()} results`);
   if ((await adds.count()) > 0) {
     await adds.first().click();

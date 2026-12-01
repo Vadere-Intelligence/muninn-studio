@@ -356,6 +356,14 @@ public class SoundTests
     }
 
     [Fact]
+    public void AStretchThatOnlyCreditsASubtitlingCommunityIsDropped()
+    {
+        const string json = """{ "transcription": [ { "offsets": { "from": 0, "to": 500 }, "text": " Subtítulos" }, { "offsets": { "from": 500, "to": 900 }, "text": " por" }, { "offsets": { "from": 900, "to": 1100 }, "text": " la" }, { "offsets": { "from": 1100, "to": 1800 }, "text": " comunidad" }, { "offsets": { "from": 1800, "to": 2000 }, "text": " de" } ] }""";
+        Assert.Empty(WhisperJson.Parse(json));
+        Assert.Single(WhisperJson.Parse("""{ "transcription": [ { "offsets": { "from": 0, "to": 500 }, "text": " Hola" } ] }"""));
+    }
+
+    [Fact]
     public void SubtitleFilesAreWellFormed()
     {
         var cues = new List<SubtitleCue>
