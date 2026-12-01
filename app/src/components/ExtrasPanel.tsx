@@ -121,7 +121,7 @@ export function ExtrasPanel({ project, onClose, setBusy }: { project: Project; o
     });
   };
   const gif = async (): Promise<void> => {
-    const out = await window.muninn.pickSavePath(`${name}`, 'gif', 'GIF animado');
+    const out = await window.muninn.pickSaveAs(`${name}`, 'gif', 'GIF animado');
     if (!out) {
       return;
     }
@@ -142,7 +142,7 @@ export function ExtrasPanel({ project, onClose, setBusy }: { project: Project; o
     });
   };
   const audio = async (): Promise<void> => {
-    const out = await window.muninn.pickSavePath(name, audioFormat, 'Audio');
+    const out = await window.muninn.pickSaveAs(name, audioFormat, 'Audio');
     if (!out) {
       return;
     }
@@ -152,7 +152,7 @@ export function ExtrasPanel({ project, onClose, setBusy }: { project: Project; o
     });
   };
   const frame = async (): Promise<void> => {
-    const out = await window.muninn.pickSavePath(`${name} (foto)`, stillFormat, 'Foto');
+    const out = await window.muninn.pickSaveAs(`${name} (foto)`, stillFormat, 'Foto');
     if (!out) {
       return;
     }

@@ -108,7 +108,7 @@ export interface MuninnApi {
   pathForFile(file: File): string;
   showInFolder(path: string): void;
   /** Save dialog for any extension (GIF, audio, picture...). */
-  pickSavePath(defaultName: string, ext: string, label: string): Promise<string | null>;
+  pickSaveAs(defaultName: string, ext: string, label: string): Promise<string | null>;
   /** A folder to write into (not to read from). */
   pickOutputFolder(): Promise<string | null>;
   /** One file of a kind: a photo, a video or a song. */
