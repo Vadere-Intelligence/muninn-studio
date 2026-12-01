@@ -251,6 +251,19 @@ public class SoundTests
     }
 
     [Fact]
+    public void TheEndCreditsNameCcByMusicAndSounds()
+    {
+        var film = SmallFilm(new[]
+        {
+            Music(Song() with { Title = "Carefree", Artist = "Kevin MacLeod", Credit = "\"Carefree\" by Kevin MacLeod, CC BY 4.0" }),
+            new AudioTrack { Id = "fx", Kind = AudioTrackKind.Effects, Clips = new List<AudioClip> { new() { File = "/a", Start = 5, Credit = "Door by Bob, CC BY" } } },
+        });
+        var text = Muninn.Core.Directing.AutoText.CreditsText(film);
+        Assert.Contains("# Música y sonidos con licencia\n\"Carefree\" by Kevin MacLeod, CC BY 4.0\nDoor by Bob, CC BY", text);
+        Assert.DoesNotContain("licencia", Muninn.Core.Directing.AutoText.CreditsText(SmallFilm(new[] { Music(Song()) })));
+    }
+
+    [Fact]
     public void AudioModelRoundTripsThroughJson()
     {
         var film = SmallFilm(new[]

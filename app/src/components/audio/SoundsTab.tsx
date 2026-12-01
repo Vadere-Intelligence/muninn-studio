@@ -169,7 +169,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
         ))}
       </ul>
       {data && data.items.length === 0 ? <p className="text-sm text-muted-foreground">No hay nada con ese nombre. Prueba con otra palabra.</p> : null}
-      <p className="text-xs text-muted-foreground">Todo es libre de derechos. Lo que pide autoría sale solo en los créditos.</p>
+      <p className="text-xs text-muted-foreground">Todo es de uso libre. Si algo pide nombrar al autor, Muninn lo apunta en los créditos del final.</p>
     </div>
   );
 }

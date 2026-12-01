@@ -198,6 +198,15 @@ public static class AutoText
             }
         }
 
+        // Music and sounds under a licence that asks for the author (CC BY) are always named, whatever the music switch says.
+        var attributions = Muninn.Core.Pipeline.AudioFx.Credits(film);
+        if (attributions.Count > 0)
+        {
+            lines.Add(string.Empty);
+            lines.Add("# Música y sonidos con licencia");
+            lines.AddRange(attributions);
+        }
+
         var custom = settings.Lines.Select(l => l.TrimEnd()).ToList();
         while (custom.Count > 0 && custom[^1].Length == 0)
         {
