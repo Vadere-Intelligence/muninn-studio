@@ -72,6 +72,8 @@ Burning uses `growisofs` (`sudo pacman -S dvd+rw-tools`), or `xorriso` / `cdreco
 npm run app:dist      # out/dist/Muninn-<version>-x86_64.AppImage (self-contained .NET server + exporter + app, ~400 MB)
 node app/scripts/smoke-appimage.mjs   # launches the AppImage once and creates a small project (Playwright)
 node app/scripts/review-lot1.mjs      # the lot-1 review: fixes, export profiles, burn dialog (simulated), check screen -> out/review/lot1/
+node app/scripts/review-lot3.mjs      # the lot-3 review: looks (filters, fine adjustments, compare, frames, crop, Auto) -> out/review/lot3/
+node renderer/scripts/look-sheet.mjs photo.jpg sheet.png [looks.json]   # one photo through many looks with the real exporter (contact sheet)
 ```
 
 The AppImage does not bundle ffmpeg, the AI models, CUDA libraries or OpenBDAuth / tsMuxeR: it finds them on the machine (`MUNINN_MODELS`, `MUNINN_CUDA_LIBS`, `MUNINN_TOOLS`, ffmpeg in PATH) and says what is missing on the first-run screen.

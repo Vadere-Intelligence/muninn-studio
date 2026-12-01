@@ -91,6 +91,27 @@ describe('GPU output equals the CPU twin', () => {
     });
   }
 
+  it('the opening slide and plain photos draw without GL errors', () => {
+    if (!glOk) {
+      return;
+    }
+    const plan = {
+      version: 1, filmId: 'px', width: W, height: H, fps: { num: 25, den: 1 }, totalFrames: 30, duration: 1.2, fadeInFrames: 0, fadeOutFrames: 0,
+      clips: [
+        { id: 'intro', kind: 'photo', asset: path.join(work, 'flat.png'), assetWidth: 64, assetHeight: 36, startFrame: 0, frames: 15, fit: 'cover', kenBurns: null, intro: { place: 'Gijón', date: '2026' } },
+        { id: 'a', kind: 'photo', asset: path.join(work, 'flat.png'), assetWidth: 64, assetHeight: 36, startFrame: 15, frames: 15, fit: 'contain-blur', kenBurns: null },
+      ],
+      transitions: [], titles: [],
+    };
+    const planPath = path.join(work, 'intro.plan.json');
+    writeFileSync(planPath, JSON.stringify(plan));
+    const dir = path.join(work, 'intro');
+    mkdirSync(dir, { recursive: true });
+    const run = spawnSync(process.execPath, [path.join(root, 'bin', 'muninn-renderer.mjs'), '--plan', planPath, '--frames', '10,20', '--frames-dir', dir], { cwd: root, timeout: 60000 });
+    expect(run.status).toBe(0);
+    expect(`${run.stdout}${run.stderr}`).not.toMatch(/INVALID_OPERATION/);
+  });
+
   it('a neutral look leaves the photo exactly as it is', () => {
     if (!glOk) {
       return;

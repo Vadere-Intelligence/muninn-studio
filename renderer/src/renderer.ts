@@ -503,6 +503,12 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
     gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), outAspect);
+    this.bindLut(this.emptyLut);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLut'), 2);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), 0);
+    gl.uniform1f(this.loc(this.layerProgram, 'uOutHeight'), this.height);
+    this.setLookUniforms(this.layerProgram, NEUTRAL_LOOK, { width: 1, height: 1 }, false, 0, outAspect);
     gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 0);
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 1);
@@ -582,6 +588,8 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 2);
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), BLUR.introGain);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), hasBg);
+    this.bindLut(this.emptyLut);
+    gl.uniform1i(this.loc(this.layerProgram, 'uLut'), 2);
     gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), 0);
     this.setLookUniforms(this.layerProgram, NEUTRAL_LOOK, { width: 1, height: 1 }, false, 0, outAspect);
