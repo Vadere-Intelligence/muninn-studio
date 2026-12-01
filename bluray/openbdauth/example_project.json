@@ -1,0 +1,543 @@
+{
+  "films": [
+    {
+      "id": "film_ce5eb87d",
+      "name": "Viaje",
+      "color": "#A78BFA",
+      "is_main": true,
+      "video_base": "../../enc/viaje.264",
+      "video_mvc": null,
+      "fps": 23.976,
+      "audio_tracks": [
+        {
+          "id": "v_a1",
+          "path": "../../enc/viaje_a1.ac3",
+          "lang": "spa",
+          "extra": {}
+        },
+        {
+          "id": "v_a2",
+          "path": "../../enc/viaje_a2.ac3",
+          "lang": "spa",
+          "extra": {}
+        }
+      ],
+      "subtitle_tracks": [],
+      "chapters": [
+        {
+          "id": "v_c0",
+          "time": "00:00:00.000",
+          "name": "Viaje 1"
+        },
+        {
+          "id": "v_c1",
+          "time": "00:00:15.000",
+          "name": "Viaje 2"
+        },
+        {
+          "id": "v_c2",
+          "time": "00:00:30.000",
+          "name": "Viaje 3"
+        },
+        {
+          "id": "v_c3",
+          "time": "00:00:45.000",
+          "name": "Viaje 4"
+        }
+      ],
+      "end_target": "film_564fb336",
+      "video_details": null,
+      "compliance_warnings": [],
+      "warnings_acknowledged": false,
+      "dismissed_hints": []
+    },
+    {
+      "id": "film_564fb336",
+      "name": "Boda",
+      "color": "#34D399",
+      "is_main": false,
+      "video_base": "../../enc/boda.264",
+      "video_mvc": null,
+      "fps": 23.976,
+      "audio_tracks": [
+        {
+          "id": "b_a1",
+          "path": "../../enc/boda_a1.ac3",
+          "lang": "spa",
+          "extra": {}
+        },
+        {
+          "id": "b_a2",
+          "path": "../../enc/boda_a2.ac3",
+          "lang": "spa",
+          "extra": {}
+        }
+      ],
+      "subtitle_tracks": [],
+      "chapters": [
+        {
+          "id": "b_c0",
+          "time": "00:00:00.000",
+          "name": "Boda 1"
+        },
+        {
+          "id": "b_c1",
+          "time": "00:00:15.000",
+          "name": "Boda 2"
+        },
+        {
+          "id": "b_c2",
+          "time": "00:00:30.000",
+          "name": "Boda 3"
+        }
+      ],
+      "end_target": null,
+      "video_details": null,
+      "compliance_warnings": [],
+      "warnings_acknowledged": false,
+      "dismissed_hints": []
+    }
+  ],
+  "menus": [
+    {
+      "id": "menu_5e49dc69",
+      "name": "Main",
+      "default_film_id": "film_ce5eb87d",
+      "background": {
+        "image": "../../src/menu_bg.png",
+        "video": null,
+        "audio": null,
+        "duration": 30.0
+      },
+      "buttons": [
+        {
+          "id": "btn_927f91ef",
+          "kind": "nav",
+          "label": "PLAY ALL",
+          "target": "film_ce5eb87d",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            560,
+            550
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_f102f9e7",
+          "kind": "nav",
+          "label": "VIAJE",
+          "target": "film_ce5eb87d",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            980,
+            550
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_37ec6015",
+          "kind": "nav",
+          "label": "BODA",
+          "target": "film_564fb336",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            560,
+            645
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_66692f5e",
+          "kind": "nav",
+          "label": "CHAPTERS",
+          "target": "menu_2e9bc4ef",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            980,
+            645
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_7d7f8ea7",
+          "kind": "nav",
+          "label": "AUDIO",
+          "target": "menu_880af0bf",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            560,
+            740
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        }
+      ],
+      "default_button_id": null,
+      "button_style": {
+        "kind": "text",
+        "shape": "line",
+        "width": 300,
+        "height": 8,
+        "color_normal": "#FFFFFF",
+        "opacity_normal": 100,
+        "color_selected": "#FFD700",
+        "opacity_selected": 100,
+        "color_activated": "#FFFFFF",
+        "opacity_activated": 100
+      }
+    },
+    {
+      "id": "menu_2e9bc4ef",
+      "name": "Chapters",
+      "default_film_id": "film_ce5eb87d",
+      "background": {
+        "image": "../../thumbs_obda/chapters_bg.png",
+        "video": null,
+        "audio": null,
+        "duration": 30.0
+      },
+      "buttons": [
+        {
+          "id": "btn_ea44fa69",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_c0",
+          "position": [
+            190,
+            460
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_ed5a7cca",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_c1",
+          "position": [
+            590,
+            460
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_4e41a030",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_c2",
+          "position": [
+            990,
+            460
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_e418d206",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_c3",
+          "position": [
+            1390,
+            460
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_021c6fb2",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_564fb336",
+          "content_ref": "b_c0",
+          "position": [
+            190,
+            760
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_2bfdb05f",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_564fb336",
+          "content_ref": "b_c1",
+          "position": [
+            590,
+            760
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_13469314",
+          "kind": "chapter",
+          "label": null,
+          "target": null,
+          "film_id": "film_564fb336",
+          "content_ref": "b_c2",
+          "position": [
+            990,
+            760
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_cf832a87",
+          "kind": "nav",
+          "label": "Back",
+          "target": "menu_5e49dc69",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            1540,
+            1010
+          ],
+          "size": [
+            320,
+            8
+          ],
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        }
+      ],
+      "default_button_id": null,
+      "button_style": {
+        "kind": "shape",
+        "shape": "line",
+        "width": 320,
+        "height": 8,
+        "color_normal": "#FFFFFF",
+        "opacity_normal": 100,
+        "color_selected": "#FFD700",
+        "opacity_selected": 100,
+        "color_activated": "#FFFFFF",
+        "opacity_activated": 100
+      }
+    },
+    {
+      "id": "menu_880af0bf",
+      "name": "Audio",
+      "default_film_id": "film_ce5eb87d",
+      "background": {
+        "image": "../../src/menu_bg.png",
+        "video": null,
+        "audio": null,
+        "duration": 30.0
+      },
+      "buttons": [
+        {
+          "id": "btn_57ac80ce",
+          "kind": "audio",
+          "label": "VIAJE: MUSICA",
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_a1",
+          "position": [
+            560,
+            550
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_57bb2de4",
+          "kind": "audio",
+          "label": "VIAJE: ORIGINAL",
+          "target": null,
+          "film_id": "film_ce5eb87d",
+          "content_ref": "v_a2",
+          "position": [
+            980,
+            550
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_a2b2af82",
+          "kind": "audio",
+          "label": "BODA: MUSICA",
+          "target": null,
+          "film_id": "film_564fb336",
+          "content_ref": "b_a1",
+          "position": [
+            560,
+            645
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_b3f513cd",
+          "kind": "audio",
+          "label": "BODA: ORIGINAL",
+          "target": null,
+          "film_id": "film_564fb336",
+          "content_ref": "b_a2",
+          "position": [
+            980,
+            645
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        },
+        {
+          "id": "btn_b5f7fea6",
+          "kind": "nav",
+          "label": "BACK",
+          "target": "menu_5e49dc69",
+          "film_id": null,
+          "content_ref": null,
+          "position": [
+            560,
+            740
+          ],
+          "size": null,
+          "dpad": {},
+          "created_with": null,
+          "play_2d": false
+        }
+      ],
+      "default_button_id": null,
+      "button_style": {
+        "kind": "text",
+        "shape": "line",
+        "width": 300,
+        "height": 8,
+        "color_normal": "#FFFFFF",
+        "opacity_normal": 100,
+        "color_selected": "#FFD700",
+        "opacity_selected": 100,
+        "color_activated": "#FFFFFF",
+        "opacity_activated": 100
+      }
+    }
+  ],
+  "start_target": "menu_5e49dc69",
+  "settings": {
+    "app_lang": "en",
+    "project_name": "PHOTOSTORY_TEST",
+    "output_path": "",
+    "export_format": "folder",
+    "clean_iso_temp": true,
+    "disc_title_meta": true,
+    "disc_title": "Photostory test disc",
+    "menu_no_buttons_test": false,
+    "menu_resume": true,
+    "dismissed_hints": [],
+    "disc_size": ""
+  },
+  "view": {
+    "node_positions": {
+      "film_ce5eb87d": [
+        720.0,
+        0.0
+      ],
+      "start": [
+        0.0,
+        0.0
+      ],
+      "menu_5e49dc69": [
+        320.0,
+        0.0
+      ],
+      "film_564fb336": [
+        720.0,
+        200.0
+      ],
+      "menu_2e9bc4ef": [
+        320.0,
+        300.0
+      ],
+      "menu_880af0bf": [
+        320.0,
+        500.0
+      ]
+    },
+    "groups": [],
+    "return_wire_mode": "lines",
+    "guides": {},
+    "generator": {},
+    "fixed_guides": []
+  },
+  "format": "bdauthmax-disc-graph",
+  "schema": 2,
+  "version": "1.40.1"
+}
