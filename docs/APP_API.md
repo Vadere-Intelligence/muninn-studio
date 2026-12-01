@@ -23,6 +23,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
   * `analysis` stages, in order: `probing`, `hashing`, `photos`, `people`, `duplicates`, `videos`, `places`, `music`, `directing`.
   * `preview` stages: `proxies` (one step per clip), `audio`.
   * `render` stages: `preparing` (normalised inputs), `rendering` (`done`/`total` frames and `fps`), `done`.
+  * `disc` stages: `render` (`done`/`total` frames, `fps`), `encode`, `menus`, `authoring`, `verify`, `done`. Extra fields: `current` (film name), `film` (1-based index) and `films` (count). `encode`, `authoring` and `verify` have no measurable progress (`total` 0).
 * `log`: `{ requestId, line }`, free text.
 
 ## Client to server notifications
@@ -43,9 +44,43 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `media.thumbnail` | `{ path, size?, at? }` (240 px) | `{ path }` (cached JPEG) |
 | `render.start` | `{ project, out, resolution?, hw?, crf? }` | `{ videoPath, chaptersPath, seconds, fps }` |
 | `render.cancel` | none | `{ cancelled }` |
+| `media.songs` | `{ files[] }` | `{ songs: [{ file, title, artist \| null, duration }] }` |
+| `media.waveform` | `{ file, buckets? }` (400, 8..4000) | `{ peaks[], duration }` |
+| `media.info` | `{ path }` | `{ kind: "photo" \| "video" \| "audio", width, height, duration }` |
+| `transition.list` | none | `{ transitions: [{ name, tags[], weights: { soft, travel, energetic }, banned }] }` |
+| `project.update` | `{ project, durations?, shuffleTransitions?, style?, useAi? }` | `{ project, plan }` |
+| `project.excluded` | `{ project }` | `{ items: [{ source, kind, reasonCodes[], reasons[], duplicateOf?, capturedAt? }] }` |
+| `project.addMedia` | `{ project, sources[], useAi? }` | `{ project, plan }` |
+| `disc.estimate` | `{ films: [{ project? \| path? }], format? }` (`bd` default, `uhd`) | `{ films: [{ name, seconds, bytes }], bytes, media: { key, name, usableBytes } \| null, fits, warnings[] }` |
+| `disc.start` | `{ films: [{ project? \| path? }], out, title?, format?, hw? }` | `{ isoPath, bytes, media: { key, name } \| null, warnings[], problems[], seconds }` |
+| `disc.cancel` | none | `{ cancelled }` |
 
 * `project.new` runs the whole `muninn auto` pipeline (probing, local AI analysis, beat analysis, director) with `progress` notifications. `style` is `soft | travel | energetic`, `timing` is the `films[].timing` block, `intro` is `auto | off`. `plan` is the render plan at the project's own size pointing at the **original** files (cheap to compute; useful for the timeline).
 * `project.retime` re-fits photo and transition times to the music (same as `muninn retime`) without running the director again.
 * `preview.prepare` builds what the editor plays in real time: `plan` is the same plan at preview size, with small proxies as assets (JPEG for photos, short-GOP H.264 for videos), `audio` is the mixed film audio (WAV, same `AudioMixer` as the export), `thumbnails` maps clip id to a 240 px JPEG. Everything is cached, so opening a project again is fast.
 * `render.start` renders the film to MP4 (+ `.chapters.json`) with the export path of the CLI. `resolution` is `720p | 1080p | 2160p | WxH`, `hw` is `nvenc | vaapi | null`. One render at a time; `render.cancel` (or `$/cancel`) stops it.
 * The render plan JSON is documented by `RenderPlan.cs` and `renderer/src/plan.ts`.
+
+## Editing (step 2)
+
+The client edits the project JSON directly (order of `tracks.visual`, removed clips, transition name / `duration` / `locked`, `kenBurns` rectangles, video `in` and `volume`, intro text and `enabled`, the `songs` list of the music track, project and film `name`, `timing`) and then asks the server to put it back in order.
+
+* `media.songs`: title and artist come from the tags (ID3, Vorbis comments, MP4 atoms); without a title the cleaned file name is used. `duration` is the full length in seconds.
+* `media.waveform`: `peaks` are `buckets` values in 0..1 (the loudest slice is 1) of a mono 8 kHz decode; `duration` is the full file length. Cached by file size and date.
+* `media.info`: `duration` is 0 for photos; for videos it is the source length (use it for trim handles). Width and height are the display size after rotation (0 for audio).
+* `transition.list`: the whole catalogue with the weight each style gives it (`banned` when all three are 0).
+* `project.update` normalises and re-fits the project (same retiming as `project.retime`, no analysis):
+  * `durations`: `{ [clipId]: seconds | null }`, **visible** seconds of the clip; sets `durationLocked` and the clip `duration` (visible plus half of each neighbouring transition). `null` unlocks.
+  * Every clip but the last gets a transition (a missing one is picked with the style weights, never the same as its neighbour); the last one gets none. Locked transitions are kept.
+  * `shuffleTransitions` (seed) re-picks all unlocked transitions; `style` changes `project.style` and re-picks the unlocked ones.
+  * The intro backdrop becomes the first photo. Music songs with `duration` 0 play in full (the server probes them). Durations, music, chapters, titles and fades follow the new order and the music (automatic mode) or the new pictures (fixed photo time).
+  * A film without clips fails with -32602 (`La película no tiene escenas.`).
+* `project.excluded`: `reasons` are plain Spanish, `reasonCodes` stable ids (`blurry`, `dark`, `bright`, `exposure`, `screenshot`, `document`, `meme`, `blank`, `duplicate`, `burst`, `low-score`, `other`). `duplicateOf` is the source of the photo that was kept instead. `capturedAt` is ISO 8601 (EXIF or file date).
+* `project.addMedia`: probes the files, builds clips like the director does (note "Añadida por ti" in `why`), inserts them by capture date, removes them from `excluded` and normalises like `project.update`. Sources that are already in the film are ignored.
+* `disc.estimate` / `disc.start` expand every film of every project given (a project object or a project file path). Sizes assume 15 Mbit/s (Blu-ray) or 30 Mbit/s (UHD) video plus 384 kbit/s per AC-3 track, with the play-all copies counted. `disc.start` runs `Muninn.Disc` exactly like `muninn disc` (simulator and click-through included, work folder removed at the end); problems found by the checks come back in `problems` and are not errors. One disc at a time; `disc.cancel` or `$/cancel` stops it.
+
+## Montage rules the app relies on
+
+* Automatic pace: every style has a pleasant time per photo (soft 5.5 s, travel 4.5 s, energetic 3 s). When the music is longer than the pictures need, whole trailing songs are dropped and the last one is trimmed on a downbeat with a longer fade-out; when it is shorter, the density rules apply as before. Fixed photo time and `targetDuration` are not affected.
+* `project.new` names the project after its intro text (`Place · Date`), or `Mi película`; never after the folder. `songs[].title` / `artist` come from the tags.
+* The preview audio is cached by what the mix really depends on (songs, crossfades, fades and the sound of the video clips), so edits that do not touch the sound do not mix it again.

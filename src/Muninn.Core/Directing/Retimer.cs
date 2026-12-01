@@ -232,7 +232,7 @@ public static class Retimer
         var songsOut = entries.Select(e =>
         {
             var existing = music.Songs.FirstOrDefault(s => s.File == e.Song.File);
-            return new Song { File = e.Song.File, In = 0, Duration = Directing.Director.Round(e.Used), Title = existing?.Title ?? e.Song.Title, Bpm = e.Analysis.Bpm };
+            return new Song { File = e.Song.File, In = 0, Duration = Directing.Director.Round(e.Used), Title = existing?.Title ?? e.Song.Title, Artist = existing?.Artist ?? e.Song.Artist, Bpm = e.Analysis.Bpm };
         }).ToList();
         var audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? t with { Songs = songsOut, Crossfade = Directing.Director.Round(crossfade) } : t).ToList();
 

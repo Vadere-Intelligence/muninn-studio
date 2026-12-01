@@ -22,6 +22,10 @@ public sealed record ProbedMedia(
     double Fps,
     int Orientation);
 
+public sealed record AudioTags(string? Title, string? Artist, double Duration);
+
+public sealed record MediaInfo(string Kind, int Width, int Height, double Duration);
+
 /// <summary>Reads size, duration, capture date, rotation and HDR flags with ffprobe and EXIF.</summary>
 public static class MediaProbe
 {
@@ -65,6 +69,67 @@ public static class MediaProbe
     {
         var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
         return ReadDuration(json.RootElement) ?? throw new InvalidDataException($"Cannot read the duration of {path}.");
+    }
+
+    /// <summary>Title and artist of an audio file from its tags (ID3, Vorbis comments, MP4 atoms: keys are matched ignoring case) and its length.</summary>
+    public static async Task<AudioTags> ProbeAudioTagsAsync(string path, CancellationToken cancellationToken = default)
+    {
+        using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
+        var root = json.RootElement;
+        string? Find(JsonElement owner, params string[] keys)
+        {
+            if (!owner.TryGetProperty("tags", out var tags) || tags.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            foreach (var key in keys)
+            {
+                foreach (var tag in tags.EnumerateObject())
+                {
+                    if (string.Equals(tag.Name, key, StringComparison.OrdinalIgnoreCase) && tag.Value.GetString() is { } v && !string.IsNullOrWhiteSpace(v))
+                    {
+                        return v.Trim();
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        string? title = null;
+        string? artist = null;
+        if (root.TryGetProperty("format", out var format))
+        {
+            title = Find(format, "title");
+            artist = Find(format, "artist", "album_artist", "performer");
+        }
+
+        if (root.TryGetProperty("streams", out var streams))
+        {
+            foreach (var stream in streams.EnumerateArray())
+            {
+                title ??= Find(stream, "title");
+                artist ??= Find(stream, "artist", "album_artist", "performer");
+            }
+        }
+
+        var duration = ReadDuration(root) ?? throw new InvalidDataException($"Cannot read the duration of {path}.");
+        return new AudioTags(title, artist, duration);
+    }
+
+    /// <summary>Kind, display size and length of any media file (duration 0 for photos).</summary>
+    public static async Task<MediaInfo> ProbeInfoAsync(string path, string cacheDir, CancellationToken cancellationToken = default)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        if (IsPhoto(path) || IsVideo(path))
+        {
+            var p = await ProbeAsync(path, cacheDir, cancellationToken).ConfigureAwait(false);
+            return new MediaInfo(p.Kind == ClipKind.Video ? "video" : "photo", p.Width, p.Height, p.Kind == ClipKind.Video ? p.Duration : 0);
+        }
+
+        var tags = await ProbeAudioTagsAsync(path, cancellationToken).ConfigureAwait(false);
+        return new MediaInfo("audio", 0, 0, tags.Duration);
     }
 
     private static async Task<ProbedMedia> ProbeVideoAsync(string path, DateTimeOffset modified, CancellationToken cancellationToken)

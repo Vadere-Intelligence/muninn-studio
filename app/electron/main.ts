@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell, session } from 'electron';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { RpcClient } from './rpcClient';
 
@@ -22,6 +22,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Files the UI may load (proxies, thumbnails, mixed audio) live in the cache folder and are served through muninn-file://.
 protocol.registerSchemesAsPrivileged([{ scheme: 'muninn-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
+const PHOTO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.tif', '.tiff', '.bmp', '.avif']);
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.mts', '.m2ts']);
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.wma']);
 let mainWindow: BrowserWindow | null = null;
 let rpc: RpcClient | null = null;
@@ -75,6 +77,32 @@ function registerIpc(): void {
     });
     return r.canceled ? [] : r.filePaths;
   });
+  ipcMain.handle('dialog:photos', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Elige fotos o vídeos para añadir',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Fotos y vídeos', extensions: [...PHOTO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }],
+    });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:save-iso', async (_event, defaultName: string) => {
+    const r = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Guardar la imagen del disco',
+      defaultPath: path.join(app.getPath('videos'), `${defaultName}.iso`),
+      filters: [{ name: 'Imagen de disco', extensions: ['iso'] }],
+    });
+    return r.canceled ? null : (r.filePath ?? null);
+  });
+  ipcMain.handle('project:default-path', (_event, name: string) => {
+    const dir = process.env.MUNINN_PROJECTS ?? path.join(app.getPath('documents'), 'Muninn');
+    mkdirSync(dir, { recursive: true });
+    const base = (name.trim() || 'Mi película').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let candidate = path.join(dir, `${base}.muninn.json`);
+    for (let n = 2; existsSync(candidate); n++) {
+      candidate = path.join(dir, `${base} ${n}.muninn.json`);
+    }
+    return candidate;
+  });
   ipcMain.handle('dialog:project', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
       title: 'Abrir proyecto',
@@ -110,6 +138,12 @@ function registerIpc(): void {
         if (AUDIO_EXTENSIONS.has(ext)) {
           return { path: p, kind: 'audio' as const };
         }
+        if (PHOTO_EXTENSIONS.has(ext)) {
+          return { path: p, kind: 'photo' as const };
+        }
+        if (VIDEO_EXTENSIONS.has(ext)) {
+          return { path: p, kind: 'video' as const };
+        }
         if (p.toLowerCase().endsWith('.json')) {
           return { path: p, kind: 'project' as const };
         }
@@ -129,19 +163,47 @@ function registerIpc(): void {
   });
 }
 
+const MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.wav': 'audio/wav',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+};
+
+/** Serves a file with byte ranges: a <video> can only seek (and show a frame in the middle of a clip) when the server answers 206. */
+function serveFile(file: string, request: Request): Response {
+  const size = statSync(file).size;
+  const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+  const headers: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+  const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+  if (!match || (match[1] === '' && match[2] === '')) {
+    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { status: 200, headers: { ...headers, 'Content-Length': String(size) } });
+  }
+  let start = match[1] === '' ? Math.max(0, size - Number(match[2])) : Number(match[1]);
+  let end = match[1] === '' || match[2] === '' ? size - 1 : Math.min(size - 1, Number(match[2]));
+  if (start >= size || start > end) {
+    return new Response('Range not satisfiable', { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+  }
+  start = Math.max(0, start);
+  end = Math.max(start, end);
+  return new Response(Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream, {
+    status: 206,
+    headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` },
+  });
+}
+
 function registerFileProtocol(): void {
   const root = path.resolve(cacheDir) + path.sep;
-  protocol.handle('muninn-file', async (request) => {
+  protocol.handle('muninn-file', (request) => {
     const url = new URL(request.url);
     const file = path.resolve(decodeURIComponent(url.pathname));
     if (!file.startsWith(root) || !existsSync(file)) {
       return new Response('Not found', { status: 404 });
     }
-    const upstream = await net.fetch(pathToFileURL(file).toString(), { headers: request.headers });
-    // The page (file:// or the dev server) is another origin: textures built from these files must not be tainted.
-    const headers = new Headers(upstream.headers);
-    headers.set('Access-Control-Allow-Origin', '*');
-    return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
+    return serveFile(file, request);
   });
 }
 

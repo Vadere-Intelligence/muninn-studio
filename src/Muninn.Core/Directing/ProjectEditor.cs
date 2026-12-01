@@ -1,0 +1,241 @@
+using Muninn.Core.Model;
+
+namespace Muninn.Core.Directing;
+
+/// <summary>
+/// Edits made by a UI (reordering, removing or adding clips, changing styles) leave the project JSON slightly inconsistent: a clip that moved to the end
+/// still has a transition, a clip that moved to the middle has none. <see cref="Normalize"/> repairs that and applies hand-set lengths so the
+/// <see cref="Retimer"/> can fit everything to the music again.
+/// </summary>
+public static class ProjectEditor
+{
+    /// <summary>Seconds a freshly created transition starts with (the retimer fits it to the music right after).</summary>
+    private static double DefaultTransition(StyleProfile style)
+    {
+        return Director.Round((style.TransitionSeconds.Min + style.TransitionSeconds.Max) / 2);
+    }
+
+    /// <param name="durations">Visible seconds per clip id (sets the length lock); null unlocks the clip.</param>
+    /// <param name="shuffleSeed">Re-picks every unlocked transition with the style weights.</param>
+    /// <param name="style">New style (also re-picks the unlocked transitions).</param>
+    public static Project Normalize(Project project, IReadOnlyDictionary<string, double?>? durations, long? shuffleSeed, string? style)
+    {
+        var film = project.Films.FirstOrDefault() ?? throw new ArgumentException("The project has no film.");
+        if (film.Tracks.Visual.Count == 0)
+        {
+            throw new ArgumentException("The film has no clips.");
+        }
+
+        var restyled = style is not null && !string.Equals(style, project.Style, StringComparison.OrdinalIgnoreCase);
+        var profile = StyleProfile.Get(style ?? project.Style);
+        var catalog = TransitionCatalog.Default;
+        var clips = film.Tracks.Visual.ToList();
+        var reroll = shuffleSeed is not null || restyled;
+        var rng = new Prng(shuffleSeed ?? project.Seed ^ 0x5EED);
+        string? previous = null;
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var clip = clips[i];
+            if (i == clips.Count - 1)
+            {
+                clips[i] = clip with { Transition = null };
+                continue;
+            }
+
+            var transition = clip.Transition;
+            if (transition is null || !catalog.Contains(transition.Name))
+            {
+                transition = new Transition { Name = Director.PickTransition(catalog, profile, rng, previous), Duration = DefaultTransition(profile) };
+            }
+            else if (reroll && !transition.Locked)
+            {
+                transition = transition with { Name = Director.PickTransition(catalog, profile, rng, previous), Params = new() };
+            }
+            else if (transition.Name == previous && !transition.Locked)
+            {
+                // Two neighbours that ended up with the same effect after a move: re-pick this one.
+                transition = transition with { Name = Director.PickTransition(catalog, profile, rng, previous), Params = new() };
+            }
+
+            previous = transition.Name;
+            clips[i] = clip with { Transition = transition };
+        }
+
+        var intro = film.Intro;
+        var introHalf = intro is { Active: true } ? (intro.Transition?.Duration ?? 0) / 2 : 0;
+        if (durations is not null)
+        {
+            for (var i = 0; i < clips.Count; i++)
+            {
+                if (!durations.TryGetValue(clips[i].Id, out var wanted))
+                {
+                    continue;
+                }
+
+                if (wanted is null)
+                {
+                    clips[i] = clips[i] with { DurationLocked = false };
+                    continue;
+                }
+
+                var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
+                var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
+                clips[i] = clips[i] with { Duration = Director.Round(Math.Max(0.5, wanted.Value) + before + after), DurationLocked = true };
+            }
+        }
+
+        if (intro is not null)
+        {
+            var backdrop = clips.FirstOrDefault(c => c.Kind == ClipKind.Photo)?.Source;
+            intro = intro with { Backdrop = backdrop };
+        }
+
+        var edited = film with { Tracks = film.Tracks with { Visual = clips }, Intro = intro };
+        return project with { Style = profile.Name, Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
+    }
+
+    /// <summary>A clip for a photo or video the user adds by hand: same fit and framing rules as the director, a default transition and a note saying it was added by hand.</summary>
+    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed)
+    {
+        var style = StyleProfile.Get(styleName);
+        var rng = new Prng(seed);
+        var isVideo = media.Kind == ClipKind.Video;
+        var aspect = (double)media.Width / Math.Max(1, media.Height);
+        var outputRatio = (double)output.Width / output.Height;
+        var fit = Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+        var why = new List<string> { "Añadida por ti" };
+        return new Clip
+        {
+            Id = id,
+            Kind = media.Kind,
+            Source = media.Path,
+            SourceWidth = media.Width,
+            SourceHeight = media.Height,
+            In = 0,
+            Duration = isVideo ? Director.Round(Math.Clamp(media.Duration, 1.0, 8.0)) : Director.Round(style.PaceSeconds),
+            Fit = fit,
+            KenBurns = isVideo ? null : Director.MakeKenBurns(rng, style),
+            Transition = new Transition { Name = Director.PickTransition(TransitionCatalog.Default, style, rng, null), Duration = DefaultTransition(style) },
+            HasAudio = isVideo && media.HasAudio,
+            Volume = 0,
+            Hdr = media.Hdr,
+            Why = why,
+        };
+    }
+
+    /// <summary>Inserts new clips after the last existing clip captured before them (ties and unknown dates go to the end). <paramref name="whenOf"/> gives the capture time of a source.</summary>
+    public static Project InsertByDate(Project project, IReadOnlyList<(MediaItem Media, Clip Clip)> added, Func<string, DateTimeOffset?> whenOf)
+    {
+        var film = project.Films[0];
+        var clips = film.Tracks.Visual.ToList();
+        foreach (var (media, clip) in added.OrderBy(a => a.Media.CapturedAt ?? a.Media.Modified))
+        {
+            var when = media.CapturedAt ?? media.Modified;
+            var index = clips.Count;
+            for (var i = 0; i < clips.Count; i++)
+            {
+                if (whenOf(clips[i].Source) is { } other && other > when)
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            clips.Insert(index, clip);
+        }
+
+        var addedSources = added.Select(a => a.Media.Path).ToHashSet(StringComparer.Ordinal);
+        var excluded = film.Excluded.Where(e => !addedSources.Contains(e.Source)).ToList();
+        var edited = film with { Tracks = film.Tracks with { Visual = clips }, Excluded = excluded };
+        return project with { Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
+    }
+
+    /// <summary>Next free clip id (<c>c001</c> style) given the ids in use.</summary>
+    public static string NextClipId(IEnumerable<string> used)
+    {
+        var taken = used.ToHashSet(StringComparer.Ordinal);
+        for (var n = 1; ; n++)
+        {
+            var id = $"c{n:D3}";
+            if (!taken.Contains(id))
+            {
+                return id;
+            }
+        }
+    }
+}
+
+/// <summary>Plain-Spanish text for the reasons the director left a photo out.</summary>
+public static class ExcludedReasons
+{
+    /// <summary>Reason the editor writes when a scene is taken out by hand, so it can be brought back from the "left out" list.</summary>
+    public const string RemovedByUser = "removed by you";
+
+    public sealed record Described(string Code, string Text, string? DuplicateOf);
+
+    public static Described Describe(string reason)
+    {
+        var r = reason.Trim();
+        if (r == RemovedByUser)
+        {
+            return new Described("removed", "La quitaste tú", null);
+        }
+
+        if (r.StartsWith("excluded: looks like", StringComparison.Ordinal))
+        {
+            if (r.Contains("screenshot", StringComparison.Ordinal))
+            {
+                return new Described("screenshot", "Es una captura de pantalla", null);
+            }
+
+            if (r.Contains("document", StringComparison.Ordinal))
+            {
+                return new Described("document", "Parece un documento", null);
+            }
+
+            if (r.Contains("meme", StringComparison.Ordinal))
+            {
+                return new Described("meme", "Parece un meme", null);
+            }
+
+            return new Described("blank", "Está casi en blanco", null);
+        }
+
+        if (r.StartsWith("excluded: blurry", StringComparison.Ordinal))
+        {
+            return new Described("blurry", "Está desenfocada", null);
+        }
+
+        if (r.StartsWith("excluded: too dark", StringComparison.Ordinal))
+        {
+            return new Described("dark", "Está demasiado oscura", null);
+        }
+
+        if (r.StartsWith("excluded: blown highlights", StringComparison.Ordinal))
+        {
+            return new Described("bright", "Tiene zonas quemadas por la luz", null);
+        }
+
+        if (r.StartsWith("excluded: poor exposure", StringComparison.Ordinal))
+        {
+            return new Described("exposure", "Tiene mala exposición", null);
+        }
+
+        if (r.StartsWith("excluded: ", StringComparison.Ordinal) && r.Contains(" of ", StringComparison.Ordinal))
+        {
+            var kind = r["excluded: ".Length..r.IndexOf(' ', "excluded: ".Length)];
+            var after = r[(r.IndexOf(" of ", StringComparison.Ordinal) + 4)..];
+            var name = after.Contains(" (", StringComparison.Ordinal) ? after[..after.IndexOf(" (", StringComparison.Ordinal)] : after;
+            return kind == "burst"
+                ? new Described("burst", "Es de una ráfaga y hay otra mejor", name)
+                : new Described("duplicate", "Es casi igual que otra foto que sí está", name);
+        }
+
+        if (r.StartsWith("dropped to fit", StringComparison.Ordinal))
+        {
+            return new Described("low-score", "Era de las menos buenas y no cabía en la música", null);
+        }
+
+        return new Described("other", "Muninn la ha descartado por su calidad", null);
+    }
+}

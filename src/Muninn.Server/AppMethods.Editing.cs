@@ -1,0 +1,331 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Muninn.Analysis.Integration;
+using Muninn.Core.Directing;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+
+namespace Muninn.Server;
+
+public sealed record SongsParams(List<string> Files);
+
+public sealed record WaveformParams(string File, int Buckets = 400);
+
+public sealed record InfoParams(string Path);
+
+public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true);
+
+public sealed record ProjectOnlyParams(Project Project);
+
+public sealed record AddMediaParams(Project Project, List<string> Sources, bool UseAi = true);
+
+/// <summary>Editing and media-inspection methods of the app server (songs, waveform, transitions, project.update, excluded photos).</summary>
+public sealed partial class AppMethods
+{
+    private readonly Dictionary<string, MediaInfo> _infoCache = new(StringComparer.Ordinal);
+
+    private void RegisterEditing(RpcDispatcher rpc)
+    {
+        rpc.Register("media.songs", Songs);
+        rpc.Register("media.waveform", Waveform);
+        rpc.Register("media.info", Info);
+        rpc.Register("transition.list", TransitionList);
+        rpc.Register("project.update", UpdateProject);
+        rpc.Register("project.excluded", Excluded);
+        rpc.Register("project.addMedia", AddMedia);
+    }
+
+    private static string CleanTitle(string file)
+    {
+        var name = Path.GetFileNameWithoutExtension(file).Replace('_', ' ').Replace('-', ' ').Trim();
+        return name.Length == 0 ? file : name;
+    }
+
+    private static void RequireFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            throw new RpcException(-32602, $"The file does not exist: {path}");
+        }
+    }
+
+    private async Task<object?> Songs(RpcContext ctx)
+    {
+        var p = ctx.Get<SongsParams>();
+        foreach (var file in p.Files)
+        {
+            RequireFile(file);
+        }
+
+        var result = new List<object>();
+        foreach (var file in p.Files)
+        {
+            var tags = await MediaProbe.ProbeAudioTagsAsync(file, ctx.Cancellation).ConfigureAwait(false);
+            result.Add(new { file, title = tags.Title ?? CleanTitle(file), artist = tags.Artist, duration = tags.Duration });
+        }
+
+        return new { songs = result };
+    }
+
+    private async Task<object?> Info(RpcContext ctx)
+    {
+        var p = ctx.Get<InfoParams>();
+        RequireFile(p.Path);
+        var full = Path.GetFullPath(p.Path);
+        var key = full + "|" + File.GetLastWriteTimeUtc(full).Ticks;
+        lock (_infoCache)
+        {
+            if (_infoCache.TryGetValue(key, out var cached))
+            {
+                return cached with { };
+            }
+        }
+
+        var info = await MediaProbe.ProbeInfoAsync(full, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        lock (_infoCache)
+        {
+            _infoCache[key] = info;
+        }
+
+        return info;
+    }
+
+    private async Task<object?> Waveform(RpcContext ctx)
+    {
+        var p = ctx.Get<WaveformParams>();
+        RequireFile(p.File);
+        var buckets = Math.Clamp(p.Buckets, 8, 4000);
+        var info = new FileInfo(p.File);
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{buckets}"))).ToLowerInvariant()[..20];
+        var dir = Path.Combine(_cacheDir, "waveforms");
+        Directory.CreateDirectory(dir);
+        var cache = Path.Combine(dir, key + ".json");
+        if (File.Exists(cache))
+        {
+            return JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(cache));
+        }
+
+        var duration = await MediaProbe.ProbeAudioDurationAsync(p.File, ctx.Cancellation).ConfigureAwait(false);
+        var peaks = await PeaksAsync(p.File, buckets, duration, ctx.Cancellation).ConfigureAwait(false);
+        var reply = new { peaks, duration };
+        File.WriteAllText(cache, JsonSerializer.Serialize(reply, RpcJson.Options));
+        return reply;
+    }
+
+    /// <summary>Peak level (0..1) of <paramref name="buckets"/> equal slices of a song, from a mono 8 kHz decode.</summary>
+    internal static async Task<double[]> PeaksAsync(string file, int buckets, double duration, CancellationToken ct)
+    {
+        const int Rate = 8000;
+        var start = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", Rate.ToString(CultureInfo.InvariantCulture), "-f", "s16le", "-" })
+        {
+            start.ArgumentList.Add(a);
+        }
+
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start ffmpeg.");
+        using var reg = ct.Register(() =>
+        {
+            try
+            {
+                process.Kill(true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        });
+        _ = process.StandardError.ReadToEndAsync(ct);
+        var total = Math.Max(1, (long)(duration * Rate));
+        var peaks = new double[buckets];
+        var buffer = new byte[65536];
+        long sample = 0;
+        int read;
+        var carry = 0;
+        while ((read = await process.StandardOutput.BaseStream.ReadAsync(buffer.AsMemory(carry, buffer.Length - carry), ct).ConfigureAwait(false)) > 0)
+        {
+            var bytes = carry + read;
+            var pairs = bytes / 2;
+            for (var i = 0; i < pairs; i++)
+            {
+                var v = Math.Abs(BitConverter.ToInt16(buffer, i * 2)) / 32768.0;
+                var bucket = (int)Math.Min(buckets - 1, sample * buckets / total);
+                if (v > peaks[bucket])
+                {
+                    peaks[bucket] = v;
+                }
+
+                sample++;
+            }
+
+            carry = bytes - (pairs * 2);
+            if (carry > 0)
+            {
+                buffer[0] = buffer[bytes - 1];
+            }
+        }
+
+        await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        var max = peaks.Max();
+        return peaks.Select(v => Math.Round(max > 0 ? v / max : 0, 3)).ToArray();
+    }
+
+    private static Task<object?> TransitionList(RpcContext ctx)
+    {
+        _ = ctx;
+        var soft = StyleProfile.Soft;
+        var travel = StyleProfile.Travel;
+        var energetic = StyleProfile.Energetic;
+        var list = TransitionCatalog.Default.All.Select(t =>
+        {
+            var weights = new { soft = soft.WeightOf(t), travel = travel.WeightOf(t), energetic = energetic.WeightOf(t) };
+            return new { name = t.Name, tags = t.Tags, weights, banned = weights.soft <= 0 && weights.travel <= 0 && weights.energetic <= 0 };
+        }).ToList();
+        return Task.FromResult<object?>(new { transitions = list });
+    }
+
+    /// <summary>Songs the client added with a zero length play in full.</summary>
+    private static async Task<Project> FillSongLengths(Project project, CancellationToken ct)
+    {
+        var films = new List<Film>();
+        foreach (var film in project.Films)
+        {
+            var audio = new List<AudioTrack>();
+            foreach (var track in film.Tracks.Audio)
+            {
+                if (track.Kind != AudioTrackKind.Music || track.Songs.All(s => s.Duration > 0))
+                {
+                    audio.Add(track);
+                    continue;
+                }
+
+                var songs = new List<Song>();
+                foreach (var song in track.Songs)
+                {
+                    if (song.Duration > 0)
+                    {
+                        songs.Add(song);
+                        continue;
+                    }
+
+                    RequireFile(song.File);
+                    var tags = await MediaProbe.ProbeAudioTagsAsync(song.File, ct).ConfigureAwait(false);
+                    songs.Add(song with { Duration = Math.Round(Math.Max(1, tags.Duration - song.In), 3), Title = song.Title ?? tags.Title ?? CleanTitle(song.File), Artist = song.Artist ?? tags.Artist });
+                }
+
+                audio.Add(track with { Songs = songs });
+            }
+
+            films.Add(film with { Tracks = film.Tracks with { Audio = audio } });
+        }
+
+        return project with { Films = films };
+    }
+
+    private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct)
+    {
+        try
+        {
+            project = await FillSongLengths(project, ct).ConfigureAwait(false);
+            project = ProjectEditor.Normalize(project, durations, shuffle, style);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RpcException(-32602, ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? "La película no tiene escenas." : ex.Message);
+        }
+
+        return await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct).ConfigureAwait(false);
+    }
+
+    private async Task<object?> UpdateProject(RpcContext ctx)
+    {
+        var p = ctx.Get<UpdateParams>();
+        var project = await NormalizeAndRetime(p.Project, p.Durations, p.ShuffleTransitions, p.Style, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        return Reply(project);
+    }
+
+    private async Task<DateTimeOffset?> CapturedAsync(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var probed = await MediaProbe.ProbeAsync(path, _cacheDir, ct).ConfigureAwait(false);
+            return probed.CapturedAt ?? probed.Modified;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+        }
+    }
+
+    private async Task<object?> Excluded(RpcContext ctx)
+    {
+        var p = ctx.Get<ProjectOnlyParams>();
+        var film = FirstFilm(p.Project);
+        var kept = film.Tracks.Visual.Select(c => c.Source).ToList();
+        var items = new List<object>();
+        foreach (var e in film.Excluded)
+        {
+            var described = e.Reasons.Select(ExcludedReasons.Describe).ToList();
+            if (described.Count == 0)
+            {
+                described.Add(ExcludedReasons.Describe(string.Empty));
+            }
+
+            var of = described.Select(d => d.DuplicateOf).FirstOrDefault(d => d is not null);
+            var duplicateOf = of is null ? null : kept.FirstOrDefault(k => Path.GetFileName(k) == of) ?? film.Excluded.Select(x => x.Source).FirstOrDefault(k => Path.GetFileName(k) == of);
+            var when = await CapturedAsync(e.Source, ctx.Cancellation).ConfigureAwait(false);
+            items.Add(new
+            {
+                source = e.Source,
+                kind = e.Kind == ClipKind.Video ? "video" : "photo",
+                reasonCodes = described.Select(d => d.Code).Distinct().ToList(),
+                reasons = described.Select(d => d.Text).Distinct().ToList(),
+                duplicateOf,
+                capturedAt = when,
+            });
+        }
+
+        return new { items };
+    }
+
+    private async Task<object?> AddMedia(RpcContext ctx)
+    {
+        var p = ctx.Get<AddMediaParams>();
+        var film = FirstFilm(p.Project);
+        var present = film.Tracks.Visual.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
+        var added = new List<(MediaItem Media, Clip Clip)>();
+        var ids = film.Tracks.Visual.Select(c => c.Id).ToList();
+        foreach (var source in p.Sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)))
+        {
+            RequireFile(source);
+            if (!MediaProbe.IsPhoto(source) && !MediaProbe.IsVideo(source))
+            {
+                throw new RpcException(-32602, $"Not a photo or video: {source}");
+            }
+
+            var media = MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ctx.Cancellation).ConfigureAwait(false));
+            var id = ProjectEditor.NextClipId(ids);
+            ids.Add(id);
+            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count)));
+        }
+
+        var existing = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
+        if (added.Count > 0)
+        {
+            foreach (var clip in film.Tracks.Visual)
+            {
+                existing[clip.Source] = await CapturedAsync(clip.Source, ctx.Cancellation).ConfigureAwait(false);
+            }
+        }
+
+        var project = ProjectEditor.InsertByDate(p.Project, added, s => existing.GetValueOrDefault(s));
+        project = await NormalizeAndRetime(project, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        return Reply(project);
+    }
+}

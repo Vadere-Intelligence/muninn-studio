@@ -11,6 +11,9 @@ public sealed record StyleProfile
     /// <summary>Longest time a single photo may stay on screen (the music is trimmed rather than stretching photos beyond it).</summary>
     public double MaxShot { get; init; }
 
+    /// <summary>Pleasant seconds per photo in automatic mode: the film is not stretched beyond what the pictures need at this pace.</summary>
+    public double PaceSeconds { get; init; } = 5.0;
+
     /// <summary>Photo length in bars for slow (&lt;100 BPM), medium and fast (&gt;=130 BPM) songs.</summary>
     public (int Min, int Max) BarsSlow { get; init; }
     public (int Min, int Max) BarsMid { get; init; }
@@ -91,6 +94,7 @@ public sealed record StyleProfile
         Name = "soft",
         Crossfade = 4.0,
         MaxShot = 9,
+        PaceSeconds = 5.5,
         BarsSlow = (2, 4),
         BarsMid = (2, 3),
         BarsFast = (1, 2),
@@ -116,6 +120,7 @@ public sealed record StyleProfile
         Name = "travel",
         Crossfade = 3.0,
         MaxShot = 7,
+        PaceSeconds = 4.5,
         BarsSlow = (2, 3),
         BarsMid = (1, 3),
         BarsFast = (1, 2),
@@ -140,6 +145,7 @@ public sealed record StyleProfile
         Name = "energetic",
         Crossfade = 2.0,
         MaxShot = 5,
+        PaceSeconds = 3.0,
         BarsSlow = (1, 2),
         BarsMid = (1, 2),
         BarsFast = (1, 1),

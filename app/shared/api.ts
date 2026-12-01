@@ -11,6 +11,16 @@ export const RPC_METHODS = [
   'media.thumbnail',
   'render.start',
   'render.cancel',
+  'media.songs',
+  'media.waveform',
+  'media.info',
+  'transition.list',
+  'project.update',
+  'project.excluded',
+  'project.addMedia',
+  'disc.estimate',
+  'disc.start',
+  'disc.cancel',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -28,7 +38,7 @@ export interface RecentProject {
 
 export interface PathInfo {
   path: string;
-  kind: 'folder' | 'audio' | 'project' | 'other';
+  kind: 'folder' | 'audio' | 'project' | 'photo' | 'video' | 'other';
 }
 
 export interface AppInfo {
@@ -47,6 +57,10 @@ export interface MuninnApi {
   pickFolder(): Promise<string | null>;
   pickSongs(): Promise<string[]>;
   pickProject(): Promise<string | null>;
+  pickPhotos(): Promise<string[]>;
+  pickIsoPath(defaultName: string): Promise<string | null>;
+  /** A fresh path for the project file of a new film, in the user's Muninn folder. */
+  defaultProjectPath(name: string): Promise<string>;
   pickProjectSavePath(defaultName: string): Promise<string | null>;
   pickExportPath(defaultName: string): Promise<string | null>;
   /** Classifies dropped paths (folder, song, project). */

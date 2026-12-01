@@ -1,0 +1,291 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Muninn.Core.Model;
+using Muninn.Disc;
+
+namespace Muninn.Server;
+
+/// <summary>A film of a disc: the project sent by the app, or a project file on disk. Every film of the project goes on the disc.</summary>
+public sealed record DiscFilmRef(Project? Project = null, string? Path = null);
+
+public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd");
+
+public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null);
+
+public sealed partial class AppMethods
+{
+    /// <summary>Average video bit rate used to size a disc before it is encoded (kbit/s).</summary>
+    public const int BdVideoKbps = 15000;
+    public const int UhdVideoKbps = 30000;
+
+    private readonly object _discLock = new();
+    private CancellationTokenSource? _disc;
+
+    private void RegisterDisc(RpcDispatcher rpc)
+    {
+        rpc.Register("disc.estimate", DiscEstimate);
+        rpc.Register("disc.start", DiscStart);
+        rpc.Register("disc.cancel", DiscCancel);
+    }
+
+    private static DiscFormat ParseFormat(string text)
+    {
+        return text.ToLowerInvariant() switch
+        {
+            "bd" or "bluray" => DiscFormat.Bd,
+            "uhd" or "4k" => DiscFormat.Uhd,
+            _ => throw new RpcException(-32602, $"Unknown disc format '{text}': use bd or uhd."),
+        };
+    }
+
+    internal static List<DiscBuilder.FilmSource> LoadSources(List<DiscFilmRef> refs)
+    {
+        if (refs.Count == 0)
+        {
+            throw new RpcException(-32602, "Add at least one film.");
+        }
+
+        var sources = new List<DiscBuilder.FilmSource>();
+        foreach (var r in refs)
+        {
+            Project project;
+            if (r.Project is not null)
+            {
+                project = r.Project;
+            }
+            else if (r.Path is not null)
+            {
+                if (!File.Exists(r.Path))
+                {
+                    throw new RpcException(-32602, $"The project file does not exist: {r.Path}");
+                }
+
+                try
+                {
+                    project = Project.Load(r.Path);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                {
+                    throw new RpcException(-32000, "This is not a valid Muninn project: " + ex.Message);
+                }
+            }
+            else
+            {
+                throw new RpcException(-32602, "Each film needs a project or a path.");
+            }
+
+            sources.AddRange(project.Films.Select(f => new DiscBuilder.FilmSource(project, f)));
+        }
+
+        if (sources.Count == 0)
+        {
+            throw new RpcException(-32602, "The projects contain no film.");
+        }
+
+        return sources;
+    }
+
+    /// <summary>Estimated size of every film (video at the format's average rate plus one or two AC-3 tracks) and of the whole disc.</summary>
+    internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format)
+    {
+        var videoKbps = format == DiscFormat.Uhd ? UhdVideoKbps : BdVideoKbps;
+        var films = sources.Select(s =>
+        {
+            var seconds = PreviewPlanDuration(s);
+            var tracks = 1 + (Muninn.Core.Pipeline.AudioMixer.HasOriginalSound(s.Film) ? 1 : 0);
+            return new { name = s.Film.Name, seconds, bytes = DiscSizing.EstimateStreamBytes(seconds, videoKbps, tracks) };
+        }).ToList();
+        var bytes = DiscSizing.EstimateDiscBytes(films.Select(f => f.bytes).ToList(), format);
+        var media = DiscSizing.Choose(format, bytes);
+        var warnings = new List<string>();
+        var largest = DiscSizing.MediaFor(format)[^1];
+        if (media is null)
+        {
+            warnings.Add($"No cabe ni en un {largest.Name}: son unos {bytes / 1_000_000_000:F0} GB. Quita alguna película."); 
+        }
+        else if (format == DiscFormat.Bd && media.Key != "bd25")
+        {
+            warnings.Add("Necesitarás un disco BD-50 (doble capa): no cabe en uno de 25 GB.");
+        }
+        else if (format == DiscFormat.Uhd && media.Key == "bd50")
+        {
+            warnings.Add("Necesitarás un disco BD-50 (doble capa).");
+        }
+        else if (format == DiscFormat.Uhd && media.Key is "bd66" or "bd100")
+        {
+            warnings.Add($"Es un disco {media.Name}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.");
+        }
+
+        if (sources.Count > 1)
+        {
+            warnings.Add("Con varias películas, el disco incluye «Reproducir todo», que repite las primeras: ocupa más de lo que suman.");
+        }
+
+        return new
+        {
+            films,
+            bytes,
+            media = media is null ? null : new { key = media.Key, name = media.Name, usableBytes = media.UsableBytes },
+            fits = media is not null,
+            warnings,
+        };
+    }
+
+    private static double PreviewPlanDuration(DiscBuilder.FilmSource s)
+    {
+        return Muninn.Core.Pipeline.PreviewBuilder.SourcePlan(s.Film, s.Project.Output).Duration;
+    }
+
+    private static Task<object?> DiscEstimate(RpcContext ctx)
+    {
+        var p = ctx.Get<DiscEstimateParams>();
+        var format = ParseFormat(p.Format);
+        return Task.FromResult<object?>(Estimate(LoadSources(p.Films), format));
+    }
+
+    private static readonly Regex FilmTag = new(@"^\[film(\d+)\]", RegexOptions.Compiled);
+    private static readonly Regex Normalised = new(@"normalised (\d+)/(\d+) inputs", RegexOptions.Compiled);
+    private static readonly Regex Frame = new(@"frame (\d+)/(\d+)\s+([\d.]+) fps", RegexOptions.Compiled);
+
+    private async Task<object?> DiscStart(RpcContext ctx)
+    {
+        var p = ctx.Get<DiscStartParams>();
+        var format = ParseFormat(p.Format);
+        if (string.IsNullOrWhiteSpace(p.Out))
+        {
+            throw new RpcException(-32602, "Missing the output path of the ISO.");
+        }
+
+        var sources = LoadSources(p.Films);
+        OpenBdAuthTools tools;
+        try
+        {
+            tools = OpenBdAuthTools.Locate();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidOperationException)
+        {
+            throw new RpcException(-32000, "Faltan las herramientas para crear discos: " + ex.Message);
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancellation);
+        lock (_discLock)
+        {
+            if (_disc is not null)
+            {
+                throw new RpcException(-32000, "A disc is already being created.");
+            }
+
+            _disc = cts;
+        }
+
+        var work = Path.Combine(_cacheDir, "disc-work-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var index = 0;
+            var stage = "render";
+            void Send(string st, int done, int total, double? fps = null)
+            {
+                stage = st;
+                var name = sources[Math.Clamp(index, 0, sources.Count - 1)].Film.Name;
+                ctx.Notify("progress", new { requestId = ctx.Id, task = "disc", stage = st, done, total, current = name, film = index + 1, films = sources.Count, fps });
+            }
+
+            void Log(string line)
+            {
+                var t = line.Trim();
+                var f = FilmTag.Match(t);
+                if (f.Success)
+                {
+                    index = int.Parse(f.Groups[1].Value, CultureInfo.InvariantCulture) - 1;
+                }
+
+                var frame = Frame.Match(t);
+                var norm = Normalised.Match(t);
+                if (frame.Success)
+                {
+                    Send("render", int.Parse(frame.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(frame.Groups[2].Value, CultureInfo.InvariantCulture), double.Parse(frame.Groups[3].Value, CultureInfo.InvariantCulture));
+                }
+                else if (norm.Success)
+                {
+                    Send("render", 0, 0);
+                }
+                else if (t.Contains("] wrote ", StringComparison.Ordinal) || t.Contains("reusing the encode", StringComparison.Ordinal))
+                {
+                    Send("encode", 0, 0);
+                }
+                else if (t.StartsWith("[menus]", StringComparison.Ordinal))
+                {
+                    Send("menus", 1, 1);
+                }
+                else if (t.StartsWith("[disc]", StringComparison.Ordinal) || t.StartsWith("[obda]", StringComparison.Ordinal))
+                {
+                    Send("authoring", 0, 0);
+                }
+                else if (t.StartsWith("[verify]", StringComparison.Ordinal) || t.StartsWith("[click]", StringComparison.Ordinal) || t.StartsWith("[chain]", StringComparison.Ordinal))
+                {
+                    Send("verify", 0, 0);
+                }
+                else
+                {
+                    ctx.Notify("log", new { requestId = ctx.Id, line = t });
+                }
+            }
+
+            Send("render", 0, 0);
+            var options = new DiscOptions
+            {
+                Format = format,
+                OutputIso = p.Out,
+                Title = string.IsNullOrWhiteSpace(p.Title) ? null : p.Title,
+                CacheDir = _cacheDir,
+                WorkDirectory = work,
+                Hardware = p.Hw,
+                Verify = true,
+                CleanWork = true,
+                Tools = tools,
+            };
+            var started = DateTime.UtcNow;
+            var result = await DiscBuilder.BuildAsync(sources, options, Log, cts.Token).ConfigureAwait(false);
+            _ = stage;
+            ctx.Notify("progress", new { requestId = ctx.Id, task = "disc", stage = "done", done = 1, total = 1, film = sources.Count, films = sources.Count });
+            return new
+            {
+                isoPath = result.IsoPath,
+                bytes = result.IsoBytes,
+                media = result.Media is null ? null : new { key = result.Media.Key, name = result.Media.Name },
+                warnings = result.Warnings ?? Array.Empty<string>(),
+                problems = result.Problems,
+                seconds = (DateTime.UtcNow - started).TotalSeconds,
+            };
+        }
+        finally
+        {
+            lock (_discLock)
+            {
+                _disc = null;
+            }
+
+            try
+            {
+                if (Directory.Exists(work))
+                {
+                    Directory.Delete(work, true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private Task<object?> DiscCancel(RpcContext ctx)
+    {
+        _ = ctx;
+        lock (_discLock)
+        {
+            _disc?.Cancel();
+            return Task.FromResult<object?>(new { cancelled = _disc is not null });
+        }
+    }
+}

@@ -1,0 +1,292 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Muninn.Core.Model;
+using Muninn.Server;
+
+namespace Muninn.Server.Tests;
+
+public sealed class EditingTests : IDisposable
+{
+    private readonly List<string> _lines = new();
+    private readonly RpcDispatcher _rpc;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-edit-tests-" + Guid.NewGuid().ToString("N"));
+
+    public EditingTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _rpc = new RpcDispatcher(line =>
+        {
+            lock (_lines)
+            {
+                _lines.Add(line);
+            }
+        });
+        new AppMethods(Path.Combine(_dir, "cache")).Register(_rpc);
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
+
+    private static void Ffmpeg(params string[] args)
+    {
+        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-v", "error", "-y" }.Concat(args))
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using var p = Process.Start(info)!;
+        p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+    }
+
+    private string Song(string name, double seconds, string? title = null, string? artist = null)
+    {
+        var path = Path.Combine(_dir, name);
+        var args = new List<string> { "-f", "lavfi", "-i", $"sine=frequency=330:duration={seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}" };
+        if (title is not null)
+        {
+            args.AddRange(new[] { "-metadata", $"title={title}", "-metadata", $"artist={artist}" });
+        }
+
+        args.Add(path);
+        Ffmpeg(args.ToArray());
+        return path;
+    }
+
+    private string Photo(string name, string color)
+    {
+        var path = Path.Combine(_dir, name);
+        Ffmpeg("-f", "lavfi", "-i", $"color=c={color}:s=640x480:d=1", "-frames:v", "1", path);
+        return path;
+    }
+
+    private async Task<JsonObject> Call(string method, JsonNode? p)
+    {
+        var request = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = p };
+        List<string> before;
+        lock (_lines)
+        {
+            before = _lines.ToList();
+            _lines.Clear();
+        }
+
+        _ = before;
+        await _rpc.HandleLineAsync(request.ToJsonString());
+        lock (_lines)
+        {
+            return JsonNode.Parse(_lines.Last())!.AsObject();
+        }
+    }
+
+    private static JsonNode ProjectNode(Project project)
+    {
+        return JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options))!;
+    }
+
+    private static Project FromReply(JsonObject reply)
+    {
+        return JsonSerializer.Deserialize<Project>(reply["result"]!["project"]!.ToJsonString(), RpcJson.Options)!;
+    }
+
+    private Project Sample(string song, int clips = 4, bool songDurationZero = false)
+    {
+        var visual = Enumerable.Range(1, clips).Select(i => new Clip
+        {
+            Id = $"c{i:D3}",
+            Kind = ClipKind.Photo,
+            Source = $"/x/p{i}.jpg",
+            SourceWidth = 640,
+            SourceHeight = 480,
+            Duration = 5,
+            Fit = FitMode.Cover,
+            Transition = i < clips ? new Transition { Name = "fade", Duration = 1 } : null,
+        }).ToList();
+        var music = new AudioTrack { Id = "music", Kind = AudioTrackKind.Music, Songs = new List<Song> { new() { File = song, Duration = songDurationZero ? 0 : 20 } } };
+        var film = new Film { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = visual, Audio = new List<AudioTrack> { music } } };
+        return new Project { Name = "Prueba", Films = new List<Film> { film } };
+    }
+
+    [Fact]
+    public async Task Songs_reads_the_tags_and_falls_back_to_the_file_name()
+    {
+        var tagged = Song("a.mp3", 3, "Gymnopédie", "Satie");
+        var plain = Song("mi_cancion-nueva.mp3", 2);
+        var reply = await Call("media.songs", new JsonObject { ["files"] = new JsonArray(tagged, plain) });
+        var songs = reply["result"]!["songs"]!.AsArray();
+        Assert.Equal("Gymnopédie", songs[0]!["title"]!.GetValue<string>());
+        Assert.Equal("Satie", songs[0]!["artist"]!.GetValue<string>());
+        Assert.Equal(3, songs[0]!["duration"]!.GetValue<double>(), 0);
+        Assert.Equal("mi cancion nueva", songs[1]!["title"]!.GetValue<string>());
+        Assert.Null(songs[1]!["artist"]);
+    }
+
+    [Fact]
+    public async Task Waveform_returns_peaks_and_duration_and_is_cached()
+    {
+        var song = Song("w.wav", 4);
+        var reply = await Call("media.waveform", new JsonObject { ["file"] = song, ["buckets"] = 50 });
+        Assert.Equal(50, reply["result"]!["peaks"]!.AsArray().Count);
+        Assert.Equal(4, reply["result"]!["duration"]!.GetValue<double>(), 0);
+        Assert.Equal(1.0, reply["result"]!["peaks"]!.AsArray().Max(n => n!.GetValue<double>()), 2);
+        var again = await Call("media.waveform", new JsonObject { ["file"] = song, ["buckets"] = 50 });
+        Assert.Equal(reply["result"]!.ToJsonString(), again["result"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Info_tells_the_kind_and_size()
+    {
+        var photo = Photo("i.jpg", "red");
+        var song = Song("i.wav", 2);
+        var p = (await Call("media.info", new JsonObject { ["path"] = photo }))["result"]!;
+        Assert.Equal("photo", p["kind"]!.GetValue<string>());
+        Assert.Equal(640, p["width"]!.GetValue<int>());
+        Assert.Equal(0, p["duration"]!.GetValue<double>());
+        var a = (await Call("media.info", new JsonObject { ["path"] = song }))["result"]!;
+        Assert.Equal("audio", a["kind"]!.GetValue<string>());
+        Assert.Equal(2, a["duration"]!.GetValue<double>(), 0);
+    }
+
+    [Fact]
+    public async Task Transition_list_has_weights_per_style()
+    {
+        var list = (await Call("transition.list", new JsonObject()))["result"]!["transitions"]!.AsArray();
+        Assert.True(list.Count > 50);
+        var fade = list.First(t => t!["name"]!.GetValue<string>() == "fade")!;
+        Assert.True(fade["weights"]!["soft"]!.GetValue<double>() > 0);
+        Assert.False(fade["banned"]!.GetValue<bool>());
+        Assert.Contains(list, t => t!["banned"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Update_normalises_transitions_after_a_move_and_locks_a_duration()
+    {
+        var song = Song("u.wav", 40);
+        var project = Sample(song);
+        var clips = project.Films[0].Tracks.Visual.ToList();
+        (clips[0], clips[3]) = (clips[3], clips[0]);
+        project = project with { Films = new List<Film> { project.Films[0] with { Tracks = project.Films[0].Tracks with { Visual = clips } } } };
+        var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["durations"] = new JsonObject { ["c002"] = 9.0 }, ["useAi"] = false });
+        var result = FromReply(reply);
+        var visual = result.Films[0].Tracks.Visual;
+        Assert.All(visual.Take(3), c => Assert.NotNull(c.Transition));
+        Assert.Null(visual[3].Transition);
+        var c2 = visual.First(c => c.Id == "c002");
+        Assert.True(c2.DurationLocked);
+        Assert.Equal(9.0, Muninn.Core.Directing.ClipTimes.Visible(result.Films[0])[visual.IndexOf(c2)], 1);
+        var total = reply["result"]!["plan"]!["duration"]!.GetValue<double>();
+        Assert.InRange(total, 19, 21);
+        Assert.Equal(4, reply["result"]!["plan"]!["clips"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Update_uses_the_whole_song_when_the_length_is_zero()
+    {
+        var song = Song("z.wav", 30);
+        var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(Sample(song, 3, true)), ["useAi"] = false });
+        var songs = FromReply(reply).Films[0].Tracks.Audio[0].Songs;
+        Assert.Equal(30, songs[0].Duration, 0);
+    }
+
+    [Fact]
+    public async Task Update_shuffles_only_unlocked_transitions_and_survives_one_clip_and_no_clips()
+    {
+        var song = Song("s.wav", 30);
+        var project = Sample(song, 6);
+        var film = project.Films[0];
+        var visual = film.Tracks.Visual.ToList();
+        visual[1] = visual[1] with { Transition = visual[1].Transition! with { Name = "crosswarp", Locked = true } };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
+        var result = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["shuffleTransitions"] = 7, ["style"] = "energetic", ["useAi"] = false }));
+        Assert.Equal("energetic", result.Style);
+        Assert.Equal("crosswarp", result.Films[0].Tracks.Visual[1].Transition!.Name);
+
+        var one = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual.Take(1).ToList() } } } };
+        var oneReply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(one), ["useAi"] = false });
+        Assert.Null(FromReply(oneReply).Films[0].Tracks.Visual[0].Transition);
+
+        var none = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = new List<Clip>() } } } };
+        var noneReply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(none) });
+        Assert.Equal(-32602, noneReply["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Excluded_describes_the_reasons_in_spanish()
+    {
+        var project = Sample("/x/song.mp3", 2);
+        var film = project.Films[0] with
+        {
+            Excluded = new List<ExcludedMedia>
+            {
+                new("/x/dup.jpg", ClipKind.Photo, new List<string> { "excluded: burst of p1.jpg (g1), lower score" }),
+                new("/x/blur.jpg", ClipKind.Photo, new List<string> { "excluded: blurry (sharpness 0.10)" }),
+                new("/x/shot.jpg", ClipKind.Photo, new List<string> { "excluded: looks like screenshot (0.90)" }),
+            },
+        };
+        project = project with { Films = new List<Film> { film } };
+        var items = (await Call("project.excluded", new JsonObject { ["project"] = ProjectNode(project) }))["result"]!["items"]!.AsArray();
+        Assert.Equal(3, items.Count);
+        Assert.Equal("burst", items[0]!["reasonCodes"]![0]!.GetValue<string>());
+        Assert.Equal("/x/p1.jpg", items[0]!["duplicateOf"]!.GetValue<string>());
+        Assert.Equal("Está desenfocada", items[1]!["reasons"]![0]!.GetValue<string>());
+        Assert.Equal("Es una captura de pantalla", items[2]!["reasons"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task AddMedia_inserts_the_photo_removes_it_from_the_excluded_and_retimes()
+    {
+        var song = Song("m.wav", 40);
+        var a = Photo("a.jpg", "red");
+        var b = Photo("b.jpg", "blue");
+        File.SetLastWriteTimeUtc(a, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(b, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var extra = Photo("c.jpg", "green");
+        File.SetLastWriteTimeUtc(extra, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+        var project = Sample(song, 2);
+        var film = project.Films[0];
+        var visual = film.Tracks.Visual.Select((c, i) => c with { Source = i == 0 ? a : b, SourceWidth = 640, SourceHeight = 480 }).ToList();
+        film = film with { Tracks = film.Tracks with { Visual = visual }, Excluded = new List<ExcludedMedia> { new(extra, ClipKind.Photo, new List<string> { "excluded: blurry (sharpness 0.10)" }) } };
+        project = project with { Films = new List<Film> { film } };
+        var reply = await Call("project.addMedia", new JsonObject { ["project"] = ProjectNode(project), ["sources"] = new JsonArray(extra, a), ["useAi"] = false });
+        var result = FromReply(reply).Films[0];
+        Assert.Equal(new[] { a, extra, b }, result.Tracks.Visual.Select(c => c.Source).ToArray());
+        Assert.Empty(result.Excluded);
+        Assert.Contains("Añadida por ti", result.Tracks.Visual[1].Why);
+        Assert.Equal(3, reply["result"]!["plan"]!["clips"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Disc_estimate_sizes_the_films_and_picks_the_disc()
+    {
+        var song = Song("d.wav", 10);
+        var project = Sample(song, 3);
+        var reply = await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(project) }), ["format"] = "bd" });
+        var r = reply["result"]!;
+        var seconds = r["films"]![0]!["seconds"]!.GetValue<double>();
+        Assert.InRange(r["films"]![0]!["bytes"]!.GetValue<long>(), (long)(seconds * 1_900_000 * 0.95), (long)(seconds * 1_960_000));
+        Assert.Equal("bd25", r["media"]!["key"]!.GetValue<string>());
+        Assert.True(r["fits"]!.GetValue<bool>());
+
+        var long_ = project with { Films = new List<Film> { project.Films[0] with { Tracks = project.Films[0].Tracks with { Visual = project.Films[0].Tracks.Visual.Select(c => c with { Duration = 6000 }).ToList() } } } };
+        var big = (await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(long_) }), ["format"] = "bd" }))["result"]!;
+        Assert.Equal("bd50", big["media"]!["key"]!.GetValue<string>());
+        Assert.NotEmpty(big["warnings"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Disc_calls_validate_their_arguments()
+    {
+        var none = await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray() });
+        Assert.Equal(-32602, none["error"]!["code"]!.GetValue<int>());
+        var format = await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["path"] = "/no/such.json" }), ["format"] = "vhs" });
+        Assert.Equal(-32602, format["error"]!["code"]!.GetValue<int>());
+        var missing = await Call("disc.start", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["path"] = "/no/such.json" }), ["out"] = "/tmp/x.iso" });
+        Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
+        var cancel = await Call("disc.cancel", new JsonObject());
+        Assert.False(cancel["result"]!["cancelled"]!.GetValue<bool>());
+    }
+}

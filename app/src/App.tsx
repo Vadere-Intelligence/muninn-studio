@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
@@ -13,7 +13,7 @@ import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'start' } | { name: 'loading'; job: Job; back: Loaded | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
+type Screen = { name: 'start' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
 
 /** Original media folder of a project that was opened from disk (the folder all its clips share). */
 function commonFolder(project: Project): string | null {
@@ -92,29 +92,20 @@ export function App(): React.JSX.Element {
   }), []);
 
   const startCreate = useCallback((request: NewProjectRequest) => {
-    setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? s.loaded : null }));
+    setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null }));
   }, [createJob]);
 
-  const save = useCallback(async (loaded: Loaded): Promise<void> => {
-    let path = loaded.path;
-    if (!path) {
-      path = await window.muninn.pickProjectSavePath(loaded.project.name || 'Mi película');
-      if (!path) {
-        return;
-      }
-    }
-    try {
-      await rpc('project.save', { path, project: loaded.project }).promise;
-      await window.muninn.recent.add({ path, name: loaded.project.name || baseName(path) });
-      refreshRecent();
-      setScreen((s) => (s.name === 'editor' ? { name: 'editor', loaded: { ...s.loaded, path } } : s));
-      toast.success('Proyecto guardado');
-    } catch (e) {
-      toast.error('No se ha podido guardar el proyecto', { description: e instanceof Error ? e.message : undefined });
-    }
-  }, [refreshRecent]);
+  const editorPath = useRef<string | null>(null);
+  const onSaved = useCallback(
+    (path: string, name: string) => {
+      editorPath.current = path;
+      void window.muninn.recent.add({ path, name: name || baseName(path) }).then(refreshRecent);
+    },
+    [refreshRecent],
+  );
 
   const open = useCallback((path: string) => {
+    editorPath.current = path;
     setScreen({ name: 'loading', job: openJob(path), back: null });
   }, [openJob]);
 
@@ -151,13 +142,14 @@ export function App(): React.JSX.Element {
               if (loaded.path) {
                 void window.muninn.recent.add({ path: loaded.path, name: loaded.project.name || baseName(loaded.path) }).then(refreshRecent);
               }
+              editorPath.current = loaded.path;
               setScreen({ name: 'editor', loaded });
               if (screen.back) {
                 const previous = screen.back;
-                toast('Aquí tienes otra versión', { action: { label: 'Deshacer', onClick: () => setScreen({ name: 'editor', loaded: previous }) } });
+                toast('Aquí tienes otra versión', { action: { label: 'Volver a la anterior', onClick: () => open(previous) } });
               }
             }}
-            onCancel={() => setScreen(screen.back ? { name: 'editor', loaded: screen.back } : { name: 'start' })}
+            onCancel={() => (screen.back ? open(screen.back) : setScreen({ name: 'start' }))}
             onError={(message) => setScreen({ name: 'error', message })}
           />
         );
@@ -172,7 +164,7 @@ export function App(): React.JSX.Element {
               setExportOpen(false);
               setScreen({ name: 'start' });
             }}
-            onSave={() => void save(loaded)}
+            onSaved={onSaved}
             canVary={loaded.request !== null}
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}

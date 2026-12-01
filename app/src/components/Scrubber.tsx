@@ -68,7 +68,7 @@ export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props
         }
       }}
     >
-      <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-raised">
+      <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-border">
         <div className="h-full bg-accent" style={{ width: pct(time) }} />
       </div>
       {clipStarts.map((s, i) => (

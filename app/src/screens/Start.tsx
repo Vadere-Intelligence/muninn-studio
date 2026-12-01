@@ -7,11 +7,11 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
-import { baseName, plural, songTitle } from '@/lib/format';
+import { baseName, clock, plural, songTitle } from '@/lib/format';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
-import { fileUrl } from '@/lib/rpc';
+import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
-import type { NewProjectRequest } from '@/lib/types';
+import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
 
@@ -74,6 +74,21 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const [dragOver, setDragOver] = useState<number | null>(null);
   const dragDepth = useRef(0);
   const { listing, thumbs } = useMosaic(folder);
+  const [info, setInfo] = useState<Record<string, SongInfo>>({});
+  useEffect(() => {
+    const missingFiles = songs.filter((s) => !info[s]);
+    if (missingFiles.length === 0) {
+      return;
+    }
+    let alive = true;
+    rpc<{ songs: SongInfo[] }>('media.songs', { files: missingFiles })
+      .promise.then((r) => alive && setInfo((prev) => ({ ...prev, ...Object.fromEntries(r.songs.map((x) => [x.file, x])) })))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [songs, info]);
+  const musicSeconds = songs.reduce((sum, s) => sum + (info[s]?.duration ?? 0), 0);
 
   const addSongs = useCallback((paths: string[]) => {
     setSongs((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))]);
@@ -243,14 +258,20 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                       setDragOver(null);
                     }}
                     className={cn(
-                      'group flex h-12 shrink-0 items-center gap-3 rounded-lg bg-raised pl-2 pr-1 transition-[box-shadow,opacity]',
+                      'group flex h-14 shrink-0 items-center gap-3 rounded-lg bg-raised pl-2 pr-1 transition-[box-shadow,opacity]',
                       dragOver === i && dragFrom !== i && 'shadow-[0_-2px_0_0_var(--accent)]',
                       dragFrom === i && 'opacity-40',
                     )}
                   >
                     <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium" title={baseName(s)}>
-                      {songTitle(s)}
+                    <span className="min-w-0 flex-1" title={baseName(s)}>
+                      <span className="block truncate text-sm font-medium">{info[s]?.title ?? songTitle(s)}</span>
+                      {info[s] ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {info[s]!.artist ? `${info[s]!.artist} · ` : ''}
+                          {clock(info[s]!.duration)}
+                        </span>
+                      ) : null}
                     </span>
                     <Tip label="Quitar">
                       <Button variant="ghost" size="icon" className="size-9" onClick={() => setSongs((p) => p.filter((x) => x !== s))} aria-label={`Quitar ${songTitle(s)}`}>
@@ -261,7 +282,12 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                 ))}
               </ul>
             )}
-            {songs.length > 1 ? <p className="mt-3 text-xs text-muted-foreground">Arrastra las canciones para cambiar el orden.</p> : null}
+            {songs.length > 0 ? (
+              <p className="mt-3 text-xs text-muted-foreground">
+                {musicSeconds > 0 ? `${plural(songs.length, 'canción', 'canciones')} · ${clock(musicSeconds)} de música. ` : ''}
+                {songs.length > 1 ? 'Arrastra las canciones para cambiar el orden.' : ''}
+              </p>
+            ) : null}
           </section>
         </div>
 

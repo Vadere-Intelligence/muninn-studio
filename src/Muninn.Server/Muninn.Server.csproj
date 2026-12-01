@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
     <ProjectReference Include="..\Muninn.Analysis\Muninn.Analysis.csproj" />
+    <ProjectReference Include="..\Muninn.Disc\Muninn.Disc.csproj" />
   </ItemGroup>
 
 </Project>

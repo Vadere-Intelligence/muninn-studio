@@ -16,7 +16,7 @@ public sealed record MediaItem(
     DateTimeOffset Modified,
     bool Hdr);
 
-public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null);
+public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null);
 
 public sealed record DirectorOptions
 {
@@ -196,6 +196,38 @@ public static partial class Director
         var videoPlans = insights is null
             ? new Dictionary<string, VideoPlan>(StringComparer.Ordinal)
             : InsightSelection.PlanVideos(sorted, insights, options);
+        var musicTrimmed = false;
+        if (fixedPhoto is null && options.TargetDuration is null)
+        {
+            // Pleasant pace: when the music is longer than the pictures need at the style's pace, end the film earlier
+            // (whole trailing songs go first, then the last one is trimmed on a downbeat) instead of stretching every photo.
+            var heldSeconds = sorted.Where(m => lockedVisible.ContainsKey(m.Path)).Sum(m => lockedVisible[m.Path]);
+            var videoTime = sorted.Where(m => m.Kind == ClipKind.Video && !lockedVisible.ContainsKey(m.Path)).Sum(m => NaturalSeconds(m, videoPlans, options));
+            var freePhotos = sorted.Count(m => m.Kind == ClipKind.Photo && !lockedVisible.ContainsKey(m.Path));
+            if (options.MaxPhotos is { } cap)
+            {
+                freePhotos = Math.Min(freePhotos, Math.Max(1, cap));
+            }
+
+            var ideal = lead + heldSeconds + videoTime + (freePhotos * style.PaceSeconds);
+            var musicTotal = used.Sum() - ((n - 1) * crossfade);
+            if (musicTotal - ideal > Math.Max(8.0, 3 * style.PaceSeconds))
+            {
+                var trimmed = TrimMusic(songList, analyses, crossfade, ideal);
+                if (trimmed.Songs.Count < n || trimmed.Used[^1] < songList[trimmed.Songs.Count - 1].Duration - 0.01)
+                {
+                    songList = trimmed.Songs;
+                    analyses = trimmed.Analyses;
+                    n = songList.Count;
+                    distinctSongs = n;
+                    crossfade = n > 1 ? crossfade : 0;
+                    used = trimmed.Used;
+                    spans = Enumerable.Range(0, n).Select(i => used[i] - (i < n - 1 ? crossfade : 0)).ToArray();
+                    musicTrimmed = true;
+                }
+            }
+        }
+
         if (insights is not null || options.MaxPhotos is not null || (fixedPhoto is not null && options.TargetDuration is not null))
         {
             var videoSeconds = sorted.Where(m => m.Kind == ClipKind.Video).Sum(m => lockedVisible.TryGetValue(m.Path, out var held) ? held : NaturalSeconds(m, videoPlans, options));
@@ -334,7 +366,7 @@ public static partial class Director
         for (var i = 0; i < n; i++)
         {
             var title = songList[i].Title ?? CleanTitle(songList[i].File);
-            songsOut.Add(new Song { File = songList[i].File, In = 0, Duration = Round(used[i]), Title = title, Bpm = analyses[i].Bpm });
+            songsOut.Add(new Song { File = songList[i].File, In = 0, Duration = Round(used[i]), Title = title, Artist = songList[i].Artist, Bpm = analyses[i].Bpm });
             if (i >= distinctSongs)
             {
                 // The playlist was repeated to fill the film: one chapter per song, not per repetition.
@@ -386,7 +418,7 @@ public static partial class Director
             Timing = options.Timing,
             Excluded = excluded,
             FadeIn = 0.6,
-            FadeOut = Math.Min(2.0, totalDuration / 4),
+            FadeOut = Math.Min(musicTrimmed ? 3.0 : 2.0, totalDuration / 4),
         };
 
         _ = fps;
@@ -440,6 +472,71 @@ public static partial class Director
         }
 
         return counts;
+    }
+
+    /// <summary>
+    /// Plays the songs in order until the wanted length: whole trailing songs are dropped, the last kept one is trimmed on the downbeat
+    /// nearest to the end (a last song that would play less than 20 s is dropped and the one before plays in full).
+    /// </summary>
+    private static (List<SongInput> Songs, List<BeatAnalysis> Analyses, double[] Used) TrimMusic(List<SongInput> songs, List<BeatAnalysis> analyses, double crossfade, double length)
+    {
+        const double MinTail = 20.0;
+        var keptSongs = new List<SongInput>();
+        var keptAnalyses = new List<BeatAnalysis>();
+        var used = new List<double>();
+        var start = 0.0;
+        for (var k = 0; k < songs.Count; k++)
+        {
+            var full = songs[k].Duration;
+            var needed = length - start;
+            var reaches = full >= needed || k == songs.Count - 1;
+            if (!reaches)
+            {
+                keptSongs.Add(songs[k]);
+                keptAnalyses.Add(analyses[k]);
+                used.Add(full);
+                start += full - crossfade;
+                continue;
+            }
+
+            var cut = full;
+            if (full > needed)
+            {
+                var best = double.MaxValue;
+                foreach (var d in analyses[k].EffectiveDownbeats())
+                {
+                    if (d < 4.0 || d > full)
+                    {
+                        continue;
+                    }
+
+                    var distance = Math.Abs(d - needed);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        cut = d;
+                    }
+                }
+
+                if (best > 6.0)
+                {
+                    cut = Math.Min(full, needed);
+                }
+            }
+
+            if (cut < MinTail && keptSongs.Count > 0)
+            {
+                // The previous song plays in full (it was added at its full length).
+                break;
+            }
+
+            keptSongs.Add(songs[k]);
+            keptAnalyses.Add(analyses[k]);
+            used.Add(cut);
+            break;
+        }
+
+        return (keptSongs, keptAnalyses, used.ToArray());
     }
 
     private static double SnapDown(BeatAnalysis analysis, double t)
@@ -792,7 +889,7 @@ public static partial class Director
         return clips;
     }
 
-    private static string PickTransition(TransitionCatalog catalog, StyleProfile style, Prng rng, string? previous)
+    internal static string PickTransition(TransitionCatalog catalog, StyleProfile style, Prng rng, string? previous)
     {
         var weights = new List<(string Name, double Weight)>();
         foreach (var t in catalog.All)

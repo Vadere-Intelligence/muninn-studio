@@ -41,9 +41,9 @@ public sealed record ProjectReply(Project Project, RenderPlan Plan);
 public sealed record RenderReply(string VideoPath, string ChaptersPath, double Seconds, double Fps);
 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
-public sealed class AppMethods
+public sealed partial class AppMethods
 {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     private readonly string _cacheDir;
     private readonly string _aiCache;
@@ -69,6 +69,8 @@ public sealed class AppMethods
         rpc.Register("media.thumbnail", Thumbnail);
         rpc.Register("render.start", StartRender);
         rpc.Register("render.cancel", CancelRender);
+        RegisterEditing(rpc);
+        RegisterDisc(rpc);
     }
 
     private static Film FirstFilm(Project project)

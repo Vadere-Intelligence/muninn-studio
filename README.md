@@ -52,9 +52,16 @@ export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # only
 npm run app:dev         # development: Vite with hot reload + Electron
 npm run app:build       # renderer bundle, .NET server (Release) and the app
 node app/scripts/review.mjs --songs 4 [--export]   # drives the real app with Playwright and saves screenshots to out/review/app/
+node app/scripts/review2.mjs                       # step 2: the whole editing flow (reorder, transitions, locks, intro, undo, MP4, Blu-ray) to out/review/app2/
 ```
 
-The flow is three steps: drop the photo folder, add the songs, press "Crear película". Style, photo and transition times and the opening slide are under "Ajustes". The editor plays the film in real time (space bar = play/pause, Ctrl+S saves, Ctrl+E exports; the arrows move 5 s, Shift+arrows move one scene). Exporting makes an MP4 at Full HD or 4K.
+The flow is three steps: drop the photo folder, add the songs, press "Crear película". Style, photo and transition times and the opening slide are under "Ajustes". The editor plays the film in real time (space bar = play/pause, the arrows move 5 s, Shift+arrows move one scene) and every change is applied live and saved to the project file on its own (Ctrl+Z / Ctrl+Shift+Z undo and redo):
+
+* **Storyboard** under the preview: drag cards to reorder, click to select (Ctrl or Shift for several), Delete removes (with an undo toast), the chips between cards change the transition.
+* **Side panel** (opens when you select something): length with a lock, framing (automatic, still or by hand), video trim and sound, "¿Por qué esta foto?"; transitions as a grid of live previews; the opening slide text; film settings (style, pace, transition time, vary).
+* **Music lane** under the scrub bar: reorder, add and remove songs, with the wave and the bars of each song.
+* **Fuera**: the photos Muninn left out, with the reason, and a button to bring each one back in its place by date.
+* **Exportar**: an MP4 (Full HD or 4K) or a Blu-ray ISO (Full HD or 4K Ultra HD) with several films and a size estimate.
 
 ## Run
 

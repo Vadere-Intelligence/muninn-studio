@@ -1,15 +1,23 @@
-import { ArrowLeft, Download, Pause, Play, Save, Shuffle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Download, Images, Loader2, Pause, Play, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { ExportDialog } from '@/components/ExportDialog';
-import { Filmstrip, type StripItem } from '@/components/Filmstrip';
+import { Inspector } from '@/components/Inspector';
+import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
+import { Storyboard, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
+import { orderClips, removeClips, setName, setSongs, visibleSeconds } from '@/lib/edit';
 import { clock } from '@/lib/format';
+import { errorMessage, rpc } from '@/lib/rpc';
+import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
-import type { Loaded } from '@/lib/types';
+import type { KenBurns, Loaded, Project, ProjectReply, Song, SongInfo } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { Player, type PlayerStats } from '@/player/Player';
 
 interface Props {
@@ -17,35 +25,127 @@ interface Props {
   theme: Theme;
   toggleTheme: () => void;
   onHome: () => void;
-  onSave: () => void;
   onVary: () => void;
   canVary: boolean;
+  onSaved: (path: string, name: string) => void;
   openExport: boolean;
   onExportOpenChange: (open: boolean) => void;
 }
 
 declare global {
   interface Window {
-    __muninn?: { stats: () => PlayerStats | null; seek: (t: number) => void; play: () => void; pause: () => void; time: () => number; duration: () => number };
+    __muninn?: { debug?: () => unknown; stats: () => PlayerStats | null; seek: (t: number) => void; play: () => void; pause: () => void; time: () => number; duration: () => number };
   }
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, canVary, openExport, onExportOpenChange }: Props): React.JSX.Element {
-  const { project, preview } = loaded;
+/** Largest box of the given aspect ratio that fits the element (so the preview never squashes when the side panel opens). */
+function useFit(aspect: number): { ref: React.RefObject<HTMLDivElement | null>; width: number; height: number } {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      return;
+    }
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setBox({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+  const width = Math.max(0, Math.min(box.w, box.h * aspect));
+  return { ref, width, height: width / aspect };
+}
+
+function SaveBadge({ state }: { state: SaveState }): React.JSX.Element {
+  const info =
+    state === 'saved'
+      ? { icon: <Check className="size-3.5" />, text: 'Guardado', tone: 'text-muted-foreground' }
+      : state === 'error'
+        ? { icon: <AlertCircle className="size-3.5" />, text: 'Sin guardar', tone: 'text-destructive' }
+        : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? 'Guardando…' : 'Actualizando…', tone: 'text-muted-foreground' };
+  return (
+    <span role="status" aria-live="polite" className={cn('flex w-[104px] items-center gap-1.5 text-xs transition-colors', info.tone)}>
+      {info.icon}
+      {info.text}
+    </span>
+  );
+}
+
+function TitleEditor({ name, onRename }: { name: string; onRename: (name: string) => void }): React.JSX.Element {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const finish = (): void => {
+    setEditing(false);
+    if (draft.trim() && draft.trim() !== name) {
+      onRename(draft.trim());
+    } else {
+      setDraft(name);
+    }
+  };
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        aria-label="Nombre de la película"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={finish}
+        onFocus={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            finish();
+          } else if (e.key === 'Escape') {
+            setDraft(name);
+            setEditing(false);
+          }
+        }}
+        className="h-10 w-[min(420px,40vw)] select-text rounded-lg border border-accent bg-raised px-3 font-display text-xl font-semibold tracking-tight text-foreground"
+      />
+    );
+  }
+  return (
+    <Tip label="Cambiar el nombre">
+      <button type="button" onClick={() => setEditing(true)} className="h-10 max-w-[min(420px,40vw)] truncate rounded-lg px-3 text-left font-display text-xl font-semibold tracking-tight transition-colors hover:bg-raised" aria-label={`Nombre de la película: ${name}. Pulsa para cambiarlo`}>
+        {name}
+      </button>
+    </Tip>
+  );
+}
+
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
+  const session = useSession(loaded, onSaved);
+  const { project, preview } = session;
   const film = project.films[0]!;
   const plan = preview.plan;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<Player | null>(null);
+  const timeRef = useRef(0);
+  const rangeEnd = useRef<number | null>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hasPlayed, setHasPlayed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [excludedOpen, setExcludedOpen] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const lastGlow = useRef(0);
+  const lastTick = useRef(0);
+  const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
+  for (const c of film.tracks.visual) {
+    if (!autoKenBurns.current.has(c.id)) {
+      autoKenBurns.current.set(c.id, c.kenBurns ?? null);
+    }
+  }
 
   const fps = plan.fps.num / plan.fps.den;
   const duration = plan.totalFrames / fps;
+  const fit = useFit(plan.width / plan.height);
+  const panelOpen = settingsOpen || selection !== null;
 
+  const version = session.version;
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -55,8 +155,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
     try {
       player = new Player(canvas, plan, preview.audio, {
         onTick: (t, p) => {
-          setTime(t);
-          setPlaying(p);
+          const now = performance.now();
+          timeRef.current = t;
+          if (rangeEnd.current !== null && t >= rangeEnd.current) {
+            rangeEnd.current = null;
+            player.pause();
+          }
+          if (now - lastTick.current > 40 || !p) {
+            lastTick.current = now;
+            setTime(t);
+          }
+          setPlaying((prev) => (prev === p ? prev : p));
           if (p) {
             setHasPlayed(true);
           }
@@ -75,8 +184,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
       return;
     }
     playerRef.current = player;
-    // Start on a frame with something to see: the very first one is the fade from black.
-    player.seek(Math.min(1.6, player.duration / 2));
+    setError(null);
+    // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
+    player.seek(version === 0 ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     window.__muninn = {
       stats: () => player.stats,
       seek: (t) => player.seek(t),
@@ -84,34 +194,26 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
       pause: () => player.pause(),
       time: () => player.currentTime,
       duration: () => player.duration,
+      debug: () => player.debugState(),
     };
     return () => {
       player.dispose();
       playerRef.current = null;
     };
-  }, [plan, preview.audio]);
+  }, [plan, preview.audio, version]);
 
   const clipStarts = useMemo(() => plan.clips.map((c) => c.startFrame / fps), [plan, fps]);
-  const items = useMemo<StripItem[]>(() => {
-    const firstPhoto = film.tracks.visual.find((c) => c.kind === 'photo');
-    return plan.clips.map((c) => ({
-      id: c.id,
-      kind: c.id === 'intro' ? 'intro' : c.kind,
-      start: c.startFrame / fps,
-      seconds: c.frames / fps,
-      thumbnail: preview.thumbnails[c.id] ?? (c.id === 'intro' && firstPhoto ? (preview.thumbnails[firstPhoto.id] ?? null) : null),
-    }));
-  }, [plan, film, preview.thumbnails, fps]);
+  const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
 
   const currentId = useMemo(() => {
-    let id: string | null = items[0]?.id ?? null;
-    for (const it of items) {
-      if (it.start <= time + 0.001) {
-        id = it.id;
+    let id: string | null = plan.clips[0]?.id ?? null;
+    for (const c of plan.clips) {
+      if (c.startFrame / fps <= time + 0.001) {
+        id = c.id;
       }
     }
     return id;
-  }, [items, time]);
+  }, [plan.clips, fps, time]);
 
   const chapter = useMemo(() => {
     let found: string | null = null;
@@ -124,37 +226,208 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
   }, [film.chapters, time]);
 
   useEffect(() => {
-    if (openExport) {
+    if (openExport || excludedOpen) {
       playerRef.current?.pause();
     }
-  }, [openExport]);
+  }, [openExport, excludedOpen]);
 
-  const toggle = useCallback(() => playerRef.current?.toggle(), []);
+  const toggle = useCallback(() => {
+    rangeEnd.current = null;
+    playerRef.current?.toggle();
+  }, []);
+  /** A moment when the clip is fully on screen: its start plus the transition that brings it in. */
+  const shownAt = useCallback(
+    (clipId: string): number | null => {
+      const c = plan.clips.find((x) => x.id === clipId);
+      if (!c) {
+        return null;
+      }
+      if (clipId === 'intro') {
+        // The text fades in after a beat: show the slide once it is readable.
+        return Math.min(2.0, (c.startFrame + c.frames) / fps - 0.05);
+      }
+      const incoming = plan.transitions.find((t) => t.toClip === clipId);
+      return (incoming ? (incoming.startFrame + incoming.frames) / fps : c.startFrame / fps) + 0.05;
+    },
+    [plan.clips, plan.transitions, fps],
+  );
+
   const seekClip = useCallback(
     (dir: 1 | -1) => {
-      const i = items.findIndex((it) => it.id === currentId);
-      const here = items[i];
-      const target = dir === 1 ? items[i + 1] : here && time - here.start > 1 ? here : items[i - 1];
-      if (target) {
-        playerRef.current?.seek(target.start + 0.01);
+      const i = plan.clips.findIndex((it) => it.id === currentId);
+      const here = plan.clips[i];
+      const target = dir === 1 ? plan.clips[i + 1] : here && time - here.startFrame / fps > 1 ? here : plan.clips[i - 1];
+      const at = target ? shownAt(target.id) : null;
+      if (at !== null) {
+        playerRef.current?.seek(at);
       }
     },
-    [items, currentId, time],
+    [plan.clips, currentId, time, fps, shownAt],
   );
+
+  /** Plays a short stretch (the transition and a moment before and after) and stops. */
+  const playAround = useCallback(
+    (clipId: string) => {
+      const t = plan.transitions.find((x) => x.fromClip === clipId);
+      const p = playerRef.current;
+      if (!t || !p) {
+        return;
+      }
+      const start = t.startFrame / fps;
+      p.pause();
+      p.seek(Math.max(0, start - 1));
+      rangeEnd.current = start + t.frames / fps + 0.8;
+      p.play();
+    },
+    [plan.transitions, fps],
+  );
+
+  const select = useCallback(
+    (sel: Selection, seek: { clipId: string } | null) => {
+      setSelection(sel);
+      setSettingsOpen(false);
+      if (seek) {
+        const at = shownAt(seek.clipId);
+        if (at !== null) {
+          rangeEnd.current = null;
+          playerRef.current?.pause();
+          playerRef.current?.seek(at);
+        }
+      }
+      if (sel?.type === 'transition') {
+        playAround(sel.clipId);
+      }
+    },
+    [shownAt, playAround],
+  );
+
+  // Pick another transition: play it where it sits.
+  const lastTransition = useRef<string>('');
+  useEffect(() => {
+    if (selection?.type !== 'transition') {
+      lastTransition.current = '';
+      return;
+    }
+    const name = film.tracks.visual.find((c) => c.id === selection.clipId)?.transition?.name ?? '';
+    if (lastTransition.current && lastTransition.current !== name) {
+      playAround(selection.clipId);
+    }
+    lastTransition.current = name;
+  }, [version, selection, film.tracks.visual, playAround]);
+
+  const remove = useCallback(
+    (ids: string[]) => {
+      if (ids.length >= film.tracks.visual.length) {
+        toast('La película necesita al menos una escena');
+        return;
+      }
+      session.edit((p) => removeClips(p, ids));
+      setSelection(null);
+      toast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
+    },
+    [session, film.tracks.visual.length],
+  );
+
+  const move = useCallback(
+    (dir: -1 | 1) => {
+      if (selection?.type !== 'clips' || selection.ids.length !== 1) {
+        return;
+      }
+      const ids = film.tracks.visual.map((c) => c.id);
+      const from = ids.indexOf(selection.ids[0]!);
+      const to = from + dir;
+      if (from < 0 || to < 0 || to >= ids.length) {
+        return;
+      }
+      [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+      session.edit((p) => orderClips(p, ids));
+    },
+    [selection, film.tracks.visual, session],
+  );
+
+  const addFiles = useCallback(
+    async (sources: string[]) => {
+      if (sources.length === 0) {
+        return;
+      }
+      const t = toast.loading('Añadiendo a la película…');
+      try {
+        const reply = await rpc<ProjectReply>('project.addMedia', { project: session.project, sources }).promise;
+        session.adopt(reply.project);
+        toast.success(sources.length === 1 ? 'Añadida a la película' : `${sources.length} añadidas a la película`, { id: t });
+      } catch (e) {
+        toast.error('No se ha podido añadir', { id: t, description: errorMessage(e) });
+      }
+    },
+    [session],
+  );
+  const pickAndAdd = useCallback(async () => addFiles(await window.muninn.pickPhotos()), [addFiles]);
+
+  const addSongs = useCallback(async () => {
+    const files = await window.muninn.pickSongs();
+    if (files.length === 0) {
+      return;
+    }
+    try {
+      const { songs } = await rpc<{ songs: SongInfo[] }>('media.songs', { files }).promise;
+      const current = project.films[0]?.tracks.audio.find((t) => t.kind === 'music')?.songs ?? [];
+      const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
+      session.edit((p) => setSongs(p, [...current, ...added]));
+    } catch (e) {
+      toast.error('No se ha podido añadir la música', { description: errorMessage(e) });
+    }
+  }, [project, session]);
+
+  const rename = useCallback((name: string) => session.edit((p: Project) => setName(p, name), { kind: 'none' }), [session]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.getAttribute('role') === 'slider')) {
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+      const mod = e.ctrlKey || e.metaKey;
+      if (document.querySelector('[role=dialog]')) {
         return;
       }
-      if (document.querySelector('[role=dialog]')) {
+      if (mod && e.key.toLowerCase() === 'z' && !typing) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          session.redo();
+        } else {
+          session.undo();
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y' && !typing) {
+        e.preventDefault();
+        session.redo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void session.saveNow().then(() => toast('Guardado'));
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        onExportOpenChange(true);
+        return;
+      }
+      if (typing || (t && t.getAttribute('role') === 'slider')) {
         return;
       }
       if (e.key === ' ') {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
         toggle();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'clips') {
+        e.preventDefault();
+        remove(selection.ids);
+      } else if (e.key === 'Escape' && (selection || settingsOpen)) {
+        setSelection(null);
+        setSettingsOpen(false);
+      } else if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        move(e.key === 'ArrowRight' ? 1 : -1);
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -162,41 +435,80 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
         } else {
           playerRef.current?.seek((playerRef.current?.currentTime ?? 0) + (e.key === 'ArrowRight' ? 5 : -5));
         }
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        onSave();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
-        e.preventDefault();
-        onExportOpenChange(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, onSave, onExportOpenChange]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange]);
+
+  const onDrop = async (e: React.DragEvent): Promise<void> => {
+    e.preventDefault();
+    setDropping(false);
+    const paths = [...e.dataTransfer.files].map((f) => window.muninn.pathForFile(f));
+    const info = await window.muninn.classify(paths);
+    await addFiles(info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path));
+  };
+
+  const excludedCount = film.excluded.length;
 
   return (
-    <div className="screen-in flex h-full flex-col">
+    <div
+      className="screen-in flex h-full flex-col"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDropping(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) {
+          setDropping(false);
+        }
+      }}
+      onDrop={(e) => void onDrop(e)}
+    >
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2">
           <Tip label="Volver al inicio">
             <Button variant="ghost" size="icon" onClick={onHome} aria-label="Volver al inicio">
               <ArrowLeft />
             </Button>
           </Tip>
-          <h1 className="truncate font-display text-xl font-semibold tracking-tight">{project.name}</h1>
+          <TitleEditor name={project.name} onRename={rename} />
+          <div className="ml-1 flex items-center">
+            <Tip label="Deshacer" shortcut="Ctrl+Z">
+              <Button variant="ghost" size="icon" onClick={session.undo} disabled={!session.canUndo} aria-label="Deshacer">
+                <Undo2 />
+              </Button>
+            </Tip>
+            <Tip label="Rehacer" shortcut="Ctrl+Mayús+Z">
+              <Button variant="ghost" size="icon" onClick={session.redo} disabled={!session.canRedo} aria-label="Rehacer">
+                <Redo2 />
+              </Button>
+            </Tip>
+          </div>
+          <SaveBadge state={session.saveState} />
         </div>
         <div className="flex items-center gap-2">
-          <Tip label="Otra versión con las mismas fotos y música">
-            <Button variant="outline" onClick={onVary} disabled={!canVary}>
-              <Shuffle /> Variar
+          <Tip label="Fotos que Muninn ha dejado fuera">
+            <Button variant="outline" onClick={() => setExcludedOpen(true)}>
+              <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}
             </Button>
           </Tip>
-          <Tip label="Guardar proyecto" shortcut="Ctrl+S">
-            <Button variant="outline" onClick={onSave}>
-              <Save /> Guardar
+          <Tip label="Estilo, ritmo y portada">
+            <Button
+              variant="outline"
+              aria-pressed={settingsOpen}
+              className={cn(settingsOpen && 'border-accent text-accent-text')}
+              onClick={() => {
+                setSettingsOpen((o) => !o);
+                setSelection(null);
+              }}
+            >
+              <SlidersHorizontal /> Ajustes
             </Button>
           </Tip>
-          <Tip label="Crear el vídeo" shortcut="Ctrl+E">
+          <Tip label="Crear el vídeo o el disco" shortcut="Ctrl+E">
             <Button variant="primary" onClick={() => onExportOpenChange(true)}>
               <Download /> Exportar
             </Button>
@@ -205,60 +517,101 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onSave, onVary, can
         </div>
       </header>
 
-      <main className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-8">
-        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
-          <div className="group relative max-h-full max-w-full" style={{ aspectRatio: `${plan.width} / ${plan.height}`, height: '100%' }}>
-            <canvas
-              ref={glowRef}
-              width={32}
-              height={18}
-              aria-hidden="true"
-              className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity"
-              style={{ opacity: 'var(--glow-opacity)' }}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="relative flex min-h-0 flex-1 flex-col items-center px-8">
+            <div ref={fit.ref} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
+              <div className="group relative" style={{ width: fit.width, height: fit.height }}>
+                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity" style={{ opacity: 'var(--glow-opacity)' }} />
+                <canvas key={version} ref={canvasRef} onClick={toggle} aria-label="Vista previa de la película" className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10" />
+                {!playing && !error ? (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-label="Reproducir"
+                    className={`absolute bottom-6 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md transition-[transform,opacity] hover:scale-105 focus-visible:opacity-100 ${hasPlayed ? 'opacity-0 group-hover:opacity-100' : 'pop-in'}`}
+                  >
+                    <Play className="ml-0.5 size-6 fill-current" />
+                  </button>
+                ) : null}
+                {error ? <p className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-destructive">No se puede mostrar la vista previa. {error}</p> : null}
+              </div>
+            </div>
+
+            <div className="mt-2 grid w-full max-w-[1100px] shrink-0 grid-cols-[152px_minmax(0,1fr)] gap-x-4">
+              <div />
+              <p className="h-5 truncate text-xs text-muted-foreground" aria-live="off">
+                {chapter ?? ''}
+              </p>
+              <div className="flex h-10 items-center gap-2">
+                <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
+                  <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
+                    {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
+                  </Button>
+                </Tip>
+                <span className="shrink-0 text-sm tabular text-muted-foreground">
+                  <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
+                </span>
+              </div>
+              <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
+              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
+              <MusicLane film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
+            </div>
+          </main>
+
+          <footer className="mt-2 h-[112px] shrink-0 px-6">
+            <Storyboard
+              film={film}
+              visible={visible}
+              thumbnails={preview.thumbnails}
+              currentId={currentId}
+              selection={selection}
+              onSelect={select}
+              onReorder={(ids) => session.edit((p) => orderClips(p, ids))}
+              onAdd={() => void pickAndAdd()}
             />
-            <canvas
-              ref={canvasRef}
-              onClick={toggle}
-              aria-label="Vista previa de la película"
-              className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10"
-            />
-            {!playing && !error ? (
-              <button
-                type="button"
-                onClick={toggle}
-                aria-label="Reproducir"
-                className={`absolute bottom-6 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md transition-[transform,opacity] hover:scale-105 focus-visible:opacity-100 ${hasPlayed ? 'opacity-0 group-hover:opacity-100' : 'pop-in'}`}
-              >
-                <Play className="ml-0.5 size-6 fill-current" />
-              </button>
-            ) : null}
-            {error ? <p className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-destructive">No se puede mostrar la vista previa. {error}</p> : null}
-          </div>
+          </footer>
         </div>
 
-        <div className="mt-4 flex h-16 w-full max-w-[1100px] shrink-0 items-center gap-4">
-          <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
-            <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
-              {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
-            </Button>
-          </Tip>
-          <span className="w-[108px] shrink-0 text-sm tabular text-muted-foreground">
-            <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
+        {panelOpen ? (
+          <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
+            <Inspector
+              session={session}
+              selection={selection}
+              settingsOpen={settingsOpen}
+              autoKenBurns={autoKenBurns.current}
+              onClose={() => {
+                setSelection(null);
+                setSettingsOpen(false);
+              }}
+              onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
+              onRemove={remove}
+              onVary={onVary}
+            />
           </div>
-          <span className="w-[260px] shrink-0 truncate text-right text-sm text-muted-foreground" title={chapter ?? undefined}>
-            {chapter ?? ''}
-          </span>
-        </div>
-      </main>
+        ) : null}
+      </div>
 
-      <footer className="h-[104px] shrink-0 px-6">
-        <Filmstrip items={items} currentId={currentId} onSelect={(it) => playerRef.current?.seek(it.start + 0.01)} />
-      </footer>
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-background/70 backdrop-blur-sm">
+          <p className="font-display text-2xl font-semibold">Suelta las fotos para añadirlas a la película</p>
+        </div>
+      ) : null}
 
       <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} />
+      <ExcludedDrawer
+        open={excludedOpen}
+        onOpenChange={setExcludedOpen}
+        project={project}
+        onAdded={(p, n) => {
+          session.adopt(p);
+          toast.success(n === 1 ? 'Añadida a la película, en su sitio' : `${n} añadidas a la película`);
+        }}
+        onAddFiles={() => {
+          setExcludedOpen(false);
+          void pickAndAdd();
+        }}
+      />
     </div>
   );
 }

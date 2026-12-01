@@ -95,7 +95,7 @@ public static class AutoMontage
         }
 
         progress?.Invoke(new MontageProgress("directing", 0, 1, null));
-        var name = string.IsNullOrWhiteSpace(request.Name) ? Path.GetFileName(mediaDir.TrimEnd(Path.DirectorySeparatorChar)) : request.Name!;
+        var name = string.IsNullOrWhiteSpace(request.Name) ? "Mi película" : request.Name!;
         var options = new DirectorOptions
         {
             Timing = request.Timing ?? new Timing(),
@@ -110,6 +110,18 @@ public static class AutoMontage
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            // The film is named after what it opens with ("Maracaibo · 2006–2026"), never after the folder.
+            var intro = project.Films[0].Intro;
+            var parts = new[] { intro?.Place, intro?.Date }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()).ToList();
+            if (intro is { Enabled: true } && parts.Count > 0)
+            {
+                var title = string.Join(" · ", parts);
+                project = project with { Name = title, Films = project.Films.Select((f, i) => i == 0 ? f with { Name = title } : f).ToList() };
+            }
+        }
+
         return project;
     }
 
@@ -132,7 +144,8 @@ public static class AutoMontage
 
     private static async Task<SongInput> LoadSongAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
     {
-        var duration = await MediaProbe.ProbeAudioDurationAsync(file, ct).ConfigureAwait(false);
+        var tags = await MediaProbe.ProbeAudioTagsAsync(file, ct).ConfigureAwait(false);
+        var duration = tags.Duration;
         CoreBeats.BeatAnalysis? beats = null;
         if (useAi)
         {
@@ -148,6 +161,6 @@ public static class AutoMontage
             }
         }
 
-        return new SongInput(file, duration, beats);
+        return new SongInput(file, duration, beats, tags.Title, tags.Artist);
     }
 }

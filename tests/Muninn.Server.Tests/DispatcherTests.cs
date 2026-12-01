@@ -128,7 +128,7 @@ public sealed class DispatcherTests : IDisposable
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"server.info"}""");
         var methods = Sent()[0]["result"]!["methods"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
-        foreach (var m in new[] { "project.new", "project.open", "project.save", "project.retime", "media.list", "media.thumbnail", "preview.prepare", "render.start", "render.cancel" })
+        foreach (var m in new[] { "project.new", "project.open", "project.save", "project.retime", "media.list", "media.thumbnail", "preview.prepare", "render.start", "render.cancel", "media.songs", "media.waveform", "media.info", "transition.list", "project.update", "project.excluded", "project.addMedia", "disc.estimate", "disc.start", "disc.cancel" })
         {
             Assert.Contains(m, methods);
         }

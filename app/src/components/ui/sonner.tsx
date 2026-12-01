@@ -5,8 +5,8 @@ export function Toaster({ theme }: { theme: 'dark' | 'light' }): React.JSX.Eleme
   return (
     <S
       theme={theme}
-      position="bottom-center"
-      offset={24}
+      position="top-center"
+      offset={72}
       toastOptions={{ style: { background: 'var(--raised)', color: 'var(--foreground)', border: '1px solid var(--border)', borderRadius: '14px', fontFamily: 'var(--font-sans)' } }}
     />
   );

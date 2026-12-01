@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
+import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
+import type { Loaded, PreviewReply, Project, ProjectReply, Timing } from './types';
+
+export type SaveState = 'saved' | 'working' | 'saving' | 'error';
+
+export interface UpdateOptions {
+  /** Visible seconds per clip id (null unlocks the length). */
+  durations?: Record<string, number | null>;
+  shuffleTransitions?: number;
+  style?: string;
+}
+
+export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing };
+
+export interface Session {
+  project: Project;
+  preview: PreviewReply;
+  /** Grows with every new preview, so the player knows when to start over. */
+  version: number;
+  saveState: SaveState;
+  path: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Applies an edit: the UI changes at once, the server fits the film around it and the preview follows. */
+  edit: (change: (p: Project) => Project, step?: ServerStep) => void;
+  undo: () => void;
+  redo: () => void;
+  saveNow: () => Promise<void>;
+  /** Replaces the project with another one that came from the server (e.g. after adding photos). */
+  adopt: (project: Project) => void;
+}
+
+/** Edit history, live preview and autosave of the project that is open in the editor. */
+export function useSession(initial: Loaded, onSaved: (path: string, name: string) => void): Session {
+  const [history, setHistory] = useState<History<Project>>(() => startHistory(initial.project));
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const [preview, setPreview] = useState<PreviewReply>(initial.preview);
+  const [version, setVersion] = useState(0);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [path, setPath] = useState<string | null>(initial.path);
+  const pathRef = useRef(initial.path);
+  const sequence = useRef(0);
+  const running = useRef<CallHandle<unknown> | null>(null);
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
+  useEffect(
+    () => () => {
+      sequence.current++;
+      running.current?.cancel();
+    },
+    [],
+  );
+
+  const persist = useCallback(async (project: Project): Promise<void> => {
+    setSaveState('saving');
+    let target = pathRef.current;
+    if (!target) {
+      target = await window.muninn.defaultProjectPath(project.name || 'Mi película');
+      pathRef.current = target;
+      setPath(target);
+    }
+    await rpc('project.save', { path: target, project }).promise;
+    onSavedRef.current(target, project.name || 'Mi película');
+    setSaveState('saved');
+  }, []);
+
+  // A new film gets its project file right away (the name comes from the film), so nothing is lost.
+  useEffect(() => {
+    if (!pathRef.current) {
+      void persist(historyRef.current.present).catch(() => setSaveState('error'));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Gets the server's version of a project (optional), prepares its preview and saves it. */
+  const settle = useCallback(
+    async (next: Project, call: ((p: Project) => CallHandle<ProjectReply>) | null, onFail: () => void): Promise<void> => {
+      const mine = ++sequence.current;
+      running.current?.cancel();
+      setSaveState('working');
+      const t0 = performance.now();
+      try {
+        let project = next;
+        if (call) {
+          const handle = call(next);
+          running.current = handle;
+          project = (await handle.promise).project;
+          if (mine !== sequence.current) {
+            return;
+          }
+        }
+        const t1 = performance.now();
+        const prep = rpc<PreviewReply>('preview.prepare', { project, width: 960 });
+        running.current = prep;
+        const fresh = await prep.promise;
+        if (mine !== sequence.current) {
+          return;
+        }
+        setHistory((h) => replacePresent(h, project));
+        historyRef.current = replacePresent(historyRef.current, project);
+        setPreview(fresh);
+        setVersion((v) => v + 1);
+        const t2 = performance.now();
+        await persist(project);
+        console.debug(`[perf] update ${Math.round(t1 - t0)} ms, preview ${Math.round(t2 - t1)} ms, save ${Math.round(performance.now() - t2)} ms`);
+      } catch (e) {
+        if (isCancelled(e) || mine !== sequence.current) {
+          return;
+        }
+        onFail();
+        setSaveState('error');
+        toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
+      }
+    },
+    [persist],
+  );
+
+  const edit = useCallback(
+    (change: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => {
+      const before = historyRef.current;
+      const next = change(before.present);
+      if (next === before.present) {
+        return;
+      }
+      const after = pushHistory(before, next);
+      historyRef.current = after;
+      setHistory(after);
+      const call =
+        step.kind === 'none'
+          ? null
+          : step.kind === 'update'
+            ? (p: Project) => rpc<ProjectReply>('project.update', { project: p, ...(step.options ?? {}) })
+            : (p: Project) => rpc<ProjectReply>('project.retime', { project: p, timing: step.timing });
+      void settle(next, call, () => {
+        historyRef.current = before;
+        setHistory(before);
+      });
+    },
+    [settle],
+  );
+
+  const restore = useCallback(
+    (to: History<Project>) => {
+      const previous = historyRef.current;
+      historyRef.current = to;
+      setHistory(to);
+      void settle(to.present, null, () => {
+        historyRef.current = previous;
+        setHistory(previous);
+      });
+    },
+    [settle],
+  );
+
+  const undo = useCallback(() => restore(undoHistory(historyRef.current)), [restore]);
+  const redo = useCallback(() => restore(redoHistory(historyRef.current)), [restore]);
+  const adopt = useCallback(
+    (project: Project) => {
+      const after = pushHistory(historyRef.current, project);
+      historyRef.current = after;
+      setHistory(after);
+      void settle(project, null, () => undefined);
+    },
+    [settle],
+  );
+  const saveNow = useCallback(async () => {
+    try {
+      await persist(historyRef.current.present);
+    } catch (e) {
+      setSaveState('error');
+      toast.error('No se ha podido guardar', { description: errorMessage(e) });
+    }
+  }, [persist]);
+
+  return {
+    project: history.present,
+    preview,
+    version,
+    saveState,
+    path,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    edit,
+    undo,
+    redo,
+    saveNow,
+    adopt,
+  };
+}

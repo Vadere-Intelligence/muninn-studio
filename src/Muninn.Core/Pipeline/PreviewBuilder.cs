@@ -83,7 +83,7 @@ public static class PreviewBuilder
         progress?.Invoke(new PreviewProgress("audio", 0, 1, null));
         var audioDir = System.IO.Path.Combine(cacheDir, "preview-audio");
         Directory.CreateDirectory(audioDir);
-        var audioKey = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(ProjectJson.Serialize(film)))).ToLowerInvariant()[..20];
+        var audioKey = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(AudioKeyText(film, plan)))).ToLowerInvariant()[..20];
         var audioPath = System.IO.Path.Combine(audioDir, audioKey + ".wav");
         if (!File.Exists(audioPath))
         {
@@ -94,6 +94,26 @@ public static class PreviewBuilder
 
         progress?.Invoke(new PreviewProgress("audio", 1, 1, null));
         return new PreviewResult(plan, audioPath, thumbs);
+    }
+
+    /// <summary>
+    /// What the mixed audio depends on: the exact ffmpeg arguments of the mix (songs, crossfades, ducking, fades, original sound of the video clips
+    /// with their timeline positions) plus the size and date of every input file. Reordering photos or changing transitions, framing or texts leaves it unchanged.
+    /// </summary>
+    public static string AudioKeyText(Film film, RenderPlan plan)
+    {
+        var args = AudioMixer.BuildArgs(film, plan, "mix.wav");
+        var sb = new StringBuilder(string.Join('\n', args));
+        foreach (var arg in args)
+        {
+            if (File.Exists(arg))
+            {
+                var info = new FileInfo(arg);
+                sb.Append('\n').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks);
+            }
+        }
+
+        return sb.ToString();
     }
 
     /// <summary>Low-resolution H.264 of exactly the frames a video clip shows (short GOP so seeking is quick), cached.</summary>

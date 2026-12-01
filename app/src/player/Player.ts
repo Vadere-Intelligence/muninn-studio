@@ -194,6 +194,34 @@ export class Player {
     this.forced = true;
   }
 
+  private meanBrightness(el: HTMLVideoElement): number {
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 9;
+    const ctx = c.getContext('2d');
+    if (!ctx) {
+      return -1;
+    }
+    ctx.drawImage(el, 0, 0, 16, 9);
+    const d = ctx.getImageData(0, 0, 16, 9).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      sum += d[i] ?? 0;
+    }
+    return Math.round(sum / (d.length / 4));
+  }
+
+  /** Internal state for the review script. */
+  debugState(): unknown {
+    const media = this.media as unknown as { videos: Map<string, VideoSlot> };
+    return {
+      rendering: this.rendering,
+      lastFrame: this.lastFrame,
+      forced: this.forced,
+      videos: [...media.videos.entries()].map(([id, v]) => ({ id, ready: v.el.readyState, net: v.el.networkState, t: v.el.currentTime, err: v.el.error?.message ?? null, paused: v.el.paused, mean: this.meanBrightness(v.el), src: v.el.src.slice(-30) })),
+    };
+  }
+
   get isPlaying(): boolean {
     return this.playing;
   }

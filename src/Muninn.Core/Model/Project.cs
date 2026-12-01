@@ -236,6 +236,7 @@ public sealed record Song
     /// <summary>Used length in seconds.</summary>
     public required double Duration { get; init; }
     public string? Title { get; init; }
+    public string? Artist { get; init; }
     public double? Bpm { get; init; }
 }
 

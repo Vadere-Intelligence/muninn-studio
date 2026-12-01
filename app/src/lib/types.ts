@@ -8,28 +8,85 @@ export interface Timing {
   transitionSeconds: TimeSetting;
 }
 
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface KenBurns {
+  from: Rect;
+  to: Rect;
+  easing: 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out';
+}
+
+export interface Transition {
+  name: string;
+  duration: number;
+  params?: Record<string, unknown>;
+  locked?: boolean;
+}
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video';
   source: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  in?: number;
   duration: number;
+  fit: 'cover' | 'contain-blur';
+  kenBurns?: KenBurns | null;
+  transition?: Transition | null;
+  hasAudio?: boolean;
+  volume?: number;
+  locked?: boolean;
+  durationLocked?: boolean;
   why?: string[];
 }
 
 export interface Song {
   file: string;
+  in?: number;
   duration: number;
   title?: string;
+  artist?: string | null;
+  bpm?: number;
+}
+
+export interface AudioTrack {
+  id: string;
+  kind: 'music' | 'original' | 'voice';
+  volume: number;
+  songs: Song[];
+  crossfade?: number;
+}
+
+export interface Intro {
+  enabled?: boolean;
+  place?: string | null;
+  date?: string | null;
+  duration?: number;
+  backdrop?: string | null;
+  transition?: Transition | null;
+  locked?: boolean;
+}
+
+export interface ExcludedMedia {
+  source: string;
+  kind: string;
+  reasons: string[];
 }
 
 export interface Film {
   id: string;
   name: string;
-  tracks: { visual: Clip[]; audio: { kind: string; songs: Song[] }[] };
+  tracks: { visual: Clip[]; audio: AudioTrack[] };
   chapters: { title: string; time: number }[];
   timing: Timing;
-  intro?: { place?: string; date?: string; enabled?: boolean } | null;
-  excluded: { source: string; kind: string; reasons: string[] }[];
+  intro?: Intro | null;
+  excluded: ExcludedMedia[];
 }
 
 export interface Project {
@@ -44,6 +101,29 @@ export interface Project {
 export interface ProjectReply {
   project: Project;
   plan: RenderPlan;
+}
+
+export interface ExcludedItem {
+  source: string;
+  kind: string;
+  reasonCodes: string[];
+  reasons: string[];
+  duplicateOf?: string | null;
+  capturedAt?: string | null;
+}
+
+export interface SongInfo {
+  file: string;
+  title: string;
+  artist: string | null;
+  duration: number;
+}
+
+export interface TransitionInfo {
+  name: string;
+  tags: string[];
+  weights: Record<Style, number>;
+  banned: boolean;
 }
 
 export interface PreviewReply {
@@ -65,7 +145,7 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render';
+  task: 'analysis' | 'preview' | 'render' | 'disc';
   stage: string;
   done: number;
   total: number;
