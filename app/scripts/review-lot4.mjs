@@ -226,13 +226,17 @@ await s.shots4('10-lanes');
 
 // -- undo / redo of an audio edit
 const before = await page.locator('[data-clip]').count();
-await page.keyboard.press('Control+z');
-await s.settle('undo');
+for (let i = 0; i < 2; i++) {
+  await page.keyboard.press('Control+z');
+  await s.settle(`undo ${i + 1}`);
+}
 const afterUndo = await page.locator('[data-clip]').count();
-await page.keyboard.press('Control+Shift+z');
-await s.settle('redo');
+for (let i = 0; i < 2; i++) {
+  await page.keyboard.press('Control+Shift+z');
+  await s.settle(`redo ${i + 1}`);
+}
 const afterRedo = await page.locator('[data-clip]').count();
-note(`undo/redo of audio edit: clips ${before} -> ${afterUndo} -> ${afterRedo}`);
+note(`undo/redo of audio edits: clips ${before} -> ${afterUndo} -> ${afterRedo}`);
 
 // -- export
 await page.getByRole('button', { name: 'Exportar' }).click();

@@ -167,6 +167,21 @@ Without AI and without `--beats` a 100 BPM 4/4 grid is used (see `src/Muninn.Cor
 The renderer can also run standalone: `node renderer/bin/muninn-renderer.mjs --plan plan.json --out video.mp4 [--hw vaapi|nvenc] [--crf 18]`.
 The Electron window is created with `show: false`, so nothing appears on the desktop.
 
+### Sound and voice
+
+Four parallel audio tracks (music, original sound of the videos, voice, sound effects) with mute, solo, volume, fades and volume curves; the music ducks under voice and video speech. Everything below is local and optional:
+
+```bash
+tools/setup-audio.sh           # Piper voices (es_ES), whisper.cpp + model, RNNoise model
+tools/setup-audio-library.sh   # ~120 CC0 / CC BY sounds and songs with credits
+muninn say "Aquel verano..." --out voz.wav
+muninn voiceover project.json --text "Aquel verano..." --at 12.5 --clear-voice
+muninn subtitles project.json --write [--burn --highlight] --srt subtitulos.srt
+muninn audio project.json --out mix.mp3 --loudness online
+```
+
+In the app, the **Sonido** button opens the panel: record with the microphone (countdown, level meter, plays the film meanwhile), write a text for the voice, browse the library, create subtitles from the speech, tune the mix. Details in `docs/APP_API.md`.
+
 ## Naming note
 
 The project was called Photostory before. The old `PHOTOSTORY_*` environment variables still work as a fallback for the `MUNINN_*` ones. The cache and data folders keep their old names so existing caches are reused: `~/.cache/photostory/analysis`, `~/.local/share/photostory/` (models, CUDA libs, GeoNames), and the external `~/projects/photostory-tools` / `photostory-media` folders.
