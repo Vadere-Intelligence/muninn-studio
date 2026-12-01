@@ -95,6 +95,10 @@ function registerIpc(): void {
     });
     return r.canceled ? [] : r.filePaths;
   });
+  ipcMain.handle('dialog:lut', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige un filtro de color (.cube)', properties: ['openFile'], filters: [{ name: 'Filtro de color 3D', extensions: ['cube'] }] });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
   ipcMain.handle('dialog:open-iso', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la imagen del disco', properties: ['openFile'], filters: [{ name: 'Imagen de disco', extensions: ['iso'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);

@@ -224,6 +224,18 @@ export class Player {
     };
   }
 
+  /** Live preview of a look being edited (a slider on the move): replaces the plan's looks until the next plan. */
+  setLookOverrides(overrides: Parameters<FrameRenderer['setLookOverrides']>[0]): void {
+    this.renderer.setLookOverrides(overrides);
+    this.forced = true;
+  }
+
+  /** Hold to compare: false shows the photos without any look. */
+  setLooksEnabled(on: boolean): void {
+    this.renderer.setLooksEnabled(on);
+    this.forced = true;
+  }
+
   /** Redraws the current frame after the plan's texts were changed in place (live editing while dragging). */
   refreshTexts(): void {
     this.renderer.invalidateText();

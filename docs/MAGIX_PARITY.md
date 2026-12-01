@@ -10,7 +10,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 |---|---|---|
 | 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
 | 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
-| 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | pendiente |
+| 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6; falta el clic para marcar ojos rojos en la interfaz) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | pendiente |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | pendiente |
 | 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
@@ -58,17 +58,17 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Asistente de pase de fotos (música, intensidad de efectos, cortes, duración) | D | ✅ (`auto`: estilo suave/viaje/enérgico, semilla, «Variar») | – | – |
 | Cortes sincronizados con la música | D (histórico) | ✅ (beat_this ONNX, ajuste al pulso) | – | – |
 | Efectos y transiciones aleatorios | D | ✅ (123 transiciones con pesos por estilo) | – | – |
-| Mejora de imagen con IA (nitidez, bruma, niebla, humo) | D (2025) | ❌ | Real-ESRGAN ONNX para ampliar/limpiar; `dehaze` con filtro oscuro-canal o modelo ONNX; nitidez con unsharp | L |
+| Mejora de imagen con IA (nitidez, bruma, niebla, humo) | D (2025) | ✅ (lote 3: Real-ESRGAN x4 offline al exportar las fotos pequeñas, quitar bruma, suavizar ruido y nitidez en el shader) | Real-ESRGAN `realesr-general-x4v3` ONNX (BSD-3) con caché; `dehaze` por canal oscuro, nitidez y ruido en el shader | L |
 | Colorear blanco y negro (AI Colorize) | D | ❌ | DDColor o DeOldify en ONNX | L |
 | Transferencia de estilo artístico | D | ❌ | Modelo de estilo rápido ONNX (AdaIN) en foto fija; baja prioridad | L |
-| Retoque: enmascarar imperfecciones, suavizar luces altas | D | ❌ | Auto-niveles + recuperación de luces; inpainting LaMa para imperfecciones | L |
+| Retoque: enmascarar imperfecciones, suavizar luces altas | D | 🟡 (lote 3: luces altas, sombras y brillo; sin inpainting de imperfecciones) | Auto-niveles + recuperación de luces; inpainting LaMa para imperfecciones | L |
 | Voz en off por IA (texto a voz) | D (2025; 10.000 caracteres en la nube) | ❌ | Piper TTS local (sin límite, castellano); voz sobre el carril de audio | M |
 | Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ❌ | Piper + Whisper local (`whisper.cpp`/faster-whisper) | M |
 | Subtítulos desde la voz, editables | D (2025) | ❌ | Whisper local a SRT y capa de texto | M |
 | Subtítulos con palabra resaltada | D (2026) | ❌ | Marcas de tiempo por palabra de Whisper + capa de texto animada | M |
 | Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ❌ | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
 | Difuminar caras con seguimiento | D (2024) | ❌ | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
-| Mejora de fotos con ajuste automático de tono | D | 🟡 (plan: auto-niveles; no implementado) | Auto-niveles/CLAHE en el normalizador | S |
+| Mejora de fotos con ajuste automático de tono | D | ✅ (lote 3: botón «Auto» por foto y para toda la película, histograma → luz, contraste, sombras, luces y balance de blancos) | Auto-niveles/CLAHE en el normalizador | S |
 | Coincidencia de tono entre dos fotos (Shot Match) | D (histórico) | ❌ | Transferencia de histograma entre vecinas | S |
 | Elección de música según las fotos | – | ❌ (MAGIX no lo tiene) | Embeddings de ambiente + etiquetas de las canciones | L |
 
@@ -87,7 +87,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Congelar fotograma | D | ❌ | Extraer fotograma como foto con duración | S |
 | Estabilización de vídeo | D | ❌ (en el plan) | vid.stab (dos pasadas en ffmpeg) al normalizar | M |
 | Zoom y encuadre sobre el vídeo (recorte/Ken Burns en vídeo) | D | ❌ | Reutilizar el rectángulo de encuadre del renderizador también para vídeo | M |
-| Rotar/voltear clips | D | 🟡 (EXIF automático; sin giro manual) | Campo `rotate` por clip | S |
+| Rotar/voltear clips | D | ✅ (lote 3: girar de 90 en 90 y enderezar fotos; vídeo solo con EXIF) | Campo `rotate` por clip | S |
 | Vista previa en tiempo real | D | ✅ (mismo renderizador WebGL2 que la exportación) | – | – |
 | Pegar efectos a varias escenas a la vez | D | ❌ | Aplicar propiedades a la selección múltiple | S |
 | Tamaño de proyecto y relación de aspecto (16:9, 9:16, 1:1) | D | 🟡 (16:9 en el montaje; la exportación vertical 9:16 ya existe, falta 1:1 y editar en vertical) | Parámetro de lienzo en el plan y el renderizador | M |
@@ -109,22 +109,22 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Cámara: zoom, giro y barrido (Ken Burns) | D | ✅ (manual y automático hacia caras) | Ya mejor que MAGIX | – |
-| Corrección de color y brillo/contraste/saturación manual | D | ❌ | Uniformes en el shader (exposición, contraste, saturación, temperatura) | M |
-| Filtros y LUT de color (estilos, blanco y negro, sepia) | D | ❌ | Soporte `.cube` en WebGL2 y paquete de filtros | M |
-| Optimización de imagen automática | D | 🟡 (plan; sin hacer) | Auto-niveles al normalizar | S |
-| Recorte y cuadro de foto | D | 🟡 (encuadre del Ken Burns; no recorte libre) | Rectángulo de recorte fijo en el inspector | S |
+| Corrección de color y brillo/contraste/saturación manual | D | ✅ (lote 3: luz, brillo, contraste, luces altas, sombras, color, viveza, calidez, matiz, nitidez; por foto y por película) | Uniformes en el shader (exposición, contraste, saturación, temperatura) | M |
+| Filtros y LUT de color (estilos, blanco y negro, sepia) | D | ✅ (lote 3: 15 filtros con nombre en castellano, intensidad y LUT .cube importable) | Soporte `.cube` en WebGL2 y paquete de filtros | M |
+| Optimización de imagen automática | D | ✅ (lote 3: «Auto») | Auto-niveles al normalizar | S |
+| Recorte y cuadro de foto | D | ✅ (lote 3: recorte libre o 16:9 / 4:3 / 3:2 / 1:1 / 9:16, giro y enderezado no destructivos) | Rectángulo de recorte fijo en el inspector | S |
 | Desenfoque y ambiente de fondo para bandas negras | D (histórico) | ✅ (fondo desenfocado para verticales) | – | – |
 | Máscaras y recortes con forma | D | ❌ | Máscaras alfa en el compositor (círculo, corazón, degradado) | L |
 | Chroma key (pantalla verde) | D (2024) | ❌ | Shader de clave de color en la capa de vídeo | M |
 | Foto sobre foto, imagen en imagen y collage | D | ❌ | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
-| Marcos, adornos y pegatinas | D | ❌ | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
-| Efectos de partículas y luz (brillo, nieve, destellos) | D | ❌ | Capa de partículas en el renderizador | L |
-| Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | ❌ | Pasadas de shader por clip | M |
+| Marcos, adornos y pegatinas | D | 🟡 (lote 3: marcos Borde fino, Marco blanco, Polaroid, Esquinas redondeadas y Con sombra; pegatinas en el lote 6) | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
+| Efectos de partículas y luz (brillo, nieve, destellos) | D | 🟡 (lote 3: destellos de luz y luces suaves (bokeh) procedurales, animados y deterministas; sin nieve ni partículas libres) | Capa de partículas en el renderizador | L |
+| Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | 🟡 (lote 3: viñeta, grano de película y resplandor suave; falta el desenfoque) | Pasadas de shader por clip | M |
 | Más de 1.500 efectos, sonidos y rutas | D | ❌ (123 transiciones, sin biblioteca de efectos) | Paquetes por categorías; el valor está en los más usados, no en el número | XL |
 | Mapa animado del viaje (Travel Maps) | D | ✅ (escena de mapa con línea animada y marcador (coche, avión, tren, barco, a pie o punto), 3 aspectos, dibujada sin conexión con Natural Earth y GeoNames; mapa detallado con teselas en línea solo si el proyecto lo activa; lote 2) | – | – |
 | Superposición de datos GPS / ruta en vídeo | – | 🟡 (el mapa del viaje sale de los EXIF de las fotos; falta leer GPX y ponerlo como minimapa sobre un vídeo; lote 2 hizo la escena de mapa) | Minimapa en una esquina con la misma función de dibujo; ruta desde GPX | M |
 | Temas y plantillas de estilo completas | D | 🟡 (3 estilos de ritmo y transiciones y, desde el lote 2, 24 estilos de texto con tipografía, color y animación; falta juntarlos en un tema único) | Tema = estilo de texto + transiciones + música; JSON | S |
-| Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | ❌ | Real-ESRGAN + restauración de caras GFPGAN | L |
+| Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | 🟡 (lote 3: ampliar con Real-ESRGAN; falta restaurar caras con GFPGAN) | Real-ESRGAN + restauración de caras GFPGAN | L |
 
 ## 6. Títulos y texto
 

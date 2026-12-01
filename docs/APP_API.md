@@ -63,6 +63,10 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `project.autoText` | `{ project, useAi? }` | `{ project, plan }`: fills in missing places, applies the map, chapter-caption and credits switches of the film and fits the film to the music again |
 | `map.suggest` | `{ project }` | `{ suggestion: MapSpec \| null, stops[], spreadKm, project }`: a map is suggested when there are at least two stops more than 30 km apart |
 | `map.stops` | `{ project, clipIds? }` | `{ stops[], project }`: the places of the film (or of those clips) as map stops, in travel order |
+| `look.auto` | `{ source }` | `{ look }` (suggested adjustments of one photo) |
+| `look.autoAll` | `{ project, clipIds? }` | `{ project, plan }` (Auto applied to every photo or the listed clips) |
+| `look.importLut` | `{ path }` | `{ path, name, size }` (validates a `.cube`) |
+| `look.upscaleInfo` | `{ project }` | `{ available, items: [{ clipId, width, height, scale }] }` (photos too small for the frame) |
 | `system.check` | none | `{ ok, items: [{ id, label, required, ok, detail, hint }] }` |
 
 * `project.new` runs the whole `muninn auto` pipeline (probing, local AI analysis, beat analysis, director) with `progress` notifications. `style` is `soft | travel | energetic`, `timing` is the `films[].timing` block, `intro` is `auto | off`. `plan` is the render plan at the project's own size pointing at the **original** files (cheap to compute; useful for the timeline).
@@ -120,3 +124,11 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
 **Travel map.** A clip with `kind: "map"` (no source file) and `map { stops[], style, transport, title?, online?, auto? }`. `style`: `classic`, `dark`, `vintage` (Papel antiguo). `transport`: `car plane walk train boat dot`. `films[].map { mode: "auto" | "off", style, transport, onlineTiles }`: with `auto` the film gets one map at its start when it has places far apart; a map the user edits (`auto: false`) is never touched. The plan carries the map in `clips[].map` (`kind: "map"`, empty `asset`) and the renderer draws it with Canvas 2D from the bundled offline data (Natural Earth + GeoNames); `online` follows `films[].map.onlineTiles`, the per-project opt-in for a detailed map from online tiles (tile numbers of the route's area only, at most 36 tiles per map, User-Agent `Muninn`, disk cache for 30 days, attribution drawn on the map).
 
 **Plan.** `plan.texts[]` is `{ id, startFrame, frames, item }` for every visible item; `plan.clips[]` may carry `map`. Plans made before lot 2 have neither.
+
+## Look ("Aspecto", lot 3)
+
+* `clip.look` and `film.look` hold a `Look` (all fields optional, camelCase): `preset` (id of one of 15 filters, `none` switches the film's filter off for that clip) and `intensity`; `lut` (path of a `.cube`, `""` = off) and `lutIntensity`; `exposure` (stops, -2..2), `brightness`, `contrast`, `saturation`, `vibrance`, `warmth`, `tint`, `highlights`, `shadows` (-1..1), `sharpen`, `dehaze`, `denoise`, `vignette`, `grain`, `glow` (0..1); `leak` (`warm | sunset | cool | golden | bokeh | bokeh-gold`) and `leakAmount`; `frame` `{ style: thin | white | polaroid | rounded | shadow, color?, size? }`. Clip only: `crop` (rect in the straightened picture), `rotate` (0/90/180/270), `straighten` (degrees), `redEye` (`[{ x, y, r }]`), `upscale` (`auto | on | off`).
+* The film's look adds to each clip's own (sums, clamped); a clip's own filter, LUT, leak and frame win.
+* The render plan carries `plan.look`, `clip.look` and `plan.luts` (`{ [path]: { size, data } }`, `data` = base64 of uint16 little-endian RGB, red fastest). Missing or broken `.cube` files are left out.
+* `look.auto` reads a 320 px copy: exposure from the mean (damped), contrast from the 1 to 99 percentile spread, shadows / highlights from the 5 / 95 percentiles, grey-world warmth and tint (limited), vibrance 0.2, sharpen 0.25. A photo that is already fine gets almost nothing.
+* The export (`render.start`, `muninn render`) runs photos through Real-ESRGAN when `look.upscale` is `on`, or `auto` and the photo (after crop, rotation and the tightest Ken Burns window) has fewer pixels than the frame needs (scale >= 1.2). The result is cached in `<cache>/photos-sr/` by file version and target size. Model: `realesrgan_x4v3.onnx` in `MUNINN_MODELS` (see `tools/export-models/MODELS.md`); without it photos are used as they are.

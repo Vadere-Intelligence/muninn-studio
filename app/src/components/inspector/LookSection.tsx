@@ -1,0 +1,101 @@
+import type { Look } from 'muninn-renderer';
+import * as React from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { LookEditor } from '@/components/inspector/LookEditor';
+import { patchLook, setClipLooks, setFilmLook } from '@/lib/look';
+import { errorMessage, rpc } from '@/lib/rpc';
+import type { ProjectReply } from '@/lib/types';
+import type { Session } from '@/lib/session';
+
+/** What the editor screen gives the inspector to preview looks on the live player without waiting for the server. */
+export interface LiveLook {
+  set: (overrides: { film?: Look | null; clips?: Record<string, Look | null> } | null) => void;
+  compare: (on: boolean) => void;
+}
+
+interface UpscaleInfo {
+  available: boolean;
+  items: { clipId: string; width: number; height: number; scale: number }[];
+}
+
+/** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
+export function LookSection({ session, ids, live }: { session: Session; ids: string[] | null; live: LiveLook }): React.JSX.Element | null {
+  const { project, preview, edit } = session;
+  const film = project.films[0];
+  const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
+  const clips = film?.tracks.visual ?? [];
+  const targets = ids ? clips.filter((c) => ids.includes(c.id) && c.kind === 'photo') : [];
+  const photos = clips.filter((c) => c.kind === 'photo');
+  // The film-wide panel shows its filters on a photo from the middle of the film (the first one is often a dark or empty shot).
+  const first = ids ? targets[0] : (photos[Math.min(4, photos.length - 1)] ?? undefined);
+  const outputKey = `${project.output.width}x${project.output.height}`;
+
+  useEffect(() => {
+    if (!ids) {
+      return;
+    }
+    let alive = true;
+    void rpc<UpscaleInfo>('look.upscaleInfo', { project }).promise.then((r) => alive && setUpscale(r)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // The answer depends on the clips and the output size, not on every look tweak.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids?.join(','), outputKey, clips.length]);
+
+  if (!film || (ids && targets.length === 0)) {
+    return null;
+  }
+  const targetIds = targets.map((c) => c.id);
+  const look: Look | null = ids ? (first?.look ?? null) : (film.look ?? null);
+  const thumb = first ? (preview.thumbnails[first.id] ?? null) : null;
+  const small = ids && targets.length === 1 ? (upscale?.items.find((i) => i.clipId === first?.id) ?? null) : null;
+
+  const apply = (next: Look | null): void => {
+    edit((p) => (ids ? setClipLooks(p, targetIds, () => next) : setFilmLook(p, next)), { kind: 'none' });
+  };
+  const onLive = (next: Look | null): void => {
+    live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, next])) } : { film: next });
+  };
+  const auto = async (): Promise<void> => {
+    const t = toast.loading('Mirando tus fotos…');
+    try {
+      const reply = await rpc<ProjectReply>('look.autoAll', { project, clipIds: ids ? targetIds : null }).promise;
+      session.adopt(reply.project);
+      toast.success(ids ? 'Listo: luz y color ajustados' : 'Listo: todas las fotos ajustadas', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
+    } catch (e) {
+      toast.error('No se ha podido ajustar', { id: t, description: errorMessage(e) });
+    }
+  };
+  const importLut = async (): Promise<void> => {
+    const file = await window.muninn.pickLut();
+    if (!file) {
+      return;
+    }
+    try {
+      const info = await rpc<{ path: string; name: string }>('look.importLut', { path: file }).promise;
+      apply(patchLook(look, { lut: info.path, lutIntensity: null }));
+      toast.success(`Filtro «${info.name}» listo`);
+    } catch (e) {
+      toast.error('No se puede usar ese filtro', { description: errorMessage(e) });
+    }
+  };
+
+  return (
+    <LookEditor
+      key={ids ? targetIds.join(',') : 'film'}
+      scope={ids ? 'clip' : 'film'}
+      look={look}
+      thumb={thumb}
+      luts={preview.plan.luts}
+      aspect={first && first.sourceWidth > 0 ? first.sourceWidth / first.sourceHeight : 4 / 3}
+      onCommit={apply}
+      onLive={onLive}
+      onCompare={live.compare}
+      onAuto={() => void auto()}
+      onImportLut={() => void importLut()}
+      smallPhoto={small ? { width: small.width, height: small.height, available: upscale?.available ?? false } : null}
+    />
+  );
+}

@@ -1,0 +1,420 @@
+import { ChevronDown, Eye, Frame, ImagePlus, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import { Collapsible } from 'radix-ui';
+import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut } from 'muninn-renderer';
+import * as React from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Section } from '@/components/inspector/parts';
+import { Button } from '@/components/ui/button';
+import { Segmented } from '@/components/ui/segmented';
+import { Slider } from '@/components/ui/slider';
+import { Tip } from '@/components/ui/tooltip';
+import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
+import { LookPreviewer } from '@/lib/lookPreview';
+import type { Rect } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+export interface LookEditorProps {
+  scope: 'clip' | 'film';
+  /** The committed look. */
+  look: Look | null;
+  thumb: string | null;
+  luts: Record<string, PlanLut> | null | undefined;
+  /** The picture's pixel aspect (width / height) before rotating; used by the crop editor. */
+  aspect?: number;
+  onCommit: (next: Look | null) => void;
+  /** While a slider is being dragged. */
+  onLive: (next: Look | null) => void;
+  onCompare: (on: boolean) => void;
+  onAuto: () => void;
+  onImportLut: () => void;
+  /** Clip only: the photo is smaller than the film's frame needs. */
+  smallPhoto?: { width: number; height: number; available: boolean } | null;
+}
+
+function Fold({ title, hint, open, onOpenChange, badge, children }: { title: string; hint?: string; open?: boolean; onOpenChange?: (o: boolean) => void; badge?: boolean; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <Collapsible.Root open={open} onOpenChange={onOpenChange} className="border-t border-border pt-1">
+      <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 text-sm font-medium hover:text-accent-text">
+        <span className="flex items-center gap-2">
+          {title}
+          {badge ? <span className="size-1.5 rounded-full bg-accent" aria-label="Con cambios" /> : null}
+        </span>
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      </Collapsible.Trigger>
+      <Collapsible.Content className="space-y-3 pb-3 pt-1">
+        {hint ? <p className="-mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+        {children}
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
+
+function Tweak({ def, value, onLive, onCommit }: { def: LookSliderDef; value: number; onLive: (v: number) => void; onCommit: (v: number) => void }): React.JSX.Element {
+  const zero = def.min < 0 ? 0 : 0;
+  return (
+    <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2">
+      <button type="button" className="truncate text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit(zero)} title="Doble clic para volver a 0">
+        {def.label}
+      </button>
+      <Slider aria-label={def.label} min={def.min} max={def.max} step={def.step} value={[value]} onValueChange={([v]) => v !== undefined && onLive(v)} onValueCommit={([v]) => v !== undefined && onCommit(v)} />
+      <span className={cn('text-right text-xs tabular', value === 0 ? 'text-muted-foreground' : 'text-foreground')}>{sliderText(def, value)}</span>
+    </div>
+  );
+}
+
+function Chip({ active, onClick, children, label }: { active: boolean; onClick: () => void; children: React.ReactNode; label?: string }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={label}
+      className={cn('h-8 rounded-full px-3 text-xs font-medium transition-colors', active ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground hover:text-foreground')}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PresetTile({ label, look, previewer, selected, onPick }: { label: string; look: Look | null; previewer: LookPreviewer; selected: boolean; onPick: () => void }): React.JSX.Element {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (ctx) {
+      void previewer.draw(look, ctx);
+    }
+  }, [previewer, look]);
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      aria-label={label}
+      className={cn('group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
+    >
+      <canvas ref={canvas} width={168} height={94} className="block aspect-video w-full" />
+      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 via-black/45 to-transparent px-1.5 pb-1 pt-4 text-left text-[11px] leading-tight text-white">{label}</span>
+    </button>
+  );
+}
+
+// ---- crop and straighten ----
+
+type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
+
+function dragRect(start: Rect, handle: Handle, dx: number, dy: number): Rect {
+  const MIN = 0.08;
+  if (handle === 'move') {
+    return { ...start, x: clamp(start.x + dx, 0, 1 - start.w), y: clamp(start.y + dy, 0, 1 - start.h) };
+  }
+  let { x, y, w, h } = start;
+  if (handle === 'nw' || handle === 'sw') {
+    const nx = clamp(x + dx, 0, x + w - MIN);
+    w += x - nx;
+    x = nx;
+  } else {
+    w = clamp(w + dx, MIN, 1 - x);
+  }
+  if (handle === 'nw' || handle === 'ne') {
+    const ny = clamp(y + dy, 0, y + h - MIN);
+    h += y - ny;
+    y = ny;
+  } else {
+    h = clamp(h + dy, MIN, 1 - y);
+  }
+  return { x, y, w, h };
+}
+
+/** The biggest centred crop with a picture aspect `target`, in a frame of aspect `frame` (both width / height). */
+export function aspectCrop(target: number, frame: number): Rect {
+  const w = Math.min(1, target / frame);
+  const h = Math.min(1, frame / target);
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
+function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: string; luts: LookEditorProps['luts']; frameAspect: number; look: Look | null; onChange: (crop: Rect | null) => void }): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [draft, setDraft] = useState<Rect | null>(null);
+  const crop = draft ?? look?.crop ?? FULL;
+  const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
+  const geometry = useMemo<Look>(() => ({ rotate: look?.rotate ?? 0, straighten: look?.straighten ?? 0 }), [look?.rotate, look?.straighten]);
+  const previewer = useMemo(() => new LookPreviewer(thumb, luts, 312, Math.round(312 / frameAspect)), [thumb, luts, frameAspect]);
+  useEffect(() => () => previewer.dispose(), [previewer]);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (ctx) {
+      void previewer.draw(geometry, ctx);
+    }
+  }, [previewer, geometry]);
+
+  const begin = (handle: Handle) => (e: React.PointerEvent): void => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    act.current = { handle, x: e.clientX, y: e.clientY, start: crop };
+  };
+  const move = (e: React.PointerEvent): void => {
+    const a = act.current;
+    const r = box.current?.getBoundingClientRect();
+    if (a && r) {
+      setDraft(dragRect(a.start, a.handle, (e.clientX - a.x) / r.width, (e.clientY - a.y) / r.height));
+    }
+  };
+  const end = (): void => {
+    if (act.current && draft) {
+      onChange(draft.w > 0.97 && draft.h > 0.97 ? null : draft);
+    }
+    act.current = null;
+    setDraft(null);
+  };
+  const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+  const corner = 'absolute size-3.5 rounded-sm border-2 border-accent bg-background';
+  const ratios: { label: string; value: number }[] = [
+    { label: '16:9', value: 16 / 9 },
+    { label: '4:3', value: 4 / 3 },
+    { label: '3:2', value: 3 / 2 },
+    { label: '1:1', value: 1 },
+    { label: '9:16', value: 9 / 16 },
+  ];
+  return (
+    <div className="space-y-2.5">
+      <div ref={box} className="relative w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: String(frameAspect) }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+        <canvas ref={canvas} width={312} height={Math.round(312 / frameAspect)} className="absolute inset-0 size-full" />
+        <div className="pointer-events-none absolute inset-0 bg-black/55" style={{ clipPath: `polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${crop.x * 100}% ${crop.y * 100}%, ${crop.x * 100}% ${(crop.y + crop.h) * 100}%, ${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%, ${(crop.x + crop.w) * 100}% ${crop.y * 100}%, ${crop.x * 100}% ${crop.y * 100}%)` }} />
+        <div className="absolute cursor-move rounded-sm border-2 border-accent" style={pct(crop)} onPointerDown={begin('move')} role="presentation">
+          <span className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
+          <span className={cn(corner, '-right-2 -top-2 cursor-nesw-resize')} onPointerDown={begin('ne')} />
+          <span className={cn(corner, '-bottom-2 -left-2 cursor-nesw-resize')} onPointerDown={begin('sw')} />
+          <span className={cn(corner, '-bottom-2 -right-2 cursor-nwse-resize')} onPointerDown={begin('se')} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Chip active={!look?.crop} onClick={() => onChange(null)}>
+          Entera
+        </Chip>
+        {ratios.map((r) => (
+          <Chip key={r.label} active={false} onClick={() => onChange(aspectCrop(r.value, frameAspect))}>
+            {r.label}
+          </Chip>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const MATTES: { label: string; color: string | null }[] = [
+  { label: 'Blanco', color: null },
+  { label: 'Crema', color: '#f1e8d4' },
+  { label: 'Gris', color: '#9aa1b3' },
+  { label: 'Negro', color: '#111111' },
+];
+
+/** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
+export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto }: LookEditorProps): React.JSX.Element {
+  const [draft, setDraft] = useState<Look | null>(look);
+  useEffect(() => setDraft(look), [look]);
+  const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
+  useEffect(() => () => previewer?.dispose(), [previewer]);
+  const [fold, setFold] = useState<Record<string, boolean>>({});
+  const toggleFold = (k: string) => (o: boolean) => setFold((f) => ({ ...f, [k]: o }));
+
+  const commit = (patch: Partial<Look>): void => {
+    const next = patchLook(draft, patch);
+    setDraft(next);
+    onCommit(next);
+  };
+  const live = (patch: Partial<Look>): void => {
+    const next = patchLook(draft, patch);
+    setDraft(next);
+    onLive(next);
+  };
+  const num = (k: keyof Look): number => (typeof draft?.[k] === 'number' ? (draft[k] as number) : 0);
+  const preset = draft?.preset && draft.preset !== 'none' ? draft.preset : null;
+  const frame = draft?.frame ?? null;
+  const fineChanged = FINE_SLIDERS.some((s) => num(s.key) !== 0);
+  const effectsChanged = EFFECT_SLIDERS.some((s) => num(s.key) !== 0) || !!draft?.leak;
+  const rotate = (draft?.rotate ?? 0) % 360;
+  const odd = (rotate / 90) % 2 !== 0;
+  const frameAspect = odd ? 1 / aspect : aspect;
+  const lutName = draft?.lut ? draft.lut.split('/').pop() : null;
+
+  return (
+    <div className="space-y-3" data-testid="look-editor">
+      <div className="flex items-center gap-2">
+        <h3 className="mr-auto text-sm font-medium">{scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
+        <Tip label="Ajusta luz, color y contraste de un solo clic">
+          <Button variant="secondary" className="h-9 px-3" onClick={onAuto} data-testid="look-auto">
+            <Wand2 /> Auto
+          </Button>
+        </Tip>
+        <Tip label="Mantén pulsado para ver cómo era antes">
+          <Button
+            variant="secondary"
+            className="h-9 px-3"
+            data-testid="look-compare"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              onCompare(false);
+            }}
+            onPointerUp={() => onCompare(true)}
+            onPointerCancel={() => onCompare(true)}
+            onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && onCompare(false)}
+            onKeyUp={() => onCompare(true)}
+          >
+            <Eye /> Antes
+          </Button>
+        </Tip>
+      </div>
+
+      {previewer ? (
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtros">
+          <PresetTile label="Original" look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
+          {PRESETS.map((p) => (
+            <PresetTile key={p.id} label={p.label} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
+          ))}
+        </div>
+      ) : null}
+      {preset ? (
+        <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft?.intensity ?? 1} onLive={(v) => live({ intensity: v })} onCommit={(v) => commit({ intensity: v })} />
+      ) : null}
+
+      <Fold title="Ajustes finos" hint="Luz, color y contraste a tu gusto. Doble clic en un nombre para volver a 0." open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>
+        {FINE_SLIDERS.map((s) => (
+          <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
+        ))}
+        <Button variant="ghost" className="h-9" disabled={!fineChanged} onClick={() => commit(Object.fromEntries(FINE_SLIDERS.map((s) => [s.key, null])))}>
+          Restablecer ajustes
+        </Button>
+      </Fold>
+
+      <Fold title="Efectos" hint="Un toque de cine: viñeta, grano, brillo y destellos de luz." open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
+        {EFFECT_SLIDERS.map((s) => (
+          <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
+        ))}
+        <Section title="Destellos y luces">
+          <div className="flex flex-wrap gap-1.5">
+            <Chip active={!draft?.leak || draft.leak === 'none'} onClick={() => commit({ leak: scope === 'clip' ? 'none' : null })}>
+              Ninguno
+            </Chip>
+            {LEAKS.map((l) => (
+              <Chip key={l.id} active={draft?.leak === l.id} onClick={() => commit({ leak: l.id, leakAmount: draft?.leakAmount ?? 0.6 })}>
+                {l.label}
+              </Chip>
+            ))}
+          </div>
+          {draft?.leak && draft.leak !== 'none' ? <Tweak def={{ key: 'leakAmount', label: 'Cantidad', min: 0, max: 1, step: 0.02 }} value={draft.leakAmount ?? 0.6} onLive={(v) => live({ leakAmount: v })} onCommit={(v) => commit({ leakAmount: v })} /> : null}
+        </Section>
+      </Fold>
+
+      <Fold title="Marco" hint="Un borde o paspartú alrededor de la foto." open={fold.frame} onOpenChange={toggleFold('frame')} badge={!!frame && frame.style !== 'none'}>
+        <div className="flex flex-wrap gap-1.5">
+          {FRAMES.map((f) => (
+            <Chip key={f.id} active={(frame?.style ?? 'none') === f.id} onClick={() => commit({ frame: f.id === 'none' ? null : { style: f.id as LookFrameStyle, color: frame?.color ?? null, size: frame?.size ?? null } })}>
+              {f.label}
+            </Chip>
+          ))}
+        </div>
+        {frame && ['thin', 'white', 'polaroid'].includes(frame.style) ? (
+          <div className="flex items-center gap-2" role="group" aria-label="Color del marco">
+            {MATTES.map((m) => (
+              <button
+                key={m.label}
+                type="button"
+                title={m.label}
+                aria-label={m.label}
+                aria-pressed={(frame.color ?? null) === m.color}
+                onClick={() => commit({ frame: { ...frame, color: m.color } })}
+                className={cn('size-7 rounded-full ring-1 ring-border transition-shadow', (frame.color ?? null) === m.color ? 'shadow-[0_0_0_2px_var(--accent)]' : '')}
+                style={{ background: m.color ?? '#f7f7f7' }}
+              />
+            ))}
+          </div>
+        ) : null}
+        {frame && frame.style !== 'none' ? (
+          <Tweak def={{ key: 'intensity', label: 'Anchura', min: 0, max: 1, step: 0.02 }} value={frame.size ?? 0.4} onLive={(v) => live({ frame: { ...frame, size: v } })} onCommit={(v) => commit({ frame: { ...frame, size: v } })} />
+        ) : null}
+      </Fold>
+
+      <Fold title="Filtro de color 3D (.cube)" hint="Importa un LUT de tu colorista o de internet y úsalo como filtro." open={fold.lut} onOpenChange={toggleFold('lut')} badge={!!draft?.lut}>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" className="h-9" onClick={onImportLut}>
+            <ImagePlus /> Importar…
+          </Button>
+          {draft?.lut ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-sm" title={draft.lut}>
+                {lutName}
+              </span>
+              <Button variant="ghost" size="icon" className="size-9" aria-label="Quitar el filtro de color" onClick={() => commit({ lut: scope === 'clip' ? '' : null, lutIntensity: null })}>
+                <X />
+              </Button>
+            </>
+          ) : (
+            <span className="text-xs text-muted-foreground">Ninguno</span>
+          )}
+        </div>
+        {draft?.lut ? <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft.lutIntensity ?? 1} onLive={(v) => live({ lutIntensity: v })} onCommit={(v) => commit({ lutIntensity: v })} /> : null}
+      </Fold>
+
+      {scope === 'clip' && thumb ? (
+        <Fold title="Recortar y girar" hint="Encuadra la foto, gírala o endereza el horizonte. No toca el original." open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten}>
+          <div className="flex items-center gap-2">
+            <Tip label="Girar a la izquierda">
+              <Button variant="secondary" size="icon" className="size-9" aria-label="Girar a la izquierda" onClick={() => commit({ rotate: (rotate + 270) % 360, crop: null })}>
+                <RotateCcw />
+              </Button>
+            </Tip>
+            <Tip label="Girar a la derecha">
+              <Button variant="secondary" size="icon" className="size-9" aria-label="Girar a la derecha" onClick={() => commit({ rotate: (rotate + 90) % 360, crop: null })}>
+                <RotateCw />
+              </Button>
+            </Tip>
+            <div className="min-w-0 flex-1">
+              <Tweak def={{ key: 'straighten', label: 'Enderezar', min: -15, max: 15, step: 0.1 }} value={draft?.straighten ?? 0} onLive={(v) => live({ straighten: v })} onCommit={(v) => commit({ straighten: v })} />
+            </div>
+          </div>
+          <CropEditor thumb={thumb} luts={luts} frameAspect={frameAspect} look={draft} onChange={(crop) => commit({ crop })} />
+          {draft?.crop || draft?.rotate || draft?.straighten ? (
+            <Button variant="ghost" className="h-9" onClick={() => commit({ crop: null, rotate: null, straighten: null })}>
+              Quitar recorte y giro
+            </Button>
+          ) : null}
+        </Fold>
+      ) : null}
+
+      {scope === 'clip' ? (
+        <Fold title="Ampliar con IA" hint="Para fotos pequeñas: la IA del equipo las rehace con más detalle al exportar. Sin internet." open={fold.ai} onOpenChange={toggleFold('ai')} badge={draft?.upscale === 'on' || !!smallPhoto}>
+          {smallPhoto ? (
+            <p className="flex items-start gap-2 rounded-lg bg-accent/10 p-2.5 text-xs text-foreground">
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-accent-text" />
+              <span>
+                Esta foto es pequeña ({smallPhoto.width}×{smallPhoto.height}) para el tamaño de la película. {smallPhoto.available ? 'Al exportar se amplía sola.' : 'Falta el modelo de IA en este equipo.'}
+              </span>
+            </p>
+          ) : null}
+          <Segmented
+            label="Ampliar con IA"
+            className="w-full [&>button]:flex-1 [&>button]:px-2"
+            value={(draft?.upscale ?? 'auto') as 'auto' | 'on' | 'off'}
+            onChange={(v) => commit({ upscale: v === 'auto' ? null : v })}
+            options={[
+              { value: 'auto', label: 'Auto' },
+              { value: 'on', label: 'Siempre' },
+              { value: 'off', label: 'Nunca' },
+            ]}
+          />
+        </Fold>
+      ) : null}
+
+      {hasLook(draft) ? (
+        <Button variant="ghost" className="h-9 w-full" onClick={() => commit(Object.fromEntries(Object.keys(draft ?? {}).map((k) => [k, null])))} data-testid="look-reset">
+          <Frame /> Quitar todo el aspecto
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export { tidyLook };

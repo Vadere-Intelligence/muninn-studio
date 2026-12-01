@@ -31,6 +31,10 @@ export const RPC_METHODS = [
   'project.autoText',
   'map.suggest',
   'map.stops',
+  'look.auto',
+  'look.autoAll',
+  'look.importLut',
+  'look.upscaleInfo',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -72,6 +76,8 @@ export interface MuninnApi {
   pickSongs(): Promise<string[]>;
   pickProject(): Promise<string | null>;
   pickPhotos(): Promise<string[]>;
+  /** Opens a .cube 3D LUT. */
+  pickLut(): Promise<string | null>;
   pickIsoPath(defaultName: string): Promise<string | null>;
   /** Opens an existing disc image (.iso) to burn it. */
   pickIsoFile(): Promise<string | null>;

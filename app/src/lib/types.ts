@@ -1,6 +1,6 @@
-import type { MapSpec, RenderPlan, TextItem } from 'muninn-renderer';
+import type { Look, MapSpec, RenderPlan, TextItem } from 'muninn-renderer';
 
-export type { MapSpec, TextItem };
+export type { Look, MapSpec, TextItem };
 
 export type TimeSetting = 'auto' | number;
 
@@ -40,6 +40,7 @@ export interface Clip {
   duration: number;
   fit: 'cover' | 'contain-blur';
   kenBurns?: KenBurns | null;
+  look?: Look | null;
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;
@@ -92,6 +93,7 @@ export interface Film {
   chapters: { title: string; time: number }[];
   timing: Timing;
   intro?: Intro | null;
+  look?: Look | null;
   excluded: ExcludedMedia[];
   textItems?: TextItem[];
   autoText?: AutoTextSettings;

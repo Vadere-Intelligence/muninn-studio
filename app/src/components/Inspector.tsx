@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { MapPanel } from '@/components/map/MapPanel';
 import { AutoTextSettings } from '@/components/text/AutoTextSettings';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
+import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
@@ -33,6 +34,7 @@ interface Props {
   onVary: () => void;
   /** What the text panel needs from the editor (frame size, playhead, live preview). */
   text: Omit<TextPanelProps, 'session' | 'id' | 'newOnClip' | 'onSelect' | 'onClose'>;
+  live: LiveLook;
 }
 
 const DEFAULT_MOVE: KenBurns = { from: { x: 0, y: 0, w: 1, h: 1 }, to: { x: 0.15, y: 0.15, w: 0.7, h: 0.7 }, easing: 'ease-in-out' };
@@ -43,7 +45,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, live }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook }): React.JSX.Element | null {
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -81,6 +83,7 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText }:
         <Section title="Duración de cada una">
           <SecondsLock label="Duración" value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel="Auto" onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
         </Section>
+        <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
         <Button variant="danger" className="w-full" onClick={() => onRemove(ids)}>
           <Trash2 /> Quitar {chosen.length} escenas
         </Button>
@@ -159,6 +162,8 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText }:
           </Section>
         </>
       )}
+
+      {isVideo ? null : <LookSection session={session} ids={[first.id]} live={live} />}
 
       <Collapsible.Root>
         <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 rounded-lg px-1 text-sm font-medium hover:text-accent-text">
@@ -338,7 +343,7 @@ function SecondsLockSlider({ label, value, min, max, step, onDraft, onCommit }: 
   return <Slider aria-label={label} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onDraft(v)} onValueCommit={([v]) => v !== undefined && onCommit(v)} />;
 }
 
-function SettingsPanel({ session, onClose, onSelect, onVary }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void }): React.JSX.Element {
+function SettingsPanel({ session, onClose, onSelect, onVary, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; live: LiveLook }): React.JSX.Element {
   const { project, edit } = session;
   const film = project.films[0]!;
   const style = (['soft', 'travel', 'energetic'].includes(project.style) ? project.style : 'soft') as Style;
@@ -374,6 +379,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary }: { session: Sessio
         <Switch checked={!!film.intro && film.intro.enabled !== false} onCheckedChange={(on) => edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label="Portada con lugar y fecha" />
       </label>
       <AutoTextSettings session={session} />
+      <div className="border-t border-border pt-5">
+        <LookSection session={session} ids={null} live={live} />
+      </div>
       <div className="space-y-2 border-t border-border pt-5">
         <Button variant="secondary" className="w-full" onClick={() => edit((p) => p, { kind: 'update', options: { shuffleTransitions: Math.floor(Math.random() * 1_000_000) } })}>
           <Shuffle /> Variar las transiciones
@@ -387,15 +395,15 @@ function SettingsPanel({ session, onClose, onSelect, onVary }: { session: Sessio
   );
 }
 
-export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, text }: Props): React.JSX.Element | null {
+export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, text, live }: Props): React.JSX.Element | null {
   if (settingsOpen) {
-    return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} />;
+    return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} live={live} />;
   }
   if (selection?.type === 'text') {
     return <TextPanel session={session} id={selection.id} newOnClip={selection.clipId ?? null} onSelect={(id) => onSelect({ type: 'text', id })} onClose={onClose} {...text} />;
   }
   if (selection?.type === 'clips') {
-    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} />;
+    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} />;
   }
   if (selection?.type === 'transition') {
     return <TransitionPanel session={session} clipId={selection.clipId} onClose={onClose} />;

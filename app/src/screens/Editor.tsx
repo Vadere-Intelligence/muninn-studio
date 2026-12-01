@@ -518,6 +518,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     await addFiles(info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path));
   };
 
+  const live = useMemo(
+    () => ({
+      set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
+      compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
+    }),
+    [],
+  );
+
   const excludedCount = film.excluded.length;
 
   return (
@@ -718,6 +726,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                 onLive: liveText,
                 onReveal: revealText,
               }}
+              live={live}
             />
           </div>
         ) : null}

@@ -15,6 +15,7 @@ const api: MuninnApi = {
   pickSongs: () => ipcRenderer.invoke('dialog:songs'),
   pickProject: () => ipcRenderer.invoke('dialog:project'),
   pickPhotos: () => ipcRenderer.invoke('dialog:photos'),
+  pickLut: () => ipcRenderer.invoke('dialog:lut'),
   pickIsoPath: (defaultName) => ipcRenderer.invoke('dialog:save-iso', defaultName),
   pickIsoFile: () => ipcRenderer.invoke('dialog:open-iso'),
   defaultProjectPath: (name) => ipcRenderer.invoke('project:default-path', name),
