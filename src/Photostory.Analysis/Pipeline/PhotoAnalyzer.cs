@@ -49,6 +49,7 @@ public sealed class PhotoAnalyzer : IDisposable
             Width = image.OriginalWidth > 0 ? image.OriginalWidth : image.Width,
             Height = image.OriginalHeight > 0 ? image.OriginalHeight : image.Height,
             TakenAt = meta.TakenAt,
+            TakenAtSource = meta.TakenAtSource,
             Gps = meta.Gps,
             Sharpness = Math.Round(q.Sharpness, 4),
             SharpnessRaw = Math.Round(q.SharpnessRaw, 2),

@@ -7,7 +7,15 @@ using Photostory.Analysis.Contract;
 
 namespace Photostory.Analysis.Pipeline;
 
-public sealed record MediaMeta(DateTimeOffset? TakenAt, Gps? Gps, int? Width, int? Height);
+public sealed record MediaMeta(DateTimeOffset? TakenAt, string TakenAtSource, Gps? Gps, int? Width, int? Height);
+
+/// <summary>Where a capture date came from. <see cref="Mtime"/> is only good for ordering, never for labels.</summary>
+public static class TakenAtSources
+{
+    public const string Exif = "exif";
+    public const string Container = "container";
+    public const string Mtime = "mtime";
+}
 
 public static class MediaMetadata
 {
@@ -15,6 +23,7 @@ public static class MediaMetadata
     public static MediaMeta ReadPhoto(string path)
     {
         DateTimeOffset? taken = null;
+        var source = TakenAtSources.Exif;
         Gps? gps = null;
         try
         {
@@ -61,11 +70,16 @@ public static class MediaMetadata
             // unreadable metadata is not fatal
         }
 
-        taken ??= new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        return new MediaMeta(taken, gps, null, null);
+        if (taken == null)
+        {
+            taken = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            source = TakenAtSources.Mtime;
+        }
+
+        return new MediaMeta(taken, source, gps, null, null);
     }
 
-    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, Gps? Gps, bool HasAudio);
+    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, string CreatedAtSource, Gps? Gps, bool HasAudio);
 
     public static VideoInfo ReadVideo(string path)
     {
@@ -146,8 +160,14 @@ public static class MediaMetadata
             }
         }
 
-        created ??= new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        return new VideoInfo(duration, fps, w, h, created, gps, hasAudio);
+        var createdSource = TakenAtSources.Container;
+        if (created == null)
+        {
+            created = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            createdSource = TakenAtSources.Mtime;
+        }
+
+        return new VideoInfo(duration, fps, w, h, created, createdSource, gps, hasAudio);
     }
 
     /// <summary>Parses "+43.5530-005.8482+012.000/" style locations.</summary>

@@ -41,6 +41,8 @@ public sealed class PhotoRaw
 
     public DateTimeOffset? TakenAt { get; set; }
 
+    public string TakenAtSource { get; set; } = TakenAtSources.Mtime;
+
     public Gps? Gps { get; set; }
 
     public double Sharpness { get; set; }
@@ -74,7 +76,7 @@ public sealed class PhotoRaw
 public sealed class AnalysisCache
 {
     /// <summary>Bump when the analysis changes in a way that invalidates cached results.</summary>
-    public const int Schema = 7;
+    public const int Schema = 8;
 
     private readonly string _dir;
 

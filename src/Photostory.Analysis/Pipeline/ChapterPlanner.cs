@@ -7,7 +7,7 @@ namespace Photostory.Analysis.Pipeline;
 /// <summary>Suggests chapters from capture-time gaps, day changes and GPS clusters.</summary>
 public static class ChapterPlanner
 {
-    public sealed record Item(string Id, DateTimeOffset? Time, Gps? Gps, IReadOnlyList<TagScore> Tags, string? PlaceId);
+    public sealed record Item(string Id, DateTimeOffset? Time, Gps? Gps, IReadOnlyList<TagScore> Tags, string? PlaceId, bool RealDate = true);
 
     public static Dictionary<string, string> AssignPlaces(IReadOnlyList<(string id, Gps gps)> located, double epsKm = 3, int minPts = 2)
     {
@@ -71,8 +71,12 @@ public static class ChapterPlanner
             var place = c.Select(i => i.PlaceId).FirstOrDefault(p => p != null);
             var start = c[0].Time!.Value;
             var end = c[^1].Time!.Value;
-            var date = start.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-            var title = top.Count > 0 ? $"{Capitalize(top[0].Value.es)} · {date}" : date;
+            // File-mtime dates only order the chapters; they never appear in the title.
+            var firstReal = c.FirstOrDefault(i => i.RealDate);
+            var date = firstReal?.Time!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var title = top.Count > 0
+                ? (date != null ? $"{Capitalize(top[0].Value.es)} · {date}" : Capitalize(top[0].Value.es))
+                : (date ?? $"Capítulo {result.Count + 1}");
             if (place != null)
             {
                 if (!placeNames.TryGetValue(place, out var n))

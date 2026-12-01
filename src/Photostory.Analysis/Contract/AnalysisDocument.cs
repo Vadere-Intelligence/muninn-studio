@@ -87,6 +87,9 @@ public sealed class PhotoEntry
 
     public DateTimeOffset? TakenAt { get; set; }
 
+    /// <summary>"exif" | "container" | "mtime". Only non-mtime dates may appear in human-visible labels.</summary>
+    public string TakenAtSource { get; set; } = "mtime";
+
     public Gps? Gps { get; set; }
 
     /// <summary>0..1 normalised sharpness (75th percentile tile Laplacian variance, log scale).</summary>
@@ -165,6 +168,9 @@ public sealed class VideoEntry
     public double Fps { get; set; }
 
     public DateTimeOffset? TakenAt { get; set; }
+
+    /// <summary>"exif" | "container" | "mtime". Only non-mtime dates may appear in human-visible labels.</summary>
+    public string TakenAtSource { get; set; } = "mtime";
 
     public Gps? Gps { get; set; }
 

@@ -48,11 +48,11 @@ public static class DirectorBridge
         var meta = doc.Photos
             .Select(p => new ChapterMeta(
                 Path.GetFullPath(p.Path),
-                p.TakenAt,
+                p.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : p.TakenAt,
                 p.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t.Label)).OrderByDescending(t => t.Score).ThenBy(t => t.Label, StringComparer.Ordinal).Select(t => t.LabelEs ?? t.Label).ToList()))
             .Concat(doc.Videos.Select(v => new ChapterMeta(
                 Path.GetFullPath(v.Path),
-                v.TakenAt,
+                v.TakenAtSource == Pipeline.TakenAtSources.Mtime ? null : v.TakenAt,
                 v.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t)).Select(t => spanish.GetValueOrDefault(t, t)).ToList())))
             .ToList();
         return new DirectorInsights(photos, videos, chapters, meta);

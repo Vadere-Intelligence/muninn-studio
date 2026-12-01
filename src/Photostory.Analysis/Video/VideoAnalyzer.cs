@@ -44,6 +44,7 @@ public sealed class VideoAnalyzer : IDisposable
             Duration = Math.Round(info.Duration, 3),
             Fps = Math.Round(info.Fps, 3),
             TakenAt = info.CreatedAt,
+            TakenAtSource = info.CreatedAtSource,
             Gps = info.Gps,
         };
 

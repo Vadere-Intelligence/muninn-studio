@@ -27,7 +27,8 @@ and by `LibraryAnalyzer` / `MusicAnalyzer` in `Photostory.Analysis`. DTOs: `Cont
 | `id` | `p` + first 10 hex of the content hash (suffix `-2`, `-3` for identical files) |
 | `path`, `hash` | absolute path; SHA-256 of the file (cache key) |
 | `width`, `height` | oriented size of the original (EXIF rotation applied) |
-| `takenAt` | EXIF DateTimeOriginal (wall clock, offset from EXIF when present, else `+00:00`); falls back to file mtime |
+| `takenAt` | EXIF DateTimeOriginal (wall clock, offset from EXIF when present, else `+00:00`); falls back to file mtime (see `takenAtSource`) |
+| `takenAtSource` | `exif` (real capture date), `container` (video creation_time, videos only) or `mtime` (file modification time: kept in `takenAt` for ordering only, never shown in titles or menus) |
 | `gps` | `{lat, lon, alt?}` from EXIF, omitted if absent |
 | `sharpness` | 0..1. 75th percentile tile of the Laplacian variance at a fixed 768 px long side, noise floor subtracted, log scaled. `< 0.30` is "blurry" |
 | `sharpnessRaw` | the raw variance behind it |
@@ -51,7 +52,7 @@ The best of a group maximises `quality` + people terms (more faces up to 4: +0.1
 
 ### VideoEntry
 
-`{ id ("v"-less: first 12 hex of the hash), path, hash, width, height, duration, fps, takenAt?, gps?, shots[{start,end}], segments[], hasSpeech[{start,end}], meanAesthetic, facesSeen, tags[] }`
+`{ id ("v"-less: first 12 hex of the hash), path, hash, width, height, duration, fps, takenAt?, takenAtSource ("container"|"mtime"), gps?, shots[{start,end}], segments[], hasSpeech[{start,end}], meanAesthetic, facesSeen, tags[] }`
 
 * `shots`: cuts found by 16-bin RGB histogram difference at 10 fps (min shot 1 s).
 * `segments[]`: **one best window (up to 5 s) per shot, ordered by `score` descending** (the first is the best moment of the video). `{start,end,score 0..1,reasons[]}`.

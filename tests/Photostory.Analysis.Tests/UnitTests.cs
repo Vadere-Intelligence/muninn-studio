@@ -428,6 +428,28 @@ public class GeoAndChapterTests
         Assert.Contains("10/08/2025", chapters[0].Title);
         Assert.Contains("lugar", chapters[2].Title);
     }
+
+    [Fact]
+    public void Chapter_titles_never_use_mtime_dates()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        var tags = new[] { new TagScore { Label = "beach", LabelEs = "playa", Score = 0.8 } };
+        var chapters = ChapterPlanner.Plan(new List<ChapterPlanner.Item> { new("1", t0, null, tags, null, false), new("2", t0.AddMinutes(5), null, tags, null, false) });
+        Assert.Single(chapters);
+        Assert.Equal("Playa", chapters[0].Title);
+        Assert.DoesNotContain("2026", chapters[0].Title);
+    }
+
+    [Fact]
+    public void TakenAtSource_round_trips_in_contract_json()
+    {
+        var photo = new PhotoEntry { Id = "p1", TakenAt = new DateTimeOffset(2021, 6, 13, 0, 0, 0, TimeSpan.Zero), TakenAtSource = "exif" };
+        var json = System.Text.Json.JsonSerializer.Serialize(photo, AnalysisJson.Options);
+        Assert.Contains("\"takenAtSource\": \"exif\"", json);
+        Assert.Equal("exif", System.Text.Json.JsonSerializer.Deserialize<PhotoEntry>(json, AnalysisJson.Options)!.TakenAtSource);
+        var video = new VideoEntry { Id = "v1", TakenAtSource = "mtime" };
+        Assert.Equal("mtime", System.Text.Json.JsonSerializer.Deserialize<VideoEntry>(System.Text.Json.JsonSerializer.Serialize(video, AnalysisJson.Options), AnalysisJson.Options)!.TakenAtSource);
+    }
 }
 
 public class MusicTests

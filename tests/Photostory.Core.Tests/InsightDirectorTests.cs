@@ -362,6 +362,20 @@ public class InsightDirectorTests
     }
 
     [Fact]
+    public void ChapterTitlesIgnoreItemsWithoutRealDate()
+    {
+        // The analysis passes a null date for mtime-sourced items.
+        var items = new[]
+        {
+            new ChapterMeta("/a", null, new[] { "montaña" }),
+            new ChapterMeta("/b", null, new[] { "montaña" }),
+            new ChapterMeta("/c", new DateTimeOffset(2021, 6, 13, 0, 0, 0, TimeSpan.Zero), new[] { "montaña" }),
+        };
+        Assert.Equal("Montaña · 13/06/2021", ChapterTitles.Describe(items));
+        Assert.Equal("Montaña", ChapterTitles.Describe(items.Take(2).ToList()));
+    }
+
+    [Fact]
     public void ASingleSongUsesTheSuggestedChaptersAtLeastTenSecondsApart()
     {
         var all = TestData.Media().Where(m => m.Kind == ClipKind.Photo).OrderBy(m => m.CapturedAt).Select(m => m.Path).ToList();
