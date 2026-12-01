@@ -12,9 +12,11 @@ export interface Settings {
   transitionSeconds: TimeSetting;
   intro: boolean;
   seed: number;
+  /** Film theme id (Viaje, Boda...), or null to let Muninn choose. */
+  theme: string | null;
 }
 
-export const DEFAULT_SETTINGS: Settings = { style: 'soft', photoSeconds: 'auto', transitionSeconds: 'auto', intro: true, seed: 1 };
+export const DEFAULT_SETTINGS: Settings = { style: 'soft', photoSeconds: 'auto', transitionSeconds: 'auto', intro: true, seed: 1, theme: null };
 
 const STYLE_HINT: Record<Style, string> = {
   soft: 'Transiciones largas y calmadas. Ideal para recuerdos y música tranquila.',
@@ -59,12 +61,13 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
   );
 }
 
-export function SettingsPanel({ value, onChange }: { value: Settings; onChange: (s: Settings) => void }): React.JSX.Element {
+export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-6">
       <div className="space-y-2">
-        <div className="text-sm font-medium">Estilo</div>
+        <div className="text-sm font-medium">Ritmo</div>
+        <div className={themeName ? 'pointer-events-none opacity-45' : undefined} aria-disabled={themeName ? true : undefined}>
         <Segmented
           label="Estilo"
           value={value.style}
@@ -75,7 +78,8 @@ export function SettingsPanel({ value, onChange }: { value: Settings; onChange: 
             { value: 'energetic', label: 'Enérgico' },
           ]}
         />
-        <p className="text-xs text-muted-foreground">{STYLE_HINT[value.style]}</p>
+        </div>
+        <p className="text-xs text-muted-foreground">{themeName ? `Lo decide el estilo «${themeName}».` : STYLE_HINT[value.style]}</p>
       </div>
       <TimeField label="Tiempo por foto" value={value.photoSeconds} onChange={(v) => set('photoSeconds', v)} hint="En automático, las fotos se ajustan al ritmo de la música." />
       <TimeField label="Duración de las transiciones" value={value.transitionSeconds} onChange={(v) => set('transitionSeconds', v)} hint="Con 0 segundos, la película pasa de una foto a otra con un corte seco." />

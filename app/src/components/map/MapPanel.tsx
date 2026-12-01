@@ -1,33 +1,58 @@
-import { ArrowDown, ArrowUp, Car, CircleDot, Footprints, MapPin, Plane, Plus, Ship, Trash2, TrainFront, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, MapPin, Plus, Trash2, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
-import type { MapSpec, MapStop, MapTransport } from 'muninn-renderer';
+import { vehicleFor, type MapSpec, type MapStop, type MapTransport } from 'muninn-renderer';
+import { GpxSection } from '@/components/map/GpxSection';
 import { MapThumb } from '@/components/map/MapThumb';
+import { VehicleColorPicker, VehicleIcon, VehicleTiles } from '@/components/map/VehicleIcon';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
-import { Tip } from '@/components/ui/tooltip';
 import { mapClip, visibleSeconds } from '@/lib/edit';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const TRANSPORTS: { value: MapTransport; label: string; icon: React.ReactNode }[] = [
-  { value: 'car', label: 'Coche', icon: <Car /> },
-  { value: 'plane', label: 'Avión', icon: <Plane /> },
-  { value: 'train', label: 'Tren', icon: <TrainFront /> },
-  { value: 'boat', label: 'Barco', icon: <Ship /> },
-  { value: 'walk', label: 'A pie', icon: <Footprints /> },
-  { value: 'dot', label: 'Punto', icon: <CircleDot /> },
-];
-
 export const MAP_STYLES: { value: 'classic' | 'dark' | 'vintage'; label: string }[] = [
   { value: 'classic', label: 'Clásico' },
   { value: 'dark', label: 'Oscuro' },
   { value: 'vintage', label: 'Papel antiguo' },
 ];
+
+/** The vehicle of one leg, between two places: shows it and opens the tiles to change it. */
+function LegRow({ leg, vehicle, fallback, color, onPick }: { leg: number; vehicle: string | null; fallback: string; color: string | null; onPick: (v: string | null) => void }): React.JSX.Element {
+  const shown = vehicle ?? fallback;
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="flex items-center pl-[18px]">
+      <span className="mr-2 h-6 w-px bg-border" aria-hidden="true" />
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" aria-label={`Vehículo del tramo ${leg + 1}: ${vehicleFor(shown).label}`} className={cn('flex h-8 items-center gap-2 rounded-full border px-2.5 text-xs transition-colors hover:border-accent', vehicle ? 'border-accent/60 text-foreground' : 'border-transparent text-muted-foreground')}>
+            <VehicleIcon id={shown} color={color} className="h-4" />
+            {vehicleFor(shown).label}
+            <ChevronDown className="size-3 opacity-60" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent side="left" className="w-[340px] p-4">
+          <p className="mb-2 text-sm font-medium">Cómo hacen este tramo</p>
+          <VehicleTiles
+            value={vehicle}
+            color={color}
+            none="Como el resto"
+            onPick={(v) => {
+              onPick(v);
+              setOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </li>
+  );
+}
 
 /** Editing of a map scene: which places, in what order, what travels, the look and the length. */
 export function MapPanel({ session, clipId, onClose, onRemove }: { session: Session; clipId: string; onClose: () => void; onRemove: (ids: string[]) => void }): React.JSX.Element | null {
@@ -55,7 +80,17 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
     edit((p: Project) => mapClip(p, clip.id, (c) => ({ ...c, map: { ...(c.map as MapSpec), ...next, auto: false } })), { kind: 'update' });
   };
   const stops = spec.stops;
-  const setStops = (next: MapStop[]): void => change({ stops: next.map((s, i) => ({ ...s, id: `s${i + 1}` })) });
+  const legVehicles = (count: number): (string | null)[] | null => {
+    const own = spec.vehicles ?? [];
+    const list = Array.from({ length: Math.max(0, count - 1) }, (_, i) => own[i] ?? null);
+    return list.some((v) => v) ? list : null;
+  };
+  const setStops = (next: MapStop[]): void => change({ stops: next.map((s, i) => ({ ...s, id: `s${i + 1}` })), vehicles: legVehicles(next.length) });
+  const setLeg = (leg: number, vehicle: string | null): void => {
+    const list = Array.from({ length: Math.max(0, stops.length - 1) }, (_, i) => spec.vehicles?.[i] ?? null);
+    list[leg] = vehicle;
+    change({ vehicles: list.some((v) => v) ? list : null });
+  };
   const swap = (i: number, j: number): void => {
     if (j < 0 || j >= stops.length) {
       return;
@@ -70,20 +105,23 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
   return (
     <Shell title="Mapa del viaje" subtitle={`Escena ${index + 1} de ${clips.length}`} onClose={onClose}>
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-raised ring-1 ring-border">
-        <MapThumb spec={spec} width={420} height={236} />
+        <MapThumb spec={{ ...spec, track: spec.track ?? film.map?.track ?? null } as MapSpec} width={420} height={236} />
       </div>
       {film.map?.onlineTiles ? <p className="text-xs text-muted-foreground">Este mapa pide la zona a un servicio de mapas en internet. Lo puedes cambiar en Ajustes.</p> : null}
 
       <Section title="Lugares" hint="El recorrido va de uno a otro, en este orden.">
         <ol className="space-y-1">
           {stops.map((s, i) => (
-            <li key={`${s.id}-${i}`} className="flex items-center gap-1.5 rounded-lg bg-raised/60 py-1 pl-2.5 pr-1">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground tabular">{i + 1}</span>
-              <Input className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1.5" defaultValue={s.label} aria-label={`Nombre del lugar ${i + 1}`} onBlur={(e) => e.target.value !== s.label && setStops(stops.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
-              <Button variant="ghost" size="icon" className="size-8" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label="Subir"><ArrowUp /></Button>
-              <Button variant="ghost" size="icon" className="size-8" disabled={i === stops.length - 1} onClick={() => swap(i, i + 1)} aria-label="Bajar"><ArrowDown /></Button>
-              <Button variant="ghost" size="icon" className="size-8" disabled={stops.length <= 2} onClick={() => setStops(stops.filter((_, k) => k !== i))} aria-label="Quitar el lugar"><X /></Button>
-            </li>
+            <React.Fragment key={`${s.id}-${i}`}>
+              <li className="flex items-center gap-1.5 rounded-lg bg-raised/60 py-1 pl-2.5 pr-1">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground tabular">{i + 1}</span>
+                <Input className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1.5" defaultValue={s.label} aria-label={`Nombre del lugar ${i + 1}`} onBlur={(e) => e.target.value !== s.label && setStops(stops.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
+                <Button variant="ghost" size="icon" className="size-8" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label="Subir"><ArrowUp /></Button>
+                <Button variant="ghost" size="icon" className="size-8" disabled={i === stops.length - 1} onClick={() => swap(i, i + 1)} aria-label="Bajar"><ArrowDown /></Button>
+                <Button variant="ghost" size="icon" className="size-8" disabled={stops.length <= 2} onClick={() => setStops(stops.filter((_, k) => k !== i))} aria-label="Quitar el lugar"><X /></Button>
+              </li>
+              {i < stops.length - 1 ? <LegRow leg={i} vehicle={spec.vehicles?.[i] ?? null} fallback={spec.transport} color={spec.color ?? null} onPick={(v) => setLeg(i, v)} /> : null}
+            </React.Fragment>
           ))}
         </ol>
         {addable.length > 0 ? (
@@ -100,24 +138,15 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
         ) : null}
       </Section>
 
-      <Section title="Quién viaja">
-        <div className="grid grid-cols-3 gap-1.5">
-          {TRANSPORTS.map((t) => (
-            <Tip key={t.value} label={t.label}>
-              <button
-                type="button"
-                aria-pressed={spec.transport === t.value}
-                aria-label={t.label}
-                onClick={() => change({ transport: t.value })}
-                className={cn('flex h-10 items-center justify-center gap-1.5 rounded-lg border text-sm transition-colors [&_svg]:size-4', spec.transport === t.value ? 'border-accent bg-accent/10 text-foreground' : 'border-border text-muted-foreground hover:bg-raised hover:text-foreground')}
-              >
-                {t.icon}
-                {t.label}
-              </button>
-            </Tip>
-          ))}
+      <Section title="Quién viaja" hint="Elige el vehículo de todo el viaje. Para un tramo distinto, usa el vehículo que hay entre dos lugares.">
+        <VehicleTiles value={spec.transport} color={spec.color ?? null} onPick={(id) => id && change({ transport: id as MapTransport })} />
+        <div className="space-y-1.5 pt-1">
+          <p className="text-xs text-muted-foreground">Color del vehículo</p>
+          <VehicleColorPicker value={spec.color ?? null} onChange={(hex) => change({ color: hex })} />
         </div>
       </Section>
+
+      <GpxSection session={session} />
 
       <Section title="Aspecto">
         <Segmented label="Aspecto del mapa" className="w-full [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1.5 [&>button]:text-[13px]" value={spec.style} onChange={(v) => change({ style: v })} options={MAP_STYLES} />

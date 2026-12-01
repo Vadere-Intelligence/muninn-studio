@@ -832,7 +832,8 @@ public static partial class Director
             var isVideo = m.Kind == ClipKind.Video;
             var aspectRatio = (double)m.Width / Math.Max(1, m.Height);
             var outputRatio = (double)options.Output.Width / options.Output.Height;
-            var fit = !isVideo ? Panoramas.FitFor(m.Width, m.Height, options.Output, Panoramas.Detect(m.Path, m.Width, m.Height)) : (Math.Abs((aspectRatio / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur);
+            var panorama = isVideo ? PanoramaModes.Off : Panoramas.Detect(m.Path, m.Width, m.Height);
+            var fit = !isVideo ? Panoramas.FitFor(m.Width, m.Height, options.Output, panorama) : (Math.Abs((aspectRatio / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur);
 
             var why = new List<string>();
             var inPoint = 0.0;
@@ -859,7 +860,7 @@ public static partial class Director
             KenBurns? kenBurns = null;
             if (!isVideo)
             {
-                kenBurns = MakeClipKenBurns(rng, style, m, fit, options.Output, insights?.Photo(m.Path), why);
+                kenBurns = MakeClipKenBurns(rng, style, m, fit, options.Output, insights?.Photo(m.Path), why, panorama);
                 if (insights?.Photo(m.Path) is { } insight)
                 {
                     why.InsertRange(0, insight.Reasons.Where(r => !r.StartsWith("excluded", StringComparison.Ordinal)));
@@ -881,6 +882,7 @@ public static partial class Director
                 Duration = duration,
                 Fit = fit,
                 KenBurns = kenBurns,
+                Panorama = panorama == PanoramaModes.Off ? null : panorama,
                 Transition = i < count - 1 ? new Transition { Name = names[i], Duration = d[i], Params = held[i]?.Params ?? new Dictionary<string, System.Text.Json.JsonElement>(), Locked = held[i] is not null } : null,
                 HasAudio = isVideo && m.HasAudio,
                 Volume = volume,

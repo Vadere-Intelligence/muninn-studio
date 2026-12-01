@@ -11,6 +11,8 @@ export interface UpdateOptions {
   durations?: Record<string, number | null>;
   shuffleTransitions?: number;
   style?: string;
+  /** Film theme to apply first (`none` takes the current one off). */
+  theme?: string;
 }
 
 export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing };

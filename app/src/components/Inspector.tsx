@@ -5,10 +5,13 @@ import { useState } from 'react';
 import { MapPanel } from '@/components/map/MapPanel';
 import { CollagePanel, CollagePicker } from '@/components/overlay/CollagePanel';
 import { OverlayPanel, type OverlayPanelProps } from '@/components/overlay/OverlayPanel';
+import { ThemePicker } from '@/components/ThemePicker';
 import { AutoTextSettings } from '@/components/text/AutoTextSettings';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
+import { PanoramaSection } from '@/components/inspector/PanoramaSection';
+import { MiniMapSection } from '@/components/map/GpxSection';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { SpeedSection } from '@/components/inspector/SpeedSection';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
@@ -21,6 +24,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
+import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Project, Style, TimeSetting } from '@/lib/types';
@@ -198,6 +202,9 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
           </Section>
         </>
       )}
+
+      {isVideo ? null : <PanoramaSection session={session} clip={first} />}
+      <MiniMapSection session={session} clipId={first.id} />
 
       {isVideo ? null : <LookSection session={session} ids={[first.id]} live={live} />}
 
@@ -384,13 +391,20 @@ function SettingsPanel({ session, onClose, onSelect, onVary, live }: { session: 
   const film = project.films[0]!;
   const style = (['soft', 'travel', 'energetic'].includes(project.style) ? project.style : 'soft') as Style;
   const timing = film.timing;
+  const themes = useThemes();
+  const theme = themes.find((t) => t.id === film.theme) ?? null;
   const retime = (change: Partial<typeof timing>): void => {
     const next = { ...timing, ...change };
     edit((p) => setTiming(p, next), { kind: 'retime', timing: next });
   };
   return (
     <Shell title="Ajustes de la película" onClose={onClose}>
-      <Section title="Estilo" hint={STYLE_HINT[style]}>
+      {themes.length > 0 ? (
+        <Section title="Estilo de la película" hint={theme ? theme.blurb : 'Cambia el ritmo, los rótulos y los colores de golpe. Luego lo puedes retocar todo.'}>
+          <ThemePicker compact themes={themes} value={film.theme ?? null} onChange={(id) => edit((p) => markTheme(p, id), { kind: 'update', options: { theme: id ?? 'none' } })} />
+        </Section>
+      ) : null}
+      <Section title="Ritmo" hint={theme ? `Lo decide el estilo «${theme.name}».` : STYLE_HINT[style]}>
         <Segmented
           label="Estilo"
           className="w-full [&>button]:flex-1"

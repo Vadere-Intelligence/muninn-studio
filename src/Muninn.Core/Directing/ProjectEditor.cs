@@ -110,9 +110,10 @@ public static class ProjectEditor
         var isVideo = media.Kind == ClipKind.Video;
         var aspect = (double)media.Width / Math.Max(1, media.Height);
         var outputRatio = (double)output.Width / output.Height;
-        var fit = isVideo ? (Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur) : Panoramas.FitFor(media.Width, media.Height, output, Panoramas.Detect(media.Path, media.Width, media.Height));
+        var panorama = isVideo ? PanoramaModes.Off : Panoramas.Detect(media.Path, media.Width, media.Height);
+        var fit = isVideo ? (Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur) : Panoramas.FitFor(media.Width, media.Height, output, panorama);
         var why = new List<string> { "Añadida por ti" };
-        var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why);
+        var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why, panorama);
         if (isVideo && media.HasAudio)
         {
             why.Add("original sound kept; the music ducks under it");
@@ -129,6 +130,7 @@ public static class ProjectEditor
             Duration = isVideo ? Director.Round(Math.Clamp(media.Duration, 1.0, 8.0)) : Director.Round(style.PaceSeconds),
             Fit = fit,
             KenBurns = kenBurns,
+            Panorama = panorama == PanoramaModes.Off ? null : panorama,
             Transition = new Transition { Name = Director.PickTransition(TransitionCatalog.Default, style, rng, null), Duration = DefaultTransition(style) },
             HasAudio = isVideo && media.HasAudio,
             Volume = isVideo && media.HasAudio ? 1.0 : 0.0,

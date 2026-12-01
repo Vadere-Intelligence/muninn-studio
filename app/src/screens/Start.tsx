@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { DEFAULT_SETTINGS, SettingsPanel, type Settings } from '@/components/SettingsPanel';
+import { ThemePicker } from '@/components/ThemePicker';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -11,6 +12,7 @@ import { baseName, clock, plural, songTitle } from '@/lib/format';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
+import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
@@ -69,6 +71,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const [folder, setFolder] = useState<string | null>(null);
   const [songs, setSongs] = useState<string[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const themes = useThemes();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -157,10 +160,12 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     if (!folder) {
       return;
     }
+    const theme = themes.find((t) => t.id === settings.theme) ?? null;
     onCreate({
       mediaFolder: folder,
       songs,
-      style: settings.style,
+      style: theme?.style ?? settings.style,
+      theme: theme?.id ?? null,
       seed: settings.seed,
       timing: { photoSeconds: settings.photoSeconds, transitionSeconds: settings.transitionSeconds, snapToBeat: true },
       intro: settings.intro ? 'auto' : 'off',
@@ -291,6 +296,16 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           </section>
         </div>
 
+        {themes.length > 0 ? (
+          <section aria-label="Estilo de la película" className="min-w-0">
+            <div className="mb-1 flex items-baseline gap-3">
+              <h2 className="font-display text-lg font-semibold tracking-tight">Elige un estilo</h2>
+              <span className="text-sm text-muted-foreground">{themes.find((t) => t.id === settings.theme)?.blurb ?? 'Opcional. Cambia el ritmo, los rótulos y los colores.'}</span>
+            </div>
+            <ThemePicker themes={themes} value={settings.theme} onChange={(id) => setSettings((s) => ({ ...s, theme: id }))} />
+          </section>
+        ) : null}
+
         <div className="flex items-center justify-between gap-4">
           <Popover>
             <Tip label="Estilo, tiempos y más">
@@ -301,7 +316,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               </PopoverTrigger>
             </Tip>
             <PopoverContent side="top">
-              <SettingsPanel value={settings} onChange={setSettings} />
+              <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((t) => t.id === settings.theme)?.name ?? null} />
             </PopoverContent>
           </Popover>
           <div className="flex items-center gap-5">
@@ -354,7 +369,7 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
         onClick={onChoose}
         aria-label={folder ? 'Cambiar la carpeta de fotos' : 'Elegir la carpeta de fotos'}
         className={cn(
-          'group relative block aspect-video max-h-[46vh] w-full overflow-hidden rounded-2xl border bg-surface text-left transition-[border-color,box-shadow] duration-200',
+          'group relative block aspect-video max-h-[38vh] w-full overflow-hidden rounded-2xl border bg-surface text-left transition-[border-color,box-shadow] duration-200',
           folder ? 'border-border' : 'border-dashed border-border hover:border-accent',
           active && 'border-accent shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]',
         )}

@@ -52,8 +52,13 @@ public sealed partial class AppMethods
         }
 
         project = theme is null ? FilmThemes.Clear(project) : FilmThemes.Apply(project, theme);
-        var shuffle = theme is null ? project.Seed + 1 : 7919L + (theme.Id.Aggregate(17L, (h, c) => (h * 31) + c) % 100000);
-        project = await NormalizeAndRetime(project, null, shuffle, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        project = await NormalizeAndRetime(project, null, ThemeShuffle(theme, project), null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
         return Reply(project);
+    }
+
+    /// <summary>Seed that makes the transitions be picked again for a theme (the same theme always gives the same picks).</summary>
+    private static long ThemeShuffle(FilmTheme? theme, Project project)
+    {
+        return theme is null ? project.Seed + 1 : 7919L + (theme.Id.Aggregate(17L, (h, c) => (h * 31) + c) % 100000);
     }
 }

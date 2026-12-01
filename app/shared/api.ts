@@ -40,6 +40,11 @@ export const RPC_METHODS = [
   'look.autoAll',
   'look.importLut',
   'look.upscaleInfo',
+  'gpx.import',
+  'gpx.clear',
+  'miniMap.set',
+  'theme.list',
+  'theme.apply',
 
   'audio.tools',
   'audio.import',
@@ -106,6 +111,8 @@ export interface MuninnApi {
   pickPhotos(): Promise<string[]>;
   /** Opens a .cube 3D LUT. */
   pickLut(): Promise<string | null>;
+  /** Opens a GPX track (a walk or a drive recorded with a phone or a watch). */
+  pickGpx(): Promise<string | null>;
   pickIsoPath(defaultName: string): Promise<string | null>;
   /** Opens an existing disc image (.iso) to burn it. */
   pickIsoFile(): Promise<string | null>;

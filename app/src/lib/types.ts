@@ -1,4 +1,4 @@
-import type { CollageSpec, Look, MapSpec, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
+import type { CollageSpec, Look, MapSpec, MapTransport, MiniMapCorner, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
 
 export type { CollageSpec, Look, MapSpec, OverlayItem, TextItem };
 
@@ -59,6 +59,10 @@ export interface Clip {
   map?: MapSpec | null;
   /** Collage clips only. */
   collage?: CollageSpec | null;
+  /** Photos and videos: a small map in a corner with the position along the GPX track. */
+  miniMap?: { corner: MiniMapCorner } | null;
+  /** Photos: how a panoramic photo is shown (`pan`, `sweep` for 360 degrees, `off` to show it whole); absent = from its shape. */
+  panorama?: 'pan' | 'sweep' | 'off' | null;
   place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
   takenAt?: string | null;
 }
@@ -170,6 +174,8 @@ export interface Intro {
   backdrop?: string | null;
   transition?: Transition | null;
   locked?: boolean;
+  /** Look of the text: classic, serif, script, cinema, typewriter or bold. */
+  style?: string | null;
 }
 
 export interface ExcludedMedia {
@@ -193,6 +199,8 @@ export interface Film {
   overlays?: OverlayItem[];
   autoText?: AutoTextSettings;
   map?: MapSettings;
+  /** Id of the film theme that is applied (Viaje, Boda...). */
+  theme?: string | null;
 }
 
 export interface CreditsSettings {
@@ -213,8 +221,11 @@ export interface AutoTextSettings {
 export interface MapSettings {
   mode: 'auto' | 'off';
   style: 'classic' | 'dark' | 'vintage';
-  transport: 'car' | 'plane' | 'walk' | 'train' | 'boat' | 'dot';
+  transport: MapTransport;
   onlineTiles: boolean;
+  color?: string | null;
+  /** The GPS track loaded from a GPX, as [lat, lon] or [lat, lon, unix seconds]. */
+  track?: number[][] | null;
 }
 
 export interface Project {
@@ -277,6 +288,8 @@ export interface NewProjectRequest {
   timing?: Timing;
   intro?: 'auto' | 'off';
   name?: string;
+  /** Film theme id (see `theme.list`); absent = none. */
+  theme?: string | null;
 }
 
 export interface Progress {

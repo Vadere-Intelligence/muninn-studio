@@ -1,0 +1,63 @@
+import { Sparkles } from 'lucide-react';
+import * as React from 'react';
+import { onColor, type ThemeInfo } from '@/lib/themes';
+import { cn } from '@/lib/utils';
+
+/** Animated thumbnail of a theme: a slow drifting picture in its colours with the theme's own title font. */
+export function ThemeThumb({ theme, label, className }: { theme: ThemeInfo; label?: string; className?: string }): React.JSX.Element {
+  const [a, b, accent] = theme.swatch;
+  const ink = onColor(a);
+  return (
+    <span aria-hidden="true" className={cn('relative block aspect-video w-full overflow-hidden rounded-lg', className)} style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>
+      <span className="theme-drift absolute inset-[-12%]" style={{ background: `radial-gradient(70% 90% at 25% 30%, ${b}, transparent 70%), radial-gradient(60% 80% at 80% 80%, ${a}, transparent 65%)` }} />
+      <span className="theme-glow absolute -right-1/4 -top-1/3 size-[75%] rounded-full blur-xl" style={{ background: `radial-gradient(circle, ${accent}, transparent 68%)` }} />
+      <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center" style={{ color: ink }}>
+        <span
+          className="max-w-full truncate text-[clamp(14px,1.6vw,22px)] leading-tight"
+          style={{ fontFamily: `"${theme.font}", "Plus Jakarta Sans", sans-serif`, fontWeight: 600, textShadow: ink === '#ffffff' ? '0 1px 8px rgba(0,0,0,0.45)' : '0 1px 6px rgba(255,255,255,0.35)' }}
+        >
+          {label ?? theme.name}
+        </span>
+        <span className="h-0.5 w-6 rounded-full" style={{ background: accent }} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * "Elige un estilo": one tile per theme (animated thumbnail) plus "Automático", which keeps Muninn's own choices.
+ * The row is optional: nothing has to be picked to make a film.
+ */
+export function ThemePicker({ themes, value, onChange, compact = false }: { themes: ThemeInfo[]; value: string | null; onChange: (id: string | null) => void; compact?: boolean }): React.JSX.Element {
+  return (
+    <div role="radiogroup" aria-label="Estilo de la película" className={cn('grid gap-2', compact ? 'grid-cols-3' : 'grid-cols-9')}>
+      <Tile selected={value === null} name="Automático" onClick={() => onChange(null)} title="Muninn elige el ritmo y los rótulos">
+        <span className="relative grid aspect-video w-full place-items-center rounded-lg border border-dashed border-border bg-raised text-muted-foreground">
+          <Sparkles className="size-5" />
+        </span>
+      </Tile>
+      {themes.map((t) => (
+        <Tile key={t.id} selected={value === t.id} name={t.name} onClick={() => onChange(t.id)} title={t.blurb}>
+          <ThemeThumb theme={t} />
+        </Tile>
+      ))}
+    </div>
+  );
+}
+
+function Tile({ selected, name, title, onClick, children }: { selected: boolean; name: string; title: string; onClick: () => void; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={name}
+      title={title}
+      onClick={onClick}
+      className={cn('group flex min-w-0 flex-col gap-1.5 rounded-xl p-1.5 text-left outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-accent', selected ? 'bg-accent/15 shadow-[0_0_0_2px_var(--accent)]' : 'hover:bg-raised')}
+    >
+      {children}
+      <span className={cn('truncate px-0.5 text-[13px] font-medium', selected ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{name}</span>
+    </button>
+  );
+}

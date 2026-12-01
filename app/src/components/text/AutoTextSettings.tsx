@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Section } from '@/components/inspector/parts';
+import { GpxSection } from '@/components/map/GpxSection';
 import { MAP_STYLES } from '@/components/map/MapPanel';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -119,6 +120,7 @@ export function AutoTextSettings({ session }: { session: Session }): React.JSX.E
           <Switch checked={map.onlineTiles} onCheckedChange={(on) => applyMap({ onlineTiles: on })} aria-label="Mapa detallado con internet" />
         </label>
       </Section>
+      <GpxSection session={session} />
     </div>
   );
 }

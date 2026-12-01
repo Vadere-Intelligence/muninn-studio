@@ -42,7 +42,8 @@ public sealed partial class AppMethods
         var result = await Task.Run(
             () => GpxMap.Apply(p.Project, track, (lat, lon) => geocoder?.Find(lat, lon) is { } near ? new ClipPlace(near.Name, near.Region, near.CountryCode) : null),
             ctx.Cancellation).ConfigureAwait(false);
-        var reply = Reply(result.Project);
+        var fitted = await NormalizeAndRetime(result.Project, null, null, null, true, ctx.Cancellation).ConfigureAwait(false);
+        var reply = Reply(fitted);
         return new { project = reply.Project, plan = reply.Plan, summary = new { name = track.Name, points = result.Points, km = result.Km, hasTimes = result.HasTimes, placed = result.Placed, timed = result.Timed } };
     }
 

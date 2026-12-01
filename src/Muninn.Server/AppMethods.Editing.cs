@@ -16,7 +16,8 @@ public sealed record WaveformParams(string File, int Buckets = 400);
 
 public sealed record InfoParams(string Path);
 
-public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true);
+/// <param name="Theme">A film theme id to apply first (see <c>theme.list</c>), or <c>none</c> to take the current one off. Null leaves the theme as it is.</param>
+public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null);
 
 public sealed record ProjectOnlyParams(Project Project);
 
@@ -251,7 +252,21 @@ public sealed partial class AppMethods
     private async Task<object?> UpdateProject(RpcContext ctx)
     {
         var p = ctx.Get<UpdateParams>();
-        var project = await NormalizeAndRetime(p.Project, p.Durations, p.ShuffleTransitions, p.Style, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        var start = p.Project;
+        var shuffle = p.ShuffleTransitions;
+        if (p.Theme is not null)
+        {
+            var theme = FilmThemes.Find(p.Theme);
+            if (theme is null && !string.Equals(p.Theme, "none", StringComparison.Ordinal))
+            {
+                throw new RpcException(-32602, $"No conozco el estilo «{p.Theme}».");
+            }
+
+            start = theme is null ? FilmThemes.Clear(start) : FilmThemes.Apply(start, theme);
+            shuffle ??= ThemeShuffle(theme, start);
+        }
+
+        var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
         return Reply(project);
     }
 

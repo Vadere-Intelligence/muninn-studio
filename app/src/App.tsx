@@ -41,7 +41,7 @@ function requestFor(project: Project): NewProjectRequest | null {
   if (!film || !folder || songs.length === 0) {
     return null;
   }
-  return { mediaFolder: folder, songs: [...new Set(songs)], style: project.style as NewProjectRequest['style'], seed: project.seed, timing: film.timing, name: project.name === introTitle(film.intro) ? undefined : project.name };
+  return { mediaFolder: folder, songs: [...new Set(songs)], style: project.style as NewProjectRequest['style'], seed: project.seed, timing: film.timing, theme: film.theme ?? null, name: project.name === introTitle(film.intro) ? undefined : project.name };
 }
 
 function preparePreview(project: Project, onProgress: Parameters<typeof rpc>[2]): { promise: Promise<PreviewReply>; cancel: () => void } {
