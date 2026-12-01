@@ -1,0 +1,162 @@
+using System.Globalization;
+using System.Text;
+using Muninn.Core.Model;
+
+namespace Muninn.Core.Audio;
+
+/// <summary>One sound or song of the optional library (<c>~/projects/photostory-tools/library</c>, made by <c>tools/setup-audio-library.sh</c>).</summary>
+public sealed record LibraryItem
+{
+    public required string Id { get; init; }
+
+    /// <summary><c>music</c>, <c>effect</c> or <c>ambience</c>.</summary>
+    public required string Kind { get; init; }
+    public string Title { get; init; } = "";
+    public string TitleEs { get; init; } = "";
+    public string Category { get; init; } = "";
+    public string CategoryEs { get; init; } = "";
+    public List<string> Tags { get; init; } = new();
+    public required string File { get; init; }
+    public double Duration { get; init; }
+    public string License { get; init; } = "";
+    public string Author { get; init; } = "";
+    public string Source { get; init; } = "";
+
+    /// <summary>Attribution line to print in the credits; empty for CC0 and public domain.</summary>
+    public string Credit { get; init; } = "";
+}
+
+public sealed record LibraryManifest
+{
+    public int Version { get; init; } = 1;
+    public List<LibraryItem> Items { get; init; } = new();
+}
+
+public sealed class AudioLibrary
+{
+    private readonly string _directory;
+
+    public AudioLibrary(string? directory = null)
+    {
+        _directory = directory ?? AudioTools.LibraryDirectory();
+    }
+
+    public string Folder => _directory;
+
+    public bool Installed => File.Exists(Path.Combine(_directory, "manifest.json"));
+
+    public IReadOnlyList<LibraryItem> Items()
+    {
+        var path = Path.Combine(_directory, "manifest.json");
+        if (!File.Exists(path))
+        {
+            return Array.Empty<LibraryItem>();
+        }
+
+        var manifest = ProjectJson.Deserialize<LibraryManifest>(File.ReadAllText(path));
+        return manifest.Items.Where(i => File.Exists(FilePath(i))).ToList();
+    }
+
+    public string FilePath(LibraryItem item)
+    {
+        var full = Path.GetFullPath(Path.Combine(_directory, item.File));
+        // A manifest cannot point outside the library folder.
+        return full.StartsWith(Path.GetFullPath(_directory) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : string.Empty;
+    }
+
+    public LibraryItem? Find(string id)
+    {
+        return Items().FirstOrDefault(i => i.Id == id);
+    }
+
+    /// <summary>Items that match the words of <paramref name="query"/> (title, tags, category, in Spanish or English; accents and case ignored), best first.</summary>
+    public IReadOnlyList<LibraryItem> Search(string? query, string? kind = null, string? category = null)
+    {
+        var items = Items().Where(i => kind is null || kind == "any" || i.Kind == kind || (kind == "sound" && i.Kind != "music")).ToList();
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            items = items.Where(i => i.Category == category).ToList();
+        }
+
+        var words = Fold(query ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return items.OrderBy(i => i.TitleEs, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        return items
+            .Select(i => (Item: i, Score: Score(i, words)))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Item.TitleEs, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.Item)
+            .ToList();
+    }
+
+    private static int Score(LibraryItem item, string[] words)
+    {
+        var title = Fold(item.TitleEs + " " + item.Title);
+        var tags = Fold(string.Join(' ', item.Tags));
+        var other = Fold(item.CategoryEs + " " + item.Category + " " + item.Author);
+        var score = 0;
+        foreach (var w in words)
+        {
+            var s = (title.Contains(w, StringComparison.Ordinal) ? 6 : 0) + (tags.Contains(w, StringComparison.Ordinal) ? 4 : 0) + (other.Contains(w, StringComparison.Ordinal) ? 2 : 0);
+            if (s == 0)
+            {
+                return 0;
+            }
+
+            score += s;
+        }
+
+        return score;
+    }
+
+    /// <summary>Lower case without accents.</summary>
+    public static string Fold(string text)
+    {
+        var d = text.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(d.Length);
+        foreach (var c in d)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(char.ToLowerInvariant(c));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>The clip a library effect becomes on a track.</summary>
+    public static AudioClip ToClip(LibraryItem item, string filePath, double start, string id)
+    {
+        return new AudioClip
+        {
+            Id = id,
+            File = filePath,
+            Start = Math.Round(start, 3),
+            Duration = Math.Round(item.Duration, 3),
+            Label = string.IsNullOrWhiteSpace(item.TitleEs) ? item.Title : item.TitleEs,
+            Origin = AudioOrigin.Library,
+            LibraryId = item.Id,
+            Credit = string.IsNullOrWhiteSpace(item.Credit) ? null : item.Credit,
+            FadeIn = 0.01,
+            FadeOut = item.Kind == "ambience" ? Math.Min(1.5, item.Duration / 3) : 0.02,
+        };
+    }
+
+    public static Song ToSong(LibraryItem item, string filePath)
+    {
+        return new Song
+        {
+            File = filePath,
+            Duration = Math.Round(item.Duration, 3),
+            Title = string.IsNullOrWhiteSpace(item.TitleEs) ? item.Title : item.TitleEs,
+            Artist = item.Author,
+            LibraryId = item.Id,
+            Credit = string.IsNullOrWhiteSpace(item.Credit) ? null : item.Credit,
+        };
+    }
+}

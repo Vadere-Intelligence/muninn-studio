@@ -23,6 +23,11 @@ public static class Program
         root.Subcommands.Add(DiscCommand.Build());
         root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(BuildRender());
+        foreach (var command in AudioCommands.Build())
+        {
+            root.Subcommands.Add(command);
+        }
+
         root.Subcommands.Add(BuildTransitions());
         var parse = root.Parse(args);
         return await parse.InvokeAsync().ConfigureAwait(false);

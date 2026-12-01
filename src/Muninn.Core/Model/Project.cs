@@ -58,7 +58,32 @@ public enum AudioTrackKind
     Music,
     Original,
     Voice,
+
+    /// <summary>Sound effects and ambiences (clips placed on the timeline like the voice).</summary>
+    Effects,
 }
+
+/// <summary>Where an audio clip came from (the app shows a different icon and offers different edits for each).</summary>
+public enum AudioOrigin
+{
+    /// <summary>A file the user brought.</summary>
+    Import,
+
+    /// <summary>Recorded with the microphone in the app.</summary>
+    Recording,
+
+    /// <summary>Made from text by the local voice (Piper).</summary>
+    Speech,
+
+    /// <summary>Taken from the music and effects library.</summary>
+    Library,
+}
+
+/// <summary>A volume keyframe: <see cref="Gain"/> (a multiplier, 1 = unchanged) at <see cref="Time"/> seconds. Straight lines join the points.</summary>
+public sealed record VolumePoint(double Time, double Gain);
+
+/// <summary>Part of a song that repeats: playing runs from the song's <c>in</c> to <see cref="End"/>, jumps back to <see cref="Start"/> and goes on until the song's length is filled.</summary>
+public sealed record LoopRange(double Start, double End);
 
 public enum Easing
 {
@@ -260,15 +285,64 @@ public sealed record Song
     public string? Title { get; init; }
     public string? Artist { get; init; }
     public double? Bpm { get; init; }
+
+    /// <summary>Volume of this song (multiplier, 1 = as it is).</summary>
+    public double Volume { get; init; } = 1.0;
+
+    /// <summary>Seconds of fade at the start and the end of this song (0 = none).</summary>
+    public double FadeIn { get; init; }
+    public double FadeOut { get; init; }
+
+    /// <summary>Volume keyframes in seconds from the start of the song (as played, after trimming).</summary>
+    public List<VolumePoint> Envelope { get; init; } = new();
+
+    /// <summary>A section of the song that repeats to fill <see cref="Duration"/>.</summary>
+    public LoopRange? Loop { get; init; }
+
+    /// <summary>Library id, when the song was taken from the library.</summary>
+    public string? LibraryId { get; init; }
+
+    /// <summary>Attribution line to print in the credits (CC BY music); null when none is needed.</summary>
+    public string? Credit { get; init; }
 }
 
-public sealed record VoiceClip
+/// <summary>A piece of sound placed on the timeline of a voice or effects track.</summary>
+public sealed record AudioClip
 {
+    public string Id { get; init; } = "";
     public required string File { get; init; }
 
     /// <summary>Position on the film timeline, in seconds.</summary>
     public required double Start { get; init; }
     public double Volume { get; init; } = 1.0;
+
+    /// <summary>Start offset inside the file, in seconds.</summary>
+    public double In { get; init; }
+
+    /// <summary>Played length in seconds. 0 = from <see cref="In"/> to the end of the file (the fade out then needs the length, so the app always fills it in).</summary>
+    public double Duration { get; init; }
+    public double FadeIn { get; init; }
+    public double FadeOut { get; init; }
+
+    /// <summary>Volume keyframes in seconds from the start of the clip.</summary>
+    public List<VolumePoint> Envelope { get; init; } = new();
+
+    public string? Label { get; init; }
+    public AudioOrigin Origin { get; init; } = AudioOrigin.Import;
+
+    /// <summary>The text that made this clip (<see cref="AudioOrigin.Speech"/>), so it can be edited and spoken again.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Voice id of a spoken clip.</summary>
+    public string? Voice { get; init; }
+
+    /// <summary>Reduce background noise (RNNoise).</summary>
+    public bool Denoise { get; init; }
+
+    /// <summary>Voice preset: <c>voice-clear</c> or <c>warm</c> (see <see cref="AudioFx"/>). Null = untouched.</summary>
+    public string? Enhance { get; init; }
+    public string? LibraryId { get; init; }
+    public string? Credit { get; init; }
 }
 
 public sealed record AudioTrack
@@ -283,8 +357,23 @@ public sealed record AudioTrack
     /// <summary>Music only: crossfade between consecutive songs, in seconds.</summary>
     public double Crossfade { get; init; }
 
-    /// <summary>Voice only.</summary>
-    public List<VoiceClip> Clips { get; init; } = new();
+    /// <summary>Voice and effects: the pieces placed on the timeline.</summary>
+    public List<AudioClip> Clips { get; init; } = new();
+
+    /// <summary>The track is silent in the film (and in the preview).</summary>
+    public bool Muted { get; init; }
+
+    /// <summary>Only the tracks marked solo are heard (all of them when none is).</summary>
+    public bool Solo { get; init; }
+
+    /// <summary>Volume keyframes of the whole track in seconds of film time.</summary>
+    public List<VolumePoint> Envelope { get; init; } = new();
+
+    /// <summary>Reduce background noise of the whole track (the original sound of the videos, a voice track).</summary>
+    public bool Denoise { get; init; }
+
+    /// <summary>Voice preset for the whole track (see <see cref="AudioFx"/>).</summary>
+    public string? Enhance { get; init; }
 }
 
 public sealed record Ducking
@@ -296,6 +385,48 @@ public sealed record Ducking
     public double Ratio { get; init; } = 12;
     public double AttackMs { get; init; } = 30;
     public double ReleaseMs { get; init; } = 700;
+
+    /// <summary>What makes the music go down: the voice track, the original sound of the videos and the effects.</summary>
+    public bool Voice { get; init; } = true;
+    public bool Original { get; init; } = true;
+    public bool Effects { get; init; }
+}
+
+/// <summary>One subtitle, in film time. <see cref="Words"/> (when known) lets the highlighted-word style follow the speech.</summary>
+public sealed record SubtitleCue
+{
+    public string Id { get; init; } = "";
+    public required double Start { get; init; }
+    public required double End { get; init; }
+    public required string Text { get; init; }
+    public List<SubtitleWord> Words { get; init; } = new();
+}
+
+public sealed record SubtitleWord(string Text, double Start, double End);
+
+public sealed record SubtitleStyle
+{
+    /// <summary>Text height as a percentage of the picture height.</summary>
+    public double Size { get; init; } = 5.2;
+
+    /// <summary><c>bottom</c> or <c>top</c>.</summary>
+    public string Position { get; init; } = "bottom";
+
+    /// <summary>Dark band behind the text.</summary>
+    public bool Background { get; init; } = true;
+
+    /// <summary>The word being said lights up.</summary>
+    public bool Highlight { get; init; }
+}
+
+/// <summary>The subtitles of a film. <see cref="Burn"/> paints them on the picture; otherwise the MP4 carries them as a track that players can switch on and off.</summary>
+public sealed record SubtitleTrack
+{
+    public bool Enabled { get; init; } = true;
+    public bool Burn { get; init; }
+    public string Language { get; init; } = "es";
+    public SubtitleStyle Style { get; init; } = new();
+    public List<SubtitleCue> Cues { get; init; } = new();
 }
 
 /// <param name="Song">Music file the chapter was made for (one chapter per song); null for chapters that follow the pictures (day / place / theme).</param>
@@ -365,6 +496,9 @@ public sealed record Film
     public required string Name { get; init; }
     public FilmTracks Tracks { get; init; } = new();
     public Ducking Ducking { get; init; } = new();
+
+    /// <summary>Subtitles (spoken text or typed by hand). Null = none.</summary>
+    public SubtitleTrack? Subtitles { get; init; }
     public List<Chapter> Chapters { get; init; } = new();
     public List<TextOverlay> Titles { get; init; } = new();
 

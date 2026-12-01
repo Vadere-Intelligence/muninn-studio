@@ -58,11 +58,24 @@ public static class AudioMixer
         return v.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Tracks that are heard: not muted and, when any track is marked solo, only the solo ones.</summary>
+    public static IEnumerable<AudioTrack> Audible(Film film)
+    {
+        var anySolo = film.Tracks.Audio.Any(t => t.Solo && !t.Muted);
+        return film.Tracks.Audio.Where(t => !t.Muted && (!anySolo || t.Solo));
+    }
+
     /// <summary>True when the film has sound other than music (a video clip with audio that is not muted, or voice clips).</summary>
     public static bool HasOriginalSound(Film film)
     {
-        return film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0)
-            || film.Tracks.Audio.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
+        var audible = Audible(film).ToList();
+        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0))
+            || audible.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
+    }
+
+    private static string Chain(params string?[] parts)
+    {
+        return string.Join(',', parts.Where(p => !string.IsNullOrEmpty(p)));
     }
 
     /// <param name="loudness">Target of the final <c>loudnorm</c> (default: -16 LUFS, one dynamic pass, as used by the preview).</param>
@@ -81,19 +94,19 @@ public static class AudioMixer
         }
 
         const string Normalise = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+        var audible = Audible(film).ToList();
 
         // ---- music ----
         var musicLabels = new List<string>();
         var trackNumber = 0;
-        foreach (var track in film.Tracks.Audio.Where(t => kind == AudioMix.Full && t.Kind == AudioTrackKind.Music && t.Songs.Count > 0))
+        foreach (var track in audible.Where(t => kind == AudioMix.Full && t.Kind == AudioTrackKind.Music && t.Songs.Count > 0))
         {
             var segment = new List<string>();
             for (var j = 0; j < track.Songs.Count; j++)
             {
-                var song = track.Songs[j];
-                var input = AddInput(song.File);
-                filters.Add($"[{input}:a]atrim=start={F(song.In)}:duration={F(song.Duration)},asetpts=PTS-STARTPTS,{Normalise}[m{trackNumber}s{j}]");
-                segment.Add($"m{trackNumber}s{j}");
+                var label = $"m{trackNumber}s{j}";
+                AddSong(filters, track.Songs[j], label, AddInput, Normalise);
+                segment.Add(label);
             }
 
             var current = segment[0];
@@ -112,30 +125,22 @@ public static class AudioMixer
                 current = next;
             }
 
-            var label = $"music{trackNumber}";
-            filters.Add($"[{current}]volume={F(track.Volume)}[{label}]");
-            musicLabels.Add(label);
+            var musicLabel = $"music{trackNumber}";
+            filters.Add($"[{current}]{Chain($"volume={F(track.Volume)}", AudioFx.Envelope(track.Envelope), AudioFx.Clean(track.Denoise, track.Enhance))}[{musicLabel}]");
+            musicLabels.Add(musicLabel);
             trackNumber++;
         }
 
-        string? music = null;
-        if (musicLabels.Count == 1)
-        {
-            music = musicLabels[0];
-        }
-        else if (musicLabels.Count > 1)
-        {
-            filters.Add($"{string.Concat(musicLabels.Select(l => $"[{l}]"))}amix=inputs={musicLabels.Count}:normalize=0:duration=longest[musicmix]");
-            music = "musicmix";
-        }
+        var music = MixLabels(filters, musicLabels, "musicmix");
 
         // ---- original sound of the video clips ----
         string? original = null;
-        var originalTrack = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Original);
+        var originalTrack = audible.FirstOrDefault(t => t.Kind == AudioTrackKind.Original);
         if (originalTrack is not null)
         {
             var labels = new List<string>();
             var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0).ToList();
+            var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance);
             foreach (var (clip, planned) in clips)
             {
                 var input = AddInput(clip.Source);
@@ -145,64 +150,87 @@ public static class AudioMixer
                 var label = $"o{labels.Count}";
                 var fade = Math.Min(0.2, duration / 4);
                 filters.Add(
-                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration)},asetpts=PTS-STARTPTS,{Normalise},volume={F(volume)}," +
+                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration)},asetpts=PTS-STARTPTS,{Normalise},{Chain(clean, $"volume={F(volume)}")}," +
                     $"afade=t=in:d={F(fade)},afade=t=out:st={F(duration - fade)}:d={F(fade)},adelay={delay}|{delay}[{label}]");
                 labels.Add(label);
             }
 
             original = MixLabels(filters, labels, "original");
-        }
-
-        // ---- voice ----
-        string? voice = null;
-        var voiceLabels = new List<string>();
-        foreach (var vt in film.Tracks.Audio.Where(t => t.Kind == AudioTrackKind.Voice))
-        {
-            foreach (var vc in vt.Clips)
+            if (original is not null && AudioFx.Envelope(originalTrack.Envelope) is { } originalEnvelope)
             {
-                var input = AddInput(vc.File);
-                var delay = (int)Math.Round(vc.Start * 1000);
-                var label = $"v{voiceLabels.Count}";
-                filters.Add($"[{input}:a]asetpts=PTS-STARTPTS,{Normalise},volume={F(vc.Volume * vt.Volume)},adelay={delay}|{delay}[{label}]");
-                voiceLabels.Add(label);
+                filters.Add($"[{original}]{originalEnvelope}[originalenv]");
+                original = "originalenv";
             }
         }
 
-        voice = MixLabels(filters, voiceLabels, "voice");
-
-        string? bus = null;
-        if (original is not null && voice is not null)
-        {
-            filters.Add($"[{original}][{voice}]amix=inputs=2:normalize=0:duration=longest[bus]");
-            bus = "bus";
-        }
-        else
-        {
-            bus = original ?? voice;
-        }
+        // ---- voice and effects: clips placed on the timeline ----
+        var voice = ClipTracks(filters, audible, AudioTrackKind.Voice, "voice", AddInput, Normalise);
+        var effects = kind == AudioMix.Full ? ClipTracks(filters, audible, AudioTrackKind.Effects, "fx", AddInput, Normalise) : null;
 
         // ---- ducking and final mix ----
-        string? mix;
-        if (music is not null && bus is not null)
+        var others = new List<(string Label, bool Key)>();
+        if (original is not null)
         {
-            if (film.Ducking.Enabled)
+            others.Add((original, film.Ducking.Original));
+        }
+
+        if (voice is not null)
+        {
+            others.Add((voice, film.Ducking.Voice));
+        }
+
+        if (effects is not null)
+        {
+            others.Add((effects, film.Ducking.Effects));
+        }
+
+        string? mix;
+        if (music is not null && others.Count > 0)
+        {
+            var mixInputs = new List<string>();
+            var keys = new List<string>();
+            foreach (var (label, isKey) in others)
             {
-                var d = film.Ducking;
-                filters.Add($"[{bus}]asplit=2[buskey][busmix]");
-                filters.Add(
-                    $"[{music}][buskey]sidechaincompress=threshold={F(d.Threshold)}:ratio={F(d.Ratio)}:attack={F(d.AttackMs)}:release={F(d.ReleaseMs)}:makeup=1[ducked]");
-                filters.Add("[ducked][busmix]amix=inputs=2:normalize=0:duration=longest[mix]");
-            }
-            else
-            {
-                filters.Add($"[{music}][{bus}]amix=inputs=2:normalize=0:duration=longest[mix]");
+                if (film.Ducking.Enabled && isKey)
+                {
+                    filters.Add($"[{label}]asplit=2[{label}key][{label}mix]");
+                    keys.Add($"{label}key");
+                    mixInputs.Add($"{label}mix");
+                }
+                else
+                {
+                    mixInputs.Add(label);
+                }
             }
 
+            var musicOut = music;
+            if (keys.Count > 0)
+            {
+                var d = film.Ducking;
+                var key = keys[0];
+                if (keys.Count > 1)
+                {
+                    filters.Add($"{string.Concat(keys.Select(k => $"[{k}]"))}amix=inputs={keys.Count}:normalize=0:duration=longest[duckkey]");
+                    key = "duckkey";
+                }
+
+                // The side chain ends with its shortest input: pad the key to the film's length so the music is not cut where the voice stops.
+                filters.Add($"[{key}]apad=whole_dur={F(total)}[duckpad]");
+                filters.Add($"[{music}][duckpad]sidechaincompress=threshold={F(d.Threshold)}:ratio={F(d.Ratio)}:attack={F(d.AttackMs)}:release={F(d.ReleaseMs)}:makeup=1[ducked]");
+                musicOut = "ducked";
+            }
+
+            var all = new[] { musicOut }.Concat(mixInputs).ToList();
+            filters.Add($"{string.Concat(all.Select(l => $"[{l}]"))}amix=inputs={all.Count}:normalize=0:duration=longest[mix]");
             mix = "mix";
+        }
+        else if (music is null && others.Count > 1)
+        {
+            mix = MixLabels(filters, others.Select(o => o.Label).ToList(), "bus");
         }
         else
         {
-            mix = music ?? bus;
+            mix = music ?? others.FirstOrDefault().Label;
         }
 
         var fadeOut = Math.Clamp(Math.Max(film.FadeOut, 3.0), 0.5, Math.Max(0.5, total / 4));
@@ -236,6 +264,75 @@ public static class AudioMixer
 
         args.AddRange(new[] { "-filter_complex", string.Join(";", filters), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", outputPath });
         return args;
+    }
+
+    private static void AddSong(List<string> filters, Song song, string label, Func<string, int> addInput, string normalise)
+    {
+        var shaping = Chain(song.Volume is > 0.999 and < 1.001 ? null : $"volume={F(song.Volume)}", AudioFx.Envelope(song.Envelope), string.Join(',', AudioFx.Fades(song.FadeIn, song.FadeOut, song.Duration)));
+        if (song.Loop is { } loop && loop.End > loop.Start + 0.25 && loop.End > song.In + 0.25 && song.Duration > loop.End - song.In + 0.01)
+        {
+            // Play from the start point to the end of the loop, then repeat the loop section until the song's length is filled.
+            var start = Math.Max(song.In, loop.Start);
+            var head = loop.End - song.In;
+            var body = loop.End - start;
+            var repeats = (int)Math.Ceiling((song.Duration - head) / body);
+            var parts = new List<string>();
+            var firstInput = addInput(song.File);
+            filters.Add($"[{firstInput}:a]atrim=start={F(song.In)}:end={F(loop.End)},asetpts=PTS-STARTPTS,{normalise},afade=t=out:st={F(Math.Max(0, head - 0.03))}:d=0.03[{label}h]");
+            parts.Add($"{label}h");
+            for (var k = 0; k < repeats; k++)
+            {
+                var input = addInput(song.File);
+                filters.Add($"[{input}:a]atrim=start={F(start)}:end={F(loop.End)},asetpts=PTS-STARTPTS,{normalise},afade=t=in:d=0.03,afade=t=out:st={F(Math.Max(0, body - 0.03))}:d=0.03[{label}l{k}]");
+                parts.Add($"{label}l{k}");
+            }
+
+            filters.Add($"{string.Concat(parts.Select(l => $"[{l}]"))}concat=n={parts.Count}:v=0:a=1,{Chain($"atrim=end={F(song.Duration)}", "asetpts=PTS-STARTPTS", shaping)}[{label}]");
+            return;
+        }
+
+        var inputIndex = addInput(song.File);
+        filters.Add($"[{inputIndex}:a]atrim=start={F(song.In)}:duration={F(song.Duration)},asetpts=PTS-STARTPTS,{Chain(normalise, shaping)}[{label}]");
+    }
+
+    /// <summary>The clips of all audible tracks of a kind, placed on the timeline and mixed into one stream (null when there are none).</summary>
+    private static string? ClipTracks(List<string> filters, List<AudioTrack> audible, AudioTrackKind kind, string name, Func<string, int> addInput, string normalise)
+    {
+        var trackLabels = new List<string>();
+        var number = 0;
+        foreach (var track in audible.Where(t => t.Kind == kind && t.Clips.Count > 0))
+        {
+            var labels = new List<string>();
+            foreach (var clip in track.Clips)
+            {
+                var input = addInput(clip.File);
+                var delay = (int)Math.Round(Math.Max(0, clip.Start) * 1000);
+                var label = $"{name}{number}c{labels.Count}";
+                var trim = clip.Duration > 0.01 || clip.In > 0.001
+                    ? $"atrim=start={F(clip.In)}{(clip.Duration > 0.01 ? $":duration={F(clip.Duration)}" : string.Empty)},asetpts=PTS-STARTPTS"
+                    : "asetpts=PTS-STARTPTS";
+                var fades = string.Join(',', AudioFx.Fades(clip.FadeIn, clip.FadeOut, clip.Duration));
+                filters.Add(
+                    $"[{input}:a]{Chain(trim, normalise, AudioFx.Clean(clip.Denoise || track.Denoise, clip.Enhance ?? track.Enhance), $"volume={F(clip.Volume * track.Volume)}", AudioFx.Envelope(clip.Envelope), fades, $"adelay={delay}|{delay}")}[{label}]");
+                labels.Add(label);
+            }
+
+            var mixed = MixLabels(filters, labels, $"{name}{number}");
+            if (mixed is not null && AudioFx.Envelope(track.Envelope) is { } envelope)
+            {
+                filters.Add($"[{mixed}]{envelope}[{name}{number}env]");
+                mixed = $"{name}{number}env";
+            }
+
+            if (mixed is not null)
+            {
+                trackLabels.Add(mixed);
+            }
+
+            number++;
+        }
+
+        return MixLabels(filters, trackLabels, name);
     }
 
     private static string? MixLabels(List<string> filters, List<string> labels, string name)

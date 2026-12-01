@@ -183,15 +183,14 @@ public static class RenderPipeline
         // 3. mux with chapters.
         var metaPath = System.IO.Path.Combine(workDir, $"{film.Id}.ffmetadata");
         File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
+        var subtitles = await SubtitleOutput.PrepareAsync(film, plan, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
+        var muxArgs = BuildMuxArgs(subtitles, audioPath, metaPath, outputFull);
         await ProcessRunner.RunCheckedAsync(
             "ffmpeg",
-            new[]
-            {
-                "-v", "error", "-y", "-i", videoPath, "-i", audioPath, "-i", metaPath,
-                "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "2", "-map_chapters", "2",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", outputFull,
-            },
+            muxArgs,
             cancellationToken: ct).ConfigureAwait(false);
+
+        subtitles.Cleanup();
 
         // 4. chapters.json for the Blu-ray step.
         var chaptersPath = System.IO.Path.ChangeExtension(outputFull, ".chapters.json");
@@ -212,6 +211,25 @@ public static class RenderPipeline
             WorkAudioPath = options.KeepWork ? audioPath : null,
             Plan = plan,
         };
+    }
+
+    /// <summary>The ffmpeg arguments of the final mux: picture, soundtrack, chapters and (when the film has them and they are not burnt in) a subtitle track.</summary>
+    public static List<string> BuildMuxArgs(SubtitleOutput subtitles, string audioPath, string metaPath, string outputFull)
+    {
+        var args = new List<string> { "-v", "error", "-y", "-i", subtitles.Video, "-i", audioPath, "-i", metaPath };
+        if (subtitles.SoftSrt is not null)
+        {
+            args.AddRange(new[] { "-i", subtitles.SoftSrt });
+        }
+
+        args.AddRange(new[] { "-map", "0:v:0", "-map", "1:a:0" });
+        if (subtitles.SoftSrt is not null)
+        {
+            args.AddRange(new[] { "-map", "3:s:0", "-c:s", "mov_text", "-metadata:s:s:0", $"language={subtitles.Language}", "-disposition:s:0", "default" });
+        }
+
+        args.AddRange(new[] { "-map_metadata", "2", "-map_chapters", "2", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", outputFull });
+        return args;
     }
 
     public static string BuildFfMetadata(Film film, double duration)

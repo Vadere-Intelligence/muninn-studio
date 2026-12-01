@@ -81,13 +81,14 @@ public sealed partial class AppMethods
         RegisterLooks(rpc);
         RegisterDisc(rpc);
         RegisterBurn(rpc);
+        RegisterAudio(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }
 
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), items };
+        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).ToList() };
     }
 
     private static Film FirstFilm(Project project)

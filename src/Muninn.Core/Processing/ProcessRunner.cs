@@ -15,15 +15,17 @@ public static class ProcessRunner
         Action<string>? onStdOutLine = null,
         IDictionary<string, string>? environment = null,
         string? workingDirectory = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? standardInput = null)
     {
         var info = new ProcessStartInfo(fileName)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = false,
+            RedirectStandardInput = standardInput is not null,
             UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8,
+            StandardInputEncoding = standardInput is not null ? new UTF8Encoding(false) : null,
             StandardErrorEncoding = Encoding.UTF8,
         };
         if (workingDirectory is not null)
@@ -75,6 +77,19 @@ public static class ProcessRunner
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        if (standardInput is not null)
+        {
+            try
+            {
+                await process.StandardInput.WriteAsync(standardInput).ConfigureAwait(false);
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+                // the tool exited before reading everything: its exit code says what happened
+            }
+        }
+
         using var registration = cancellationToken.Register(() =>
         {
             try

@@ -20,6 +20,23 @@ public static class Retimer
         return project with { Films = films };
     }
 
+    /// <summary>The beat grid of a song that starts <paramref name="start"/> seconds into its file (a trimmed start): beat times count from where the song is heard.</summary>
+    internal static BeatAnalysis ShiftBeats(BeatAnalysis analysis, double start)
+    {
+        if (start <= 0.001)
+        {
+            return analysis;
+        }
+
+        return analysis with
+        {
+            Beats = analysis.Beats.Select(b => Math.Round(b - start, 4)).Where(b => b >= 0).ToArray(),
+            Downbeats = analysis.Downbeats.Select(b => Math.Round(b - start, 4)).Where(b => b >= 0).ToArray(),
+            Energy = analysis.Energy.Select(e => e with { T = e.T - start }).Where(e => e.T >= 0).ToList(),
+            Duration = Math.Max(0, analysis.Duration - start),
+        };
+    }
+
     private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target)
     {
         var clips = film.Tracks.Visual;
@@ -89,7 +106,7 @@ public static class Retimer
                 // whole trailing songs go first and the last one is trimmed on a downbeat (instead of stretching every photo). Music is never added back.
                 var sources = music.Songs.Select(s => Math.Max(0, files.IndexOf(s.File))).ToList();
                 var inputs = music.Songs.Select((s, k) => songs[sources[k]].Song with { Duration = s.Duration }).ToList();
-                var analyses = sources.Select(i => songs[i].Analysis).ToList();
+                var analyses = sources.Select((i, k) => ShiftBeats(songs[i].Analysis, music.Songs[k].In)).ToList();
                 var used = music.Songs.Select(s => s.Duration).ToArray();
                 crossfade = inputs.Count > 1 ? music.Crossfade : 0;
                 var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (items.Count(i => i.Kind == CutKind.Flexible) * style.PaceSeconds);
@@ -226,7 +243,16 @@ public static class Retimer
         var songsOut = entries.Select(e =>
         {
             var existing = music.Songs.FirstOrDefault(s => s.File == e.Song.File);
-            return new Song { File = e.Song.File, In = 0, Duration = Directing.Director.Round(e.Used), Title = existing?.Title ?? e.Song.Title, Artist = existing?.Artist ?? e.Song.Artist, Bpm = e.Analysis.Bpm };
+            // What the user shaped by hand (start point, volume, fades, envelope, loop, credit) survives the re-fit.
+            return (existing ?? new Song { File = e.Song.File, Duration = 0 }) with
+            {
+                File = e.Song.File,
+                In = existing?.In ?? 0,
+                Duration = Directing.Director.Round(e.Used),
+                Title = existing?.Title ?? e.Song.Title,
+                Artist = existing?.Artist ?? e.Song.Artist,
+                Bpm = e.Analysis.Bpm,
+            };
         }).ToList();
         var audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? t with { Songs = songsOut, Crossfade = Directing.Director.Round(crossfade) } : t).ToList();
 
