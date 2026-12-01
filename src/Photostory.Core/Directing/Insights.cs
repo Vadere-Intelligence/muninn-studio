@@ -30,19 +30,35 @@ public sealed record VideoInsight(string Path, IReadOnlyList<VideoSegmentInsight
 /// <summary>A chapter proposed by the analysis (day / place / theme), as the paths of the media it contains.</summary>
 public sealed record ChapterInsight(string Title, IReadOnlyList<string> Paths);
 
+/// <summary>What the analysis knows about one photo or video for naming chapters: capture time and Spanish tag names, most relevant first.</summary>
+public sealed record ChapterMeta(string Path, DateTimeOffset? TakenAt, IReadOnlyList<string> Tags);
+
 public sealed class DirectorInsights
 {
+    private readonly Dictionary<string, ChapterMeta> _meta;
+
     private readonly Dictionary<string, PhotoInsight> _photos;
     private readonly Dictionary<string, VideoInsight> _videos;
 
-    public DirectorInsights(IEnumerable<PhotoInsight> photos, IEnumerable<VideoInsight> videos, IEnumerable<ChapterInsight>? chapters = null)
+    public DirectorInsights(IEnumerable<PhotoInsight> photos, IEnumerable<VideoInsight> videos, IEnumerable<ChapterInsight>? chapters = null, IEnumerable<ChapterMeta>? meta = null)
     {
+        _meta = new Dictionary<string, ChapterMeta>(StringComparer.Ordinal);
+        foreach (var m in meta ?? Array.Empty<ChapterMeta>())
+        {
+            _meta[m.Path] = m;
+        }
+
         _photos = photos.ToDictionary(p => p.Path, StringComparer.Ordinal);
         _videos = videos.ToDictionary(v => v.Path, StringComparer.Ordinal);
         Chapters = (chapters ?? Array.Empty<ChapterInsight>()).ToList();
     }
 
     public IReadOnlyList<ChapterInsight> Chapters { get; }
+
+    public ChapterMeta? Meta(string path)
+    {
+        return _meta.GetValueOrDefault(path);
+    }
 
     public PhotoInsight? Photo(string path)
     {

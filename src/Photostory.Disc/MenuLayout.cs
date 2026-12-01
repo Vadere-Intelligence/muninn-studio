@@ -65,12 +65,29 @@ public static class MenuLayout
         var y = 350;
         const int step = 84;
 
+        // Durations share one right-aligned column, placed after the widest label.
+        var labels = new List<string>();
+        var durations = new List<string>();
+        if (playAllTarget is not null)
+        {
+            labels.Add("Reproducir todo");
+            durations.Add(FormatDuration(disc.Films.Sum(f => f.Duration)));
+        }
+
+        foreach (var film in disc.Films)
+        {
+            labels.Add(Truncate(film.Title, 26));
+            durations.Add(FormatDuration(film.Duration));
+        }
+
+        var durationRight = MarginX + 58 + labels.Max(l => TextWidth(l, 46)) + 34 + durations.Max(d => TextWidth(d, 32));
+
         void Item(string id, string label, string? target, string? right = null)
         {
             draws.Add(new MenuText(label, MarginX + 58, y, 46));
             if (right is not null)
             {
-                draws.Add(new MenuText(right, MarginX + 58 + TextWidth(label, 46) + 34, y, 32, "#BDBDBD"));
+                draws.Add(new MenuText(right, durationRight, y, 32, "#BDBDBD", Align: MenuTextAlign.Right));
             }
 
             buttons.Add(new MenuButtonDef(id, MenuButtonRole.Navigate, label, new MenuRect(MarginX - 2, y - 40, 34, 40), target));
@@ -153,8 +170,17 @@ public static class MenuLayout
                     var index = first + c;
                     var x = x0 + (c * (ThumbWidth + ThumbGap));
                     draws.Add(new MenuImage(film.ChapterThumbnails[index], new MenuRect(x, thumbY, ThumbWidth, ThumbHeight)));
-                    var title = $"{index + 1}. {Truncate(film.Chapters[index].Title, 19)}";
+                    // "Tags · date" titles take two lines so a long tag list never hides the date.
+                    var full = film.Chapters[index].Title;
+                    var split = full.LastIndexOf(" · ", StringComparison.Ordinal);
+                    var head = split > 0 ? full[..split] : full;
+                    var title = $"{index + 1}. {Truncate(head, 19)}";
                     draws.Add(new MenuText(title, x, thumbY + ThumbHeight + 54, 26, "#F0F0F0"));
+                    if (split > 0)
+                    {
+                        draws.Add(new MenuText(Truncate(full[(split + 3)..], 24), x + 34, thumbY + ThumbHeight + 90, 22, "#BDBDBD"));
+                    }
+
                     buttons.Add(new MenuButtonDef($"btn_ch_{film.Id}_{index + 1}", MenuButtonRole.Chapter, title, new MenuRect(x, thumbY + ThumbHeight + 10, ThumbWidth, 8), FilmId: film.Id, ContentRef: $"{film.Id}_c{index + 1}"));
                 }
 

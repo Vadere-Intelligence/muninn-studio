@@ -329,6 +329,39 @@ public class InsightDirectorTests
     }
 
     [Fact]
+    public void SongChaptersDescribeTheirPhotosInsteadOfUsingTheSongName()
+    {
+        var meta = Enumerable.Range(0, 24).Select(i => new ChapterMeta(P(i), new DateTimeOffset(2026, 7, 12 + i % 3, 10, 0, 0, TimeSpan.Zero), new[] { "montaña", "ciudad" })).ToList();
+        var insights = new DirectorInsights(AllPhotos(), Array.Empty<VideoInsight>(), null, meta);
+        var film = Generate(insights).Films[0];
+        Assert.Equal(2, film.Chapters.Count);
+        foreach (var chapter in film.Chapters)
+        {
+            Assert.StartsWith("Montaña · ", chapter.Title);
+            Assert.Contains("/07/2026", chapter.Title);
+        }
+
+        Assert.All(film.Tracks.Audio[0].Songs, s => Assert.False(string.IsNullOrEmpty(s.Title)));
+    }
+
+    [Fact]
+    public void SongChaptersWithoutAnalysisAreNumberedParts()
+    {
+        var film = Generate(null).Films[0];
+        Assert.Equal(new[] { "Parte 1", "Parte 2" }, film.Chapters.Select(c => c.Title).ToArray());
+    }
+
+    [Fact]
+    public void ChapterTitlesCombineTagsAndDateRanges()
+    {
+        static ChapterMeta M(int day, int month, int year, params string[] tags) => new("/m/" + day + month + ".jpg", new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero), tags);
+        Assert.Equal("Montaña · 12–14/07/2026", ChapterTitles.Describe(new[] { M(12, 7, 2026, "montaña"), M(14, 7, 2026, "montaña") }));
+        Assert.Equal("Ciudad y comida · 03/12/2016", ChapterTitles.Describe(new[] { M(3, 12, 2016, "ciudad", "comida"), M(3, 12, 2016, "comida", "ciudad") }));
+        Assert.Equal("30/12/2026–02/01/2027", ChapterTitles.Describe(new[] { new ChapterMeta("/a", new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()), new ChapterMeta("/b", new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()) }));
+        Assert.Null(ChapterTitles.Describe(Array.Empty<ChapterMeta>()));
+    }
+
+    [Fact]
     public void ASingleSongUsesTheSuggestedChaptersAtLeastTenSecondsApart()
     {
         var all = TestData.Media().Where(m => m.Kind == ClipKind.Photo).OrderBy(m => m.CapturedAt).Select(m => m.Path).ToList();

@@ -222,7 +222,9 @@ public static partial class Director
         {
             var title = songList[i].Title ?? CleanTitle(songList[i].File);
             songsOut.Add(new Song { File = songList[i].File, In = 0, Duration = Round(used[i]), Title = title, Bpm = analyses[i].Bpm });
-            chapters.Add(new Chapter(title, Round(starts[i])));
+            var songPaths = slots.Where(sl => sl.Song == i).Select(sl => sl.Media.Path).Distinct(StringComparer.Ordinal).ToList();
+            var described = ChapterTitles.Describe(songPaths.Select(path => insights?.Meta(path)).OfType<ChapterMeta>().ToList());
+            chapters.Add(new Chapter(described ?? $"Parte {i + 1}", Round(starts[i])));
         }
 
         // Chapter rule: several songs = one chapter per song; a single song = the analysis' suggested chapters

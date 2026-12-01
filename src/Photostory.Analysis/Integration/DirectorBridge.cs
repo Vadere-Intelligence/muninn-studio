@@ -37,7 +37,25 @@ public static class DirectorBridge
         var chapters = doc.SuggestedChapters
             .Select(c => new ChapterInsight(c.Title, c.MediaIds.Where(pathById.ContainsKey).Select(id => pathById[id]).ToList()))
             .ToList();
-        return new DirectorInsights(photos, videos, chapters);
+
+        // Spanish names by tag id (videos only store ids), then one ChapterMeta per photo/video.
+        var spanish = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var tag in doc.Photos.SelectMany(p => p.Tags).Where(t => !string.IsNullOrEmpty(t.LabelEs)))
+        {
+            spanish[tag.Label] = tag.LabelEs!;
+        }
+
+        var meta = doc.Photos
+            .Select(p => new ChapterMeta(
+                Path.GetFullPath(p.Path),
+                p.TakenAt,
+                p.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t.Label)).OrderByDescending(t => t.Score).ThenBy(t => t.Label, StringComparer.Ordinal).Select(t => t.LabelEs ?? t.Label).ToList()))
+            .Concat(doc.Videos.Select(v => new ChapterMeta(
+                Path.GetFullPath(v.Path),
+                v.TakenAt,
+                v.Tags.Where(t => !Pipeline.Selection.IsExcludeTag(t)).Select(t => spanish.GetValueOrDefault(t, t)).ToList())))
+            .ToList();
+        return new DirectorInsights(photos, videos, chapters, meta);
     }
 
     public static Core.Beats.BeatAnalysis ToCore(Contract.BeatAnalysis b)
