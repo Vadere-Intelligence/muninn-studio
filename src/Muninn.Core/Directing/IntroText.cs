@@ -52,6 +52,73 @@ public static class IntroText
         return top.Label;
     }
 
+    /// <summary>A place with its GPS and capture time, to tell a trip with a route from a stay.</summary>
+    public sealed record Located(PlaceInfo Place, double? Lat, double? Lon, DateTimeOffset? TakenAt = null);
+
+    /// <summary>The places of the film are further apart than this: it is a trip with a route, not a stay.</summary>
+    public const double RouteKm = 150;
+
+    private static readonly Dictionary<string, string> Countries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ES"] = "España", ["PT"] = "Portugal", ["FR"] = "Francia", ["IT"] = "Italia", ["DE"] = "Alemania", ["GB"] = "Reino Unido", ["UK"] = "Reino Unido",
+        ["US"] = "Estados Unidos", ["MX"] = "México", ["AR"] = "Argentina", ["CO"] = "Colombia", ["VE"] = "Venezuela", ["CL"] = "Chile", ["PE"] = "Perú",
+        ["NL"] = "Países Bajos", ["BE"] = "Bélgica", ["CH"] = "Suiza", ["AT"] = "Austria", ["GR"] = "Grecia", ["MA"] = "Marruecos", ["JP"] = "Japón",
+        ["IE"] = "Irlanda", ["CZ"] = "Chequia", ["PL"] = "Polonia", ["HR"] = "Croacia", ["TR"] = "Turquía", ["BR"] = "Brasil", ["CU"] = "Cuba",
+    };
+
+    /// <summary>
+    /// Place line with the route in mind. When the places are far apart (more than <see cref="RouteKm"/>) and the film starts and ends in different
+    /// towns: "De Gijón a Barcelona". When it starts and ends in the same area (a loop): the region or, across regions, the country. A stay (everything
+    /// close) keeps the single-town logic of <see cref="Place(IReadOnlyList{PlaceInfo})"/>.
+    /// </summary>
+    public static string? Place(IReadOnlyList<Located> items)
+    {
+        var places = items.Select(i => i.Place).ToList();
+        var geo = items.Where(i => i.Lat.HasValue && i.Lon.HasValue).ToList();
+        if (geo.Count < 2)
+        {
+            return Place(places);
+        }
+
+        var spread = 0.0;
+        for (var i = 0; i < geo.Count; i++)
+        {
+            for (var j = i + 1; j < geo.Count; j++)
+            {
+                spread = Math.Max(spread, MapPlanner.DistanceKm(geo[i].Lat!.Value, geo[i].Lon!.Value, geo[j].Lat!.Value, geo[j].Lon!.Value));
+            }
+        }
+
+        if (spread <= RouteKm)
+        {
+            return Place(places);
+        }
+
+        var ordered = geo.Count(g => g.TakenAt.HasValue) * 10 >= geo.Count * 8 ? geo.Select((g, i) => (g, i)).OrderBy(x => x.g.TakenAt ?? DateTimeOffset.MaxValue).ThenBy(x => x.i).Select(x => x.g).ToList() : geo;
+        var first = ordered[0];
+        var last = ordered[^1];
+        var apart = MapPlanner.DistanceKm(first.Lat!.Value, first.Lon!.Value, last.Lat!.Value, last.Lon!.Value);
+        if (apart > spread * 0.35 && !string.Equals(first.Place.Name, last.Place.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"De {first.Place.Name} a {last.Place.Name}";
+        }
+
+        // A loop: say the region when most places are in it, else the country when they all share it.
+        var regions = Group(places.Where(p => !string.IsNullOrEmpty(p.Region)).ToList(), p => $"{p.Region}|{p.Country}", p => p.Region!);
+        if (regions.Count > 0 && regions[0].Count * 2 > places.Count)
+        {
+            return regions[0].Label;
+        }
+
+        var codes = places.Select(p => p.Country).Where(c => !string.IsNullOrEmpty(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (codes.Count == 1 && Countries.TryGetValue(codes[0]!, out var country))
+        {
+            return country;
+        }
+
+        return Place(places);
+    }
+
     /// <summary>Default name of a film, built from its opening slide ("Maracaibo · 2006–2026"). Null when the slide has no text. The one source of truth: the app builds the same string from the edited slide.</summary>
     public static string? Title(Intro? intro)
     {

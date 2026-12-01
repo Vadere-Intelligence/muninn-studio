@@ -418,15 +418,25 @@ public class GeoAndChapterTests
             new("3", t0.AddMinutes(50), null, tags, null),
             new("4", t0.AddHours(30), null, tags, null),   // next day
             new("5", t0.AddHours(30.2), null, tags, null),
-            new("6", t0.AddHours(60), null, tags, "place2"),
-            new("7", t0.AddHours(60.1), null, tags, "place2"),
+            new("6", t0.AddHours(60), null, tags, "place2", true, "Gijón"),
+            new("7", t0.AddHours(60.1), null, tags, "place2", true, "Gijón"),
         };
         var chapters = ChapterPlanner.Plan(items);
         Assert.Equal(3, chapters.Count);
         Assert.Equal(3, chapters[0].MediaIds.Count);
         Assert.Contains("Playa", chapters[0].Title);
         Assert.Contains("10/08/2025", chapters[0].Title);
-        Assert.Contains("lugar", chapters[2].Title);
+        Assert.Contains("Gijón", chapters[2].Title);
+        Assert.All(chapters, c => Assert.DoesNotContain("lugar", c.Title));
+    }
+
+    [Fact]
+    public void Chapters_without_a_town_name_never_say_lugar()
+    {
+        var t0 = new DateTimeOffset(2025, 8, 10, 10, 0, 0, TimeSpan.Zero);
+        var tags = new[] { new TagScore { Label = "beach", LabelEs = "playa", Score = 0.8 } };
+        var chapters = ChapterPlanner.Plan(new List<ChapterPlanner.Item> { new("1", t0, null, tags, "place1"), new("2", t0.AddMinutes(5), null, tags, "place1") });
+        Assert.DoesNotContain("lugar", chapters[0].Title);
     }
 
     [Fact]

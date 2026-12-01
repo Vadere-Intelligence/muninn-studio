@@ -332,7 +332,7 @@ public sealed partial class AppMethods
             var media = MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ctx.Cancellation).ConfigureAwait(false));
             var id = ProjectEditor.NextClipId(ids);
             ids.Add(id);
-            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count, insights.GetValueOrDefault(source))));
+            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count, insights.GetValueOrDefault(source), p.Project.Films.FirstOrDefault()?.Theme)));
         }
 
         var existing = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);

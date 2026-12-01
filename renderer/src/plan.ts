@@ -39,6 +39,8 @@ export interface PlanClip {
   map?: MapSpec | null;
   /** Collage clips (`kind` = 'collage'): `asset` is empty; the renderer lays the photos out from the template. */
   collage?: PlanCollage | null;
+  /** Corner inset with the position along the GPX track. */
+  miniMap?: PlanMiniMap | null;
   /** The clip's own look (colour, filter, vignette, frame, crop, ...). The film-wide look is `RenderPlan.look`. */
   look?: Look | null;
 }
@@ -53,7 +55,7 @@ export interface MapStop {
 }
 
 export type MapStyle = 'classic' | 'dark' | 'vintage';
-export type MapTransport = 'car' | 'plane' | 'walk' | 'train' | 'boat' | 'dot';
+export type MapTransport = 'car' | 'plane' | 'walk' | 'train' | 'boat' | 'dot' | 'van' | 'motorbike' | 'motorhome' | 'bike' | 'bus' | 'helicopter' | 'classic' | 'suv' | 'cruise';
 
 export interface MapSpec {
   stops: MapStop[];
@@ -62,6 +64,27 @@ export interface MapSpec {
   title?: string | null;
   online?: boolean;
   auto?: boolean;
+  /** Colour of the vehicle (`#rrggbb`); absent = the style's own. */
+  color?: string | null;
+  /** Vehicle of each leg (stop i to i + 1); a missing or empty entry uses `transport`. */
+  vehicles?: (string | null)[] | null;
+  /** A real track (GPX) simplified to a few hundred points `[lat, lon]`: the route follows it instead of straight curves. */
+  track?: [number, number][] | null;
+}
+
+export type MiniMapCorner = 'tl' | 'tr' | 'bl' | 'br';
+
+/** Corner inset on a photo or video that shows where on the track it was taken. */
+export interface PlanMiniMap {
+  corner: MiniMapCorner;
+  style: MapStyle;
+  color?: string | null;
+  transport: MapTransport;
+  /** The track `[lat, lon]`. */
+  track: [number, number][];
+  /** Position at the start and at the end of the clip, `[lat, lon]` (a photo has both the same). */
+  from: [number, number];
+  to: [number, number];
 }
 
 export interface CollageSpec {
@@ -260,6 +283,8 @@ export interface ActiveText {
 export interface PlanIntro {
   place?: string | null;
   date?: string | null;
+  /** Look of the text: `classic`, `serif`, `script`, `cinema`, `typewriter` or `bold`. Absent = classic. */
+  style?: string | null;
 }
 
 export interface PlanTransition {

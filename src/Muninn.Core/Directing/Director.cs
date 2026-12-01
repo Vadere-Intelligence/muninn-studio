@@ -22,6 +22,9 @@ public sealed record DirectorOptions
 {
     public long Seed { get; init; } = 1;
     public string Style { get; init; } = "soft";
+
+    /// <summary>Id of a film theme (see <see cref="FilmThemes"/>): its pace and transition families go on top of <see cref="Style"/>.</summary>
+    public string? Theme { get; init; }
     public OutputSettings Output { get; init; } = new();
 
     /// <summary>Wanted film length. When null every song is used in full and the film ends with the music.</summary>
@@ -110,7 +113,7 @@ public static partial class Director
             throw new ArgumentException("The director needs at least one song.", nameof(songs));
         }
 
-        var style = StyleProfile.Get(options.Style);
+        var style = FilmThemes.Tune(StyleProfile.Get(options.Style), options.Theme);
         var rng = new Prng(options.Seed);
         var fps = options.Output.Fps.Value;
 
@@ -448,7 +451,7 @@ public static partial class Director
         }
 
         var metas = insights is null ? new List<ChapterMeta>() : selected.Select(m => insights.Meta(m.Path)).OfType<ChapterMeta>().ToList();
-        var place = !string.IsNullOrWhiteSpace(options.IntroPlace) ? options.IntroPlace!.Trim() : IntroText.Place(metas.Where(m => m.Place is not null).Select(m => m.Place!).ToList());
+        var place = !string.IsNullOrWhiteSpace(options.IntroPlace) ? options.IntroPlace!.Trim() : IntroText.Place(metas.Where(m => m.Place is not null).Select(m => new IntroText.Located(m.Place!, m.Lat, m.Lon, m.TakenAt)).ToList());
         var date = !string.IsNullOrWhiteSpace(options.IntroDate) ? options.IntroDate!.Trim() : IntroText.Date(metas.Where(m => m.TakenAt.HasValue).Select(m => m.TakenAt!.Value.Date).ToList());
         return new Intro { Enabled = true, Place = place, Date = date, Duration = options.IntroSeconds };
     }
@@ -829,7 +832,7 @@ public static partial class Director
             var isVideo = m.Kind == ClipKind.Video;
             var aspectRatio = (double)m.Width / Math.Max(1, m.Height);
             var outputRatio = (double)options.Output.Width / options.Output.Height;
-            var fit = Math.Abs((aspectRatio / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+            var fit = !isVideo ? Panoramas.FitFor(m.Width, m.Height, options.Output, Panoramas.Detect(m.Path, m.Width, m.Height)) : (Math.Abs((aspectRatio / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur);
 
             var why = new List<string>();
             var inPoint = 0.0;

@@ -65,6 +65,8 @@ public sealed record PlanClip
 
     /// <summary>Set on collage clips (<see cref="Kind"/> = collage): <see cref="Asset"/> is empty and the renderer lays the photos out.</summary>
     public PlanCollage? Collage { get; init; }
+    /// <summary>Corner inset with the position along the GPX track (photos and videos).</summary>
+    public PlanMiniMap? MiniMap { get; init; }
     public Look? Look { get; init; }
 }
 
@@ -94,10 +96,26 @@ public sealed record PlanOverlay
     public required OverlayItem Item { get; init; }
 }
 
+
+/// <summary>A small map in a corner of a clip: the track, the style and where the marker is at the start and the end of the clip.</summary>
+public sealed record PlanMiniMap
+{
+    public required string Corner { get; init; }
+    public required string Style { get; init; }
+    public string? Color { get; init; }
+    public required string Transport { get; init; }
+    public required List<double[]> Track { get; init; }
+    public required double[] From { get; init; }
+    public required double[] To { get; init; }
+}
+
 public sealed record PlanIntro
 {
     public string? Place { get; init; }
     public string? Date { get; init; }
+
+    /// <summary>Look of the text (see <see cref="IntroStyles"/>). Null = classic.</summary>
+    public string? Style { get; init; }
 }
 
 public sealed record PlanTransition

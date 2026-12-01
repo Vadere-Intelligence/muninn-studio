@@ -46,7 +46,7 @@ public static class Retimer
             return film with { Timing = timing };
         }
 
-        var style = StyleProfile.Get(project.Style);
+        var style = FilmThemes.For(project);
         var visible = ClipTimes.Visible(film);
         var lead = ClipTimes.Lead(film);
         var oldIntro = film.Intro is { Active: true } ? film.Intro : null;

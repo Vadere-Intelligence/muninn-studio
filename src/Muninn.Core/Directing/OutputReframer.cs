@@ -20,7 +20,7 @@ public static class OutputReframer
     /// <param name="insights">Face / saliency data of the photos by source path (may be empty: the move is random then).</param>
     public static Project Reframe(Project project, OutputSettings target, IReadOnlyDictionary<string, PhotoInsight>? insights = null)
     {
-        var style = StyleProfile.Get(project.Style);
+        var style = FilmThemes.For(project);
         var films = project.Films.Select(film => film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => Reframe(c, target, style, project.Seed, insights)).ToList() } }).ToList();
         return project with { Output = target, Films = films };
     }
@@ -29,7 +29,8 @@ public static class OutputReframer
     {
         var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);
         var ratio = (double)target.Width / target.Height;
-        var fit = Math.Abs((aspect / ratio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+        var panorama = clip.Kind == ClipKind.Photo ? (clip.Panorama ?? Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight)) : PanoramaModes.Off;
+        var fit = panorama != PanoramaModes.Off ? FitMode.Cover : Math.Abs((aspect / ratio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
         if (clip.Kind is ClipKind.Map or ClipKind.Collage)
         {
             return clip;
@@ -50,7 +51,7 @@ public static class OutputReframer
         var media = new MediaItem(clip.Source, ClipKind.Photo, clip.SourceWidth, clip.SourceHeight, 0, false, null, DateTimeOffset.UnixEpoch, false);
         var scratch = new List<string>();
         var insight = insights is not null && insights.TryGetValue(clip.Source, out var found) ? found : null;
-        var kenBurns = Director.MakeClipKenBurns(rng, style, media, fit, target, insight, scratch);
+        var kenBurns = Director.MakeClipKenBurns(rng, style, media, fit, target, insight, scratch, panorama);
         return clip with { Fit = fit, KenBurns = kenBurns };
     }
 

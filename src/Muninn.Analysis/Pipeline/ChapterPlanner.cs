@@ -7,7 +7,7 @@ namespace Muninn.Analysis.Pipeline;
 /// <summary>Suggests chapters from capture-time gaps, day changes and GPS clusters.</summary>
 public static class ChapterPlanner
 {
-    public sealed record Item(string Id, DateTimeOffset? Time, Gps? Gps, IReadOnlyList<TagScore> Tags, string? PlaceId, bool RealDate = true);
+    public sealed record Item(string Id, DateTimeOffset? Time, Gps? Gps, IReadOnlyList<TagScore> Tags, string? PlaceId, bool RealDate = true, string? PlaceName = null);
 
     public static Dictionary<string, string> AssignPlaces(IReadOnlyList<(string id, Gps gps)> located, double epsKm = 3, int minPts = 2)
     {
@@ -54,7 +54,6 @@ public static class ChapterPlanner
 
         // Merge tiny trailing chapters (1-2 items) into their predecessor when the gap is small.
         var result = new List<ChapterDto>();
-        var placeNames = new Dictionary<string, int>();
         foreach (var c in chapters)
         {
             var tagTotals = new Dictionary<string, (string es, double score)>();
@@ -77,15 +76,11 @@ public static class ChapterPlanner
             var title = top.Count > 0
                 ? (date != null ? $"{Capitalize(top[0].Value.es)} · {date}" : Capitalize(top[0].Value.es))
                 : (date ?? $"Capítulo {result.Count + 1}");
-            if (place != null)
+            // The geocoded town names the chapter; without a name the title stays as it is (never "(lugar N)").
+            var town = c.Select(i => i.PlaceName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+            if (town != null && !title.Contains(town, StringComparison.OrdinalIgnoreCase))
             {
-                if (!placeNames.TryGetValue(place, out var n))
-                {
-                    n = placeNames.Count + 1;
-                    placeNames[place] = n;
-                }
-
-                title += $" (lugar {n})";
+                title += $" · {town}";
             }
 
             result.Add(new ChapterDto

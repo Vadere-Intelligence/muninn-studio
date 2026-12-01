@@ -35,20 +35,105 @@ export interface Leg {
   from: World;
   to: World;
   control: World;
-  /** Straight distance in km (for the pace). */
+  /** Straight distance in km (for the pace), or the length of the real track when the leg follows one. */
   km: number;
+  /** What travels on this leg. */
+  vehicle: MapTransport;
+  /** The real track between the two stops (world units), when there is one: the leg follows it instead of the curve. */
+  path?: World[];
+  /** Cumulative length of `path` over its total, 0..1, one entry per point. */
+  along?: number[];
 }
 
 /** How much a route bends, by vehicle: planes fly an arc, cars and trains follow a mild curve. */
-const BEND: Record<MapTransport, number> = { car: 0.07, plane: 0.22, walk: 0.08, train: 0.04, boat: 0.1, dot: 0.06 };
+const BEND: Record<string, number> = {
+  car: 0.07, plane: 0.22, walk: 0.08, train: 0.04, boat: 0.1, dot: 0.06, van: 0.07, motorbike: 0.07, motorhome: 0.07, bike: 0.08, bus: 0.06,
+  helicopter: 0.16, classic: 0.07, suv: 0.08, cruise: 0.1,
+};
 
-export function buildLegs(stops: MapStop[], transport: MapTransport): Leg[] {
+/** Vehicles that do not follow a road: they fly or sail straight between the stops even when there is a track. */
+const OFF_TRACK = new Set(['plane', 'helicopter']);
+
+/** A track point is only a stop's neighbour when it passes this close (km). */
+const SNAP_KM = 25;
+
+export interface RouteOptions {
+  /** Vehicle of each leg; a missing or empty entry uses the film's. */
+  vehicles?: (string | null)[] | null;
+  /** Real track as `[lat, lon]`. */
+  track?: [number, number][] | null;
+}
+
+/** Vehicle of leg `i`. */
+export function legVehicle(transport: MapTransport, vehicles: (string | null)[] | null | undefined, i: number): MapTransport {
+  const own = vehicles?.[i];
+  return (own ? own : transport) as MapTransport;
+}
+
+/** The part of the track between two stops, as world points that start and end exactly on the stops. Null when the track does not go there. */
+function trackBetween(track: [number, number][], from: number, a: MapStop, b: MapStop): { path: World[]; end: number } | null {
+  const nearest = (stop: MapStop, start: number): { i: number; km: number } => {
+    let best = -1;
+    let km = Infinity;
+    for (let i = start; i < track.length; i++) {
+      const pt = track[i] as [number, number];
+      const d = distanceKm(stop.lat, stop.lon, pt[0], pt[1]);
+      if (d < km) {
+        km = d;
+        best = i;
+      }
+    }
+    return { i: best, km };
+  };
+  const ia = nearest(a, from);
+  if (ia.i < 0 || ia.km > SNAP_KM) {
+    return null;
+  }
+  const ib = nearest(b, ia.i);
+  if (ib.i < 0 || ib.km > SNAP_KM || ib.i - ia.i < 2) {
+    return null;
+  }
+  const path: World[] = [project(a.lat, a.lon)];
+  for (let i = ia.i + 1; i < ib.i; i++) {
+    const pt = track[i] as [number, number];
+    path.push(project(pt[0], pt[1]));
+  }
+  path.push(project(b.lat, b.lon));
+  return { path, end: ib.i };
+}
+
+function alongOf(path: World[]): { along: number[]; km: number } {
+  const lens: number[] = [0];
+  let total = 0;
+  let km = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1] as World;
+    const b = path[i] as World;
+    total += Math.hypot(b.x - a.x, b.y - a.y);
+    lens.push(total);
+    const pa = unproject(a.x, a.y);
+    const pb = unproject(b.x, b.y);
+    km += distanceKm(pa.lat, pa.lon, pb.lat, pb.lon);
+  }
+  return { along: lens.map((l) => (total > 0 ? l / total : 0)), km };
+}
+
+export function buildLegs(stops: MapStop[], transport: MapTransport, route: RouteOptions = {}): Leg[] {
   const legs: Leg[] = [];
+  let cursor = 0;
   for (let i = 0; i + 1 < stops.length; i++) {
     const a = stops[i] as MapStop;
     const b = stops[i + 1] as MapStop;
+    const vehicle = legVehicle(transport, route.vehicles, i);
     const from = project(a.lat, a.lon);
     const to = project(b.lat, b.lon);
+    const followed = route.track && route.track.length > 2 && !OFF_TRACK.has(vehicle) ? trackBetween(route.track, cursor, a, b) : null;
+    if (followed) {
+      cursor = followed.end;
+      const { along, km } = alongOf(followed.path);
+      legs.push({ from, to, control: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, km, vehicle, path: followed.path, along });
+      continue;
+    }
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const len = Math.hypot(dx, dy);
@@ -59,28 +144,80 @@ export function buildLegs(stops: MapStop[], transport: MapTransport): Leg[] {
       py = -py;
     }
     const norm = Math.hypot(px, py) || 1;
-    const bend = (BEND[transport] ?? 0.07) * len;
+    const bend = (BEND[vehicle] ?? 0.07) * len;
     legs.push({
       from,
       to,
       control: { x: (from.x + to.x) / 2 + (px / norm) * bend, y: (from.y + to.y) / 2 + (py / norm) * bend },
       km: distanceKm(a.lat, a.lon, b.lat, b.lon),
+      vehicle,
     });
   }
   return legs;
 }
 
+/** Where a track leg is at fraction `t` of its length: segment index and the position inside it. */
+function onPath(leg: Leg, t: number): { i: number; k: number } {
+  const along = leg.along as number[];
+  const path = leg.path as World[];
+  const at = Math.min(1, Math.max(0, t));
+  let lo = 0;
+  let hi = path.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((along[mid] as number) <= at) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const span = (along[hi] as number) - (along[lo] as number);
+  return { i: lo, k: span > 1e-12 ? (at - (along[lo] as number)) / span : 0 };
+}
+
 export function pointOnLeg(leg: Leg, t: number): World {
+  if (leg.path && leg.along) {
+    const { i, k } = onPath(leg, t);
+    const a = leg.path[i] as World;
+    const b = leg.path[Math.min(leg.path.length - 1, i + 1)] as World;
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
   const u = 1 - t;
   return { x: u * u * leg.from.x + 2 * u * t * leg.control.x + t * t * leg.to.x, y: u * u * leg.from.y + 2 * u * t * leg.control.y + t * t * leg.to.y };
 }
 
 /** Direction of travel at `t` on a leg (radians, screen space: x right, y down). */
 export function headingOnLeg(leg: Leg, t: number): number {
+  if (leg.path && leg.along) {
+    // A track zigzags a little: the heading is taken over a short stretch so the vehicle does not shake.
+    const a = pointOnLeg(leg, Math.max(0, t - 0.03));
+    const b = pointOnLeg(leg, Math.min(1, t + 0.03));
+    return Math.atan2(b.y - a.y, b.x - a.x);
+  }
   const u = 1 - t;
   const dx = 2 * u * (leg.control.x - leg.from.x) + 2 * t * (leg.to.x - leg.control.x);
   const dy = 2 * u * (leg.control.y - leg.from.y) + 2 * t * (leg.to.y - leg.control.y);
   return Math.atan2(dy, dx);
+}
+
+/** Points of a leg from its start to fraction `upTo`, for drawing. A curve is sampled; a track keeps its own vertices (thinned when there are many). */
+export function legSamples(leg: Leg, upTo: number, steps = 40): World[] {
+  if (leg.path && leg.along) {
+    const out: World[] = [leg.path[0] as World];
+    const stride = Math.max(1, Math.floor(leg.path.length / 300));
+    const end = onPath(leg, upTo);
+    for (let i = 1; i <= end.i; i += stride) {
+      out.push(leg.path[i] as World);
+    }
+    out.push(pointOnLeg(leg, upTo));
+    return out;
+  }
+  const out: World[] = [];
+  const n = Math.max(2, Math.ceil(steps * Math.max(0.05, upTo)));
+  for (let i = 0; i <= n; i++) {
+    out.push(pointOnLeg(leg, (i / n) * upTo));
+  }
+  return out;
 }
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
@@ -207,7 +344,7 @@ function wantedBox(legs: Leg[], timeline: Timeline, stops: MapStop[], p: number)
     const next = timeline.legStart[leg + 1] as number;
     blend = clamp01((p - end) / Math.max(1e-6, next - end));
   }
-  const current = boxOf(worlds.slice(0, leg + 2));
+  const current = boxOf([...worlds.slice(0, leg + 2), ...(legs[leg]?.path ?? [])]);
   if (blend === 0 || leg + 3 > worlds.length) {
     return current;
   }

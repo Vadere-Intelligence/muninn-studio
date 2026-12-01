@@ -275,6 +275,12 @@ public sealed record Clip
     /// </summary>
     public bool DurationLocked { get; init; }
 
+    /// <summary>Photos only: how a panoramic photo is shown (<c>pan</c>, <c>sweep</c> for a 360° picture, <c>off</c> to show it whole). Null = decided from its shape.</summary>
+    public string? Panorama { get; init; }
+
+    /// <summary>Photos and videos: a small map in a corner with the position along the GPX track (needs a track in <see cref="MapSettings.Track"/>).</summary>
+    public MiniMapSpec? MiniMap { get; init; }
+
     /// <summary>Map clips only: what the map shows.</summary>
     public MapSpec? Map { get; init; }
 
@@ -476,6 +482,18 @@ public sealed record FilmTracks
 /// <summary>A photo the director left out and the reasons (a future UI answers "why is this photo missing?").</summary>
 public sealed record ExcludedMedia(string Source, ClipKind Kind, List<string> Reasons);
 
+/// <summary>Looks of the opening slide's text.</summary>
+public static class IntroStyles
+{
+    public const string Classic = "classic";
+    public const string Serif = "serif";
+    public const string Script = "script";
+    public const string Cinema = "cinema";
+    public const string Typewriter = "typewriter";
+    public const string Bold = "bold";
+    public static readonly string[] All = { Classic, Serif, Script, Cinema, Typewriter, Bold };
+}
+
 /// <summary>
 /// Opening slide: the town and the date over the first photo, heavily blurred and darkened. Played at the start of the film
 /// with the music already running; the director fills it in automatically and a hand-edited value always wins (set <see cref="Locked"/> to keep it when the director is re-run).
@@ -501,6 +519,9 @@ public sealed record Intro
 
     /// <summary>Kept when the director is re-run.</summary>
     public bool Locked { get; init; }
+
+    /// <summary>Look of the text (see <see cref="IntroStyles"/>). Null = classic.</summary>
+    public string? Style { get; init; }
 
     /// <summary>The slide has something to say.</summary>
     [JsonIgnore]
@@ -531,6 +552,9 @@ public sealed record Film
 
     /// <summary>Pictures, videos and stickers over the film (picture in picture, logos, decorations).</summary>
     public List<OverlayItem> Overlays { get; init; } = new();
+
+    /// <summary>Id of the film theme applied (see <c>FilmThemes</c>); null = none. It sets the transition families and the pace the director and the retimer use.</summary>
+    public string? Theme { get; init; }
 
     /// <summary>Settings of the animated travel map.</summary>
     public MapSettings Map { get; init; } = new();

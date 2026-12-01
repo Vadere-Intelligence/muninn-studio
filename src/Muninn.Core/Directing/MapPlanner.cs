@@ -158,7 +158,7 @@ public static class MapPlanner
             return null;
         }
 
-        return new MapSpec { Stops = stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Auto = true };
+        return new MapSpec { Stops = stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Auto = true, Color = film.Map.Color, Track = film.Map.Track };
     }
 
     /// <summary>Seconds the map plays: a short run-in, about two seconds per leg and a short hold at the end.</summary>
@@ -255,7 +255,7 @@ public static class MapPlanner
         if (autoIndex >= 0)
         {
             var old = clips[autoIndex];
-            var spec = old.Map! with { Stops = suggestion.Stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles };
+            var spec = old.Map! with { Stops = suggestion.Stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Color = film.Map.Color, Track = film.Map.Track };
             var seconds = old.DurationLocked && Math.Abs(old.Duration - MapSeconds(old.Map!.Stops.Count)) > 0.01 ? old.Duration : MapSeconds(spec.Stops.Count);
             clips[autoIndex] = old with { Map = spec, Duration = Director.Round(seconds) };
             return film with { Tracks = film.Tracks with { Visual = clips } };

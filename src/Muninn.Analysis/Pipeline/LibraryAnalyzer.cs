@@ -292,8 +292,8 @@ public sealed class LibraryAnalyzer : IDisposable
         }
 
         var chapterItems = doc.Photos.Where(p => p.Include)
-            .Select(p => new ChapterPlanner.Item(p.Id, p.TakenAt, p.Gps, p.Tags, p.PlaceId, p.TakenAtSource != TakenAtSources.Mtime))
-            .Concat(doc.Videos.Select(v => new ChapterPlanner.Item(v.Id, v.TakenAt, v.Gps, v.Tags.Select(t => new TagScore { Label = t, Score = 1 }).ToList(), places.GetValueOrDefault(v.Id), v.TakenAtSource != TakenAtSources.Mtime)))
+            .Select(p => new ChapterPlanner.Item(p.Id, p.TakenAt, p.Gps, p.Tags, p.PlaceId, p.TakenAtSource != TakenAtSources.Mtime, p.Place?.Name))
+            .Concat(doc.Videos.Select(v => new ChapterPlanner.Item(v.Id, v.TakenAt, v.Gps, v.Tags.Select(t => new TagScore { Label = t, Score = 1 }).ToList(), places.GetValueOrDefault(v.Id), v.TakenAtSource != TakenAtSources.Mtime, v.Place?.Name)))
             .ToList();
         doc.SuggestedChapters = ChapterPlanner.Plan(chapterItems);
 

@@ -1,3 +1,4 @@
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Timeline;
@@ -9,6 +10,51 @@ public static class TimelineResolver
 {
     /// <summary>Id of the synthetic clip that carries the opening slide.</summary>
     public const string IntroClipId = "intro";
+
+    /// <summary>
+    /// The corner inset of a clip: where on the film's GPX track it was taken (by capture time, else by its GPS), and for a video where it ended.
+    /// Null when the clip has no inset, the film no track or the clip cannot be placed on it.
+    /// </summary>
+    public static PlanMiniMap? MiniMapFor(Film film, Clip clip)
+    {
+        if (clip.MiniMap is null || clip.Kind == ClipKind.Map || film.Map.Track is not { Count: > 1 } stored)
+        {
+            return null;
+        }
+
+        var points = Gpx.FromPairs(stored);
+        (double Lat, double Lon)? from = null;
+        (double Lat, double Lon)? to = null;
+        if (clip.TakenAt is { } taken)
+        {
+            from = Gpx.PositionAt(points, taken);
+            to = clip.Kind == ClipKind.Video ? Gpx.PositionAt(points, taken.AddSeconds(clip.Duration)) : from;
+        }
+
+        if (from is null && clip.Place is { Lat: { } lat, Lon: { } lon })
+        {
+            var xy = points.Select(p => (p.Lat, p.Lon)).ToList();
+            var near = xy[Gpx.NearestIndex(xy, lat, lon)];
+            from = near;
+            to = near;
+        }
+
+        if (from is null)
+        {
+            return null;
+        }
+
+        return new PlanMiniMap
+        {
+            Corner = clip.MiniMap.Corner,
+            Style = film.Map.Style,
+            Color = film.Map.Color,
+            Transport = film.Map.Transport,
+            Track = stored.Select(s => new[] { s[0], s[1] }).ToList(),
+            From = new[] { from.Value.Lat, from.Value.Lon },
+            To = new[] { (to ?? from).Value.Lat, (to ?? from).Value.Lon },
+        };
+    }
 
     /// <summary>The opening slide as a clip (normalised like a photo, drawn by the renderer as a blurred backdrop with text), or null when the film has none.</summary>
     public static Clip? IntroClip(Film film)
@@ -114,7 +160,7 @@ public static class TimelineResolver
                 StartFrame = 0,
                 Frames = introFrames,
                 Fit = FitMode.Cover,
-                Intro = new PlanIntro { Place = film.Intro!.Place, Date = film.Intro.Date },
+                Intro = new PlanIntro { Place = film.Intro!.Place, Date = film.Intro.Date, Style = film.Intro.Style },
             });
             if (introClip.Transition is { } introTransition)
             {
@@ -149,8 +195,9 @@ public static class TimelineResolver
                 Frames = Math.Max(1, endFrames[i] - startFrames[i]),
                 Fit = clip.Fit,
                 KenBurns = clip.KenBurns,
-                Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles } : null,
+                Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles, Track = clip.Map?.Track ?? film.Map.Track } : null,
                 Collage = clip.Kind == ClipKind.Collage && clip.Collage is { } collage ? PlanCollageOf(clip, collage, extraAssetFor) : null,
+                MiniMap = MiniMapFor(film, clip),
                 Look = clip.Look,
             });
 

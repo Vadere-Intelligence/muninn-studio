@@ -16,6 +16,7 @@ public sealed record NewProjectParams
     public required string MediaFolder { get; init; }
     public required List<string> Songs { get; init; }
     public string Style { get; init; } = "soft";
+    public string? Theme { get; init; }
     public long Seed { get; init; } = 1;
     public Timing? Timing { get; init; }
     public string Intro { get; init; } = "auto";
@@ -83,6 +84,8 @@ public sealed partial class AppMethods
         rpc.Register("render.cancel", CancelRender);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
+        RegisterGpx(rpc);
+        RegisterThemes(rpc);
         RegisterDisc(rpc);
         RegisterOutput(rpc);
         RegisterBurn(rpc);
@@ -125,6 +128,7 @@ public sealed partial class AppMethods
             MediaFolder = p.MediaFolder,
             Songs = p.Songs,
             Style = p.Style,
+            Theme = p.Theme,
             Seed = p.Seed,
             Timing = p.Timing,
             Intro = p.Intro,

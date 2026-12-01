@@ -1,9 +1,10 @@
 // Draws one frame of the animated travel map with Canvas 2D from the bundled offline data (Natural Earth + GeoNames).
 // A pure function of (spec, progress, size): the preview, the export and the storyboard thumbnail all call it.
-import type { MapSpec, MapStyle, MapTransport } from '../plan.js';
+import type { MapSpec, MapStyle, PlanMiniMap } from '../plan.js';
 import type { GeoData, PolyLine } from './geoData.js';
 import type { TileSet } from './tiles.js';
-import { buildLegs, buildTimeline, cameraAt, markerAt, pointOnLeg, project, worldToScreen, type Camera, type Leg, type World } from './mapRoute.js';
+import { buildLegs, buildTimeline, cameraAt, legSamples, markerAt, project, worldToScreen, type Camera, type Leg, type World } from './mapRoute.js';
+import { drawVehicle, vehicleColors } from './vehicles.js';
 
 type Ctx2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
@@ -83,7 +84,7 @@ function worldPoints(line: PolyLine): Float32Array {
   return out;
 }
 
-interface View {
+export interface MapView {
   cam: Camera;
   w: number;
   h: number;
@@ -97,7 +98,7 @@ interface View {
   ref: number;
 }
 
-function inView(line: PolyLine, v: View): boolean {
+function inView(line: PolyLine, v: MapView): boolean {
   const a = project(line.bbox[1], line.bbox[0]);
   const b = project(line.bbox[3], line.bbox[2]);
   const minY = Math.min(a.y, b.y);
@@ -105,7 +106,7 @@ function inView(line: PolyLine, v: View): boolean {
   return !(b.x < v.x0 || a.x > v.x1 || maxY < v.y0 || minY > v.y1);
 }
 
-function tracePolys(ctx: Ctx2D, lines: PolyLine[], v: View, close: boolean): void {
+function tracePolys(ctx: Ctx2D, lines: PolyLine[], v: MapView, close: boolean): void {
   const { cam, w, h } = v;
   for (const line of lines) {
     if (!inView(line, v)) {
@@ -139,7 +140,7 @@ function overlaps(a: Occupied, list: Occupied[]): boolean {
   return list.some((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y);
 }
 
-function roundRectPath(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
+export function roundRectPath(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + rr, y);
@@ -150,7 +151,7 @@ function roundRectPath(ctx: Ctx2D, x: number, y: number, w: number, h: number, r
   ctx.closePath();
 }
 
-function drawBase(ctx: Ctx2D, geo: GeoData, v: View, pal: MapPalette): void {
+export function drawBaseMap(ctx: Ctx2D, geo: GeoData, v: MapView, pal: MapPalette): void {
   const { w, h, ref } = v;
   const lod = v.lonSpan > 35 ? 0 : 1;
 
@@ -244,7 +245,7 @@ function setLabelFont(ctx: Ctx2D, pal: MapPalette, px: number, weight: number, f
   ctx.font = `${pal.labelItalic && family === pal.fontLabel ? 'italic ' : ''}${weight} ${px}px "${family}", ${FALLBACK}`;
 }
 
-function drawContextLabels(ctx: Ctx2D, geo: GeoData, v: View, pal: MapPalette, taken: Occupied[]): void {
+function drawContextLabels(ctx: Ctx2D, geo: GeoData, v: MapView, pal: MapPalette, taken: Occupied[]): void {
   const { w, h, ref } = v;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -321,13 +322,8 @@ function drawContextLabels(ctx: Ctx2D, geo: GeoData, v: View, pal: MapPalette, t
 }
 
 /** Samples of a leg as screen points. */
-function legScreenPath(leg: Leg, v: View, upTo: number, steps = 40): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  const n = Math.max(2, Math.ceil(steps * Math.max(0.05, upTo)));
-  for (let i = 0; i <= n; i++) {
-    out.push(worldToScreen(v.cam, v.w, v.h, pointOnLeg(leg, (i / n) * upTo)));
-  }
-  return out;
+function legScreenPath(leg: Leg, v: MapView, upTo: number, steps = 40): { x: number; y: number }[] {
+  return legSamples(leg, upTo, steps).map((p) => worldToScreen(v.cam, v.w, v.h, p));
 }
 
 function strokePath(ctx: Ctx2D, pts: { x: number; y: number }[]): void {
@@ -336,7 +332,7 @@ function strokePath(ctx: Ctx2D, pts: { x: number; y: number }[]): void {
   ctx.stroke();
 }
 
-function drawRoute(ctx: Ctx2D, legs: Leg[], v: View, pal: MapPalette, leg: number, t: number, p: number): void {
+function drawRoute(ctx: Ctx2D, legs: Leg[], v: MapView, pal: MapPalette, leg: number, t: number, p: number): void {
   const { ref } = v;
   const width = Math.max(3, ref * 0.0085);
   ctx.lineCap = 'round';
@@ -381,104 +377,7 @@ function drawRoute(ctx: Ctx2D, legs: Leg[], v: View, pal: MapPalette, leg: numbe
   void p;
 }
 
-/** Vehicle pictograms in a -1..1 box, pointing right. */
-function drawIcon(ctx: Ctx2D, kind: MapTransport, size: number, angle: number, color: string, bg: string): void {
-  ctx.save();
-  ctx.scale(size, size);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  switch (kind) {
-    case 'plane': {
-      ctx.rotate(angle);
-      ctx.beginPath();
-      ctx.moveTo(1, 0);
-      ctx.bezierCurveTo(0.8, -0.16, 0.2, -0.14, -0.2, -0.12);
-      ctx.lineTo(-0.5, -0.55);
-      ctx.lineTo(-0.72, -0.55);
-      ctx.lineTo(-0.5, -0.1);
-      ctx.lineTo(-0.82, -0.08);
-      ctx.lineTo(-1, -0.32);
-      ctx.lineTo(-1.1, -0.32);
-      ctx.lineTo(-1, 0);
-      ctx.lineTo(-1.1, 0.32);
-      ctx.lineTo(-1, 0.32);
-      ctx.lineTo(-0.82, 0.08);
-      ctx.lineTo(-0.5, 0.1);
-      ctx.lineTo(-0.72, 0.55);
-      ctx.lineTo(-0.5, 0.55);
-      ctx.lineTo(-0.2, 0.12);
-      ctx.bezierCurveTo(0.2, 0.14, 0.8, 0.16, 1, 0);
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-    case 'car': {
-      ctx.rotate(angle);
-      roundRectPath(ctx, -1, -0.5, 2, 1, 0.36);
-      ctx.fill();
-      ctx.fillStyle = bg;
-      roundRectPath(ctx, -0.22, -0.38, 0.62, 0.76, 0.16);
-      ctx.fill();
-      roundRectPath(ctx, -0.72, -0.34, 0.3, 0.68, 0.1);
-      ctx.fill();
-      break;
-    }
-    case 'train': {
-      ctx.rotate(angle);
-      roundRectPath(ctx, -1.05, -0.4, 2.1, 0.8, 0.3);
-      ctx.fill();
-      ctx.fillStyle = bg;
-      for (const x of [-0.7, -0.15, 0.4]) {
-        roundRectPath(ctx, x, -0.22, 0.38, 0.44, 0.08);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'boat': {
-      ctx.rotate(angle);
-      ctx.beginPath();
-      ctx.moveTo(1.05, 0);
-      ctx.bezierCurveTo(0.7, -0.52, 0.1, -0.52, -0.9, -0.5);
-      ctx.lineTo(-0.9, 0.5);
-      ctx.bezierCurveTo(0.1, 0.52, 0.7, 0.52, 1.05, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = bg;
-      roundRectPath(ctx, -0.35, -0.24, 0.7, 0.48, 0.12);
-      ctx.fill();
-      break;
-    }
-    case 'walk': {
-      ctx.lineWidth = 0.2;
-      ctx.beginPath();
-      ctx.arc(0.05, -0.62, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(0.02, -0.34);
-      ctx.lineTo(-0.04, 0.2);
-      ctx.moveTo(0, -0.22);
-      ctx.lineTo(-0.38, 0.0);
-      ctx.moveTo(0.02, -0.2);
-      ctx.lineTo(0.4, 0.12);
-      ctx.moveTo(-0.04, 0.2);
-      ctx.lineTo(-0.34, 0.78);
-      ctx.moveTo(-0.04, 0.2);
-      ctx.lineTo(0.3, 0.74);
-      ctx.stroke();
-      break;
-    }
-    default: {
-      ctx.beginPath();
-      ctx.arc(0, 0, 0.42, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function drawMarker(ctx: Ctx2D, v: View, pal: MapPalette, spec: MapSpec, pos: { x: number; y: number }, heading: number, p: number): void {
+function drawMarker(ctx: Ctx2D, v: MapView, pal: MapPalette, spec: MapSpec, vehicle: string, pos: { x: number; y: number }, heading: number, p: number): void {
   const r = Math.max(10, v.ref * 0.027);
   ctx.save();
   ctx.translate(pos.x, pos.y);
@@ -503,12 +402,11 @@ function drawMarker(ctx: Ctx2D, v: View, pal: MapPalette, spec: MapSpec, pos: { 
   ctx.lineWidth = Math.max(2, r * 0.12);
   ctx.strokeStyle = pal.route;
   ctx.stroke();
-  const flies = spec.transport === 'plane' || spec.transport === 'car' || spec.transport === 'train' || spec.transport === 'boat';
-  drawIcon(ctx, spec.transport, r * (spec.transport === 'walk' ? 0.62 : 0.6), flies ? heading : 0, pal.badgeIcon, pal.badge);
+  drawVehicle(ctx, vehicle, r * 0.6, heading, vehicleColors(spec.color, pal.badgeIcon, pal.badge));
   ctx.restore();
 }
 
-function drawStops(ctx: Ctx2D, spec: MapSpec, v: View, pal: MapPalette, arrival: number[], p: number, taken: Occupied[]): void {
+function drawStops(ctx: Ctx2D, spec: MapSpec, v: MapView, pal: MapPalette, arrival: number[], p: number, taken: Occupied[]): void {
   const { ref, w, h } = v;
   const dot = Math.max(5, ref * 0.0125);
   const fontPx = Math.max(11, ref * 0.032);
@@ -590,7 +488,7 @@ export function mapAttribution(spec: MapSpec, tiles?: TileSet | null): string {
   return spec.online && tiles ? '© OpenStreetMap contributors' : 'Natural Earth · GeoNames (CC BY 4.0)';
 }
 
-function drawTiles(ctx: Ctx2D, v: View, set: TileSet): void {
+function drawTiles(ctx: Ctx2D, v: MapView, set: TileSet): void {
   const n = 2 ** set.z;
   for (const t of set.tiles) {
     const x0 = ((t.x / n) - v.cam.cx) * v.cam.scale + v.w / 2;
@@ -608,14 +506,14 @@ export function drawMapFrame(ctx: Ctx2D, w: number, h: number, spec: MapSpec, p:
   const pal = PALETTES[spec.style] ?? PALETTES.classic;
   const ref = Math.min(h, w * 0.75);
   const stops = spec.stops;
-  const legs = buildLegs(stops, spec.transport);
+  const legs = buildLegs(stops, spec.transport, { vehicles: spec.vehicles, track: spec.track });
   const timeline = buildTimeline(legs);
   const portrait = h > w;
   const hasTitle = !!spec.title?.trim();
   const cam = cameraAt(spec, legs, timeline, p, { width: w, height: h, padding: portrait ? 0.16 : 0.18, top: hasTitle ? 0.1 : 0 });
   const half = { x: w / 2 / cam.scale, y: h / 2 / cam.scale };
   const margin = 0.08;
-  const view: View = {
+  const view: MapView = {
     cam,
     w,
     h,
@@ -629,7 +527,7 @@ export function drawMapFrame(ctx: Ctx2D, w: number, h: number, spec: MapSpec, p:
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawBase(ctx, geo, view, pal);
+  drawBaseMap(ctx, geo, view, pal);
   if (options.tiles) {
     drawTiles(ctx, view, options.tiles);
   }
@@ -648,7 +546,7 @@ export function drawMapFrame(ctx: Ctx2D, w: number, h: number, spec: MapSpec, p:
   drawStops(ctx, spec, view, pal, timeline.arrival, p, []);
   if (stops.length > 0) {
     const pos = worldToScreen(cam, w, h, marker.pos);
-    drawMarker(ctx, view, pal, spec, pos, marker.heading, p);
+    drawMarker(ctx, view, pal, spec, legs[marker.leg]?.vehicle ?? spec.transport, pos, marker.heading, p);
   }
 
   // Vignette and, in the vintage style, a double frame.

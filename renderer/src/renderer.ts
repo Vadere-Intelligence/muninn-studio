@@ -3,6 +3,7 @@ import { ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
+import { drawMapInset } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
 import { introTextAlpha, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
@@ -194,6 +195,25 @@ void main() {
 `;
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
+interface IntroStyle {
+  place: string;
+  date: string;
+  placeWeight: number;
+  dateWeight: number;
+  italic: boolean;
+  uppercase: boolean;
+}
+
+/** Looks of the opening slide: the font pair of the place and the date. */
+const INTRO_STYLES: Record<string, IntroStyle> = {
+  classic: { place: 'Plus Jakarta Sans', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
+  serif: { place: 'Playfair Display', date: 'Cormorant Garamond', placeWeight: 600, dateWeight: 500, italic: true, uppercase: false },
+  script: { place: 'Dancing Script', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
+  cinema: { place: 'Cinzel', date: 'Cinzel', placeWeight: 700, dateWeight: 400, italic: false, uppercase: true },
+  typewriter: { place: 'Special Elite', date: 'Special Elite', placeWeight: 400, dateWeight: 400, italic: false, uppercase: false },
+  bold: { place: 'Oswald', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: true },
+};
+
 const COVER_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -307,6 +327,8 @@ export class FrameRenderer {
   private textHas = false;
   private mapCanvas: OffscreenCanvas | null = null;
   private readonly mapTextures = new Map<string, WebGLTexture>();
+  private miniCanvas: OffscreenCanvas | null = null;
+  private miniTexture: WebGLTexture | null = null;
   private readonly emptyLut: WebGLTexture;
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
@@ -486,6 +508,48 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
     this.setLookUniforms(this.layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (clip.miniMap) {
+      await this.drawMiniMap(clip, localFrame, target);
+    }
+  }
+
+  /** Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). */
+  private async drawMiniMap(clip: PlanClip, localFrame: number, target: Target): Promise<void> {
+    const gl = this.gl;
+    const mini = clip.miniMap;
+    if (!mini) {
+      return;
+    }
+    const geo = await loadGeo();
+    await ensureTextFonts([(PALETTES[mini.style] ?? PALETTES.classic).fontLabel]);
+    if (!this.miniCanvas) {
+      this.miniCanvas = new OffscreenCanvas(this.width, this.height);
+    }
+    const ctx = this.miniCanvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('2D canvas not available');
+    }
+    if (!this.miniTexture) {
+      const made = gl.createTexture();
+      if (!made) {
+        throw new Error('Cannot create a texture');
+      }
+      this.miniTexture = made;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+    const p = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
+    drawMapInset(ctx, this.width, this.height, mini, geo, p);
+    this.uploadCanvas(this.miniTexture, this.miniCanvas);
+    this.bindTarget(target);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.overlayProgram);
+    this.bindTexture(0, this.miniTexture);
+    gl.uniform1i(this.loc(this.overlayProgram, 'uTex'), 0);
+    gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
   }
 
   /** Travel map: drawn with Canvas 2D from the bundled offline data, then composited like a photo. */
@@ -597,7 +661,9 @@ export class FrameRenderer {
       hasBg = 1;
     }
     // Text first: uploading its texture rebinds the active texture unit.
-    const text = this.introTexture(intro.place ?? '', intro.date ?? '');
+    const introStyle = INTRO_STYLES[intro.style ?? 'classic'] ?? (INTRO_STYLES.classic as IntroStyle);
+    await ensureTextFonts([introStyle.place, introStyle.date]);
+    const text = this.introTexture(intro.place ?? '', intro.date ?? '', intro.style ?? 'classic');
     this.drawBackdrop(target, hasBg);
 
     const fps = this.plan.fps.num / this.plan.fps.den;
@@ -1075,8 +1141,10 @@ export class FrameRenderer {
   }
 
   /** Place (large, bold) and date (smaller) centred in the title-safe area, white with a soft shadow, on a transparent canvas. */
-  private introTexture(place: string, date: string): WebGLTexture {
-    const key = `${place}\u0000${date}`;
+  private introTexture(placeText: string, date: string, styleId = 'classic'): WebGLTexture {
+    const style = INTRO_STYLES[styleId] ?? (INTRO_STYLES.classic as IntroStyle);
+    const place = style.uppercase ? placeText.toUpperCase() : placeText;
+    const key = `${place}\u0000${date}\u0000${style.place}`;
     const cached = this.introTextures.get(key);
     if (cached) {
       return cached;
@@ -1090,14 +1158,15 @@ export class FrameRenderer {
       throw new Error('2D canvas not available');
     }
     ctx.clearRect(0, 0, w, h);
-    const family = '"Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif';
+    const fallback = '"Noto Sans", "DejaVu Sans", sans-serif';
     const maxWidth = w * 0.78; // inside the 90 % title-safe width with a margin
     const maxLines = 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
     // Place: as large as fits on one line; below a minimum size it wraps on spaces (two lines at most).
-    const fontAt = (px: number, weight: number): string => `${weight} ${px}px ${family}`;
+    let isDate = false;
+    const fontAt = (px: number, weight: number): string => (isDate ? `${weight} ${px}px "${style.date}", ${fallback}` : `${style.italic ? 'italic ' : ''}${weight === 400 ? style.dateWeight : style.placeWeight} ${px}px "${style.place}", ${fallback}`);
     const placeMin = Math.round(ref * 0.06);
     let placeSize = Math.round(ref * 0.12);
     let placeLines: string[] = place ? [place] : [];
@@ -1119,6 +1188,7 @@ export class FrameRenderer {
 
     let dateSize = Math.round(Math.min(placeSize * 0.4, ref * 0.052));
     dateSize = Math.max(dateSize, Math.round(ref * 0.034));
+    isDate = true;
     ctx.font = fontAt(dateSize, 400);
     while (date && ctx.measureText(date).width > maxWidth && dateSize > 12) {
       dateSize -= 2;

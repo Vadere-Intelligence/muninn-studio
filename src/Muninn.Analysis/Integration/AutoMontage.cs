@@ -13,6 +13,9 @@ public sealed record AutoRequest
     public required string MediaFolder { get; init; }
     public required IReadOnlyList<string> Songs { get; init; }
     public string Style { get; init; } = "soft";
+
+    /// <summary>Id of a film theme (viaje, familia, boda...): its pace, transitions, texts, filter and map style go on top of <see cref="Style"/>. Null = none.</summary>
+    public string? Theme { get; init; }
     public long Seed { get; init; } = 1;
     public Timing? Timing { get; init; }
 
@@ -111,6 +114,7 @@ public static class AutoMontage
             Timing = request.Timing ?? new Timing(),
             Seed = request.Seed,
             Style = request.Style,
+            Theme = request.Theme,
             Output = new OutputSettings { Fps = Fps.Parse(request.Fps) }.WithResolution(request.Resolution),
             TargetDuration = request.TargetDuration,
             ProjectName = name,
@@ -120,12 +124,17 @@ public static class AutoMontage
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        if (FilmThemes.Find(request.Theme) is { } theme)
+        {
+            project = FilmThemes.Apply(project, theme);
+        }
+
         project = project with
         {
             Films = project.Films.Select(f => f with
             {
-                AutoText = f.AutoText with { ChapterCaptions = request.ChapterCaptions, Credits = f.AutoText.Credits with { Enabled = request.Credits } },
-                Map = f.Map with { Mode = request.Map == "auto" ? "auto" : "off" },
+                AutoText = f.AutoText with { ChapterCaptions = request.ChapterCaptions || f.AutoText.ChapterCaptions, Credits = f.AutoText.Credits with { Enabled = request.Credits || f.AutoText.Credits.Enabled } },
+                Map = f.Map with { Mode = request.Map == "auto" ? "auto" : f.Map.Mode },
             }).ToList(),
         };
         project = await ApplyAutoTextAsync(project, request.UseAi, request.AiCache, log, ct).ConfigureAwait(false);

@@ -53,6 +53,39 @@ public class IntroTextTests
         Assert.Null(IntroText.Place(Array.Empty<PlaceInfo>()));
     }
 
+    private static IntroText.Located At(string town, double lat, double lon, string region = "X", int day = 1)
+    {
+        return new IntroText.Located(new PlaceInfo(town, region, "ES"), lat, lon, new DateTimeOffset(2026, 8, day, 10, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void ARouteSaysFromFirstToLast()
+    {
+        var items = new[] { At("Gijón", 43.53, -5.66, "Asturias", 1), At("Burgos", 42.34, -3.70, "Castilla y León", 2), At("Barcelona", 41.39, 2.17, "Cataluña", 4), At("Barcelona", 41.40, 2.15, "Cataluña", 5) };
+        Assert.Equal("De Gijón a Barcelona", IntroText.Place(items));
+    }
+
+    [Fact]
+    public void RouteOrderFollowsCaptureTimeNotFilmOrder()
+    {
+        var items = new[] { At("Barcelona", 41.39, 2.17, "Cataluña", 5), At("Gijón", 43.53, -5.66, "Asturias", 1), At("Burgos", 42.34, -3.70, "Castilla y León", 3) };
+        Assert.Equal("De Gijón a Barcelona", IntroText.Place(items));
+    }
+
+    [Fact]
+    public void ALoopSaysTheCountryOrRegion()
+    {
+        var items = new[] { At("Gijón", 43.53, -5.66, "Asturias", 1), At("Barcelona", 41.39, 2.17, "Cataluña", 3), At("Sevilla", 37.39, -5.98, "Andalucía", 5), At("Gijón", 43.54, -5.65, "Asturias", 7) };
+        Assert.Equal("España", IntroText.Place(items));
+    }
+
+    [Fact]
+    public void AStayKeepsTheTown()
+    {
+        var items = new[] { At("Gijón", 43.53, -5.66, "Asturias"), At("Gijón", 43.54, -5.67, "Asturias"), At("Oviedo", 43.36, -5.84, "Asturias") };
+        Assert.Equal("Gijón", IntroText.Place(items));
+    }
+
     [Fact]
     public void DatesAreFormattedInSpanish()
     {

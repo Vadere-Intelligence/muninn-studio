@@ -27,7 +27,7 @@ public static class ProjectEditor
         }
 
         var restyled = style is not null && !string.Equals(style, project.Style, StringComparison.OrdinalIgnoreCase);
-        var profile = StyleProfile.Get(style ?? project.Style);
+        var profile = FilmThemes.Tune(StyleProfile.Get(style ?? project.Style), film.Theme);
         var catalog = TransitionCatalog.Default;
         var clips = film.Tracks.Visual.ToList();
         var reroll = shuffleSeed is not null || restyled;
@@ -103,14 +103,14 @@ public static class ProjectEditor
 
     /// <summary>A clip for a photo or video the user adds by hand: same fit and framing rules as the director, a default transition and a note saying it was added by hand.</summary>
     /// <param name="insight">Face / saliency analysis of the photo: when given, the Ken Burns aims at it like the director's photos do.</param>
-    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed, PhotoInsight? insight = null)
+    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed, PhotoInsight? insight = null, string? theme = null)
     {
-        var style = StyleProfile.Get(styleName);
+        var style = FilmThemes.Tune(StyleProfile.Get(styleName), theme);
         var rng = new Prng(seed);
         var isVideo = media.Kind == ClipKind.Video;
         var aspect = (double)media.Width / Math.Max(1, media.Height);
         var outputRatio = (double)output.Width / output.Height;
-        var fit = Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+        var fit = isVideo ? (Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur) : Panoramas.FitFor(media.Width, media.Height, output, Panoramas.Detect(media.Path, media.Width, media.Height));
         var why = new List<string> { "Añadida por ti" };
         var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why);
         if (isVideo && media.HasAudio)
