@@ -40,7 +40,10 @@ public static class AutoCommand
         var aiCache = new Option<string?>("--ai-cache") { Description = "Analysis cache folder (default ~/.cache/photostory/analysis)." };
         var cpu = new Option<bool>("--cpu") { Description = "Run the AI models on the CPU." };
         var maxPhotos = new Option<int?>("--max-photos") { Description = "Use at most this many photos (best first, people first)." };
-        var minPhotoSeconds = new Option<double>("--min-photo-seconds") { Description = "Density: shortest average time per photo; the lowest-scoring photos are dropped beyond it.", DefaultValueFactory = _ => 2.0 };
+        var minPhotoSeconds = new Option<double>("--min-photo-seconds") { Description = "Density in auto photo time: shortest average time per photo; the lowest-scoring photos are dropped beyond it (a fixed --photo-seconds replaces it).", DefaultValueFactory = _ => 2.0 };
+        var photoSeconds = new Option<string?>("--photo-seconds") { Description = "auto (default: fit to the music) | seconds per photo, e.g. 4. Videos keep their own length. A fixed time sets the film length (music trimmed or repeated) unless --target-duration is given." };
+        var transitionSeconds = new Option<string?>("--transition-seconds") { Description = "auto (default: style and tempo) | seconds per transition, e.g. 1.2; 0 = hard cut. Never more than half of the shorter neighbour." };
+        var noSnap = new Option<bool>("--no-snap-to-beat") { Description = "With a fixed --photo-seconds, do not nudge the cuts to the nearest beat." };
         var intro = new Option<string>("--intro") { Description = "Opening slide with the town and the date: auto (default; from GPS and real capture dates) | off.", DefaultValueFactory = _ => "auto" };
         intro.AcceptOnlyFromAmong("auto", "off");
         var introPlace = new Option<string?>("--intro-place") { Description = "Text of the opening slide's first line (replaces the town found from GPS)." };
@@ -48,7 +51,7 @@ public static class AutoCommand
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, noSpeech, intro, introPlace, introDate })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate })
         {
             cmd.Options.Add(o);
         }
@@ -151,8 +154,18 @@ public static class AutoCommand
             }
 
             var output = new OutputSettings { Width = parse.GetValue(width), Height = parse.GetValue(height), Fps = Fps.Parse(parse.GetValue(fps)!) };
+            var previousPath = parse.GetValue(lockFrom);
+            var previous = previousPath is null ? null : Project.Load(previousPath);
+            var inherited = previous?.Films.FirstOrDefault()?.Timing ?? new Timing();
+            var timing = new Timing
+            {
+                PhotoSeconds = parse.GetValue(photoSeconds) is { } ps ? TimeSetting.Parse(ps) : inherited.PhotoSeconds,
+                TransitionSeconds = parse.GetValue(transitionSeconds) is { } ts ? TimeSetting.Parse(ts) : inherited.TransitionSeconds,
+                SnapToBeat = parse.GetValue(noSnap) ? false : inherited.SnapToBeat,
+            };
             var options = new DirectorOptions
             {
+                Timing = timing,
                 Seed = parse.GetValue(seed),
                 Style = parse.GetValue(style)!,
                 Output = output,
@@ -168,8 +181,6 @@ public static class AutoCommand
                 IntroPlace = parse.GetValue(introPlace),
                 IntroDate = parse.GetValue(introDate),
             };
-            var previousPath = parse.GetValue(lockFrom);
-            var previous = previousPath is null ? null : Project.Load(previousPath);
             var result2 = Director.Generate(items, songs, options, previous);
             result2.Save(projectPath);
             var film = result2.Films[0];

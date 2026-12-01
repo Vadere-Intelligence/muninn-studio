@@ -78,6 +78,24 @@ python3 scripts/make-fixtures.py fixtures            # optional test media
 ./muninn analyze ~/photos --out analysis.json --report report.html   # analysis only (what the old muninn-analysis tool did)
 ```
 
+### Photo and transition times
+
+By default the director fits everything to the music (`auto`: cuts on downbeats, transitions by style and tempo). Both can be fixed, per film and per clip:
+
+```bash
+./muninn auto ... --photo-seconds 4 --transition-seconds 1.5     # every photo ~4 s, every transition 1.5 s
+./muninn auto ... --photo-seconds 4 --no-snap-to-beat            # exact 4 s, cuts not nudged to the beat
+./muninn auto ... --transition-seconds 0                         # hard cuts
+./muninn retime out/p.json [--photo-seconds auto|N] [--transition-seconds auto|N] [--target-duration S] --out out/p2.json
+```
+
+* `films[].timing` in the project JSON: `{ "photoSeconds": "auto" | 4, "snapToBeat": true, "transitionSeconds": "auto" | 1.2 }`. `muninn auto` writes it; a UI edits it and calls `muninn retime`.
+* **Fixed photo time**: the pictures decide the film length (intro + videos + photos x seconds). Each cut is nudged to the nearest downbeat (within 0.6 s) or beat, measured against the running total so the average stays at the requested time. Music: longer than the film = trimmed on a downbeat with the usual fade-out; shorter = the playlist repeats with a crossfade (one chapter per song, not per repetition). **Precedence:** `--target-duration` wins over the length the pictures add up to: the music is cut to it and the photos that do not fit are dropped (lowest score first); with too few photos the film is shorter than the target. Videos keep their own (best-segment) length. The opening slide keeps about its own length (4.5 s, moved to a downbeat within 1 s when snapping).
+* `--min-photo-seconds` only applies to `auto` (density); with a fixed time the fixed time is the density.
+* **Fixed transition time** (0 = cut) applies to all transitions, clamped to half of the shorter neighbouring clip.
+* **Per clip**: `"durationLocked": true` on a clip keeps its `duration` (the visible time is `duration` minus half of each adjacent transition); `"transition": { "locked": true }` keeps name, params and length (still clamped to half of the shorter neighbour). Both survive `--lock-from previous.json` and `retime`; the other clips are scaled to take the rest of the music and their cuts go back to the beat. Clip `locked` (framing) is independent.
+* `muninn render` renders durations as written and warns when film and music lengths differ by more than 1 s: run `muninn retime` after editing `timing` or locks. `retime` keeps clips, order, framing and transition names; songs trimmed away by an earlier fixed run do not come back (re-run `auto`).
+
 ### Blu-ray disc
 
 ```bash

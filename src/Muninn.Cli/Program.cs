@@ -20,6 +20,7 @@ public static class Program
         }
 
         root.Subcommands.Add(DiscCommand.Build());
+        root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(BuildRender());
         root.Subcommands.Add(BuildTransitions());
         var parse = root.Parse(args);
@@ -87,6 +88,20 @@ public static class Program
     internal static async Task<int> RenderAsync(Project project, string outPath, string? hw, string cacheDir, string? filmId, int previewFrames, string? previewDir, int crf, bool keepWork, CancellationToken ct, IReadOnlyList<string>? previewClips = null, double previewFraction = 0.5)
     {
         var watch = Stopwatch.StartNew();
+        foreach (var f in project.Films.Where(f => filmId is null || f.Id == filmId))
+        {
+            var music = f.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0);
+            if (music is not null)
+            {
+                var musicLength = music.Songs.Sum(s => s.Duration) - ((music.Songs.Count - 1) * music.Crossfade);
+                var filmLength = Muninn.Core.Timeline.TimelineResolver.TotalDuration(f);
+                if (Math.Abs(musicLength - filmLength) > 1.0)
+                {
+                    Console.WriteLine($"warning: {f.Id} lasts {filmLength:F1} s but its music {musicLength:F1} s; run 'muninn retime' to fit them (clip lengths are rendered as written).");
+                }
+            }
+        }
+
         var options = new RenderOptions
         {
             OutputPath = outPath,

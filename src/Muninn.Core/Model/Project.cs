@@ -169,6 +169,12 @@ public sealed record Clip
     /// <summary>Kept when the director is re-run with another seed.</summary>
     public bool Locked { get; init; }
 
+    /// <summary>
+    /// Hand-set length: <see cref="Duration"/> is kept when the director (or <c>muninn retime</c>) re-runs and the other clips are fitted
+    /// around it. Independent of <see cref="Locked"/> (which keeps the framing).
+    /// </summary>
+    public bool DurationLocked { get; init; }
+
     /// <summary>Why the director chose and framed this clip (analysis reasons and director decisions), for a future "why?" UI.</summary>
     public List<string> Why { get; init; } = new();
 }
@@ -290,6 +296,9 @@ public sealed record Film
     public Ducking Ducking { get; init; } = new();
     public List<Chapter> Chapters { get; init; } = new();
     public List<TextOverlay> Titles { get; init; } = new();
+
+    /// <summary>Photo and transition times: automatic (default) or fixed. <c>muninn retime</c> applies edits of this block.</summary>
+    public Timing Timing { get; init; } = new();
 
     /// <summary>Opening slide with the place and the date. Null or disabled: the film starts with its first clip.</summary>
     public Intro? Intro { get; init; }

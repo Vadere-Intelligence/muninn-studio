@@ -42,8 +42,14 @@ public sealed record DirectorOptions
     /// <summary>Upper bound on the number of photos (null = as many as the music and <see cref="MinPhotoSeconds"/> allow). Needs no analysis.</summary>
     public int? MaxPhotos { get; init; }
 
-    /// <summary>Density: the shortest average time a photo may get. When the library is bigger than music / this, the lowest-scoring photos are dropped.</summary>
+    /// <summary>
+    /// Density in automatic mode: the shortest average time a photo may get. When the library is bigger than music / this, the lowest-scoring photos are dropped.
+    /// With a fixed photo time (<see cref="Timing"/>) the fixed time takes its place.
+    /// </summary>
     public double MinPhotoSeconds { get; init; } = 2.0;
+
+    /// <summary>Photo and transition times: automatic (fit to the music) or fixed. Stored in the film so a UI (and <c>muninn retime</c>) can edit it.</summary>
+    public Timing Timing { get; init; } = new();
 
     /// <summary>Choose video segments that contain speech when the scores are close, and keep their original sound.</summary>
     public bool PreferSpeech { get; init; } = true;
@@ -110,6 +116,9 @@ public static partial class Director
 
         var lockedClips = previous?.Films.FirstOrDefault()?.Tracks.Visual.Where(c => c.Locked).ToList() ?? new List<Clip>();
         var lockedSources = lockedClips.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
+        var lockedVisible = LockedDurations(previous);
+        var lockedTransitions = LockedTransitions(previous);
+        var fixedPhoto = options.Timing.FixedPhoto;
 
         var insights = options.Insights;
         var excluded = new List<ExcludedMedia>();
@@ -131,6 +140,7 @@ public static partial class Director
 
         // Songs: never more songs than media.
         var songList = songs.Take(Math.Max(1, Math.Min(songs.Count, sorted.Count))).ToList();
+        var distinctSongs = songList.Count;
         var analyses = songList.Select(s => s.Beats ?? BeatAnalysis.Fallback(s.File, s.Duration)).ToList();
         var n = songList.Count;
         var crossfade = options.Crossfade ?? style.Crossfade;
@@ -169,8 +179,10 @@ public static partial class Director
         // Opening slide: plays over the first seconds of the first song and ends on a downbeat; the first clip starts there.
         var previousIntro = previous?.Films.FirstOrDefault()?.Intro;
         var introText = ResolveIntroText(sorted, insights, options, previousIntro);
-        var lead = introText.Active ? IntroLead(analyses[0], options.IntroSeconds) : 0.0;
-        if (lead > 0 && spans[0] - lead < Math.Max(8, 2 * options.MinPhotoSeconds))
+        var lead = introText.Active
+            ? (fixedPhoto is null ? IntroLead(analyses[0], options.IntroSeconds) : FixedIntroLead(analyses[0], options.IntroSeconds, options.Timing.SnapToBeat))
+            : 0.0;
+        if (fixedPhoto is null && lead > 0 && spans[0] - lead < Math.Max(8, 2 * options.MinPhotoSeconds))
         {
             lead = 0;
             introText = introText with { Enabled = false };
@@ -184,10 +196,19 @@ public static partial class Director
         var videoPlans = insights is null
             ? new Dictionary<string, VideoPlan>(StringComparer.Ordinal)
             : InsightSelection.PlanVideos(sorted, insights, options);
-        if (insights is not null || options.MaxPhotos is not null)
+        if (insights is not null || options.MaxPhotos is not null || (fixedPhoto is not null && options.TargetDuration is not null))
         {
-            var videoSeconds = sorted.Where(m => m.Kind == ClipKind.Video).Sum(m => videoPlans.TryGetValue(m.Path, out var plan) ? plan.End - plan.Start : Math.Min(m.Duration, options.MaxVideoSegment));
+            var videoSeconds = sorted.Where(m => m.Kind == ClipKind.Video).Sum(m => lockedVisible.TryGetValue(m.Path, out var held) ? held : NaturalSeconds(m, videoPlans, options));
             var capacity = Math.Max(1, (int)Math.Floor((spans.Sum() - lead - videoSeconds) / Math.Max(0.5, options.MinPhotoSeconds)));
+            if (fixedPhoto is { } photoTime)
+            {
+                // The pictures decide the length: with a target the photos that fit are kept, without one every photo stays.
+                var heldPhotos = sorted.Where(m => m.Kind == ClipKind.Photo && lockedVisible.ContainsKey(m.Path)).ToList();
+                capacity = options.TargetDuration is { } wanted
+                    ? Math.Max(1, (int)Math.Round((wanted - lead - videoSeconds - heldPhotos.Sum(m => lockedVisible[m.Path])) / photoTime) + heldPhotos.Count)
+                    : int.MaxValue;
+            }
+
             if (options.MaxPhotos is { } maxPhotos)
             {
                 capacity = Math.Min(capacity, Math.Max(1, maxPhotos));
@@ -206,42 +227,66 @@ public static partial class Director
             }
         }
 
-        var counts = Allocate(sorted.Count, Enumerable.Range(0, n).Select(Effective).ToArray());
-
-        // Do not stretch a few photos over a long song: trim the music instead.
-        for (var i = 0; i < n; i++)
+        List<Slot> slots;
+        double[] starts;
+        double totalDuration;
+        if (fixedPhoto is { } photoSeconds)
         {
-            var maxSpan = Math.Max(counts[i], 1) * style.MaxShot;
-            if (Effective(i) > maxSpan && counts[i] > 0)
+            var plan = PlanFixed(sorted, songList.Zip(analyses, (song, analysis) => (song, analysis)).ToList(), options, style, lead, videoPlans, lockedVisible, photoSeconds);
+            slots = plan.Slots;
+            totalDuration = plan.Total;
+            crossfade = plan.Crossfade;
+            starts = plan.Entries.Select(e => e.Start).ToArray();
+            used = plan.Entries.Select(e => e.Used).ToArray();
+            songList = plan.Entries.Select(e => e.Song).ToList();
+            analyses = plan.Entries.Select(e => e.Analysis).ToList();
+            n = plan.Entries.Count;
+        }
+        else
+        {
+            var counts = Allocate(sorted.Count, Enumerable.Range(0, n).Select(Effective).ToArray());
+
+            // Do not stretch a few photos over a long song: trim the music instead.
+            for (var i = 0; i < n; i++)
             {
-                var snapped = SnapDown(analyses[i], maxSpan + (i == 0 ? lead : 0));
-                used[i] = snapped + (i < n - 1 ? crossfade : 0);
-                spans[i] = snapped;
+                var maxSpan = Math.Max(counts[i], 1) * style.MaxShot;
+                if (Effective(i) > maxSpan && counts[i] > 0)
+                {
+                    var snapped = SnapDown(analyses[i], maxSpan + (i == 0 ? lead : 0));
+                    used[i] = snapped + (i < n - 1 ? crossfade : 0);
+                    spans[i] = snapped;
+                }
             }
-        }
 
-        var starts = new double[n];
-        for (var i = 1; i < n; i++)
-        {
-            starts[i] = starts[i - 1] + used[i - 1] - crossfade;
-        }
+            starts = new double[n];
+            for (var i = 1; i < n; i++)
+            {
+                starts[i] = starts[i - 1] + used[i - 1] - crossfade;
+            }
 
-        var totalDuration = starts[n - 1] + used[n - 1];
+            totalDuration = starts[n - 1] + used[n - 1];
 
-        // Cut each song's span into slots on its beat grid.
-        var slots = new List<Slot>();
-        var cursor = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var songItems = sorted.GetRange(cursor, counts[i]);
-            cursor += counts[i];
-            slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0));
-        }
+            // Cut each song's span into slots on its beat grid.
+            slots = new List<Slot>();
+            var cursor = 0;
+            for (var i = 0; i < n; i++)
+            {
+                var songItems = sorted.GetRange(cursor, counts[i]);
+                cursor += counts[i];
+                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0));
+            }
 
-        // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
-        if (slots.Count > 0)
-        {
-            slots[^1] = new Slot { Media = slots[^1].Media, Start = slots[^1].Start, End = totalDuration, Song = slots[^1].Song, Bpm = slots[^1].Bpm, Plan = slots[^1].Plan };
+            // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
+            if (slots.Count > 0)
+            {
+                slots[^1] = new Slot { Media = slots[^1].Media, Start = slots[^1].Start, End = totalDuration, Song = slots[^1].Song, Bpm = slots[^1].Bpm, Plan = slots[^1].Plan };
+            }
+
+            if (lockedVisible.Count > 0)
+            {
+                var entries = Enumerable.Range(0, n).Select(i => new PlaylistEntry(i, i, songList[i], analyses[i], starts[i], used[i], used[i] - (i < n - 1 ? crossfade : 0))).ToList();
+                slots = ApplyLockedDurations(slots, lockedVisible, lead, totalDuration, BeatGrid.FromPlaylist(entries));
+            }
         }
 
         // The transition of the opening slide into the first clip (its own random stream: the clips do not change when the intro is on or off).
@@ -251,10 +296,12 @@ public static partial class Director
         {
             var introRng = new Prng(options.Seed ^ 0x1A7120);
             var first = slots[0];
+            var introName = PickTransition(TransitionCatalog.Default, style, introRng, null);
+            var introLength = introRng.NextDouble(style.TransitionSeconds.Min, style.TransitionSeconds.Max);
             var transition = new Transition
             {
-                Name = PickTransition(TransitionCatalog.Default, style, introRng, null),
-                Duration = Round(Math.Min(introRng.NextDouble(style.TransitionSeconds.Min, style.TransitionSeconds.Max), 0.5 * (first.End - first.Start))),
+                Name = introName,
+                Duration = Round(Math.Min(options.Timing.TransitionSeconds.Seconds ?? introLength, 0.5 * (first.End - first.Start))),
             };
             introTransition = transition.Duration;
             introOut = introText with
@@ -269,11 +316,16 @@ public static partial class Director
             introOut = previousIntro with { Enabled = false };
         }
 
-        var clips = BuildClips(slots, style, options, crossfade, rng, insights, notes, introTransition);
+        var clips = BuildClips(slots, style, options, crossfade, rng, insights, notes, introTransition, lockedTransitions);
 
         if (lockedClips.Count > 0)
         {
             clips = ApplyLocks(clips, lockedClips, style, rng.NextUInt());
+        }
+
+        if (lockedVisible.Count > 0)
+        {
+            clips = clips.Select(c => lockedVisible.ContainsKey(c.Source) ? c with { DurationLocked = true } : c).ToList();
         }
 
         var chapters = new List<Chapter>();
@@ -283,6 +335,12 @@ public static partial class Director
         {
             var title = songList[i].Title ?? CleanTitle(songList[i].File);
             songsOut.Add(new Song { File = songList[i].File, In = 0, Duration = Round(used[i]), Title = title, Bpm = analyses[i].Bpm });
+            if (i >= distinctSongs)
+            {
+                // The playlist was repeated to fill the film: one chapter per song, not per repetition.
+                continue;
+            }
+
             var songPaths = slots.Where(sl => sl.Song == i).Select(sl => sl.Media.Path).Distinct(StringComparer.Ordinal).ToList();
             var described = ChapterTitles.Describe(songPaths.Select(path => insights?.Meta(path)).OfType<ChapterMeta>().ToList());
             chapters.Add(new Chapter(described ?? $"Parte {i + 1}", Round(starts[i])));
@@ -325,6 +383,7 @@ public static partial class Director
             Chapters = chapters,
             Titles = titles,
             Intro = introOut,
+            Timing = options.Timing,
             Excluded = excluded,
             FadeIn = 0.6,
             FadeOut = Math.Min(2.0, totalDuration / 4),
@@ -610,12 +669,13 @@ public static partial class Director
 
     // ---- clips and transitions ----
 
-    private static List<Clip> BuildClips(List<Slot> slots, StyleProfile style, DirectorOptions options, double crossfade, Prng rng, DirectorInsights? insights, Dictionary<string, string> notes, double introTransition = 0)
+    private static List<Clip> BuildClips(List<Slot> slots, StyleProfile style, DirectorOptions options, double crossfade, Prng rng, DirectorInsights? insights, Dictionary<string, string> notes, double introTransition = 0, Dictionary<string, Transition>? lockedTransitions = null)
     {
         var count = slots.Count;
         var catalog = TransitionCatalog.Default;
         var d = new double[Math.Max(0, count - 1)];
         var names = new string[Math.Max(0, count - 1)];
+        var held = new Transition?[Math.Max(0, count - 1)];
 
         string? previousName = null;
         for (var k = 0; k < count - 1; k++)
@@ -633,11 +693,31 @@ public static partial class Director
                 length = Math.Clamp(beats * beatLength, style.TransitionSeconds.Min, style.TransitionSeconds.Max);
             }
 
+            // Fixed transition time (0 = hard cut) replaces the automatic one; a locked transition keeps its own length.
+            // The random draws above always happen, so switching the mode does not reshuffle the rest of the film.
+            if (options.Timing.TransitionSeconds.Seconds is { } fixedLength)
+            {
+                length = fixedLength;
+            }
+
+            Transition? heldTransition = null;
+            if (lockedTransitions is not null && lockedTransitions.TryGetValue(slots[k].Media.Path, out var found))
+            {
+                heldTransition = found;
+                length = found.Duration;
+            }
+
             var lenA = slots[k].End - slots[k].Start;
             var lenB = slots[k + 1].End - slots[k + 1].Start;
             length = Math.Min(length, 0.5 * Math.Min(lenA, lenB));
             d[k] = Round(length);
             names[k] = PickTransition(catalog, style, rng, previousName);
+            if (heldTransition is not null)
+            {
+                names[k] = heldTransition.Name;
+                held[k] = heldTransition;
+            }
+
             previousName = names[k];
         }
 
@@ -701,7 +781,7 @@ public static partial class Director
                 Duration = duration,
                 Fit = fit,
                 KenBurns = kenBurns,
-                Transition = i < count - 1 ? new Transition { Name = names[i], Duration = d[i] } : null,
+                Transition = i < count - 1 ? new Transition { Name = names[i], Duration = d[i], Params = held[i]?.Params ?? new Dictionary<string, System.Text.Json.JsonElement>(), Locked = held[i] is not null } : null,
                 HasAudio = isVideo && m.HasAudio,
                 Volume = volume,
                 Hdr = m.Hdr,
@@ -801,7 +881,8 @@ public static partial class Director
             var transition = current.Transition;
             if (old.Transition is { Locked: true } lockedTransition && current.Transition is not null && catalog.Contains(lockedTransition.Name))
             {
-                transition = lockedTransition with { Duration = Math.Min(lockedTransition.Duration, current.Transition.Duration) };
+                // The length was already fitted (and clamped to the neighbours) when the clips were built.
+            transition = lockedTransition with { Duration = current.Transition.Duration };
             }
 
             result[i] = current with
@@ -812,6 +893,7 @@ public static partial class Director
                 In = old.In,
                 Transition = transition,
                 Locked = true,
+                DurationLocked = old.DurationLocked,
             };
         }
 
