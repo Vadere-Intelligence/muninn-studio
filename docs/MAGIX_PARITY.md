@@ -136,7 +136,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Créditos finales con desplazamiento | P (Heroglyph) | ✅ (rodillo o pantalla fija, con la música sacada de las etiquetas de las canciones y líneas propias; lote 2) | – | – |
 | Título de apertura con lugar y fecha automáticos | – (MAGIX no lo hace solo) | ✅ (diapositiva de apertura, GPS sin conexión, editable) | – | – |
 | Fechas y lugares automáticos por escena | – | ✅ (rótulo «lugar · fecha» al empezar cada capítulo, con la población más frecuente y el rango de fechas reales; editable; lote 2) | – | – |
-| Subtítulos con palabra resaltada | D (2026) | ❌ | Ver sección 2 | M |
+| Subtítulos con palabra resaltada | D (2026) | ✅ (lote 4: ver sección 2) | – | – |
 | Texto pegado a un objeto en movimiento | D (2024) | ❌ | Ver seguimiento de objetos | L |
 
 ## 7. Audio
