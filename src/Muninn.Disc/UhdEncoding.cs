@@ -12,6 +12,12 @@ public enum DiscFormat
 
     /// <summary>Ultra HD Blu-ray (BD-ROM version 3): 2160p HEVC Main 10, AC-3. Menus are HDMV as on a Blu-ray.</summary>
     Uhd,
+
+    /// <summary>DVD-Video: MPEG-2 720x576 (PAL) or 720x480 (NTSC), anamorphic 16:9, AC-3, authored with dvdauthor and spumux.</summary>
+    Dvd,
+
+    /// <summary>AVCHD: the 1080 Blu-ray streams in an AVCHD folder (no menus, the player offers its own title list) for DVD, SD card or BD-R.</summary>
+    Avchd,
 }
 
 /// <summary>

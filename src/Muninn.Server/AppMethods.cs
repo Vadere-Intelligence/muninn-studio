@@ -80,6 +80,7 @@ public sealed partial class AppMethods
         RegisterEditing(rpc);
         RegisterLooks(rpc);
         RegisterDisc(rpc);
+        RegisterOutput(rpc);
         RegisterBurn(rpc);
         RegisterAudio(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));

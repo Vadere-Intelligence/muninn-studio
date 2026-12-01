@@ -42,6 +42,12 @@ public sealed record DiscOptions
     public int UhdMaxRateKbps { get; init; } = UhdEncoding.DefaultMaxRateKbps;
     public OpenBdAuthTools? Tools { get; init; }
     public string? Font { get; init; }
+
+    /// <summary>DVD only: pal | ntsc | auto (default: PAL for 25/50 fps projects, NTSC otherwise).</summary>
+    public string? DvdSystem { get; init; }
+
+    /// <summary>Menu template and what the user changed on it (texts, background, music); null = the default template.</summary>
+    public MenuCustomization? Menu { get; init; }
 }
 
 public sealed record DiscTimings(double RenderSeconds, double EncodeSeconds, double MenuSeconds, double AuthoringSeconds, double VerifySeconds, double TotalSeconds);
@@ -50,7 +56,7 @@ public sealed record DiscResult(
     string IsoPath,
     long IsoBytes,
     IReadOnlyList<DiscFilm> Films,
-    MenuSet Menus,
+    MenuSet? Menus,
     SimulationReport? Simulation,
     IReadOnlyList<ClickResult> Clicks,
     IReadOnlyList<string> Problems,
@@ -77,6 +83,16 @@ public sealed class DiscBuilder
         if (sources.Count == 0)
         {
             throw new ArgumentException("A disc needs at least one film.", nameof(sources));
+        }
+
+        if (options.Format == DiscFormat.Dvd)
+        {
+            return await DvdBuilder.BuildAsync(sources, options, log, ct).ConfigureAwait(false);
+        }
+
+        if (options.Format == DiscFormat.Avchd)
+        {
+            return await AvchdBuilder.BuildAsync(sources, options, log, ct).ConfigureAwait(false);
         }
 
         var uhd = options.Format == DiscFormat.Uhd;
@@ -119,10 +135,13 @@ public sealed class DiscBuilder
         var watch = Stopwatch.StartNew();
         var spec = new DiscSpec(title, films);
         var playTargets = films.ToDictionary(f => f.Id, f => f.Id);
-        var menus = MenuLayout.Build(spec, playTargets, ObdaProject.PlayAllTarget(spec));
+        var theme = MenuThemes.FindOrDefault(options.Menu?.Template);
+        var custom = await ResolveCustomizationAsync(options.Menu ?? new MenuCustomization(), theme, options.CacheDir, ct).ConfigureAwait(false);
+        var menus = MenuLayout.Build(spec, playTargets, ObdaProject.PlayAllTarget(spec), theme, custom);
         var menuDir = Path.Combine(work, "menus");
         Directory.CreateDirectory(menuDir);
         MenuSet painted;
+        MenuPageDef? motionMain = null;
         using (var painter = new MenuPainter(options.Font, tools.OpenBdAuthDir))
         {
             MenuPageDef Paint(MenuPageDef page)
@@ -131,6 +150,24 @@ public sealed class DiscBuilder
             }
 
             painted = new MenuSet(Paint(menus.Main), menus.ChapterPages.Select(Paint).ToList(), menus.Audio is null ? null : Paint(menus.Audio));
+            if (custom.Animated)
+            {
+                if (uhd)
+                {
+                    log("warning: the moving menu background is only available on Blu-ray 1080; this Ultra HD disc keeps a still menu");
+                }
+                else
+                {
+                    painter.PaintOverlay(menus.Main, Path.Combine(menuDir, "menu_main_overlay.png"));
+                    motionMain = menus.Main;
+                }
+            }
+        }
+
+        if (motionMain is not null)
+        {
+            var motion = await MenuMotionBuilder.BuildAsync(motionMain, Path.Combine(menuDir, "menu_main_overlay.png"), films[0], custom, options.CacheDir, menuDir, log, ct).ConfigureAwait(false);
+            painted = painted with { Main = painted.Main with { Motion = motion } };
         }
 
         var menuSeconds = watch.Elapsed.TotalSeconds;
@@ -260,6 +297,42 @@ public sealed class DiscBuilder
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
     }
 
+    /// <summary>Photos the user picked (HEIC, rotated JPEGs...) become upright JPEGs Skia can read; a missing file is dropped with no fuss.</summary>
+    public static async Task<MenuCustomization> ResolveCustomizationAsync(MenuCustomization custom, MenuTheme theme, string cacheDir, CancellationToken ct)
+    {
+        async Task<string?> Image(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                return await Muninn.Core.Media.Thumbnails.GetAsync(path, 1920, cacheDir, 0, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or FileNotFoundException)
+            {
+                return null;
+            }
+        }
+
+        Dictionary<string, string>? chapters = null;
+        if (custom.ChapterImages is { Count: > 0 })
+        {
+            chapters = new Dictionary<string, string>();
+            foreach (var (id, path) in custom.ChapterImages)
+            {
+                if (await Image(path).ConfigureAwait(false) is { } resolved)
+                {
+                    chapters[id] = resolved;
+                }
+            }
+        }
+
+        return custom with { Template = theme.Id, BackgroundImage = await Image(custom.BackgroundImage).ConfigureAwait(false), ChapterImages = chapters };
+    }
+
     private static void CopyDirectory(string from, string to)
     {
         Directory.CreateDirectory(to);
@@ -286,7 +359,7 @@ public sealed class DiscBuilder
     public static string StreamKey(Project project, Film film, DiscOptions? uhd = null)
     {
         var sb = new StringBuilder();
-        sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
+        sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : uhd is { Format: DiscFormat.Dvd } ? $"dvd1:{DvdSystem.For(project.Output.Fps).Name}" : uhd is { Format: DiscFormat.Avchd } ? $"avchd1:{AvchdBuilder.MaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
         var files = film.Tracks.Visual.Select(c => c.Source).Where(f => f.Length > 0)
             .Concat(film.Tracks.Audio.SelectMany(t => t.Songs.Select(s => s.File)))
             .Concat(film.Tracks.Audio.SelectMany(t => t.Clips.Select(c => c.File)))
@@ -312,7 +385,7 @@ public sealed class DiscBuilder
         return chapters;
     }
 
-    private static async Task<(DiscFilm Film, double RenderSeconds, double EncodeSeconds)> PrepareFilmAsync(FilmSource source, string id, string work, DiscOptions options, Action<string> log, CancellationToken ct)
+    internal static async Task<(DiscFilm Film, double RenderSeconds, double EncodeSeconds)> PrepareFilmAsync(FilmSource source, string id, string work, DiscOptions options, Action<string> log, CancellationToken ct)
     {
         var (project, film) = source;
         var uhd = options.Format == DiscFormat.Uhd;
@@ -371,7 +444,7 @@ public sealed class DiscBuilder
 
             var videoTask = uhd
                 ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, options.UhdMaxRateKbps, ct)
-                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct);
+                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 25000, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 30000);
             var audioTask = BluRayEncoding.EncodeAudioAsync(render.WorkAudioPath!, Path.Combine(dir, id + "_a1.ac3"), ct);
             var originalTask = hasOriginal ? BluRayEncoding.EncodeAudioAsync(audioOriginal, Path.Combine(dir, id + "_a2.ac3"), ct) : Task.CompletedTask;
             await Task.WhenAll(videoTask, audioTask, originalTask).ConfigureAwait(false);
@@ -423,7 +496,7 @@ public sealed class DiscBuilder
         return (clip.StartFrame + (clip.Frames / 2.0)) / fps;
     }
 
-    private static async Task Still(string video, double at, int width, int height, string output, CancellationToken ct)
+    internal static async Task Still(string video, double at, int width, int height, string output, CancellationToken ct)
     {
         await ProcessRunner.RunCheckedAsync(
             "ffmpeg",

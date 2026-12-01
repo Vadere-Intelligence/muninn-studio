@@ -24,16 +24,24 @@ public static class DiscCommand
         var obda = new Option<string?>("--obda") { Description = "OpenBDAuth folder (default $MUNINN_OBDA or ~/projects/photostory-tools/OpenBDAuth)." };
         var python = new Option<string?>("--python") { Description = "Python of the OpenBDAuth venv (Pillow only)." };
         var tsmuxer = new Option<string?>("--tsmuxer") { Description = "Folder with the tsMuxeR binary (fork 4.0.0)." };
-        var format = new Option<string>("--format") { Description = "bd = Blu-ray 1080 (H.264, default) | uhd = Ultra HD Blu-ray 2160p (HEVC Main 10, SDR).", DefaultValueFactory = _ => "bd" };
+        var format = new Option<string>("--format") { Description = "bd = Blu-ray 1080 (H.264, default) | uhd = Ultra HD Blu-ray 2160p (HEVC Main 10, SDR) | dvd = DVD-Video (MPEG-2, menus with dvdauthor) | avchd = AVCHD folder (1080, no menus).", DefaultValueFactory = _ => "bd" };
         var discSize = new Option<string?>("--disc-size") { Description = "Target disc: bd25 | bd50 for bd; bd25 | bd50 | bd66 | bd100 for uhd. Default: the smallest that holds the streams (a warning says when it does not fit a given one)." };
         var x265Preset = new Option<string>("--x265-preset") { Description = "uhd: x265 preset of the HEVC encode (medium is about 7 fps at 2160p on this machine).", DefaultValueFactory = _ => "medium" };
         var uhdCrf = new Option<int>("--uhd-crf") { Description = "uhd: x265 constant rate factor (lower = better and bigger).", DefaultValueFactory = _ => UhdEncoding.DefaultCrf };
         var uhdMaxRate = new Option<int>("--uhd-max-rate") { Description = "uhd: video peak in Mbit/s (VBV). 60 keeps a 50 GB disc under the 64 Mbit/s of its inner zone; up to 100 for 66/100 GB discs.", DefaultValueFactory = _ => UhdEncoding.DefaultMaxRateKbps / 1000 };
+        var template = new Option<string>("--template") { Description = "Menu template: " + string.Join(" | ", MenuThemes.All.Select(t => t.Id)) + " (default cine).", DefaultValueFactory = _ => MenuThemes.DefaultId };
+        var animated = new Option<bool>("--animated") { Description = "Moving menu background: a loop of the film (Blu-ray 1080 only)." };
+        var menuMusic = new Option<string?>("--menu-music") { Description = "Song played on a loop in the main menu." };
+        var menuTitle = new Option<string?>("--menu-title") { Description = "Main menu title (default: the disc title)." };
+        var background = new Option<string?>("--menu-background") { Description = "Photo for the menu background (default: a still of the film)." };
+        var clip = new Option<string?>("--menu-clip") { Description = "Video to loop behind the main menu (with --animated)." };
+        var dvdSystem = new Option<string?>("--dvd-system") { Description = "dvd: pal | ntsc | auto (default: PAL for 25/50 fps, NTSC otherwise)." };
+        var previewMenus = new Option<string?>("--preview-menus") { Description = "Do not build a disc: paint the menu pages of the chosen template (or 'all') as PNGs in this folder and exit." };
         var font = new Option<string?>("--font") { Description = "TrueType font for the menus (default Noto Sans)." };
 
         var cmd = new Command("disc", "Build a Blu-ray ISO (1080 H.264 or, with --format uhd, 2160p HEVC; AC-3, HDMV menus with chapters and audio selection) from one or more projects.");
         cmd.Arguments.Add(projects);
-        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font })
+        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font, template, dvdSystem, animated, menuMusic, menuTitle, background, clip, previewMenus })
         {
             cmd.Options.Add(o);
         }
@@ -56,11 +64,39 @@ public static class DiscCommand
                 return 2;
             }
 
+            var menu = new MenuCustomization
+            {
+                Template = parse.GetValue(template)!,
+                Animated = parse.GetValue(animated),
+                MusicFile = parse.GetValue(menuMusic),
+                Title = parse.GetValue(menuTitle),
+                BackgroundImage = parse.GetValue(background),
+                BackgroundClip = parse.GetValue(clip),
+            };
+            if (parse.GetValue(previewMenus) is { } previewDir)
+            {
+                var names = menu.Template.Equals("all", StringComparison.OrdinalIgnoreCase) ? MenuThemes.All.Select(t => t.Id).ToList() : new List<string> { menu.Template };
+                foreach (var name in names)
+                {
+                    var one = menu with { Template = name };
+                    var shown = await MenuPreview.RenderAsync(sources, parse.GetValue(title) ?? sources[0].Project.Name, one, parse.GetValue(cache)!, Path.Combine(previewDir, name), ct, parse.GetValue(font)).ConfigureAwait(false);
+                    Console.WriteLine($"{name}: {shown.Pages.Count} pages, {shown.Problems.Count} problems -> {Path.Combine(previewDir, name)}");
+                    foreach (var problem in shown.Problems)
+                    {
+                        Console.Error.WriteLine("  - " + problem);
+                    }
+                }
+
+                return 0;
+            }
+
             var discFormat = parse.GetValue(format)!.ToLowerInvariant() switch
             {
                 "bd" or "bluray" => DiscFormat.Bd,
                 "uhd" or "4k" => DiscFormat.Uhd,
-                var other => throw new ArgumentException($"--format {other}: use bd or uhd."),
+                "dvd" => DiscFormat.Dvd,
+                "avchd" => DiscFormat.Avchd,
+                var other => throw new ArgumentException($"--format {other}: use bd, uhd, dvd or avchd."),
             };
             var options = new DiscOptions
             {
@@ -82,12 +118,14 @@ public static class DiscCommand
                 Verify = !parse.GetValue(noVerify),
                 Tools = OpenBdAuthTools.Locate(parse.GetValue(obda), parse.GetValue(python), parse.GetValue(tsmuxer)),
                 Font = parse.GetValue(font),
+                Menu = menu,
+                DvdSystem = parse.GetValue(dvdSystem),
             };
 
             var result = await DiscBuilder.BuildAsync(sources, options, Console.WriteLine, ct).ConfigureAwait(false);
             var t = result.Timings;
             Console.WriteLine($"[timing] render {t.RenderSeconds:F1} s, Blu-ray encode + stills {t.EncodeSeconds:F1} s, menus {t.MenuSeconds:F1} s, authoring {t.AuthoringSeconds:F1} s, verification {t.VerifySeconds:F1} s, total {t.TotalSeconds:F1} s");
-            Console.WriteLine($"Disc: {result.IsoPath} ({result.IsoBytes / 1_000_000.0:F0} MB), {result.Films.Count} films, {(result.Format == DiscFormat.Uhd ? "Ultra HD Blu-ray" : "Blu-ray")}, target {result.Media?.Name}");
+            Console.WriteLine($"Disc: {result.IsoPath} ({result.IsoBytes / 1_000_000.0:F0} MB), {result.Films.Count} films, {result.Format switch { DiscFormat.Uhd => "Ultra HD Blu-ray", DiscFormat.Dvd => "DVD-Video", DiscFormat.Avchd => "AVCHD", _ => "Blu-ray" }}, target {result.Media?.Name}");
             foreach (var warning in result.Warnings ?? Array.Empty<string>())
             {
                 Console.Error.WriteLine("warning: " + warning);

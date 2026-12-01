@@ -37,7 +37,7 @@ public static class ObdaProject
         public string? EndTarget { get; init; }
     }
 
-    public sealed record Background(string Image, double Duration);
+    public sealed record Background(string Image, double Duration, string? Video = null, string? Audio = null);
 
     public sealed record ButtonStyle(string Kind, string Shape, int Width, int Height, string ColorNormal, int OpacityNormal, string ColorSelected, int OpacitySelected, string ColorActivated, int OpacityActivated);
 
@@ -131,12 +131,13 @@ public static class ObdaProject
         foreach (var page in menus.All())
         {
             var shape = page.Shape == MenuButtonShape.Line ? "line" : "triangle_right";
-            var style = new ButtonStyle("shape", shape, page.Shape == MenuButtonShape.Line ? 300 : 30, page.Shape == MenuButtonShape.Line ? 8 : 36, "#FFFFFF", 0, Accent, 100, "#FFFFFF", 100);
+            var highlight = page.Theme?.Highlight ?? Accent;
+            var style = new ButtonStyle("shape", shape, page.Shape == MenuButtonShape.Line ? 300 : 30, page.Shape == MenuButtonShape.Line ? 8 : 36, "#FFFFFF", 0, highlight, 100, "#FFFFFF", 100);
             menuList.Add(new Menu
             {
                 Id = page.Id,
                 Name = page.Name,
-                Background = new Background(page.BackgroundPng ?? throw new InvalidOperationException($"Menu {page.Id} has no rendered background."), 20.0),
+                Background = new Background(page.BackgroundPng ?? throw new InvalidOperationException($"Menu {page.Id} has no rendered background."), page.Motion?.Seconds ?? 20.0, page.Motion?.VideoStream, page.Motion?.AudioStream),
                 Buttons = page.Buttons.Select(b => new Button
                 {
                     Id = b.Id,

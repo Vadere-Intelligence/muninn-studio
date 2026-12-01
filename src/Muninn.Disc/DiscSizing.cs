@@ -21,10 +21,30 @@ public static class DiscSizing
         new DiscMedia("bd100", "BD-100", 92_000_000_000),
     };
 
+    public static readonly IReadOnlyList<DiscMedia> DvdMedia = new[]
+    {
+        new DiscMedia("dvd5", "DVD-5", 4_300_000_000),
+        new DiscMedia("dvd9", "DVD-9 (doble capa)", 7_800_000_000),
+    };
+
+    /// <summary>AVCHD goes onto a DVD (about 20 minutes of 1080 at 17 Mbit/s per layer), a BD-R or anything that holds files.</summary>
+    public static readonly IReadOnlyList<DiscMedia> AvchdMedia = new[]
+    {
+        new DiscMedia("dvd5", "DVD-5", 4_300_000_000),
+        new DiscMedia("dvd9", "DVD-9 (doble capa)", 7_800_000_000),
+        new DiscMedia("bd25", "BD-25", 23_000_000_000),
+    };
+
     /// <summary>The media a format can be written to, smallest first.</summary>
     public static IReadOnlyList<DiscMedia> MediaFor(DiscFormat format)
     {
-        return format == DiscFormat.Uhd ? UhdMedia : BluRayMedia;
+        return format switch
+        {
+            DiscFormat.Uhd => UhdMedia,
+            DiscFormat.Dvd => DvdMedia,
+            DiscFormat.Avchd => AvchdMedia,
+            _ => BluRayMedia,
+        };
     }
 
     /// <summary>Elementary stream bytes to bytes on the disc: 192-byte source packets of 188-byte transport packets plus PES headers (about 6 %). A Blu-ray figure keeps its old margin (1.0).</summary>
@@ -37,7 +57,7 @@ public static class DiscSizing
     {
         var text = key.Replace("-", string.Empty, StringComparison.Ordinal).Trim().ToLowerInvariant();
         return MediaFor(format).FirstOrDefault(m => m.Key == text)
-            ?? throw new ArgumentException($"{key}: a {(format == DiscFormat.Uhd ? "UHD" : "Blu-ray")} disc is written to {string.Join(", ", MediaFor(format).Select(m => m.Key))}.");
+            ?? throw new ArgumentException($"{key}: a {format} disc is written to {string.Join(", ", MediaFor(format).Select(m => m.Key))}.");
     }
 
     /// <summary>Estimated bytes of a video stream: the average bitrate of the video plus the audio tracks over the duration.</summary>
@@ -57,7 +77,8 @@ public static class DiscSizing
             return 0;
         }
 
-        var sum = filmBytes.Sum() + filmBytes.Take(filmBytes.Count - 1).Sum();
+        // A DVD plays on in a chain with a register and stores every film once; an AVCHD disc has no menu and so no chain either.
+        var sum = format is DiscFormat.Dvd or DiscFormat.Avchd ? filmBytes.Sum() : filmBytes.Sum() + filmBytes.Take(filmBytes.Count - 1).Sum();
         return (long)(sum * OverheadFactor(format));
     }
 

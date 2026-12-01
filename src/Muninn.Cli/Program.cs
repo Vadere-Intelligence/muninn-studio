@@ -21,6 +21,7 @@ public static class Program
         }
 
         root.Subcommands.Add(DiscCommand.Build());
+        root.Subcommands.Add(ArtworkCommand.Build());
         root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(BuildRender());
         foreach (var command in AudioCommands.Build())

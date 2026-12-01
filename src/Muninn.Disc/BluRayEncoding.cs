@@ -61,13 +61,13 @@ public static class BluRayEncoding
         return new BdVideoFormat("30000/1001", true, 30, "1080i59.94 (29.97 progressive frames)");
     }
 
-    public static string X264Params(BdVideoFormat format)
+    public static string X264Params(BdVideoFormat format, int maxRateKbps = 25000, int bufferKbps = 30000)
     {
-        var p = $"bluray-compat=1:level=4.1:vbv-maxrate=25000:vbv-bufsize=30000:keyint={format.Gop}:min-keyint=1:open-gop=0:bframes=3:ref=4:slices=4:nal-hrd=vbr:aud=1:colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off";
+        var p = $"bluray-compat=1:level=4.1:vbv-maxrate={maxRateKbps}:vbv-bufsize={bufferKbps}:keyint={format.Gop}:min-keyint=1:open-gop=0:bframes=3:ref=4:slices=4:nal-hrd=vbr:aud=1:colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off";
         return format.FakeInterlaced ? p + ":tff=1:fake-interlaced=1" : p;
     }
 
-    public static List<string> VideoArgs(string input, string output, BdVideoFormat format, string preset = "medium")
+    public static List<string> VideoArgs(string input, string output, BdVideoFormat format, string preset = "medium", int maxRateKbps = 25000, int bufferKbps = 30000)
     {
         // scale+pad keeps the picture undistorted if the project is not 16:9; fps converts only when the rates differ.
         var filter = $"scale={Width}:{Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={Width}:{Height}:(ow-iw)/2:(oh-ih)/2,fps={format.FrameRate},format=yuv420p,setsar=1";
@@ -76,7 +76,7 @@ public static class BluRayEncoding
             "-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0:v:0", "-an",
             "-vf", filter,
             "-c:v", "libx264", "-preset", preset, "-profile:v", "high", "-level:v", "4.1", "-b:v", "15M",
-            "-x264-params", X264Params(format),
+            "-x264-params", X264Params(format, maxRateKbps, bufferKbps),
             "-f", "h264", output,
         };
     }
@@ -90,9 +90,9 @@ public static class BluRayEncoding
         };
     }
 
-    public static async Task EncodeVideoAsync(string input, string output, BdVideoFormat format, string preset, CancellationToken ct)
+    public static async Task EncodeVideoAsync(string input, string output, BdVideoFormat format, string preset, CancellationToken ct, int maxRateKbps = 25000, int bufferKbps = 30000)
     {
-        await ProcessRunner.RunCheckedAsync("ffmpeg", VideoArgs(input, output, format, preset), cancellationToken: ct).ConfigureAwait(false);
+        await ProcessRunner.RunCheckedAsync("ffmpeg", VideoArgs(input, output, format, preset, maxRateKbps, bufferKbps), cancellationToken: ct).ConfigureAwait(false);
     }
 
     public static async Task EncodeAudioAsync(string input, string output, CancellationToken ct)

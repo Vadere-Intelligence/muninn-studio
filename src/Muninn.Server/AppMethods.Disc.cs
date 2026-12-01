@@ -11,7 +11,11 @@ public sealed record DiscFilmRef(Project? Project = null, string? Path = null);
 
 public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd");
 
-public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null);
+public sealed record MenuPreviewParams(List<DiscFilmRef> Films, string? Title = null, MenuCustomization? Menu = null);
+
+public sealed record ArtworkParams(Project Project, string OutDir, string What = "both", string Template = "cine", string? Title = null, string? Subtitle = null, string Case = "bd", bool Bleed = false);
+
+public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null, MenuCustomization? Menu = null, string? DvdSystem = null);
 
 public sealed partial class AppMethods
 {
@@ -27,6 +31,9 @@ public sealed partial class AppMethods
         rpc.Register("disc.estimate", DiscEstimate);
         rpc.Register("disc.start", DiscStart);
         rpc.Register("disc.cancel", DiscCancel);
+        rpc.Register("disc.themes", _ => Task.FromResult<object?>(new { themes = MenuThemes.All.Select(ThemeJson).ToList() }));
+        rpc.Register("disc.menuPreview", MenuPreviewCall);
+        rpc.Register("disc.artwork", ArtworkCall);
     }
 
     private static DiscFormat ParseFormat(string text)
@@ -35,7 +42,9 @@ public sealed partial class AppMethods
         {
             "bd" or "bluray" => DiscFormat.Bd,
             "uhd" or "4k" => DiscFormat.Uhd,
-            _ => throw new RpcException(-32602, $"Unknown disc format '{text}': use bd or uhd."),
+            "dvd" => DiscFormat.Dvd,
+            "avchd" => DiscFormat.Avchd,
+            _ => throw new RpcException(-32602, $"Unknown disc format '{text}': use bd, uhd, dvd or avchd."),
         };
     }
 
@@ -89,7 +98,7 @@ public sealed partial class AppMethods
     /// <summary>Estimated size of every film (video at the format's average rate plus one or two AC-3 tracks) and of the whole disc.</summary>
     internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format)
     {
-        var videoKbps = format == DiscFormat.Uhd ? UhdVideoKbps : BdVideoKbps;
+        var videoKbps = format switch { DiscFormat.Uhd => UhdVideoKbps, DiscFormat.Dvd => DvdEncoding.VideoKbps, DiscFormat.Avchd => AvchdBuilder.MaxRateKbps, _ => BdVideoKbps };
         var films = sources.Select(s =>
         {
             var seconds = PreviewPlanDuration(s);
@@ -117,7 +126,17 @@ public sealed partial class AppMethods
             warnings.Add($"Es un disco {media.Name}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.");
         }
 
-        if (sources.Count > 1)
+        if (format == DiscFormat.Dvd && media is { Key: "dvd9" })
+        {
+            warnings.Add("Necesitarás un DVD de doble capa (DVD-9): no cabe en uno normal de 4,7 GB.");
+        }
+
+        if (format == DiscFormat.Avchd)
+        {
+            warnings.Add("AVCHD no tiene menús: el reproductor enseña su propia lista de películas.");
+        }
+
+        if (sources.Count > 1 && format is DiscFormat.Bd or DiscFormat.Uhd)
         {
             warnings.Add("Con varias películas, el disco incluye «Reproducir todo», que repite las primeras: ocupa más de lo que suman.");
         }
@@ -162,6 +181,10 @@ public sealed partial class AppMethods
         try
         {
             tools = OpenBdAuthTools.Locate();
+            if (format == DiscFormat.Dvd)
+            {
+                _ = DvdTools.Locate();
+            }
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidOperationException)
         {
@@ -244,6 +267,8 @@ public sealed partial class AppMethods
                 Verify = true,
                 CleanWork = true,
                 Tools = tools,
+                Menu = p.Menu,
+                DvdSystem = p.DvdSystem,
             };
             var started = DateTime.UtcNow;
             var result = await DiscBuilder.BuildAsync(sources, options, Log, cts.Token).ConfigureAwait(false);
@@ -253,6 +278,7 @@ public sealed partial class AppMethods
             {
                 isoPath = result.IsoPath,
                 bytes = result.IsoBytes,
+                menuMotion = result.Menus?.Main.Motion is not null,
                 media = result.Media is null ? null : new { key = result.Media.Key, name = result.Media.Name },
                 warnings = result.Warnings ?? Array.Empty<string>(),
                 problems = result.Problems,

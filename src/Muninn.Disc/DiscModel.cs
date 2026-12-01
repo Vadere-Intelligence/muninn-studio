@@ -41,10 +41,10 @@ public enum MenuTextAlign
 /// <summary>Things drawn into a menu background picture (the buttons themselves are separate highlight shapes).</summary>
 public abstract record MenuDraw;
 
-public sealed record MenuText(string Text, int X, int Y, int Size, string Color = "#FFFFFF", bool Bold = false, MenuTextAlign Align = MenuTextAlign.Left) : MenuDraw;
+public sealed record MenuText(string Text, int X, int Y, int Size, string Color = "#FFFFFF", bool Bold = false, MenuTextAlign Align = MenuTextAlign.Left, MenuFont Font = MenuFont.Sans, int Tracking = 0, bool Shadow = true) : MenuDraw;
 
 /// <summary>A picture scaled to cover <see cref="Rect"/>, with a thin light border.</summary>
-public sealed record MenuImage(string Path, MenuRect Rect) : MenuDraw;
+public sealed record MenuImage(string Path, MenuRect Rect, MenuThumbStyle Style = MenuThumbStyle.Plain) : MenuDraw;
 
 public enum MenuButtonRole
 {
@@ -69,7 +69,19 @@ public sealed record MenuPageDef(string Id, string Name, string BackgroundFrame,
 {
     /// <summary>Path of the rendered background PNG (set by the painter).</summary>
     public string? BackgroundPng { get; init; }
+
+    /// <summary>The look this page is painted with (null = the default template).</summary>
+    public MenuTheme? Theme { get; init; }
+
+    /// <summary>Pictures for a collage backdrop.</summary>
+    public IReadOnlyList<string>? Collage { get; init; }
+
+    /// <summary>Moving background of this page: loop video (.264), its looped music (.ac3) and the length of the loop in seconds.</summary>
+    public MenuMotion? Motion { get; init; }
 }
+
+/// <summary>A background that moves: an H.264 elementary stream and optionally AC-3 music, both of <see cref="Seconds"/>.</summary>
+public sealed record MenuMotion(string VideoStream, string? AudioStream, double Seconds);
 
 public sealed record MenuSet(MenuPageDef Main, IReadOnlyList<MenuPageDef> ChapterPages, MenuPageDef? Audio)
 {
