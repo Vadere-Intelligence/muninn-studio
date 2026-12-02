@@ -307,9 +307,11 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
         <ColorRow label="Color" value={item.color} onChange={(c) => edit({ color: c })} />
       </Section>
 
-      <Section title="Dónde" hint="Arrastra el texto en la imagen, o elige un sitio.">
-        <PositionGrid item={item} width={frame.width} height={frame.height} onPick={(slot) => edit(slotPosition(slot, frame.width, frame.height))} />
-      </Section>
+      {item.track?.keyframes.length ? null : (
+        <Section title="Dónde" hint="Arrastra el texto en la imagen, o elige un sitio.">
+          <PositionGrid item={item} width={frame.width} height={frame.height} onPick={(slot) => edit(slotPosition(slot, frame.width, frame.height))} />
+        </Section>
+      )}
 
       <TrackSection session={session} item={item} isText clipStarts={clipStarts} time={time} onPatch={(change) => edit(change as Partial<TextItem>)} />
 

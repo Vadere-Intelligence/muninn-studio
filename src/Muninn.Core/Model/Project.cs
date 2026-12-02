@@ -257,6 +257,9 @@ public sealed record Clip
     /// <summary>Video only: playback speed (0.25 slow motion ... 4 fast, 1 = normal). <see cref="Duration"/> is the time on the film; the source runs <c>Duration * Speed</c> seconds.</summary>
     public double Speed { get; init; } = 1.0;
 
+    /// <summary>Video only: steady the picture (vid.stab, two passes). The first pass is cached; HDR sources are left as they are.</summary>
+    public bool Stabilize { get; init; }
+
     /// <summary>Video only: freeze the frame at <see cref="In"/> for the whole scene (the sound is dropped).</summary>
     public bool Freeze { get; init; }
 

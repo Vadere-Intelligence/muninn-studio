@@ -359,4 +359,56 @@ public class Lot6dTests
         var plain = kb with { Via = null };
         Assert.Equal(0.1, TimelineResolver.KenBurnsAt(plain, 50, 101).X, 6);
     }
+
+    // ---- stabilisation ----
+
+    [Fact]
+    public void TheVideoFilterStabilisesOnlyWhenAskedAndPossible()
+    {
+        var output = new OutputSettings { Fps = new Fps(25) };
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(Video(), output, "/c/a.trf"), StringComparison.Ordinal);
+        var shaky = Video() with { Stabilize = true };
+        var filter = VideoNormalizer.BuildFilter(shaky, output, "/c/a b:c.trf");
+        Assert.StartsWith("vidstabtransform=input='/c/a b\\:c.trf'", filter, StringComparison.Ordinal);
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky, output), StringComparison.Ordinal);
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Hdr = true }, output, "/c/a.trf"), StringComparison.Ordinal);
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Freeze = true }, output, "/c/a.trf"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AShakyVideoGetsItsMotionMeasuredOnceAndIsNormalisedSteadied()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-stab-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var video = Path.Combine(dir, "shaky.mp4");
+            var info = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+            foreach (var a in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=400x240:r=25:d=2", "-vf", "crop=320:180:x='40+14*sin(t*19)':y='30+10*cos(t*23)'", "-c:v", "libx264", "-pix_fmt", "yuv420p", video })
+            {
+                info.ArgumentList.Add(a);
+            }
+
+            using (var p = System.Diagnostics.Process.Start(info)!)
+            {
+                p.StandardError.ReadToEnd();
+                p.WaitForExit();
+            }
+
+            var clip = Video() with { Source = video, SourceWidth = 320, SourceHeight = 180, Duration = 2, Stabilize = true, HasAudio = false };
+            var trf = await VideoStabilizer.EnsureAsync(clip, dir, default);
+            Assert.NotNull(trf);
+            Assert.True(new FileInfo(trf!).Length > 100);
+            Assert.Equal(trf, await VideoStabilizer.EnsureAsync(clip, dir, default));
+            Assert.Null(await VideoStabilizer.EnsureAsync(clip with { Stabilize = false }, dir, default));
+
+            var asset = await VideoNormalizer.NormalizeAsync(clip, new OutputSettings { Width = 640, Height = 360, Fps = new Fps(25) }, 40, dir);
+            Assert.True(File.Exists(asset.Path));
+            Assert.Equal(640, asset.Width);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

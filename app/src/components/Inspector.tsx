@@ -141,9 +141,31 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
           <SpeedSection
             clip={first}
             visible={visible}
-            onChange={(change) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change })), { kind: 'update' })}
+            onChange={(change) => {
+              if (change.speed !== undefined && !first.freeze) {
+                // The same stretch of video, slower or faster: the scene gets longer or shorter (never past the end of the file).
+                const room = info && info.duration > 0 ? (info.duration - (first.in ?? 0)) / change.speed : Infinity;
+                const seconds = Math.max(0.5, Math.min((visible * (first.speed ?? 1)) / change.speed, room));
+                edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change, durationLocked: true })), { kind: 'update', options: { durations: { [first.id]: Math.round(seconds * 10) / 10 } } });
+              } else {
+                edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change })), { kind: 'update' });
+              }
+            }}
             onLength={setLength.bind(null, [first.id])}
           />
+          <Section title="Encuadre" hint="Acerca la imagen del vídeo o la mueve despacio.">
+            <Segmented
+              label="Encuadre del vídeo"
+              className="w-full [&>button]:flex-1"
+              value={first.kenBurns ? 'manual' : 'off'}
+              onChange={(m) => edit((p) => setKenBurns(p, first.id, m === 'manual' ? (first.kenBurns ?? DEFAULT_MOVE) : null), { kind: 'update' })}
+              options={[
+                { value: 'off', label: 'Entero' },
+                { value: 'manual', label: 'Acercar o mover' },
+              ]}
+            />
+            {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
+          </Section>
           {first.hasAudio && !first.freeze ? (
             <label className="flex min-h-10 items-center justify-between gap-4">
               <span className="flex items-center gap-2 text-sm font-medium">

@@ -186,7 +186,7 @@ public static class PreviewBuilder
     {
         var dir = System.IO.Path.Combine(cacheDir, "video-proxies");
         Directory.CreateDirectory(dir);
-        var filter = VideoNormalizer.BuildFilter(clip, preview);
+        var filter = VideoNormalizer.BuildFilter(clip, preview, await VideoStabilizer.EnsureAsync(clip, cacheDir, ct).ConfigureAwait(false));
         // The key does not hold the length: a clip that gets shorter or longer after an edit reuses a proxy that already has enough frames.
         var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}");
         var file = ExistingProxy(dir, key, frames);

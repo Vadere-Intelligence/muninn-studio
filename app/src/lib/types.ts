@@ -48,6 +48,8 @@ export interface Clip {
   volume?: number;
   /** Video speed: 1 normal, 0.25 slow motion, 4 fast. */
   speed?: number;
+  /** Steadies a shaky video (vid.stab). */
+  stabilize?: boolean;
   /** Freezes the picture at `in` for the whole scene (no sound). */
   freeze?: boolean;
   locked?: boolean;

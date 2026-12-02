@@ -1,4 +1,4 @@
-import { Snowflake } from 'lucide-react';
+import { Snowflake, Waves } from 'lucide-react';
 import * as React from 'react';
 import { Section, SecondsLock } from '@/components/inspector/parts';
 import { Switch } from '@/components/ui/switch';
@@ -20,7 +20,7 @@ export function SpeedSection({
 }: {
   clip: Clip;
   visible: number;
-  onChange: (change: Partial<Pick<Clip, 'speed' | 'freeze'>>) => void;
+  onChange: (change: Partial<Pick<Clip, 'speed' | 'freeze' | 'stabilize'>>) => void;
   onLength: (seconds: number | null) => void;
 }): React.JSX.Element {
   const speed = clip.speed ?? 1;
@@ -48,6 +48,18 @@ export function SpeedSection({
         </span>
         <Switch checked={frozen} onCheckedChange={(on) => onChange({ freeze: on })} aria-label="Congelar la imagen" />
       </label>
+      {frozen ? null : (
+        <label className="flex min-h-10 items-center justify-between gap-4">
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <Waves className={cn('size-4', clip.stabilize ? 'text-accent-text' : 'text-muted-foreground')} />
+            <span>
+              Estabilizar la imagen
+              <span className="block text-xs font-normal text-muted-foreground">Quita las sacudidas. La primera vez tarda un poco.</span>
+            </span>
+          </span>
+          <Switch checked={!!clip.stabilize} onCheckedChange={(on) => onChange({ stabilize: on })} aria-label="Estabilizar la imagen" />
+        </label>
+      )}
       {frozen ? <SecondsLock label="Duración" value={visible} locked={!!clip.durationLocked} min={1} max={15} step={0.5} onCommit={(s) => onLength(s)} onUnlock={() => onLength(null)} /> : null}
     </Section>
   );

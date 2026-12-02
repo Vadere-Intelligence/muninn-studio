@@ -210,9 +210,8 @@ Methods:
 
 **Sound of videos on top.** `OverlayItem.hasAudio` (set by `overlay.create` from the probe), `volume` (0 mutes, default 1) and `audioTrack` (`original`, default, or `effects`). The mixer adds each audible video overlay to that track (`atrim` from `in` for the time it is on screen, `adelay` to its place, its entrance and exit seconds as fades), so it follows the track's volume, envelope, mute and solo, the ducking of that source and the loudness normalisation; the preview mix is cached by the ffmpeg arguments, so any change of it mixes again. `AudioMixer.HasOriginalSound` counts them (the disc gets its second audio track).
 
-**Speed and freeze.** `Clip.speed` (0.25 to 4, default 1) and `Clip.freeze`: `duration` stays the time on the film and the source plays `duration * speed` seconds (`setpts` in the normaliser, chained `atempo` in the mix). A frozen scene holds the frame at `in` (no sound).
+**Speed, freeze and stabilising.** `Clip.stabilize` runs vid.stab in two passes (`vidstabdetect` on the stretch the scene uses, cached in `<cache>/stabilize`, then `vidstabtransform` while the scene is normalised; HDR and frozen scenes are left alone, and a ffmpeg without vid.stab plays the scene as it is). `Clip.speed` (0.25 to 4, default 1) and `Clip.freeze`: `duration` stays the time on the film and the source plays `duration * speed` seconds (`setpts` in the normaliser, chained `atempo` in the mix). A frozen scene holds the frame at `in` (no sound).
 
 **Camera waypoints.** `KenBurns.via[]` (optional list of `Rect`) are passed through between `from` and `to`, evenly spaced in the eased time. The app has 8 presets (Acercar, Alejar, Derecha, Izquierda, Subir, Bajar, Latido, Recorrido).
 
 **Split screen.** Nothing new in the model: an overlay with `width: 0.5`, `aspect: (0.5 * W) / H` and `x: 0.25` / `0.75` fills a half of the frame (the app writes it with "Pantalla dividida"; `role: "photo"` so it is not kept inside the safe area).
-

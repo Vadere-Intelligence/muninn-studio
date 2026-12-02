@@ -12,9 +12,16 @@ public static class VideoNormalizer
 {
     private const string CacheVersion = "v3";
 
-    public static string BuildFilter(Clip clip, OutputSettings output)
+    /// <param name="stabilizeFile">Result of the first pass of vid.stab (see <see cref="VideoStabilizer"/>); null leaves the picture as it is.</param>
+    public static string BuildFilter(Clip clip, OutputSettings output, string? stabilizeFile = null)
     {
         var filters = new List<string>();
+        if (stabilizeFile is not null && clip.Stabilize && !clip.Hdr && !clip.Freeze)
+        {
+            filters.Add($"vidstabtransform=input='{VideoStabilizer.Escape(stabilizeFile)}':smoothing=12:optzoom=1:zoomspeed=0.2");
+            filters.Add("unsharp=5:5:0.6:3:3:0.3");
+        }
+
         if (clip.Hdr)
         {
             filters.Add("zscale=t=linear:npl=100");
@@ -62,7 +69,7 @@ public static class VideoNormalizer
     {
         var dir = System.IO.Path.Combine(cacheDir, "videos");
         Directory.CreateDirectory(dir);
-        var filter = BuildFilter(clip, output);
+        var filter = BuildFilter(clip, output, await VideoStabilizer.EnsureAsync(clip, cacheDir, cancellationToken).ConfigureAwait(false));
         var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}");
         var file = System.IO.Path.Combine(dir, key + ".mp4");
         if (!File.Exists(file))

@@ -13,7 +13,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6); ojos rojos (detección + editor con zoom) y restauración de caras / foto antigua hechos en el lote 3b (02/12/2026); colorear fotos en blanco y negro hecho en el lote 3c (02/12/2026) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
-| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición: superposiciones, pegatinas, collage, máscaras, chroma) **hecho 02/12/2026**; el resto pendiente |
+| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición) **hecho 02/12/2026**; 6d (línea de tiempo multipista, seguimiento de objetos, sonido de las capas, velocidad, congelar, estabilizar, dividir, copiar y pegar, pantalla dividida, movimientos de cámara) **hecho 02/12/2026**; pendiente: rampas de velocidad, difuminar caras con seguimiento, biblioteca y búsqueda, panoramas |
 
 **Tiempos reales de agente (calibrados el 01/12/2026):** una función son 10–30 min de agente y una fase entera 1–3 h. Los «S/M/L/XL» de las tablas son más pesimistas que eso; sirven para ordenar, no para prometer plazos.
 
@@ -66,8 +66,8 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ✅ (lote 4: Piper + whisper.cpp, todo local) | – | – |
 | Subtítulos desde la voz, editables | D (2025) | ✅ (lote 4: Whisper small/medium; lista editable, pista activable en el MP4, `.srt` al lado y opción de pegarlos en la imagen; no usan aún la capa de texto del lote 2) | Pasarlos a la capa de texto cuando exista | S |
 | Subtítulos con palabra resaltada | D (2026) | ✅ (lote 4: tiempos por palabra de Whisper y relleno tipo karaoke con libass al pegarlos en la imagen) | – | – |
-| Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ❌ | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
-| Difuminar caras con seguimiento | D (2024) | ❌ | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
+| Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ✅ (lote 6d: se dibuja un cuadro sobre un fotograma y se sigue hacia delante y hacia atrás con un seguidor propio por correlación de color, sin modelos ni conexión; el texto, la pegatina o la foto se quedan pegados con suavizado, distancia al objeto y puntos corregibles a mano) | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
+| Difuminar caras con seguimiento | D (2024) | ❌ (el seguidor ya existe, falta el efecto de desenfoque en las capas; lote posterior) | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
 | Mejora de fotos con ajuste automático de tono | D | ✅ (lote 3: botón «Auto» por foto y para toda la película, histograma → luz, contraste, sombras, luces y balance de blancos) | Auto-niveles/CLAHE en el normalizador | S |
 | Coincidencia de tono entre dos fotos (Shot Match) | D (histórico) | ❌ | Transferencia de histograma entre vecinas | S |
 | Elección de música según las fotos | – | ❌ (MAGIX no lo tiene) | Embeddings de ambiente + etiquetas de las canciones | L |
@@ -77,19 +77,19 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Guion gráfico (tarjetas) con reordenar arrastrando | D | ✅ (paso 2, 01/12/2026) | – | – |
-| Línea de tiempo multipista (8 pistas: foto, vídeo, texto, audio) | D (histórico) | 🟡 (guion, carril de música y, desde el lote 2, un carril de textos; faltan pistas de audio y de superposición, lotes 4 y 6; modelo `tracks.visual`) | Añadir pistas de texto/audio/superposición al modelo y a la UI | XL (3–4 h) |
-| Selección múltiple, copiar/pegar, borrar con aviso | D | 🟡 (selección múltiple y borrar con deshacer; falta copiar y pegar) | Copiar/pegar clips en `edit.ts` | S |
+| Línea de tiempo multipista (8 pistas: foto, vídeo, texto, audio) | D (histórico) | ✅ (lote 6d: modo «Línea de tiempo» junto al guion con escenas, capas, textos y pistas de música, sonido, voz y efectos con onda, zoom con Ctrl+rueda, recorte arrastrando los bordes, imanes, mover lo de después, S para dividir, J/K/L; el guion gráfico sigue siendo lo normal) | Añadir pistas de texto/audio/superposición al modelo y a la UI | XL (3–4 h) |
+| Selección múltiple, copiar/pegar, borrar con aviso | D | ✅ (lote 6d: Ctrl+C, Ctrl+V y Ctrl+D con escenas; no copia sus textos ni capas) | Copiar/pegar clips en `edit.ts` | S |
 | Deshacer/rehacer y autoguardado | D | ✅ (paso 2) | – | – |
 | Duración por foto con bloqueo | D | ✅ (paso 2) | – | – |
 | Recorte de vídeo (entrada/salida) y volumen | D | ✅ (paso 2) | – | – |
-| Dividir un clip de vídeo en dos | D | ❌ | `split` en el modelo y botón en el inspector | S |
-| Velocidad del vídeo: cámara lenta/rápida | D | ❌ | Campo `speed` por clip; `setpts` y `atempo`; interpolación con RIFE si se quiere suave | M |
-| Congelar fotograma | D | ❌ | Extraer fotograma como foto con duración | S |
-| Estabilización de vídeo | D | ❌ (en el plan) | vid.stab (dos pasadas en ffmpeg) al normalizar | M |
-| Zoom y encuadre sobre el vídeo (recorte/Ken Burns en vídeo) | D | ❌ | Reutilizar el rectángulo de encuadre del renderizador también para vídeo | M |
+| Dividir un clip de vídeo en dos | D | ✅ (lote 6d: S en la línea de tiempo, también para fotos; los textos y capas se quedan en su mitad) | `split` en el modelo y botón en el inspector | S |
+| Velocidad del vídeo: cámara lenta/rápida | D | 🟡 (lote 6d: de 0,25× a 4× con el sonido estirado o acelerado; sin interpolación de fotogramas ni rampas de velocidad dentro de una escena) | Campo `speed` por clip; `setpts` y `atempo`; interpolación con RIFE si se quiere suave | M |
+| Congelar fotograma | D | ✅ (lote 6d: «Congelar la imagen» deja el fotograma del principio del recorte, sin sonido) | Extraer fotograma como foto con duración | S |
+| Estabilización de vídeo | D | ✅ (lote 6d: vid.stab en dos pasadas, la primera en caché; los vídeos HDR se dejan como están) | vid.stab (dos pasadas en ffmpeg) al normalizar | M |
+| Zoom y encuadre sobre el vídeo (recorte/Ken Burns en vídeo) | D | ✅ (lote 6d: «Acercar o mover» en el panel del vídeo, con los mismos movimientos de cámara que las fotos) | Reutilizar el rectángulo de encuadre del renderizador también para vídeo | M |
 | Rotar/voltear clips | D | ✅ (lote 3: girar de 90 en 90 y enderezar fotos; vídeo solo con EXIF) | Campo `rotate` por clip | S |
 | Vista previa en tiempo real | D | ✅ (mismo renderizador WebGL2 que la exportación) | – | – |
-| Pegar efectos a varias escenas a la vez | D | ❌ | Aplicar propiedades a la selección múltiple | S |
+| Pegar efectos a varias escenas a la vez | D | 🟡 (el aspecto de las fotos ya se aplica a la selección múltiple desde el lote 3; velocidad y encuadre solo de una en una) | Aplicar propiedades a la selección múltiple | S |
 | Tamaño de proyecto y relación de aspecto (16:9, 9:16, 1:1) | D | 🟡 (16:9 en el montaje; la exportación vertical 9:16 ya existe, falta 1:1 y editar en vertical) | Parámetro de lienzo en el plan y el renderizador | M |
 
 ## 4. Transiciones
@@ -108,7 +108,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
-| Cámara: zoom, giro y barrido (Ken Burns) | D | ✅ (manual y automático hacia caras) | Ya mejor que MAGIX | – |
+| Cámara: zoom, giro y barrido (Ken Burns) | D | ✅ (manual y automático hacia caras; lote 6d: 8 movimientos listos (acercar, alejar, derecha, izquierda, subir, bajar, latido, recorrido) y un punto intermedio por el que pasa la cámara) | Ya mejor que MAGIX | – |
 | Corrección de color y brillo/contraste/saturación manual | D | ✅ (lote 3: luz, brillo, contraste, luces altas, sombras, color, viveza, calidez, matiz, nitidez; por foto y por película) | Uniformes en el shader (exposición, contraste, saturación, temperatura) | M |
 | Filtros y LUT de color (estilos, blanco y negro, sepia) | D | ✅ (lote 3: 15 filtros con nombre en castellano, intensidad y LUT .cube importable) | Soporte `.cube` en WebGL2 y paquete de filtros | M |
 | Optimización de imagen automática | D | ✅ (lote 3: «Auto») | Auto-niveles al normalizar | S |
@@ -116,7 +116,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Desenfoque y ambiente de fondo para bandas negras | D (histórico) | ✅ (fondo desenfocado para verticales) | – | – |
 | Máscaras y recortes con forma | D | ✅ (lote 6b: círculo, redondeada, corazón, estrella, borde suave y degradado, sobre fotos y vídeos encima) | Máscaras alfa en el compositor (círculo, corazón, degradado) | L |
 | Chroma key (pantalla verde) | D (2024) | ✅ (lote 6b: pantalla verde o azul con tolerancia, suavizado y reflejo; clave por luminosidad) | Shader de clave de color en la capa de vídeo | M |
-| Foto sobre foto, imagen en imagen y collage | D | ✅ (lote 6b: foto o vídeo encima con posición, tamaño, giro, borde, sombra, recorrido y mezcla; collage de 2, 3, 4 y 6 fotos en 12 plantillas) | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
+| Foto sobre foto, imagen en imagen y collage | D | ✅ (lote 6b: foto o vídeo encima con posición, tamaño, giro, borde, sombra, recorrido y mezcla; collage de 2, 3, 4 y 6 fotos en 12 plantillas; lote 6d: pantalla dividida en mitades y sonido propio del vídeo de encima) | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
 | Marcos, adornos y pegatinas | D | 🟡 (lote 3: marcos Borde fino, Marco blanco, Polaroid, Esquinas redondeadas y Con sombra; pegatinas: lote 6b, 45 propias CC0, movimiento rebotar/flotar/girar/latir/balancear) | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
 | Efectos de partículas y luz (brillo, nieve, destellos) | D | 🟡 (lote 3: destellos de luz y luces suaves (bokeh) procedurales, animados y deterministas; sin nieve ni partículas libres) | Capa de partículas en el renderizador | L |
 | Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | 🟡 (lote 3: viñeta, grano de película y resplandor suave; falta el desenfoque) | Pasadas de shader por clip | M |
@@ -137,7 +137,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Título de apertura con lugar y fecha automáticos | – (MAGIX no lo hace solo) | ✅ (diapositiva de apertura, GPS sin conexión, editable) | – | – |
 | Fechas y lugares automáticos por escena | – | ✅ (rótulo «lugar · fecha» al empezar cada capítulo, con la población más frecuente y el rango de fechas reales; editable; lote 2) | – | – |
 | Subtítulos con palabra resaltada | D (2026) | ✅ (lote 4: ver sección 2) | – | – |
-| Texto pegado a un objeto en movimiento | D (2024) | ❌ | Ver seguimiento de objetos | L |
+| Texto pegado a un objeto en movimiento | D (2024) | ✅ (lote 6d: «Pegar a un objeto» en el panel del texto y de cualquier capa) | Ver seguimiento de objetos | L |
 
 ## 7. Audio
 
@@ -155,7 +155,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Efectos de sonido (clics, aplausos, ambientes) | D | ✅ (lote 4: pista de sonidos con la biblioteca) | – | – |
 | Reducción de ruido de la voz/vídeo | – (no en la ficha) | ✅ (lote 4: RNNoise con `arnndn`, por clip o para el sonido de los vídeos) | – | – |
 | Ecualizador y efectos de audio | D | 🟡 (lote 4: presets «Voz clara» y «Voz cálida» con EQ y compresor; sin ecualizador libre) | EQ de 3 bandas si se pide | S |
-| Mezcla con sonido original del vídeo | D | ✅ | – | – |
+| Mezcla con sonido original del vídeo | D | ✅ (lote 6d: también el sonido de los vídeos puestos encima, con volumen, silenciar y la música baja como con cualquier otro vídeo) | – | – |
 
 ## 8. Salida
 
