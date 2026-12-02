@@ -29,6 +29,7 @@ public static partial class ErrorCatalog
     public const string ProjectLocked = "project-locked";
     public const string RenderBusy = "render-busy";
     public const string DiscBusy = "disc-busy";
+    public const string DiscTooBig = "disc-too-big";
     public const string ProcessingFailed = "processing-failed";
     public const string OutOfMemory = "out-of-memory";
     public const string InvalidParams = "invalid-params";
@@ -55,6 +56,7 @@ public static partial class ErrorCatalog
         [ProjectLocked] = "Este proyecto ya está abierto en otra ventana de Muninn. Ciérralo allí para abrirlo aquí.",
         [RenderBusy] = "Ya se está creando un vídeo. Espera a que termine.",
         [DiscBusy] = "Ya se está creando un disco. Espera a que termine.",
+        [DiscTooBig] = "Las películas no caben en el disco elegido. Elige un disco más grande o quita alguna película.",
         [ProcessingFailed] = "No he podido procesar «{name}». Puede que el archivo esté dañado.",
         [OutOfMemory] = "Se ha acabado la memoria. Cierra otros programas y prueba otra vez.",
         [InvalidParams] = "Algo no ha ido bien dentro de Muninn. Prueba de nuevo.",
@@ -107,6 +109,8 @@ public static partial class ErrorCatalog
                 return new RpcException(-32000, Message(NoUsableMedia), new ErrorData(NoUsableMedia, detail, null, n.Skipped.Select(s => s.File).ToList()));
             case Muninn.Analysis.Integration.NoUsableSongsException n:
                 return new RpcException(-32000, Message(NoSongs), new ErrorData(NoSongs, detail, null, n.Skipped.Select(s => s.File).ToList()));
+            case Muninn.Disc.DiscDoesNotFitException big:
+                return new RpcException(-32000, big.PersonMessage, new ErrorData(DiscTooBig, detail, null, null));
             case Muninn.Core.Media.UnusableMediaException u:
                 code = UnreadableFile;
                 file = u.FilePath;

@@ -40,6 +40,9 @@ public sealed record DiscOptions
     public string X265Preset { get; init; } = "medium";
     public int UhdCrf { get; init; } = UhdEncoding.DefaultCrf;
     public int UhdMaxRateKbps { get; init; } = UhdEncoding.DefaultMaxRateKbps;
+
+    /// <summary>Video rate cap in kbit/s that makes the films fit the disc (see <see cref="DiscBudget"/>); null = the encoder's normal limits. Set by the builders from the chosen medium.</summary>
+    public int? VideoCapKbps { get; init; }
     public OpenBdAuthTools? Tools { get; init; }
     public string? Font { get; init; }
 
@@ -77,6 +80,13 @@ public sealed class DiscBuilder
     private const string UhdEncodeVersion = "uhd1";
 
     public sealed record FilmSource(Project Project, Film Film);
+
+    /// <summary>The size plan of the films on the chosen medium (or the smallest that keeps the normal quality).</summary>
+    public static DiscPlan PlanFor(IReadOnlyList<FilmSource> sources, DiscOptions options)
+    {
+        var films = sources.Select(s => new BudgetFilm(Muninn.Core.Pipeline.PreviewBuilder.SourcePlan(s.Film, s.Project.Output).Duration, 1 + (AudioMixer.HasOriginalSound(s.Film) ? 1 : 0))).ToList();
+        return DiscBudget.Plan(options.Format, films, options.DiscSize);
+    }
 
     public static async Task<DiscResult> BuildAsync(IReadOnlyList<FilmSource> sources, DiscOptions options, Action<string> log, CancellationToken ct = default)
     {
@@ -120,6 +130,15 @@ public sealed class DiscBuilder
         Directory.CreateDirectory(work);
         var title = options.Title ?? sources[0].Project.Name;
 
+        // Fit to disc: the video rate is capped by what the chosen medium holds, and a disc that cannot hold the films at a fair quality is refused before encoding.
+        var plan = PlanFor(sources, options);
+        log($"[disc] {plan.Media.Name}: video budget {plan.BudgetKbps / 1000.0:F1} Mbit/s, cap {plan.CapKbps / 1000.0:F1} Mbit/s");
+        if (!plan.Fits)
+        {
+            throw new DiscDoesNotFitException(plan.Bytes, plan.Media);
+        }
+
+        options = options with { VideoCapKbps = plan.CapKbps };
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -179,11 +198,11 @@ public sealed class DiscBuilder
         var problems = new List<string>();
         var warnings = new List<string>();
         var explicitMedia = options.DiscSize is not null;
-        var media = explicitMedia ? DiscSizing.Parse(options.Format, options.DiscSize!) : DiscSizing.Choose(options.Format, estimate);
-        if (media is null)
+        var media = plan.Media;
+        DiscBudget.EnsureFits(options.Format, films.Select(f => new FileInfo(f.VideoStream).Length + f.Audio.Sum(a => new FileInfo(a.Path).Length)).ToList(), media);
+        if (plan.Warning is not null)
         {
-            var largest = DiscSizing.MediaFor(options.Format)[^1];
-            throw new InvalidOperationException($"The films need about {estimate / 1_000_000_000.0:F1} GB, more than a {largest.Name}. Remove a film or lower the bitrate.");
+            warnings.Add(plan.Warning);
         }
 
         warnings.AddRange(DiscSizing.Warnings(options.Format, estimate, media, explicitMedia));
@@ -360,6 +379,11 @@ public sealed class DiscBuilder
     {
         var sb = new StringBuilder();
         sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : uhd is { Format: DiscFormat.Dvd } ? $"dvd1:{DvdSystem.For(project.Output.Fps).Name}" : uhd is { Format: DiscFormat.Avchd } ? $"avchd1:{AvchdBuilder.MaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
+        if (uhd?.VideoCapKbps is { } cap)
+        {
+            sb.Append("|cap").Append(cap);
+        }
+
         var files = film.Tracks.Visual.Select(c => c.Source).Where(f => f.Length > 0)
             .Concat(film.Tracks.Audio.SelectMany(t => t.Songs.Select(s => s.File)))
             .Concat(film.Tracks.Audio.SelectMany(t => t.Clips.Select(c => c.File)))
@@ -442,9 +466,12 @@ public sealed class DiscBuilder
                 await AudioMixer.MixTwoPassAsync(film, plan, audioOriginal, LoudnessSpec.Disc, ct, AudioMix.OriginalOnly, m => log("  " + m)).ConfigureAwait(false);
             }
 
+            // The cap that makes the films fit the disc (null: the encoder's own limits).
+            var bdMax = Math.Min(options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 25000, options.VideoCapKbps ?? int.MaxValue);
+            var uhdMax = Math.Min(options.UhdMaxRateKbps, options.VideoCapKbps ?? int.MaxValue);
             var videoTask = uhd
-                ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, options.UhdMaxRateKbps, ct)
-                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 25000, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 30000);
+                ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, uhdMax, ct)
+                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct, bdMax, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 30000, Math.Min(DiscBudget.NormalKbps(options.Format), bdMax));
             var audioTask = BluRayEncoding.EncodeAudioAsync(render.WorkAudioPath!, Path.Combine(dir, id + "_a1.ac3"), ct);
             var originalTask = hasOriginal ? BluRayEncoding.EncodeAudioAsync(audioOriginal, Path.Combine(dir, id + "_a2.ac3"), ct) : Task.CompletedTask;
             await Task.WhenAll(videoTask, audioTask, originalTask).ConfigureAwait(false);

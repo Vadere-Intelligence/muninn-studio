@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Muninn.Core.Model;
+using Muninn.Disc;
 using Muninn.Server;
 
 namespace Muninn.Server.Tests;
@@ -417,6 +418,46 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Disc_estimate_is_an_upper_bound_and_warns_when_the_quality_drops()
+    {
+        var song = Song("d.wav", 10);
+        var project = Sample(song, 3);
+        var long_ = project with { Films = new List<Film> { project.Films[0] with { Tracks = project.Films[0].Tracks with { Visual = project.Films[0].Tracks.Visual.Select(c => c with { Duration = 4000 }).ToList() } } } };
+        var r = (await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(long_) }), ["format"] = "bd", ["media"] = "bd25" }))["result"]!;
+        Assert.Equal("bd25", r["media"]!["key"]!.GetValue<string>());
+        Assert.True(r["reduced"]!.GetValue<bool>());
+        Assert.True(r["bytes"]!.GetValue<long>() <= r["media"]!["usableBytes"]!.GetValue<long>());
+        Assert.Contains(r["warnings"]!.AsArray(), w => w!.GetValue<string>().StartsWith("Para que quepa en un BD-25", StringComparison.Ordinal));
+        var bad = await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(long_) }), ["format"] = "bd", ["media"] = "dvd5" });
+        Assert.Equal(-32602, bad["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Render_estimate_gives_a_size_range_for_the_settings()
+    {
+        var song = Song("d.wav", 10);
+        var project = Sample(song, 3);
+        var node = ProjectNode(project);
+        var small = (await Call("render.estimate", new JsonObject { ["project"] = node.DeepClone(), ["resolution"] = "720p", ["crf"] = 24, ["format"] = "mp4" }))["result"]!;
+        var big = (await Call("render.estimate", new JsonObject { ["project"] = node.DeepClone(), ["resolution"] = "2160p", ["crf"] = 18, ["codec"] = "hevc", ["format"] = "mkv" }))["result"]!;
+        Assert.True(small["seconds"]!.GetValue<double>() > 0);
+        Assert.True(small["low"]!.GetValue<long>() < small["bytes"]!.GetValue<long>());
+        Assert.True(small["bytes"]!.GetValue<long>() < small["high"]!.GetValue<long>());
+        Assert.True(big["bytes"]!.GetValue<long>() > small["bytes"]!.GetValue<long>() * 3);
+        var bad = await Call("render.estimate", new JsonObject { ["project"] = node.DeepClone(), ["format"] = "vhs" });
+        Assert.Equal(-32602, bad["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void A_disc_that_does_not_fit_is_a_catalogue_error_in_spanish()
+    {
+        var error = ErrorCatalog.Translate(new DiscDoesNotFitException(30_000_000_000, DiscSizing.BluRayMedia[0]));
+        Assert.Equal(ErrorCatalog.DiscTooBig, ((ErrorData)error.Data!).Code);
+        Assert.Contains("BD-25", error.Message);
+        Assert.Contains("30,0 GB", error.Message);
+    }
+
+    [Fact]
     public async Task Disc_calls_validate_their_arguments()
     {
         var none = await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray() });
@@ -448,7 +489,7 @@ public sealed class EditingTests : IDisposable
         var films = new JsonArray(new JsonObject { ["project"] = ProjectNode(project) }, new JsonObject { ["project"] = ProjectNode(project) });
         var dvd = (await Call("disc.estimate", new JsonObject { ["films"] = films.DeepClone(), ["format"] = "dvd" }))["result"]!;
         Assert.Equal("dvd5", dvd["media"]!["key"]!.GetValue<string>());
-        Assert.Equal(dvd["films"]![0]!["bytes"]!.GetValue<long>() * 2, dvd["bytes"]!.GetValue<long>());
+        Assert.Equal((dvd["films"]![0]!["bytes"]!.GetValue<long>() * 2) + DiscBudget.MenuReserveBytes(DiscFormat.Dvd), dvd["bytes"]!.GetValue<long>());
         var avchd = (await Call("disc.estimate", new JsonObject { ["films"] = films.DeepClone(), ["format"] = "avchd" }))["result"]!;
         Assert.Contains(avchd["warnings"]!.AsArray(), w => w!.GetValue<string>().Contains("menús"));
     }

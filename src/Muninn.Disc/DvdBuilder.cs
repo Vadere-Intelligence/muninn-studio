@@ -82,17 +82,17 @@ public static class DvdEncoding
         return $"scale={system.Width}:{system.Height}:flags=lanczos,fps={system.FrameRate},setsar={(system.Name == "pal" ? "64/45" : "32/27")},format=yuv420p";
     }
 
-    private static List<string> VideoCodec(DvdSystem system, int kbps)
+    private static List<string> VideoCodec(DvdSystem system, int kbps, int maxKbps = MaxKbps)
     {
         return new List<string>
         {
-            "-c:v", "mpeg2video", "-b:v", kbps + "k", "-maxrate", MaxKbps + "k", "-minrate", "0", "-bufsize", "1835k", "-g", system.Gop.ToString(CultureInfo.InvariantCulture), "-bf", "2",
+            "-c:v", "mpeg2video", "-b:v", kbps + "k", "-maxrate", maxKbps + "k", "-minrate", "0", "-bufsize", "1835k", "-g", system.Gop.ToString(CultureInfo.InvariantCulture), "-bf", "2",
             "-aspect", "16:9", "-mpv_flags", "+strict_gop",
         };
     }
 
     /// <summary>One program stream with the film and its AC-3 tracks (<paramref name="audioInputs"/> in disc order).</summary>
-    public static List<string> FilmArgs(string video, IReadOnlyList<string> audioInputs, string output, DvdSystem system)
+    public static List<string> FilmArgs(string video, IReadOnlyList<string> audioInputs, string output, DvdSystem system, int capKbps = MaxKbps)
     {
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-i", video };
         foreach (var a in audioInputs)
@@ -107,7 +107,7 @@ public static class DvdEncoding
         }
 
         args.AddRange(new[] { "-vf", VideoFilter(system) });
-        args.AddRange(VideoCodec(system, VideoKbps));
+        args.AddRange(VideoCodec(system, Math.Min(VideoKbps, capKbps), Math.Min(MaxKbps, capKbps)));
         args.AddRange(new[] { "-c:a", "ac3", "-b:a", AudioBitrate, "-ar", "48000", "-ac", "2", "-f", "dvd", output });
         return args;
     }
@@ -183,6 +183,14 @@ public static class DvdBuilder
         var title = options.Title ?? sources[0].Project.Name;
         log($"[dvd] {system.Name.ToUpperInvariant()} {system.Width}x{system.Height}, 16:9 anamorphic, {sources.Count} film(s)");
 
+        var plan = DiscBuilder.PlanFor(sources, options with { Format = DiscFormat.Dvd });
+        log($"[disc] {plan.Media.Name}: video budget {plan.BudgetKbps / 1000.0:F1} Mbit/s, cap {plan.CapKbps / 1000.0:F1} Mbit/s");
+        if (!plan.Fits)
+        {
+            throw new DiscDoesNotFitException(plan.Bytes, plan.Media);
+        }
+
+        options = options with { VideoCapKbps = plan.CapKbps };
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -243,10 +251,11 @@ public static class DvdBuilder
         watch.Restart();
         var estimate = DiscSizing.EstimateDiscBytes(films.Select(f => new FileInfo(f.VideoStream).Length).ToList(), DiscFormat.Dvd);
         var explicitMedia = options.DiscSize is not null;
-        var media = explicitMedia ? DiscSizing.Parse(DiscFormat.Dvd, options.DiscSize!) : DiscSizing.Choose(DiscFormat.Dvd, estimate);
-        if (media is null)
+        var media = plan.Media;
+        DiscBudget.EnsureFits(DiscFormat.Dvd, films.Select(f => new FileInfo(f.VideoStream).Length).ToList(), media);
+        if (plan.Warning is not null)
         {
-            throw new InvalidOperationException($"Las películas ocupan unos {estimate / 1_000_000_000.0:F1} GB, más de lo que cabe en un DVD-9. Quita alguna película.");
+            warnings.Add(plan.Warning);
         }
 
         warnings.AddRange(DiscSizing.Warnings(DiscFormat.Dvd, estimate, media, explicitMedia));
@@ -393,7 +402,7 @@ public static class DvdBuilder
                 inputs.Add(original);
             }
 
-            await ProcessRunner.RunCheckedAsync("ffmpeg", DvdEncoding.FilmArgs(render.WorkVideoPath!, inputs, mpg, system), cancellationToken: ct).ConfigureAwait(false);
+            await ProcessRunner.RunCheckedAsync("ffmpeg", DvdEncoding.FilmArgs(render.WorkVideoPath!, inputs, mpg, system, options.VideoCapKbps ?? DvdEncoding.MaxKbps), cancellationToken: ct).ConfigureAwait(false);
             await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, plan.Duration * 0.35), 1920, 1080, Path.Combine(dir, "background.jpg"), ct).ConfigureAwait(false);
             for (var c = 0; c < chapters.Count; c++)
             {

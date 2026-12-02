@@ -55,6 +55,14 @@ public static class AvchdBuilder
         var work = Path.GetFullPath(options.WorkDirectory ?? Path.Combine(Path.GetDirectoryName(isoPath)!, "disc-work"));
         Directory.CreateDirectory(work);
         var title = options.Title ?? sources[0].Project.Name;
+        var plan = DiscBuilder.PlanFor(sources, options with { Format = DiscFormat.Avchd });
+        log($"[disc] {plan.Media.Name}: video budget {plan.BudgetKbps / 1000.0:F1} Mbit/s, cap {plan.CapKbps / 1000.0:F1} Mbit/s");
+        if (!plan.Fits)
+        {
+            throw new DiscDoesNotFitException(plan.Bytes, plan.Media);
+        }
+
+        options = options with { VideoCapKbps = plan.CapKbps };
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -66,6 +74,7 @@ public static class AvchdBuilder
             encodeSeconds += encode;
         }
 
+        DiscBudget.EnsureFits(DiscFormat.Avchd, films.Select(f => new FileInfo(f.VideoStream).Length + f.Audio.Take(1).Sum(a => new FileInfo(a.Path).Length)).ToList(), plan.Media);
         var watch = Stopwatch.StartNew();
         var problems = new List<string>();
         var warnings = new List<string>
@@ -73,6 +82,11 @@ public static class AvchdBuilder
             "AVCHD no tiene menús: el reproductor enseña su propia lista de películas y los capítulos se saltan con el mando.",
             "Solo lleva la pista «Con música». No se ha probado en un reproductor AVCHD real.",
         };
+        if (plan.Warning is not null)
+        {
+            warnings.Add(plan.Warning);
+        }
+
         var folder = Path.Combine(work, "avchd");
         if (Directory.Exists(folder))
         {

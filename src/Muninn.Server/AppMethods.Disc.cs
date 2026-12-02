@@ -9,7 +9,7 @@ namespace Muninn.Server;
 /// <summary>A film of a disc: the project sent by the app, or a project file on disk. Every film of the project goes on the disc.</summary>
 public sealed record DiscFilmRef(Project? Project = null, string? Path = null);
 
-public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd");
+public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd", string? Media = null);
 
 public sealed record MenuPreviewParams(List<DiscFilmRef> Films, string? Title = null, MenuCustomization? Menu = null);
 
@@ -95,40 +95,59 @@ public sealed partial class AppMethods
         return sources;
     }
 
-    /// <summary>Estimated size of every film (video at the format's average rate plus one or two AC-3 tracks) and of the whole disc.</summary>
-    internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format)
+    /// <summary>
+    /// Size of the disc as an upper bound: the video rate is capped by what the medium holds (<see cref="DiscBudget"/>, the same cap the encoders get), so the real streams
+    /// never come out bigger than <c>bytes</c>. <paramref name="mediaKey"/> null picks the smallest medium that keeps the normal quality.
+    /// </summary>
+    internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format, string? mediaKey = null)
     {
-        var videoKbps = format switch { DiscFormat.Uhd => UhdVideoKbps, DiscFormat.Dvd => DvdEncoding.VideoKbps, DiscFormat.Avchd => AvchdBuilder.MaxRateKbps, _ => BdVideoKbps };
-        var films = sources.Select(s =>
+        var budgetFilms = sources.Select(s => new BudgetFilm(PreviewPlanDuration(s), 1 + (Muninn.Core.Pipeline.AudioMixer.HasOriginalSound(s.Film) ? 1 : 0))).ToList();
+        DiscPlan plan;
+        try
         {
-            var seconds = PreviewPlanDuration(s);
-            var tracks = 1 + (Muninn.Core.Pipeline.AudioMixer.HasOriginalSound(s.Film) ? 1 : 0);
-            return new { name = s.Film.Name, seconds, bytes = DiscSizing.EstimateStreamBytes(seconds, videoKbps, tracks) };
-        }).ToList();
-        var bytes = DiscSizing.EstimateDiscBytes(films.Select(f => f.bytes).ToList(), format);
-        var media = DiscSizing.Choose(format, bytes);
-        var warnings = new List<string>();
-        var largest = DiscSizing.MediaFor(format)[^1];
-        if (media is null)
-        {
-            warnings.Add($"No cabe ni en un {largest.Name}: son unos {bytes / 1_000_000_000:F0} GB. Quita alguna película."); 
+            plan = DiscBudget.Plan(format, budgetFilms, string.IsNullOrWhiteSpace(mediaKey) ? null : mediaKey);
         }
-        else if (format == DiscFormat.Bd && media.Key != "bd25")
+        catch (ArgumentException ex)
         {
-            warnings.Add("Necesitarás un disco BD-50 (doble capa): no cabe en uno de 25 GB.");
-        }
-        else if (format == DiscFormat.Uhd && media.Key == "bd50")
-        {
-            warnings.Add("Necesitarás un disco BD-50 (doble capa).");
-        }
-        else if (format == DiscFormat.Uhd && media.Key is "bd66" or "bd100")
-        {
-            warnings.Add($"Es un disco {media.Name}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.");
+            throw new RpcException(-32602, ex.Message);
         }
 
-        if (format == DiscFormat.Dvd && media is { Key: "dvd9" })
+        var films = budgetFilms.Zip(sources, (b, s) => new
         {
-            warnings.Add("Necesitarás un DVD de doble capa (DVD-9): no cabe en uno normal de 4,7 GB.");
+            name = s.Film.Name,
+            seconds = b.Seconds,
+            bytes = DiscSizing.EstimateStreamBytes(b.Seconds, plan.VideoKbps, b.AudioTracks),
+        }).ToList();
+        var media = plan.Media;
+        var warnings = new List<string>();
+        if (!plan.Fits)
+        {
+            warnings.Add(plan.Warning ?? $"No cabe en un {media.Name}. Quita alguna película.");
+        }
+        else
+        {
+            if (plan.Warning is not null)
+            {
+                warnings.Add(plan.Warning);
+            }
+
+            if (format == DiscFormat.Bd && media.Key != "bd25")
+            {
+                warnings.Add("Necesitarás un disco BD-50 (doble capa): no cabe en uno de 25 GB.");
+            }
+            else if (format == DiscFormat.Uhd && media.Key == "bd50")
+            {
+                warnings.Add("Necesitarás un disco BD-50 (doble capa).");
+            }
+            else if (format == DiscFormat.Uhd && media.Key is "bd66" or "bd100")
+            {
+                warnings.Add($"Es un disco {media.Name}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.");
+            }
+
+            if (format == DiscFormat.Dvd && media is { Key: "dvd9" })
+            {
+                warnings.Add("Necesitarás un DVD de doble capa (DVD-9): no cabe en uno normal de 4,7 GB.");
+            }
         }
 
         if (format == DiscFormat.Avchd)
@@ -144,9 +163,12 @@ public sealed partial class AppMethods
         return new
         {
             films,
-            bytes,
-            media = media is null ? null : new { key = media.Key, name = media.Name, usableBytes = media.UsableBytes },
-            fits = media is not null,
+            bytes = plan.Bytes,
+            media = new { key = media.Key, name = media.Name, usableBytes = media.UsableBytes },
+            fits = plan.Fits,
+            reduced = plan.Reduced,
+            averageMbps = Math.Round(Math.Min(plan.BudgetKbps, DiscBudget.EncoderMaxKbps(format)) / 1000.0, 1),
+            suggestedMedia = plan.Suggestion is null ? null : new { key = plan.Suggestion.Key, name = plan.Suggestion.Name, usableBytes = plan.Suggestion.UsableBytes },
             warnings,
         };
     }
@@ -160,7 +182,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<DiscEstimateParams>();
         var format = ParseFormat(p.Format);
-        return Task.FromResult<object?>(Estimate(LoadSources(p.Films), format));
+        return Task.FromResult<object?>(Estimate(LoadSources(p.Films), format, p.Media));
     }
 
     private static readonly Regex FilmTag = new(@"^\[film(\d+)\]", RegexOptions.Compiled);

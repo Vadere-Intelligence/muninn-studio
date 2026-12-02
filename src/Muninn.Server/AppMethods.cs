@@ -47,6 +47,9 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <param name="Fps">Frame rate of the file; null keeps the project's.</param>
 /// <param name="Loudness">"file" (-16 LUFS, default) or "online" (-14 LUFS).</param>
 /// <param name="Hw">"auto" picks NVENC or VAAPI when they really work and falls back to the CPU; "nvenc" / "vaapi" force one (with the same fallback); null = CPU.</param>
+/// <summary>Size of a file export before rendering (same settings as <c>render.start</c>; <c>Fps</c> null = the project's).</summary>
+public sealed record RenderEstimateParams(Project Project, string Resolution = "1080p", int Crf = 18, string Codec = "h264", double? Fps = null, string Format = "mp4");
+
 public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false);
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
@@ -93,6 +96,7 @@ public sealed partial class AppMethods
         rpc.Register("media.thumbnail", Thumbnail);
         rpc.Register("render.start", StartRender);
         rpc.Register("render.cancel", CancelRender);
+        rpc.Register("render.estimate", RenderEstimate);
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
@@ -114,6 +118,28 @@ public sealed partial class AppMethods
     {
         var items = SystemCheck.Run(new RealSystemProbe());
         return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).ToList() };
+    }
+
+    /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>
+    private static Task<object?> RenderEstimate(RpcContext ctx)
+    {
+        var p = ctx.Get<RenderEstimateParams>();
+        OutputSettings target;
+        OutputFormat format;
+        try
+        {
+            target = p.Project.Output.WithResolution(p.Resolution);
+            format = OutputFormats.Find(p.Format);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RpcException(-32602, ex.Message);
+        }
+
+        var fps = p.Fps is { } wanted and >= 10 and <= 120 ? wanted : target.Fps.Value;
+        var seconds = PreviewBuilder.SourcePlan(FirstFilm(p.Project), target).Duration;
+        var size = ExportSizeEstimator.Estimate(seconds, target.Width, target.Height, fps, format.Id, p.Codec, p.Crf);
+        return Task.FromResult<object?>(new { bytes = size.Bytes, low = size.Low, high = size.High, seconds });
     }
 
     private static Film FirstFilm(Project project)
