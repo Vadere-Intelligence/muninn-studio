@@ -262,6 +262,9 @@ export interface ProjectReply {
   plan: RenderPlan;
   /** Files of the project that are not where they were (project.open, project.relink). */
   missing?: string[];
+  relinked?: number;
+  notice?: string | null;
+  recoveredFrom?: string | null;
 }
 
 /** Reply of project.update / project.retime, which the editor calls with `includePlan: false`: the plan comes from preview.prepare. */
@@ -342,4 +345,7 @@ export interface Loaded {
   /** Files the server could not use when creating the film (`project.new` reply `skipped`), with the reason in plain Spanish. */
   skipped?: { file: string; reason?: string; message: string }[];
   missing?: string[];
+  /** Set when the project was rebuilt from the last saved copy: a calm one-time notice for the editor. */
+  notice?: string | null;
+  recoveredFrom?: string | null;
 }

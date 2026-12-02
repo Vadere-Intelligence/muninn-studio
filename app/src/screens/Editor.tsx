@@ -987,7 +987,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const reply = await rpc<ProjectReply>('project.relink', { project: session.project, folder }).promise;
       session.adopt(reply.project);
       setMissing(reply.missing ?? []);
-      toast(reply.missing && reply.missing.length > 0 ? `Todavía faltan ${reply.missing.length}` : 'Archivos encontrados');
+      const found = reply.relinked ?? 0;
+      toast(found > 0 ? (found === 1 ? '1 archivo encontrado' : `${found} archivos encontrados`) : 'No se ha encontrado ninguno en esa carpeta');
     } catch (e) {
       if (/method not found|-32601/i.test(`${(e as { code?: unknown }).code ?? ''} ${e instanceof Error ? e.message : ''}`)) {
         setCanRelink(false);
@@ -997,6 +998,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       setRelinkBusy(false);
     }
   }, [session]);
+
+  // The project was put back from its last saved copy: say so once, calmly.
+  useEffect(() => {
+    if (loaded.notice || loaded.recoveredFrom) {
+      toast(loaded.notice || 'Se ha recuperado tu última copia guardada', { duration: 12000, action: { label: 'Vale', onClick: () => undefined } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const goHome = useCallback(() => {
+    // lets go of the project file (the server keeps it locked while it is open)
+    void rpc('project.close', {}).promise.catch(() => undefined);
+    onHome();
+  }, [onHome]);
 
   const addMap = useCallback(() => {
     if (film.tracks.visual.some((c) => c.kind === 'map')) {
@@ -1308,6 +1323,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
 
   const excludedCount = film.excluded.length;
+  const missingSet = useMemo(() => new Set(missing), [missing]);
   const voiceClips = trackOf(film, 'voice')?.clips ?? [];
   const effectClips = trackOf(film, 'effects')?.clips ?? [];
   const hasLayers = (plan.texts?.length ?? 0) + (plan.overlays?.length ?? 0) + voiceClips.length + effectClips.length > 0;
@@ -1353,7 +1369,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
         <div className="flex min-w-0 items-center gap-2">
           <Tip label="Volver al inicio">
-            <Button variant="ghost" size="icon" onClick={onHome} aria-label="Volver al inicio">
+            <Button variant="ghost" size="icon" onClick={goHome} aria-label="Volver al inicio">
               <ArrowLeft />
             </Button>
           </Tip>
@@ -1674,6 +1690,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               onReorder={(ids) => session.edit((p) => orderClips(p, ids))}
               onAdd={() => void pickAndAdd()}
               onAction={sceneAction}
+              missing={missingSet}
             />
           </footer>
           ) : null}

@@ -1,4 +1,4 @@
-import { ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
+import { FileWarning, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
 import { ContextMenu as C } from 'radix-ui';
@@ -25,6 +25,8 @@ interface Props {
   onAdd: () => void;
   /** An entry of the right-click menu of a scene (the scene is selected first). */
   onAction?: (action: SceneAction, clipId: string) => void;
+  /** Sources of the project that are not on the disk any more. */
+  missing?: Set<string>;
 }
 
 export type SceneAction = 'text' | 'duplicate' | 'copy' | 'paste' | 'before' | 'after' | 'remove';
@@ -95,6 +97,7 @@ const Thumb = memo(function Thumb({
   onClick,
   tabIndex,
   onFocusStop,
+  absent,
 }: {
   clip: Clip;
   index: number;
@@ -105,6 +108,7 @@ const Thumb = memo(function Thumb({
   onClick: (e: React.MouseEvent) => void;
   tabIndex: number;
   onFocusStop: React.FocusEventHandler<HTMLButtonElement>;
+  absent: boolean;
 }): React.JSX.Element {
   return (
     <button
@@ -121,6 +125,12 @@ const Thumb = memo(function Thumb({
         selected ? 'shadow-[0_0_0_2px_var(--accent),0_10px_22px_-10px_var(--accent)]' : current ? 'shadow-[0_0_0_1.5px_color-mix(in_srgb,var(--accent)_55%,transparent)]' : 'opacity-80 hover:opacity-100',
       )}
     >
+      {absent ? (
+        <span className="absolute inset-0 grid place-items-center gap-0.5 bg-raised px-2 text-center text-[11px] font-medium leading-tight text-foreground">
+          <FileWarning className="size-4 text-accent-text" />
+          Falta el archivo
+        </span>
+      ) : null}
       {clip.kind === 'map' && clip.map ? <MapThumb spec={clip.map} className="size-full object-cover" /> : null}
       {thumbnail && clip.kind !== 'map' ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
       {clip.kind === 'map' ? (
@@ -150,7 +160,7 @@ const Thumb = memo(function Thumb({
 });
 
 /** The film as cards: drag to reorder, click to select (Ctrl or Shift for several), the chips between cards change the transition. */
-export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction }: Props): React.JSX.Element {
+export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing }: Props): React.JSX.Element {
   const clips = film.tracks.visual;
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
   const orderRef = useRef(order);
@@ -351,6 +361,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                       onClick={(e) => click(id, e)}
                       tabIndex={stopOf(`card:${id}`)}
                       onFocusStop={onFocusStop}
+                      absent={!!missing?.has(clip.source)}
                     />
                   </div>
                 </C.Trigger>

@@ -125,7 +125,7 @@ export function App(): React.JSX.Element {
         const { project } = reply;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom };
       })();
       return { promise, cancel: () => current.cancel() };
     },

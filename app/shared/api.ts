@@ -104,6 +104,8 @@ export const RPC_METHODS = [
   'scan.devices',
   'scan.start',
   'project.relink',
+  'project.close',
+  'project.missing',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
