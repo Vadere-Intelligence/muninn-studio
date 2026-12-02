@@ -315,6 +315,12 @@ export class Muninn {
     await this.page.getByRole('menuitem', { name: item }).click();
   }
 
+  /** Picks an option of one of the app's drop-downs (`components/ui/select.tsx`, a Radix Select: role combobox, items role option). */
+  async choose(label: string | RegExp, option: string | RegExp, scope: Locator | Page = this.page): Promise<void> {
+    await scope.getByRole('combobox', { name: label }).click();
+    await this.page.getByRole('option', { name: option }).first().click();
+  }
+
   async moreOptions(): Promise<void> {
     const b = this.page.getByRole('button', { name: 'Más opciones' }).first();
     if ((await b.count()) > 0 && (await b.getAttribute('aria-expanded')) !== 'true') {
