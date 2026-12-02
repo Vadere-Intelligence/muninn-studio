@@ -105,12 +105,6 @@ public static class RenderPipeline
     /// </summary>
     public static int ExportPhotoSide(OutputSettings output, string source)
     {
-        // HEIC files are already converted at 3840 px when the project is probed (that is where their size comes from): reuse that file
-        if (System.IO.Path.GetExtension(source).ToLowerInvariant() is ".heic" or ".heif")
-        {
-            return 3840;
-        }
-
         var longSide = Math.Max(output.Width, output.Height);
         // 8K frames get the full 8K photo (a 4K one would be enlarged); anything smaller never needs more than 4K
         return Math.Clamp((int)Math.Ceiling(longSide * 1.6 / 64) * 64, 1920, longSide > 4096 ? 7680 : 3840);

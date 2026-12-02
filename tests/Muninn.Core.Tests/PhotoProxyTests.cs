@@ -123,7 +123,7 @@ public class PhotoProxyTests : IDisposable
         Assert.Equal(3072, RenderPipeline.ExportPhotoSide(hd, "a.jpg"));
         Assert.Equal(3840, RenderPipeline.ExportPhotoSide(uhd, "a.jpg"));
         Assert.Equal(3072, RenderPipeline.ExportPhotoSide(vertical, "a.jpg"));
-        Assert.Equal(3840, RenderPipeline.ExportPhotoSide(hd, "IMG_0001.HEIC"));
+        Assert.Equal(3072, RenderPipeline.ExportPhotoSide(hd, "IMG_0001.HEIC"));
         Assert.Equal(2048, RenderPipeline.ExportPhotoSide(hd.WithResolution("720p"), "a.png"));
     }
 }

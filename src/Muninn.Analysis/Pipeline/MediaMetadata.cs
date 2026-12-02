@@ -71,6 +71,7 @@ public static class MediaMetadata
             // unreadable metadata is not fatal
         }
 
+        taken = Muninn.Core.Media.CaptureDates.Plausible(taken);
         if (taken == null)
         {
             taken = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
@@ -162,6 +163,7 @@ public static class MediaMetadata
         }
 
         var createdSource = TakenAtSources.Container;
+        created = Muninn.Core.Media.CaptureDates.Plausible(created);
         if (created == null)
         {
             created = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);

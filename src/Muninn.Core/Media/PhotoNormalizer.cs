@@ -9,7 +9,7 @@ namespace Muninn.Core.Media;
 
 public sealed record NormalizedAsset(string Path, int Width, int Height);
 
-/// <summary>Photos -> upright PNG (EXIF orientation applied, HEIC decoded, size capped), cached on disk.</summary>
+/// <summary>Photos -> upright PNG (EXIF orientation applied, HEIC/AVIF decoded once, size capped), cached on disk.</summary>
 public static class PhotoNormalizer
 {
     private const string CacheVersion = "p3";
@@ -27,45 +27,21 @@ public static class PhotoNormalizer
             return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
+        // HEIC / HEIF / AVIF: libheif decodes the file once into a full-size upright JPEG shared by every request; from there it is an ordinary photo
+        var decodeFrom = source;
+        if (HeifDecoder.IsHeif(source))
+        {
+            decodeFrom = await HeifDecoder.GetProxyAsync(source, cancellationToken).ConfigureAwait(false);
+        }
+
         // ordinary photos: decode (shrinking while decoding), orient and resize in-process, no ffmpeg process
-        if (SkiaPhotoResizer.CanHandle(source) && SkiaPhotoResizer.TryWrite(source, new[] { (maxSide, output) }, jpeg))
+        if (SkiaPhotoResizer.CanHandle(decodeFrom) && SkiaPhotoResizer.TryWrite(decodeFrom, new[] { (maxSide, output) }, jpeg))
         {
             return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
-        var ext = System.IO.Path.GetExtension(source).ToLowerInvariant();
-        var input = source;
-        var temp = System.IO.Path.Combine(dir, key + ".heif.png");
-        var orientation = 1;
-        if (ext is ".heic" or ".heif")
-        {
-            // libheif applies the HEIF rotation/mirror transforms itself.
-            var ok = false;
-            if (HasTool("heif-convert"))
-            {
-                var r = await ProcessRunner.RunAsync("heif-convert", new[] { source, temp }, cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (r.ExitCode == 0)
-                {
-                    // Files with several images (e.g. spatial photos) are written as name-1.png, name-2.png: the first is the primary image.
-                    var numbered = System.IO.Path.ChangeExtension(temp, null) + "-1.png";
-                    var produced = File.Exists(temp) ? temp : File.Exists(numbered) ? numbered : null;
-                    if (produced is not null)
-                    {
-                        input = produced;
-                        ok = true;
-                    }
-                }
-            }
-
-            if (!ok)
-            {
-                throw new InvalidOperationException($"Cannot decode {source}: heif-convert is missing or failed (install libheif tools).");
-            }
-        }
-        else
-        {
-            orientation = ReadOrientation(source);
-        }
+        var input = decodeFrom;
+        var orientation = HeifDecoder.IsHeif(source) ? 1 : ReadOrientation(source);
 
         // Drop frame side data (EXIF/displaymatrix): the pixels are rotated here, and a leftover orientation tag would be applied twice by readers.
         var filters = new List<string> { "sidedata=mode=delete" };
@@ -86,11 +62,6 @@ public static class PhotoNormalizer
                 : new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
             cancellationToken: cancellationToken).ConfigureAwait(false);
         File.Move(partial, output, overwrite: true);
-        foreach (var leftover in Directory.GetFiles(dir, key + ".heif*.png"))
-        {
-            File.Delete(leftover);
-        }
-
         return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
     }
 
@@ -105,7 +76,10 @@ public static class PhotoNormalizer
         Directory.CreateDirectory(dir);
         var proxyOut = System.IO.Path.Combine(dir, CacheKey(source, $"{CacheVersion}|{proxySide}|jpg") + ".jpg");
         var thumbOut = System.IO.Path.Combine(dir, CacheKey(source, $"{CacheVersion}|{thumbSide}|jpg") + ".jpg");
-        if (!(File.Exists(proxyOut) && File.Exists(thumbOut)) && SkiaPhotoResizer.CanHandle(source))
+        var decodeFrom = HeifDecoder.IsHeif(source) && !(File.Exists(proxyOut) && File.Exists(thumbOut))
+            ? await HeifDecoder.GetProxyAsync(source, cancellationToken).ConfigureAwait(false)
+            : source;
+        if (!(File.Exists(proxyOut) && File.Exists(thumbOut)) && SkiaPhotoResizer.CanHandle(decodeFrom))
         {
             var missing = new List<(int, string)>();
             if (!File.Exists(proxyOut))
@@ -118,7 +92,7 @@ public static class PhotoNormalizer
                 missing.Add((thumbSide, thumbOut));
             }
 
-            if (SkiaPhotoResizer.TryWrite(source, missing, jpeg: true))
+            if (SkiaPhotoResizer.TryWrite(decodeFrom, missing, jpeg: true))
             {
                 return (ReadJpegSize(proxyOut), ReadJpegSize(thumbOut));
             }

@@ -56,7 +56,7 @@ public sealed record MediaInfo(string Kind, int Width, int Height, double Durati
 /// <summary>Reads size, duration, capture date, rotation and HDR flags with ffprobe and EXIF.</summary>
 public static class MediaProbe
 {
-    public static readonly string[] PhotoExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp" }.Concat(RawDeveloper.Extensions).ToArray();
+    public static readonly string[] PhotoExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif", ".tif", ".tiff", ".bmp" }.Concat(RawDeveloper.Extensions).ToArray();
     public static readonly string[] VideoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".3gp" };
 
     /// <summary>Shorter videos (a single frame, a fraction of a second) cannot make a scene: they are left out as <see cref="UnusableMediaException.TooShort"/>.</summary>
@@ -244,7 +244,7 @@ public static class MediaProbe
             duration = 0;
         }
 
-        var created = ReadCreationTime(root, video);
+        var created = CaptureDates.Plausible(ReadCreationTime(root, video));
         return new ProbedMedia(path, ClipKind.Video, width, height, duration, hasAudio, created, modified, hdr, fps, 1);
     }
 
@@ -281,7 +281,7 @@ public static class MediaProbe
             // No metadata: fall back to the file time.
         }
 
-        var isHeif = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".heic" or ".heif";
+        var isHeif = HeifDecoder.IsHeif(path);
         int width;
         int height;
         if (RawDeveloper.IsRaw(path))
@@ -292,10 +292,8 @@ public static class MediaProbe
         }
         else if (isHeif)
         {
-            // Dimensions are the ones of the oriented PNG that rendering will use anyway.
-            var normalised = await PhotoNormalizer.NormalizeAsync(path, 3840, cacheDir, cancellationToken).ConfigureAwait(false);
-            width = normalised.Width;
-            height = normalised.Height;
+            // the real upright size from the container header: no decoding (a full conversion took 4-6 s per photo)
+            (width, height) = await HeifDecoder.ReadDisplaySizeAsync(path, cancellationToken).ConfigureAwait(false);
             orientation = 1;
         }
         else
@@ -339,7 +337,7 @@ public static class MediaProbe
             }
         }
 
-        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation);
+        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, CaptureDates.Plausible(captured), modified, false, 0, orientation);
     }
 
     private static async Task<JsonDocument> FfprobeAsync(string path, CancellationToken cancellationToken)

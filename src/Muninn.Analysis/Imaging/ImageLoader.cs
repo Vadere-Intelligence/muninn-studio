@@ -46,58 +46,25 @@ public static class ImageLoader
         return LoadWithFfmpeg(path, maxSide);
     }
 
-    private static bool IsHeif(string path) => Path.GetExtension(path).ToLowerInvariant() is ".heic" or ".heif" or ".hif" or ".avif";
+    private static bool IsHeif(string path) => Muninn.Core.Media.HeifDecoder.IsHeif(path);
 
+    /// <summary>HEIC/AVIF: the full-size JPEG decoded once by libheif and shared with the editor (never decoded twice).</summary>
     private static RgbImage? TryLoadWithHeifConvert(string path, int maxSide)
     {
-        var tmpDir = Path.Combine(Pipeline.AnalysisCache.DefaultDirectory(), "tmp");
-        Directory.CreateDirectory(tmpDir);
-        var tmpPrefix = Guid.NewGuid().ToString("N");
-        var tmp = Path.Combine(tmpDir, tmpPrefix + ".jpg");
         try
         {
-            var psi = new ProcessStartInfo("heif-convert") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            foreach (var a in new[] { "-q", "90", path, tmp })
-            {
-                psi.ArgumentList.Add(a);
-            }
-
-            using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi);
-            if (proc == null)
+            var proxy = Muninn.Core.Media.HeifDecoder.TryGetProxy(path);
+            if (proxy is null)
             {
                 return null;
             }
 
-            proc.StandardOutput.ReadToEndAsync();
-            proc.StandardError.ReadToEndAsync();
-            proc.WaitForExit();
-            // Files with several top-level images (e.g. spatial photos) are written as name-1.jpg, name-2.jpg ...: keep the largest.
-            var produced = Directory.GetFiles(tmpDir, Path.GetFileNameWithoutExtension(tmp) + "*.jpg");
-            if (proc.ExitCode != 0 || produced.Length == 0)
-            {
-                return null;
-            }
-
-            tmp = produced.OrderByDescending(f => new FileInfo(f).Length).First();
-            using var codec = SKCodec.Create(tmp);
+            using var codec = SKCodec.Create(proxy);
             return codec == null ? null : LoadFromCodec(codec, maxSide);
         }
         catch (Exception)
         {
             return null; // heif-convert not installed or failed: fall back to ffmpeg
-        }
-        finally
-        {
-            foreach (var f in Directory.GetFiles(tmpDir, tmpPrefix + "*.jpg"))
-            {
-                try
-                {
-                    File.Delete(f);
-                }
-                catch (IOException)
-                {
-                }
-            }
         }
     }
 

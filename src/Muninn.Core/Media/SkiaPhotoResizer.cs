@@ -12,7 +12,7 @@ public static class SkiaPhotoResizer
     /// <summary>Extensions the fast path accepts.</summary>
     public static bool CanHandle(string path)
     {
-        return System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".bmp";
+        return System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".bmp" or ".gif";
     }
 
     /// <summary>
