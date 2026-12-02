@@ -1478,7 +1478,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             <div ref={fit.ref} className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black')}>
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
-                <canvas key={version} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label="Vista previa de la película" className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                <canvas key={`${version}-${glEpoch}`} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label="Vista previa de la película" className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
                 {view === 'normal' ? (
                   <Tip label="Pantalla completa" shortcut="F">
                     <button type="button" onClick={toggleFull} aria-label="Pantalla completa" className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
+import { errorCode } from './errors';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
@@ -56,6 +57,16 @@ export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
 
 /** Plain-Spanish reason for a failed save (the server speaks English). */
 export function saveErrorText(error: unknown): string {
+  const code = errorCode(error);
+  if (code === 'cannot-write') {
+    return 'No hay permiso para escribir en esa carpeta.';
+  }
+  if (code === 'folder-missing') {
+    return 'La carpeta del proyecto ya no existe.';
+  }
+  if (code === 'disk-full') {
+    return 'El disco está lleno.';
+  }
   const text = errorMessage(error);
   if (/access to the path .* is denied|permission denied|unauthorized|read-only/i.test(text)) {
     return 'No hay permiso para escribir en esa carpeta.';
