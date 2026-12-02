@@ -215,6 +215,23 @@ public sealed class RobustnessTests : IDisposable
     }
 
     [Fact]
+    public async Task A_live_photo_is_one_memory_the_photo_stays_and_its_short_video_is_left_out()
+    {
+        var media = Path.Combine(_dir, "iphone");
+        Photo(media, "IMG_0001.jpg", "red");
+        Video(media, "IMG_0001.mov", 2);
+        Photo(media, "IMG_0002.jpg", "blue");
+        Video(media, "paseo.mp4", 2);
+        var project = await NewProject(media, Song("s.mp3", 20));
+        var sources = project.Films[0].Tracks.Visual.Select(c => Path.GetFileName(c.Source)).ToList();
+        Assert.Contains("IMG_0001.jpg", sources);
+        Assert.DoesNotContain("IMG_0001.mov", sources);
+        Assert.Contains("paseo.mp4", sources);
+        Assert.Contains(project.Films[0].Excluded, e => Path.GetFileName(e.Source) == "IMG_0001.mov" && e.Reasons.Contains("live-photo"));
+        Assert.Equal("live-photo", Muninn.Core.Directing.ExcludedReasons.Describe("live-photo").Code);
+    }
+
+    [Fact]
     public async Task A_missing_song_plays_as_silence_in_the_preview()
     {
         var photo = Photo(Path.Combine(_dir, "media"), "a.jpg");

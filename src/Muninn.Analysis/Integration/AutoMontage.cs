@@ -100,6 +100,10 @@ public static class AutoMontage
         }).ConfigureAwait(false);
         var items = probed.OfType<ProbedMedia>().Select(MediaProbe.ToMediaItem).ToList();
         var unusable = skipped.OfType<SkippedMedia>().ToList();
+
+        // a Live Photo is one memory: keep the photo, leave its short video out (it is listed, not lost)
+        var liveVideos = LivePhotos.CompanionVideos(items);
+        items = items.Where(i => !liveVideos.Contains(i.Path)).ToList();
         if (items.Count == 0)
         {
             throw new NoUsableMediaException(unusable);
@@ -120,7 +124,7 @@ public static class AutoMontage
                 return analyzer.Analyze(mediaDir);
             }
 
-            AnalysisDocument doc;
+            AnalysisDocument? doc;
             try
             {
                 doc = await Task.Run(() => Analyze(factory.Mode), ct).ConfigureAwait(false);
@@ -132,8 +136,14 @@ public static class AutoMontage
                 factory = new OnnxRuntimeFactory(ComputeMode.Cpu);
                 doc = await Task.Run(() => Analyze(ComputeMode.Cpu), ct).ConfigureAwait(false);
             }
+            catch (FileNotFoundException ex)
+            {
+                // the AI models are not installed: the film is made the way --no-ai makes it (date order, fixed choices) instead of failing
+                log?.Invoke($"analysis models not available ({ex.Message}); making the film without the AI");
+                doc = null;
+            }
 
-            insights = DirectorBridge.ToInsights(doc);
+            insights = doc is null ? null : DirectorBridge.ToInsights(doc);
         }
 
         var songs = new List<SongInput>();
@@ -202,7 +212,9 @@ public static class AutoMontage
             }
         }
 
-        var leftOut = unusable.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
+        var leftOut = unusable.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason }))
+            .Concat(liveVideos.Order(StringComparer.Ordinal).Select(v => new ExcludedMedia(v, ClipKind.Video, new List<string> { ExcludedReasons.LivePhoto })))
+            .ToList();
         if (leftOut.Count > 0)
         {
             project = project with { Films = project.Films.Select((f, i) => i == 0 ? f with { Excluded = f.Excluded.Concat(leftOut).ToList() } : f).ToList() };

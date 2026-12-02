@@ -120,7 +120,14 @@ public sealed class RealSystemProbe : ISystemProbe
 
     public bool CudaLibrariesFound()
     {
-        return ModelLocator.CudaLibraryDirectories().Any(d => File.Exists(Path.Combine(d, "libcudart.so.13")));
+        // the libraries alone are not a GPU: a hidden card (CUDA_VISIBLE_DEVICES empty or -1) or no NVIDIA driver means the CPU does the work
+        var visible = Environment.GetEnvironmentVariable("CUDA_VISIBLE_DEVICES");
+        if (visible is not null && (visible.Trim().Length == 0 || visible.Trim() is "-1" or "none" or "NoDevFiles"))
+        {
+            return false;
+        }
+
+        return File.Exists("/dev/nvidiactl") && ModelLocator.CudaLibraryDirectories().Any(d => File.Exists(Path.Combine(d, "libcudart.so.13")));
     }
 
     public bool GeoNamesFound()

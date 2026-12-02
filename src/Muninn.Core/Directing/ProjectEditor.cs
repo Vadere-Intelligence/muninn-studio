@@ -190,6 +190,9 @@ public static class ExcludedReasons
     /// <summary>Reason written for the photos that were joined into a panorama (they come back from the "left out" list).</summary>
     public const string Stitched = "stitched into a panorama";
 
+    /// <summary>The short video of an iPhone Live Photo: the photo is used, the video goes to the "left out" list.</summary>
+    public const string LivePhoto = "live-photo";
+
     public sealed record Described(string Code, string Text, string? DuplicateOf);
 
     public static Described Describe(string reason)
@@ -203,6 +206,23 @@ public static class ExcludedReasons
         if (r == Stitched)
         {
             return new Described("stitched", "Unida en una panorámica", null);
+        }
+
+        // files that could not be used at all (see UnusableMediaException and AutoMontage)
+        switch (r)
+        {
+            case "unreadable":
+                return new Described("damaged", "No se puede leer: está dañado o no es una foto ni un vídeo", null);
+            case "empty-file":
+                return new Described("damaged", "El archivo está vacío", null);
+            case "audio-only":
+                return new Described("audio-only", "Solo tiene sonido: puedes añadirlo como canción", null);
+            case "too-short":
+                return new Described("short", "Dura demasiado poco", null);
+            case "missing":
+                return new Described("missing", "Ya no está en la carpeta", null);
+            case LivePhoto:
+                return new Described("live-photo", "Es el vídeo de una Live Photo: se usa la foto", null);
         }
 
         if (r.StartsWith("excluded: looks like", StringComparison.Ordinal))
