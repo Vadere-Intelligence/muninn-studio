@@ -1,0 +1,139 @@
+using Muninn.Analysis.Pipeline;
+using Muninn.Analysis.Runtime;
+using Muninn.Analysis.Search;
+using Xunit;
+
+namespace Muninn.Analysis.Tests;
+
+/// <summary>Lot 6f: search of photos by content, date, place and person (the model-backed tests run only where the models and sample photos exist).</summary>
+public class Lot6fTests
+{
+    private static string MediaRoot => (Environment.GetEnvironmentVariable("MUNINN_MEDIA") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_MEDIA"))
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "photostory-media");
+
+    [Fact]
+    public void Tokenizer_matches_the_reference_ids_of_OpenAI_CLIP()
+    {
+        if (!ClipTextEncoder.Available)
+        {
+            return;
+        }
+
+        var tokenizer = new ClipTokenizer(ModelLocator.Model("clip_vocab.json"), ModelLocator.Model("clip_merges.txt"));
+        // reference ids from open_clip's SimpleTokenizer
+        Assert.Equal(new[] { 49406, 320, 1125, 539, 320, 1929, 49407 }, tokenizer.Encode("a photo of a dog"));
+        Assert.Equal(new[] { 49406, 320, 1125, 539, 320, 1929, 49407 }, tokenizer.Encode("  A   Photo of a DOG "));
+        Assert.Equal(77, tokenizer.Encode(string.Join(' ', Enumerable.Repeat("beach", 200))).Length);
+    }
+
+    [Fact]
+    public void Query_words_are_translated_and_filters_are_taken_out()
+    {
+        var q = SpanishQuery.Parse("Fotos de perros en la playa de Lisboa en agosto 2024", new[] { "Lisboa", "Madrid" });
+        Assert.Equal(new[] { "perros", "playa" }, q.Words);
+        Assert.Equal(new[] { 2024 }, q.Years);
+        Assert.Equal(new[] { 8 }, q.Months);
+        Assert.Equal(new[] { "lisboa" }, q.Places);
+        Assert.Equal("a photo of dogs beach", SpanishQuery.ToEnglish(q.Words));
+
+        var accents = SpanishQuery.Parse("niños al atardécer", Array.Empty<string>());
+        Assert.Equal("a photo of children sunset", SpanishQuery.ToEnglish(accents.Words));
+
+        var person = SpanishQuery.Parse("persona 2 en verano", Array.Empty<string>());
+        Assert.Equal(new[] { 2 }, person.People);
+        Assert.Equal(new[] { 6, 7, 8 }, person.Months);
+        Assert.Empty(person.Words);
+        Assert.Null(SpanishQuery.ToEnglish(person.Words));
+
+        // an unknown word goes through as it is, a plural finds its singular
+        Assert.Equal("a photo of hotel flowers", SpanishQuery.ToEnglish(new[] { "hotel", "flores" }));
+        Assert.Equal("a photo of cats", SpanishQuery.ToEnglish(new[] { "gatos" }));
+    }
+
+    [Fact]
+    public void Text_embedding_lands_next_to_the_stored_label_embedding()
+    {
+        if (!ClipTextEncoder.Available || !ModelLocator.HasModel("clip_tags.json"))
+        {
+            return;
+        }
+
+        using var encoder = new ClipTextEncoder(new OnnxRuntimeFactory(ComputeMode.Cpu));
+        var tags = new TagClassifier();
+        var beach = tags.Tags.First(t => t.Id == "beach");
+        var v = encoder.Encode("a photo of a beach with sand and sea.");
+        double cos = 0;
+        for (var i = 0; i < v.Length; i++)
+        {
+            cos += v[i] * beach.Embedding[i];
+        }
+
+        // the stored vector averages three prompt templates, so it is close but not identical; the same model gives 1.0 on a single template
+        Assert.True(cos > 0.93, $"cosine with the stored 'beach' label was {cos:0.000}");
+        var other = encoder.Encode("a photo of a pizza");
+        double cosOther = 0;
+        for (var i = 0; i < other.Length; i++)
+        {
+            cosOther += other[i] * beach.Embedding[i];
+        }
+
+        Assert.True(cosOther < cos - 0.2);
+    }
+
+    [Fact]
+    public void Search_finds_photos_by_what_they_show_in_Spanish()
+    {
+        var photos = Path.Combine(MediaRoot, "photos");
+        var wanted = new[]
+        {
+            "Sunset_at_Bang_Tao_beach_-_01.jpg", "Sunset_on_the_Aresquiers_beach.jpg", "Pizza_12.jpg", "Mountains_in_snow_Mountain_lake_Chola_Valley_Nepal_Himalayas.jpg",
+            "New_York_Midtown_Skyline_at_night_-_Jan_2006_edit1.jpg", "Birthday_cake_-_August_2022_-_Sarah_Stierch.jpg", "Autumn_in_Delamere_Forest_-_geograph.org.uk_-_4719005.jpg",
+            "Tram_on_Princes_Street_-_geograph.org.uk_-_6080981.jpg", "Smiling_woman_pink_shirt.jpg", "Mesquite_Sand_Dunes_in_Death_Valley.jpg",
+        };
+        if (!ClipTextEncoder.Available || !ModelLocator.HasModel("clip_vit_l14_image.onnx") || !wanted.All(f => File.Exists(Path.Combine(photos, f))))
+        {
+            return;
+        }
+
+        var work = Path.Combine(Path.GetTempPath(), "muninn-search-" + Guid.NewGuid().ToString("N"));
+        var library = Path.Combine(work, "library");
+        var cache = Path.Combine(work, "cache");
+        Directory.CreateDirectory(library);
+        try
+        {
+            foreach (var f in wanted)
+            {
+                File.CreateSymbolicLink(Path.Combine(library, f), Path.Combine(photos, f));
+            }
+
+            using (var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = ComputeMode.Auto, CacheDirectory = cache, SkipVideos = true }))
+            {
+                analyzer.Analyze(library);
+            }
+
+            using var search = new MediaSearch(cache);
+            var items = wanted.Select(f => new SearchCandidate(Path.Combine(library, f), null, true, null, null)).ToList();
+            string Top(string query)
+            {
+                var r = search.Search(items, query);
+                Assert.True(r.ContentSearch);
+                Assert.NotEmpty(r.Hits);
+                return Path.GetFileName(r.Hits[0].Source);
+            }
+
+            Assert.Contains("beach", Top("playa"));
+            Assert.Contains("Sunset", Top("atardecer"));
+            Assert.Equal("Pizza_12.jpg", Top("una pizza"));
+            Assert.Contains("Mountains", Top("montañas con nieve"));
+            Assert.Contains("Skyline", Top("ciudad de noche"));
+
+            // an unrelated word does not fill the list with everything
+            var nothing = search.Search(items, "elefante en la sabana");
+            Assert.True(nothing.Hits.Count < items.Count);
+        }
+        finally
+        {
+            Directory.Delete(work, true);
+        }
+    }
+}

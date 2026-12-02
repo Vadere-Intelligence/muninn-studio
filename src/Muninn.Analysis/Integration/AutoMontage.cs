@@ -23,6 +23,9 @@ public sealed record AutoRequest
     public string Intro { get; init; } = "auto";
     public string? Name { get; init; }
     public string Resolution { get; init; } = "1080p";
+
+    /// <summary>Canvas shape (<c>16:9</c>, <c>9:16</c>, <c>1:1</c>, <c>4:5</c>, <c>4:3</c>, <c>21:9</c>); null = 16:9.</summary>
+    public string? Aspect { get; init; }
     public string Fps { get; init; } = "25";
     public double? TargetDuration { get; init; }
     public bool UseAi { get; init; } = true;
@@ -46,6 +49,11 @@ public sealed record MontageProgress(string Stage, int Done, int Total, string? 
 /// <summary>Library + songs -> project: probing, local AI analysis, beat analysis and the director. Shared by the CLI-like callers (the app server).</summary>
 public static class AutoMontage
 {
+    private static OutputSettings WithCanvas(OutputSettings output, string? aspect)
+    {
+        return string.IsNullOrWhiteSpace(aspect) ? output : output.WithCanvas(aspect);
+    }
+
     public static async Task<Project> BuildAsync(AutoRequest request, Action<MontageProgress>? progress, Action<string>? log, CancellationToken ct)
     {
         var mediaDir = Path.GetFullPath(request.MediaFolder);
@@ -115,7 +123,7 @@ public static class AutoMontage
             Seed = request.Seed,
             Style = request.Style,
             Theme = request.Theme,
-            Output = new OutputSettings { Fps = Fps.Parse(request.Fps) }.WithResolution(request.Resolution),
+            Output = WithCanvas(new OutputSettings { Fps = Fps.Parse(request.Fps) }.WithResolution(request.Resolution), request.Aspect),
             TargetDuration = request.TargetDuration,
             ProjectName = name,
             FilmName = name,

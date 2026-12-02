@@ -110,7 +110,7 @@ async function dumpFrames(plan: RenderPlan, frames: number[], dir: string): Prom
   }
 }
 
-async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined, crf: number, codec: string): Promise<void> {
+async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined, crf: number, codec: string, hdr: boolean): Promise<void> {
   const gl = createContext(plan);
   const renderer = new FrameRenderer(gl, plan);
   const media = new ExportMedia(plan);
@@ -118,7 +118,7 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
   const H = plan.height;
   const frameBytes = W * H * 4;
 
-  const enc = spawn('ffmpeg', encoderArgs(plan, out, hw, crf, codec), { stdio: ['pipe', 'inherit', 'pipe'] });
+  const enc = spawn('ffmpeg', encoderArgs(plan, out, hw, crf, codec, hdr), { stdio: ['pipe', 'inherit', 'pipe'] });
   let encErr = '';
   enc.stderr.on('data', (d: Buffer) => {
     encErr += d.toString();
@@ -254,7 +254,7 @@ async function main(): Promise<void> {
   }
   const planPath = arg('plan');
   if (!planPath) {
-    throw new Error('Usage: muninn-renderer --plan plan.json (--out video.mp4 [--hw vaapi|nvenc] [--crf 18] [--codec h264|hevc] | --frames 10,200 --frames-dir dir)');
+    throw new Error('Usage: muninn-renderer --plan plan.json (--out video.mp4 [--hw vaapi|nvenc] [--crf 18] [--codec h264|hevc] [--hdr 1] | --frames 10,200 --frames-dir dir)');
   }
   const plan = JSON.parse(readFileSync(planPath, 'utf8')) as RenderPlan;
   if (plan.version !== 1) {
@@ -268,7 +268,7 @@ async function main(): Promise<void> {
     if (!out) {
       throw new Error('--out is required');
     }
-    await exportVideo(plan, out, arg('hw'), Number(arg('crf') ?? '18'), arg('codec') ?? 'h264');
+    await exportVideo(plan, out, arg('hw'), Number(arg('crf') ?? '18'), arg('codec') ?? 'h264', arg('hdr') === '1');
   }
 }
 

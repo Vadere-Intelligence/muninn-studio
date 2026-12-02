@@ -12,11 +12,14 @@ public static class ImageLoader
     public static readonly string[] PhotoExtensions =
         { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".heic", ".heif", ".avif", ".tif", ".tiff" };
 
-    public static bool IsPhoto(string path) => PhotoExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+    private static readonly string[] AllPhotoExtensions = PhotoExtensions.Concat(Muninn.Core.Media.RawDeveloper.Extensions).ToArray();
+
+    public static bool IsPhoto(string path) => AllPhotoExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     /// <summary>Decode and downscale so the long side is at most <paramref name="maxSide"/>.</summary>
     public static RgbImage Load(string path, int maxSide = 1024)
     {
+        path = Muninn.Core.Media.RawDeveloper.Resolve(path);
         if (IsHeif(path))
         {
             // ffmpeg only decodes the first 512x512 tile of iPhone HEICs; libheif's heif-convert gives the whole picture.

@@ -187,6 +187,9 @@ public static class ExcludedReasons
     /// <summary>Reason the editor writes when a scene is taken out by hand, so it can be brought back from the "left out" list.</summary>
     public const string RemovedByUser = "removed by you";
 
+    /// <summary>Reason written for the photos that were joined into a panorama (they come back from the "left out" list).</summary>
+    public const string Stitched = "stitched into a panorama";
+
     public sealed record Described(string Code, string Text, string? DuplicateOf);
 
     public static Described Describe(string reason)
@@ -195,6 +198,11 @@ public static class ExcludedReasons
         if (r == RemovedByUser)
         {
             return new Described("removed", "La quitaste tú", null);
+        }
+
+        if (r == Stitched)
+        {
+            return new Described("stitched", "Unida en una panorámica", null);
         }
 
         if (r.StartsWith("excluded: looks like", StringComparison.Ordinal))

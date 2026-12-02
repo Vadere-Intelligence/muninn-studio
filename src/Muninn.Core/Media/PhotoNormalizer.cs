@@ -17,6 +17,7 @@ public static class PhotoNormalizer
     public static async Task<NormalizedAsset> NormalizeAsync(string source, int maxSide, string cacheDir, CancellationToken cancellationToken = default, bool jpeg = false)
     {
         // jpeg = small lossy proxy for the editor (previews and thumbnails); the export always uses the PNG.
+        source = await DevelopIfRawAsync(source, cancellationToken).ConfigureAwait(false);
         var dir = System.IO.Path.Combine(cacheDir, jpeg ? "photos-jpg" : "photos");
         Directory.CreateDirectory(dir);
         var key = CacheKey(source, $"{CacheVersion}|{maxSide}{(jpeg ? "|jpg" : string.Empty)}");
@@ -99,6 +100,7 @@ public static class PhotoNormalizer
     /// </summary>
     public static async Task<(NormalizedAsset Proxy, NormalizedAsset Thumbnail)> NormalizeProxyAndThumbnailAsync(string source, int proxySide, int thumbSide, string cacheDir, CancellationToken cancellationToken = default)
     {
+        source = await DevelopIfRawAsync(source, cancellationToken).ConfigureAwait(false);
         var dir = System.IO.Path.Combine(cacheDir, "photos-jpg");
         Directory.CreateDirectory(dir);
         var proxyOut = System.IO.Path.Combine(dir, CacheKey(source, $"{CacheVersion}|{proxySide}|jpg") + ".jpg");
@@ -125,6 +127,12 @@ public static class PhotoNormalizer
         var proxy = await NormalizeAsync(source, proxySide, cacheDir, cancellationToken, jpeg: true).ConfigureAwait(false);
         var thumb = await NormalizeAsync(source, thumbSide, cacheDir, cancellationToken, jpeg: true).ConfigureAwait(false);
         return (proxy, thumb);
+    }
+
+    /// <summary>A camera RAW file is developed to a JPEG first (cached); every other file is returned as it is.</summary>
+    private static Task<string> DevelopIfRawAsync(string source, CancellationToken cancellationToken)
+    {
+        return RawDeveloper.IsRaw(source) ? Task.Run(() => RawDeveloper.Develop(source), cancellationToken) : Task.FromResult(source);
     }
 
     /// <summary>Width and height from the first start-of-frame marker of a JPEG.</summary>

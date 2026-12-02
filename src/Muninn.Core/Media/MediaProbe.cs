@@ -29,7 +29,7 @@ public sealed record MediaInfo(string Kind, int Width, int Height, double Durati
 /// <summary>Reads size, duration, capture date, rotation and HDR flags with ffprobe and EXIF.</summary>
 public static class MediaProbe
 {
-    public static readonly string[] PhotoExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp" };
+    public static readonly string[] PhotoExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp" }.Concat(RawDeveloper.Extensions).ToArray();
     public static readonly string[] VideoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".3gp" };
 
     public static bool IsPhoto(string path)
@@ -215,7 +215,13 @@ public static class MediaProbe
         var isHeif = System.IO.Path.GetExtension(path).ToLowerInvariant() is ".heic" or ".heif";
         int width;
         int height;
-        if (isHeif)
+        if (RawDeveloper.IsRaw(path))
+        {
+            // the developed copy is already upright; the date, GPS and camera data above come from the RAW itself
+            (width, height) = await Task.Run(() => RawDeveloper.Size(path), cancellationToken).ConfigureAwait(false);
+            orientation = 1;
+        }
+        else if (isHeif)
         {
             // Dimensions are the ones of the oriented PNG that rendering will use anyway.
             var normalised = await PhotoNormalizer.NormalizeAsync(path, 3840, cacheDir, cancellationToken).ConfigureAwait(false);

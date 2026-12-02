@@ -16,13 +16,18 @@ type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
 
 export const FALLBACK_FONTS = '"Noto Sans", "DejaVu Sans", sans-serif';
 
-/** Title-safe rectangle (pixels). Portrait frames keep the lowest part free for the phone's own controls. */
+/**
+ * Title-safe rectangle (pixels). Tall phone frames (9:16) keep the lowest part free for the phone's own controls; the squarer canvases
+ * (4:5 and 1:1) only need a little more room at the bottom than a wide frame.
+ */
 export function safeRect(width: number, height: number): Rect {
-  const portrait = height > width;
-  const l = portrait ? 0.07 : 0.06;
-  const r = portrait ? 0.93 : 0.94;
-  const t = portrait ? 0.08 : 0.07;
-  const b = portrait ? 0.8 : 0.93;
+  const ratio = width / height;
+  const tall = ratio < 0.7;
+  const squarish = !tall && ratio < 1.2;
+  const l = tall || squarish ? 0.07 : 0.06;
+  const r = tall || squarish ? 0.93 : 0.94;
+  const t = tall || squarish ? 0.08 : 0.07;
+  const b = tall ? 0.8 : squarish ? 0.9 : 0.93;
   return { x: l * width, y: t * height, w: (r - l) * width, h: (b - t) * height };
 }
 

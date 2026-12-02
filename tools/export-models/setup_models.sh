@@ -36,6 +36,11 @@ if [[ ! -f "$MODELS/clip_vit_l14_image.onnx" ]]; then "$PY" "$HERE/export_clip.p
 # 4. beat_this (final0) -> ONNX + mel filterbank. Pass audio files after TOOLS to also write Python reference beats for parity checks.
 if [[ ! -f "$MODELS/beat_this.onnx" ]]; then "$PY" "$HERE/export_beat_this.py" "$MODELS" "${@:2}"; fi
 
+# 4 ter. CLIP text encoder (same OpenAI ViT-L/14 weights as the image encoder, Xenova's ONNX export of the HF model) + BPE vocabulary: smart search by content
+fetch "https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/main/onnx/text_model.onnx" clip_vit_l14_text.onnx a86051a90491b97e2ea1d0351ef664926735bca7536034384f901915ee91fd69
+fetch "https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/main/vocab.json" clip_vocab.json 5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363
+fetch "https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/main/merges.txt" clip_merges.txt 9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a
+
 # 4 bis. Real-ESRGAN realesr-general-x4v3 (BSD-3-Clause) -> ONNX: upscaling of small photos ("Ampliar con IA")
 if [[ ! -f "$MODELS/realesrgan_x4v3.onnx" ]]; then
   mkdir -p "$TOOLS/dl"

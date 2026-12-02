@@ -15,6 +15,10 @@ public sealed record AutoLookParams(string Source);
 
 public sealed record AutoLookAllParams(Project Project, List<string>? ClipIds = null);
 
+/// <param name="ClipIds">The photos to even out (null: every photo of the film).</param>
+/// <param name="Mode"><c>group</c> (all towards their average, the default for a selection) or <c>neighbours</c> (each towards the shots around it, the default for the whole film).</param>
+public sealed record MatchLookParams(Project Project, List<string>? ClipIds = null, string? Mode = null, double Strength = 1);
+
 public sealed record ImportLutParams(string Path);
 
 public sealed record FacesParams(string Source);
@@ -32,6 +36,7 @@ public sealed partial class AppMethods
     {
         rpc.Register("look.auto", AutoLook);
         rpc.Register("look.autoAll", AutoLookAll);
+        rpc.Register("look.match", MatchLooks);
         rpc.Register("look.importLut", ImportLut);
         rpc.Register("look.upscaleInfo", UpscaleInfo);
         rpc.Register("look.faces", Faces);
@@ -248,6 +253,45 @@ public sealed partial class AppMethods
         }).ToList();
         var project = p.Project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = clips } } }.Concat(p.Project.Films.Skip(1)).ToList() };
         return Task.FromResult<object?>(Reply(project));
+    }
+
+    /// <summary>"Igualar tonos": Lab mean / spread transfer between neighbouring photos, written as look adjustments (see <see cref="ShotMatch"/>).</summary>
+    private Task<object?> MatchLooks(RpcContext ctx)
+    {
+        var p = ctx.Get<MatchLookParams>();
+        var film = FirstFilm(p.Project);
+        var wanted = p.ClipIds is null ? null : new HashSet<string>(p.ClipIds, StringComparer.Ordinal);
+        var photos = film.Tracks.Visual.Where(c => c.Kind == ClipKind.Photo && (wanted is null || wanted.Contains(c.Id)) && File.Exists(c.Source)).ToList();
+        if (photos.Count < 2)
+        {
+            throw new RpcException(-32602, "Hacen falta al menos dos fotos para igualar los tonos.");
+        }
+
+        var mode = p.Mode ?? (wanted is null ? ShotMatch.Neighbours : ShotMatch.Group);
+        if (mode is not (ShotMatch.Group or ShotMatch.Neighbours))
+        {
+            throw new RpcException(-32602, $"Unknown mode '{mode}': use group or neighbours.");
+        }
+
+        var stats = new List<ToneStats>();
+        foreach (var clip in photos)
+        {
+            ctx.Cancellation.ThrowIfCancellationRequested();
+            var image = ImageLoader.Load(clip.Source, 256);
+            stats.Add(ShotMatch.Measure(image.Data, image.Width, image.Height));
+        }
+
+        var targets = ShotMatch.Targets(stats, mode);
+        var looks = photos.Select((c, i) => (c.Id, Look: ShotMatch.Apply(c.Look, ShotMatch.Adjustment(stats[i], targets[i], Math.Clamp(p.Strength, 0, 1))))).ToDictionary(x => x.Id, x => x.Look, StringComparer.Ordinal);
+        var clips = film.Tracks.Visual.Select(c => looks.TryGetValue(c.Id, out var look) ? c with { Look = TidyLook(look) } : c).ToList();
+        var project = p.Project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = clips } } }.Concat(p.Project.Films.Skip(1)).ToList() };
+        return Task.FromResult<object?>(Reply(project, includePlan: false));
+    }
+
+    /// <summary>A look without a single field set is no look.</summary>
+    private static Look? TidyLook(Look look)
+    {
+        return look == new Look() ? null : look;
     }
 
     private Task<object?> ImportLut(RpcContext ctx)

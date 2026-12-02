@@ -187,6 +187,14 @@ public sealed record OutputSettings
             case "uhd":
                 (width, height) = (3840, 2160);
                 return true;
+            case "1440p":
+            case "2k":
+                (width, height) = (2560, 1440);
+                return true;
+            case "4320p":
+            case "8k":
+                (width, height) = (7680, 4320);
+                return true;
         }
 
         var parts = t.Split('x');
@@ -200,15 +208,117 @@ public sealed record OutputSettings
         return false;
     }
 
-    /// <summary>Same settings with another picture size (the project layout is normalised, so a project can be rendered at any size of its aspect ratio).</summary>
+    /// <summary>
+    /// Same settings with another picture size. The named sizes (<c>720p</c>, <c>1080p</c>, <c>1440p</c>, <c>2160p</c> / <c>4k</c>, <c>4320p</c> / <c>8k</c>) are the
+    /// length of the SHORT side and keep the canvas shape of the project, so 1080p is 1920x1080 for a 16:9 film, 1080x1920 for a vertical one and
+    /// 1080x1080 for a square one. <c>WIDTHxHEIGHT</c> is taken as it is (another shape reframes the film, see <c>OutputReframer</c>).
+    /// </summary>
     public OutputSettings WithResolution(string text)
     {
-        if (!TryParseResolution(text, out var w, out var h))
+        var t = (text ?? string.Empty).Trim().ToLowerInvariant();
+        if (CanvasAspects.TryParseShortSide(t, out var shortSide))
         {
-            throw new ArgumentException($"Unknown resolution '{text}': use 720p, 1080p, 2160p (4k) or WIDTHxHEIGHT.");
+            var (w, h) = CanvasAspects.SizeFor(Width, Height, shortSide);
+            return this with { Width = w, Height = h };
         }
 
+        if (!TryParseResolution(t, out var width, out var height))
+        {
+            throw new ArgumentException($"Unknown resolution '{text}': use 720p, 1080p, 2160p (4k), 4320p (8k) or WIDTHxHEIGHT.");
+        }
+
+        return this with { Width = width, Height = height };
+    }
+
+    /// <summary>Same short side (the "quality" of the film), another canvas shape.</summary>
+    public OutputSettings WithCanvas(string aspect)
+    {
+        var (w, h) = CanvasAspects.SizeFor(aspect, CanvasAspects.ShortSide(Width, Height));
         return this with { Width = w, Height = h };
+    }
+
+    /// <summary>The canvas shape of the film (<c>16:9</c>, <c>9:16</c>, <c>1:1</c>, <c>4:5</c>, <c>4:3</c>, <c>21:9</c>, or <c>custom</c>).</summary>
+    public string Aspect => CanvasAspects.Name(Width, Height);
+}
+
+/// <summary>The picture shapes a project can be made in (the "canvas"): the preview, the Ken Burns, the safe areas and the export all follow it.</summary>
+public static class CanvasAspects
+{
+    public const string Default = "16:9";
+
+    public static readonly IReadOnlyList<(string Name, int W, int H)> All = new[]
+    {
+        ("16:9", 16, 9), ("9:16", 9, 16), ("1:1", 1, 1), ("4:5", 4, 5), ("4:3", 4, 3), ("21:9", 21, 9),
+    };
+
+    public static bool TryParse(string? name, out int w, out int h)
+    {
+        foreach (var a in All)
+        {
+            if (string.Equals(a.Name, name?.Trim(), StringComparison.Ordinal))
+            {
+                (w, h) = (a.W, a.H);
+                return true;
+            }
+        }
+
+        (w, h) = (0, 0);
+        return false;
+    }
+
+    /// <summary>Name of the standard shape closest to the size (within 1 %), or <c>custom</c>.</summary>
+    public static string Name(int width, int height)
+    {
+        var ratio = (double)width / Math.Max(1, height);
+        foreach (var a in All)
+        {
+            if (Math.Abs((ratio / ((double)a.W / a.H)) - 1) < 0.01)
+            {
+                return a.Name;
+            }
+        }
+
+        return "custom";
+    }
+
+    /// <summary>The size of a shape whose short side is <paramref name="shortSide"/> pixels (even numbers): 16:9 at 1080 is 1920x1080, 9:16 is 1080x1920, 21:9 is 2520x1080.</summary>
+    public static (int Width, int Height) SizeFor(string aspect, int shortSide)
+    {
+        if (!TryParse(aspect, out var w, out var h))
+        {
+            throw new ArgumentException($"Unknown canvas '{aspect}': use 16:9, 9:16, 1:1, 4:5, 4:3 or 21:9.");
+        }
+
+        return SizeFor(w, h, shortSide);
+    }
+
+    public static (int Width, int Height) SizeFor(int ratioW, int ratioH, int shortSide)
+    {
+        var even = (int s) => Math.Max(2, ((s + 1) / 2) * 2);
+        return ratioW >= ratioH
+            ? (even((int)Math.Round((double)shortSide * ratioW / ratioH)), even(shortSide))
+            : (even(shortSide), even((int)Math.Round((double)shortSide * ratioH / ratioW)));
+    }
+
+    /// <summary>Short side of a name like <c>1080p</c>, <c>4k</c> or <c>8k</c>; false for anything else.</summary>
+    public static bool TryParseShortSide(string name, out int shortSide)
+    {
+        shortSide = name switch
+        {
+            "720p" => 720,
+            "1080p" or "hd" or "fullhd" => 1080,
+            "1440p" or "2k" => 1440,
+            "2160p" or "4k" or "uhd" => 2160,
+            "4320p" or "8k" or "8k-uhd" => 4320,
+            _ => 0,
+        };
+        return shortSide > 0;
+    }
+
+    /// <summary>The short side of the size, which is what the named sizes (720p ... 8k) count.</summary>
+    public static int ShortSide(int width, int height)
+    {
+        return Math.Min(width, height);
     }
 }
 

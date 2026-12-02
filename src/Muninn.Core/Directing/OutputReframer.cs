@@ -25,6 +25,12 @@ public static class OutputReframer
         return project with { Output = target, Films = films };
     }
 
+    /// <summary>One clip worked out again for the project's own frame (a stitched panorama, a photo that was swapped).</summary>
+    public static Clip ReframeClip(Project project, Clip clip, IReadOnlyDictionary<string, PhotoInsight>? insights = null)
+    {
+        return Reframe(clip, project.Output, FilmThemes.For(project), project.Seed, insights);
+    }
+
     private static Clip Reframe(Clip clip, OutputSettings target, StyleProfile style, long seed, IReadOnlyDictionary<string, PhotoInsight>? insights)
     {
         var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);

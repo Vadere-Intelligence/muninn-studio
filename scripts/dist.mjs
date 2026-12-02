@@ -37,6 +37,8 @@ mkdirSync(path.join(stage, 'renderer'), { recursive: true });
 run('cp', ['-r', path.join(root, 'renderer', 'dist'), path.join(stage, 'renderer', 'dist')]);
 run('cp', ['-r', path.join(root, 'bluray'), path.join(stage, 'bluray')]);
 rmSync(path.join(stage, 'bluray', '__pycache__'), { recursive: true, force: true });
+mkdirSync(path.join(stage, 'tools'), { recursive: true });
+run('cp', ['-r', path.join(root, 'tools', 'stitch'), path.join(stage, 'tools', 'stitch')]);
 const fonts = path.join(stage, 'fonts');
 mkdirSync(fonts, { recursive: true });
 for (const f of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {

@@ -1,0 +1,276 @@
+using System.Security.Cryptography;
+using System.Text;
+using Muninn.Analysis.Integration;
+using Muninn.Analysis.Search;
+using Muninn.Core.Directing;
+using Muninn.Core.Media;
+using Muninn.Core.Pipeline;
+using Muninn.Core.Processing;
+using Muninn.Core.Model;
+
+namespace Muninn.Server;
+
+/// <param name="Aspect"><c>16:9</c>, <c>9:16</c>, <c>1:1</c>, <c>4:5</c>, <c>4:3</c> or <c>21:9</c>.</param>
+public sealed record CanvasParams(Project Project, string Aspect, bool IncludePlan = false);
+
+/// <param name="Scope"><c>all</c> (film and left-out photos, default), <c>film</c> or <c>excluded</c>.</param>
+public sealed record SearchParams(Project Project, string Query, string Scope = "all");
+
+public sealed record PanoDetectParams(Project Project);
+
+/// <param name="ClipIds">The photos to join, in the order they were taken.</param>
+public sealed record PanoStitchParams(Project Project, List<string> ClipIds, bool UseAi = true);
+
+/// <param name="Resolution">As in <c>render.start</c> (<c>1080p</c>, <c>4k</c>, <c>8k</c>, <c>WxH</c>); the named sizes keep the canvas shape of the project.</param>
+public sealed record RenderLimitsParams(Project Project, string Resolution = "1080p", string Codec = "h264", string? Hw = null, bool Hdr = false, string Format = "mp4");
+
+/// <summary>Lot 6f: canvas shape, RAW, smart search, panoramas, HDR and 8K.</summary>
+public sealed partial class AppMethods
+{
+    private void RegisterLot6f(RpcDispatcher rpc)
+    {
+        rpc.Register("canvas.set", SetCanvas);
+        rpc.Register("render.limits", RenderLimitsCheck);
+        rpc.Register("media.search", SearchMedia);
+        rpc.Register("media.people", MediaPeople);
+        rpc.Register("pano.detect", PanoDetect);
+        rpc.Register("pano.stitch", PanoStitch);
+        rpc.Register("canvas.list", _ => Task.FromResult<object?>(new { aspects = CanvasAspects.All.Select(a => new { id = a.Name, width = a.W, height = a.H }).ToList() }));
+    }
+
+    /// <summary>
+    /// <c>canvas.set</c>: the project is made in another picture shape. The short side stays, every photo gets the fit and the face-aware Ken Burns
+    /// of the new frame (the same code the vertical export uses), videos get their fit. Texts and layers are fractions of the frame, so they follow.
+    /// </summary>
+    private async Task<object?> SetCanvas(RpcContext ctx)
+    {
+        var p = ctx.Get<CanvasParams>();
+        if (!CanvasAspects.TryParse(p.Aspect, out _, out _))
+        {
+            throw new RpcException(-32602, $"Unknown canvas '{p.Aspect}': use 16:9, 9:16, 1:1, 4:5, 4:3 or 21:9.");
+        }
+
+        var target = p.Project.Output.WithCanvas(p.Aspect);
+        var project = p.Project;
+        if (OutputReframer.NeedsReframe(project.Output, target))
+        {
+            var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
+            var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            project = OutputReframer.Reframe(project, target, insights);
+        }
+        else
+        {
+            project = project with { Output = target };
+        }
+
+        return Reply(project, p.IncludePlan);
+    }
+
+    private MediaSearch? _search;
+
+    private MediaSearch Searcher()
+    {
+        return _search ??= new MediaSearch(_aiCache);
+    }
+
+    private static List<SearchCandidate> SearchCandidates(Project project, string scope)
+    {
+        var film = FirstFilm(project);
+        var items = new List<SearchCandidate>();
+        if (scope is "all" or "film")
+        {
+            foreach (var c in film.Tracks.Visual.Where(c => c.Kind == ClipKind.Photo && File.Exists(c.Source)))
+            {
+                var place = c.Place is null ? null : string.Join(", ", new[] { c.Place.Name, c.Place.Region, c.Place.Country }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                items.Add(new SearchCandidate(c.Source, c.Id, false, c.TakenAt, place));
+            }
+        }
+
+        if (scope is "all" or "excluded")
+        {
+            items.AddRange(film.Excluded.Where(e => e.Kind == ClipKind.Photo && File.Exists(e.Source)).Select(e => new SearchCandidate(e.Source, null, true, null, null)));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// <c>media.search</c>: photos of the film and the left-out ones by what they show («playa», «un perro al atardecer»), by date («agosto 2024»),
+    /// by place («Lisboa») and by person («persona 2»), in Spanish. The content part runs the CLIP text encoder against the stored image embeddings.
+    /// </summary>
+    private Task<object?> SearchMedia(RpcContext ctx)
+    {
+        var p = ctx.Get<SearchParams>();
+        if (p.Scope is not ("all" or "film" or "excluded"))
+        {
+            throw new RpcException(-32602, $"Unknown scope '{p.Scope}': use all, film or excluded.");
+        }
+
+        var candidates = SearchCandidates(p.Project, p.Scope);
+        var result = Searcher().Search(candidates, p.Query ?? string.Empty, ctx.Cancellation);
+        return Task.FromResult<object?>(new
+        {
+            hits = result.Hits.Select(h => new { source = h.Source, clipId = h.ClipId, excluded = h.Excluded, score = h.Score, takenAt = h.TakenAt, place = h.Place, people = h.People }).ToList(),
+            people = result.People.Select(x => new { number = x.Number, photos = x.Photos, sample = x.Sample }).ToList(),
+            english = result.English,
+            contentSearch = result.ContentSearch,
+            textModel = result.TextModel,
+            filters = result.Filters,
+            searched = candidates.Count,
+        });
+    }
+
+    /// <summary><c>media.people</c>: the faces that appear in at least two photos of the film and the left-out ones ("Persona 1"...), most frequent first.</summary>
+    private Task<object?> MediaPeople(RpcContext ctx)
+    {
+        var p = ctx.Get<ProjectOnlyParams>();
+        var sources = SearchCandidates(p.Project, "all").Select(c => c.Source).ToList();
+        var people = Searcher().People(sources);
+        return Task.FromResult<object?>(new { people = people.Select(x => new { number = x.Number, photos = x.Photos, sample = x.Sample }).ToList() });
+    }
+
+    /// <summary>
+    /// <c>pano.detect</c>: runs of neighbouring photos of the film (in film order) that overlap like the frames of one panorama; a burst of the same
+    /// scene is not one. <c>available</c> is false when OpenCV (<c>stitch-env</c>) is not installed.
+    /// </summary>
+    private async Task<object?> PanoDetect(RpcContext ctx)
+    {
+        var p = ctx.Get<PanoDetectParams>();
+        var clips = FirstFilm(p.Project).Tracks.Visual;
+        if (!PanoramaStitcher.Available)
+        {
+            return new { available = false, groups = Array.Empty<object>() };
+        }
+
+        // only runs of photos: a video or a map in between cuts the run
+        var groups = new List<object>();
+        var run = new List<Clip>();
+        async Task Flush()
+        {
+            if (run.Count > 1)
+            {
+                var found = await PanoramaStitcher.DetectAsync(run.Select(c => c.Source).ToList(), ctx.Cancellation).ConfigureAwait(false);
+                groups.AddRange(found.Select(g => new { clipIds = g.Indices.Select(i => run[i].Id).ToList() }));
+            }
+
+            run.Clear();
+        }
+
+        foreach (var clip in clips)
+        {
+            if (clip.Kind == ClipKind.Photo && File.Exists(clip.Source))
+            {
+                run.Add(clip);
+            }
+            else
+            {
+                await Flush().ConfigureAwait(false);
+            }
+        }
+
+        await Flush().ConfigureAwait(false);
+        return new { available = true, groups };
+    }
+
+    /// <summary>
+    /// <c>pano.stitch</c>: joins the photos into one panorama (OpenCV), cached in <c>&lt;cache&gt;/panoramas</c>. The first scene becomes the panorama
+    /// (its place and date stay) and pans across it; the others go to the "left out" list as «Unida en una panorámica».
+    /// </summary>
+    private async Task<object?> PanoStitch(RpcContext ctx)
+    {
+        var p = ctx.Get<PanoStitchParams>();
+        var film = FirstFilm(p.Project);
+        var chosen = film.Tracks.Visual.Where(c => p.ClipIds.Contains(c.Id) && c.Kind == ClipKind.Photo).ToList();
+        if (chosen.Count < 2)
+        {
+            throw new RpcException(-32602, "Elige al menos dos fotos para unirlas.");
+        }
+
+        if (!PanoramaStitcher.Available)
+        {
+            throw new RpcException(-32000, "Falta OpenCV para unir panorámicas (carpeta stitch-env de las herramientas).");
+        }
+
+        var dir = Path.Combine(_cacheDir, "panoramas");
+        Directory.CreateDirectory(dir);
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join('|', chosen.Select(c => $"{c.Source}|{new FileInfo(c.Source).Length}|{new FileInfo(c.Source).LastWriteTimeUtc.Ticks}"))))).ToLowerInvariant()[..20];
+        var output = Path.Combine(dir, key + ".jpg");
+        int width;
+        int height;
+        if (File.Exists(output))
+        {
+            (width, height) = RawDeveloper.Size(output);
+        }
+        else
+        {
+            var partial = Path.Combine(dir, key + ".part.jpg");
+            var result = await PanoramaStitcher.StitchAsync(chosen.Select(c => c.Source).ToList(), partial, ctx.Cancellation).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                throw new RpcException(-32000, $"No he podido unirlas: {result.Error ?? "las fotos no encajan"}. Prueba con fotos que se solapen más.");
+            }
+
+            File.Move(partial, output, overwrite: true);
+            (width, height) = (result.Width, result.Height);
+        }
+
+        var first = chosen[0];
+        var wide = (double)width / Math.Max(1, height) >= 1.7;
+        var names = string.Join(", ", chosen.Select(c => Path.GetFileName(c.Source)));
+        var pano = first with
+        {
+            Source = output,
+            SourceWidth = width,
+            SourceHeight = height,
+            Panorama = wide ? PanoramaModes.Pan : null,
+            Look = null,
+            Locked = false,
+            KenBurns = null,
+            Why = new List<string> { $"Panorámica de {chosen.Count} fotos: {names}" },
+        };
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { output }, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        var framed = OutputReframer.ReframeClip(p.Project, pano, insights);
+        var gone = chosen.Skip(1).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var visual = film.Tracks.Visual.Where(c => !gone.Contains(c.Id)).Select(c => c.Id == first.Id ? framed : c).ToList();
+        var excluded = film.Excluded
+            .Where(e => !chosen.Any(c => c.Source == e.Source))
+            .Concat(chosen.Select(c => new ExcludedMedia(c.Source, c.Kind, new List<string> { ExcludedReasons.Stitched })))
+            .ToList();
+        var edited = p.Project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual }, Excluded = excluded } }.Concat(p.Project.Films.Skip(1)).ToList() };
+        var project = await NormalizeAndRetime(edited, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        return Reply(project, false);
+    }
+
+    /// <summary>
+    /// <c>render.limits</c>: can this machine make the export (size, codec, HDR10)? <c>ok</c> is false with the reasons in <c>problems</c> (plain Spanish);
+    /// <c>warnings</c> are things worth telling. Also reports the free memory and the memory the export needs.
+    /// </summary>
+    private Task<object?> RenderLimitsCheck(RpcContext ctx)
+    {
+        var p = ctx.Get<RenderLimitsParams>();
+        OutputSettings target;
+        try
+        {
+            target = p.Project.Output.WithResolution(p.Resolution);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RpcException(-32602, ex.Message);
+        }
+
+        var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);
+        var check = RenderLimits.Check(target.Width, target.Height, p.Codec, hardware, p.Hdr, p.Format, encoderAccepts: HardwareEncoders.AcceptsSize);
+        return Task.FromResult<object?>(new
+        {
+            ok = check.Ok,
+            width = check.Width,
+            height = check.Height,
+            codec = check.Codec,
+            hardware = check.Hardware,
+            hdr = check.Hdr,
+            problems = check.Problems,
+            warnings = check.Warnings,
+            memory = new { freeRamGb = check.FreeRamGb, freeGpuGb = check.FreeGpuGb, neededRamGb = check.NeededRamGb, neededGpuGb = check.NeededGpuGb },
+        });
+    }
+}

@@ -7,6 +7,7 @@ using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Processing;
 using Muninn.Core.Timeline;
 
 namespace Muninn.Server;
@@ -22,6 +23,7 @@ public sealed record NewProjectParams
     public string Intro { get; init; } = "auto";
     public string? Name { get; init; }
     public string Resolution { get; init; } = "1080p";
+    public string? Aspect { get; init; }
     public bool UseAi { get; init; } = true;
 }
 
@@ -45,7 +47,7 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <param name="Fps">Frame rate of the file; null keeps the project's.</param>
 /// <param name="Loudness">"file" (-16 LUFS, default) or "online" (-14 LUFS).</param>
 /// <param name="Hw">"auto" picks NVENC or VAAPI when they really work and falls back to the CPU; "nvenc" / "vaapi" force one (with the same fallback); null = CPU.</param>
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4");
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false);
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -64,6 +66,7 @@ public sealed partial class AppMethods
     public AppMethods(string cacheDir)
     {
         _cacheDir = cacheDir;
+        Muninn.Core.Media.RawDeveloper.CacheDirectory = Path.Combine(cacheDir, "raw");
         _aiCache = Path.Combine(cacheDir, "analysis");
         Directory.CreateDirectory(cacheDir);
     }
@@ -85,6 +88,7 @@ public sealed partial class AppMethods
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
+        RegisterLot6f(rpc);
         RegisterGpx(rpc);
         RegisterThemes(rpc);
         RegisterDisc(rpc);
@@ -141,6 +145,7 @@ public sealed partial class AppMethods
             Intro = p.Intro,
             Name = p.Name,
             Resolution = p.Resolution,
+            Aspect = p.Aspect,
             UseAi = p.UseAi,
             AiCache = _aiCache,
             CacheDir = _cacheDir,
@@ -463,8 +468,21 @@ public sealed partial class AppMethods
                 project = project with { Output = target };
             }
 
+            // 8K and HDR10: HEVC only, and the machine must have the memory and the encoder for them (checked now, not half an hour in)
+            var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);
+            var check = RenderLimits.Check(target.Width, target.Height, p.Codec, hardware, p.Hdr, format.Id, encoderAccepts: HardwareEncoders.AcceptsSize);
+            if (!check.Ok)
+            {
+                throw new RpcException(-32000, string.Join(' ', check.Problems));
+            }
+
+            foreach (var warning in check.Warnings)
+            {
+                ctx.Notify("log", new { requestId = ctx.Id, line = warning });
+            }
+
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
-            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = p.Hw, Crf = p.Crf, Codec = p.Codec, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
+            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
             void Log(string line)
             {
                 var n = NormalisedLine.Match(line);

@@ -62,6 +62,45 @@ public static class HardwareEncoders
         });
     }
 
+    /// <summary>One-frame test encode at the real frame size (8K): a card whose encoder stops at 4K says so here instead of in the middle of the film.</summary>
+    [SuppressMessage("Design", "CA1031", Justification = "Any failure of the test encode just means the back end is not usable at this size.")]
+    public static bool AcceptsSize(string hardware, string codec, int width, int height)
+    {
+        var key = $"{hardware}|{codec}|{width}x{height}";
+        lock (Cache)
+        {
+            if (Cache.TryGetValue(key, out var known))
+            {
+                return known is not null;
+            }
+        }
+
+        var ok = false;
+        try
+        {
+            var args = new List<string> { "-v", "error", "-f", "lavfi", "-i", $"color=c=black:s={width}x{height}:r=25:d=0.2" };
+            if (hardware == Vaapi)
+            {
+                args.InsertRange(0, new[] { "-vaapi_device", Environment.GetEnvironmentVariable("MUNINN_VAAPI_DEVICE") ?? "/dev/dri/renderD128" });
+                args.AddRange(new[] { "-vf", "format=nv12,hwupload" });
+            }
+
+            args.AddRange(new[] { "-frames:v", "1", "-c:v", EncoderName(codec, hardware), "-f", "null", "-" });
+            ok = ProcessRunner.RunAsync("ffmpeg", args).GetAwaiter().GetResult().ExitCode == 0;
+        }
+        catch (Exception)
+        {
+            ok = false;
+        }
+
+        lock (Cache)
+        {
+            Cache[key] = ok ? hardware : null;
+        }
+
+        return ok;
+    }
+
     [SuppressMessage("Design", "CA1031", Justification = "Any failure of the test encode just means the back end is not usable.")]
     private static bool TestEncode(string hardware, string codec)
     {

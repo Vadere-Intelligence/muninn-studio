@@ -21,6 +21,9 @@ public sealed record RenderOptions
     /// <summary>"h264" (default) or "hevc".</summary>
     public string Codec { get; init; } = "h264";
 
+    /// <summary>HDR10 (HEVC Main10, BT.2020, PQ): the SDR film is mapped to PQ with its white at 203 cd/m2 and signalled as HDR10. Needs <see cref="Codec"/> hevc.</summary>
+    public bool Hdr { get; init; }
+
     /// <summary>Container of the file (see <see cref="OutputFormats"/>): mp4 (default), mkv, mov, prores, webm, webm-av1, mpeg2, avi, avi-mjpeg.</summary>
     public string Format { get; init; } = OutputFormats.Mp4;
 
@@ -94,7 +97,8 @@ public static class RenderPipeline
         }
 
         var longSide = Math.Max(output.Width, output.Height);
-        return Math.Clamp((int)Math.Ceiling(longSide * 1.6 / 64) * 64, 1920, 3840);
+        // 8K frames get the full 8K photo (a 4K one would be enlarged); anything smaller never needs more than 4K
+        return Math.Clamp((int)Math.Ceiling(longSide * 1.6 / 64) * 64, 1920, longSide > 4096 ? 7680 : 3840);
     }
 
     private static string SuffixPath(string path, string suffix)
@@ -194,6 +198,11 @@ public static class RenderPipeline
             if (!string.IsNullOrEmpty(hw))
             {
                 list.AddRange(new[] { "--hw", hw });
+            }
+
+            if (options.Hdr)
+            {
+                list.AddRange(new[] { "--hdr", "1" });
             }
 
             return list;
