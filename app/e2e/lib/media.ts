@@ -17,6 +17,8 @@ export interface Media {
   shaky: string;
   /** Photos to add by hand and a still used by picture-in-picture. */
   extraPhotos: string[];
+  /** A GPX track through the same towns as `trip`, with times. */
+  gpx: string;
   /** Absolute path of the library video used inside `short`. */
   video: string;
 }
@@ -40,6 +42,7 @@ export function ensureMedia(): Media {
     bw: path.join(mediaDir, 'bw'),
     greenscreen: path.join(mediaDir, 'special', 'greenscreen.mp4'),
     shaky: path.join(mediaDir, 'special', 'shaky.mp4'),
+    gpx: path.join(mediaDir, 'special', 'trip.gpx'),
     extraPhotos: [],
     video: path.join(mediaDir, 'short', 'clip-sintel-6s.mp4'),
   };
@@ -69,6 +72,11 @@ export function ensureMedia(): Media {
   }
   if (!existsSync(m.shaky)) {
     ff(['-f', 'lavfi', '-i', 'testsrc2=s=800x450:d=5:r=25', '-f', 'lavfi', '-i', 'sine=frequency=440:d=5', '-vf', "crop=w=720:h=400:x='40+30*sin(t*17)':y='25+20*cos(t*23)',scale=640:360", '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', m.shaky]);
+  }
+  if (!existsSync(m.gpx)) {
+    const pts: [number, number, string][] = [[43.5322, -5.6611, '2026-08-10T09:00:00Z'], [43.4, -5.8, '2026-08-10T15:00:00Z'], [43.3603, -5.8448, '2026-08-11T10:00:00Z'], [42.5987, -5.5671, '2026-08-12T10:00:00Z'], [41.5, -4.7, '2026-08-13T08:00:00Z'], [40.4168, -3.7038, '2026-08-13T14:00:00Z'], [39.8, -1.5, '2026-08-15T08:00:00Z'], [39.4699, -0.3763, '2026-08-15T14:00:00Z'], [40.5, 0.6, '2026-08-17T08:00:00Z'], [41.3874, 2.1686, '2026-08-17T14:00:00Z']];
+    const body = pts.map(([la, lo, t]) => `<trkpt lat="${la}" lon="${lo}"><time>${t}</time></trkpt>`).join('');
+    writeFileSync(m.gpx, `<?xml version="1.0"?><gpx version="1.1" creator="e2e" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Viaje</name><trkseg>${body}</trkseg></trk></gpx>`);
   }
   // Black and white / sepia / colour trio.
   if (!existsSync(path.join(m.bw, '.done'))) {

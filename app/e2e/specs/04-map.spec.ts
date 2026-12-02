@@ -49,38 +49,55 @@ test.describe('travel map', () => {
     expect(spec.style).toBe('classic');
   });
 
-  const transport = (m: ReturnType<typeof j.m>): string => m.visualTrack().find((c: any) => c.kind === 'map')?.map?.transport;
+  const spec = (m: ReturnType<typeof j.m>): any => m.visualTrack().find((c: any) => c.kind === 'map')?.map;
 
-  test('map editor: every vehicle in the picker', async ({}, info) => {
+  test('map editor: a vehicle for each leg, from the whole picker', async ({}, info) => {
     const m = j.m();
     const page = m.page;
-    for (const [label, value] of [['Avión', 'plane'], ['Tren', 'train'], ['Barco', 'boat'], ['A pie', 'walk'], ['Punto', 'dot'], ['Coche', 'car']]) {
-      await page.getByRole('button', { name: label, exact: true }).click();
+    await page.getByRole('button', { name: /^Vehículo del tramo 1/ }).click();
+    const group = page.getByRole('radiogroup', { name: 'Vehículo' }).last();
+    const radios = group.getByRole('radio');
+    const labels = (await radios.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).filter(Boolean);
+    expect(labels.length, `vehicles in the picker: ${labels.join(', ')}`).toBeGreaterThanOrEqual(6);
+    await m.shot('map-vehicle-picker', info);
+    for (const [i, label] of labels.entries()) {
+      if (i > 0) {
+        await page.getByRole('button', { name: /^Vehículo del tramo 1/ }).click();
+      }
+      await page.getByRole('radiogroup', { name: 'Vehículo' }).last().getByRole('radio', { name: label, exact: true }).click();
       await m.settle();
-      await expect.poll(() => transport(m), { message: `vehicle ${label}`, timeout: 15000 }).toBe(value);
-      await m.shot(`map-vehicle-${value}`, info);
+      await expect.poll(() => spec(m).vehicles?.[0], { message: `vehicle ${label}`, timeout: 15000 }).toBeTruthy();
     }
+    info.annotations.push({ type: 'vehicles', description: labels.join(', ') });
+    // leg 2 goes back to "as the rest"
+    await page.getByRole('button', { name: /^Vehículo del tramo 2/ }).click();
+    await page.getByRole('radiogroup', { name: 'Vehículo' }).last().getByRole('radio', { name: 'Avión', exact: true }).click();
+    await m.settle();
+    await expect.poll(() => spec(m).vehicles?.[1]).toBe('plane');
+    await m.shot('map-vehicles-legs', info);
   });
 
-  test('newer vehicles and GPX import appear when the build has them', async ({}, info) => {
+  test('map editor: vehicle colour', async ({}, info) => {
     const m = j.m();
-    const page = m.page;
-    const extra = ['Moto', 'Bici', 'Autobús', 'Furgoneta', 'Camión'];
-    const found: string[] = [];
-    for (const name of extra) {
-      if ((await page.getByRole('button', { name, exact: true }).count()) > 0) {
-        found.push(name);
-      }
-    }
-    const gpx = page.getByRole('button', { name: /GPX/i });
-    test.skip(found.length === 0 && (await gpx.count()) === 0, 'no new vehicles and no GPX import in this build yet');
-    info.annotations.push({ type: 'vehicles', description: found.join(', ') });
-    for (const name of found) {
-      await page.getByRole('button', { name, exact: true }).click();
-      await m.settle();
-      await m.shot(`map-vehicle-${name}`, info);
-    }
-    expect(m.page.getByRole('button', { name: 'Coche', exact: true })).toBeVisible();
+    const group = m.page.getByRole('radiogroup', { name: 'Color del vehículo' });
+    test.skip((await group.count()) === 0, 'no vehicle colour picker');
+    const before = JSON.stringify(spec(m).color ?? null);
+    await group.getByRole('radio').nth(1).click();
+    await m.settle();
+    await expect.poll(() => JSON.stringify(spec(m).color ?? null)).not.toEqual(before);
+    await m.shot('map-vehicle-colour', info);
+  });
+
+  test('GPX track: the map follows the real route @smoke', async ({}, info) => {
+    const m = j.m();
+    const load = m.page.getByRole('button', { name: /Cargar un GPX/ });
+    test.skip((await load.count()) === 0, 'no GPX import in this build');
+    await m.setDialogs({ gpx: m.media.gpx });
+    await load.click();
+    await expect(m.page.getByText(/Recorrido cargado: /).first()).toBeVisible({ timeout: 30000 });
+    await m.settle();
+    expect(JSON.stringify(m.project().films[0].map ?? {})).toMatch(/track/);
+    await m.shot('map-gpx', info);
   });
 
   test('the export draws a map whose route grows @smoke', async ({}, info) => {

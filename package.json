@@ -11,6 +11,8 @@
     "test": "npm test -w renderer && npm test -w app && dotnet test Muninn.sln -c Release",
     "app:dev": "npm run dev -w app",
     "app:build": "npm run build -w renderer && dotnet build src/Muninn.Server -c Release && npm run build -w app",
-    "app:dist": "node scripts/dist.mjs"
+    "app:dist": "node scripts/dist.mjs",
+    "e2e": "npm run e2e -w app --",
+    "e2e:smoke": "npm run e2e:smoke -w app --"
   }
 }

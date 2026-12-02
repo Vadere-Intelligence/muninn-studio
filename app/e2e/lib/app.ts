@@ -152,7 +152,7 @@ export class Muninn {
   private async installDialogs(): Promise<void> {
     await this.app.evaluate(({ dialog }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', saveDir: '', savePrefix: '', saveAs: '' };
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '' };
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
         const title: string = options?.title ?? '';
@@ -168,6 +168,9 @@ export class Muninn {
         if (title.includes('proyecto')) {
           return { canceled: !d.project, filePaths: d.project ? [d.project] : [] };
         }
+        if (title.includes('.gpx')) {
+          return { canceled: !d.gpx, filePaths: d.gpx ? [d.gpx] : [] };
+        }
         if (title.includes('filtro de color')) {
           return { canceled: !d.lut, filePaths: d.lut ? [d.lut] : [] };
         }
@@ -181,7 +184,7 @@ export class Muninn {
     });
   }
 
-  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; saveDir: string; savePrefix: string; saveAs: string }>): Promise<void> {
+  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string }>): Promise<void> {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
   }
 
@@ -221,13 +224,24 @@ export class Muninn {
     // the window may have been resized by the app while it was loading: put it back
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
+    // a remembered timeline mode would hide the storyboard the journeys use
+    const board = this.page.getByRole('tab', { name: 'Guion gráfico' });
+    if ((await board.count()) > 0 && (await board.getAttribute('aria-selected')) !== 'true') {
+      await board.click();
+    }
   }
 
   /** Opens a project file with the stubbed "Abrir proyecto" picker. */
   async openProject(file: string): Promise<void> {
     await this.passCheck();
     await this.setDialogs({ project: file });
-    await this.page.keyboard.press('Control+o');
+    // Ctrl+O can be lost while the window is still settling: ask again until the editor shows up
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await this.page.keyboard.press('Control+o');
+      if (await this.page.getByLabel('Vista previa de la película').waitFor({ timeout: 25000 }).then(() => true, () => false)) {
+        break;
+      }
+    }
     await this.waitEditor(240000);
     await this.settle();
   }
@@ -351,6 +365,7 @@ export class Muninn {
     const page = this.page;
     const dir = path.join(this.dir, 'exports');
     await this.saveTo(dir, { prefix: `${prefix}-` });
+    await this.closeDialogs();
     await page.getByRole('button', { name: 'Exportar' }).click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name: profile }).click();
@@ -364,7 +379,7 @@ export class Muninn {
 
   async waitExportDone(timeout = 1200000): Promise<void> {
     const page = this.page;
-    const done = page.getByText(/Tu película está lista|Tu disco está listo|Ya está/);
+    const done = page.getByRole('dialog').getByText(/Tu película está lista|Tu disco está listo|Ya está/);
     const failed = page.getByText(/No ha podido crearse/);
     await expect(done.or(failed).first()).toBeVisible({ timeout });
     expect(await failed.count(), 'the export reported a failure').toBe(0);

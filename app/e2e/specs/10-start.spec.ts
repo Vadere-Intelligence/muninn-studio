@@ -26,7 +26,7 @@ test.describe('start screen', () => {
     await dropFiles(m, m.media.songs, { x: 900, y: 400 });
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled({ timeout: 20000 });
     await m.shot('dropped-songs', info);
-    await expect(m.page.getByText(/song-a|song-b/).first()).toBeVisible();
+    await expect(m.page.getByText(/Carefree|Gymnop/).first(), 'the dropped songs are listed by title').toBeVisible();
   });
 
   test('theme switch changes the whole window and is remembered', async ({}, info) => {

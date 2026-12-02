@@ -89,6 +89,16 @@ test.describe('MP4 profiles', () => {
 
 test.describe('extras', () => {
   const card = async (m: ReturnType<typeof j.m>, title: string | RegExp) => {
+    const item = m.page.getByRole('listitem').filter({ hasText: title });
+    if ((await item.count()) === 0) {
+      await m.saveTo(path.join(m.dir, 'extras'));
+      await m.setDialogs({ folder: path.join(m.dir, 'extras') });
+      await m.closeDialogs();
+      await m.page.getByRole('button', { name: 'Exportar' }).click();
+      await m.page.waitForTimeout(500);
+      await m.page.getByText('Más', { exact: true }).first().click();
+      await m.page.waitForTimeout(600);
+    }
     await m.page.getByRole('listitem').filter({ hasText: title }).click();
     await m.page.waitForTimeout(400);
   };

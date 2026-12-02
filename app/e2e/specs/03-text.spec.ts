@@ -65,7 +65,7 @@ test.describe('texts', () => {
     await m.shot('text-resized', info);
   });
 
-  test('change the style of an existing text', async ({}, info) => {
+  test('change the style of an existing text @smoke', async ({}, info) => {
     const m = j.m();
     await m.moreOptions();
     await m.page.getByRole('button', { name: 'Cambiar el estilo' }).click();
