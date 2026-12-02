@@ -69,6 +69,12 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     if (k === 'colorizeAmount' && v === 0.8) {
       continue;
     }
+    if (k === 'artStyle' && (v === 'none' || v === '')) {
+      continue;
+    }
+    if (k === 'artStyleAmount' && v === 0.85) {
+      continue;
+    }
     if (k === 'frame' && (v as { style: string }).style === 'none') {
       continue;
     }
@@ -91,6 +97,9 @@ export function tidyLook(look: Look | null | undefined): Look | null {
   }
   if (!('fx' in out)) {
     delete out.fxAmount;
+  }
+  if (!('artStyle' in out)) {
+    delete out.artStyleAmount;
   }
   return Object.keys(out).length === 0 ? null : (out as Look);
 }

@@ -3,6 +3,8 @@ import { Collapsible } from 'radix-ui';
 import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, type RedEyeSpot, type RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { StylePanel } from '@/components/inspector/StylePanel';
+import { DEFAULT_STYLE_AMOUNT, chooseStyle, styleAmountPatch } from '@/lib/artStyle';
 import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
 import { FxPicker } from '@/components/inspector/FxPicker';
 import { Section } from '@/components/inspector/parts';
@@ -487,6 +489,19 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
             onOn={(on) => commit({ colorize: on ? true : null, colorizeAmount: on ? draft?.colorizeAmount ?? null : null })}
             onAmount={(a) => commit({ colorizeAmount: a === 0.8 ? null : a })}
             preview={onColorPreview}
+          />
+        </Fold>
+      ) : null}
+
+      {scope === 'clip' && source ? (
+        <Fold title="Estilo artístico" hint="Convierte tu foto en un cuadro con IA, sin internet." open={fold.style} onOpenChange={toggleFold('style')} badge={!!draft?.artStyle}>
+          <StylePanel
+            source={source}
+            thumb={thumb}
+            style={draft?.artStyle ?? null}
+            amount={draft?.artStyleAmount ?? DEFAULT_STYLE_AMOUNT}
+            onStyle={(id) => commit(chooseStyle(id))}
+            onAmount={(a) => commit(styleAmountPatch(a))}
           />
         </Fold>
       ) : null}

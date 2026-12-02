@@ -82,6 +82,10 @@ export interface Look {
   colorize?: boolean | null;
   /** 0..1, strength of the added colour (default 0.8). */
   colorizeAmount?: number | null;
+  /** Clip only: artistic style painted over a photo ("mosaic", "candy", "udnie", "rain-princess", "pointilism"; server side, the renderer ignores it). */
+  artStyle?: string | null;
+  /** 0..1, how much of the painting is mixed with the photo (default 0.85). */
+  artStyleAmount?: number | null;
 }
 
 export interface PlanLut {

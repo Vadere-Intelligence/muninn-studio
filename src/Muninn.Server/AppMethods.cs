@@ -88,6 +88,7 @@ public sealed partial class AppMethods
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
+        RegisterStyle(rpc);
         RegisterLot6f(rpc);
         RegisterGpx(rpc);
         RegisterThemes(rpc);
