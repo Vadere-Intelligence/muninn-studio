@@ -1,6 +1,6 @@
 /** Ready-made settings for the MP4 export. `crf` is the x264-equivalent quality (lower = better); HEVC reaches it with a smaller file. */
 /** Containers of the "Personalizado" export (see OutputFormats in Muninn.Core). MP4 keeps the video as it is; ProRes, WebM, MPEG-2 and AVI re-encode it. */
-export type FormatId = 'mp4' | 'mkv' | 'mov' | 'prores' | 'webm' | 'webm-av1' | 'mpeg2' | 'avi' | 'avi-mjpeg';
+export type FormatId = 'mp4' | 'mkv' | 'mov' | 'prores' | 'webm' | 'webm-av1' | 'mpeg2' | 'avi' | 'avi-mjpeg' | 'wmv';
 
 export const FORMATS: { id: FormatId; label: string; extension: string; hint: string }[] = [
   { id: 'mp4', label: 'MP4', extension: 'mp4', hint: 'El más compatible.' },
@@ -12,6 +12,7 @@ export const FORMATS: { id: FormatId; label: string; extension: string; hint: st
   { id: 'mpeg2', label: 'MPEG-2 (.mpg)', extension: 'mpg', hint: 'Para aparatos antiguos.' },
   { id: 'avi', label: 'AVI (Xvid)', extension: 'avi', hint: 'Para aparatos antiguos.' },
   { id: 'avi-mjpeg', label: 'AVI (MJPEG)', extension: 'avi', hint: 'Cada imagen suelta, fácil de editar.' },
+  { id: 'wmv', label: 'WMV', extension: 'wmv', hint: 'Para programas de Windows antiguos.' },
 ];
 
 /** Formats that keep the H.264 / HEVC picture of the renderer (the video choice applies to them). */
@@ -28,6 +29,8 @@ export interface ExportSettings {
   fps: number | null;
   loudness: 'file' | 'online';
   format: FormatId;
+  /** HDR10 (HEVC 10-bit, BT.2020, PQ). */
+  hdr?: boolean;
 }
 
 export interface Profile {
@@ -45,7 +48,7 @@ export const PROFILES: Profile[] = [
   { id: 'custom', title: 'Personalizado', hint: 'Tú eliges el tamaño, los fotogramas y la calidad.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
 ];
 
-export type SizeChoice = '720p' | '1080p' | '2160p' | '1080x1920';
+export type SizeChoice = '720p' | '1080p' | '2160p' | '4320p' | '1080x1920';
 export type QualityChoice = 'light' | 'good' | 'max';
 export type FpsChoice = 'same' | '24' | '25' | '30' | '60';
 
@@ -57,24 +60,27 @@ export interface CustomChoice {
   quality: QualityChoice;
   codec: 'h264' | 'hevc';
   format: FormatId;
+  hdr?: boolean;
 }
 
-export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264', format: 'mp4' };
+export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264', format: 'mp4', hdr: false };
 
 export function settingsFor(id: ProfileId, custom: CustomChoice): ExportSettings {
   if (id === 'custom') {
-    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: custom.format };
+    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: custom.format, hdr: custom.hdr && custom.codec === 'hevc' && KEEPS_VIDEO.includes(custom.format) };
   }
   return (PROFILES.find((p) => p.id === id) ?? PROFILES[0]!).settings;
 }
 
-/** "1080x1920" -> { width: 1080, height: 1920 }; named sizes at 16:9. */
+/** "1080x1920" -> { width: 1080, height: 1920 }; named sizes at 16:9 (the server keeps the canvas of the project: a vertical film at 1080p is 1080 x 1920). */
 export function dimensions(resolution: string): { width: number; height: number } {
   switch (resolution) {
     case '720p':
       return { width: 1280, height: 720 };
     case '2160p':
       return { width: 3840, height: 2160 };
+    case '4320p':
+      return { width: 7680, height: 4320 };
     case '1080p':
       return { width: 1920, height: 1080 };
     default: {

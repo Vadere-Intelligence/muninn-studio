@@ -31,7 +31,7 @@ describe('export profiles', () => {
   });
 
   it('lists the containers with their extensions', () => {
-    expect(FORMATS.map((f) => f.id)).toEqual(['mp4', 'mkv', 'mov', 'prores', 'webm', 'webm-av1', 'mpeg2', 'avi', 'avi-mjpeg']);
+    expect(FORMATS.map((f) => f.id)).toEqual(['mp4', 'mkv', 'mov', 'prores', 'webm', 'webm-av1', 'mpeg2', 'avi', 'avi-mjpeg', 'wmv']);
     expect(extensionOf('prores')).toBe('mov');
     expect(extensionOf('mpeg2')).toBe('mpg');
     expect(KEEPS_VIDEO).toEqual(['mp4', 'mkv', 'mov']);

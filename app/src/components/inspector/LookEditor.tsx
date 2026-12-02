@@ -1,4 +1,4 @@
-import { ChevronDown, Eye, EyeOff, Frame, ImagePlus, Palette, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import { Blend, ChevronDown, Eye, EyeOff, Frame, ImagePlus, Palette, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
 import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, type RedEyeSpot, type RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils';
 
 export interface LookEditorProps {
   scope: 'clip' | 'film';
+  /** "Igualar tonos": evens out light and colour between neighbouring photos (shown when given). */
+  onMatch?: () => void;
   /** The committed look. */
   look: Look | null;
   thumb: string | null;
@@ -231,7 +233,7 @@ const MATTES: { label: string; color: string | null }[] = [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
@@ -287,6 +289,17 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
           </Button>
         </Tip>
       </div>
+
+      {onMatch ? (
+        <div className="flex items-center gap-3 rounded-lg bg-raised/60 p-2.5" data-testid="look-match-row">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">{scope === 'film' ? 'Que las fotos seguidas tengan una luz y un color parecidos.' : 'Que estas fotos tengan una luz y un color parecidos.'}</p>
+          <Tip label="Acerca la luz, el contraste y el color de cada foto al de sus vecinas">
+            <Button variant="secondary" className="h-9 px-3" onClick={onMatch} data-testid="look-match">
+              <Blend /> Igualar tonos
+            </Button>
+          </Tip>
+        </div>
+      ) : null}
 
       {scope === 'clip' && faces && faces.spots.length > 0 && (draft?.redEye?.length ?? 0) === 0 ? (
         <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="redeye-suggestion">

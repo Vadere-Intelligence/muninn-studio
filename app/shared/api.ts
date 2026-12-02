@@ -70,6 +70,14 @@ export const RPC_METHODS = [
   'look.colorInfo',
   'preview.photos',
   'track.start',
+  'look.match',
+  'canvas.set',
+  'canvas.list',
+  'media.search',
+  'media.people',
+  'pano.detect',
+  'pano.stitch',
+  'render.limits',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];

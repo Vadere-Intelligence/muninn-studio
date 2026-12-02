@@ -189,7 +189,8 @@ public static class MediaProbe
         try
         {
             var directories = ImageMetadataReader.ReadMetadata(path);
-            var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
+            // a camera RAW file has several sub-IFDs (the raw picture, previews): take the one that carries the capture date
+            var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal)) ?? directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             if (subIfd is not null && subIfd.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dto))
             {
                 captured = new DateTimeOffset(DateTime.SpecifyKind(dto, DateTimeKind.Utc));

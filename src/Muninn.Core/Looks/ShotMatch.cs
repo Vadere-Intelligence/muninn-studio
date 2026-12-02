@@ -56,13 +56,13 @@ public static class ShotMatch
     public static Look Adjustment(ToneStats stats, ToneStats target, double strength = 1)
     {
         // exposure: lightness difference expressed as stops of luminance, damped
-        var ev = Math.Log2(Luminance(target.MeanL) / Math.Max(1e-4, Luminance(stats.MeanL))) * 0.8 * strength;
-        var exposure = Math.Clamp(ev, -1.2, 1.2);
-        var contrast = Math.Clamp(((target.StdL / Math.Max(2, stats.StdL)) - 1) * 0.6 * strength, -0.35, 0.35);
+        var ev = Math.Log2(Luminance(target.MeanL) / Math.Max(1e-4, Luminance(stats.MeanL))) * 0.6 * strength;
+        var exposure = Math.Clamp(ev, -0.9, 0.9);
+        var contrast = Math.Clamp((((target.StdL + 2) / (stats.StdL + 2)) - 1) * 0.5 * strength, -0.3, 0.3);
         // warmth + is yellower (b*), tint + is more magenta (a*), as the shader reads them
         var warmth = Math.Clamp((target.MeanB - stats.MeanB) / 45 * strength, -0.35, 0.35);
         var tint = Math.Clamp((target.MeanA - stats.MeanA) / 50 * strength, -0.25, 0.25);
-        var saturation = Math.Clamp(((target.MeanChroma / Math.Max(4, stats.MeanChroma)) - 1) * 0.5 * strength, -0.3, 0.3);
+        var saturation = Math.Clamp((((target.MeanChroma + 4) / (stats.MeanChroma + 4)) - 1) * 0.5 * strength, -0.3, 0.3);
         return new Look
         {
             Exposure = Quiet(exposure, 0.06),

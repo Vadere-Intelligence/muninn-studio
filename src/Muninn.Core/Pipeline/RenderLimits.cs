@@ -29,9 +29,11 @@ public static class RenderLimits
     public static (double Ram, double Gpu) Needs(int width, int height, bool hdr)
     {
         var frameGb = (double)width * height * 4 / 1_073_741_824.0;
-        // read-back ring (3) + frames waiting for ffmpeg (4) + the plane copies ffmpeg makes (HDR works in 32-bit float planes)
-        var ram = (frameGb * 7) + (hdr ? (double)width * height * 12 / 1_073_741_824.0 * 2 : frameGb * 2) + 1.5;
-        var gpu = (frameGb * 14) + 0.8;
+        // read-back ring (3) + frames waiting for ffmpeg (6) + decoded photos and the copies the renderer makes + the plane copies ffmpeg makes
+        // (HDR works in 32-bit float planes) + the programs themselves
+        var ram = (frameGb * 14) + (hdr ? (double)width * height * 12 / 1_073_741_824.0 * 2 : frameGb * 2) + 3;
+        // output, two transition textures, blur and look buffers, the photo textures in use
+        var gpu = (frameGb * 20) + 1;
         return (Math.Round(ram, 1), Math.Round(gpu, 1));
     }
 

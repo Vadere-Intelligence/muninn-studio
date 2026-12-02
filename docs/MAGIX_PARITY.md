@@ -13,7 +13,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6); ojos rojos (detección + editor con zoom) y restauración de caras / foto antigua hechos en el lote 3b (02/12/2026); colorear fotos en blanco y negro hecho en el lote 3c (02/12/2026) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026**; ecualización libre y subtítulos por la capa de texto hechos en la tanda de pendientes (02/12/2026) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
-| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición) **hecho 02/12/2026**; 6d (línea de tiempo multipista, seguimiento de objetos, sonido de las capas, velocidad, congelar, estabilizar, dividir, copiar y pegar, pantalla dividida, movimientos de cámara) **hecho 02/12/2026**; pendiente: rampas de velocidad, difuminar caras con seguimiento, biblioteca y búsqueda, panoramas |
+| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición) **hecho 02/12/2026**; 6d (línea de tiempo multipista, seguimiento de objetos, sonido de las capas, velocidad, congelar, estabilizar, dividir, copiar y pegar, pantalla dividida, movimientos de cámara) **hecho 02/12/2026**; pendiente: rampas de velocidad, difuminar caras con seguimiento, biblioteca y búsqueda, panoramas 6f (RAW, lienzos, Shot Match, pegar ajustes, búsqueda, panorámicas, 8K, HDR10 y WMV) **hecho 02/12/2026** |
 
 **Tiempos reales de agente (calibrados el 01/12/2026):** una función son 10–30 min de agente y una fase entera 1–3 h. Los «S/M/L/XL» de las tablas son más pesimistas que eso; sirven para ordenar, no para prometer plazos.
 
@@ -31,7 +31,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Importar fotos JPEG/PNG/BMP/GIF/TIF/TGA | D | ✅ (JPEG/PNG; el resto vía ffmpeg) | Ya normaliza con ffmpeg; probar GIF/TIF/TGA | S |
-| Importar RAW (formatos nuevos, caché) | D (2027) | ❌ | libraw (`dcraw_emu`) o `darktable-cli` a JPEG en caché; el plan ya lo cita | S |
+| Importar RAW (formatos nuevos, caché) | D (2027) | ✅ (lote 6f: CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF y más; `dcraw_emu` de LibRaw con balance de blancos de cámara, brillo automático y luces recuperadas, JPEG en caché; la fecha y el GPS se leen del RAW; probado con cinco RAW reales CC0 de raw.pixls.us) | libraw (`dcraw_emu`); `rawtherapee-cli` y `darktable-cli` si faltara | S |
 | Importar HEIC/HEIF | D | ✅ | `heif-convert` ya integrado | – |
 | Importar vídeo (MP4, MOV, MKV, AVI, M2TS, AV1, WMV, VOB, HEVC) | D | ✅ | ffmpeg normaliza todo; añadir AV1/VOB a las pruebas | S |
 | Vídeo de móvil vertical, fps variable, HDR a SDR | D | ✅ | Ya hecho (zscale/tonemap) | – |
@@ -39,13 +39,13 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Importar desde cámara o escáner (Photo Manager) | P | ❌ | `gphoto2`/montar tarjeta y copiar con fecha; escáner con SANE | M |
 | Biblioteca / pool de medios con miniaturas | D | 🟡 (carpeta + miniaturas; sin biblioteca persistente) | Índice SQLite de análisis (ya hay caché por hash) y vista de biblioteca | L |
 | Etiquetas propias (categorías, personas) | D (2027) | ❌ | Tabla de etiquetas en el índice; las auto-etiquetas CLIP ya existen (`TagClassifier`) | M |
-| Búsqueda inteligente (etiquetas, personas, lugares) | D (2027) | 🟡 (hay CLIP y personas, sin buscador) | Embeddings CLIP guardados + consulta de texto; filtros por lugar GPS | M |
+| Búsqueda inteligente (etiquetas, personas, lugares) | D (2027) | ✅ (lote 6f: «Fuera» pasa a «Buscar y lo que quedó fuera»; texto en castellano contra los embeddings CLIP guardados con el codificador de texto de CLIP ViT-L/14, por fecha, por lugar (GPS sin conexión) y por persona (grupos de caras); sin etiquetas propias) | Embeddings CLIP guardados + consulta de texto; filtros por lugar GPS | M |
 | Reconocimiento y agrupación de caras | D (2027) | ✅ (YuNet + SFace, agrupa personas) | Falta ponerles nombre en la UI | S |
 | Gestión de medios con IA (ordenar material) | D (2026) | ✅ (cribado, duplicados, capítulos) | – | – |
 | Asistente de selección: borrosas y duplicadas | P | ✅ (y lo explica en «Fuera») | – | – |
 | Selección automática de fotos | P | ✅ (director) | – | – |
 | Organización inteligente de la fototeca | P | 🟡 (agrupa por día/lugar al montar, no gestiona la fototeca) | No es el objetivo; solo exponer la biblioteca | – |
-| Creación de panoramas | P | ❌ | `hugin` (`pto_gen`/`nona`) o OpenCV stitcher | L |
+| Creación de panoramas | P | ✅ (lote 6f: detecta ráfagas que se solapan y ofrece «Unir en panorámica»; OpenCV stitcher en `stitch-env`, sin Hugin; las originales quedan en «Fuera») | OpenCV stitcher (`tools/stitch/stitch.py`) | L |
 | Protección y recuperación de ficheros | P | ❌ | Fuera de alcance (copias con `restic`/`borg`) | – |
 | Proxies y caché para fluidez | D | ✅ (proxies, miniaturas, audio de preview) | – | – |
 | Contenido incluido (90 descargas: fotos, vídeos, música, sonidos) | D (365 más) | 🟡 (lote 4: biblioteca local opcional de música y sonidos CC0/CC-BY con créditos automáticos; sin fotos ni vídeos de muestra) | `tools/setup-audio-library.sh` | – |
@@ -69,7 +69,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ✅ (lote 6d: se dibuja un cuadro sobre un fotograma y se sigue hacia delante y hacia atrás con un seguidor propio por correlación de color, sin modelos ni conexión; el texto, la pegatina o la foto se quedan pegados con suavizado, distancia al objeto y puntos corregibles a mano) | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
 | Difuminar caras con seguimiento | D (2024) | ✅ (lote 6e: «Añadir > Difuminar una cara o zona»: parche de desenfoque o mosaico con forma, fuerza y borde suave, que se pega a un objeto con el seguidor o a todas las caras de un vídeo (YuNet a 5 fotogramas por segundo, en caché); en fotos con movimiento de cámara el parche no se mueve con la foto) | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
 | Mejora de fotos con ajuste automático de tono | D | ✅ (lote 3: botón «Auto» por foto y para toda la película, histograma → luz, contraste, sombras, luces y balance de blancos) | Auto-niveles/CLAHE en el normalizador | S |
-| Coincidencia de tono entre dos fotos (Shot Match) | D (histórico) | ❌ | Transferencia de histograma entre vecinas | S |
+| Coincidencia de tono entre dos fotos (Shot Match) | D (histórico) | ✅ (lote 6f: «Igualar tonos» en la selección o en toda la película; transferencia de media y dispersión en Lab entre vecinas, escrita como luz, contraste, calidez, matiz y color) | Transferencia de histograma entre vecinas | S |
 | Elección de música según las fotos | – | ❌ (MAGIX no lo tiene) | Embeddings de ambiente + etiquetas de las canciones | L |
 
 ## 3. Guion gráfico y línea de tiempo
@@ -89,8 +89,8 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Zoom y encuadre sobre el vídeo (recorte/Ken Burns en vídeo) | D | ✅ (lote 6d: «Acercar o mover» en el panel del vídeo, con los mismos movimientos de cámara que las fotos) | Reutilizar el rectángulo de encuadre del renderizador también para vídeo | M |
 | Rotar/voltear clips | D | ✅ (lote 3: girar de 90 en 90 y enderezar fotos; vídeo solo con EXIF) | Campo `rotate` por clip | S |
 | Vista previa en tiempo real | D | ✅ (mismo renderizador WebGL2 que la exportación) | – | – |
-| Pegar efectos a varias escenas a la vez | D | 🟡 (el aspecto de las fotos ya se aplica a la selección múltiple desde el lote 3; velocidad y encuadre solo de una en una) | Aplicar propiedades a la selección múltiple | S |
-| Tamaño de proyecto y relación de aspecto (16:9, 9:16, 1:1) | D | 🟡 (16:9 en el montaje; la exportación vertical 9:16 ya existe, falta 1:1 y editar en vertical) | Parámetro de lienzo en el plan y el renderizador | M |
+| Pegar efectos a varias escenas a la vez | D | ✅ (lote 6f: «Copiar los ajustes de esta escena» y «Pegar en N escenas» con casillas Aspecto, Encuadre, Efectos y Transición, un solo paso de deshacer; la velocidad de los vídeos es de otro lote) | Aplicar propiedades a la selección múltiple | S |
+| Tamaño de proyecto y relación de aspecto (16:9, 9:16, 1:1) | D | ✅ (lote 6f: 16:9, 9:16, 1:1, 4:5, 4:3 y 21:9 en «Ajustes» > «Formato de la película»; la vista previa, el zoom con caras, la zona segura de los textos y la exportación siguen el lienzo; los tamaños 720p, 1080p, 4K y 8K cuentan el lado corto) | Parámetro de lienzo en el plan y el renderizador | M |
 
 ## 4. Transiciones
 
@@ -163,7 +163,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 |---|---|---|---|---|
 | Exportar MP4 H.264 hasta 4K | D | ✅ (1080p/4K, VAAPI/NVENC) | – | – |
 | Exportar HEVC | D (con tarifa) | ✅ (perfil «Más pequeño», x265 / NVENC / VAAPI; lote 1) | – | – |
-| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (MP4, MKV, MOV, MOV ProRes 422 HQ, WebM VP9 y AV1, MPEG-2 `.mpg` y AVI Xvid / MJPEG en «Personalizado»; falta WMV, que no tiene uso fuera de Windows) | WMV con `wmv2` si alguien lo pide | S |
+| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | ✅ (MP4, MKV, MOV, MOV ProRes 422 HQ, WebM VP9 y AV1, MPEG-2 `.mpg`, AVI Xvid / MJPEG y, desde el lote 6f, WMV con `wmv2` y `wmav2` en «Personalizado») | WMV con `wmv2` | S |
 | Perfiles para móvil, TV y tableta | D | ✅ (Alta calidad, Más pequeño, Para el móvil, YouTube 4K, Personalizado; lote 1) | – | – |
 | Vídeo vertical 9:16 para móvil | D | ✅ (reencuadre de cada foto con zoom a las caras y textos con márgenes seguros; lote 1) | – | – |
 | Subida a YouTube y redes | D | ✅ (exporta con el perfil YouTube 4K y abre la página de subida; sin claves ni cuenta; lote 5) | Hecho sin API: el vídeo se sube a mano desde su web | M |
@@ -176,8 +176,8 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Grabar disco directamente | D | ✅ (desde la app: comprobación del disco, velocidad, progreso y verificación; probado solo en simulación, nunca en una grabadora real; lote 1) | – | – |
 | Reproducción en TV desde USB/NAS | D | ✅ (MP4) | – | – |
 | Varias películas en un disco | D | ✅ | – | – |
-| Disco con HDR10 | – | ❌ | Solo con material HDR; ver `bluray/UHD.md` | L |
-| Salida 8K | D (recomendado) | ❌ | No hace falta | – |
+| Disco con HDR10 | – | ❌ (lote 6f: hecha la exportación HDR10 a MP4 / MKV / MOV, comprobada con ffprobe; el disco UHD sigue en SDR BT.709 a propósito) | El disco necesita fuentes HDR de verdad (la línea de montaje es SDR de 8 bits), los datos de mastering y un reproductor UHD real para probarlo; las marcas del disco están en `bluray/UHD.md` y `uhd_patch.py`. No se hace sin poder verlo en hardware | L |
+| Salida 8K | D (recomendado) | ✅ (lote 6f: 7680x4320 en HEVC con NVENC o x265; avisa antes de empezar si falta memoria o si el codificador no admite el tamaño; H.264 no llega a 8K; medido: 7 s de película en 35 s) | `render.limits` | – |
 
 ## 9. Menús de disco
 

@@ -8,7 +8,10 @@ import { OverlayPanel, type OverlayPanelProps } from '@/components/overlay/Overl
 import { ThemePicker } from '@/components/ThemePicker';
 import { AutoTextSettings } from '@/components/text/AutoTextSettings';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
+import { CanvasSection } from '@/components/inspector/CanvasSection';
+import { JoinPanorama } from '@/components/inspector/JoinPanorama';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
+import { PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
@@ -96,6 +99,8 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
           <SecondsLock label="Duración" value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel="Auto" onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
         </Section>
         <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
+        <PasteSettings session={session} ids={ids} />
+        <JoinPanorama session={session} ids={ids} />
         <Button variant="danger" className="w-full" onClick={() => onRemove(ids)}>
           <Trash2 /> Quitar {chosen.length} escenas
         </Button>
@@ -168,7 +173,7 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
                 { value: 'manual', label: 'Acercar o mover' },
               ]}
             />
-            {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
+            {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={project.output.width / project.output.height} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
           </Section>
           {first.hasAudio && !first.freeze ? (
             <label className="flex min-h-10 items-center justify-between gap-4">
@@ -198,7 +203,7 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
               ]}
             />
             {mode === 'auto' ? <p className="text-xs text-muted-foreground">Muninn mueve la cámara hacia las caras y lo más importante.</p> : null}
-            {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
+            {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={project.output.width / project.output.height} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
           </Section>
         </>
       )}
@@ -207,6 +212,7 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
       <MiniMapSection session={session} clipId={first.id} />
 
       {isVideo ? null : <LookSection session={session} ids={[first.id]} live={live} />}
+      <PasteSettings session={session} ids={[first.id]} />
 
       <Collapsible.Root>
         <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 rounded-lg px-1 text-sm font-medium hover:text-accent-text">
@@ -417,6 +423,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, live }: { session: 
           ]}
         />
       </Section>
+      <CanvasSection session={session} />
       <TimeRow label="Tiempo por foto" hint="En automático sigue el ritmo de la música." value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
       <TimeRow label="Tiempo de transición" hint="Con 0 segundos pasa de una foto a otra con un corte." value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
       <label className="flex items-center justify-between gap-4">

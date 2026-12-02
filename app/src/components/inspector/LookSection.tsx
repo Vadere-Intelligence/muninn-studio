@@ -122,6 +122,16 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
       toast.error('No se ha podido ajustar', { id: t, description: errorMessage(e) });
     }
   };
+  const matchTones = async (): Promise<void> => {
+    const t = toast.loading('Igualando los tonos…');
+    try {
+      const reply = await rpc<ProjectReply>('look.match', { project, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }).promise;
+      session.adopt(reply.project);
+      toast.success('Listo: las fotos se parecen más entre sí', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
+    } catch (e) {
+      toast.error('No se han podido igualar', { id: t, description: errorMessage(e) });
+    }
+  };
   const importLut = async (): Promise<void> => {
     const file = await window.muninn.pickLut();
     if (!file) {
@@ -149,6 +159,7 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     <LookEditor
       key={ids ? targetIds.join(',') : 'film'}
       scope={ids ? 'clip' : 'film'}
+      onMatch={(ids ? targets.length : photos.length) >= 2 ? () => void matchTones() : undefined}
       look={look}
       thumb={thumb}
       luts={preview.plan.luts}

@@ -7,6 +7,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
 import { fileSize } from '@/lib/edit';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
@@ -113,7 +114,31 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
     };
   }, []);
 
+  // 8K and HDR10 are checked against this machine (memory, encoder) as soon as they are chosen, not half an hour into the export.
+  const [limits, setLimits] = useState<{ ok: boolean; problems: string[]; warnings: string[] } | null>(null);
+  const heavy = settings.resolution === '4320p' || settings.hdr === true;
+  useEffect(() => {
+    if (!heavy) {
+      setLimits(null);
+      return;
+    }
+    let alive = true;
+    void window.muninn.appInfo().then((info) =>
+      rpc<{ ok: boolean; problems: string[]; warnings: string[] }>('render.limits', { project, resolution: settings.resolution, codec: settings.codec, hw: info.hw, hdr: settings.hdr === true, format: settings.format })
+        .promise.then((r) => alive && setLimits(r))
+        .catch(() => undefined),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
+
   const start = async (): Promise<void> => {
+    if (limits && !limits.ok) {
+      toast.error('Este equipo no puede hacer esta exportación', { description: limits.problems.join(' ') });
+      return;
+    }
     const out = await window.muninn.pickExportPath((project.name || 'Mi película') + suffixFor(profile), extensionOf(settings.format));
     if (!out) {
       return;
@@ -121,7 +146,7 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format }, (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true }, (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -193,7 +218,7 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
         <div className="space-y-3 rounded-lg border border-border p-3">
           <div className="space-y-1.5">
             <div className="text-sm font-medium">Tamaño</div>
-            <Segmented<SizeChoice> label="Tamaño" value={custom.size} onChange={(v) => set('size', v)} options={[{ value: '720p', label: 'HD' }, { value: '1080p', label: 'Full HD' }, { value: '2160p', label: '4K' }, { value: '1080x1920', label: 'Vertical' }]} />
+            <Segmented<SizeChoice> label="Tamaño" value={custom.size} onChange={(v) => setCustom((c) => ({ ...c, size: v, ...(v === '4320p' ? { codec: 'hevc' as const, format: KEEPS_VIDEO.includes(c.format) ? c.format : ('mp4' as const) } : {}) }))} options={[{ value: '720p', label: 'HD' }, { value: '1080p', label: 'Full HD' }, { value: '2160p', label: '4K' }, { value: '4320p', label: '8K' }, ...(project.output.height >= project.output.width ? [] : [{ value: '1080x1920' as const, label: 'Vertical' }])]} />
           </div>
           <div className="space-y-1.5">
             <div className="text-sm font-medium">Fotogramas por segundo</div>
@@ -219,6 +244,29 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
               <div className="text-sm font-medium">Formato de vídeo</div>
               <Segmented<'h264' | 'hevc'> label="Formato de vídeo" value={custom.codec} onChange={(v) => set('codec', v)} options={[{ value: 'h264', label: 'H.264 (el más compatible)' }, { value: 'hevc', label: 'HEVC (más pequeño)' }]} />
             </div>
+          ) : null}
+          {KEEPS_VIDEO.includes(custom.format) && custom.codec === 'hevc' ? (
+            <label className="flex items-center justify-between gap-4" data-testid="hdr-row">
+              <span>
+                <span className="block text-sm font-medium">HDR10</span>
+                <span className="block text-xs text-muted-foreground">Para teles y móviles con HDR. Usa 10 bits y el color BT.2020.</span>
+              </span>
+              <Switch checked={custom.hdr} onCheckedChange={(on) => set('hdr', on)} aria-label="HDR10" />
+            </label>
+          ) : null}
+          {limits && (limits.problems.length > 0 || limits.warnings.length > 0) ? (
+            <ul className="space-y-1 text-xs" data-testid="export-limits">
+              {limits.problems.map((m) => (
+                <li key={m} className="text-destructive">
+                  {m}
+                </li>
+              ))}
+              {limits.warnings.map((m) => (
+                <li key={m} className="text-muted-foreground">
+                  {m}
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
       ) : null}

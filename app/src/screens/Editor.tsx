@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, Download, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, Download, GalleryHorizontal, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
 import { ensureFontsFor, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
+import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { ExportDialog } from '@/components/ExportDialog';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLabel, OverlayLane } from '@/components/overlay/OverlayLane';
@@ -190,6 +191,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [editingEnd, setEditingEnd] = useState(false);
   const [mapOffer, setMapOffer] = useState<{ places: string[]; km: number } | null>(null);
   const [offerDismissed, setOfferDismissed] = useState(false);
+  const [panoOffer, setPanoOffer] = useState<string[] | null>(null);
+  const [panoSkipped, setPanoSkipped] = useState<string[]>([]);
   const [mode, setModeState] = useState<EditMode>(() => (readPref('muninn.editMode', 'board') === 'timeline' ? 'timeline' : 'board'));
   const [rippleOn, setRippleOnState] = useState(() => readPref('muninn.ripple', 'on') !== 'off');
   const timelineRef = useRef<TimelineHandle>(null);
@@ -309,6 +312,27 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     },
     [plan, fps],
   );
+
+  // Shots of one view taken seconds apart (found by matching their features) are offered as one panorama.
+  const photosKey = film.tracks.visual.filter((c) => c.kind === 'photo').map((c) => c.id).join(',');
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void rpc<{ available: boolean; groups: { clipIds: string[] }[] }>('pano.detect', { project }, undefined)
+        .promise.then((r) => {
+          const group = r.groups.map((g) => g.clipIds).find((ids) => !panoSkipped.includes(ids.join(',')));
+          if (alive) {
+            setPanoOffer(group ?? null);
+          }
+        })
+        .catch(() => undefined);
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photosKey, panoSkipped]);
 
   // A map is offered when the pictures come from places far apart and the film has none.
   const placesKey = film.tracks.visual.map((c) => c.id).join(',');
@@ -962,6 +986,27 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                     <Loader2 className="size-3 animate-spin" /> Procesando…
                   </span>
                 ) : null}
+                {panoOffer && !playing ? (
+                  <div role="status" data-testid="pano-offer" className="pop-in absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
+                    <GalleryHorizontal className="size-4 shrink-0 text-accent" />
+                    <span className="truncate">{panoOffer.length} fotos seguidas parecen una sola vista. ¿Las unimos?</span>
+                    <Button
+                      variant="primary"
+                      className="h-8 shrink-0 px-3"
+                      data-testid="pano-offer-join"
+                      onClick={() => {
+                        const ids = panoOffer;
+                        setPanoOffer(null);
+                        void joinPanorama(session, ids);
+                      }}
+                    >
+                      Unir en panorámica
+                    </Button>
+                    <Button variant="ghost" size="icon" className="size-8 shrink-0 text-white/80 hover:bg-white/15 hover:text-white" aria-label="No unir estas fotos" onClick={() => setPanoSkipped((prev) => [...prev, panoOffer.join(',')])}>
+                      <X />
+                    </Button>
+                  </div>
+                ) : null}
                 {mapOffer && !offerDismissed && !playing ? (
                   <div role="status" title={`Lugares: ${mapOffer.places.join(', ')}`} className="pop-in absolute left-1/2 top-3 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
                     <MapPin className="size-4 shrink-0 text-accent" />
@@ -1216,6 +1261,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         onAddFiles={() => {
           setExcludedOpen(false);
           void pickAndAdd();
+        }}
+        onShowClip={(id) => {
+          setSettingsOpen(false);
+          setSelection({ type: 'clips', ids: [id] });
+          const at = shownAt(id);
+          if (at !== null) {
+            playerRef.current?.seek(at);
+          }
         }}
       />
     </div>

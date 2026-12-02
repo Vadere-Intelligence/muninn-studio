@@ -66,6 +66,9 @@ public sealed partial class AppMethods
         return Reply(project, p.IncludePlan);
     }
 
+    /// <summary>Longest wait, in seconds, between two shots of the same panorama.</summary>
+    private const double PanoramaMaxGapSeconds = 90;
+
     private MediaSearch? _search;
 
     private MediaSearch Searcher()
@@ -160,6 +163,12 @@ public sealed partial class AppMethods
         {
             if (clip.Kind == ClipKind.Photo && File.Exists(clip.Source))
             {
+                // the frames of one panorama are taken within seconds of each other: a long gap between two photos cuts the run (and saves the matching)
+                if (run.Count > 0 && run[^1].TakenAt is { } before && clip.TakenAt is { } after && Math.Abs((after - before).TotalSeconds) > PanoramaMaxGapSeconds)
+                {
+                    await Flush().ConfigureAwait(false);
+                }
+
                 run.Add(clip);
             }
             else
@@ -272,5 +281,16 @@ public sealed partial class AppMethods
             warnings = check.Warnings,
             memory = new { freeRamGb = check.FreeRamGb, freeGpuGb = check.FreeGpuGb, neededRamGb = check.NeededRamGb, neededGpuGb = check.NeededGpuGb },
         });
+    }
+
+    /// <summary>The optional parts of lot 6f: RAW photos, search by content, panoramas.</summary>
+    internal static IEnumerable<CheckItem> OptionalPhotoChecks()
+    {
+        var raw = RawDeveloper.Tool();
+        yield return new CheckItem("raw", "Fotos RAW de cámara (LibRaw)", false, raw is not null, raw is null ? "No se pueden abrir." : raw, raw is null ? "Opcional. Instala LibRaw: sudo pacman -S libraw (programa dcraw_emu)." : null);
+        var search = Muninn.Analysis.Search.ClipTextEncoder.Available;
+        yield return new CheckItem("search-text", "Buscar fotos por lo que se ve", false, search, search ? "Listo" : "Solo palabras muy comunes.", search ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga el modelo de texto de CLIP).");
+        var pano = PanoramaStitcher.Available;
+        yield return new CheckItem("panorama", "Unir fotos en panorámica (OpenCV)", false, pano, pano ? "Listo" : "No instalado.", pano ? null : "Opcional. Crea el entorno: python -m venv ~/projects/photostory-tools/stitch-env && stitch-env/bin/pip install opencv-python-headless");
     }
 }

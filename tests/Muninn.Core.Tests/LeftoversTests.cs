@@ -116,7 +116,7 @@ public class LeftoversTests
     [Fact]
     public void EveryFormatHasAnIdAnExtensionAndAMuxer()
     {
-        Assert.Equal(new[] { "mp4", "mkv", "mov", "prores", "webm", "webm-av1", "mpeg2", "avi", "avi-mjpeg" }, OutputFormats.All.Select(f => f.Id).ToArray());
+        Assert.Equal(new[] { "mp4", "mkv", "mov", "prores", "webm", "webm-av1", "mpeg2", "avi", "avi-mjpeg", "wmv" }, OutputFormats.All.Select(f => f.Id).ToArray());
         foreach (var format in OutputFormats.All)
         {
             var args = Mux(format.Id);
@@ -124,7 +124,7 @@ public class LeftoversTests
             Assert.StartsWith(".", format.Extension);
         }
 
-        Assert.Throws<ArgumentException>(() => OutputFormats.Find("wmv"));
+        Assert.Throws<ArgumentException>(() => OutputFormats.Find("flv"));
     }
 
     [Fact]

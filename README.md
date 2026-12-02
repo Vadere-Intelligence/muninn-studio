@@ -196,6 +196,19 @@ muninn audio project.json --out mix.mp3 --loudness online
 
 In the app, the **Sonido** button opens the panel: record with the microphone (countdown, level meter, plays the film meanwhile), write a text for the voice, browse the library, create subtitles from the speech, tune the mix. Details in `docs/APP_API.md`.
 
+### RAW, canvas shapes, search, panoramas, 8K and HDR10 (lot 6f)
+
+Camera RAW files (CR2, NEF, ARW, DNG, ORF, RW2 and more) are photos like any other: `dcraw_emu` (LibRaw) develops each one once into a cached JPEG, the date and GPS come from the RAW itself. The film can be 16:9, 9:16, 1:1, 4:5, 4:3 or 21:9 (**Ajustes > Formato de la película**), and the named export sizes follow it. **Igualar tonos** evens out light and colour between neighbouring photos, **Copiar / Pegar los ajustes** moves the look, framing, effects and transition of one scene to many, **Fuera** became a search box (what a photo shows, a date, a place, a person; Spanish, local CLIP) and overlapping shots are offered as one panorama (OpenCV). The Export dialog has **8K** (HEVC) and **HDR10**, checked against the memory and the encoder of the machine before it starts.
+
+```bash
+tools/export-models/setup_models.sh            # now also fetches the CLIP text encoder (search by content)
+python -m venv ~/projects/photostory-tools/stitch-env && ~/projects/photostory-tools/stitch-env/bin/pip install opencv-python-headless   # panoramas
+node app/scripts/verify-lot6f-export.mjs       # real 8K / HDR10 / canvas exports checked with ffprobe
+node app/scripts/review-lot6f.mjs              # UI pass with screenshots (needs the RAW and panorama samples of out/lot6f)
+```
+
+Details and limits (HDR sources are tone mapped to SDR before the HDR10 container; the UHD disc stays SDR) in `docs/APP_API.md`.
+
 ## Performance
 
 Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (Spanish) for the numbers, the benchmark scripts (`scripts/make-scale-fixtures.py`, `scripts/perf-*.sh|mjs`, `app/scripts/perf-scale.mjs`) and the remaining limits.

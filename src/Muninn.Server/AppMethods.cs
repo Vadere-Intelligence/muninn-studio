@@ -102,7 +102,7 @@ public sealed partial class AppMethods
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).ToList() };
     }
 
     private static Film FirstFilm(Project project)

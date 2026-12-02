@@ -57,6 +57,7 @@ public sealed class ContainerMuxTests : IDisposable
             ["mpeg2"] = ("mpeg2video", "mp2", null),
             ["avi"] = ("mpeg4", "mp3", null),
             ["avi-mjpeg"] = ("mjpeg", "pcm_s16le", null),
+            ["wmv"] = ("wmv2", "wmav2", null),
         };
         var made = 0;
         foreach (var format in OutputFormats.All)

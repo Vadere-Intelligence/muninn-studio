@@ -49,7 +49,7 @@ public sealed class LeftoversMethodsTests : IDisposable
     {
         var reply = await Call("export.formats", new JsonObject());
         var formats = reply["result"]!["formats"]!.AsArray();
-        Assert.Equal(9, formats.Count);
+        Assert.Equal(10, formats.Count);
         Assert.Equal(new[] { "mp4", "mkv", "mov" }, formats.Take(3).Select(f => f!["id"]!.GetValue<string>()).ToArray());
         Assert.All(formats.Take(3), f => Assert.True(f!["available"]!.GetValue<bool>()));
         Assert.Equal(".mpg", formats.Single(f => f!["id"]!.GetValue<string>() == "mpeg2")!["extension"]!.GetValue<string>());
@@ -59,9 +59,9 @@ public sealed class LeftoversMethodsTests : IDisposable
     public async Task AnUnknownFormatIsRefusedBeforeAnythingIsRendered()
     {
         var project = new Project { Name = "Prueba" };
-        var reply = await Call("render.start", new JsonObject { ["project"] = JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options)), ["out"] = Path.Combine(_dir, "x.wmv"), ["format"] = "wmv" });
+        var reply = await Call("render.start", new JsonObject { ["project"] = JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options)), ["out"] = Path.Combine(_dir, "x.flv"), ["format"] = "flv" });
         Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
-        Assert.Contains("wmv", reply["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("flv", reply["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]

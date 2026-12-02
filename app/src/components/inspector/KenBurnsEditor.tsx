@@ -30,7 +30,7 @@ function drag(start: Rect, handle: Handle, dx: number, dy: number): Rect {
 }
 
 /** Thumbnail in the film's frame with two draggable windows: where the camera starts and where it ends. */
-export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Clip; thumbnail: string | null; value: KenBurns; onChange: (kb: KenBurns) => void }): React.JSX.Element {
+export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect = 16 / 9 }: { clip: Clip; thumbnail: string | null; value: KenBurns; onChange: (kb: KenBurns) => void; /** Width over height of the film's picture (16:9 unless the film has another canvas). */ frameAspect?: number }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const [which, setWhich] = useState<Which>('from');
   const [draft, setDraft] = useState<KenBurns | null>(null);
@@ -101,7 +101,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Cli
           </button>
         ))}
       </div>
-      <div ref={box} className="relative aspect-video w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+      <div ref={box} className="relative mx-auto w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: String(frameAspect), maxHeight: 320, maxWidth: `${Math.round(320 * frameAspect)}px` }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
         {thumbnail ? (
           <>
             {clip.fit === 'contain-blur' ? <img src={fileUrl(thumbnail)} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-60 blur-xl" draggable={false} /> : null}

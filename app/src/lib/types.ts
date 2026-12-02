@@ -253,7 +253,7 @@ export interface Project {
   name: string;
   seed: number;
   style: string;
-  output: { width: number; height: number; fps: { num: number; den: number } };
+  output: { width: number; height: number; fps: { num: number; den: number }; /** Canvas shape: 16:9, 9:16, 1:1, 4:5, 4:3, 21:9 or custom (read only: the server derives it from the size). */ aspect?: string };
   films: Film[];
 }
 

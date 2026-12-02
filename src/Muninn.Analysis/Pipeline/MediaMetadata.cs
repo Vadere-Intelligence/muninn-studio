@@ -28,7 +28,8 @@ public static class MediaMetadata
         try
         {
             var dirs = ImageMetadataReader.ReadMetadata(path);
-            var sub = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
+            // a camera RAW file has several sub-IFDs: take the one that carries the capture date
+            var sub = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal)) ?? dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             if (sub != null)
             {
                 if (sub.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dt) ||

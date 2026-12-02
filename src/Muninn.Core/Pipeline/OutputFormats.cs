@@ -28,6 +28,7 @@ public static class OutputFormats
         new OutputFormat("mpeg2", "MPEG-2 (.mpg)", ".mpg", "Para reproductores y aparatos antiguos.", "mpeg", "mpeg2video"),
         new OutputFormat("avi", "AVI (Xvid)", ".avi", "Para aparatos antiguos.", "avi", "libxvid"),
         new OutputFormat("avi-mjpeg", "AVI (MJPEG)", ".avi", "Cada imagen suelta; fácil de editar.", "avi", "mjpeg"),
+        new OutputFormat("wmv", "WMV (.wmv)", ".wmv", "Para programas y aparatos de Windows antiguos.", "asf", "wmv2"),
     };
 
     /// <summary>Replaceable by tests: the names of the video encoders ffmpeg has.</summary>
@@ -120,6 +121,9 @@ public static class OutputFormats
                 break;
             case "avi-mjpeg":
                 args.AddRange(new[] { "-c:v", "mjpeg", "-q:v", "3", "-pix_fmt", "yuvj422p", "-c:a", "pcm_s16le" });
+                break;
+            case "wmv":
+                args.AddRange(new[] { "-c:v", "wmv2", "-b:v", "8M", "-pix_fmt", "yuv420p", "-c:a", "wmav2", "-b:a", "192k" });
                 break;
             default:
                 throw new ArgumentException($"Unknown format '{format.Id}'.");

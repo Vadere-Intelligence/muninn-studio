@@ -94,10 +94,10 @@ public static class RawDeveloper
         }
     }
 
-    /// <summary>Width and height of the developed picture (upright).</summary>
+    /// <summary>Width and height of the picture (upright): the developed copy for a RAW file, the file itself for anything else.</summary>
     public static (int Width, int Height) Size(string source)
     {
-        using var codec = SKCodec.Create(Develop(source));
+        using var codec = SKCodec.Create(Resolve(source));
         return codec is null ? (0, 0) : (codec.Info.Width, codec.Info.Height);
     }
 

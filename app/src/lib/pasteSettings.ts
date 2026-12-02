@@ -1,0 +1,173 @@
+import type { Look } from 'muninn-renderer';
+import { mapClip } from './edit';
+import { tidyLook } from './look';
+import type { Clip, KenBurns, Project, Transition } from './types';
+
+/** What "Pegar ajustes" can carry from one scene to many. */
+export type PastePart = 'look' | 'frame' | 'effects' | 'transition';
+
+export const PASTE_PARTS: { id: PastePart; label: string; hint: string }[] = [
+  { id: 'look', label: 'Aspecto', hint: 'Filtro, luz, color, contraste y marco' },
+  { id: 'frame', label: 'Encuadre', hint: 'Movimiento de cámara, recorte y giro' },
+  { id: 'effects', label: 'Efectos', hint: 'Viñeta, grano, resplandor, desenfoque, luces y restauración' },
+  { id: 'transition', label: 'Transición', hint: 'La de la salida de la escena, con su duración' },
+];
+
+/** Look fields by what they are for. Red eyes are about one picture, so they never travel. */
+const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten'];
+const EFFECT_LOOK: (keyof Look)[] = ['vignette', 'grain', 'glow', 'blur', 'leak', 'leakAmount', 'restore', 'restoreAmount', 'colorize', 'colorizeAmount', 'upscale'];
+const NEVER: (keyof Look)[] = ['redEye'];
+
+function partOf(key: keyof Look): PastePart | null {
+  if (NEVER.includes(key)) {
+    return null;
+  }
+  if (FRAME_LOOK.includes(key)) {
+    return 'frame';
+  }
+  return EFFECT_LOOK.includes(key) ? 'effects' : 'look';
+}
+
+function pickLook(look: Look | null | undefined, part: PastePart): Partial<Look> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(look ?? {})) {
+    if (partOf(k as keyof Look) === part && v !== undefined) {
+      out[k] = structuredClone(v);
+    }
+  }
+  return out as Partial<Look>;
+}
+
+function withoutPart(look: Look | null | undefined, part: PastePart): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(look ?? {})) {
+    if (partOf(k as keyof Look) !== part) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/** The settings of one scene, ready to paste: a copy, so later edits of the scene do not change it. */
+export interface SettingsSnapshot {
+  sourceId: string;
+  kind: Clip['kind'];
+  look: Partial<Look>;
+  frameLook: Partial<Look>;
+  effectsLook: Partial<Look>;
+  kenBurns: KenBurns | null;
+  fit: Clip['fit'];
+  panorama: Clip['panorama'] | null;
+  stabilize: boolean | null;
+  transition: Transition | null;
+}
+
+export function copySettings(clip: Clip): SettingsSnapshot {
+  return structuredClone({
+    sourceId: clip.id,
+    kind: clip.kind,
+    look: pickLook(clip.look, 'look'),
+    frameLook: pickLook(clip.look, 'frame'),
+    effectsLook: pickLook(clip.look, 'effects'),
+    kenBurns: clip.kenBurns ?? null,
+    fit: clip.fit,
+    panorama: clip.panorama ?? null,
+    stabilize: clip.kind === 'video' ? (clip.stabilize ?? false) : null,
+    transition: clip.transition ?? null,
+  });
+}
+
+/** Parts that the scene actually has something to give for. */
+export function availableParts(s: SettingsSnapshot): PastePart[] {
+  const parts: PastePart[] = [];
+  if (s.kind === 'photo') {
+    parts.push('look');
+  }
+  parts.push('frame');
+  if (s.kind === 'photo' || s.stabilize !== null) {
+    parts.push('effects');
+  }
+  if (s.transition) {
+    parts.push('transition');
+  }
+  return parts;
+}
+
+function applyTo(clip: Clip, s: SettingsSnapshot, parts: PastePart[]): Clip {
+  let next = structuredClone(clip);
+  const sameKind = clip.kind === s.kind;
+  let look: Record<string, unknown> | null = null;
+  const setPart = (part: PastePart, values: Partial<Look>): void => {
+    look = { ...withoutPart((look as Look | null) ?? next.look, part), ...structuredClone(values) };
+  };
+  if (clip.kind === 'photo') {
+    if (parts.includes('look') && s.kind === 'photo') {
+      setPart('look', s.look);
+    }
+    if (parts.includes('frame') && s.kind === 'photo') {
+      setPart('frame', s.frameLook);
+    }
+    if (parts.includes('effects') && s.kind === 'photo') {
+      setPart('effects', s.effectsLook);
+    }
+  }
+  if (look !== null) {
+    next = { ...next, look: tidyLook(look as Look) };
+  }
+  if (parts.includes('frame') && sameKind && (clip.kind === 'photo' || clip.kind === 'video')) {
+    next = { ...next, kenBurns: structuredClone(s.kenBurns), fit: s.fit, locked: true };
+    if (clip.kind === 'photo') {
+      next = { ...next, panorama: s.panorama };
+    }
+  }
+  if (parts.includes('effects') && clip.kind === 'video' && s.stabilize !== null) {
+    next = { ...next, stabilize: s.stabilize };
+  }
+  if (parts.includes('transition') && s.transition) {
+    next = { ...next, transition: { ...structuredClone(s.transition), locked: true } };
+  }
+  return next;
+}
+
+/**
+ * Pastes the settings on every listed scene. The last scene of the film has no outgoing transition, so it is left without one.
+ * Returns the project and how many scenes really changed.
+ */
+export function pasteSettings(project: Project, ids: string[], snapshot: SettingsSnapshot, parts: PastePart[]): { project: Project; changed: number } {
+  const film = project.films[0];
+  const lastId = film?.tracks.visual[film.tracks.visual.length - 1]?.id;
+  let changed = 0;
+  let next = project;
+  for (const id of ids) {
+    if (id === snapshot.sourceId) {
+      continue;
+    }
+    next = mapClip(next, id, (c) => {
+      const applied = applyTo(c, snapshot, id === lastId ? parts.filter((p) => p !== 'transition') : parts);
+      if (JSON.stringify(applied) !== JSON.stringify(c)) {
+        changed++;
+      }
+      return applied;
+    });
+  }
+  return { project: next, changed };
+}
+
+// ---- the clipboard (one per window, shared by the inspector and the shortcut) ----
+
+let current: SettingsSnapshot | null = null;
+const listeners = new Set<() => void>();
+
+export function settingsClipboard(): SettingsSnapshot | null {
+  return current;
+}
+
+export function setSettingsClipboard(snapshot: SettingsSnapshot | null): void {
+  current = snapshot;
+  listeners.forEach((l) => l());
+}
+
+export function subscribeSettingsClipboard(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
