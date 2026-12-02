@@ -81,6 +81,22 @@ public static class RenderPipeline
         return results;
     }
 
+    /// <summary>
+    /// Long side of the upright PNG every photo is reduced to for the export: room for a 1.6x Ken Burns zoom at the output size, never more than 4K.
+    /// (A 1080p film does not need 3840 px intermediates: at 1600 photos they were 24 GB of PNGs.)
+    /// </summary>
+    public static int ExportPhotoSide(OutputSettings output, string source)
+    {
+        // HEIC files are already converted at 3840 px when the project is probed (that is where their size comes from): reuse that file
+        if (System.IO.Path.GetExtension(source).ToLowerInvariant() is ".heic" or ".heif")
+        {
+            return 3840;
+        }
+
+        var longSide = Math.Max(output.Width, output.Height);
+        return Math.Clamp((int)Math.Ceiling(longSide * 1.6 / 64) * 64, 1920, 3840);
+    }
+
     private static string SuffixPath(string path, string suffix)
     {
         var dir = System.IO.Path.GetDirectoryName(path) ?? "";
@@ -108,12 +124,12 @@ public static class RenderPipeline
         var done = 0;
         await Parallel.ForEachAsync(
             clipPairs,
-            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct },
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 3, 3, 8), CancellationToken = ct },
             async (pair, token) =>
             {
                 var (clip, planned) = pair;
                 var asset = clip.Kind == ClipKind.Photo
-                    ? await PhotoNormalizer.NormalizeAsync(clip.Source, 3840, cacheDir, token).ConfigureAwait(false)
+                    ? await PhotoNormalizer.NormalizeAsync(clip.Source, ExportPhotoSide(output, clip.Source), cacheDir, token).ConfigureAwait(false)
                     : await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false);
                 if (clip.Kind == ClipKind.Photo)
                 {

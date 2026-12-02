@@ -52,7 +52,7 @@ public static class PreviewBuilder
         var done = 0;
         var pending = new List<Clip>();
         progress?.Invoke(new PreviewProgress("proxies", 0, pairs.Count, null));
-        await Parallel.ForEachAsync(pairs, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (pair, token) =>
+        await Parallel.ForEachAsync(pairs, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 3, 3, 8), CancellationToken = ct }, async (pair, token) =>
         {
             var (clip, planned) = pair;
             NormalizedAsset asset;
@@ -68,9 +68,19 @@ public static class PreviewBuilder
                     }
                 }
 
-                // The picture of a restored or colourised photo is the processed one once it exists (the same file the export draws).
-                asset = await PhotoNormalizer.NormalizeAsync(processed ?? clip.Source, Math.Max(1280, preview.Width), cacheDir, token, jpeg: true).ConfigureAwait(false);
-                thumb = (await PhotoNormalizer.NormalizeAsync(clip.Source, 240, cacheDir, token, jpeg: true).ConfigureAwait(false)).Path;
+                if (processed is null)
+                {
+                    // the proxy and the thumbnail of an ordinary photo come from one decode
+                    var (proxy, small) = await PhotoNormalizer.NormalizeProxyAndThumbnailAsync(clip.Source, Math.Max(1280, preview.Width), 240, cacheDir, token).ConfigureAwait(false);
+                    asset = proxy;
+                    thumb = small.Path;
+                }
+                else
+                {
+                    // The picture of a restored or colourised photo is the processed one once it exists (the same file the export draws).
+                    asset = await PhotoNormalizer.NormalizeAsync(processed, Math.Max(1280, preview.Width), cacheDir, token, jpeg: true).ConfigureAwait(false);
+                    thumb = (await PhotoNormalizer.NormalizeAsync(clip.Source, 240, cacheDir, token, jpeg: true).ConfigureAwait(false)).Path;
+                }
             }
             else
             {

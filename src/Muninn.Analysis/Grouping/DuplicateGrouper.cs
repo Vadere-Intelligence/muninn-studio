@@ -32,12 +32,105 @@ public static class DuplicateGrouper
         public double SameMomentClip { get; init; } = 0.93;
     }
 
+    /// <summary>
+    /// Groups the items. Same result as <see cref="GroupBruteForce"/>, without comparing every pair with the expensive part (the 768-d dot product):
+    /// every rule needs either pHash within <see cref="Thresholds.ClipDuplicatePHash"/> bits or capture times within <see cref="Thresholds.SameMomentSeconds"/>,
+    /// so only the pairs that pass one of those two cheap tests (an XOR + popcount, or a neighbour in the time-sorted list) go through <see cref="Relation"/>.
+    /// </summary>
     public static List<DupGroup> Group(IReadOnlyList<DupItem> items, Thresholds? t = null)
     {
         t ??= new Thresholds();
         var n = items.Count;
+        var edges = new System.Collections.Concurrent.ConcurrentBag<(int, int, bool)>();
+        var hashRadius = Math.Max(Math.Max(t.HashNearPHash, t.ClipDuplicatePHash), 0);
+        var window = Math.Max(t.BurstSeconds, t.SameMomentSeconds);
+
+        // 1. pairs whose pHash is close: blocked XOR + popcount scan, parallel over rows (no allocation, ~1 ns per pair)
+        var pHashes = new ulong[n];
+        for (var i = 0; i < n; i++)
+        {
+            pHashes[i] = items[i].PHash;
+        }
+
+        var blocks = (n + 63) / 64;
+        System.Threading.Tasks.Parallel.For(0, blocks, b =>
+        {
+            var lo = b * 64;
+            var hi = Math.Min(n, lo + 64);
+            for (var i = lo; i < hi; i++)
+            {
+                var hashI = pHashes[i];
+                for (var j = i + 1; j < n; j++)
+                {
+                    if (System.Numerics.BitOperations.PopCount(hashI ^ pHashes[j]) <= hashRadius)
+                    {
+                        var kind = Relation(items[i], items[j], t);
+                        if (kind != null)
+                        {
+                            edges.Add((i, j, kind == "burst"));
+                        }
+                    }
+                }
+            }
+        });
+
+        // 2. pairs close in time: sort by capture time and look only at the neighbours inside the window
+        var timed = Enumerable.Range(0, n).Where(i => items[i].TakenAt.HasValue).OrderBy(i => items[i].TakenAt!.Value).ToArray();
+        for (var a = 0; a < timed.Length; a++)
+        {
+            var ia = timed[a];
+            var ta = items[ia].TakenAt!.Value;
+            for (var b = a + 1; b < timed.Length; b++)
+            {
+                var ib = timed[b];
+                if ((items[ib].TakenAt!.Value - ta).TotalSeconds > window)
+                {
+                    break;
+                }
+
+                var (i, j) = ia < ib ? (ia, ib) : (ib, ia);
+                // pairs with a close pHash were already evaluated in step 1
+                if (System.Numerics.BitOperations.PopCount(pHashes[i] ^ pHashes[j]) <= hashRadius)
+                {
+                    continue;
+                }
+
+                var kind = Relation(items[i], items[j], t);
+                if (kind != null)
+                {
+                    edges.Add((i, j, kind == "burst"));
+                }
+            }
+        }
+
+        return Build(items, edges.ToList(), t);
+    }
+
+    /// <summary>The original O(n^2) implementation, kept as the reference the tests compare <see cref="Group"/> with.</summary>
+    public static List<DupGroup> GroupBruteForce(IReadOnlyList<DupItem> items, Thresholds? t = null)
+    {
+        t ??= new Thresholds();
+        var n = items.Count;
+        var edges = new List<(int, int, bool)>();
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = i + 1; j < n; j++)
+            {
+                var kind = Relation(items[i], items[j], t);
+                if (kind != null)
+                {
+                    edges.Add((i, j, kind == "burst"));
+                }
+            }
+        }
+
+        return Build(items, edges, t);
+    }
+
+    private static List<DupGroup> Build(IReadOnlyList<DupItem> items, List<(int A, int B, bool Burst)> edges, Thresholds t)
+    {
+        var n = items.Count;
         var parent = Enumerable.Range(0, n).ToArray();
-        var burstEdge = new HashSet<(int, int)>();
 
         int Find(int x)
         {
@@ -50,7 +143,8 @@ public static class DuplicateGrouper
             return x;
         }
 
-        void Union(int a, int b)
+        // the union order does not change the partition, only which member is the root; sort so the output is deterministic
+        foreach (var (a, b, _) in edges.OrderBy(e => e.A).ThenBy(e => e.B))
         {
             var ra = Find(a);
             var rb = Find(b);
@@ -60,19 +154,12 @@ public static class DuplicateGrouper
             }
         }
 
-        for (var i = 0; i < n; i++)
+        var burstRoots = new HashSet<int>();
+        foreach (var (a, _, burst) in edges)
         {
-            for (var j = i + 1; j < n; j++)
+            if (burst)
             {
-                var kind = Relation(items[i], items[j], t);
-                if (kind != null)
-                {
-                    Union(i, j);
-                    if (kind == "burst")
-                    {
-                        burstEdge.Add((i, j));
-                    }
-                }
+                burstRoots.Add(Find(a));
             }
         }
 
@@ -89,14 +176,14 @@ public static class DuplicateGrouper
             list.Add(i);
         }
 
-        return byRoot.Values
-            .Where(l => l.Count > 1)
-            .Select(l => new DupGroup(l, KindOf(l, items, burstEdge, t)))
+        return byRoot
+            .Where(kv => kv.Value.Count > 1)
+            .Select(kv => new DupGroup(kv.Value, KindOf(kv.Value, items, burstRoots.Contains(kv.Key), t)))
             .OrderBy(g => g.Members.Min())
             .ToList();
     }
 
-    private static string KindOf(List<int> members, IReadOnlyList<DupItem> items, HashSet<(int, int)> burstEdges, Thresholds t)
+    private static string KindOf(List<int> members, IReadOnlyList<DupItem> items, bool hasBurstEdge, Thresholds t)
     {
         var times = members.Select(m => items[m].TakenAt).ToList();
         if (times.All(x => x.HasValue))
@@ -108,7 +195,7 @@ public static class DuplicateGrouper
             }
         }
 
-        return members.Any(a => members.Any(b => burstEdges.Contains((a, b)))) ? "burst" : "duplicate";
+        return hasBurstEdge ? "burst" : "duplicate";
     }
 
     /// <summary>Returns null when the pair is unrelated, otherwise "duplicate" or "burst".</summary>
@@ -116,9 +203,16 @@ public static class DuplicateGrouper
     {
         var ph = PerceptualHash.Hamming(a.PHash, b.PHash);
         var dh = PerceptualHash.Hamming(a.DHash, b.DHash);
-        var cos = Dot(a.Embedding, b.Embedding);
         double? dt = a.TakenAt.HasValue && b.TakenAt.HasValue ? Math.Abs((a.TakenAt.Value - b.TakenAt.Value).TotalSeconds) : null;
 
+        // the dot product is the expensive part: only when a rule can still match
+        var timeClose = dt.HasValue && dt.Value <= Math.Max(t.BurstSeconds, t.SameMomentSeconds);
+        if (ph > Math.Max(t.HashNearPHash, t.ClipDuplicatePHash) && !timeClose)
+        {
+            return null;
+        }
+
+        var cos = Dot(a.Embedding, b.Embedding);
         if (ph <= t.HashNearPHash && dh <= t.HashNearDHash && cos >= 0.85)
         {
             return "duplicate";

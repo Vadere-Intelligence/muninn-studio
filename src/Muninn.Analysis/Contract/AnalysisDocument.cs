@@ -269,6 +269,9 @@ public sealed class StatsDto
 
     public double ElapsedSeconds { get; set; }
 
+    /// <summary>Seconds spent in each stage (hashing, photos, people, duplicates, videos, places), for profiling.</summary>
+    public Dictionary<string, double> StageSeconds { get; set; } = new();
+
     public string Device { get; set; } = "";
 
     public List<string> Errors { get; set; } = new();

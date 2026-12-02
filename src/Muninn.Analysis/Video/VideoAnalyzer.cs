@@ -25,6 +25,9 @@ public sealed class VideoAnalyzer : IDisposable
         _vad = new SileroVad(factory);
     }
 
+    /// <summary>Where the per-pass timings of each video go (optional).</summary>
+    public Action<string>? Log { get; set; }
+
     public double TargetSegmentSeconds { get; set; } = 5;
 
     public int MaxSamples { get; set; } = 600;
@@ -48,28 +51,51 @@ public sealed class VideoAnalyzer : IDisposable
             Gps = info.Gps,
         };
 
-        // 1. motion pass: shots + shake
-        var motion = MotionPass(path);
-        var shots = DetectShots(motion.histDiffs, MotionFps, info.Duration);
-        entry.Shots = shots.Select(s => new ShotDto { Start = Math.Round(s.start, 2), End = Math.Round(s.end, 2) }).ToList();
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        string Seconds(System.Diagnostics.Stopwatch w) => w.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
-        // 2. quality samples
+        // The three passes read the file independently (separate ffmpeg processes), so they run side by side:
+        // 1. motion: shots + shake, 3. audio: energy + speech, and (on this thread) 2. quality samples.
+        var swMotion = System.Diagnostics.Stopwatch.StartNew();
+        var motionTask = Task.Run(() =>
+        {
+            var m = MotionPass(path);
+            swMotion.Stop();
+            return m;
+        });
+        var swAudio = System.Diagnostics.Stopwatch.StartNew();
+        var audioTask = info.HasAudio
+            ? Task.Run(() =>
+            {
+                var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate);
+                var energy = RmsPerHalfSecond(audio, SileroVad.SampleRate);
+                var speech = _vad.Speech(audio);
+                swAudio.Stop();
+                return (energy, speech);
+            })
+            : null;
+
+        var swSamples = System.Diagnostics.Stopwatch.StartNew();
         var fps = Math.Min(2.0, MaxSamples / Math.Max(info.Duration, 1));
         var samples = SamplePass(path, fps, info.Duration, entry);
+        swSamples.Stop();
         entry.MeanAesthetic = samples.Count > 0 ? Math.Round(samples.Average(s => s.Aesthetic), 2) : 0;
         entry.FacesSeen = samples.Sum(s => s.Faces);
 
-        // 3. audio: energy + speech
+        var motion = motionTask.GetAwaiter().GetResult();
+        var shots = DetectShots(motion.histDiffs, MotionFps, info.Duration);
+        entry.Shots = shots.Select(s => new ShotDto { Start = Math.Round(s.start, 2), End = Math.Round(s.end, 2) }).ToList();
+
         double[] rms = Array.Empty<double>();
-        if (info.HasAudio)
+        if (audioTask != null)
         {
-            var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate);
-            rms = RmsPerHalfSecond(audio, SileroVad.SampleRate);
-            entry.HasSpeech = _vad.Speech(audio);
+            var (energy, speech) = audioTask.GetAwaiter().GetResult();
+            rms = energy;
+            entry.HasSpeech = speech;
         }
 
-        // 4. segments
         entry.Segments = BuildSegments(shots, samples, motion.jerk, rms, entry.HasSpeech, info.Duration);
+        Log?.Invoke($"  video {System.IO.Path.GetFileName(path)} ({info.Duration:0.#} s, {info.Width}x{info.Height}): {Seconds(total)} s in all (motion {Seconds(swMotion)}, samples {Seconds(swSamples)} for {samples.Count}, audio {Seconds(swAudio)})");
         return entry;
     }
 
@@ -213,36 +239,61 @@ public sealed class VideoAnalyzer : IDisposable
     {
         var width = SampleWidth;
         var height = entry.Height > 0 && entry.Width > 0 ? (int)Math.Round(width * (double)entry.Height / entry.Width / 2) * 2 : 360;
-        var prepared = new List<(PhotoAnalyzer.Prepared prep, double t)>();
-        Ffmpeg.ReadFrames(path, fps, width, height, (i, buf) =>
-        {
-            var img = new RgbImage(width, height, buf);
-            var q = QualityAnalyzer.Analyze(img);
-            var faces = _photos.Faces.Detect(img);
-            var clipInput = new float[3 * ClipService.Size * ClipService.Size];
-            ClipService.Preprocess(img, clipInput);
-            var raw = new PhotoRaw
-            {
-                Sharpness = q.Sharpness,
-                ExposureScore = q.ExposureScore,
-                Faces = faces.Select(f => new RawFace { X = f.X, Y = f.Y, W = f.W, H = f.H, Score = f.Score, CutOff = FaceService.IsCutOff(f) }).ToList(),
-            };
-            prepared.Add((new PhotoAnalyzer.Prepared { Path = path, Raw = raw, ClipInput = clipInput }, i / fps));
-        });
-
         var samples = new List<Sample>();
-        const int batch = 16;
-        for (var i = 0; i < prepared.Count; i += batch)
+        var pending = new List<(int index, byte[] buf)>();
+        const int chunk = 32;
+
+        // Per-frame work (sharpness, faces, CLIP preprocessing) runs on all cores for a chunk of frames at a time; the GPU model then encodes
+        // the chunk and the tensors are dropped, so memory stays at one chunk instead of every sampled frame of the video.
+        void Process()
         {
-            var chunk = prepared.Skip(i).Take(batch).ToList();
-            _photos.Encode(chunk.Select(c => c.prep).ToList());
-            foreach (var (prep, t) in chunk)
+            if (pending.Count == 0)
             {
-                var r = prep.Raw;
-                samples.Add(new Sample(t, r.Sharpness, r.ExposureScore, r.Aesthetic, r.Faces.Count,
-                    r.Faces.Any(f => f.Score >= 0.8f && !f.CutOff), _tagger.Classify(r.Embedding, 1, 0).FirstOrDefault()?.Label ?? string.Empty));
+                return;
+            }
+
+            var prepared = new (PhotoAnalyzer.Prepared prep, double t)[pending.Count];
+            Parallel.For(0, pending.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, k =>
+            {
+                var (i, buf) = pending[k];
+                var img = new RgbImage(width, height, buf);
+                var q = QualityAnalyzer.Analyze(img);
+                var faces = _photos.Faces.Detect(img);
+                var clipInput = new float[3 * ClipService.Size * ClipService.Size];
+                ClipService.Preprocess(img, clipInput);
+                var raw = new PhotoRaw
+                {
+                    Sharpness = q.Sharpness,
+                    ExposureScore = q.ExposureScore,
+                    Faces = faces.Select(f => new RawFace { X = f.X, Y = f.Y, W = f.W, H = f.H, Score = f.Score, CutOff = FaceService.IsCutOff(f) }).ToList(),
+                };
+                prepared[k] = (new PhotoAnalyzer.Prepared { Path = path, Raw = raw, ClipInput = clipInput }, i / fps);
+            });
+            pending.Clear();
+
+            const int batch = 16;
+            for (var i = 0; i < prepared.Length; i += batch)
+            {
+                var part = prepared.Skip(i).Take(batch).ToList();
+                _photos.Encode(part.Select(c => c.prep).ToList());
+                foreach (var (prep, t) in part)
+                {
+                    var r = prep.Raw;
+                    samples.Add(new Sample(t, r.Sharpness, r.ExposureScore, r.Aesthetic, r.Faces.Count,
+                        r.Faces.Any(f => f.Score >= 0.8f && !f.CutOff), _tagger.Classify(r.Embedding, 1, 0).FirstOrDefault()?.Label ?? string.Empty));
+                }
             }
         }
+
+        Ffmpeg.ReadFrames(path, fps, width, height, (i, buf) =>
+        {
+            pending.Add((i, buf));
+            if (pending.Count >= chunk)
+            {
+                Process();
+            }
+        });
+        Process();
 
         var topTags = samples.Where(s => s.TopTag != string.Empty && !Selection.IsExcludeTag(s.TopTag))
             .GroupBy(s => s.TopTag).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key).ToList();

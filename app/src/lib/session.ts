@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
-import type { Loaded, PreviewReply, Project, ProjectReply, Timing } from './types';
+import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
 export type SaveState = 'saved' | 'working' | 'saving' | 'error';
 
@@ -135,9 +135,45 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Waits for a mix that the server builds in the background (`pending` is its path) and swaps it into the preview; null when there is nothing to wait for. */
+  const followAudio = useCallback((pending: string | null): void => {
+    audioJob.current?.cancel();
+    const myAudio = ++audioSequence.current;
+    if (!pending) {
+      setAudioUpdating(false);
+      return;
+    }
+    setAudioUpdating(true);
+    const job = rpc<{ audio: string }>('preview.audio', { path: pending });
+    audioJob.current = job;
+    void job.promise
+      .then((r) => {
+        if (myAudio === audioSequence.current) {
+          setPreview((p) => ({ ...p, audio: r.audio }));
+          setAudioUpdating(false);
+        }
+      })
+      .catch((e: unknown) => {
+        if (myAudio === audioSequence.current) {
+          setAudioUpdating(false);
+          if (!isCancelled(e)) {
+            toast.error('No se ha podido actualizar la música', { description: errorMessage(e) });
+          }
+        }
+      });
+  }, []);
+
+  // A project that opens before its music mix exists (a long film: the mix takes minutes) shows the picture at once and the sound arrives when it is ready.
+  useEffect(() => {
+    if (!initial.preview.audio && initial.preview.audioPending) {
+      followAudio(initial.preview.audioPending);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Gets the server's version of a project (optional), prepares its preview and saves it. */
   const settle = useCallback(
-    async (next: Project, call: ((p: Project) => CallHandle<ProjectReply>) | null, onFail: () => void): Promise<void> => {
+    async (next: Project, call: ((p: Project) => CallHandle<EditReply>) | null, onFail: () => void): Promise<void> => {
       const mine = ++sequence.current;
       running.current?.cancel();
       setSaveState('working');
@@ -166,30 +202,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         setPreview((old) => (pending ? { ...fresh, audio: old.audio } : fresh));
         setVersion((v) => v + 1);
         watchPhotos(fresh);
-        audioJob.current?.cancel();
-        const myAudio = ++audioSequence.current;
-        if (pending) {
-          setAudioUpdating(true);
-          const job = rpc<{ audio: string }>('preview.audio', { path: pending });
-          audioJob.current = job;
-          void job.promise
-            .then((r) => {
-              if (myAudio === audioSequence.current) {
-                setPreview((p) => ({ ...p, audio: r.audio }));
-                setAudioUpdating(false);
-              }
-            })
-            .catch((e: unknown) => {
-              if (myAudio === audioSequence.current) {
-                setAudioUpdating(false);
-                if (!isCancelled(e)) {
-                  toast.error('No se ha podido actualizar la música', { description: errorMessage(e) });
-                }
-              }
-            });
-        } else {
-          setAudioUpdating(false);
-        }
+        followAudio(pending);
         const t2 = performance.now();
         await persist(project);
         console.debug(`[perf] update ${Math.round(t1 - t0)} ms, preview ${Math.round(t2 - t1)} ms, save ${Math.round(performance.now() - t2)} ms`);
@@ -202,7 +215,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
       }
     },
-    [persist, watchPhotos],
+    [persist, watchPhotos, followAudio],
   );
 
   const edit = useCallback(
@@ -219,8 +232,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         step.kind === 'none'
           ? null
           : step.kind === 'update'
-            ? (p: Project) => rpc<ProjectReply>('project.update', { project: p, ...(step.options ?? {}) })
-            : (p: Project) => rpc<ProjectReply>('project.retime', { project: p, timing: step.timing });
+            ? (p: Project) => rpc<EditReply>('project.update', { project: p, includePlan: false, ...(step.options ?? {}) })
+            : (p: Project) => rpc<EditReply>('project.retime', { project: p, timing: step.timing, includePlan: false });
       void settle(next, call, () => {
         historyRef.current = before;
         setHistory(before);

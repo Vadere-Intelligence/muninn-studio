@@ -1,4 +1,8 @@
+import { createLimiter } from './limit';
 import { rpc } from './rpc';
+
+/** Thumbnails are made by the server one ffmpeg or decode at a time per request: a few at once, newest first, so scrolling a long list stays fast. */
+const limit = createLimiter(6);
 
 const cache = new Map<string, Promise<string>>();
 
@@ -7,7 +11,7 @@ export function thumbnail(path: string, size = 240, at = 0): Promise<string> {
   const key = `${path}|${size}|${at}`;
   let p = cache.get(key);
   if (!p) {
-    p = rpc<{ path: string }>('media.thumbnail', { path, size, at }).promise.then((r) => r.path);
+    p = limit(() => rpc<{ path: string }>('media.thumbnail', { path, size, at }).promise).then((r) => r.path);
     cache.set(key, p);
     p.catch(() => cache.delete(key));
   }

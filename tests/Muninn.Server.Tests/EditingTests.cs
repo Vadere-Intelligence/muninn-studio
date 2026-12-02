@@ -201,6 +201,23 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_and_retime_leave_the_plan_out_when_the_client_does_not_need_it()
+    {
+        var song = Song("noplan.wav", 40);
+        var project = Sample(song);
+        var withPlan = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["useAi"] = false });
+        var withoutPlan = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["useAi"] = false, ["includePlan"] = false });
+        Assert.NotNull(withPlan["result"]!["plan"]);
+        Assert.Null(withoutPlan["result"]!["plan"]);
+        Assert.Equal(FromReply(withPlan).Films[0].Tracks.Visual.Select(c => c.Id), FromReply(withoutPlan).Films[0].Tracks.Visual.Select(c => c.Id));
+        Assert.True(withoutPlan.ToJsonString().Length < withPlan.ToJsonString().Length);
+
+        var retimed = await Call("project.retime", new JsonObject { ["project"] = ProjectNode(project), ["useAi"] = false, ["includePlan"] = false });
+        Assert.NotNull(retimed["result"]!["project"]);
+        Assert.Null(retimed["result"]!["plan"]);
+    }
+
+    [Fact]
     public async Task Update_uses_the_whole_song_when_the_length_is_zero()
     {
         var song = Song("z.wav", 30);

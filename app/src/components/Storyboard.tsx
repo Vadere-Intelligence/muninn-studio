@@ -2,10 +2,11 @@ import { Blend, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } 
 import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
 import * as React from 'react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
 import { transitionLabel, seconds1 } from '@/lib/edit';
 import { fileUrl } from '@/lib/rpc';
+import { mergeWindowOrder, sameRange, scrollLeftFor, visibleRange, type Range } from '@/lib/virtual';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -24,6 +25,8 @@ interface Props {
 }
 
 const TILE = 'h-[68px] w-[108px]';
+/** One scene is a 108 px card plus the 36 px column of its transition chip. */
+const ITEM_WIDTH = 144;
 
 function Chip({ name, selected, onClick, label }: { name: string; selected: boolean; onClick: () => void; label: string }): React.JSX.Element {
   return (
@@ -113,25 +116,63 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   const dragged = useRef(false);
   const anchor = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const refs = useRef(new Map<string, HTMLElement>());
+  const hasIntro = !!film.intro && film.intro.enabled !== false && (!!film.intro.place?.trim() || !!film.intro.date?.trim());
+  const leading = hasIntro ? ITEM_WIDTH : 0;
+  // Only the cards near the viewport are mounted (a film can have thousands of scenes): the rest is empty space of the right width.
+  const [range, setRange] = useState<Range>(() => visibleRange(0, 1800, ITEM_WIDTH, clips.length));
+  const countRef = useRef(clips.length);
+  countRef.current = clips.length;
+
+  const updateRange = useCallback(() => {
+    const el = scroller.current;
+    if (!el) {
+      return;
+    }
+    const next = visibleRange(el.scrollLeft - leading, el.clientWidth, ITEM_WIDTH, countRef.current);
+    setRange((prev) => (dragged.current || sameRange(prev, next) ? prev : next));
+  }, [leading]);
 
   useEffect(() => {
     const ids = clips.map((c) => c.id);
     orderRef.current = ids;
     setOrder(ids);
-  }, [clips]);
+    updateRange();
+  }, [clips, updateRange]);
 
   useEffect(() => {
-    if (!currentId) {
+    const el = scroller.current;
+    if (!el) {
+      return;
+    }
+    updateRange();
+    const observer = new ResizeObserver(() => updateRange());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateRange]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!currentId || !el) {
       return;
     }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    refs.current.get(currentId)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
-  }, [currentId]);
+    const index = currentId === 'intro' ? -1 : orderRef.current.indexOf(currentId);
+    const left = index < 0 ? 0 : scrollLeftFor(index, el.clientWidth, ITEM_WIDTH, orderRef.current.length, leading);
+    // keep the scroll still while the card is fully in view; otherwise centre it
+    if (index >= 0) {
+      const cardLeft = leading + index * ITEM_WIDTH;
+      if (cardLeft >= el.scrollLeft && cardLeft + ITEM_WIDTH <= el.scrollLeft + el.clientWidth) {
+        return;
+      }
+    }
+    el.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
+  }, [currentId, leading]);
 
   const byId = new Map(clips.map((c, i) => [c.id, { clip: c, index: i }]));
+  const start = Math.min(range.start, order.length);
+  const end = Math.min(Math.max(range.end, start), order.length);
+  const windowIds = order.slice(start, end);
   const selected = new Set(selection?.type === 'clips' ? selection.ids : []);
-  const hasIntro = !!film.intro && film.intro.enabled !== false && (!!film.intro.place?.trim() || !!film.intro.date?.trim());
   const firstThumb = thumbnails[clips[0]?.id ?? ''] ?? null;
 
   const click = (id: string, e: React.MouseEvent): void => {
@@ -154,16 +195,11 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   };
 
   return (
-    <div ref={scroller} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label="Escenas de la película" role="list">
+    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label="Escenas de la película" role="list">
       {hasIntro ? (
         <div className="flex shrink-0 items-center" role="listitem">
           <button
             type="button"
-            ref={(el) => {
-              if (el) {
-                refs.current.set('intro', el);
-              }
-            }}
             onClick={() => onSelect({ type: 'intro' }, { clipId: 'intro' })}
             aria-pressed={selection?.type === 'intro'}
             aria-label="Portada con el lugar y la fecha"
@@ -183,17 +219,19 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
           </div>
         </div>
       ) : null}
+      <div className="shrink-0" style={{ width: Math.min(range.start, order.length) * ITEM_WIDTH }} aria-hidden />
       <Reorder.Group
         as="div"
         axis="x"
-        values={order}
+        values={windowIds}
         onReorder={(next) => {
-          orderRef.current = next;
-          setOrder(next);
+          const merged = mergeWindowOrder(orderRef.current, { start, end }, next);
+          orderRef.current = merged;
+          setOrder(merged);
         }}
         className="flex items-center"
       >
-        {order.map((id) => {
+        {windowIds.map((id) => {
           const entry = byId.get(id);
           if (!entry) {
             return null;
@@ -206,11 +244,6 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
               as="div"
               value={id}
               role="listitem"
-              ref={(el: HTMLElement | null) => {
-                if (el) {
-                  refs.current.set(id, el);
-                }
-              }}
               className="flex shrink-0 items-center"
               whileDrag={{ scale: 1.06, zIndex: 20, boxShadow: '0 18px 30px -12px rgba(0,0,0,0.6)' }}
               transition={{ type: 'spring', stiffness: 520, damping: 40, mass: 0.8 }}
@@ -243,6 +276,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
           );
         })}
       </Reorder.Group>
+      <div className="shrink-0" style={{ width: Math.max(0, order.length - end) * ITEM_WIDTH }} aria-hidden />
       <Tip label="Añadir fotos o vídeos">
         <button
           type="button"

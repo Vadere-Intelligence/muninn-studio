@@ -197,8 +197,10 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Aceleración por GPU en la exportación | D | ✅ (NVENC/VAAPI) | – | – |
-| Vista previa fluida con proxies | D | ✅ | – | – |
-| Proyecto de miles de fotos | D | 🟡 (probado con fixtures; falta medir 5.000+) | Prueba de carga con carpeta real | M |
+| Vista previa fluida con proxies | D | ✅ (miniaturas y proxies en proceso, una sola lectura por foto; 02/12/2026) | – | – |
+| Proyecto de miles de fotos | D | ✅ (medido con 5.000 fotos y una película de 2 h: análisis 234 s en frío y 5 s en caliente, editor abierto en 1,5 s, exportación a ~100 fps; ver `docs/PERFORMANCE.md`) | – | – |
+| Película larga (2 horas) | D | ✅ (guion gráfico por ventanas, tope de memoria de texturas, memoria del exportador estable) | – | – |
+| Análisis incremental (solo lo nuevo) | – | ✅ (hash por ruta + tamaño + fecha; un análisis repetido no lee las fotos) | – | – |
 | Instalador | D | ✅ (AppImage con `npm run app:dist`, servidor .NET dentro; falta probarlo en otra máquina; lote 1) | – | – |
 | Windows y macOS | D (solo Windows) | ❌ (solo Linux, decisión) | No aplica | – |
 | Requiere internet y licencia | D | ✅ no la necesita | – | – |

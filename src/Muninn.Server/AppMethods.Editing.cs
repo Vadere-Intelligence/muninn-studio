@@ -17,7 +17,7 @@ public sealed record WaveformParams(string File, int Buckets = 400);
 public sealed record InfoParams(string Path);
 
 /// <param name="Theme">A film theme id to apply first (see <c>theme.list</c>), or <c>none</c> to take the current one off. Null leaves the theme as it is.</param>
-public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null);
+public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null, bool IncludePlan = true);
 
 public sealed record ProjectOnlyParams(Project Project);
 
@@ -267,7 +267,7 @@ public sealed partial class AppMethods
         }
 
         var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
-        return Reply(project);
+        return Reply(project, p.IncludePlan);
     }
 
     private async Task<DateTimeOffset?> CapturedAsync(string path, CancellationToken ct)
@@ -294,8 +294,17 @@ public sealed partial class AppMethods
         var film = FirstFilm(p.Project);
         var kept = film.Tracks.Visual.Select(c => c.Source).ToList();
         var items = new List<object>();
-        foreach (var e in film.Excluded)
+        // capture dates of thousands of left-out photos: read on several threads (each one is a small EXIF read)
+        var captured = new DateTimeOffset?[film.Excluded.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, film.Excluded.Count), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ctx.Cancellation }, async (i, token) =>
         {
+            captured[i] = await CapturedAsync(film.Excluded[i].Source, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        var keptByName = kept.GroupBy(k => Path.GetFileName(k)).ToDictionary(g => g.Key, g => g.First());
+        var excludedByName = film.Excluded.GroupBy(x => Path.GetFileName(x.Source)).ToDictionary(g => g.Key, g => g.First().Source);
+        for (var index = 0; index < film.Excluded.Count; index++)
+        {
+            var e = film.Excluded[index];
             var described = e.Reasons.Select(ExcludedReasons.Describe).ToList();
             if (described.Count == 0)
             {
@@ -303,8 +312,8 @@ public sealed partial class AppMethods
             }
 
             var of = described.Select(d => d.DuplicateOf).FirstOrDefault(d => d is not null);
-            var duplicateOf = of is null ? null : kept.FirstOrDefault(k => Path.GetFileName(k) == of) ?? film.Excluded.Select(x => x.Source).FirstOrDefault(k => Path.GetFileName(k) == of);
-            var when = await CapturedAsync(e.Source, ctx.Cancellation).ConfigureAwait(false);
+            var duplicateOf = of is null ? null : keptByName.GetValueOrDefault(of) ?? excludedByName.GetValueOrDefault(of);
+            var when = captured[index];
             items.Add(new
             {
                 source = e.Source,

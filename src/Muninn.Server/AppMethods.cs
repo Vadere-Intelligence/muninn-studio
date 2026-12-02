@@ -31,7 +31,7 @@ public sealed record ListParams(string Folder);
 
 public sealed record SaveParams(string Path, Project Project);
 
-public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true);
+public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true);
 
 public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
 
@@ -106,6 +106,12 @@ public sealed partial class AppMethods
         return project.Films.FirstOrDefault() ?? throw new RpcException(-32602, "The project has no film.");
     }
 
+    /// <summary>Reply of an edit: the project, with the render plan unless the client says it does not need it (the editor takes its plan from preview.prepare, so for it the plan is wasted bytes).</summary>
+    private static object Reply(Project project, bool includePlan)
+    {
+        return includePlan ? Reply(project) : new { project };
+    }
+
     private static ProjectReply Reply(Project project)
     {
         return new ProjectReply(project, PreviewBuilder.SourcePlan(FirstFilm(project), project.Output));
@@ -176,7 +182,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<RetimeParams>();
         var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation).ConfigureAwait(false);
-        return Reply(AutoText.Refresh(project));
+        return Reply(AutoText.Refresh(project), p.IncludePlan);
     }
 
     private readonly Dictionary<string, (Task Task, CancellationTokenSource Cts)> _audioJobs = new(StringComparer.Ordinal);

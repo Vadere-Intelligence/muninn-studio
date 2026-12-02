@@ -95,7 +95,7 @@ python3 scripts/make-fixtures.py fixtures            # optional test media
 
 ### Montage with local AI
 
-`muninn auto` analyses the library first (cached by file hash in `~/.cache/photostory/analysis`) and the director uses the result:
+`muninn auto` analyses the library first (cached by file hash in `~/.cache/photostory/analysis`; a `hash-index.tsv` there remembers the hash of every file by path, size and date, so analysing the same folder again, or with a few new files, only works on what is new) and the director uses the result:
 
 * **Selection.** Photos the analysis rejects (blurry, bad exposure, screenshots) and the non-best members of duplicate groups / bursts are left out. The reasons are kept in the project JSON (`films[].excluded[]`, and `clips[].why` for the photos kept), so a UI can answer "why is this photo missing?". Locked clips are never dropped. A person cluster that would not appear at all gets its best photo back, even if it was rejected (unless it is a screenshot).
 * **Density.** `--max-photos N` and `--min-photo-seconds S` (default 2): when the library is bigger than the music allows the lowest scores go first (quality, +0.10 for photos with faces, +0.04 for several people). The best photo of every person is protected.
@@ -195,6 +195,10 @@ muninn audio project.json --out mix.mp3 --loudness online
 ```
 
 In the app, the **Sonido** button opens the panel: record with the microphone (countdown, level meter, plays the film meanwhile), write a text for the voice, browse the library, create subtitles from the speech, tune the mix. Details in `docs/APP_API.md`.
+
+## Performance
+
+Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (Spanish) for the numbers, the benchmark scripts (`scripts/make-scale-fixtures.py`, `scripts/perf-*.sh|mjs`, `app/scripts/perf-scale.mjs`) and the remaining limits.
 
 ## Naming note
 

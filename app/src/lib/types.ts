@@ -262,6 +262,12 @@ export interface ProjectReply {
   plan: RenderPlan;
 }
 
+/** Reply of project.update / project.retime, which the editor calls with `includePlan: false`: the plan comes from preview.prepare. */
+export interface EditReply {
+  project: Project;
+  plan?: RenderPlan;
+}
+
 export interface ExcludedItem {
   source: string;
   kind: string;

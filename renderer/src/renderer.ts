@@ -12,6 +12,7 @@ import { BLUR } from './blur.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
+import { WeightedLru } from './lru.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
 export interface MediaProvider {
@@ -38,6 +39,7 @@ interface Target {
 }
 
 interface ClipTexture {
+  clip?: PlanClip;
   tex: WebGLTexture;
   width: number;
   height: number;
@@ -313,6 +315,10 @@ export class FrameRenderer {
   private readonly blurA: Target;
   private readonly blurB: Target;
   private readonly clipTextures = new Map<string, ClipTexture>();
+  /** Recently used photo textures with their size, so a film with thousands of scenes cannot fill the GPU memory. */
+  private readonly textureLru = new WeightedLru<string>();
+  /** GPU memory the decoded photos may use before the least recently used ones are dropped (they are decoded again when needed). */
+  textureBudgetBytes = 640 * 1024 * 1024;
   private readonly loading = new Map<string, Promise<ClipTexture>>();
   private readonly titleTextures = new Map<string, WebGLTexture>();
   private readonly introTextures = new Map<string, WebGLTexture>();
@@ -1029,6 +1035,7 @@ export class FrameRenderer {
     if (clip.kind === 'photo') {
       const existing = this.clipTextures.get(clip.id);
       if (existing) {
+        this.textureLru.touch(clip.id);
         return existing;
       }
       let pending = this.loading.get(clip.id);
@@ -1038,9 +1045,11 @@ export class FrameRenderer {
           const width = (image as { width: number }).width;
           const height = (image as { height: number }).height;
           const tex = this.createTexture(width, height, image);
-          const entry: ClipTexture = { tex, width, height, video: false };
+          const entry: ClipTexture = { clip, tex, width, height, video: false };
           this.clipTextures.set(clip.id, entry);
           this.loading.delete(clip.id);
+          this.textureLru.touch(clip.id, width * height * 4 * 1.34);
+          this.enforceTextureBudget(clip.id, media);
           return entry;
         })();
         this.loading.set(clip.id, pending);
@@ -1081,6 +1090,20 @@ export class FrameRenderer {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, frame.width, frame.height, gl.RGBA, gl.UNSIGNED_BYTE, frame.data);
     gl.generateMipmap(gl.TEXTURE_2D);
     return entry;
+  }
+
+  /** Drops the least recently used photo textures while the budget is exceeded (never the one just used, nor the last few). */
+  private enforceTextureBudget(justUsed: string, media: MediaProvider): void {
+    for (const id of this.textureLru.evict(this.textureBudgetBytes, new Set([justUsed]), 6)) {
+      const entry = this.clipTextures.get(id);
+      if (entry) {
+        this.gl.deleteTexture(entry.tex);
+        this.clipTextures.delete(id);
+        if (entry.clip) {
+          media.release(entry.clip);
+        }
+      }
+    }
   }
 
   private createTexture(width: number, height: number, source: TexImageSource | Uint8Array): WebGLTexture {
@@ -1255,6 +1278,7 @@ export class FrameRenderer {
         if (cell && !keep.has(clip.id)) {
           gl.deleteTexture(cell.tex);
           this.clipTextures.delete(owned.id);
+          this.textureLru.remove(owned.id);
           media.release(owned);
         }
       }
@@ -1262,6 +1286,7 @@ export class FrameRenderer {
       if (entry && !keep.has(clip.id)) {
         gl.deleteTexture(entry.tex);
         this.clipTextures.delete(clip.id);
+        this.textureLru.remove(clip.id);
         media.release(clip);
       }
       const mapTex = this.mapTextures.get(clip.id);
@@ -1282,6 +1307,8 @@ export class FrameRenderer {
           if (entry) {
             gl.deleteTexture(entry.tex);
             this.clipTextures.delete(owned.id);
+            this.textureLru.remove(owned.id);
+          this.textureLru.remove(owned.id);
             media.release(owned);
           }
         }
@@ -1294,6 +1321,7 @@ export class FrameRenderer {
         if (entry) {
           gl.deleteTexture(entry.tex);
           this.clipTextures.delete(pseudo.id);
+          this.textureLru.remove(pseudo.id);
           media.release(pseudo);
         }
       }

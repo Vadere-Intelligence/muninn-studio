@@ -56,13 +56,29 @@ public static class MediaProbe
         return new MediaItem(p.Path, p.Kind, p.Width, p.Height, p.Duration, p.HasAudio, p.CapturedAt, p.Modified, p.Hdr);
     }
 
+    /// <summary>Probe results of this run by file, size and date: opening the excluded list or adding photos asks for the same files again and again.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProbedMedia> Probed = new(StringComparer.Ordinal);
+
     public static async Task<ProbedMedia> ProbeAsync(string path, string cacheDir, CancellationToken cancellationToken = default)
     {
         path = System.IO.Path.GetFullPath(path);
+        var info = new FileInfo(path);
         var modified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        return IsVideo(path)
+        var key = info.Exists ? $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}" : null;
+        if (key is not null && Probed.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        var probed = IsVideo(path)
             ? await ProbeVideoAsync(path, modified, cancellationToken).ConfigureAwait(false)
             : await ProbePhotoAsync(path, modified, cacheDir, cancellationToken).ConfigureAwait(false);
+        if (key is not null)
+        {
+            Probed[key] = probed;
+        }
+
+        return probed;
     }
 
     public static async Task<double> ProbeAudioDurationAsync(string path, CancellationToken cancellationToken = default)
@@ -209,10 +225,34 @@ public static class MediaProbe
         }
         else
         {
-            using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
-            var video = json.RootElement.GetProperty("streams").EnumerateArray().First();
-            width = video.GetProperty("width").GetInt32();
-            height = video.GetProperty("height").GetInt32();
+            // the size sits in the first bytes of the file: read it in-process (a process per photo was 70 ms each, thousands of times)
+            (int Width, int Height)? header = null;
+            try
+            {
+                using var codec = SkiaSharp.SKCodec.Create(path);
+                if (codec is not null)
+                {
+                    header = (codec.Info.Width, codec.Info.Height);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // unusual format: ffprobe below
+            }
+
+            if (header is { } known)
+            {
+                width = known.Width;
+                height = known.Height;
+            }
+            else
+            {
+                using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
+                var video = json.RootElement.GetProperty("streams").EnumerateArray().First();
+                width = video.GetProperty("width").GetInt32();
+                height = video.GetProperty("height").GetInt32();
+            }
+
             _ = exifWidth;
             _ = exifHeight;
             if (orientation >= 5)

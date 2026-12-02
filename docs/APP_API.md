@@ -38,7 +38,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `project.new` | `{ mediaFolder, songs[], style?, seed?, timing?, intro?, name?, resolution?, useAi? }` | `{ project, plan }` |
 | `project.open` | `{ path }` | `{ project, plan }` |
 | `project.save` | `{ path, project }` | `{ path }` |
-| `project.retime` | `{ project, timing?, targetDuration?, useAi? }` | `{ project, plan }` |
+| `project.retime` | `{ project, timing?, targetDuration?, useAi?, includePlan? }` | `{ project, plan? }` |
 | `preview.prepare` | `{ project, width?, deferAudio? }` (default 960) | `{ plan, audio, audioPending, thumbnails, photosPending, photosCount }` |
 | `preview.audio` | `{ path }` (the `audioPending` of a deferred prepare) | `{ audio }` |
 | `preview.photos` | `{ token }` (the `photosPending` of a prepare) | `{ done, failed }` (waits for the background processing of restored / colourised photos) |
@@ -51,7 +51,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `media.waveform` | `{ file, buckets? }` (400, 8..4000) | `{ peaks[], duration }` |
 | `media.info` | `{ path }` | `{ kind: "photo" \| "video" \| "audio", width, height, duration }` |
 | `transition.list` | none | `{ transitions: [{ name, labelEs, family, tags[], weights: { soft, travel, energetic }, banned }] }` |
-| `project.update` | `{ project, durations?, shuffleTransitions?, style?, useAi? }` | `{ project, plan }` |
+| `project.update` | `{ project, durations?, shuffleTransitions?, style?, useAi?, includePlan? }` | `{ project, plan? }` |
 | `project.excluded` | `{ project }` | `{ items: [{ source, kind, reasonCodes[], reasons[], duplicateOf?, capturedAt? }] }` |
 | `project.addMedia` | `{ project, sources[], useAi? }` | `{ project, plan }` |
 | `disc.estimate` | `{ films: [{ project? \| path? }], format? }` (`bd` default, `uhd`, `dvd`, `avchd`) | `{ films: [{ name, seconds, bytes }], bytes, media: { key, name, usableBytes } \| null, fits, warnings[] }` |
@@ -86,6 +86,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `system.check` | none | `{ ok, items: [{ id, label, required, ok, detail, hint }] }` |
 
 * `project.new` runs the whole `muninn auto` pipeline (probing, local AI analysis, beat analysis, director) with `progress` notifications. `style` is `soft | travel | energetic`, `timing` is the `films[].timing` block, `intro` is `auto | off`. `plan` is the render plan at the project's own size pointing at the **original** files (cheap to compute; useful for the timeline).
+* `project.update` and `project.retime` leave the render plan out of the reply when `includePlan` is `false` (default `true`): the editor takes its plan from `preview.prepare`, so for a film of 1,600 scenes this saves about 0.7 MB per edit.
 * `project.retime` re-fits photo and transition times to the music (same as `muninn retime`) without running the director again.
 * `preview.prepare` builds what the editor plays in real time: `plan` is the same plan at preview size, with small proxies as assets (JPEG for photos, short-GOP H.264 for videos), `audio` is the mixed film audio (WAV, same `AudioMixer` as the export), `thumbnails` maps clip id to a 240 px JPEG. Everything is cached, so opening a project again is fast.
 * `preview.prepare` with `deferAudio: true` returns as soon as the picture is ready. When the mix is not cached yet, `audio` is null and `audioPending` is the path it will have: the server builds it in the background (one mix at a time, a newer one replaces an older one) and `preview.audio` waits for it. The app keeps playing the previous mix meanwhile ("Actualizando música…"). Without `deferAudio` the call waits for the mix as before. Video proxies are reused when a clip only changes length.

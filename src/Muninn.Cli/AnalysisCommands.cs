@@ -68,6 +68,7 @@ public static class AnalysisCommands
             File.WriteAllText(outPath, JsonSerializer.Serialize(doc, AnalysisJson.Options));
             Console.WriteLine($"device={doc.Stats.Device}");
             Console.WriteLine($"photos={doc.Stats.Photos} included={doc.Stats.PhotosIncluded} videos={doc.Stats.Videos} groups={doc.Groups.Count} people={doc.People.Count} chapters={doc.SuggestedChapters.Count}");
+            Console.WriteLine("stages " + string.Join(" ", doc.Stats.StageSeconds.Select(kv => kv.Key + "=" + kv.Value.ToString("0.0", CultureInfo.InvariantCulture))));
             Console.WriteLine($"elapsed={sw.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)}s newPhotosPerSecond={doc.Stats.PhotosPerSecond.ToString("0.0", CultureInfo.InvariantCulture)} errors={doc.Stats.Failed}");
             foreach (var e in doc.Stats.Errors)
             {

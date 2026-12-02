@@ -43,9 +43,16 @@ public static class SystemCheck
 
     public static IReadOnlyList<CheckItem> Run(ISystemProbe probe)
     {
+        // The checks that start a program (ffmpeg, ffprobe, heif-convert, a test encode on the graphics card) take a few hundred milliseconds each:
+        // they run side by side so the first screen does not wait for the sum.
+        var ffmpeg = Task.Run(() => probe.CommandWorks("ffmpeg"));
+        var ffprobe = Task.Run(() => probe.CommandWorks("ffprobe"));
+        var heif = Task.Run(() => probe.CommandWorks("heif-convert"));
+        var encoder = Task.Run(() => probe.HardwareEncoder());
+
         var items = new List<CheckItem>();
-        items.Add(Command(probe, "ffmpeg", "Vídeo y sonido (ffmpeg)", true, "sudo pacman -S ffmpeg"));
-        items.Add(Command(probe, "ffprobe", "Lectura de fotos y vídeos (ffprobe)", true, "sudo pacman -S ffmpeg"));
+        items.Add(Command("ffmpeg", "Vídeo y sonido (ffmpeg)", true, "sudo pacman -S ffmpeg", ffmpeg.GetAwaiter().GetResult()));
+        items.Add(Command("ffprobe", "Lectura de fotos y vídeos (ffprobe)", true, "sudo pacman -S ffmpeg", ffprobe.GetAwaiter().GetResult()));
 
         var rendererProblem = probe.RendererProblem();
         items.Add(new CheckItem("renderer", "Dibujo de la película", true, rendererProblem is null, rendererProblem ?? "Listo", rendererProblem is null ? null : "Reinstala Muninn: falta una parte de la aplicación."));
@@ -59,13 +66,13 @@ public static class SystemCheck
             missing.Count == 0 ? probe.ModelsDirectory : $"Faltan {missing.Count} de {RequiredModels.Length} en {probe.ModelsDirectory}: {string.Join(", ", missing)}",
             missing.Count == 0 ? null : "Copia aquí la carpeta de modelos o indica su sitio con la variable MUNINN_MODELS. Cómo crearlos: tools/export-models/MODELS.md"));
 
-        var hardware = probe.HardwareEncoder();
+        var hardware = encoder.GetAwaiter().GetResult();
         items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware == "nvenc" ? "NVIDIA (NVENC)" : "Intel / AMD (VAAPI)", hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
         var cuda = probe.CudaLibrariesFound();
         items.Add(new CheckItem("gpu-ai", "Tarjeta gráfica para la IA (CUDA)", false, cuda, cuda ? "Encontrada" : "No se han encontrado; el análisis irá por el procesador.", cuda ? null : "Opcional. Indica su carpeta con la variable MUNINN_CUDA_LIBS."));
         var geo = probe.GeoNamesFound();
         items.Add(new CheckItem("places", "Nombres de lugares sin conexión", false, geo, geo ? "Encontrados" : "Sin ellos la portada no pone el nombre del sitio.", geo ? null : "Opcional. Instálalos con tools/export-models/setup_models.sh o indica su carpeta con MUNINN_GEONAMES."));
-        items.Add(Command(probe, "heif-convert", "Fotos HEIC del iPhone (libheif)", false, "sudo pacman -S libheif"));
+        items.Add(Command("heif-convert", "Fotos HEIC del iPhone (libheif)", false, "sudo pacman -S libheif", heif.GetAwaiter().GetResult()));
 
         var disc = probe.DiscToolsProblem();
         items.Add(new CheckItem("disc-tools", "Crear discos Blu-ray", false, disc is null, disc ?? "Listo", disc is null ? null : "Opcional. Indica la carpeta de las herramientas con MUNINN_TOOLS (OpenBDAuth y tsMuxeR)."));
@@ -81,9 +88,8 @@ public static class SystemCheck
         return items.Where(i => i.Required).All(i => i.Ok);
     }
 
-    private static CheckItem Command(ISystemProbe probe, string command, string label, bool required, string install)
+    private static CheckItem Command(string command, string label, bool required, string install, bool ok)
     {
-        var ok = probe.CommandWorks(command);
         return new CheckItem(command, label, required, ok, ok ? "Listo" : "No se encuentra", ok ? null : $"Instálalo con: {install}");
     }
 }

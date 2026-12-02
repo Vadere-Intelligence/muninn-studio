@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Threading.Channels;
 using Muninn.Analysis.Contract;
 using Muninn.Analysis.Faces;
 using Muninn.Analysis.Grouping;
@@ -75,18 +76,26 @@ public sealed class LibraryAnalyzer : IDisposable
         Log?.Invoke($"{photoFiles.Count} photos, {videoFiles.Count} videos in {root}");
 
         var doc = new AnalysisDocument { MediaRoot = root };
+        var lap = Stopwatch.StartNew();
+        void Lap(string stage)
+        {
+            doc.Stats.StageSeconds[stage] = Math.Round(lap.Elapsed.TotalSeconds, 2);
+            lap.Restart();
+        }
+
         var errors = new ConcurrentBag<string>();
 
         // 1. hashes
         var hashes = new ConcurrentDictionary<string, string>();
         var hashTotal = photoFiles.Count + videoFiles.Count;
         var hashed = 0;
+        var hashIndex = new FileHashIndex(_cache.Directory_);
         Progress?.Invoke(new AnalysisProgress("hashing", 0, hashTotal, null));
         Parallel.ForEach(photoFiles.Concat(videoFiles), new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
         {
             try
             {
-                hashes[f] = AnalysisCache.HashFile(f);
+                hashes[f] = hashIndex.GetOrCompute(f, AnalysisCache.HashFile);
             }
             catch (Exception ex)
             {
@@ -100,13 +109,28 @@ public sealed class LibraryAnalyzer : IDisposable
             }
         });
 
+        hashIndex.Save();
+        Lap("hashing");
+        var (hashHits, hashMisses) = hashIndex.Counters;
+        Log?.Invoke($"hashing: {hashHits} known by size and date, {hashMisses} read");
+
         // 2. photos
         var raws = new Dictionary<string, PhotoRaw>();
         var todo = new List<string>();
-        foreach (var f in photoFiles.Where(hashes.ContainsKey))
+        var lookups = new ConcurrentDictionary<string, PhotoRaw?>();
+        var candidates = photoFiles.Where(hashes.ContainsKey).ToList();
+        if (_options.UseCache)
         {
-            var cached = _options.UseCache ? _cache.TryGetPhoto(hashes[f]) : null;
-            if (cached != null)
+            // parsing thousands of small JSON files (768 floats each) is CPU work: do it on all cores
+            Parallel.ForEach(candidates, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
+            {
+                lookups[f] = _cache.TryGetPhoto(hashes[f]);
+            });
+        }
+
+        foreach (var f in candidates)
+        {
+            if (lookups.TryGetValue(f, out var cached) && cached != null)
             {
                 raws[f] = cached;
             }
@@ -123,45 +147,117 @@ public sealed class LibraryAnalyzer : IDisposable
             _ = Photos; // create the models once, before the parallel loop
         }
 
+        Lap("cacheAndModels");
         var swPhotos = Stopwatch.StartNew(); // steady-state throughput: model loading excluded
 
         Progress?.Invoke(new AnalysisProgress("photos", 0, todo.Count, null));
-        for (var i = 0; i < todo.Count; i += 32)
+        if (todo.Count > 0)
         {
-            CancellationToken.ThrowIfCancellationRequested();
-            var chunk = todo.Skip(i).Take(32).ToList();
-            var prepared = new ConcurrentBag<PhotoAnalyzer.Prepared>();
-            Parallel.ForEach(chunk, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism }, f =>
+            // Decoding and the small models (CPU threads) feed the CLIP/aesthetic model (GPU) through a bounded channel: the GPU never waits for a
+            // chunk to finish and memory is capped at Parallelism photos being decoded plus the queue (each queued photo holds one 224x224 tensor).
+            var queue = Channel.CreateBounded<PhotoAnalyzer.Prepared>(new BoundedChannelOptions(Math.Max(_options.ClipBatch * 2, 32))
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleReader = true,
+            });
+            var producer = Task.Run(() =>
             {
                 try
                 {
-                    prepared.Add(Photos.Prepare(f, hashes[f]));
+                    Parallel.ForEach(todo, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
+                    {
+                        PhotoAnalyzer.Prepared prepared;
+                        try
+                        {
+                            prepared = Photos.Prepare(f, hashes[f]);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            errors.Add($"{f}: {ex.Message}");
+                            Interlocked.Increment(ref analysed);
+                            return;
+                        }
+
+                        queue.Writer.WriteAsync(prepared, CancellationToken).AsTask().GetAwaiter().GetResult();
+                    });
+                    queue.Writer.TryComplete();
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{f}: {ex.Message}");
+                    queue.Writer.TryComplete(ex);
                 }
             });
 
-            var list = prepared.OrderBy(p => p.Path, StringComparer.Ordinal).ToList();
-            for (var b = 0; b < list.Count; b += _options.ClipBatch)
+            var batch = new List<PhotoAnalyzer.Prepared>(_options.ClipBatch);
+            void Flush()
             {
-                var batch = list.Skip(b).Take(_options.ClipBatch).ToList();
+                if (batch.Count == 0)
+                {
+                    return;
+                }
+
                 Photos.Encode(batch);
+                foreach (var p in batch)
+                {
+                    raws[p.Path] = p.Raw;
+                    _cache.PutPhoto(p.Raw);
+                }
+
+                var n = Interlocked.Add(ref analysed, batch.Count);
+                Progress?.Invoke(new AnalysisProgress("photos", n, todo.Count, batch[^1].Path));
+                if (n % 256 < batch.Count)
+                {
+                    Log?.Invoke($"  photos {n}/{todo.Count}");
+                }
+
+                batch.Clear();
             }
 
-            foreach (var p in list)
+            var reader = queue.Reader;
+            while (true)
             {
-                raws[p.Path] = p.Raw;
-                _cache.PutPhoto(p.Raw);
+                // a partial batch is encoded when nothing new arrives for a moment (so progress never stalls), otherwise batches fill up
+                bool more;
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken))
+                {
+                    wait.CancelAfter(batch.Count > 0 ? 250 : Timeout.Infinite);
+                    try
+                    {
+                        more = reader.WaitToReadAsync(wait.Token).AsTask().GetAwaiter().GetResult();
+                    }
+                    catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested)
+                    {
+                        Flush();
+                        continue;
+                    }
+                }
+
+                if (!more)
+                {
+                    break;
+                }
+
+                while (reader.TryRead(out var item))
+                {
+                    batch.Add(item);
+                    if (batch.Count >= _options.ClipBatch)
+                    {
+                        Flush();
+                    }
+                }
             }
 
-            analysed += chunk.Count;
-            Log?.Invoke($"  photos {analysed}/{todo.Count}");
-            Progress?.Invoke(new AnalysisProgress("photos", analysed, todo.Count, list.Count > 0 ? list[^1].Path : null));
+            Flush();
+            producer.GetAwaiter().GetResult();
         }
 
         swPhotos.Stop();
+        Lap("photos");
+        if (todo.Count > 0)
+        {
+            Log?.Invoke("photo stage, summed over threads: " + Photos.TakeTimings());
+        }
+
         doc.Stats.PhotosPerSecond = todo.Count > 0 ? Math.Round(todo.Count / swPhotos.Elapsed.TotalSeconds, 2) : 0;
 
         // 3. build entries (tags are recomputed from the cached embedding so label edits never need re-analysis)
@@ -214,6 +310,8 @@ public sealed class LibraryAnalyzer : IDisposable
         Progress?.Invoke(new AnalysisProgress("people", 0, 1, null));
         ClusterPeople(doc, rawById);
 
+        Lap("people");
+
         // 5. duplicates
         Progress?.Invoke(new AnalysisProgress("duplicates", 0, 1, null));
         var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, p.TakenAt)).ToList();
@@ -243,37 +341,43 @@ public sealed class LibraryAnalyzer : IDisposable
         }
 
         Selection.Decide(doc.Photos, doc.Groups);
+        Lap("duplicates");
 
         // 6. videos
         if (videoFiles.Count > 0)
         {
-            _videoAnalyzer ??= new VideoAnalyzer(Photos, _factory);
+            _videoAnalyzer ??= new VideoAnalyzer(Photos, _factory) { Log = Log };
             var videoDone = 0;
             var videoList = videoFiles.Where(hashes.ContainsKey).ToList();
-            foreach (var f in videoList)
+            var results = new VideoEntry?[videoList.Count];
+            Progress?.Invoke(new AnalysisProgress("videos", 0, videoList.Count, null));
+            // a few videos at once: each one already spreads its frame work over the cores, but the decoders and the GPU have idle gaps between passes
+            Parallel.For(0, videoList.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(2, _options.Parallelism), CancellationToken = CancellationToken }, idx =>
             {
-                CancellationToken.ThrowIfCancellationRequested();
-                Progress?.Invoke(new AnalysisProgress("videos", videoDone++, videoList.Count, f));
+                var f = videoList[idx];
                 try
                 {
                     var cached = _options.UseCache ? _cache.TryGetVideo(hashes[f]) : null;
                     if (cached == null)
                     {
-                        Log?.Invoke($"video {Path.GetFileName(f)}");
                         cached = _videoAnalyzer.Analyze(f, hashes[f]);
                         _cache.PutVideo(cached);
                     }
 
                     cached.Path = f;
-                    doc.Videos.Add(cached);
+                    results[idx] = cached;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     errors.Add($"{f}: {ex.Message}");
                 }
-            }
+
+                Progress?.Invoke(new AnalysisProgress("videos", Interlocked.Increment(ref videoDone), videoList.Count, f));
+            });
+            doc.Videos.AddRange(results.OfType<VideoEntry>());
         }
 
+        Lap("videos");
         Progress?.Invoke(new AnalysisProgress("places", 0, 1, null));
 
         // 7. town names (offline GeoNames; resolved here, not cached, so installing the data later takes effect without re-analysing)
@@ -297,6 +401,7 @@ public sealed class LibraryAnalyzer : IDisposable
             .ToList();
         doc.SuggestedChapters = ChapterPlanner.Plan(chapterItems);
 
+        Lap("places");
         sw.Stop();
         doc.Stats.Photos = doc.Photos.Count;
         doc.Stats.Videos = doc.Videos.Count;

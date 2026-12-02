@@ -76,7 +76,7 @@ public static class AutoMontage
 
         var probed = new ProbedMedia[files.Count];
         var probedCount = 0;
-        await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 6, 16), CancellationToken = ct }, async (i, token) =>
         {
             probed[i] = await MediaProbe.ProbeAsync(files[i], request.CacheDir, token).ConfigureAwait(false);
             var n = Interlocked.Increment(ref probedCount);
@@ -185,7 +185,31 @@ public static class AutoMontage
         return Retimer.Retime(project, file => songs[file], timing, targetDuration);
     }
 
+    /// <summary>
+    /// Songs already loaded (tags, length and beat analysis), by file, size, date and whether the AI was used. An edit re-fits the film to the music
+    /// every time, and without this each edit hashed and parsed every song again and started an ffprobe for each one (a quarter of a second).
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SongInput> LoadedSongs = new(StringComparer.Ordinal);
+
     private static async Task<SongInput> LoadSongAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        var info = new FileInfo(file);
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{(useAi ? "ai" : "plain")}|{aiCache}";
+        if (info.Exists && LoadedSongs.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        var song = await LoadSongUncachedAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
+        if (info.Exists)
+        {
+            LoadedSongs[key] = song;
+        }
+
+        return song;
+    }
+
+    private static async Task<SongInput> LoadSongUncachedAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
     {
         var tags = await MediaProbe.ProbeAudioTagsAsync(file, ct).ConfigureAwait(false);
         var duration = tags.Duration;

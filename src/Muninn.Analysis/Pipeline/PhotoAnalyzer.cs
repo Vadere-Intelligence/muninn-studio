@@ -33,15 +33,48 @@ public sealed class PhotoAnalyzer : IDisposable
         public required float[] ClipInput { get; init; }
     }
 
+    /// <summary>Thread-seconds spent in each part of <see cref="Prepare"/> and <see cref="Encode"/> since the last <see cref="TakeTimings"/> (profiling aid).</summary>
+    private readonly long[] _ticks = new long[7];
+    private static readonly string[] TimingNames = { "decode", "metadata", "quality", "faces", "focus", "clip-preprocess", "clip-encode" };
+
+    private static long Now() => System.Diagnostics.Stopwatch.GetTimestamp();
+
+    private void Add(int slot, long since) => Interlocked.Add(ref _ticks[slot], Now() - since);
+
+    /// <summary>Summary like "decode 12.3 s, faces 8.1 s ..." (summed over all threads) and resets the counters.</summary>
+    public string TakeTimings()
+    {
+        var parts = new List<string>();
+        for (var i = 0; i < _ticks.Length; i++)
+        {
+            var seconds = (double)Interlocked.Exchange(ref _ticks[i], 0) / System.Diagnostics.Stopwatch.Frequency;
+            parts.Add($"{TimingNames[i]} {seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s");
+        }
+
+        return string.Join(", ", parts);
+    }
+
     public Prepared Prepare(string path, string hash)
     {
+        var t = Now();
         var image = ImageLoader.Load(path, WorkingSide);
+        Add(0, t);
+        t = Now();
         var meta = MediaMetadata.ReadPhoto(path);
+        Add(1, t);
+        t = Now();
         var q = QualityAnalyzer.Analyze(image);
+        Add(2, t);
+        t = Now();
         var faces = _faces.Analyze(image);
+        Add(3, t);
+        t = Now();
         var focus = FocusRegionEstimator.Estimate(image, faces);
+        Add(4, t);
+        t = Now();
         var clipInput = new float[3 * ClipService.Size * ClipService.Size];
         ClipService.Preprocess(image, clipInput);
+        Add(5, t);
 
         var raw = new PhotoRaw
         {
@@ -80,7 +113,9 @@ public sealed class PhotoAnalyzer : IDisposable
             Array.Copy(batch[i].ClipInput, 0, flat, i * plane, plane);
         }
 
+        var t = Now();
         var (embs, aes) = _clip.Encode(flat, batch.Count);
+        Add(6, t);
         for (var i = 0; i < batch.Count; i++)
         {
             var raw = batch[i].Raw;

@@ -45,7 +45,7 @@ function requestFor(project: Project): NewProjectRequest | null {
 }
 
 function preparePreview(project: Project, onProgress: Parameters<typeof rpc>[2]): { promise: Promise<PreviewReply>; cancel: () => void } {
-  return rpc<PreviewReply>('preview.prepare', { project, width: 960 }, onProgress);
+  return rpc<PreviewReply>('preview.prepare', { project, width: 960, deferAudio: true }, onProgress);
 }
 
 export function App(): React.JSX.Element {

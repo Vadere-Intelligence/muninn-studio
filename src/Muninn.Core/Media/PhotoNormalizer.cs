@@ -26,6 +26,12 @@ public static class PhotoNormalizer
             return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
+        // ordinary photos: decode (shrinking while decoding), orient and resize in-process, no ffmpeg process
+        if (SkiaPhotoResizer.CanHandle(source) && SkiaPhotoResizer.TryWrite(source, new[] { (maxSide, output) }, jpeg))
+        {
+            return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
+        }
+
         var ext = System.IO.Path.GetExtension(source).ToLowerInvariant();
         var input = source;
         var temp = System.IO.Path.Combine(dir, key + ".heif.png");
@@ -85,6 +91,40 @@ public static class PhotoNormalizer
         }
 
         return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
+    }
+
+    /// <summary>
+    /// The editor's proxy and thumbnail of a photo in one go: the photo is decoded once for both sizes (the thumbnail would otherwise decode the
+    /// whole file a second time). Both are cached like <see cref="NormalizeAsync"/> does.
+    /// </summary>
+    public static async Task<(NormalizedAsset Proxy, NormalizedAsset Thumbnail)> NormalizeProxyAndThumbnailAsync(string source, int proxySide, int thumbSide, string cacheDir, CancellationToken cancellationToken = default)
+    {
+        var dir = System.IO.Path.Combine(cacheDir, "photos-jpg");
+        Directory.CreateDirectory(dir);
+        var proxyOut = System.IO.Path.Combine(dir, CacheKey(source, $"{CacheVersion}|{proxySide}|jpg") + ".jpg");
+        var thumbOut = System.IO.Path.Combine(dir, CacheKey(source, $"{CacheVersion}|{thumbSide}|jpg") + ".jpg");
+        if (!(File.Exists(proxyOut) && File.Exists(thumbOut)) && SkiaPhotoResizer.CanHandle(source))
+        {
+            var missing = new List<(int, string)>();
+            if (!File.Exists(proxyOut))
+            {
+                missing.Add((proxySide, proxyOut));
+            }
+
+            if (!File.Exists(thumbOut))
+            {
+                missing.Add((thumbSide, thumbOut));
+            }
+
+            if (SkiaPhotoResizer.TryWrite(source, missing, jpeg: true))
+            {
+                return (ReadJpegSize(proxyOut), ReadJpegSize(thumbOut));
+            }
+        }
+
+        var proxy = await NormalizeAsync(source, proxySide, cacheDir, cancellationToken, jpeg: true).ConfigureAwait(false);
+        var thumb = await NormalizeAsync(source, thumbSide, cacheDir, cancellationToken, jpeg: true).ConfigureAwait(false);
+        return (proxy, thumb);
     }
 
     /// <summary>Width and height from the first start-of-frame marker of a JPEG.</summary>

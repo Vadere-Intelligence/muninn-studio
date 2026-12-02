@@ -17,9 +17,37 @@ const GROUPS: { id: string; title: string; test: (codes: string[]) => boolean }[
   { id: 'other', title: 'Otras', test: () => true },
 ];
 
+/** True once the element has come near the viewport (and stays true): thumbnails of a list of thousands load only for the rows that were seen. */
+function useSeen(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setSeen(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, seen]);
+  return seen;
+}
+
 function Row({ item, onAdd, busy }: { item: ExcludedItem; onAdd: () => void; busy: boolean }): React.JSX.Element {
   const [src, setSrc] = useState<string | null>(null);
+  const rowRef = React.useRef<HTMLLIElement>(null);
+  const seen = useSeen(rowRef);
   useEffect(() => {
+    if (!seen) {
+      return;
+    }
     let alive = true;
     void thumbnail(item.source, 160)
       .then((p) => alive && setSrc(p))
@@ -27,9 +55,9 @@ function Row({ item, onAdd, busy }: { item: ExcludedItem; onAdd: () => void; bus
     return () => {
       alive = false;
     };
-  }, [item.source]);
+  }, [item.source, seen]);
   return (
-    <li className="flex items-center gap-3 rounded-lg p-1.5 hover:bg-raised/60">
+    <li ref={rowRef} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 66px' }} className="flex items-center gap-3 rounded-lg p-1.5 hover:bg-raised/60">
       <div className="h-[54px] w-24 shrink-0 overflow-hidden rounded-md bg-raised">{src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}</div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium" title={item.source}>
