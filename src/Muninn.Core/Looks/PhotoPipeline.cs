@@ -131,7 +131,7 @@ public static class PhotoPipeline
     /// <summary>Stable text for the pending list of a preview (used by the server to recognise the same job).</summary>
     public static string JobKey(IEnumerable<Clip> clips, OutputSettings output, string cacheDir)
     {
-        var text = string.Join('\n', clips.Select(c => PreviewMarkerPath(c, output, cacheDir)));
+        var text = string.Join('\n', clips.Select(c => PreviewMarkerPath(c, output, cacheDir)).OrderBy(m => m, StringComparer.Ordinal));
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..16];
     }
 }

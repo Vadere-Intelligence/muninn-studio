@@ -299,6 +299,11 @@ public sealed partial class AppMethods
 
     private readonly Dictionary<string, (Task<int> Task, CancellationTokenSource Cts)> _photoJobs = new(StringComparer.Ordinal);
 
+    /// <summary>Jobs that ran to the end (token to failed count), so a client that asks after the job is gone still gets its answer; the oldest are forgotten. Guarded by <c>_photoJobs</c>.</summary>
+    private readonly Dictionary<string, int> _photoJobsDone = new(StringComparer.Ordinal);
+    private readonly Queue<string> _photoJobsDoneOrder = new();
+    private const int PhotoJobsDoneKept = 32;
+
     /// <summary>
     /// Processes in the background (restoration, colour: the same chain as the export, so its caches are shared) the photos whose picture the preview could not show yet.
     /// One job at a time: a different list replaces the running one, an empty list stops it. Returns the token the client waits on with <c>preview.photos</c>.
@@ -327,6 +332,7 @@ public sealed partial class AppMethods
             var task = Task.Run(async () =>
             {
                 var failed = 0;
+                var completed = false;
                 try
                 {
                     foreach (var clip in clips)
@@ -343,6 +349,7 @@ public sealed partial class AppMethods
                         }
                     }
 
+                    completed = true;
                     return failed;
                 }
                 finally
@@ -352,12 +359,35 @@ public sealed partial class AppMethods
                         if (_photoJobs.TryGetValue(token, out var mine) && mine.Cts == cts)
                         {
                             _photoJobs.Remove(token);
+                            if (completed)
+                            {
+                                RememberPhotoJobDone(token, failed);
+                            }
                         }
                     }
+
+                    // out of the dictionary, so nobody can cancel it any more
+                    cts.Dispose();
                 }
             });
             _photoJobs[token] = (task, cts);
             return (token, pending.Count);
+        }
+    }
+
+    private void RememberPhotoJobDone(string token, int failed)
+    {
+        if (_photoJobsDone.TryAdd(token, failed))
+        {
+            _photoJobsDoneOrder.Enqueue(token);
+            while (_photoJobsDoneOrder.Count > PhotoJobsDoneKept)
+            {
+                _photoJobsDone.Remove(_photoJobsDoneOrder.Dequeue());
+            }
+        }
+        else
+        {
+            _photoJobsDone[token] = failed;
         }
     }
 
@@ -366,22 +396,36 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<PhotosWaitParams>();
         Task<int>? task;
+        int finished = 0;
+        var known = false;
         lock (_photoJobs)
         {
             task = _photoJobs.TryGetValue(p.Token, out var job) ? job.Task : null;
+            if (task is null)
+            {
+                known = _photoJobsDone.TryGetValue(p.Token, out finished);
+            }
         }
 
-        var failed = 0;
-        if (task is not null)
+        if (task is null)
         {
-            try
-            {
-                failed = await task.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
+            // a token that never existed or was replaced before it ended: the client must not take that for "done"
+            if (!known)
             {
                 throw new RpcException(-32000, "The job was replaced by a newer one.");
             }
+
+            return new { done = true, failed = finished };
+        }
+
+        var failed = 0;
+        try
+        {
+            failed = await task.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
+        {
+            throw new RpcException(-32000, "The job was replaced by a newer one.");
         }
 
         return new { done = true, failed };
