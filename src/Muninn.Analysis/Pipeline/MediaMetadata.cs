@@ -92,10 +92,20 @@ public static class MediaMetadata
         }
 
         using var p = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffprobe not available");
+        var errors = p.StandardError.ReadToEndAsync();
         var json = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new InvalidDataException($"ffprobe could not read '{path}': {errors.GetAwaiter().GetResult().Trim()}");
+        }
+
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        if (!root.TryGetProperty("streams", out var streams) || streams.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException($"'{path}' has no streams.");
+        }
         double duration = 0;
         if (root.TryGetProperty("format", out var fmt) && fmt.TryGetProperty("duration", out var d))
         {
@@ -106,17 +116,18 @@ public static class MediaMetadata
         int w = 0, h = 0;
         var hasAudio = false;
         var rotation = 0;
-        foreach (var s in root.GetProperty("streams").EnumerateArray())
+        foreach (var s in streams.EnumerateArray())
         {
-            var type = s.GetProperty("codec_type").GetString();
+            var type = s.TryGetProperty("codec_type", out var ct) ? ct.GetString() : null;
             if (type == "audio")
             {
                 hasAudio = true;
             }
-            else if (type == "video" && w == 0)
+            else if (type == "video" && w == 0 && s.TryGetProperty("width", out var wp) && s.TryGetProperty("height", out var hp)
+                     && wp.TryGetInt32(out var sw) && hp.TryGetInt32(out var sh) && sw > 0 && sh > 0)
             {
-                w = s.GetProperty("width").GetInt32();
-                h = s.GetProperty("height").GetInt32();
+                w = sw;
+                h = sh;
                 if (s.TryGetProperty("avg_frame_rate", out var fr))
                 {
                     var parts = (fr.GetString() ?? "0/1").Split('/');
@@ -138,6 +149,12 @@ public static class MediaMetadata
                     }
                 }
             }
+        }
+
+        if (w == 0 || h == 0)
+        {
+            // an audio-only file or a damaged one: it is not a video the library can use
+            throw new InvalidDataException($"'{path}' has no video stream.");
         }
 
         if (rotation is 90 or 270)

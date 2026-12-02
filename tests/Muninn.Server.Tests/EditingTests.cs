@@ -139,6 +139,18 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Waveform_of_an_unreadable_file_is_an_error_and_is_not_cached()
+    {
+        var bad = Path.Combine(_dir, "bad.wav");
+        File.WriteAllText(bad, "this is not audio");
+        var reply = await Call("media.waveform", new JsonObject { ["file"] = bad, ["buckets"] = 50 });
+        Assert.NotNull(reply["error"]);
+        Assert.Null(reply["result"]);
+        var cached = Path.Combine(_dir, "cache", "waveforms");
+        Assert.True(!Directory.Exists(cached) || Directory.GetFiles(cached).Length == 0);
+    }
+
+    [Fact]
     public async Task Info_tells_the_kind_and_size()
     {
         var photo = Photo("i.jpg", "red");

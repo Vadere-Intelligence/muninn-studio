@@ -1,0 +1,107 @@
+using System.Diagnostics;
+using Muninn.Analysis.Pipeline;
+using Muninn.Analysis.Video;
+using Xunit;
+
+namespace Muninn.Analysis.Tests;
+
+/// <summary>ffmpeg / ffprobe wrappers: robust reading and cancellation (BE-22, BE-B11).</summary>
+public class ChildToolsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-childtools-" + Guid.NewGuid().ToString("N"));
+
+    public ChildToolsTests()
+    {
+        Directory.CreateDirectory(_dir);
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_dir, true);
+    }
+
+    private static bool Run(params string[] args)
+    {
+        try
+        {
+            var info = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
+            info.ArgumentList.Add("-nostdin");
+            foreach (var a in args)
+            {
+                info.ArgumentList.Add(a);
+            }
+
+            using var p = Process.Start(info)!;
+            p.StandardInput.Close();
+            p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            return p.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public void ReadAudio_returns_every_sample_read_in_blocks()
+    {
+        var wav = Path.Combine(_dir, "tone.wav");
+        if (!Run("-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=3", "-ar", "16000", "-ac", "1", wav))
+        {
+            return;
+        }
+
+        var samples = Ffmpeg.ReadAudio(wav, 16000);
+        Assert.InRange(samples.Length, 47000, 49000);
+        Assert.Contains(samples, s => Math.Abs(s) > 0.1f);
+    }
+
+    [Fact]
+    public void ReadAudio_stops_when_the_token_is_already_cancelled()
+    {
+        var wav = Path.Combine(_dir, "tone.wav");
+        if (!Run("-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=3", "-ar", "16000", "-ac", "1", wav))
+        {
+            return;
+        }
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => Ffmpeg.ReadAudio(wav, 16000, 0, cts.Token));
+    }
+
+    [Fact]
+    public void ReadVideo_rejects_a_file_without_a_video_stream()
+    {
+        var wav = Path.Combine(_dir, "tone.wav");
+        if (!Run("-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=1", wav))
+        {
+            return;
+        }
+
+        Assert.Throws<InvalidDataException>(() => MediaMetadata.ReadVideo(wav));
+    }
+
+    [Fact]
+    public void ReadVideo_rejects_a_file_that_is_not_media()
+    {
+        var junk = Path.Combine(_dir, "junk.mp4");
+        File.WriteAllText(junk, "not a video");
+        Assert.ThrowsAny<Exception>(() => MediaMetadata.ReadVideo(junk));
+    }
+
+    [Fact]
+    public void ReadVideo_reads_a_real_video()
+    {
+        var mp4 = Path.Combine(_dir, "v.mp4");
+        if (!Run("-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=1", "-pix_fmt", "yuv420p", mp4))
+        {
+            return;
+        }
+
+        var info = MediaMetadata.ReadVideo(mp4);
+        Assert.Equal(160, info.Width);
+        Assert.Equal(90, info.Height);
+    }
+}

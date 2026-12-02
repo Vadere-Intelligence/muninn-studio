@@ -8,7 +8,10 @@ public static class HardwareEncoders
     public const string Nvenc = "nvenc";
     public const string Vaapi = "vaapi";
 
-    private static readonly Dictionary<string, string?> Cache = new(StringComparer.Ordinal);
+    /// <summary>A failed probe is forgotten after a few minutes (a card that was busy or a driver that was still loading may work later); a success stays.</summary>
+    internal static TimeSpan NegativeLifetime { get; set; } = TimeSpan.FromMinutes(3);
+
+    private static readonly Dictionary<string, (string? Value, DateTime At)> Cache = new(StringComparer.Ordinal);
 
     /// <summary>ffmpeg encoder name for a codec ("h264" / "hevc") on a back end (null = software).</summary>
     public static string EncoderName(string codec, string? hardware)
@@ -69,9 +72,9 @@ public static class HardwareEncoders
         var key = $"{hardware}|{codec}|{width}x{height}";
         lock (Cache)
         {
-            if (Cache.TryGetValue(key, out var known))
+            if (Cache.TryGetValue(key, out var known) && (known.Value is not null || DateTime.UtcNow - known.At < NegativeLifetime))
             {
-                return known is not null;
+                return known.Value is not null;
             }
         }
 
@@ -95,7 +98,7 @@ public static class HardwareEncoders
 
         lock (Cache)
         {
-            Cache[key] = ok ? hardware : null;
+            Cache[key] = (ok ? hardware : null, DateTime.UtcNow);
         }
 
         return ok;
@@ -107,9 +110,9 @@ public static class HardwareEncoders
         var key = hardware + "|" + codec;
         lock (Cache)
         {
-            if (Cache.TryGetValue(key, out var known))
+            if (Cache.TryGetValue(key, out var known) && (known.Value is not null || DateTime.UtcNow - known.At < NegativeLifetime))
             {
-                return known is not null;
+                return known.Value is not null;
             }
         }
 
@@ -135,7 +138,7 @@ public static class HardwareEncoders
 
         lock (Cache)
         {
-            Cache[key] = ok ? hardware : null;
+            Cache[key] = (ok ? hardware : null, DateTime.UtcNow);
         }
 
         return ok;

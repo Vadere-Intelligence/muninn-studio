@@ -132,7 +132,17 @@ public sealed partial class AppMethods
         var duration = await MediaProbe.ProbeAudioDurationAsync(p.File, ctx.Cancellation).ConfigureAwait(false);
         var peaks = await PeaksAsync(p.File, buckets, duration, ctx.Cancellation).ConfigureAwait(false);
         var reply = new { peaks, duration };
-        File.WriteAllText(cache, JsonSerializer.Serialize(reply, RpcJson.Options));
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(cache);
+        try
+        {
+            File.WriteAllText(partial, JsonSerializer.Serialize(reply, RpcJson.Options));
+            File.Move(partial, cache, overwrite: true);
+        }
+        finally
+        {
+            Muninn.Core.Processing.CacheFile.DeleteQuietly(partial);
+        }
+
         return reply;
     }
 
@@ -157,7 +167,7 @@ public sealed partial class AppMethods
             {
             }
         });
-        _ = process.StandardError.ReadToEndAsync(ct);
+        var errors = process.StandardError.ReadToEndAsync(ct);
         var total = Math.Max(1, (long)(duration * Rate));
         var peaks = new double[buckets];
         var buffer = new byte[65536];
@@ -188,6 +198,14 @@ public sealed partial class AppMethods
         }
 
         await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (process.ExitCode != 0)
+        {
+            // A failed decode must not turn into a flat waveform that then sits in the cache.
+            var tail = string.Join('\n', (await errors.ConfigureAwait(false)).Split('\n').TakeLast(15)).Trim();
+            throw new Muninn.Core.Processing.ToolFailedException("ffmpeg", process.ExitCode, $"ffmpeg -i {file} (waveform)", tail, file);
+        }
+
         var max = peaks.Max();
         return peaks.Select(v => Math.Round(max > 0 ? v / max : 0, 3)).ToArray();
     }
