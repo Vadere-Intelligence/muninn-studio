@@ -22,10 +22,11 @@ public static class ProcessRunner
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = standardInput is not null,
+            // Always redirected: a child that inherits the server's stdin (the JSON-RPC pipe) eats the requests.
+            RedirectStandardInput = true,
             UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8,
-            StandardInputEncoding = standardInput is not null ? new UTF8Encoding(false) : null,
+            StandardInputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = Encoding.UTF8,
         };
         if (workingDirectory is not null)
@@ -33,7 +34,13 @@ public static class ProcessRunner
             info.WorkingDirectory = workingDirectory;
         }
 
-        foreach (var arg in arguments)
+        var argList = arguments.ToList();
+        if (IsFfmpeg(fileName) && !argList.Contains("-nostdin"))
+        {
+            info.ArgumentList.Add("-nostdin");
+        }
+
+        foreach (var arg in argList)
         {
             info.ArgumentList.Add(arg);
         }
@@ -54,7 +61,7 @@ public static class ProcessRunner
             if (e.Data is not null)
             {
                 stdout.AppendLine(e.Data);
-                onStdOutLine?.Invoke(e.Data);
+                SafeInvoke(onStdOutLine, e.Data);
             }
         };
         process.ErrorDataReceived += (_, e) =>
@@ -62,7 +69,7 @@ public static class ProcessRunner
             if (e.Data is not null)
             {
                 stderr.AppendLine(e.Data);
-                onStdErrLine?.Invoke(e.Data);
+                SafeInvoke(onStdErrLine, e.Data);
             }
         };
 
@@ -80,17 +87,18 @@ public static class ProcessRunner
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        if (standardInput is not null)
+        try
         {
-            try
+            if (standardInput is not null)
             {
                 await process.StandardInput.WriteAsync(standardInput).ConfigureAwait(false);
-                process.StandardInput.Close();
             }
-            catch (IOException)
-            {
-                // the tool exited before reading everything: its exit code says what happened
-            }
+
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // the tool exited before reading everything: its exit code says what happened
         }
 
         using var registration = cancellationToken.Register(() =>
@@ -115,6 +123,29 @@ public static class ProcessRunner
         // A tool killed because the caller cancelled is a cancellation, not a failure ("exit code 137" must never reach the person).
         cancellationToken.ThrowIfCancellationRequested();
         return new ProcessResult(process.ExitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static bool IsFfmpeg(string fileName)
+    {
+        return ProcessRunnerArgs.IsFfmpeg(fileName);
+    }
+
+    /// <summary>A log callback must never throw on a thread-pool thread (it would take the whole server down).</summary>
+    private static void SafeInvoke(Action<string>? callback, string line)
+    {
+        if (callback is null)
+        {
+            return;
+        }
+
+        try
+        {
+            callback(line);
+        }
+        catch (Exception)
+        {
+            // logging is best effort
+        }
     }
 
     /// <summary>Runs a tool and throws with its stderr tail when it fails.</summary>
@@ -147,5 +178,23 @@ public static class ProcessRunner
         }
 
         return args.FirstOrDefault(a => a.Length > 1 && Path.IsPathRooted(a) && File.Exists(a));
+    }
+}
+
+/// <summary>Helpers that keep ffmpeg away from the parent's stdin.</summary>
+internal static class ProcessRunnerArgs
+{
+    internal static bool IsFfmpeg(string fileName)
+    {
+        return string.Equals(Path.GetFileNameWithoutExtension(fileName), "ffmpeg", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Puts <c>-nostdin</c> first in an ffmpeg command line when it is missing.</summary>
+    internal static void EnsureNoStdin(ProcessStartInfo info)
+    {
+        if (IsFfmpeg(info.FileName) && !info.ArgumentList.Contains("-nostdin"))
+        {
+            info.ArgumentList.Insert(0, "-nostdin");
+        }
     }
 }

@@ -36,11 +36,46 @@ public static class ChildProcesses
         return process;
     }
 
-    /// <summary><see cref="Process.Start(ProcessStartInfo)"/> plus <see cref="Track"/>.</summary>
+    /// <summary>
+    /// <see cref="Process.Start(ProcessStartInfo)"/> plus <see cref="Track"/>. Unless the caller wants to write to the child,
+    /// its stdin is redirected and closed at once: a child that inherits ours (the JSON-RPC pipe) eats the requests.
+    /// </summary>
     public static Process? Start(ProcessStartInfo info)
     {
+        var closeInput = !info.RedirectStandardInput;
+        if (closeInput)
+        {
+            info.RedirectStandardInput = true;
+        }
+
+        ProcessRunnerArgs.EnsureNoStdin(info);
         var process = Process.Start(info);
-        return process is null ? null : Track(process);
+        if (process is null)
+        {
+            return null;
+        }
+
+        if (closeInput)
+        {
+            CloseInput(process);
+        }
+
+        return Track(process);
+    }
+
+    /// <summary>Closes the child's stdin (EOF); a child that already exited is fine.</summary>
+    internal static void CloseInput(Process process)
+    {
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     public static void Untrack(Process process)

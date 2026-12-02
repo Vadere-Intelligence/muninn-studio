@@ -121,7 +121,7 @@ public static class ScannerSupport
             psi.ArgumentList.Add(a);
         }
 
-        using var process = Process.Start(psi) ?? throw new IOException($"{tool} no se ha podido iniciar.");
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new IOException($"{tool} no se ha podido iniciar.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
