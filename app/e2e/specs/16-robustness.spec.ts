@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
 import { cacheDir } from '../lib/env';
@@ -203,19 +203,35 @@ test.describe('robustness', () => {
     }, evil);
     expect(refused).toMatch(/may not write/);
     expect(existsSync(evil)).toBe(false);
-    // a symbolic link inside the cache that points out of it, and a folder: neither is served
+    // A photo inside the cache loads; the same photo outside it, reached through a symbolic link inside the cache, does not.
+    // (The page's CSP blocks fetch() to the scheme, so the check is what an <img> gets, as the app itself loads them.)
     const linkDir = path.join(cacheDir(), 'e2e-guard');
-    mkdirSync(linkDir, { recursive: true });
-    const outside = path.join(m.dir, 'outside.txt');
-    writeFileSync(outside, 'secret');
-    const link = path.join(linkDir, 'link.txt');
-    rmSync(link, { force: true });
-    symlinkSync(outside, link);
-    const status = (p: string) => m.page.evaluate((u) => fetch(u).then((r) => r.status, () => -1), 'muninn-file://local' + encodeURI(p));
-    expect(await status(link), 'a link out of the cache').toBe(404);
-    expect(await status(linkDir), 'a folder').toBe(404);
-    expect(await m.page.evaluate(() => fetch('muninn-file://local/%E0%A4%A').then((r) => r.status, () => -1)), 'a malformed address').toBe(404);
     rmSync(linkDir, { recursive: true, force: true });
+    mkdirSync(linkDir, { recursive: true });
+    const photo = m.media.extraPhotos[0]!;
+    const outside = path.join(m.dir, 'outside.jpg');
+    copyFileSync(photo, outside);
+    copyFileSync(photo, path.join(linkDir, 'inside.jpg'));
+    symlinkSync(outside, path.join(linkDir, 'link.jpg'));
+    const loads = (p: string) =>
+      m.page.evaluate(
+        (u) =>
+          new Promise<boolean>((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve(true);
+            img.onerror = () => resolve(false);
+            img.src = u;
+          }),
+        'muninn-file://local' + encodeURI(p),
+      );
+    expect(await loads(path.join(linkDir, 'inside.jpg')), 'a photo of the cache').toBe(true);
+    expect(await loads(path.join(linkDir, 'link.jpg')), 'a link out of the cache').toBe(false);
+    expect(await loads(linkDir), 'a folder').toBe(false);
+    expect(await m.page.evaluate(() => new Promise<boolean>((resolve) => { const img = new Image(); img.onload = () => resolve(true); img.onerror = () => resolve(false); img.src = 'muninn-file://local/%E0%A4%A'; })), 'a malformed address').toBe(false);
+    rmSync(linkDir, { recursive: true, force: true });
+    // The refused loads above are what this test asks for: their "404" console lines are not problems of the app.
+    const kept = m.problems.filter((p) => !/status of 404|e2e-guard|%E0%A4%A/.test(p));
+    m.problems.splice(0, m.problems.length, ...kept);
   });
 
   test('the preview comes back after the graphics card drops it (FE-04)', async ({}, info) => {
