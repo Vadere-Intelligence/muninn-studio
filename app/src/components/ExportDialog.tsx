@@ -19,12 +19,12 @@ import { MenuEditor } from '@/components/MenuEditor';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { useThemes } from '@/lib/themes';
 import { clock, songTitle } from '@/lib/format';
-import { friendlyError } from '@/lib/errors';
+import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type Phase = { name: 'config' } | { name: 'running'; stage: string; done: number; total: number; fps: number; started: number; film?: number; films?: number } | { name: 'done'; path: string; seconds: number; extra?: string[] } | { name: 'error'; message: string };
+type Phase = { name: 'config' } | { name: 'running'; stage: string; done: number; total: number; fps: number; started: number; film?: number; films?: number } | { name: 'done'; path: string; seconds: number; extra?: string[] } | { name: 'error'; message: string; error?: unknown };
 
 interface Estimate {
   films: { name: string; seconds: number; bytes: number }[];
@@ -48,7 +48,12 @@ const DISC_STEPS: { id: string; label: string; weight: number }[] = [
   { id: 'verify', label: 'Comprobando que funciona', weight: 0.1 },
 ];
 
-function Failed({ message, onClose, onRetry }: { message: string; onClose: () => void; onRetry: () => void }): React.JSX.Element {
+const SAVE_ELSEWHERE_CODES = ['cannot-write', 'name-too-long', 'disk-full'];
+
+function Failed({ message, error, onClose, onRetry, onElsewhere }: { message: string; error?: unknown; onClose: () => void; onRetry: () => void; onElsewhere?: () => void }): React.JSX.Element {
+  const details = error ? errorDetails(error) : '';
+  const log = error ? errorLogFile(error) : null;
+  const code = typeof error === 'object' && error !== null ? (error as { errorCode?: string }).errorCode : undefined;
   return (
     <PanelShell
       footer={
@@ -56,13 +61,31 @@ function Failed({ message, onClose, onRetry }: { message: string; onClose: () =>
           <Button variant="ghost" onClick={onClose}>
             Cerrar
           </Button>
+          {onElsewhere && code && SAVE_ELSEWHERE_CODES.includes(code) ? (
+            <Button variant="secondary" onClick={onElsewhere}>
+              Guardar en otro sitio…
+            </Button>
+          ) : null}
           <Button variant="secondary" onClick={onRetry}>
             Volver a intentarlo
           </Button>
         </>
       }
     >
-      <p className="text-sm text-destructive select-text">No ha podido crearse. {message}</p>
+      <div className="space-y-3">
+        <p className="text-sm text-destructive select-text">No ha podido crearse. {message}</p>
+        {details ? (
+          <details className="text-xs text-muted-foreground">
+            <summary className="flex h-8 cursor-pointer items-center">Ver detalles</summary>
+            <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono select-text">{details}</pre>
+          </details>
+        ) : null}
+        {log ? (
+          <Button variant="ghost" onClick={() => openErrorLog(log)}>
+            Abrir el registro
+          </Button>
+        ) : null}
+      </div>
     </PanelShell>
   );
 }
@@ -131,11 +154,11 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
       const r = await handle.promise;
       setPhase({ name: 'done', path: r.videoPath, seconds: (Date.now() - started) / 1000 });
     } catch (e) {
-      if (isCancelled(e)) {
+      if (isCancelled(e) || isCancelledError(e)) {
         setPhase({ name: 'config' });
         toast('Exportación cancelada');
       } else {
-        setPhase({ name: 'error', message: friendlyError(e) });
+        setPhase({ name: 'error', message: friendlyError(e), error: e });
       }
     }
   };
@@ -168,7 +191,7 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
     return <ExportFinished project={project} kind="film" path={phase.path} seconds={phase.seconds} onClose={onClose} onBurn={onBurn} />;
   }
   if (phase.name === 'error') {
-    return <Failed message={phase.message} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} />;
+    return <Failed message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
   }
   const set = <K extends keyof CustomChoice>(key: K, value: CustomChoice[K]): void => setCustom((c) => ({ ...c, [key]: value }));
   return (
@@ -395,11 +418,12 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
         setPhase({ name: 'done', path: r.isoPath, seconds: (Date.now() - started) / 1000, extra: r.warnings });
       }
     } catch (e) {
-      if (isCancelled(e)) {
+      if (isCancelled(e) || isCancelledError(e)) {
         setPhase({ name: 'config' });
+        setStep('config');
         toast('Creación del disco cancelada');
       } else {
-        setPhase({ name: 'error', message: friendlyError(e) });
+        setPhase({ name: 'error', message: friendlyError(e), error: e });
       }
     }
   };
@@ -456,7 +480,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
     return <ExportFinished project={project} kind="disc" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} onBurn={() => setBurning(true)} onPrint={() => void printArtwork(phase.path)} />;
   }
   if (phase.name === 'error') {
-    return <Failed message={phase.message} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} />;
+    return <Failed message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
   }
 
   if (step === 'menu' && hasMenu) {
