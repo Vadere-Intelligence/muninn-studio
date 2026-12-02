@@ -24,6 +24,7 @@ test.describe('editor', () => {
     const page = m.page;
     await m.tiles().nth(2).click();
     await page.waitForTimeout(700);
+    await m.inspectorTab('Básico');
     await m.shot('clip-inspector', info);
     const slider = page.getByRole('slider', { name: 'Duración' });
     await expect(slider).toBeVisible();
@@ -42,6 +43,7 @@ test.describe('editor', () => {
     await m.settle();
     await m.shot('framing-by-hand', info);
     await page.getByRole('radio', { name: /Automático/ }).first().click().catch(() => undefined);
+    await m.inspectorTab('Más');
     await page.getByRole('button', { name: /¿Por qué esta foto\?/ }).click();
     await page.waitForTimeout(400);
     await m.shot('why-this-photo', info);
