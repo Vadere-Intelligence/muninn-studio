@@ -106,7 +106,24 @@ public static class UserShaders
 
     public static string Slug(string label)
     {
-        var s = Regex.Replace(Regex.Replace(label.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD), @"\p{M}+", string.Empty), @"[^a-z0-9]+", "-").Trim('-');
+        // Explicit map: Unicode normalisation is not available when the app runs with invariant globalization.
+        var folded = new System.Text.StringBuilder();
+        foreach (var c in label.Trim().ToLowerInvariant())
+        {
+            folded.Append(c switch
+            {
+                'á' or 'à' or 'ä' or 'â' => 'a',
+                'é' or 'è' or 'ë' or 'ê' => 'e',
+                'í' or 'ì' or 'ï' or 'î' => 'i',
+                'ó' or 'ò' or 'ö' or 'ô' => 'o',
+                'ú' or 'ù' or 'ü' or 'û' => 'u',
+                'ñ' => 'n',
+                'ç' => 'c',
+                _ => c,
+            });
+        }
+
+        var s = Regex.Replace(folded.ToString(), @"[^a-z0-9]+", "-").Trim('-');
         return s.Length == 0 ? "shader" : s[..Math.Min(40, s.Length)];
     }
 

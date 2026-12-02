@@ -59,6 +59,7 @@ export class Muninn {
       MUNINN_USER_DATA: userData,
       MUNINN_APP_CACHE: cacheDir(),
       MUNINN_PROJECTS: projectsDir,
+      MUNINN_SHADERS: path.join(userData, 'shaders'),
       MUNINN_FAKE_DRIVE: '1',
       MUNINN_BURN_DRYRUN: '1',
       ...(opts.firstRun ? { MUNINN_FIRST_RUN: '1' } : {}),

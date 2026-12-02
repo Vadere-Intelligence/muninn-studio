@@ -105,7 +105,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
 
     // a refused file says why and adds nothing
     await page.keyboard.press('Escape');
-    await m.chips().nth(2).click();
+    await m.chips().nth(3).click();
     await page.waitForTimeout(2000);
     await m.setDialogs({ shader: broken });
     await page.getByTestId('import-transition').click();
@@ -140,6 +140,60 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     await m.shot('mis-efectos-effect', info);
   });
 
+  test('the new panels fit both window sizes and both themes', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    await page.keyboard.press('Escape');
+    const views: { name: string; open: () => Promise<void> }[] = [
+      {
+        name: 'effects',
+        open: async () => {
+          await m.tiles().nth(2).click();
+          await page.waitForTimeout(900);
+          if ((await page.getByTestId('fx-picker').count()) === 0) {
+            await page.getByRole('button', { name: 'Efectos de imagen' }).click();
+          }
+          await page.getByRole('tab', { name: 'Lente' }).click();
+          await page.waitForTimeout(1200);
+          await page.getByTestId('fx-picker').scrollIntoViewIfNeeded();
+        },
+      },
+      {
+        name: 'particles',
+        open: async () => {
+          await page.getByRole('button', { name: /Confeti/ }).first().click().catch(() => undefined);
+          await page.waitForTimeout(600);
+        },
+      },
+      {
+        name: 'transitions-3d',
+        open: async () => {
+          await page.keyboard.press('Escape');
+          await m.chips().nth(2).click();
+          await page.waitForTimeout(2200);
+          await page.getByRole('searchbox', { name: 'Buscar transición' }).fill('3D');
+          await page.waitForTimeout(1200);
+        },
+      },
+    ];
+    for (const view of views) {
+      await view.open();
+      for (const theme of ['dark', 'light'] as const) {
+        for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+          await m.size(w, h);
+          await m.theme(theme);
+          await page.waitForTimeout(400);
+          await m.shot(`review-${view.name}-${theme}-${w}x${h}`, info);
+          const overflow = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+          expect(overflow.sw, `${view.name} ${theme} ${w}x${h}: no horizontal scroll`).toBeLessThanOrEqual(overflow.cw + 1);
+        }
+      }
+      await m.theme('dark');
+      await m.size(1280, 720);
+    }
+    await page.keyboard.press('Escape');
+  });
+
   test('the export draws the effect, the particles and the 3D transition', async ({}, info) => {
     const m = j.m();
     const page = m.page;
@@ -157,6 +211,8 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     const corner = during.rgb.subarray(0, 3 * 4);
     expect(corner[0] + corner[1] + corner[2]).toBeLessThan(150);
     // the confetti overlay starts around 2.2 s: its frame differs from the same moment of a particle-free neighbour
+    expect((raw.transitions ?? []).some((t: any) => t.name === 'user:cortina-mia'), 'the plan has the imported transition').toBe(true);
+    expect((raw.customShaders ?? []).length).toBeGreaterThanOrEqual(2);
     const overlay = (raw.overlays ?? []).find((o: any) => o.item.kind === 'particles');
     expect(overlay, 'the plan has the particle overlay').toBeTruthy();
     const t = (overlay.startFrame + 20) / fps;
