@@ -8,7 +8,7 @@ namespace Muninn.Core.Looks;
 
 /// <summary>
 /// The AI chain a photo goes through before it is drawn: clean (old photos), enlarge (AI, when the photo is too small or "old" asks for it),
-/// restore faces and, last, colourise. The export runs it on the 4K normalised photo; the editor runs the very same chain in the background and
+/// restore faces, colourise and, last, paint in an artistic style. The export runs it on the 4K normalised photo; the editor runs the very same chain in the background and
 /// shows the result as the clip's picture once it is ready, so both share the caches under <c>photos-*</c> and nothing is computed twice.
 /// </summary>
 public static class PhotoPipeline
@@ -57,13 +57,21 @@ public static class PhotoPipeline
             asset = await painter.ColorizeAsync(asset, ColorizePolicy.Amount(clip), cacheDir, token).ConfigureAwait(false);
         }
 
+        if (StylePolicy.Wants(clip) && PhotoStylizers.Default is { } stylizer && stylizer.IsAvailable(clip.Look!.ArtStyle!))
+        {
+            log($"[{filmId}] painting {name} in the style {clip.Look!.ArtStyle}");
+            asset = await stylizer.StyleAsync(asset, clip.Look.ArtStyle!, StylePolicy.Amount(clip), cacheDir, token).ConfigureAwait(false);
+        }
+
         return asset;
     }
 
     /// <summary>True when the clip asks for a step the editor preview shows (restoration or colour) and the model for it is installed.</summary>
     public static bool NeedsPreviewProcessing(Clip clip, IPhotoRestorer? restorer, IPhotoColorizer? colorizer)
     {
-        return (RestorePolicy.Wants(clip) && restorer is { Available: true }) || (ColorizePolicy.Wants(clip) && colorizer is { Available: true });
+        return (RestorePolicy.Wants(clip) && restorer is { Available: true })
+            || (ColorizePolicy.Wants(clip) && colorizer is { Available: true })
+            || (StylePolicy.Wants(clip) && PhotoStylizers.Default?.IsAvailable(clip.Look!.ArtStyle!) == true);
     }
 
     /// <summary>Marker file that says where the processed photo of this clip (for this look and this frame size) is: its content is the path of the finished picture.</summary>
@@ -73,7 +81,7 @@ public static class PhotoPipeline
         var needed = Math.Round(UpscalePolicy.NeededScale(clip, output, clip.SourceWidth, clip.SourceHeight), 1);
         var settings = string.Create(
             CultureInfo.InvariantCulture,
-            $"{look?.Restore}|{RestorePolicy.Amount(clip)}|{look?.Upscale}|{(ColorizePolicy.Wants(clip) ? ColorizePolicy.Amount(clip) : -1)}|{needed}|{output.Width}x{output.Height}|{PreviewVersion}");
+            $"{look?.Restore}|{RestorePolicy.Amount(clip)}|{look?.Upscale}|{(ColorizePolicy.Wants(clip) ? ColorizePolicy.Amount(clip) : -1)}|{needed}|{output.Width}x{output.Height}|{PreviewVersion}{StylePolicy.MarkerKey(clip)}");
         var dir = System.IO.Path.Combine(cacheDir, "photos-preview");
         return System.IO.Path.Combine(dir, PhotoNormalizer.CacheKey(clip.Source, settings) + ".path");
     }

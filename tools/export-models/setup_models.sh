@@ -71,6 +71,23 @@ if [[ ! -f "$MODELS/ddcolor_tiny.onnx" ]]; then
   "$PY" "$HERE/export_ddcolor.py" "$MODELS" "$TOOLS/dl/ddcolor/ddcolor_paper_tiny.bin" "$TOOLS/dl/ddcolor/DDColor-$DDC"
 fi
 
+# 4 quinquies. Fast neural style transfer (ONNX model zoo vision/style_transfer/fast_neural_style, BSD-3-Clause, from pytorch/examples; ~6.7 MB each): "Estilo artístico". The zoo files declare a fixed 224x224 input, so prepare_style.py frees height and width. Original files are checked by SHA256.
+STYLE_URL="https://media.githubusercontent.com/media/onnx/models/main/validated/vision/style_transfer/fast_neural_style/model"
+style_model() { # zoo-name output-file sha256
+  if [[ ! -f "$MODELS/$2" ]]; then
+    mkdir -p "$TOOLS/dl/style"
+    if [[ ! -f "$TOOLS/dl/style/$1-9.onnx" ]]; then curl -sSL --fail -o "$TOOLS/dl/style/$1-9.onnx" "$STYLE_URL/$1-9.onnx"; fi
+    echo "$3  $TOOLS/dl/style/$1-9.onnx" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for $1-9.onnx" >&2; exit 1; }
+    "$PY" "$HERE/prepare_style.py" "$TOOLS/dl/style/$1-9.onnx" "$MODELS/$2"
+  fi
+  echo "ok $2"
+}
+style_model mosaic style_mosaic.onnx fa646dedade881243f8d5a2ceb7de2b93675b21fc24f7482894ac4851a9a0a47
+style_model candy style_candy.onnx 9d11a3529d1e547da6ae07201d93484dbab2ec0a3614535752c8f40f0fe2968a
+style_model udnie style_udnie.onnx 8656b6ce7dec8f22ee13c2d557d6b67bd6f550dde88d0f2e7c9972aeb765cc0d
+style_model rain-princess style_rain_princess.onnx 4162912e6f75fedef6f810ae989b9e10d3d5d43308dab34b027c850cf255e152
+style_model pointilism style_pointilism.onnx 5ee2b8d4d6bc60a777f54e0fe96a1b717360a004b79d56c67390d4a975b14d98
+
 # 5. CUDA 13 + cuDNN 9 runtime libraries for ONNX Runtime GPU 1.30 (from PyPI nvidia-* wheels; no system install needed)
 if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
   uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft
