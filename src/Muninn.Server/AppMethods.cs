@@ -69,6 +69,12 @@ public sealed partial class AppMethods
         _cacheDir = cacheDir;
         _libraryOption = libraryPath;
         Muninn.Core.Media.RawDeveloper.CacheDirectory = Path.Combine(cacheDir, "raw");
+        if (Environment.GetEnvironmentVariable("MUNINN_HEIF_CACHE") is null)
+        {
+            // the one decode of every HEIC/AVIF lives with the rest of the app cache (cleaned with it)
+            Muninn.Core.Media.HeifDecoder.CacheDirectory = Path.Combine(cacheDir, "heif");
+        }
+
         _aiCache = Path.Combine(cacheDir, "analysis");
         Directory.CreateDirectory(cacheDir);
     }
