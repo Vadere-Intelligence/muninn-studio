@@ -81,7 +81,8 @@ public sealed class PhotoAnalyzer : IDisposable
             Hash = hash,
             Width = image.OriginalWidth > 0 ? image.OriginalWidth : image.Width,
             Height = image.OriginalHeight > 0 ? image.OriginalHeight : image.Height,
-            TakenAt = meta.TakenAt,
+            // the file time is not a property of the picture and changes with copies: it is resolved from the file whenever an entry is built (BE-18)
+            TakenAt = meta.TakenAtSource == TakenAtSources.Mtime ? null : meta.TakenAt,
             TakenAtSource = meta.TakenAtSource,
             Gps = meta.Gps,
             Sharpness = Math.Round(q.Sharpness, 4),

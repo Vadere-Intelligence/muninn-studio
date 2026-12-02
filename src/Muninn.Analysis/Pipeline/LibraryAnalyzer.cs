@@ -221,7 +221,7 @@ public sealed class LibraryAnalyzer : IDisposable
                 Hash = r.Hash,
                 Width = r.Width,
                 Height = r.Height,
-                TakenAt = r.TakenAt,
+                TakenAt = ResolveTakenAt(r, f),
                 TakenAtSource = r.TakenAtSource,
                 Gps = r.Gps,
                 Sharpness = r.Sharpness,
@@ -255,7 +255,7 @@ public sealed class LibraryAnalyzer : IDisposable
 
         // 5. duplicates
         Progress?.Invoke(new AnalysisProgress("duplicates", 0, 1, null));
-        var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, p.TakenAt)).ToList();
+        var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, DupTime(p.TakenAt, p.TakenAtSource))).ToList();
         var groups = DuplicateGrouper.Group(dupItems, _options.Duplicates);
         var photoIndex = doc.Photos.ToDictionary(p => p.Id);
         var gi = 1;
@@ -352,6 +352,36 @@ public sealed class LibraryAnalyzer : IDisposable
         doc.Stats.ElapsedSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
         doc.Stats.Device = _factory.DeviceDescription + (_factory.CudaUnavailableReason != null ? $" (CUDA unavailable: {_factory.CudaUnavailableReason})" : string.Empty);
         return doc;
+    }
+
+    /// <summary>
+    /// The capture date of a cached photo. A date taken from the file's modification time is not stored in the cache (it changes when the file is
+    /// touched or copied): it is read from the file now (BE-18). Dates from EXIF come from the cache as they are.
+    /// </summary>
+    internal static DateTimeOffset? ResolveTakenAt(PhotoRaw raw, string path)
+    {
+        if (raw.TakenAtSource != TakenAtSources.Mtime || !File.Exists(path))
+        {
+            return raw.TakenAt;
+        }
+
+        try
+        {
+            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return raw.TakenAt;
+        }
+    }
+
+    /// <summary>
+    /// The time the duplicate grouper may use for bursts. A photo without a real capture date (file time only) has none: otherwise every copy made
+    /// in the same minute would look like a burst (BE-09).
+    /// </summary>
+    internal static DateTimeOffset? DupTime(DateTimeOffset? takenAt, string source)
+    {
+        return source == TakenAtSources.Mtime ? null : takenAt;
     }
 
     private void ResolveTowns(AnalysisDocument doc)
