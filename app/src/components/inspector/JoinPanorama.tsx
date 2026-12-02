@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { ProjectReply } from '@/lib/types';
 
@@ -17,7 +18,7 @@ export async function joinPanorama(session: Session, clipIds: string[]): Promise
     toast.success('Panorámica lista', { id: t, description: 'Las fotos originales están en «Lo que quedó fuera».', action: { label: 'Deshacer', onClick: () => session.undo() } });
     return true;
   } catch (e) {
-    toast.error('No se han podido unir', { id: t, description: errorMessage(e) });
+    toast.error('No se han podido unir', { id: t, description: friendlyError(e) });
     return false;
   }
 }

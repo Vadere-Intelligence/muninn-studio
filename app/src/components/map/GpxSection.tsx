@@ -6,7 +6,8 @@ import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { mapClip } from '@/lib/edit';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, ProjectReply } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -37,7 +38,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
       const placed = s.placed > 0 ? ` Hemos colocado ${s.placed === 1 ? '1 foto' : `${s.placed} fotos`} sin GPS en el recorrido.` : '';
       toast.success(`Recorrido cargado: ${km(s.km)} km.${placed}`, { description: s.hasTimes ? undefined : 'Este GPX no trae horas: las fotos sin GPS no se pueden colocar.' });
     } catch (e) {
-      toast.error('No se ha podido leer el GPX', { description: errorMessage(e) });
+      toast.error('No se ha podido leer el GPX', { description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
@@ -49,7 +50,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
       const reply = await rpc<ProjectReply>('gpx.clear', { project }).promise;
       adopt(reply.project);
     } catch (e) {
-      toast.error('No se ha podido quitar el recorrido', { description: errorMessage(e) });
+      toast.error('No se ha podido quitar el recorrido', { description: friendlyError(e) });
     } finally {
       setBusy(false);
     }

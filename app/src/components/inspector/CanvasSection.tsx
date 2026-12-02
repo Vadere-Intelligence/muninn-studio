@@ -2,7 +2,8 @@ import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { choiceClass, Section } from '@/components/inspector/parts';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { ProjectReply } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -38,7 +39,7 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
       session.adopt(reply.project);
       toast.success(`Película en ${id}`, { id: t, description: 'El zoom de cada foto vuelve a seguir las caras.', action: { label: 'Deshacer', onClick: () => session.undo() } });
     } catch (e) {
-      toast.error('No se ha podido cambiar el formato', { id: t, description: errorMessage(e) });
+      toast.error('No se ha podido cambiar el formato', { id: t, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }

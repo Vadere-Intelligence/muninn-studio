@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { seconds1, visibleSeconds } from '@/lib/edit';
 import { addOverlay, overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -73,7 +74,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
       onSelect(reply.items[0]!.id);
       toast.success(reply.items.length === 1 ? 'Una cara difuminada' : `${reply.items.length} caras difuminadas`, { id: t, description: 'Cada una sigue a su persona. Puedes ajustarlas una a una.' });
     } catch (e) {
-      toast.error('No se han podido buscar las caras', { id: t, description: errorMessage(e) });
+      toast.error('No se han podido buscar las caras', { id: t, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }

@@ -7,7 +7,8 @@ import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { Segmented } from '@/components/ui/segmented';
 import { mapClip, seconds1, visibleSeconds } from '@/lib/edit';
-import { errorMessage, fileUrl } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { fileUrl } from '@/lib/rpc';
 import { createCollage } from '@/lib/overlayActions';
 import type { Session } from '@/lib/session';
 import type { Clip } from '@/lib/types';
@@ -103,7 +104,7 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
       onCreated(reply.clipId);
       toast.success('Collage hecho', { description: 'Sustituye a las fotos que has elegido. Puedes deshacerlo.', action: { label: 'Deshacer', onClick: () => session.undo() } });
     } catch (e) {
-      toast.error('No se ha podido hacer el collage', { description: errorMessage(e) });
+      toast.error('No se ha podido hacer el collage', { description: friendlyError(e) });
     } finally {
       setBusy(null);
     }

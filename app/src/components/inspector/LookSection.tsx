@@ -7,7 +7,8 @@ import type { ColorInfo } from '@/components/inspector/ColorizePanel';
 import type { RestorePair } from '@/components/inspector/RestorePanel';
 import { patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
 
@@ -120,7 +121,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       session.adopt(reply.project);
       toast.success(ids ? 'Listo: luz y color ajustados' : 'Listo: todas las fotos ajustadas', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
     } catch (e) {
-      toast.error('No se ha podido ajustar', { id: t, description: errorMessage(e) });
+      toast.error('No se ha podido ajustar', { id: t, description: friendlyError(e) });
     }
   };
   const matchTones = async (): Promise<void> => {
@@ -130,7 +131,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       session.adopt(reply.project);
       toast.success('Listo: las fotos se parecen más entre sí', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
     } catch (e) {
-      toast.error('No se han podido igualar', { id: t, description: errorMessage(e) });
+      toast.error('No se han podido igualar', { id: t, description: friendlyError(e) });
     }
   };
   const importLut = async (): Promise<void> => {
@@ -143,7 +144,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       apply(patchLook(look, { lut: info.path, lutIntensity: null }));
       toast.success(`Filtro «${info.name}» listo`);
     } catch (e) {
-      toast.error('No se puede usar ese filtro', { description: errorMessage(e) });
+      toast.error('No se puede usar ese filtro', { description: friendlyError(e) });
     }
   };
 
