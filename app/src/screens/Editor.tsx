@@ -1271,11 +1271,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     return list;
   }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session]);
   const inlineSuggestion = suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null;
+  // The offer stays in the row under the preview for a while, then it only lives in the header's «Sugerencias».
+  const inlineId = view === 'normal' ? (inlineSuggestion?.id ?? null) : null;
   useEffect(() => {
-    if (playing && view === 'normal' && suggestions.length > 0) {
-      setInlineSeen((prev) => [...new Set([...prev, ...suggestions.map((x) => x.id)])]);
+    if (!inlineId) {
+      return;
     }
-  }, [playing, view, suggestions]);
+    const timer = window.setTimeout(() => setInlineSeen((prev) => [...new Set([...prev, inlineId])]), 25000);
+    return () => window.clearTimeout(timer);
+  }, [inlineId]);
 
   const dragDepth = useRef(0);
   const onDrop = async (e: React.DragEvent): Promise<void> => {
