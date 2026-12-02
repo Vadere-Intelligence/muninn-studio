@@ -483,7 +483,7 @@ public static partial class Director
         var late = TripOutliers.ByDate(metas.Select(m => m.TakenAt).ToList());
         var far = TripOutliers.ByDateAndPlace(metas.Select(m => (m.TakenAt, m.Lat, m.Lon)).ToList());
         var placeMetas = metas.Where((m, i) => !far[i] && m.Place is not null).ToList();
-        var dateMetas = metas.Where((m, i) => !late[i] && m.TakenAt.HasValue).ToList();
+        var dateMetas = metas.Where((m, i) => !late[i] && !far[i] && m.TakenAt.HasValue).ToList();
         var place = !string.IsNullOrWhiteSpace(options.IntroPlace) ? options.IntroPlace!.Trim() : IntroText.Place(placeMetas.Select(m => new IntroText.Located(m.Place!, m.Lat, m.Lon, m.TakenAt)).ToList());
         var date = !string.IsNullOrWhiteSpace(options.IntroDate) ? options.IntroDate!.Trim() : IntroText.Date(dateMetas.Select(m => m.TakenAt!.Value.Date).ToList());
         return new Intro { Enabled = true, Place = place, Date = date, Duration = options.IntroSeconds };

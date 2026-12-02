@@ -105,4 +105,24 @@ public class TripOutlierTests
         Assert.NotNull(spec);
         Assert.Equal(MapTransports.Plane, spec!.VehicleOf(0));
     }
+
+    [Fact]
+    public void UndatedAndUnlocatedPhotosDoNotHideAnOldFarPhoto()
+    {
+        // 16 located photos of the trip, an old one in Maracaibo, one in Derry three months before, and three pictures of people without GPS (one dated years ago).
+        var items = new List<(DateTimeOffset? Time, double? Lat, double? Lon)>();
+        for (var i = 0; i < 16; i++)
+        {
+            items.Add((new DateTimeOffset(2026, 8, 1 + i, 10, 0, 0, TimeSpan.Zero), 43.5322, -5.6611));
+        }
+
+        items.Add((new DateTimeOffset(2013, 3, 2, 10, 0, 0, TimeSpan.Zero), 10.6427, -71.6125));
+        items.Add((new DateTimeOffset(2026, 5, 3, 10, 0, 0, TimeSpan.Zero), 54.9966, -7.3086));
+        items.Add((null, null, null));
+        items.Add((new DateTimeOffset(2010, 1, 1, 0, 0, 0, TimeSpan.Zero), null, null));
+        items.Add((null, null, null));
+
+        var far = TripOutliers.ByDateAndPlace(items);
+        Assert.Equal(new[] { 16 }, Enumerable.Range(0, far.Length).Where(i => far[i]).ToArray());
+    }
 }

@@ -52,7 +52,8 @@ public static class TripOutliers
     /// </summary>
     public static bool[] ByDateAndPlace(IReadOnlyList<(DateTimeOffset? Time, double? Lat, double? Lon)> items)
     {
-        var late = ByDate(items.Select(i => i.Time).ToList());
+        // Dates are judged among the photos that have a position: undated or unlocated pictures must not hide an old one that is far away.
+        var late = ByDate(items.Select(i => i.Lat.HasValue && i.Lon.HasValue ? i.Time : null).ToList());
         var result = new bool[items.Count];
         if (!late.Any(l => l))
         {

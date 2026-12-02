@@ -1103,6 +1103,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 'z' && !typing) {
         e.preventDefault();
+        dismissUndoToast();
         if (e.shiftKey) {
           session.redo();
         } else {
@@ -1112,6 +1113,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 'y' && !typing) {
         e.preventDefault();
+        dismissUndoToast();
         session.redo();
         return;
       }
@@ -1232,7 +1234,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast]);
 
   // The premiere: a film that was just made plays from the start, full window.
   useEffect(() => {
@@ -1262,8 +1264,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     const scenes = film.tracks.visual.filter((c) => c.kind === 'photo' || c.kind === 'video').length;
-    const names = missing.map((f) => `«${songTitle(f)}»`).join(' y ');
-    toast(`Con ${scenes} fotos y vídeos la película dura ${clock(duration)}. ${names} ${missing.length === 1 ? 'no ha entrado' : 'no han entrado'}.`, { duration: 20000, action: { label: 'Vale', onClick: () => undefined } });
+    const say = (titles: string[]): void => {
+      const names = titles.map((t) => `«${t}»`).join(' y ');
+      toast(`Con ${scenes} fotos y vídeos la película dura ${clock(duration)}. ${names} ${missing.length === 1 ? 'no ha entrado' : 'no han entrado'}.`, { duration: 30000, action: { label: 'Vale', onClick: () => undefined } });
+    };
+    // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
+    rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
+      .promise.then((r) => say(missing.map((f) => r.songs.find((x) => x.file === f)?.title?.trim() || songTitle(f))))
+      .catch(() => say(missing.map((f) => songTitle(f))));
   }, [isNewFilm, view, film.tracks.audio, film.tracks.visual, loaded.request, duration]);
 
   // What Muninn proposes: one place for all of it (a dot in the header), shown once in the row under the preview.
@@ -1379,12 +1387,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <TitleEditor name={project.name} onRename={rename} />
           <div className="ml-1 flex shrink-0 items-center">
             <Tip label="Deshacer" shortcut="Ctrl+Z">
-              <Button variant="ghost" size="icon" onClick={session.undo} disabled={!session.canUndo} aria-label="Deshacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
+              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.undo(); }} disabled={!session.canUndo} aria-label="Deshacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Undo2 />
               </Button>
             </Tip>
             <Tip label="Rehacer" shortcut="Ctrl+Mayús+Z">
-              <Button variant="ghost" size="icon" onClick={session.redo} disabled={!session.canRedo} aria-label="Rehacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
+              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.redo(); }} disabled={!session.canRedo} aria-label="Rehacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Redo2 />
               </Button>
             </Tip>
@@ -1523,7 +1531,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     type="button"
                     onClick={toggle}
                     aria-label="Reproducir"
-                    className={`absolute bottom-6 left-1/2 grid size-14 -translate-x-1/2 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md transition-[transform,opacity] hover:scale-105 focus-visible:opacity-100 ${hasPlayed ? 'opacity-0 group-hover:opacity-100' : 'pop-in'}`}
+                    className={`absolute left-1/2 grid size-14 -translate-x-1/2 place-items-center ${view === 'normal' ? 'bottom-6' : 'top-1/2 -translate-y-1/2'} rounded-full bg-black/55 text-white backdrop-blur-md transition-[transform,opacity] hover:scale-105 focus-visible:opacity-100 ${hasPlayed ? 'opacity-0 group-hover:opacity-100' : 'pop-in'}`}
                   >
                     <Play className="ml-0.5 size-6 fill-current" />
                   </button>

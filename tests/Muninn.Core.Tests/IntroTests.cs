@@ -247,9 +247,10 @@ public class IntroDirectorTests
 public class IntroTitleTests
 {
     [Fact]
-    public void TitleJoinsPlaceAndDate()
+    public void TitleIsThePlaceOrElseTheDate()
     {
-        Assert.Equal("Maracaibo · 2006–2026", IntroText.Title(new Intro { Enabled = true, Place = "Maracaibo", Date = "2006–2026" }));
+        Assert.Equal("Maracaibo", IntroText.Title(new Intro { Enabled = true, Place = "Maracaibo", Date = "2006–2026" }));
+        Assert.Equal("2006–2026", IntroText.Title(new Intro { Enabled = true, Place = null, Date = "2006–2026" }));
         Assert.Equal("Gijón", IntroText.Title(new Intro { Enabled = true, Place = " Gijón ", Date = null }));
         Assert.Null(IntroText.Title(new Intro { Enabled = false, Place = "Gijón" }));
         Assert.Null(IntroText.Title(new Intro { Enabled = true }));

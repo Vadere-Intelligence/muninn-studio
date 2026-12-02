@@ -125,7 +125,7 @@ public static class IntroText
         return Place(places);
     }
 
-    /// <summary>Default name of a film, built from its opening slide ("Maracaibo · 2006–2026"). Null when the slide has no text. The one source of truth: the app builds the same string from the edited slide.</summary>
+    /// <summary>Default name of a film, built from its opening slide: the place ("Maracaibo"), or the date when there is no place (never both: a year range makes a clumsy name). Null when the slide has no text. The one source of truth: the app builds the same string from the edited slide.</summary>
     public static string? Title(Intro? intro)
     {
         if (intro is not { Enabled: true })
@@ -134,7 +134,7 @@ public static class IntroText
         }
 
         var parts = new[] { intro.Place, intro.Date }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()).ToList();
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+        return parts.Count == 0 ? null : parts[0];
     }
 
     private sealed record Counted(string Label, int Count, int First);

@@ -73,13 +73,13 @@ export function setKenBurns(project: Project, clipId: string, kenBurns: KenBurns
 
 type IntroLike = { enabled?: boolean; place?: string | null; date?: string | null } | null | undefined;
 
-/** Default film name from the opening slide ("Maracaibo · 2006–2026"). Same rule as `IntroText.Title` in Muninn.Core: one source for the header and the slide. */
+/** Default film name from the opening slide: its place ("Maracaibo"), or its date when there is no place. Same rule as `IntroText.Title` in Muninn.Core: one source for the header and the slide. */
 export function introTitle(intro: IntroLike): string | null {
   if (!intro || intro.enabled === false) {
     return null;
   }
   const parts = [intro.place, intro.date].map((p) => p?.trim()).filter((p): p is string => !!p);
-  return parts.length > 0 ? parts.join(' · ') : null;
+  return parts[0] ?? null;
 }
 
 /** Edits the opening slide. While the film still carries its automatic name, the name follows the slide text; a name the user wrote is kept. */
