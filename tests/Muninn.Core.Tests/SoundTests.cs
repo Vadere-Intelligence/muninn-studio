@@ -400,11 +400,6 @@ public class SoundTests
         var plain = RenderPipeline.BuildMuxArgs(new SubtitleOutput { Video = video }, "/work/a.wav", "/work/m.txt", "/out/film.mp4");
         Assert.DoesNotContain("mov_text", plain);
         Assert.Equal(3, plain.Count(a => a == "-i"));
-
-        var burn = SubtitleOutput.BurnArgs("/w/v.mp4", "/w/f:1.ass", "/w/o.mp4", "hevc", "/fonts");
-        Assert.Contains("libx265", burn);
-        Assert.Contains("ass=/w/f\\:1.ass:fontsdir=/fonts", burn);
-        Assert.Contains("libx264", SubtitleOutput.BurnArgs("/w/v.mp4", "/w/f.ass", "/w/o.mp4", "h264", null));
     }
 
     private sealed class FakeRecognizer : ISpeechRecognizer

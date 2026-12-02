@@ -184,7 +184,7 @@ public static class AudioMixer
             }
 
             var musicLabel = $"music{trackNumber}";
-            filters.Add($"[{current}]{Chain($"volume={F(track.Volume)}", AudioFx.Envelope(track.Envelope), AudioFx.Clean(track.Denoise, track.Enhance))}[{musicLabel}]");
+            filters.Add($"[{current}]{Chain($"volume={F(track.Volume)}", AudioFx.Envelope(track.Envelope), AudioFx.Clean(track.Denoise, track.Enhance, track.Eq))}[{musicLabel}]");
             musicLabels.Add(musicLabel);
             trackNumber++;
         }
@@ -198,7 +198,7 @@ public static class AudioMixer
         {
             var labels = new List<string>();
             var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0 && !p.First.Freeze).ToList();
-            var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance);
+            var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance, originalTrack.Eq);
             foreach (var (clip, planned) in clips)
             {
                 var input = AddInput(clip.Source);
@@ -389,7 +389,7 @@ public static class AudioMixer
                     : "asetpts=PTS-STARTPTS";
                 var fades = string.Join(',', AudioFx.Fades(clip.FadeIn, clip.FadeOut, clip.Duration));
                 filters.Add(
-                    $"[{input}:a]{Chain(trim, normalise, AudioFx.Clean(clip.Denoise || track.Denoise, clip.Enhance ?? track.Enhance), $"volume={F(clip.Volume * track.Volume)}", AudioFx.Envelope(clip.Envelope), fades, $"adelay={delay}|{delay}")}[{label}]");
+                    $"[{input}:a]{Chain(trim, normalise, AudioFx.Clean(clip.Denoise || track.Denoise, clip.Enhance ?? track.Enhance, clip.Eq ?? track.Eq), $"volume={F(clip.Volume * track.Volume)}", AudioFx.Envelope(clip.Envelope), fades, $"adelay={delay}|{delay}")}[{label}]");
                 labels.Add(label);
             }
 

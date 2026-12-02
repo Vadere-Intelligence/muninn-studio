@@ -85,6 +85,22 @@ public enum AudioOrigin
 /// <summary>A volume keyframe: <see cref="Gain"/> (a multiplier, 1 = unchanged) at <see cref="Time"/> seconds. Straight lines join the points.</summary>
 public sealed record VolumePoint(double Time, double Gain);
 
+/// <summary>A peaking band of the free equaliser: centre frequency in Hz, gain in dB and Q.</summary>
+public sealed record EqBand(double Freq, double Gain, double Q = 1);
+
+/// <summary>
+/// Free parametric equaliser: low shelf, up to three peaking bands and high shelf (gains in dB, -18..18).
+/// A gain of 0 leaves a band out of the filter chain.
+/// </summary>
+public sealed record AudioEq
+{
+    public double LowGain { get; init; }
+    public double LowFreq { get; init; } = 100;
+    public List<EqBand> Bands { get; init; } = new();
+    public double HighGain { get; init; }
+    public double HighFreq { get; init; } = 8000;
+}
+
 /// <summary>Part of a song that repeats: playing runs from the song's <c>in</c> to <see cref="End"/>, jumps back to <see cref="Start"/> and goes on until the song's length is filled.</summary>
 public sealed record LoopRange(double Start, double End);
 
@@ -365,6 +381,9 @@ public sealed record AudioClip
 
     /// <summary>Voice preset: <c>voice-clear</c> or <c>warm</c> (see <see cref="AudioFx"/>). Null = untouched.</summary>
     public string? Enhance { get; init; }
+
+    /// <summary>Free equaliser of the clip (applied after the preset).</summary>
+    public AudioEq? Eq { get; init; }
     public string? LibraryId { get; init; }
     public string? Credit { get; init; }
 }
@@ -398,6 +417,9 @@ public sealed record AudioTrack
 
     /// <summary>Voice preset for the whole track (see <see cref="AudioFx"/>).</summary>
     public string? Enhance { get; init; }
+
+    /// <summary>Free equaliser of the whole track (applied after the preset).</summary>
+    public AudioEq? Eq { get; init; }
 }
 
 public sealed record Ducking
@@ -441,6 +463,9 @@ public sealed record SubtitleStyle
 
     /// <summary>The word being said lights up.</summary>
     public bool Highlight { get; init; }
+
+    /// <summary>Look of the text on the picture: <c>classic</c>, <c>box</c>, <c>karaoke</c> or <c>cine</c> (see <see cref="Muninn.Core.Audio.SubtitleLayer"/>). Null = derived from <see cref="Background"/> and <see cref="Highlight"/>.</summary>
+    public string? Preset { get; init; }
 }
 
 /// <summary>The subtitles of a film. <see cref="Burn"/> paints them on the picture; otherwise the MP4 carries them as a track that players can switch on and off.</summary>

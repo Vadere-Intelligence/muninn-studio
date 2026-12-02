@@ -44,19 +44,6 @@ public sealed class SubtitleOutput
         };
     }
 
-    /// <summary>ffmpeg arguments that paint the subtitles on the picture (libass), re-encoding it with the same codec at a high quality.</summary>
-    public static List<string> BurnArgs(string video, string assPath, string output, string codec, string? fontsDir)
-    {
-        var filter = $"ass={AudioFx.EscapePath(assPath)}" + (fontsDir is not null ? $":fontsdir={AudioFx.EscapePath(fontsDir)}" : string.Empty);
-        var hevc = string.Equals(codec, "hevc", StringComparison.OrdinalIgnoreCase);
-        var args = new List<string> { "-v", "error", "-y", "-i", video, "-vf", filter, "-an" };
-        args.AddRange(hevc
-            ? new[] { "-c:v", "libx265", "-crf", "18", "-preset", "medium", "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le" }
-            : new[] { "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p" });
-        args.Add(output);
-        return args;
-    }
-
     public static async Task<SubtitleOutput> PrepareAsync(Film film, RenderPlan plan, string workDir, string videoPath, string outputFull, string codec, CancellationToken cancellationToken, Action<string>? log = null)
     {
         var result = new SubtitleOutput { Video = videoPath };
@@ -79,15 +66,8 @@ public sealed class SubtitleOutput
             return result;
         }
 
-        var ass = Path.Combine(workDir, $"{film.Id}.ass");
-        await File.WriteAllTextAsync(ass, SubtitleWriter.ToAss(subs.Cues, subs.Style, plan.Width, plan.Height), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-        var burnt = Path.Combine(workDir, $"{film.Id}.subtitled.mp4");
-        result._temporary.Add(ass);
-        result._temporary.Add(burnt);
-        log?.Invoke($"[{film.Id}] painting {subs.Cues.Count} subtitles on the picture");
-        var fonts = Environment.GetEnvironmentVariable("MUNINN_FONT_DIR");
-        await ProcessRunner.RunCheckedAsync("ffmpeg", BurnArgs(videoPath, ass, burnt, codec, !string.IsNullOrWhiteSpace(fonts) && Directory.Exists(fonts) ? fonts : null), cancellationToken: cancellationToken).ConfigureAwait(false);
-        result.Video = burnt;
+        // Burnt in: the renderer already painted the cues through the text layer (see SubtitleLayer), nothing else to do.
+        log?.Invoke($"[{film.Id}] {subs.Cues.Count} subtitles painted on the picture by the text layer");
         return result;
     }
 }

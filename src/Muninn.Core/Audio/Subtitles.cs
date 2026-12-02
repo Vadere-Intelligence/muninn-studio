@@ -24,21 +24,23 @@ public interface ISpeechRecognizer
 public sealed class WhisperCppRecognizer : ISpeechRecognizer
 {
     private readonly string? _executable;
+    private readonly (string Executable, IDictionary<string, string> Environment)? _gpu;
 
     public WhisperCppRecognizer()
-        : this(AudioTools.WhisperExecutable())
+        : this(AudioTools.WhisperExecutable(), AudioTools.WhisperGpu())
     {
     }
 
-    public WhisperCppRecognizer(string? executable)
+    public WhisperCppRecognizer(string? executable, (string Executable, IDictionary<string, string> Environment)? gpu = null)
     {
         _executable = executable;
+        _gpu = gpu;
     }
 
     public async Task<IReadOnlyList<RecognizedWord>> RecognizeAsync(string wav16k, string language, string model, CancellationToken cancellationToken)
     {
         var modelPath = AudioTools.WhisperModel(model) ?? AudioTools.WhisperModel("small") ?? throw new InvalidOperationException("No Whisper model installed (see tools/setup-audio.sh).");
-        if (_executable is null)
+        if (_executable is null && _gpu is null)
         {
             throw new InvalidOperationException("whisper.cpp is not installed (see tools/setup-audio.sh).");
         }
@@ -49,8 +51,29 @@ public sealed class WhisperCppRecognizer : ISpeechRecognizer
             "-m", modelPath, "-f", wav16k, "-l", language, "-ojf", "-of", outBase, "-ml", "1", "-sow", "-np", "-sns",
             "-t", Math.Clamp(Environment.ProcessorCount - 2, 2, 12).ToString(CultureInfo.InvariantCulture),
         };
-        var result = await ProcessRunner.RunAsync(_executable, args, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        // The graphics card first (about ten times faster); when that build is missing, cannot start or fails, the CPU build does the same job.
+        ProcessResult? result = null;
         var jsonPath = outBase + ".json";
+        if (_gpu is { } gpu)
+        {
+            try
+            {
+                result = await ProcessRunner.RunAsync(gpu.Executable, args, environment: gpu.Environment, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                result = null;
+            }
+
+            if (result is not null && (result.ExitCode != 0 || !File.Exists(jsonPath)))
+            {
+                File.Delete(jsonPath);
+                result = null;
+            }
+        }
+
+        result ??= await ProcessRunner.RunAsync(_executable ?? throw new InvalidOperationException("The graphics card could not run whisper.cpp and the CPU build is not installed (see tools/setup-audio.sh)."), args, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0 || !File.Exists(jsonPath))
         {
             throw new InvalidOperationException($"whisper.cpp failed with exit code {result.ExitCode}: {string.Join('\n', result.StdErr.Split('\n').TakeLast(5))}");

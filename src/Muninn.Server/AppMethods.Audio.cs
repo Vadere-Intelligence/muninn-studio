@@ -64,9 +64,9 @@ public sealed partial class AppMethods
         return new
         {
             speech = new { available = Speech.Voices.Count > 0, voices = Speech.Voices },
-            subtitles = new { available = AudioTools.WhisperExecutable() is not null && AudioTools.WhisperModels().Count > 0, models = AudioTools.WhisperModels() },
+            subtitles = new { available = (AudioTools.WhisperExecutable() is not null || AudioTools.WhisperGpu() is not null) && AudioTools.WhisperModels().Count > 0, models = AudioTools.WhisperModels(), gpu = AudioTools.WhisperGpu() is not null },
             denoise = new { neural = AudioFx.RnnoiseModel() is not null },
-            presets = AudioFx.Presets.Select(p => new { id = p.Id, label = p.Label }),
+            presets = AudioFx.Presets.Select(p => new { id = p.Id, label = p.Label, eq = AudioFx.EqPreset(p.Id) }),
             library = new { installed = library.Installed, count = library.Items().Count },
             formats = AudioExport.Formats,
         };
@@ -141,7 +141,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<SubtitleGenerateParams>();
         var film = FirstFilm(p.Project);
-        if (AudioTools.WhisperExecutable() is null || AudioTools.WhisperModels().Count == 0)
+        if ((AudioTools.WhisperExecutable() is null && AudioTools.WhisperGpu() is null) || AudioTools.WhisperModels().Count == 0)
         {
             throw new RpcException(-32000, "Falta whisper.cpp o su modelo (tools/setup-audio.sh).");
         }

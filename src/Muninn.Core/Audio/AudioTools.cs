@@ -36,6 +36,29 @@ public static class AudioTools
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>
+    /// The CUDA build of whisper.cpp (<c>whisper-cuda/whisper-cli</c> next to the CPU one, see tools/setup-whisper-gpu.sh) with the library folders it needs
+    /// in <c>LD_LIBRARY_PATH</c>. Null when it is not installed or <c>MUNINN_WHISPER_GPU=0</c>.
+    /// </summary>
+    public static (string Executable, IDictionary<string, string> Environment)? WhisperGpu()
+    {
+        if (Environment.GetEnvironmentVariable("MUNINN_WHISPER_GPU") is "0" or "false")
+        {
+            return null;
+        }
+
+        var dir = Environment.GetEnvironmentVariable("MUNINN_WHISPER_CUDA") ?? Path.Combine(Root(), "whisper-cuda");
+        var exe = Path.Combine(dir, "whisper-cli");
+        if (!File.Exists(exe))
+        {
+            return null;
+        }
+
+        var libs = Environment.GetEnvironmentVariable("MUNINN_CUDA_LIBS") ?? Path.Combine(Root(), "cuda13-root", "lib");
+        var path = string.Join(':', new[] { dir, libs, Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") }.Where(p => !string.IsNullOrEmpty(p)));
+        return (exe, new Dictionary<string, string> { ["LD_LIBRARY_PATH"] = path });
+    }
+
     /// <summary>A Whisper model file (<c>ggml-small.bin</c>, <c>ggml-medium.bin</c>, <c>ggml-base.bin</c>), null when it is not installed.</summary>
     public static string? WhisperModel(string name)
     {

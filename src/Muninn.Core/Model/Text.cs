@@ -35,6 +35,15 @@ public sealed record TextSecondary
     public bool? Italic { get; init; }
 }
 
+/// <summary>Colour and timing of the words of a text, one entry per word in reading order (seconds from the start of the item).</summary>
+public sealed record TextHighlight
+{
+    public string Color { get; init; } = "#f4b24b";
+    public List<TextWord> Words { get; init; } = new();
+}
+
+public sealed record TextWord(double Start, double End);
+
 /// <summary>
 /// Entrance, exit and emphasis of a text item. Kinds are text so a template can add one without a model change:
 /// in = none, fade, slide-up, slide-down, slide-left, slide-right, typewriter, pop, blur-in, letters, words, zoom;
@@ -109,6 +118,9 @@ public sealed record TextItem
     public double Scrim { get; init; }
 
     public TextSecondary? Secondary { get; init; }
+
+    /// <summary>Karaoke: the word being said is drawn in another colour (subtitles made from speech).</summary>
+    public TextHighlight? Highlight { get; init; }
 
     // ---- placement ----
     /// <summary>Position in the frame (0..1). Horizontally it is the left edge, the centre or the right edge of the block depending on <see cref="Align"/>; vertically the top, centre or bottom of the block (top below 1/3, bottom above 2/3). The block is always kept inside the safe area.</summary>

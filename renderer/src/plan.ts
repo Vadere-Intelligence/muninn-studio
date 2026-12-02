@@ -252,6 +252,8 @@ export interface TextItem {
   barColor?: string | null;
   scrim: number;
   secondary?: TextSecondary | null;
+  /** Karaoke (subtitles): colour of the word being said and the times of every word in reading order, in seconds from the start of the item. */
+  highlight?: { color: string; words: { start: number; end: number }[] } | null;
   x: number;
   y: number;
   maxWidth: number;

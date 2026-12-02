@@ -434,8 +434,33 @@ function drawGlyphs(ctx: Ctx2D, item: TextItem, line: LaidLine, text: string, x:
   ctx.globalAlpha = 1;
 }
 
+/** Karaoke: draws the word being said again in the highlight colour, exactly over the plain one. */
+function drawLit(ctx: Ctx2D, item: TextItem, line: LaidLine, firstWord: number, t: number): void {
+  const hl = item.highlight;
+  if (!hl) {
+    return;
+  }
+  const words = line.text.split(' ');
+  let from = 0;
+  let k = firstWord;
+  for (const word of words) {
+    if (word) {
+      const w = hl.words[k];
+      if (w && t >= w.start && t < w.end) {
+        setFont(ctx, line.style);
+        const offset = from === 0 ? 0 : ctx.measureText(shown(line.text.slice(0, from), line.style)).width;
+        const saved = line.style;
+        drawGlyphs(ctx, { ...item, shadow: 0, outline: item.outline }, { ...line, style: { ...saved, color: hl.color } }, word, line.x + offset, line.baseline, 1);
+        return;
+      }
+      k++;
+    }
+    from += word.length + 1;
+  }
+}
+
 /** Draws the block of an item (box, bar, text) in its natural position on `ctx`, applying the per-letter, per-word and typewriter reveals. */
-function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: TextState): void {
+function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: TextState, t = 0): void {
   if (item.boxColor) {
     ctx.globalAlpha = Math.min(1, Math.max(0, item.boxOpacity));
     ctx.fillStyle = item.boxColor;
@@ -453,6 +478,13 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
 
   const reveal = state.chars >= 0 ? Math.floor(state.chars * layout.characters + 0.0001) : layout.characters;
   const unit = state.unit;
+  // Index of the first word of every line (the lit word is found by its place in the whole text).
+  const wordsBefore = new Map<LaidLine, number>();
+  let counted = 0;
+  for (const line of layout.lines) {
+    wordsBefore.set(line, counted);
+    counted += line.blank ? 0 : line.text.split(' ').filter(Boolean).length;
+  }
   for (const line of layout.lines) {
     if (line.blank) {
       continue;
@@ -464,6 +496,9 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
     }
     if (!unit) {
       drawGlyphs(ctx, item, line, line.text, line.x, line.baseline, 1);
+      if (item.highlight) {
+        drawLit(ctx, item, line, wordsBefore.get(line) ?? 0, t);
+      }
       continue;
     }
     // Per-unit entrance: each letter or word starts a little after the previous one and rises into place.
@@ -532,7 +567,7 @@ export function drawTexts(ctx: Ctx2D, width: number, height: number, texts: Acti
     const sc = scratchFor(width, height);
     sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
     sc.ctx.clearRect(src.x, src.y, src.w, src.h);
-    drawBlock(sc.ctx, item, layout, state);
+    drawBlock(sc.ctx, item, layout, state, active.t);
 
     const cx = layout.rect.x + layout.rect.w / 2;
     const cy = layout.rect.y + layout.rect.h / 2;
@@ -560,10 +595,11 @@ export function textLayerKey(width: number, height: number, texts: ActiveText[])
   return `${width}x${height}|` + texts.map((a) => {
     const state = textState(a.text.item, a.t, a.duration);
     // A text that follows an object moves on every frame; its baked path is part of the item, not of the key.
+    // A karaoke item changes with every word even when its animation is at rest.
     const followed = !!a.text.item.path?.length;
     const { path: _path, ...rest } = a.text.item;
     void _path;
-    return `${a.text.id}:${state.still && !followed ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
+    return `${a.text.id}:${state.still && !followed && !a.text.item.highlight ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
   }).join('|');
 }
 

@@ -45,7 +45,7 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <param name="Fps">Frame rate of the file; null keeps the project's.</param>
 /// <param name="Loudness">"file" (-16 LUFS, default) or "online" (-14 LUFS).</param>
 /// <param name="Hw">"auto" picks NVENC or VAAPI when they really work and falls back to the CPU; "nvenc" / "vaapi" force one (with the same fallback); null = CPU.</param>
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file");
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4");
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -82,6 +82,7 @@ public sealed partial class AppMethods
         rpc.Register("media.thumbnail", Thumbnail);
         rpc.Register("render.start", StartRender);
         rpc.Register("render.cancel", CancelRender);
+        rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
         RegisterGpx(rpc);
@@ -416,6 +417,21 @@ public sealed partial class AppMethods
                 throw new RpcException(-32602, $"Unknown codec '{p.Codec}': use h264 or hevc.");
             }
 
+            OutputFormat format;
+            try
+            {
+                format = OutputFormats.Find(p.Format);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new RpcException(-32602, ex.Message);
+            }
+
+            if (!OutputFormats.IsAvailable(format))
+            {
+                throw new RpcException(-32000, $"Este equipo no puede guardar en {format.Label}: falta un codificador de ffmpeg.");
+            }
+
             var target = p.Project.Output.WithResolution(p.Resolution);
             if (p.Fps is { } wantedFps)
             {
@@ -442,7 +458,7 @@ public sealed partial class AppMethods
             }
 
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
-            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = p.Hw, Crf = p.Crf, Codec = p.Codec, Loudness = loudness, FilmId = FirstFilm(project).Id };
+            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = p.Hw, Crf = p.Crf, Codec = p.Codec, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
             void Log(string line)
             {
                 var n = NormalisedLine.Match(line);
@@ -476,6 +492,11 @@ public sealed partial class AppMethods
                 _render = null;
             }
         }
+    }
+
+    private static Task<object?> ExportFormats(RpcContext ctx)
+    {
+        return Task.FromResult<object?>(new { formats = OutputFormats.All.Select(f => new { id = f.Id, label = f.Label, extension = f.Extension, hint = f.Hint, available = OutputFormats.IsAvailable(f) }) });
     }
 
     private Task<object?> CancelRender(RpcContext ctx)

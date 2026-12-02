@@ -248,6 +248,17 @@ public static class TimelineResolver
             plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item with { Path = BakePath(item.Track, clips, startFrames, first, frames, output) } });
         }
 
+        // Subtitles painted on the picture go through the same text layer (drawn above the other texts).
+        foreach (var item in Muninn.Core.Audio.SubtitleLayer.Items(film.Subtitles, output.Width, output.Height))
+        {
+            var first = (int)Math.Round(Math.Max(0, item.Start) * fps);
+            var frames = Math.Min(total - first, Math.Max(1, (int)Math.Round(item.Duration * fps)));
+            if (frames >= 1)
+            {
+                plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item });
+            }
+        }
+
         foreach (var overlay in film.Overlays)
         {
             var seconds = AnchorStart(overlay.Anchor, overlay.ClipId, overlay.Start, overlay.Duration, film, starts, duration);
