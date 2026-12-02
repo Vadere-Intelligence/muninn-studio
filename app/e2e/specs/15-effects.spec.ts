@@ -16,6 +16,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     const page = m.page;
     await m.tiles().nth(2).click();
     await page.waitForTimeout(1200);
+    await m.inspectorTab('Aspecto');
     await page.getByRole('button', { name: 'Efectos de imagen' }).click();
     await page.waitForTimeout(800);
     const tabs = page.getByRole('tablist', { name: 'Familias de efectos' }).getByRole('tab');
@@ -128,6 +129,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     await page.waitForTimeout(1200);
     const foldOpen = await page.getByRole('tab', { name: 'Mis efectos' }).count();
     if (foldOpen === 0) {
+      await m.inspectorTab('Aspecto');
       await page.getByRole('button', { name: 'Efectos de imagen' }).click();
     }
     await m.setDialogs({ shader: effect });
@@ -151,6 +153,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
           await m.tiles().nth(2).click();
           await page.waitForTimeout(900);
           if ((await page.getByTestId('fx-picker').count()) === 0) {
+            await m.inspectorTab('Aspecto');
             await page.getByRole('button', { name: 'Efectos de imagen' }).click();
           }
           await page.getByRole('tab', { name: 'Lente' }).click();
