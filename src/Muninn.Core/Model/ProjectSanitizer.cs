@@ -44,14 +44,17 @@ public static class ProjectSanitizer
         var transition = clip.Transition is { } t ? t with { Duration = Range(t.Duration, 0, duration, Math.Min(1, duration)) } : null;
         var changed = duration != clip.Duration || !ReferenceEquals(transition, clip.Transition) && transition != clip.Transition;
         var inPoint = Range(clip.In, 0, MaxSourceOffset, 0);
-        var speed = Range(clip.Speed, 0.1, 16, 1);
+        double? speed = clip.Speed is { } legacy ? Range(legacy, 0.1, 16, 1) : null;
+        var video = clip.Video is { } edit && (!double.IsFinite(edit.Speed) || edit.Speed < VideoEdit.MinSpeed || edit.Speed > VideoEdit.MaxSpeed)
+            ? edit with { Speed = Range(edit.Speed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed, 1) }
+            : clip.Video;
         var volume = Range(clip.Volume, 0, 8, 1);
-        if (!changed && inPoint == clip.In && speed == clip.Speed && volume == clip.Volume)
+        if (!changed && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
         {
             return clip;
         }
 
-        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Volume = volume };
+        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume };
     }
 
     private static AudioTrack SanitizeTrack(AudioTrack track)

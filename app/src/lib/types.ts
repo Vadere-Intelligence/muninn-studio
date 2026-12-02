@@ -32,6 +32,22 @@ export interface Transition {
   locked?: boolean;
 }
 
+export interface VideoEdit {
+  speed?: number;
+  reverse?: boolean;
+  slowQuality?: 'blend' | 'flow';
+  stabilize?: 'off' | 'soft' | 'normal' | 'strong';
+  rotate?: 0 | 90 | 180 | 270;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+  deinterlace?: boolean;
+  denoise?: 'off' | 'light' | 'strong';
+  /** Shows the frame at `in` for the whole scene (no sound). */
+  freeze?: boolean;
+  /** Speed ramp: the speed changes along the scene (2 to 8 keys, `at` 0..1 along the scene). Replaces `speed`; the scene's own sound is dropped. */
+  ramp?: { at: number; speed: number }[] | null;
+}
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video' | 'map' | 'collage';
@@ -46,11 +62,11 @@ export interface Clip {
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;
-  /** Video speed: 1 normal, 0.25 slow motion, 4 fast. */
+  /** Video only: speed, direction, stabilisation, freeze, turn and clean-up chosen by hand. The one set of video fields. */
+  video?: VideoEdit | null;
+  /** Legacy flat fields of older project files (lot 6d): read through `editOf`, moved into `video` by the first edit and by the server. */
   speed?: number;
-  /** Steadies a shaky video (vid.stab). */
   stabilize?: boolean;
-  /** Freezes the picture at `in` for the whole scene (no sound). */
   freeze?: boolean;
   locked?: boolean;
   durationLocked?: boolean;

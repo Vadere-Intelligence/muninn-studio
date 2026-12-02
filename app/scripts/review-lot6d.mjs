@@ -204,23 +204,34 @@ const vclip = () => film().tracks.visual.find((c) => c.kind === 'video');
 console.log('video clip', JSON.stringify({ id: vclip().id, in: vclip().in, duration: vclip().duration }));
 await shots4('d-01-video-selected');
 
-// ---- speed ----
+// ---- speed (the unified "Herramientas de vídeo": one slider, steps 0,25 0,5 0,75 1 1,5 2 4 8 16) ----
 if (want('speed')) {
-  const group = page.getByRole('group', { name: 'Velocidad del vídeo' });
-  check('the video panel offers speeds', (await group.count()) > 0);
+  const tools = page.getByTestId('video-tools');
+  await tools.getByText('Velocidad', { exact: true }).click();
+  const slider = page.getByRole('slider', { name: 'Velocidad' });
+  check('the video panel offers speeds', (await slider.count()) > 0);
+  const speedOf = () => vclip().video?.speed ?? vclip().speed ?? 1;
   const durBefore = vclip().duration;
-  await group.getByRole('button', { name: '0,5×' }).click();
+  await slider.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
   await settle('speed 0.5');
-  check('speed 0,5× is saved', vclip().speed === 0.5, `speed ${vclip().speed}, duration ${durBefore} -> ${vclip().duration}`);
+  check('speed 0,5× is saved', speedOf() === 0.5, `speed ${speedOf()}, duration ${durBefore} -> ${vclip().duration}`);
   await shot('d-02-speed-half-1280x720');
-  await group.getByRole('button', { name: '2×' }).click();
+  await slider.focus();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ArrowRight');
+  }
   await settle('speed 2');
-  check('speed 2× is saved', vclip().speed === 2);
-  await group.getByRole('button', { name: '1×' }).click();
+  check('speed 2× is saved', speedOf() === 2);
+  await slider.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
   await settle('speed 1');
   await page.getByRole('switch', { name: 'Congelar la imagen' }).click();
   await settle('freeze');
-  check('freeze frame is saved', vclip().freeze === true);
+  check('freeze frame is saved', (vclip().video?.freeze ?? vclip().freeze) === true);
+  check('the flat lot 6d fields are gone', vclip().freeze === undefined && vclip().speed === undefined && vclip().stabilize === undefined);
   await shot('d-03-freeze-1280x720');
   await page.getByRole('switch', { name: 'Congelar la imagen' }).click();
   await settle('unfreeze');

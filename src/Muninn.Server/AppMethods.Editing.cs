@@ -40,6 +40,7 @@ public sealed partial class AppMethods
         RegisterText(rpc);
         RegisterOverlay(rpc);
         RegisterShaders(rpc);
+        RegisterVideo(rpc);
     }
 
     private static string CleanTitle(string file)

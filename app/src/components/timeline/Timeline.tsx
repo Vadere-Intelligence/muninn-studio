@@ -1,4 +1,5 @@
 import { PARTICLE_STYLES } from 'muninn-renderer';
+import { speedOf } from '@/lib/clipSpeed';
 import { Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight } from 'lucide-react';
 import type { PlanOverlay, PlanText, RenderPlan } from 'muninn-renderer';
 import * as React from 'react';
@@ -670,7 +671,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
       if (isVideo) {
         void mediaInfo(clip.source).then((i) => (source = i.duration > 0 ? i.duration : null)).catch(() => undefined);
       }
-      const speed = clip.speed ?? 1;
+      const speed = speedOf(clip);
       const guides = guidesFor(new Set());
       const shownEnd = span.end - (clip.transition?.duration ?? 0) / 2;
       const shownStart = span.start + (span.index > 0 ? (film.tracks.visual[span.index - 1]?.transition?.duration ?? 0) / 2 : 0);
@@ -900,7 +901,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   // ---- wave items ----
   const musicWaves = useMemo<WaveItem[]>(() => songSpans.map(({ s, i, start, end }) => ({ key: `m${i}`, start, end, file: s.file, from: s.in ?? 0, span: s.duration, color: TRACK_COLOR.music! })), [songSpans]);
   const originalWaves = useMemo<WaveItem[]>(
-    () => originalSpans.map(({ clip, start, end }) => ({ key: clip.id, start, end, file: clip.source, from: clip.in ?? 0, span: (end - start) * (clip.speed ?? 1), color: TRACK_COLOR.original!, muted: (clip.volume ?? 1) <= 0 })),
+    () => originalSpans.map(({ clip, start, end }) => ({ key: clip.id, start, end, file: clip.source, from: clip.in ?? 0, span: (end - start) * speedOf(clip), color: TRACK_COLOR.original!, muted: (clip.volume ?? 1) <= 0 })),
     [originalSpans],
   );
   const clipWaves = useCallback(

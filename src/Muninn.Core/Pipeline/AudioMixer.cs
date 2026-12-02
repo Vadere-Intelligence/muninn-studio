@@ -69,7 +69,7 @@ public static class AudioMixer
     public static bool HasOriginalSound(Film film)
     {
         var audible = Audible(film).ToList();
-        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && (film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0 && !c.Freeze) || film.Overlays.Any(o => IsAudibleOverlay(o, "original"))))
+        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && (film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0 && Media.VideoFx.AudioFilter(c) is not null) || film.Overlays.Any(o => IsAudibleOverlay(o, "original"))))
             || (audible.Any(t => t.Kind == AudioTrackKind.Effects) && film.Overlays.Any(o => IsAudibleOverlay(o, "effects")))
             || audible.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
     }
@@ -197,7 +197,9 @@ public static class AudioMixer
         if (originalTrack is not null)
         {
             var labels = new List<string>();
-            var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0 && !p.First.Freeze).ToList();
+            var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null))
+                .Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0 && Media.VideoFx.AudioFilter(p.First) is not null)
+                .ToList();
             var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance, originalTrack.Eq);
             foreach (var (clip, planned) in clips)
             {
@@ -207,9 +209,10 @@ public static class AudioMixer
                 var volume = clip.Volume * originalTrack.Volume;
                 var label = $"o{labels.Count}";
                 var fade = Math.Min(0.2, duration / 4);
-                var speed = Math.Clamp(clip.Speed, 0.25, 4);
+                var speed = Media.VideoFx.SpeedOf(clip);
+                var tempo = Media.VideoFx.AudioFilter(clip);
                 filters.Add(
-                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,{Normalise},{Chain(Tempo(speed), clean, $"volume={F(volume)}")}," +
+                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,{(string.IsNullOrEmpty(tempo) ? string.Empty : tempo + ",")}{Normalise},{Chain(clean, $"volume={F(volume)}")}," +
                     $"afade=t=in:d={F(fade)},afade=t=out:st={F(duration - fade)}:d={F(fade)},adelay={delay}|{delay}[{label}]");
                 labels.Add(label);
             }

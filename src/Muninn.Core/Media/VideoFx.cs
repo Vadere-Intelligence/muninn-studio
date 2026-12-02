@@ -1,0 +1,542 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Muninn.Core.Model;
+using Muninn.Core.Processing;
+
+namespace Muninn.Core.Media;
+
+/// <summary>What has to exist before a video clip can be normalised: whether the file is interlaced and the stabiliser's motion analysis.</summary>
+/// <param name="Interlaced">The source is flagged interlaced and the clip asks for it to be cleaned.</param>
+/// <param name="StabilizeFile">Motion analysis (vid.stab <c>.trf</c>) of the clip's part of the source, when it is stabilised.</param>
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile)
+{
+    public static VideoPrep None { get; } = new(false, null);
+}
+
+/// <summary>
+/// Everything about the hand edits of a video clip that is not drawing: the speed and duration maths, the ffmpeg filter graph, the audio chain and the
+/// cached stabiliser analysis. The picture of an edited clip is made by <see cref="VideoNormalizer"/> and the preview with these filters, so the
+/// editor plays exactly what the export renders.
+/// </summary>
+public static class VideoFx
+{
+    private const string StabilizeVersion = "vs1";
+    private static readonly ConcurrentDictionary<string, bool> InterlacedCache = new(StringComparer.Ordinal);
+
+    private static string F(double v)
+    {
+        return v.ToString("0.######", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The edits of a clip, with the legacy flat fields of older project files read through (see <see cref="Clip.Speed"/>).</summary>
+    public static VideoEdit EditOf(Clip clip)
+    {
+        var edit = clip.Video ?? new VideoEdit();
+        if (clip.Speed is { } legacySpeed && Math.Abs(edit.Speed - 1) < 1e-9 && Math.Abs(legacySpeed - 1) > 1e-3 && legacySpeed > 0)
+        {
+            edit = edit with { Speed = Math.Clamp(legacySpeed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed) };
+        }
+
+        if (clip.Stabilize == true && edit.Stabilize == StabilizeLevel.Off)
+        {
+            edit = edit with { Stabilize = StabilizeLevel.Normal };
+        }
+
+        if (clip.Freeze == true && !edit.Freeze)
+        {
+            edit = edit with { Freeze = true };
+        }
+
+        return edit;
+    }
+
+    /// <summary>Moves the legacy flat fields into <see cref="Clip.Video"/> (so a project has one set of fields).</summary>
+    public static Clip Migrated(Clip clip)
+    {
+        if (clip.Speed is null && clip.Stabilize is null && clip.Freeze is null)
+        {
+            return clip;
+        }
+
+        var edit = EditOf(clip);
+        return clip with { Speed = null, Stabilize = null, Freeze = null, Video = edit.IsDefault ? null : edit };
+    }
+
+    public static bool IsFrozen(Clip clip)
+    {
+        return clip.Kind == ClipKind.Video && EditOf(clip).Freeze;
+    }
+
+    /// <summary>Seconds of source that go by per second of film: 0 when the picture is frozen.</summary>
+    public static double SourceRate(Clip clip)
+    {
+        return IsFrozen(clip) ? 0 : SpeedOf(clip);
+    }
+
+    /// <summary>The speed of a scene: the constant one, or the mean of its ramp (what decides how much of the source it consumes).</summary>
+    public static double SpeedOf(Clip clip)
+    {
+        var edit = EditOf(clip);
+        return RampOf(edit) is { } ramp ? Math.Clamp(MeanSpeed(ramp), VideoEdit.MinSpeed, VideoEdit.MaxSpeed) : Math.Clamp(edit.Speed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed);
+    }
+
+    /// <summary>Pieces the ramp is cut into for ffmpeg: each runs at the mean of the curve over it (a smooth curve to the eye, one setpts expression for the filter).</summary>
+    public const int RampSteps = 12;
+
+    /// <summary>Longest ramp the model accepts (the app offers four keys).</summary>
+    public const int MaxRampKeys = 8;
+
+    /// <summary>The ramp of an edit, cleaned: at least two keys, times in 0..1 and increasing, the first at 0 and the last at 1, speeds between the limits. Null when there is no usable ramp (or the picture is frozen).</summary>
+    public static IReadOnlyList<SpeedKey>? RampOf(VideoEdit edit)
+    {
+        if (edit.Freeze || edit.Ramp is not { Count: >= 2 } raw)
+        {
+            return null;
+        }
+
+        var keys = new List<SpeedKey>();
+        foreach (var k in raw.Take(MaxRampKeys).Select(k => new SpeedKey(Math.Clamp(k.At, 0, 1), Math.Clamp(k.Speed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed))).OrderBy(k => k.At))
+        {
+            if (keys.Count > 0 && k.At - keys[^1].At < 1e-3)
+            {
+                keys[^1] = k with { At = keys[^1].At };
+                continue;
+            }
+
+            keys.Add(k);
+        }
+
+        if (keys.Count < 2)
+        {
+            return null;
+        }
+
+        keys[0] = keys[0] with { At = 0 };
+        keys[^1] = keys[^1] with { At = 1 };
+        return keys;
+    }
+
+    /// <summary>Speed of a ramp at <paramref name="u"/> (0..1 along the scene), linear between keys.</summary>
+    public static double RampSpeedAt(IReadOnlyList<SpeedKey> keys, double u)
+    {
+        u = Math.Clamp(u, 0, 1);
+        for (var i = 1; i < keys.Count; i++)
+        {
+            if (u <= keys[i].At)
+            {
+                var span = keys[i].At - keys[i - 1].At;
+                var k = span <= 1e-9 ? 1 : (u - keys[i - 1].At) / span;
+                return keys[i - 1].Speed + ((keys[i].Speed - keys[i - 1].Speed) * k);
+            }
+        }
+
+        return keys[^1].Speed;
+    }
+
+    /// <summary>The area under the speed curve from the start to <paramref name="u"/>: the fraction of the scene's duration, in source seconds per timeline second, that the picture has advanced by then.</summary>
+    public static double RampIntegral(IReadOnlyList<SpeedKey> keys, double u)
+    {
+        u = Math.Clamp(u, 0, 1);
+        double area = 0;
+        for (var i = 1; i < keys.Count && keys[i - 1].At < u; i++)
+        {
+            var end = Math.Min(u, keys[i].At);
+            area += (keys[i - 1].Speed + RampSpeedAt(keys, end)) / 2 * (end - keys[i - 1].At);
+        }
+
+        return area;
+    }
+
+    public static double MeanSpeed(IReadOnlyList<SpeedKey> keys)
+    {
+        return RampIntegral(keys, 1);
+    }
+
+    /// <summary>The <c>setpts</c> expression that moves every source frame to the moment it has on the timeline (the inverse of the ramp: a frame at source second <c>T</c> shows at <c>tau(T)</c>). Piecewise linear, <see cref="RampSteps"/> pieces.</summary>
+    public static string RampSetpts(IReadOnlyList<SpeedKey> keys, double duration)
+    {
+        var step = duration / RampSteps;
+        var speeds = new double[RampSteps];
+        var starts = new double[RampSteps + 1];
+        for (var i = 0; i < RampSteps; i++)
+        {
+            double u0 = (double)i / RampSteps;
+            double u1 = (double)(i + 1) / RampSteps;
+            speeds[i] = Math.Max(1e-3, (RampIntegral(keys, u1) - RampIntegral(keys, u0)) / (u1 - u0));
+            starts[i + 1] = starts[i] + (step * speeds[i]);
+        }
+
+        const string T = "((PTS-STARTPTS)*TB)";
+        var expr = $"{F(step * (RampSteps - 1))}+({T}-{F(starts[RampSteps - 1])})/{F(speeds[RampSteps - 1])}";
+        for (var i = RampSteps - 2; i >= 0; i--)
+        {
+            expr = $"if(lt({T},{F(starts[i + 1])}),{F(step * i)}+({T}-{F(starts[i])})/{F(speeds[i])},{expr})";
+        }
+
+        return $"setpts='({expr})/TB'";
+    }
+
+    /// <summary>True when the clip does anything other than play the source as filmed.</summary>
+    public static bool IsEdited(Clip clip)
+    {
+        return clip.Kind == ClipKind.Video && !EditOf(clip).IsDefault;
+    }
+
+    /// <summary>Size of the picture after the clip's own rotation (a quarter turn swaps width and height).</summary>
+    public static (int Width, int Height) DisplaySize(Clip clip)
+    {
+        var turned = EditOf(clip).Rotate is 90 or 270;
+        return turned ? (clip.SourceHeight, clip.SourceWidth) : (clip.SourceWidth, clip.SourceHeight);
+    }
+
+    /// <summary>Second of the source file that is on screen <paramref name="offset"/> seconds after the scene begins (the picture of a scene starts at the scene's start, transitions included).</summary>
+    public static double SourceTimeAt(Clip clip, double offset)
+    {
+        var local = Math.Clamp(offset, 0, clip.Duration);
+        var edit = EditOf(clip);
+        if (edit.Freeze)
+        {
+            return clip.In;
+        }
+
+        if (RampOf(edit) is { } ramp)
+        {
+            var u = edit.Reverse ? 1 - (local / Math.Max(1e-6, clip.Duration)) : local / Math.Max(1e-6, clip.Duration);
+            return clip.In + (clip.Duration * RampIntegral(ramp, u));
+        }
+
+        return edit.Reverse ? clip.In + ((clip.Duration - local) * SpeedOf(clip)) : clip.In + (local * SpeedOf(clip));
+    }
+
+    /// <summary>Seconds of the source a clip uses when it shows <paramref name="visibleSeconds"/> on the timeline.</summary>
+    public static double SourceSeconds(Clip clip, double visibleSeconds)
+    {
+        return visibleSeconds * SpeedOf(clip);
+    }
+
+    /// <summary>Timeline seconds a part of the source of <paramref name="sourceSeconds"/> takes at the given speed.</summary>
+    public static double VisibleSeconds(double sourceSeconds, double speed)
+    {
+        return sourceSeconds / Math.Clamp(speed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed);
+    }
+
+    /// <summary>Longest visible length a clip can have before it runs out of source (after its in point, at <paramref name="speed"/>).</summary>
+    public static double MaxVisibleSeconds(double sourceDuration, double inPoint, double speed)
+    {
+        return VisibleSeconds(Math.Max(0, sourceDuration - inPoint), speed);
+    }
+
+    /// <summary>New visible length when the speed changes: the same part of the source stays on screen (so 4 s at 1x become 8 s at 0.5x), limited by what the source has.</summary>
+    public static double VisibleAfterSpeedChange(double visible, double oldSpeed, double newSpeed, double sourceDuration, double inPoint)
+    {
+        var wanted = visible * Math.Clamp(oldSpeed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed) / Math.Clamp(newSpeed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed);
+        return Math.Max(0.5, sourceDuration > 0 ? Math.Min(wanted, MaxVisibleSeconds(sourceDuration, inPoint, newSpeed)) : wanted);
+    }
+
+    /// <summary>Seconds of source the picture of a clip needs for <paramref name="frames"/> output frames. Forward clips read a little extra (the filters look ahead); reversed ones read exactly their window.</summary>
+    public static double WindowSeconds(Clip clip, int frames, Fps fps)
+    {
+        if (EditOf(clip).Freeze)
+        {
+            return 1.0;
+        }
+
+        var exact = frames / fps.Value * SpeedOf(clip);
+        return EditOf(clip).Reverse ? exact : exact + 1.0;
+    }
+
+    /// <summary>Audio filters of this clip's original sound: reverse and tempo (<see cref="Pipeline.AudioMixer.Tempo"/> chains <c>atempo</c> steps). Empty = unchanged; <c>null</c> = the sound is dropped (frozen picture, or faster than 4x).</summary>
+    public static string? AudioFilter(Clip clip)
+    {
+        var edit = EditOf(clip);
+        var speed = SpeedOf(clip);
+        if (edit.Freeze || speed > 4 || RampOf(edit) is not null)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (edit.Reverse)
+        {
+            parts.Add("areverse");
+        }
+
+        if (Pipeline.AudioMixer.Tempo(speed) is { Length: > 0 } tempo)
+        {
+            parts.Add(tempo);
+        }
+
+        return string.Join(',', parts);
+    }
+
+    /// <summary>The picture filters that come before the stabiliser: HDR to SDR and deinterlacing. The analysis and the transform both start with them, so their frames agree.</summary>
+    public static List<string> PrefixFilters(Clip clip, bool interlaced)
+    {
+        var filters = new List<string>();
+        if (clip.Hdr)
+        {
+            filters.Add("zscale=t=linear:npl=100");
+            filters.Add("format=gbrpf32le");
+            filters.Add("zscale=p=bt709");
+            filters.Add("tonemap=tonemap=hable:desat=0");
+            filters.Add("zscale=t=bt709:m=bt709:r=tv");
+        }
+
+        if (interlaced && EditOf(clip).Deinterlace)
+        {
+            filters.Add("yadif=mode=0:deint=interlaced");
+        }
+
+        return filters;
+    }
+
+    public static int SmoothingFrames(StabilizeLevel level)
+    {
+        return level switch
+        {
+            StabilizeLevel.Soft => 8,
+            StabilizeLevel.Strong => 30,
+            _ => 15,
+        };
+    }
+
+    internal static string EscapeFilterPath(string path)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in path)
+        {
+            if (ch is '\\' or ':' or '\'' or ',' or '[' or ']' or ';' or '=')
+            {
+                sb.Append('\\');
+            }
+
+            sb.Append(ch);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>The whole ffmpeg <c>-vf</c> chain of an edited video clip (HDR to SDR, stabilise, clean up, turn, change speed, constant frame rate, scale, pad).</summary>
+    public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null)
+    {
+        prep ??= VideoPrep.None;
+        var edit = EditOf(clip);
+        var filters = PrefixFilters(clip, prep.Interlaced);
+        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze && prep.StabilizeFile is { } trf)
+        {
+            filters.Add("format=yuv420p");
+            filters.Add($"vidstabtransform=input={EscapeFilterPath(trf)}:smoothing={SmoothingFrames(edit.Stabilize)}:optzoom=1:zoom=0:interpol=bicubic");
+            filters.Add("unsharp=5:5:0.6:3:3:0.3");
+        }
+
+        switch (edit.Denoise)
+        {
+            case DenoiseLevel.Light:
+                filters.Add("hqdn3d=2:1.5:3:2.5");
+                break;
+            case DenoiseLevel.Strong:
+                filters.Add("hqdn3d=5:4:8:6");
+                break;
+        }
+
+        switch (((edit.Rotate % 360) + 360) % 360)
+        {
+            case 90:
+                filters.Add("transpose=1");
+                break;
+            case 180:
+                filters.Add("hflip");
+                filters.Add("vflip");
+                break;
+            case 270:
+                filters.Add("transpose=2");
+                break;
+        }
+
+        if (edit.FlipHorizontal)
+        {
+            filters.Add("hflip");
+        }
+
+        if (edit.FlipVertical)
+        {
+            filters.Add("vflip");
+        }
+
+        var speed = edit.Freeze ? 1 : SpeedOf(clip);
+        var rate = $"{output.Fps.Num}/{output.Fps.Den}";
+        var color = "out_color_matrix=bt709:out_range=tv";
+        void Scale()
+        {
+            if (clip.Fit == FitMode.Cover)
+            {
+                filters.Add($"scale={output.Width}:{output.Height}:force_original_aspect_ratio=increase:{color}:flags=lanczos");
+                filters.Add($"crop={output.Width}:{output.Height}");
+            }
+            else
+            {
+                filters.Add($"scale={output.Width}:{output.Height}:force_original_aspect_ratio=decrease:force_divisible_by=2:{color}:flags=lanczos");
+            }
+        }
+
+        string Interpolate()
+        {
+            // Preview sizes use the lighter motion search (about 2.5 times faster), the export the full one.
+            var flow = output.Width <= 1280 ? "mi_mode=mci:mc_mode=obmc:me_mode=bilat:me=epzs:vsbmc=0" : "mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1";
+            return edit.SlowQuality == SlowMotionQuality.Flow ? $"minterpolate=fps={rate}:{flow}" : $"minterpolate=fps={rate}:mi_mode=blend";
+        }
+
+        var ramp = RampOf(edit);
+        if (edit.Freeze)
+        {
+            // One frame, then the last frame is held by tpad below.
+            filters.Add("trim=end_frame=1");
+            filters.Add("setpts=PTS-STARTPTS");
+            filters.Add($"fps={rate}");
+            Scale();
+        }
+        else if (ramp is not null)
+        {
+            // Speed ramp: every source frame moves to the moment the curve gives it; where the video slows down the frames in between are made.
+            if (ramp.Min(k => k.Speed) < 0.95)
+            {
+                Scale();
+                filters.Add(RampSetpts(ramp, clip.Duration));
+                filters.Add(Interpolate());
+            }
+            else
+            {
+                filters.Add(RampSetpts(ramp, clip.Duration));
+                filters.Add($"fps={rate}");
+                Scale();
+            }
+        }
+        else if (speed < 0.95)
+        {
+            // Slow motion: scale first (cheaper), stretch time, then make the frames in between.
+            Scale();
+            filters.Add($"setpts=PTS/{F(speed)}");
+            filters.Add(Interpolate());
+        }
+        else if (speed > 1.05)
+        {
+            // Fast motion: drop frames first, so only the ones that stay are scaled.
+            filters.Add($"setpts=PTS/{F(speed)}");
+            filters.Add($"fps={rate}");
+            Scale();
+        }
+        else
+        {
+            filters.Add($"fps={rate}");
+            Scale();
+        }
+
+        if (edit.Reverse && !edit.Freeze)
+        {
+            filters.Add("reverse");
+        }
+
+        filters.Add("setsar=1");
+        filters.Add("format=yuv420p");
+        filters.Add("tpad=stop=-1:stop_mode=clone");
+        return string.Join(',', filters);
+    }
+
+    /// <summary>ffmpeg input options for the part of the source a clip uses (plus how long to read when the clip is edited).</summary>
+    public static List<string> InputArgs(Clip clip, int frames, Fps fps)
+    {
+        var args = new List<string> { "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture) };
+        if (IsEdited(clip))
+        {
+            args.Add("-t");
+            args.Add(WindowSeconds(clip, frames, fps).ToString("F3", CultureInfo.InvariantCulture));
+        }
+
+        args.Add("-i");
+        args.Add(clip.Source);
+        return args;
+    }
+
+    /// <summary>True when ffprobe says the first video stream is interlaced (top or bottom field first). Cached per file.</summary>
+    public static async Task<bool> IsInterlacedAsync(string source, CancellationToken ct)
+    {
+        var info = new FileInfo(source);
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (InterlacedCache.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        var result = await ProcessRunner.RunAsync("ffprobe", new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=field_order", "-of", "csv=p=0", source }, cancellationToken: ct).ConfigureAwait(false);
+        var order = result.StdOut.Trim();
+        var interlaced = result.ExitCode == 0 && order is "tt" or "bb" or "tb" or "bt";
+        InterlacedCache[key] = interlaced;
+        return interlaced;
+    }
+
+    /// <summary>Seconds of the source the stabiliser analyses for a clip: its current need plus a margin, rounded up to 5 s so small trims reuse the analysis.</summary>
+    public static double AnalysisSeconds(Clip clip)
+    {
+        var need = (clip.Duration * SpeedOf(clip)) + 2.5;
+        return Math.Ceiling(need / 5) * 5;
+    }
+
+    /// <summary>Cache path of the stabiliser analysis of a clip (depends on the file, where the clip starts, the length analysed and the filters before it; not on the strength).</summary>
+    public static string StabilizeFilePath(Clip clip, bool interlaced, string cacheDir)
+    {
+        var info = new FileInfo(clip.Source);
+        var text = $"{StabilizeVersion}|{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{F(AnalysisSeconds(clip))}|{string.Join(',', PrefixFilters(clip, interlaced))}";
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..20];
+        return Path.Combine(cacheDir, "stabilize", key + ".trf");
+    }
+
+    /// <summary>Makes what the clip needs before its picture is built: interlace check and, for a stabilised clip, the (cached) motion analysis.</summary>
+    public static async Task<VideoPrep> PrepareAsync(Clip clip, string cacheDir, CancellationToken ct)
+    {
+        if (clip.Kind != ClipKind.Video)
+        {
+            return VideoPrep.None;
+        }
+
+        var edit = EditOf(clip);
+
+        // Interlaced footage (old camcorders, TV recordings) is cleaned on its own, whether or not the clip has other edits.
+        var interlaced = edit.Deinterlace && await IsInterlacedAsync(clip.Source, ct).ConfigureAwait(false);
+        string? trf = null;
+        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze)
+        {
+            trf = StabilizeFilePath(clip, interlaced, cacheDir);
+            if (!File.Exists(trf))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(trf)!);
+                var partial = trf + "." + Environment.CurrentManagedThreadId + ".part";
+                try
+                {
+                    var chain = PrefixFilters(clip, interlaced);
+                    chain.Add("format=yuv420p");
+                    chain.Add($"vidstabdetect=shakiness=6:accuracy=12:result={EscapeFilterPath(partial)}");
+                    await ProcessRunner.RunCheckedAsync(
+                        "ffmpeg",
+                        new[]
+                        {
+                            "-v", "error", "-y", "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture), "-t", F(AnalysisSeconds(clip)), "-i", clip.Source,
+                            "-an", "-sn", "-vf", string.Join(',', chain), "-f", "null", "-",
+                        },
+                        cancellationToken: ct).ConfigureAwait(false);
+                    File.Move(partial, trf, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(partial))
+                    {
+                        File.Delete(partial);
+                    }
+                }
+            }
+        }
+
+        return new VideoPrep(interlaced, trf);
+    }
+}

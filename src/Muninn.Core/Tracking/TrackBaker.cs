@@ -120,7 +120,7 @@ public static class TrackBaker
         }
 
         var keyframes = track.Keyframes.OrderBy(k => k.T).ToList();
-        var speed = clip.Freeze ? 0 : Math.Clamp(clip.Speed, 0.25, 4);
+        var speed = Media.VideoFx.SourceRate(clip);
         var sigma = Math.Clamp(track.Smoothing, 0, 1) * MaxSmoothSeconds * fps;
         var margin = sigma < 0.05 ? 0 : (int)Math.Ceiling(sigma * 3);
         var count = frames + margin * 2;

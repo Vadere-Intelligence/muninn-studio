@@ -160,7 +160,7 @@ public sealed class VideoAnalyzer : IDisposable
     }
 
     /// <summary>Global translation by block matching on the central region (+/- 6 px).</summary>
-    private static (int dx, int dy) EstimateShift(float[] prev, float[] cur)
+    internal static (int dx, int dy) EstimateShift(float[] prev, float[] cur)
     {
         const int range = 6;
         const int margin = 8;

@@ -61,6 +61,24 @@ public static class ProjectEditor
             clips[i] = clip with { Transition = transition };
         }
 
+        // Lot 6d projects kept speed, stabilise and freeze as flat fields: one set of fields now.
+        for (var i = 0; i < clips.Count; i++)
+        {
+            clips[i] = Media.VideoFx.Migrated(clips[i]);
+        }
+
+        // A video turned a quarter turn is framed by its new shape.
+        var outputRatio = (double)project.Output.Width / Math.Max(1, project.Output.Height);
+        for (var i = 0; i < clips.Count; i++)
+        {
+            if (clips[i].Kind == ClipKind.Video && clips[i].Video is { Rotate: not 0 })
+            {
+                var (w, h) = Media.VideoFx.DisplaySize(clips[i]);
+                var fit = Math.Abs(((double)w / Math.Max(1, h) / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;
+                clips[i] = clips[i] with { Fit = fit };
+            }
+        }
+
         var intro = film.Intro;
         var introHalf = intro is { Active: true } ? (intro.Transition?.Duration ?? 0) / 2 : 0;
         if (durations is not null)

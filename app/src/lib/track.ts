@@ -1,3 +1,4 @@
+import { sourceRate } from './clipSpeed';
 import type { TrackKeyframe, TrackPoint, TrackSpec } from 'muninn-renderer';
 import type { Clip } from './types';
 
@@ -36,14 +37,14 @@ export function sampleKeyframes(keyframes: readonly TrackKeyframe[], t: number):
 }
 
 /** Seconds of the source (counted from the track's `sourceIn`) that the film shows `local` seconds after the scene starts. */
-export function sourceOffset(clip: Pick<Clip, 'in' | 'speed' | 'freeze'>, track: Pick<TrackSpec, 'sourceIn'>, local: number): number {
-  const speed = clip.freeze ? 0 : (clip.speed ?? 1);
+export function sourceOffset(clip: Pick<Clip, 'in' | 'video' | 'speed' | 'stabilize' | 'freeze'>, track: Pick<TrackSpec, 'sourceIn'>, local: number): number {
+  const speed = sourceRate(clip);
   return (clip.in ?? 0) - track.sourceIn + Math.max(0, local) * speed;
 }
 
 /** Second of the source file that is on screen `local` seconds after the scene starts (for asking for a still frame). */
-export function sourceSecond(clip: Pick<Clip, 'in' | 'speed' | 'freeze'>, local: number): number {
-  const speed = clip.freeze ? 0 : (clip.speed ?? 1);
+export function sourceSecond(clip: Pick<Clip, 'in' | 'video' | 'speed' | 'stabilize' | 'freeze'>, local: number): number {
+  const speed = sourceRate(clip);
   return Math.max(0, (clip.in ?? 0) + Math.max(0, local) * speed);
 }
 

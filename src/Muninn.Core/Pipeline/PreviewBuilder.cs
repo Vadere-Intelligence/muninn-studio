@@ -235,26 +235,31 @@ public static class PreviewBuilder
     {
         var dir = System.IO.Path.Combine(cacheDir, "video-proxies");
         Directory.CreateDirectory(dir);
-        var filter = VideoNormalizer.BuildFilter(clip, preview, await VideoStabilizer.EnsureAsync(clip, cacheDir, ct).ConfigureAwait(false));
+        var prep = await VideoFx.PrepareAsync(clip, cacheDir, ct).ConfigureAwait(false);
+        var filter = VideoNormalizer.BuildFilter(clip, preview, prep);
         // The key does not hold the length: a clip that gets shorter or longer after an edit reuses a proxy that already has enough frames.
-        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}");
+        // A reversed clip is the exception: its picture starts at the end of its window, so the length is part of what it shows.
+        var reversed = VideoFx.IsEdited(clip) && VideoFx.EditOf(clip) is { Reverse: true, Freeze: false };
+        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}{(reversed ? "|r" + frames : string.Empty)}");
         var file = ExistingProxy(dir, key, frames);
         if (file is null)
         {
             // A little extra, so small length changes (the retimer moves cuts by fractions of a second) keep hitting the cache.
-            var wanted = frames + (int)Math.Ceiling(preview.Fps.Value * 1.5);
+            var wanted = reversed ? frames : frames + (int)Math.Ceiling(preview.Fps.Value * 1.5);
             file = System.IO.Path.Combine(dir, $"{key}.f{wanted}.mp4");
             var partial = System.IO.Path.Combine(dir, $"{key}.f{wanted}.part.mp4");
+            var args = new List<string> { "-v", "error", "-y" };
+            args.AddRange(VideoFx.InputArgs(clip, wanted, preview.Fps));
+            args.AddRange(new[]
+            {
+                "-an", "-sn", "-vf", filter, "-frames:v", wanted.ToString(CultureInfo.InvariantCulture),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "12", "-pix_fmt", "yuv420p",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                "-movflags", "+faststart", "-f", "mp4", partial,
+            });
             await ProcessRunner.RunCheckedAsync(
                 "ffmpeg",
-                new[]
-                {
-                    "-v", "error", "-y", "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture), "-i", clip.Source,
-                    "-an", "-sn", "-vf", filter, "-frames:v", wanted.ToString(CultureInfo.InvariantCulture),
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "12", "-pix_fmt", "yuv420p",
-                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-                    "-movflags", "+faststart", "-f", "mp4", partial,
-                },
+                args,
                 cancellationToken: ct).ConfigureAwait(false);
             File.Move(partial, file, overwrite: true);
         }

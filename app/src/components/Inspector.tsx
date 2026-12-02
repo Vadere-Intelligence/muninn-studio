@@ -17,9 +17,9 @@ import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
 import { Section, SecondsLock, Shell, SummaryFold, TabbedShell, useRememberedTab } from '@/components/inspector/parts';
-import { SpeedSection } from '@/components/inspector/SpeedSection';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
+import { VideoTools } from '@/components/inspector/VideoTools';
 import type { Selection } from '@/components/Storyboard';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -32,6 +32,7 @@ import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
+import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Project, Style, TimeSetting } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -63,7 +64,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, live }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook }): React.JSX.Element | null {
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -165,11 +166,11 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
             source={first.source}
             total={info.duration}
             start={first.in ?? 0}
-            length={first.freeze ? Math.min(visible, 1) : visible * (first.speed ?? 1)}
+            length={isFrozen(first) ? Math.min(visible, 1) : visible * speedOf(first)}
             onCommit={(start, length) => {
               edit(
                 (p) => mapClip(p, first.id, (c) => ({ ...c, in: start, durationLocked: true })),
-                { kind: 'update', options: { durations: { [first.id]: first.freeze ? visible : length / (first.speed ?? 1) } } },
+                { kind: 'update', options: { durations: { [first.id]: isFrozen(first) ? visible : length / speedOf(first) } } },
               );
             }}
           />
@@ -177,20 +178,12 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
           <div className="h-14 animate-pulse rounded-lg bg-raised" />
         )}
       </Section>
-      <SpeedSection
+      <VideoTools
+        session={session}
         clip={first}
         visible={visible}
-        onChange={(change) => {
-          if (change.speed !== undefined && !first.freeze) {
-            // The same stretch of video, slower or faster: the scene gets longer or shorter (never past the end of the file).
-            const room = info && info.duration > 0 ? (info.duration - (first.in ?? 0)) / change.speed : Infinity;
-            const seconds = Math.max(0.5, Math.min((visible * (first.speed ?? 1)) / change.speed, room));
-            edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change, durationLocked: true })), { kind: 'update', options: { durations: { [first.id]: Math.round(seconds * 10) / 10 } } });
-          } else {
-            edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change })), { kind: 'update' });
-          }
-        }}
-        onLength={setLength.bind(null, [first.id])}
+        sourceDuration={info?.duration ?? 0}
+        playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
       />
       <Section title="Encuadre" hint="Acerca la imagen del vídeo o la mueve despacio.">
         <Segmented
@@ -205,7 +198,7 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
-      {first.hasAudio && !first.freeze ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
+      {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
     </>
   ) : (
     <>
@@ -567,7 +560,7 @@ export function Inspector({ session, selection, settingsOpen, autoKenBurns, onCl
     return <OverlayPanel session={session} id={selection.id} onSelect={(id) => onSelect({ type: 'overlay', id })} onClose={onClose} {...overlay} />;
   }
   if (selection?.type === 'clips') {
-    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} />;
+    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} />;
   }
   if (selection?.type === 'transition') {
     return <TransitionPanel session={session} clipId={selection.clipId} onClose={onClose} />;

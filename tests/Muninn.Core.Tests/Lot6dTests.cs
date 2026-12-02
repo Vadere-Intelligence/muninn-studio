@@ -366,13 +366,14 @@ public class Lot6dTests
     public void TheVideoFilterStabilisesOnlyWhenAskedAndPossible()
     {
         var output = new OutputSettings { Fps = new Fps(25) };
-        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(Video(), output, "/c/a.trf"), StringComparison.Ordinal);
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(Video(), output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
         var shaky = Video() with { Stabilize = true };
-        var filter = VideoNormalizer.BuildFilter(shaky, output, "/c/a b:c.trf");
-        Assert.StartsWith("vidstabtransform=input='/c/a b\\:c.trf'", filter, StringComparison.Ordinal);
+        var filter = VideoNormalizer.BuildFilter(shaky, output, new VideoPrep(false, "/c/a b:c.trf"));
+        Assert.StartsWith("format=yuv420p,vidstabtransform=input=/c/a b\\:c.trf:smoothing=15", filter, StringComparison.Ordinal);
         Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky, output), StringComparison.Ordinal);
-        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Hdr = true }, output, "/c/a.trf"), StringComparison.Ordinal);
-        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Freeze = true }, output, "/c/a.trf"), StringComparison.Ordinal);
+        // HDR is tone-mapped first and then stabilised; a frozen picture has nothing to stabilise.
+        Assert.Contains("vidstab", VideoNormalizer.BuildFilter(shaky with { Hdr = true }, output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
+        Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Freeze = true }, output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -396,11 +397,11 @@ public class Lot6dTests
             }
 
             var clip = Video() with { Source = video, SourceWidth = 320, SourceHeight = 180, Duration = 2, Stabilize = true, HasAudio = false };
-            var trf = await VideoStabilizer.EnsureAsync(clip, dir, default);
+            var trf = (await VideoFx.PrepareAsync(clip, dir, default)).StabilizeFile;
             Assert.NotNull(trf);
             Assert.True(new FileInfo(trf!).Length > 100);
-            Assert.Equal(trf, await VideoStabilizer.EnsureAsync(clip, dir, default));
-            Assert.Null(await VideoStabilizer.EnsureAsync(clip with { Stabilize = false }, dir, default));
+            Assert.Equal(trf, (await VideoFx.PrepareAsync(clip, dir, default)).StabilizeFile);
+            Assert.Null((await VideoFx.PrepareAsync(clip with { Stabilize = false }, dir, default)).StabilizeFile);
 
             var asset = await VideoNormalizer.NormalizeAsync(clip, new OutputSettings { Width = 640, Height = 360, Fps = new Fps(25) }, 40, dir);
             Assert.True(File.Exists(asset.Path));

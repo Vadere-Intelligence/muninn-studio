@@ -65,8 +65,8 @@ public sealed partial class AppMethods
             throw new RpcException(-32000, "Buscar caras no está disponible en este equipo.");
         }
 
-        var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
-        var length = Math.Clamp(clip.Freeze ? 0.4 : clip.Duration * speed, 0.4, FaceLimitSeconds);
+        var speed = Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 1 : Muninn.Core.Media.VideoFx.SpeedOf(clip);
+        var length = Math.Clamp(Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 0.4 : clip.Duration * speed, 0.4, FaceLimitSeconds);
         var key = FaceCacheKey(clip, length);
         if (!VideoFaceCache.TryGetValue(key, out var found))
         {
@@ -168,7 +168,7 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, "The box is not inside the picture.");
         }
 
-        var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
+        var speed = Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 1 : Muninn.Core.Media.VideoFx.SpeedOf(clip);
         var wanted = (p.Seconds ?? clip.Duration) * speed;
         var length = Math.Clamp(wanted, 0.5, TrackLimitSeconds);
         var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, TrackFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation).ConfigureAwait(false);

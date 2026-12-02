@@ -437,17 +437,23 @@ public sealed record Clip
     /// <summary>Volume of the original sound of this clip (0 mutes it).</summary>
     public double Volume { get; init; } = 1.0;
 
-    /// <summary>Video only: playback speed (0.25 slow motion ... 4 fast, 1 = normal). <see cref="Duration"/> is the time on the film; the source runs <c>Duration * Speed</c> seconds.</summary>
-    public double Speed { get; init; } = 1.0;
+    /// <summary>
+    /// Legacy flat fields of lot 6d (speed, stabilise, freeze). Everything about the picture and speed of a video now lives in <see cref="Video"/>; these are only read
+    /// from older project files and moved into <see cref="Video"/> the next time the project is normalised (<c>VideoFx.EditOf</c> reads through them meanwhile).
+    /// </summary>
+    public double? Speed { get; init; }
 
-    /// <summary>Video only: steady the picture (vid.stab, two passes). The first pass is cached; HDR sources are left as they are.</summary>
-    public bool Stabilize { get; init; }
+    /// <inheritdoc cref="Speed"/>
+    public bool? Stabilize { get; init; }
 
-    /// <summary>Video only: freeze the frame at <see cref="In"/> for the whole scene (the sound is dropped).</summary>
-    public bool Freeze { get; init; }
+    /// <inheritdoc cref="Speed"/>
+    public bool? Freeze { get; init; }
 
     /// <summary>Source is HDR (HLG/PQ) and is tone-mapped to SDR when normalised.</summary>
     public bool Hdr { get; init; }
+
+    /// <summary>Video only: speed, direction, stabilisation, rotation and clean-up chosen by hand (null = as filmed).</summary>
+    public VideoEdit? Video { get; init; }
 
     /// <summary>Kept when the director is re-run with another seed.</summary>
     public bool Locked { get; init; }

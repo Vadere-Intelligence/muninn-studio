@@ -33,7 +33,8 @@ public static class OutputReframer
 
     private static Clip Reframe(Clip clip, OutputSettings target, StyleProfile style, long seed, IReadOnlyDictionary<string, PhotoInsight>? insights)
     {
-        var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);
+        var (shownWidth, shownHeight) = Media.VideoFx.DisplaySize(clip);
+        var aspect = (double)shownWidth / Math.Max(1, shownHeight);
         var ratio = (double)target.Width / target.Height;
         var panorama = clip.Kind == ClipKind.Photo ? (clip.Panorama ?? Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight)) : PanoramaModes.Off;
         var fit = panorama != PanoramaModes.Off ? FitMode.Cover : Math.Abs((aspect / ratio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur;

@@ -1,4 +1,5 @@
 import labelsEs from 'muninn-renderer/transition-labels';
+import { editOf, rampIntegral, rampOf, sliceRamp, sourceRate } from './clipSpeed';
 import type { Clip, Film, KenBurns, OverlayItem, Project, Song, TextItem, Transition } from './types';
 
 const LABELS = labelsEs as Record<string, { label: string; family: string }>;
@@ -296,14 +297,32 @@ export function splitClip(project: Project, clipId: string, offset: number): { p
     return null;
   }
   const secondId = nextSceneId(film.tracks.visual.map((c) => c.id));
-  const speed = clip.speed ?? 1;
-  const first: Clip = { ...clip, duration: offset, durationLocked: true, transition: { name: clip.transition?.name ?? 'fade', duration: 0, locked: true } };
+  const rate = clip.kind === 'video' ? sourceRate(clip) : 0;
+  // A reversed video plays the end of its window first, so the first half starts further on in the file.
+  const reversed = clip.kind === 'video' && !!editOf(clip).reverse && rate > 0;
+  const ramp = clip.kind === 'video' ? rampOf(clip) : null;
+  const u = offset / clip.duration;
+  // With a speed ramp each half keeps its own piece of the curve. The ramp is forward in the file: a reversed scene plays its last piece first.
+  const withRamp = (keys: ReturnType<typeof sliceRamp>): Partial<Clip> => ({ speed: undefined, stabilize: undefined, freeze: undefined, video: { ...editOf(clip), ramp: keys } });
+  const firstKeys = ramp ? sliceRamp(ramp, reversed ? 1 - u : 0, reversed ? 1 : u) : null;
+  const secondKeys = ramp ? sliceRamp(ramp, reversed ? 0 : u, reversed ? 1 - u : 1) : null;
+  const firstIn = reversed ? (clip.in ?? 0) + (ramp ? clip.duration * rampIntegral(ramp, 1 - u) : (clip.duration - offset) * rate) : (clip.in ?? 0);
+  const secondIn = reversed ? (clip.in ?? 0) : (clip.in ?? 0) + (ramp ? clip.duration * rampIntegral(ramp, u) : offset * rate);
+  const first: Clip = {
+    ...clip,
+    duration: offset,
+    durationLocked: true,
+    transition: { name: clip.transition?.name ?? 'fade', duration: 0, locked: true },
+    ...(clip.kind === 'video' ? { in: firstIn } : {}),
+    ...(firstKeys ? withRamp(firstKeys) : {}),
+  };
   const second: Clip = {
     ...clip,
     id: secondId,
     duration: clip.duration - offset,
     durationLocked: true,
-    ...(clip.kind === 'video' ? { in: (clip.in ?? 0) + offset * speed } : {}),
+    ...(clip.kind === 'video' ? { in: secondIn } : {}),
+    ...(secondKeys ? withRamp(secondKeys) : {}),
   };
   const visual = [...film.tracks.visual.slice(0, index), first, second, ...film.tracks.visual.slice(index + 1)];
   // An item that follows an object keeps following it in the half it moves to (the keyframes are in source time, so they still fit).
@@ -324,6 +343,73 @@ export function splitClip(project: Project, clipId: string, offset: number): { p
     ],
   };
   return { project: next, ids: [clipId, secondId] };
+}
+
+/** A still photo taken from a video (see the `video.still` method). */
+export interface StillPhoto {
+  path: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Freezes the frame `offset` seconds after the scene begins: the scene is cut there (see `splitClip`) and the still photo of that frame is put between the
+ * two halves for `seconds`. Near the start of the scene the still goes before it, near the end after it (and takes over the scene's transition).
+ * Returns null for anything but a video.
+ */
+export function freezeFrame(project: Project, clipId: string, offset: number, still: StillPhoto, seconds: number): { project: Project; ids: string[]; durations: Record<string, number> } | null {
+  const film = project.films[0];
+  const clip = film?.tracks.visual.find((c) => c.id === clipId);
+  if (!film || !clip || clip.kind !== 'video') {
+    return null;
+  }
+  const ids: string[] = [];
+  let working = project;
+  const atStart = offset < MIN_PIECE;
+  if (!atStart && clip.duration - offset >= MIN_PIECE) {
+    const cut = splitClip(project, clipId, offset);
+    if (!cut) {
+      return null;
+    }
+    working = cut.project;
+    ids.push(cut.ids[1]);
+  }
+  const visual = working.films[0]!.tracks.visual;
+  const at = visual.findIndex((c) => c.id === clipId);
+  const stillId = nextSceneId(visual.map((c) => c.id));
+  let transition: Transition = { name: clip.transition?.name ?? 'fade', duration: 0, locked: true };
+  let next = visual;
+  const carried = visual[at]!.transition;
+  if (!atStart && carried && carried.duration > 0) {
+    // Frozen at the end: the still takes over the transition into the next scene and the video cuts straight to it.
+    transition = carried;
+    next = visual.map((c, i) => (i === at ? { ...c, transition: { ...carried, duration: 0, locked: true } } : c));
+  }
+  const length = Math.round(seconds * 100) / 100;
+  const photo: Clip = {
+    id: stillId,
+    kind: 'photo',
+    source: still.path,
+    sourceWidth: still.width,
+    sourceHeight: still.height,
+    duration: length,
+    durationLocked: true,
+    fit: clip.fit,
+    locked: true,
+    volume: 0,
+    why: ['Fotograma congelado por ti'],
+    takenAt: clip.takenAt,
+    place: clip.place,
+    transition,
+  };
+  const insertAt = atStart ? at : at + 1;
+  const withStill = [...next.slice(0, insertAt), photo, ...next.slice(insertAt)];
+  ids.push(stillId);
+  return {
+    project: { ...working, films: [{ ...working.films[0]!, tracks: { ...working.films[0]!.tracks, visual: withStill } }, ...working.films.slice(1)] },
+    ids,
+    durations: { [stillId]: length },
+  };
 }
 
 /** The texts and overlays hung on scenes (they travel with a copy of the scene). Automatic texts (chapter captions, subtitles) are made again by themselves. */

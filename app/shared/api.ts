@@ -107,6 +107,8 @@ export const RPC_METHODS = [
   'project.relink',
   'project.close',
   'project.missing',
+  'video.still',
+  'video.shake',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];

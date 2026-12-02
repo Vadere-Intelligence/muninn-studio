@@ -12,16 +12,14 @@ public static class VideoNormalizer
 {
     private const string CacheVersion = "v3";
 
-    /// <param name="stabilizeFile">Result of the first pass of vid.stab (see <see cref="VideoStabilizer"/>); null leaves the picture as it is.</param>
-    public static string BuildFilter(Clip clip, OutputSettings output, string? stabilizeFile = null)
+    public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null)
     {
-        var filters = new List<string>();
-        if (stabilizeFile is not null && clip.Stabilize && !clip.Hdr && !clip.Freeze)
+        if (VideoFx.IsEdited(clip) || prep?.Interlaced == true)
         {
-            filters.Add($"vidstabtransform=input='{VideoStabilizer.Escape(stabilizeFile)}':smoothing=12:optzoom=1:zoomspeed=0.2");
-            filters.Add("unsharp=5:5:0.6:3:3:0.3");
+            return VideoFx.BuildFilter(clip, output, prep);
         }
 
+        var filters = new List<string>();
         if (clip.Hdr)
         {
             filters.Add("zscale=t=linear:npl=100");
@@ -29,17 +27,6 @@ public static class VideoNormalizer
             filters.Add("zscale=p=bt709");
             filters.Add("tonemap=tonemap=hable:desat=0");
             filters.Add("zscale=t=bt709:m=bt709:r=tv");
-        }
-
-        if (clip.Freeze)
-        {
-            // One frame, then the last frame is held by tpad below.
-            filters.Add("trim=end_frame=1");
-            filters.Add("setpts=PTS-STARTPTS");
-        }
-        else if (Math.Abs(clip.Speed - 1) > 0.001 && clip.Speed > 0)
-        {
-            filters.Add($"setpts=PTS/{Math.Clamp(clip.Speed, 0.25, 4).ToString("0.####", CultureInfo.InvariantCulture)}");
         }
 
         filters.Add($"fps={output.Fps.Num}/{output.Fps.Den}");
@@ -69,22 +56,25 @@ public static class VideoNormalizer
     {
         var dir = System.IO.Path.Combine(cacheDir, "videos");
         Directory.CreateDirectory(dir);
-        var filter = BuildFilter(clip, output, await VideoStabilizer.EnsureAsync(clip, cacheDir, cancellationToken).ConfigureAwait(false));
+        var prep = await VideoFx.PrepareAsync(clip, cacheDir, cancellationToken).ConfigureAwait(false);
+        var filter = BuildFilter(clip, output, prep);
         var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}");
         var file = System.IO.Path.Combine(dir, key + ".mp4");
         if (!File.Exists(file))
         {
             var partial = System.IO.Path.Combine(dir, key + ".part.mp4");
+            var args = new List<string> { "-v", "error", "-y" };
+            args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps));
+            args.AddRange(new[]
+            {
+                "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                "-movflags", "+faststart", "-f", "mp4", partial,
+            });
             await ProcessRunner.RunCheckedAsync(
                 "ffmpeg",
-                new[]
-                {
-                    "-v", "error", "-y", "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture), "-i", clip.Source,
-                    "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
-                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-                    "-movflags", "+faststart", "-f", "mp4", partial,
-                },
+                args,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             File.Move(partial, file, overwrite: true);
         }

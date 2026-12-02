@@ -83,7 +83,7 @@ public static class OverlayFactory
     public static List<OverlayItem> FaceBlurs(Clip clip, IReadOnlyList<Tracking.FaceTrack> tracks, string? style, double strength, OutputSettings output, IEnumerable<string> usedIds)
     {
         var used = usedIds.ToList();
-        var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
+        var speed = Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 1 : Muninn.Core.Media.VideoFx.SpeedOf(clip);
         var sx = (double)output.Width / Math.Max(1, clip.SourceWidth);
         var sy = (double)output.Height / Math.Max(1, clip.SourceHeight);
         var fit = clip.Fit == FitMode.Cover ? Math.Max(sx, sy) : Math.Min(sx, sy);
