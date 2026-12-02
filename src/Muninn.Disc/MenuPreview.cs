@@ -4,6 +4,7 @@ using System.Text.Json;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Timeline;
 
 namespace Muninn.Disc;
 
@@ -19,6 +20,54 @@ public sealed record MenuPreviewResult(MenuTheme Theme, IReadOnlyList<MenuPrevie
 /// </summary>
 public static class MenuPreview
 {
+    /// <summary>
+    /// The media file (and the second inside it) that stands for time <paramref name="t"/> of the film in a menu picture. Clips without a file of their own
+    /// (travel map, collage) are skipped for the nearest clip that has one; a collage lends its first photo.
+    /// </summary>
+    public static (string Path, double At) PickStillSource(RenderPlan plan, IReadOnlyDictionary<string, Clip> byId, double t)
+    {
+        var fps = plan.Fps.Value;
+        var best = default((string Path, double At)?);
+        var bestDistance = double.MaxValue;
+        foreach (var clip in plan.Clips.Where(c => c.Intro is null))
+        {
+            string? path = null;
+            double at = 0;
+            var start = clip.StartFrame / fps;
+            var end = (clip.StartFrame + clip.Frames) / fps;
+            if (byId.TryGetValue(clip.Id, out var source))
+            {
+                if (source.Kind is ClipKind.Photo or ClipKind.Video && !string.IsNullOrWhiteSpace(source.Source))
+                {
+                    path = source.Source;
+                    at = source.Kind == ClipKind.Video ? source.In + Math.Max(0, Math.Min(t, end) - start) : 0;
+                }
+                else if (source.Kind == ClipKind.Collage)
+                {
+                    path = source.Collage?.Cells.Select(c => c.Source).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(clip.Asset))
+            {
+                path = clip.Asset;
+            }
+
+            if (path is null)
+            {
+                continue;
+            }
+
+            var distance = t < start ? start - t : (t >= end ? t - end : 0);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = (path, at);
+            }
+        }
+
+        return best ?? throw new FileNotFoundException("The film has no photo or video to draw the menu from.");
+    }
+
     /// <summary>A film as the menus see it, with pictures taken from the project's own media (no encoded stream).</summary>
     public static async Task<DiscFilm> PreviewFilmAsync(Project project, Film film, string id, string cacheDir, CancellationToken ct, int thumbSize = 480)
     {
@@ -30,14 +79,8 @@ public static class MenuPreview
         async Task<string> Still(double time, int size)
         {
             var t = DiscBuilder.StillTime(plan, time);
-            var clip = plan.Clips.Where(c => c.Intro is null).FirstOrDefault(c => (c.StartFrame / fps) <= t && t < ((c.StartFrame + c.Frames) / fps)) ?? plan.Clips.First(c => c.Intro is null);
-            if (!byId.TryGetValue(clip.Id, out var source))
-            {
-                return await Thumbnails.GetAsync(clip.Asset, size, cacheDir, 0, ct).ConfigureAwait(false);
-            }
-
-            var at = source.Kind == ClipKind.Video ? source.In + Math.Max(0, t - (clip.StartFrame / fps)) : 0;
-            return await Thumbnails.GetAsync(source.Source, size, cacheDir, at, ct).ConfigureAwait(false);
+            var (path, at) = PickStillSource(plan, byId, t);
+            return await Thumbnails.GetAsync(path, size, cacheDir, at, ct).ConfigureAwait(false);
         }
 
         var background = await Still(plan.Duration * 0.35, 1920).ConfigureAwait(false);

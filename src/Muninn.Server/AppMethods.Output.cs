@@ -68,7 +68,7 @@ public sealed partial class AppMethods
         }
         catch (FileNotFoundException ex)
         {
-            throw new RpcException(-32000, "Falta un fichero para dibujar el menú: " + ex.Message);
+            throw new RpcException(-32000, "Falta una foto o un vídeo de la película para dibujar el menú.", new { detail = ex.Message });
         }
     }
 
