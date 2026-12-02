@@ -48,6 +48,11 @@ test.describe('robustness of the library and the project files', () => {
     for (const p of photosOf(m.media.short, 3)) {
       copyFileSync(p, path.join(folder, path.basename(p)));
     }
+    // back to the start screen (the previous test left the editor open)
+    const home = m.page.getByRole('button', { name: 'Volver al inicio' });
+    if ((await home.count()) > 0) {
+      await home.click();
+    }
     await m.createProject(folder, [m.media.songs[0]], { fixedPace: null });
     await m.page.waitForTimeout(2500);
     const file = m.projectFile();
