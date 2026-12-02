@@ -62,21 +62,39 @@ public static class VideoNormalizer
         var file = System.IO.Path.Combine(dir, key + ".mp4");
         if (!File.Exists(file))
         {
-            var partial = System.IO.Path.Combine(dir, key + ".part.mp4");
-            var args = new List<string> { "-v", "error", "-y" };
-            args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps));
-            args.AddRange(new[]
+            // One encode per cache key: two identical clips wait for the first instead of encoding twice.
+            await CacheFile.SingleFlightAsync(file, async ct =>
             {
-                "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
-                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-                "-movflags", "+faststart", "-f", "mp4", partial,
-            });
-            await ProcessRunner.RunCheckedAsync(
-                "ffmpeg",
-                args,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            File.Move(partial, file, overwrite: true);
+                if (File.Exists(file))
+                {
+                    return true;
+                }
+
+                var partial = CacheFile.TempPath(file);
+                try
+                {
+                    var args = new List<string> { "-v", "error", "-y" };
+                    args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps));
+                    args.AddRange(new[]
+                    {
+                        "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                        "-movflags", "+faststart", "-f", "mp4", partial,
+                    });
+                    await ProcessRunner.RunCheckedAsync(
+                        "ffmpeg",
+                        args,
+                        cancellationToken: ct).ConfigureAwait(false);
+                    File.Move(partial, file, overwrite: true);
+                }
+                finally
+                {
+                    CacheFile.DeleteQuietly(partial);
+                }
+
+                return true;
+            }, cancellationToken).ConfigureAwait(false);
         }
 
         var probe = await ProcessRunner.RunCheckedAsync(

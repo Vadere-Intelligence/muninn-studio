@@ -195,7 +195,7 @@ public static class PreviewBuilder
             return;
         }
 
-        var partial = audioPath + "." + Environment.CurrentManagedThreadId + ".part.wav";
+        var partial = CacheFile.TempPath(audioPath);
         try
         {
             await AudioMixer.MixAsync(film, plan, partial, ct).ConfigureAwait(false);
@@ -247,21 +247,39 @@ public static class PreviewBuilder
             // A little extra, so small length changes (the retimer moves cuts by fractions of a second) keep hitting the cache.
             var wanted = reversed ? frames : frames + (int)Math.Ceiling(preview.Fps.Value * 1.5);
             file = System.IO.Path.Combine(dir, $"{key}.f{wanted}.mp4");
-            var partial = System.IO.Path.Combine(dir, $"{key}.f{wanted}.part.mp4");
-            var args = new List<string> { "-v", "error", "-y" };
-            args.AddRange(VideoFx.InputArgs(clip, wanted, preview.Fps));
-            args.AddRange(new[]
+            var target = file;
+            await CacheFile.SingleFlightAsync(target, async token =>
             {
-                "-an", "-sn", "-vf", filter, "-frames:v", wanted.ToString(CultureInfo.InvariantCulture),
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "12", "-pix_fmt", "yuv420p",
-                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-                "-movflags", "+faststart", "-f", "mp4", partial,
-            });
-            await ProcessRunner.RunCheckedAsync(
-                "ffmpeg",
-                args,
-                cancellationToken: ct).ConfigureAwait(false);
-            File.Move(partial, file, overwrite: true);
+                if (File.Exists(target))
+                {
+                    return true;
+                }
+
+                var partial = CacheFile.TempPath(target);
+                try
+                {
+                    var args = new List<string> { "-v", "error", "-y" };
+                    args.AddRange(VideoFx.InputArgs(clip, wanted, preview.Fps));
+                    args.AddRange(new[]
+                    {
+                        "-an", "-sn", "-vf", filter, "-frames:v", wanted.ToString(CultureInfo.InvariantCulture),
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-g", "12", "-pix_fmt", "yuv420p",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                        "-movflags", "+faststart", "-f", "mp4", partial,
+                    });
+                    await ProcessRunner.RunCheckedAsync(
+                        "ffmpeg",
+                        args,
+                        cancellationToken: token).ConfigureAwait(false);
+                    File.Move(partial, target, overwrite: true);
+                }
+                finally
+                {
+                    CacheFile.DeleteQuietly(partial);
+                }
+
+                return true;
+            }, ct).ConfigureAwait(false);
         }
 
         var probe = await ProcessRunner.RunCheckedAsync(

@@ -129,7 +129,7 @@ public sealed class AnalysisCache
     {
         raw.Schema = Schema;
         var path = Path.Combine(_dir, raw.Hash + ".photo.json");
-        var tmp = path + "." + Environment.CurrentManagedThreadId + ".tmp";
+        var tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(raw, AnalysisJson.Compact));
         File.Move(tmp, path, true);
     }
@@ -156,7 +156,7 @@ public sealed class AnalysisCache
     public void PutVideo(VideoEntry video)
     {
         var path = Path.Combine(_dir, video.Hash + ".video.json");
-        var tmp = path + "." + Environment.CurrentManagedThreadId + ".tmp";
+        var tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(new VideoCacheEntry { Schema = Schema, Video = video }, AnalysisJson.Compact));
         File.Move(tmp, path, true);
     }

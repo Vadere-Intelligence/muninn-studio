@@ -70,13 +70,20 @@ public static class SkiaPhotoResizer
                     return false;
                 }
 
-                var partial = output + ".part" + System.IO.Path.GetExtension(output);
-                using (var fs = File.Create(partial))
+                var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
+                try
                 {
-                    data.SaveTo(fs);
-                }
+                    using (var fs = File.Create(partial))
+                    {
+                        data.SaveTo(fs);
+                    }
 
-                File.Move(partial, output, overwrite: true);
+                    File.Move(partial, output, overwrite: true);
+                }
+                finally
+                {
+                    Muninn.Core.Processing.CacheFile.DeleteQuietly(partial);
+                }
             }
 
             return true;

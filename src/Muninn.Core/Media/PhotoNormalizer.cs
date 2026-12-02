@@ -54,14 +54,22 @@ public static class PhotoNormalizer
         filters.Add($"scale=w='if(gt(iw,ih),min({maxSide},iw),-2)':h='if(gt(iw,ih),-2,min({maxSide},ih))':flags=lanczos");
         filters.Add(jpeg ? "format=yuvj420p" : "format=rgb24");
 
-        var partial = output + (jpeg ? ".part.jpg" : ".part.png");
-        await ProcessRunner.RunCheckedAsync(
-            "ffmpeg",
-            jpeg
-                ? new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-q:v", "4", partial }
-                : new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        File.Move(partial, output, overwrite: true);
+        var partial = CacheFile.TempPath(output);
+        try
+        {
+            await ProcessRunner.RunCheckedAsync(
+                "ffmpeg",
+                jpeg
+                    ? new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-q:v", "4", partial }
+                    : new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            File.Move(partial, output, overwrite: true);
+        }
+        finally
+        {
+            CacheFile.DeleteQuietly(partial);
+        }
+
         return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
     }
 
