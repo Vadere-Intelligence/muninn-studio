@@ -112,6 +112,11 @@ public sealed class DiscBuilder
             sources = sources.Select(s => s with { Project = s.Project with { Output = s.Project.Output with { Width = UhdEncoding.Width, Height = UhdEncoding.Height } } }).ToList();
         }
 
+        if (options.BdmvDirectory is { } bdmvTarget)
+        {
+            CheckBdmvTarget(bdmvTarget);
+        }
+
         var total = Stopwatch.StartNew();
         var tools = options.Tools ?? OpenBdAuthTools.Locate();
         var version = tools.Version();
@@ -236,13 +241,7 @@ public sealed class DiscBuilder
             var folderDir = Path.Combine(obdaDir, "folder");
             await tools.ExportAsync(projectJson, folderDir, "folder", tempDir, m => log("  [obda] " + m.Trim()), ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
             var root = Directory.GetDirectories(folderDir, "BDMV", SearchOption.AllDirectories).First();
-            var target = Path.GetFullPath(bdmv);
-            if (Directory.Exists(target))
-            {
-                Directory.Delete(target, true);
-            }
-
-            CopyDirectory(Path.GetDirectoryName(root)!, target);
+            PublishBdmvFolder(Path.GetDirectoryName(root)!, bdmv);
         }
 
         var authoringSeconds = watch.Elapsed.TotalSeconds;
@@ -350,6 +349,50 @@ public sealed class DiscBuilder
         }
 
         return custom with { Template = theme.Id, BackgroundImage = await Image(custom.BackgroundImage).ConfigureAwait(false), ChapterImages = chapters };
+    }
+
+    /// <summary>Refuses a folder that holds the user's own files: only a new or empty folder, or one that already holds a Blu-ray structure (BDMV), can receive the disc folder.</summary>
+    public static void CheckBdmvTarget(string folder)
+    {
+        var target = Path.GetFullPath(folder);
+        if (File.Exists(target))
+        {
+            throw new InvalidOperationException($"«{target}» es un fichero, no una carpeta.");
+        }
+
+        if (target == Path.GetPathRoot(target))
+        {
+            throw new InvalidOperationException("No se puede usar la raíz del disco como carpeta de destino.");
+        }
+
+        if (Directory.Exists(target)
+            && !Directory.Exists(Path.Combine(target, "BDMV"))
+            && Directory.EnumerateFileSystemEntries(target).Any())
+        {
+            throw new InvalidOperationException($"La carpeta «{target}» ya tiene archivos que no son de un disco Blu-ray. Elige una carpeta vacía o una nueva.");
+        }
+    }
+
+    /// <summary>Copies BDMV and CERTIFICATE from the authored folder into the target. Only a previous BDMV and CERTIFICATE inside the target are replaced; nothing else in it is ever deleted.</summary>
+    public static void PublishBdmvFolder(string authoredRoot, string folder)
+    {
+        CheckBdmvTarget(folder);
+        var target = Path.GetFullPath(folder);
+        Directory.CreateDirectory(target);
+        foreach (var name in new[] { "BDMV", "CERTIFICATE" })
+        {
+            var source = Path.Combine(authoredRoot, name);
+            var old = Path.Combine(target, name);
+            if (Directory.Exists(old))
+            {
+                Directory.Delete(old, true);
+            }
+
+            if (Directory.Exists(source))
+            {
+                CopyDirectory(source, old);
+            }
+        }
     }
 
     private static void CopyDirectory(string from, string to)
