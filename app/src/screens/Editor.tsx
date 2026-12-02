@@ -636,7 +636,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const item = await createOverlay(session.project, 'particles:snow', 'particles', whereNow());
       insertOverlay(item);
     } catch (e) {
-      toast.error('No se han podido poner las partículas', { description: errorMessage(e) });
+      toast.error('No se han podido poner las partículas', { description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
