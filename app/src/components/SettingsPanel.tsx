@@ -4,6 +4,8 @@ import { Collapsible } from 'radix-ui';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
+import { useAudioTools } from '@/components/audio/useVoices';
+import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import type { Style, TimeSetting } from '@/lib/types';
 
 export interface Settings {
@@ -63,6 +65,10 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
 
 export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
+  const tools = useAudioTools();
+  const [wanted, setWanted] = useWhisperModel();
+  const installed = tools?.subtitles.models ?? [];
+  const quality = installed.filter((m) => m === 'small' || m === 'medium');
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-6">
       <div className="space-y-2">
@@ -95,7 +101,19 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
           Más opciones
           <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
         </Collapsible.Trigger>
-        <Collapsible.Content className="pt-3">
+        <Collapsible.Content className="space-y-5 pt-3">
+          {quality.length > 1 ? (
+            <div className="space-y-2">
+              <div className="text-sm font-medium">Calidad de los subtítulos</div>
+              <Segmented
+                label="Calidad de los subtítulos"
+                value={pickWhisperModel(wanted, installed)}
+                onChange={setWanted}
+                options={quality.map((m) => ({ value: m, label: m === 'small' ? 'Rápida' : 'Mejor' }))}
+              />
+              <p className="text-xs text-muted-foreground">{tools?.subtitles.gpu ? 'Se escuchan con la tarjeta gráfica: la mejor tarda poco más.' : 'La mejor entiende más palabras, pero tarda bastante más.'}</p>
+            </div>
+          ) : null}
           <label className="flex items-center justify-between gap-4">
             <span>
               <span className="block text-sm font-medium">Número de variación</span>

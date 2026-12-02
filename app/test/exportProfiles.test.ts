@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CUSTOM, PROFILES, dimensions, isVertical, settingsFor, suffixFor } from '../src/lib/exportProfiles';
+import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, dimensions, extensionOf, isVertical, settingsFor, suffixFor } from '../src/lib/exportProfiles';
 
 describe('export profiles', () => {
   it('has the five profiles of the dialog, in order', () => {
@@ -14,7 +14,7 @@ describe('export profiles', () => {
   });
 
   it('builds the custom profile from the choices', () => {
-    expect(settingsFor('custom', { size: '720p', fps: '30', quality: 'max', codec: 'hevc' })).toEqual({ resolution: '720p', codec: 'hevc', crf: 14, fps: 30, loudness: 'file' });
+    expect(settingsFor('custom', { size: '720p', fps: '30', quality: 'max', codec: 'hevc', format: 'mkv' })).toEqual({ resolution: '720p', codec: 'hevc', crf: 14, fps: 30, loudness: 'file', format: 'mkv' });
     expect(settingsFor('custom', DEFAULT_CUSTOM).fps).toBeNull();
   });
 
@@ -28,5 +28,13 @@ describe('export profiles', () => {
   it('suggests a file name suffix', () => {
     expect(suffixFor('mobile')).toBe(' (vertical)');
     expect(suffixFor('hq')).toBe('');
+  });
+
+  it('lists the containers with their extensions', () => {
+    expect(FORMATS.map((f) => f.id)).toEqual(['mp4', 'mkv', 'mov', 'prores', 'webm', 'webm-av1', 'mpeg2', 'avi', 'avi-mjpeg']);
+    expect(extensionOf('prores')).toBe('mov');
+    expect(extensionOf('mpeg2')).toBe('mpg');
+    expect(KEEPS_VIDEO).toEqual(['mp4', 'mkv', 'mov']);
+    expect(PROFILES.every((p) => p.settings.format === 'mp4')).toBe(true);
   });
 });

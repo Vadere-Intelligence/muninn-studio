@@ -9,10 +9,25 @@ import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { addCue, editCueText, removeCue, setSubtitles, updateCue } from '@/lib/audio';
 import { clock } from '@/lib/format';
+import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
-import type { SubtitleCue } from '@/lib/types';
+import type { SubtitleCue, SubtitlePreset } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+const PRESET_OPTIONS: { value: SubtitlePreset; label: string }[] = [
+  { value: 'classic', label: 'Clásico' },
+  { value: 'box', label: 'Caja' },
+  { value: 'karaoke', label: 'Karaoke' },
+  { value: 'cine', label: 'Cine' },
+];
+
+const PRESET_HINT: Record<SubtitlePreset, string> = {
+  classic: 'Letras blancas con contorno.',
+  box: 'Letras sobre una caja oscura, fáciles de leer sobre cualquier foto.',
+  karaoke: 'La palabra que suena se ilumina. Funciona con los subtítulos creados desde la voz.',
+  cine: 'Cursiva fina y elegante, como en una película.',
+};
 
 function CueRow({ cue, active, onSeek, session }: { cue: SubtitleCue; active: boolean; onSeek: () => void; session: Session }): React.JSX.Element {
   return (
@@ -65,8 +80,9 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
   const subs = film.subtitles;
   const cues = subs?.cues ?? [];
   const [busy, setBusy] = useState(false);
-  const [model, setModel] = useState('small');
+  const [wanted, setModel] = useWhisperModel();
   const models = tools?.subtitles.models ?? [];
+  const model = pickWhisperModel(wanted, models);
 
   const generate = async (): Promise<void> => {
     setBusy(true);
@@ -99,6 +115,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
   };
 
   const style = subs?.style ?? {};
+  const currentPreset: SubtitlePreset = style.preset ?? (style.highlight ? 'karaoke' : style.background === false ? 'classic' : 'box');
   const setStyle = (patch: NonNullable<typeof subs>['style']): void => session.edit((p) => setSubtitles(p, (s) => ({ ...s, style: { ...s.style, ...patch } })), { kind: 'none' });
 
   if (cues.length === 0) {
@@ -148,15 +165,18 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
             { value: 'burn', label: 'En la imagen' },
           ]}
         />
-        <p className="text-xs text-muted-foreground">{subs?.burn ? 'Se ven siempre, en cualquier reproductor.' : 'El reproductor los puede encender y apagar.'}</p>
+        <p className="text-xs text-muted-foreground">{subs?.burn ? 'Se ven siempre, en cualquier reproductor, con el estilo de abajo.' : 'El reproductor los puede encender y apagar. El estilo solo cuenta si van en la imagen.'}</p>
       </Field>
-      <label className="flex items-center justify-between gap-4">
-        <span>
-          <span className="block text-sm font-medium">Iluminar la palabra que suena</span>
-          <span className="block text-xs text-muted-foreground">Solo con los subtítulos en la imagen.</span>
-        </span>
-        <Switch checked={!!style.highlight} onCheckedChange={(v) => setStyle({ highlight: v })} aria-label="Iluminar la palabra que suena" />
-      </label>
+      <Field label="Estilo del texto">
+        <Segmented
+          label="Estilo del texto"
+          value={currentPreset}
+          onChange={(v: SubtitlePreset) => setStyle({ preset: v, highlight: v === 'karaoke', background: v === 'box' })}
+          options={PRESET_OPTIONS}
+          className="w-full [&>button]:flex-1 [&>button]:px-1.5"
+        />
+        <p className="text-xs text-muted-foreground">{PRESET_HINT[currentPreset]}</p>
+      </Field>
       <div className="grid grid-cols-2 gap-4">
         <Field label="Sitio">
           <Segmented label="Sitio" value={style.position ?? 'bottom'} onChange={(v) => setStyle({ position: v })} options={[{ value: 'bottom', label: 'Abajo' }, { value: 'top', label: 'Arriba' }]} className="[&>button]:px-2" />

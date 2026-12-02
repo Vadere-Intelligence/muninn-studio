@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
 import { fileSize } from '@/lib/edit';
-import { DEFAULT_CUSTOM, PROFILES, isVertical, settingsFor, suffixFor, type CustomChoice, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
+import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
 import { ExtrasPanel } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
@@ -99,18 +99,28 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
   const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
   const settings = settingsFor(profile, custom);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
+  useEffect(() => {
+    let alive = true;
+    void rpc<{ formats: { id: string; available: boolean }[] }>('export.formats', {})
+      .promise.then((r) => alive && setUnavailable(r.formats.filter((f) => !f.available).map((f) => f.id)))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const start = async (): Promise<void> => {
-    const out = await window.muninn.pickExportPath((project.name || 'Mi película') + suffixFor(profile));
+    const out = await window.muninn.pickExportPath((project.name || 'Mi película') + suffixFor(profile), extensionOf(settings.format));
     if (!out) {
       return;
     }
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness }, (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format }, (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -193,9 +203,22 @@ function Mp4Panel({ project, onClose, setBusy }: { project: Project; onClose: ()
             <Segmented<QualityChoice> label="Calidad" value={custom.quality} onChange={(v) => set('quality', v)} options={[{ value: 'light', label: 'Ligera' }, { value: 'good', label: 'Buena' }, { value: 'max', label: 'Máxima' }]} />
           </div>
           <div className="space-y-1.5">
-            <div className="text-sm font-medium">Formato de vídeo</div>
-            <Segmented<'h264' | 'hevc'> label="Formato de vídeo" value={custom.codec} onChange={(v) => set('codec', v)} options={[{ value: 'h264', label: 'H.264 (el más compatible)' }, { value: 'hevc', label: 'HEVC (más pequeño)' }]} />
+            <div className="text-sm font-medium">Tipo de archivo</div>
+            <select aria-label="Tipo de archivo" value={custom.format} onChange={(e) => set('format', e.target.value as FormatId)} className="h-10 w-full rounded-lg border border-border bg-raised px-3 text-sm">
+              {FORMATS.filter((f) => !unavailable.includes(f.id)).map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label} (.{f.extension})
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">{FORMATS.find((f) => f.id === custom.format)?.hint}</p>
           </div>
+          {KEEPS_VIDEO.includes(custom.format) ? (
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium">Formato de vídeo</div>
+              <Segmented<'h264' | 'hevc'> label="Formato de vídeo" value={custom.codec} onChange={(v) => set('codec', v)} options={[{ value: 'h264', label: 'H.264 (el más compatible)' }, { value: 'hevc', label: 'HEVC (más pequeño)' }]} />
+            </div>
+          ) : null}
         </div>
       ) : null}
       {isVertical(settings.resolution) ? <p className="text-xs text-muted-foreground">Las fotos horizontales se ven enteras sobre un fondo borroso, y el zoom sigue a las caras.</p> : null}

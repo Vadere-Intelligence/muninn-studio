@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { CommitSlider, Field, percent, secs } from '@/components/audio/shared';
 import { EnvelopeEditor } from '@/components/audio/EnvelopeEditor';
+import { EqEditor } from '@/components/audio/EqEditor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -91,6 +92,10 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
 
       <Field label="Subir y bajar el volumen">
         <EnvelopeEditor points={clip.envelope ?? []} length={Math.max(0.5, clip.duration)} onChange={(envelope) => set({ envelope })} />
+      </Field>
+
+      <Field label="Ecualizador">
+        <EqEditor eq={clip.eq} onChange={(eq) => set({ eq })} />
       </Field>
 
       {isVoice ? (

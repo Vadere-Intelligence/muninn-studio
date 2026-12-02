@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { CommitSlider, Field, percent, secs } from '@/components/audio/shared';
+import { EqEditor } from '@/components/audio/EqEditor';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
@@ -162,12 +163,20 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
               ]}
             />
           </Field>
+          <Field label="Ecualizador">
+            <EqEditor eq={original.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'original', { eq }), { kind: 'none' })} />
+          </Field>
         </section>
       ) : null}
 
       <section className="space-y-3">
         <h3 className="text-sm font-medium">Música</h3>
         <SongTools session={session} />
+        {trackOf(film, 'music') ? (
+          <Field label="Ecualizador de la música">
+            <EqEditor eq={trackOf(film, 'music')?.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'music', { eq }), { kind: 'none' })} />
+          </Field>
+        ) : null}
       </section>
 
       <section className="space-y-3">

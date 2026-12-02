@@ -113,8 +113,25 @@ export interface AudioClip {
   voice?: string | null;
   denoise?: boolean;
   enhance?: string | null;
+  eq?: AudioEq | null;
   libraryId?: string | null;
   credit?: string | null;
+}
+
+/** Peaking band of the free equaliser: Hz, dB and Q. */
+export interface EqBand {
+  freq: number;
+  gain: number;
+  q: number;
+}
+
+/** Free equaliser: low shelf, three bands, high shelf (dB). */
+export interface AudioEq {
+  lowGain: number;
+  lowFreq: number;
+  bands: EqBand[];
+  highGain: number;
+  highFreq: number;
 }
 
 export type AudioTrackKind = 'music' | 'original' | 'voice' | 'effects';
@@ -131,6 +148,7 @@ export interface AudioTrack {
   envelope?: VolumePoint[];
   denoise?: boolean;
   enhance?: string | null;
+  eq?: AudioEq | null;
 }
 
 export interface Ducking {
@@ -158,11 +176,13 @@ export interface SubtitleCue {
   words?: SubtitleWord[];
 }
 
+export type SubtitlePreset = 'classic' | 'box' | 'karaoke' | 'cine';
+
 export interface SubtitleTrack {
   enabled?: boolean;
   burn?: boolean;
   language?: string;
-  style?: { size?: number; position?: 'bottom' | 'top'; background?: boolean; highlight?: boolean };
+  style?: { size?: number; position?: 'bottom' | 'top'; background?: boolean; highlight?: boolean; preset?: SubtitlePreset | null };
   cues: SubtitleCue[];
 }
 

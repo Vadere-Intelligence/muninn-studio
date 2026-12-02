@@ -1,4 +1,22 @@
 /** Ready-made settings for the MP4 export. `crf` is the x264-equivalent quality (lower = better); HEVC reaches it with a smaller file. */
+/** Containers of the "Personalizado" export (see OutputFormats in Muninn.Core). MP4 keeps the video as it is; ProRes, WebM, MPEG-2 and AVI re-encode it. */
+export type FormatId = 'mp4' | 'mkv' | 'mov' | 'prores' | 'webm' | 'webm-av1' | 'mpeg2' | 'avi' | 'avi-mjpeg';
+
+export const FORMATS: { id: FormatId; label: string; extension: string; hint: string }[] = [
+  { id: 'mp4', label: 'MP4', extension: 'mp4', hint: 'El más compatible.' },
+  { id: 'mkv', label: 'MKV', extension: 'mkv', hint: 'Guarda subtítulos y capítulos.' },
+  { id: 'mov', label: 'MOV', extension: 'mov', hint: 'El de Apple.' },
+  { id: 'prores', label: 'MOV ProRes 422 HQ', extension: 'mov', hint: 'Para editar en otro programa. Pesa mucho.' },
+  { id: 'webm', label: 'WebM (VP9)', extension: 'webm', hint: 'Para páginas web.' },
+  { id: 'webm-av1', label: 'WebM (AV1)', extension: 'webm', hint: 'Más pequeño, tarda más.' },
+  { id: 'mpeg2', label: 'MPEG-2 (.mpg)', extension: 'mpg', hint: 'Para aparatos antiguos.' },
+  { id: 'avi', label: 'AVI (Xvid)', extension: 'avi', hint: 'Para aparatos antiguos.' },
+  { id: 'avi-mjpeg', label: 'AVI (MJPEG)', extension: 'avi', hint: 'Cada imagen suelta, fácil de editar.' },
+];
+
+/** Formats that keep the H.264 / HEVC picture of the renderer (the video choice applies to them). */
+export const KEEPS_VIDEO: FormatId[] = ['mp4', 'mkv', 'mov'];
+
 export type ProfileId = 'hq' | 'small' | 'mobile' | 'youtube' | 'custom';
 
 export interface ExportSettings {
@@ -9,6 +27,7 @@ export interface ExportSettings {
   /** Frames per second, or null to keep the film's own. */
   fps: number | null;
   loudness: 'file' | 'online';
+  format: FormatId;
 }
 
 export interface Profile {
@@ -19,11 +38,11 @@ export interface Profile {
 }
 
 export const PROFILES: Profile[] = [
-  { id: 'hq', title: 'Alta calidad', hint: 'Full HD en H.264. Se ve en cualquier tele, móvil u ordenador.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file' } },
-  { id: 'small', title: 'Más pequeño', hint: 'Full HD en HEVC. Ocupa la mitad, pero hace falta un aparato reciente.', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file' } },
-  { id: 'mobile', title: 'Para el móvil', hint: 'Vertical 9:16 (1080 × 1920), listo para historias y reels.', settings: { resolution: '1080x1920', codec: 'h264', crf: 20, fps: null, loudness: 'file' } },
-  { id: 'youtube', title: 'YouTube 4K', hint: '4K en H.264, con el volumen que usa YouTube.', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online' } },
-  { id: 'custom', title: 'Personalizado', hint: 'Tú eliges el tamaño, los fotogramas y la calidad.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file' } },
+  { id: 'hq', title: 'Alta calidad', hint: 'Full HD en H.264. Se ve en cualquier tele, móvil u ordenador.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'small', title: 'Más pequeño', hint: 'Full HD en HEVC. Ocupa la mitad, pero hace falta un aparato reciente.', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'mobile', title: 'Para el móvil', hint: 'Vertical 9:16 (1080 × 1920), listo para historias y reels.', settings: { resolution: '1080x1920', codec: 'h264', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'youtube', title: 'YouTube 4K', hint: '4K en H.264, con el volumen que usa YouTube.', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online', format: 'mp4' } },
+  { id: 'custom', title: 'Personalizado', hint: 'Tú eliges el tamaño, los fotogramas y la calidad.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
 ];
 
 export type SizeChoice = '720p' | '1080p' | '2160p' | '1080x1920';
@@ -37,13 +56,14 @@ export interface CustomChoice {
   fps: FpsChoice;
   quality: QualityChoice;
   codec: 'h264' | 'hevc';
+  format: FormatId;
 }
 
-export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264' };
+export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264', format: 'mp4' };
 
 export function settingsFor(id: ProfileId, custom: CustomChoice): ExportSettings {
   if (id === 'custom') {
-    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file' };
+    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: 'mp4' };
   }
   return (PROFILES.find((p) => p.id === id) ?? PROFILES[0]!).settings;
 }
@@ -72,4 +92,9 @@ export function isVertical(resolution: string): boolean {
 /** Name the exported file suggests: "Mi película (móvil)". */
 export function suffixFor(id: ProfileId): string {
   return id === 'mobile' ? ' (vertical)' : id === 'youtube' ? ' (4K)' : id === 'small' ? ' (HEVC)' : '';
+}
+
+/** File extension of a format (without the dot). */
+export function extensionOf(format: FormatId): string {
+  return FORMATS.find((f) => f.id === format)?.extension ?? 'mp4';
 }

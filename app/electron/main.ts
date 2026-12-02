@@ -141,11 +141,12 @@ function registerIpc(): void {
     });
     return r.canceled ? null : (r.filePath ?? null);
   });
-  ipcMain.handle('dialog:save-export', async (_event, defaultName: string) => {
+  ipcMain.handle('dialog:save-export', async (_event, defaultName: string, extension?: string) => {
+    const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Guardar la película',
-      defaultPath: path.join(app.getPath('videos'), `${defaultName}.mp4`),
-      filters: [{ name: 'Vídeo MP4', extensions: ['mp4'] }],
+      defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`),
+      filters: [{ name: ext === 'mp4' ? 'Vídeo MP4' : `Vídeo ${ext.toUpperCase()}`, extensions: [ext] }],
     });
     return r.canceled ? null : (r.filePath ?? null);
   });

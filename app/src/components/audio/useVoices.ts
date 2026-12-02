@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { rpc } from '@/lib/rpc';
+import type { AudioEq } from '@/lib/types';
 
 export interface Voice {
   id: string;
@@ -11,8 +12,9 @@ export interface Voice {
 
 export interface AudioToolsStatus {
   speech: { available: boolean; voices: Voice[] };
-  subtitles: { available: boolean; models: string[] };
+  subtitles: { available: boolean; models: string[]; gpu?: boolean };
   denoise: { neural: boolean };
+  presets?: { id: string; label: string; eq?: AudioEq | null }[];
   library: { installed: boolean; count: number };
   formats: string[];
 }

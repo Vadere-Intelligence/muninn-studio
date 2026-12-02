@@ -352,7 +352,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         .map((x) => ({ id: x.c.id, start: x.p!.startFrame / fps, end: (x.p!.startFrame + x.p!.frames) / fps })),
     [film.tracks.visual, plan.clips, fps],
   );
-  const subtitle = cueAt(film, time);
+  // Subtitles painted on the picture come in the plan like any other text; the HTML line is only the preview of the selectable track.
+  const subtitle = film.subtitles?.burn ? null : cueAt(film, time);
   const openAudio = useCallback((tab: AudioTab, clip: string | null = null) => {
     setAudioTab(tab);
     setAudioClip(clip);

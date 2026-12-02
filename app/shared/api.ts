@@ -11,6 +11,7 @@ export const RPC_METHODS = [
   'media.list',
   'media.thumbnail',
   'render.start',
+  'export.formats',
   'render.cancel',
   'media.songs',
   'media.waveform',
@@ -119,7 +120,7 @@ export interface MuninnApi {
   /** A fresh path for the project file of a new film, in the user's Muninn folder. */
   defaultProjectPath(name: string): Promise<string>;
   pickProjectSavePath(defaultName: string): Promise<string | null>;
-  pickExportPath(defaultName: string): Promise<string | null>;
+  pickExportPath(defaultName: string, extension?: string): Promise<string | null>;
   /** Classifies dropped paths (folder, song, project). */
   classify(paths: string[]): Promise<PathInfo[]>;
   pathForFile(file: File): string;
