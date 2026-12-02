@@ -48,7 +48,7 @@ interface Props {
 
 declare global {
   interface Window {
-    __muninn?: { debug?: () => unknown; stats: () => PlayerStats | null; seek: (t: number) => void; play: () => void; pause: () => void; time: () => number; duration: () => number };
+    __muninn?: { debug?: () => unknown; stats: () => PlayerStats | null; seek: (t: number) => void; play: () => void; pause: () => void; time: () => number; duration: () => number; plan?: () => unknown };
   }
 }
 
@@ -268,6 +268,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
       time: () => player.currentTime,
       duration: () => player.duration,
       debug: () => player.debugState(),
+      plan: () => plan,
     };
     return () => {
       player.dispose();

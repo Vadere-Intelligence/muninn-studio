@@ -329,7 +329,7 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
         </Button>
       </Fold>
 
-      <Fold title="Efectos" hint="Un toque de cine: viñeta, grano, brillo y destellos de luz." open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
+      <Fold title="Efectos" hint="Un toque de cine: viñeta, grano, brillo, desenfoque y destellos de luz." open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
         {EFFECT_SLIDERS.map((s) => (
           <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
         ))}

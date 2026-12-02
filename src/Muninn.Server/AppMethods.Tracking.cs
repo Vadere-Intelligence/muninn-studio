@@ -37,6 +37,12 @@ public sealed partial class AppMethods
     /// <summary>Frames per second the face finder looks at (a face does not leave its place in 0.2 s; the track is interpolated in between).</summary>
     private const double FaceFps = 5;
 
+    /// <summary>Width of the frames the face finder looks at: faces in a wide shot are small, so it needs more than the tracker does.</summary>
+    private const int FaceFrameWidth = 800;
+
+    /// <summary>Longest stretch (seconds) searched for faces: the frames are kept in memory while they are read.</summary>
+    private const double FaceLimitSeconds = 60;
+
     private static readonly ConcurrentDictionary<string, List<(double T, List<FaceBox> Faces)>> VideoFaceCache = new();
 
     /// <summary>
@@ -60,14 +66,14 @@ public sealed partial class AppMethods
         }
 
         var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
-        var length = Math.Clamp(clip.Freeze ? 0.4 : clip.Duration * speed, 0.4, TrackLimitSeconds);
+        var length = Math.Clamp(clip.Freeze ? 0.4 : clip.Duration * speed, 0.4, FaceLimitSeconds);
         var key = FaceCacheKey(clip, length);
         if (!VideoFaceCache.TryGetValue(key, out var found))
         {
             found = LoadFaceCache(key);
             if (found is null)
             {
-                var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, FaceFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation).ConfigureAwait(false);
+                var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, FaceFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation, FaceFrameWidth).ConfigureAwait(false);
                 found = await Task.Run(() => DetectVideoFaces(restorer, frames, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
                 SaveFaceCache(key, found);
             }
@@ -101,7 +107,7 @@ public sealed partial class AppMethods
     private string FaceCacheKey(Clip clip, double length)
     {
         var info = new FileInfo(clip.Source);
-        var raw = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{clip.In:F3}|{length:F3}|{FaceFps}";
+        var raw = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{clip.In:F3}|{length:F3}|{FaceFps}|{FaceFrameWidth}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..24];
     }
 

@@ -9,15 +9,15 @@ public static class FrameReader
     /// <summary>Width the frames are scaled to: enough for a face or a car, small enough to track a minute in seconds.</summary>
     public const int TrackWidth = 480;
 
-    public static (int Width, int Height) SizeFor(int sourceWidth, int sourceHeight)
+    public static (int Width, int Height) SizeFor(int sourceWidth, int sourceHeight, int width = TrackWidth)
     {
-        var height = (int)Math.Round(TrackWidth * (double)sourceHeight / Math.Max(1, sourceWidth) / 2) * 2;
-        return (TrackWidth, Math.Max(2, height));
+        var height = (int)Math.Round(width * (double)sourceHeight / Math.Max(1, sourceWidth) / 2) * 2;
+        return (width, Math.Max(2, height));
     }
 
-    public static async Task<List<TrackFrame>> ReadAsync(string source, double from, double seconds, double fps, int sourceWidth, int sourceHeight, CancellationToken ct)
+    public static async Task<List<TrackFrame>> ReadAsync(string source, double from, double seconds, double fps, int sourceWidth, int sourceHeight, CancellationToken ct, int frameWidth = TrackWidth)
     {
-        var (width, height) = SizeFor(sourceWidth, sourceHeight);
+        var (width, height) = SizeFor(sourceWidth, sourceHeight, frameWidth);
         var info = new ProcessStartInfo("ffmpeg")
         {
             RedirectStandardOutput = true,

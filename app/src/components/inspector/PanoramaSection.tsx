@@ -13,7 +13,7 @@ export function PanoramaSection({ session, clip }: { session: Session; clip: Cli
   }
   const ratio = clip.sourceWidth / Math.max(1, clip.sourceHeight);
   const options: { value: PanoramaMode; label: string }[] = [
-    { value: 'pan', label: 'Recorrerla' },
+    { value: 'pan', label: ratio > 1.88 && ratio < 2.12 ? 'Recorrer' : 'Recorrerla' },
     { value: 'off', label: 'Entera' },
   ];
   // A 2:1 picture may be a 360 degree one: it can be swept with a tighter window, or shown as a tiny planet.

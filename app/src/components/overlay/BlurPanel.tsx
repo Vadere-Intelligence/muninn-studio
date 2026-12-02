@@ -76,7 +76,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
 
   return (
     <Shell title={overlayLabel(item)} subtitle={video ? 'Sobre un vídeo' : 'Sobre la escena'} onClose={onClose}>
-      <p className="-mt-2 text-xs text-muted-foreground">Arrástralo en la imagen. La esquina cambia el tamaño.</p>
+      <p className="text-xs text-muted-foreground">Arrástralo en la imagen. La esquina cambia el tamaño.</p>
 
       <Section title="Cómo se tapa">
         <Segmented

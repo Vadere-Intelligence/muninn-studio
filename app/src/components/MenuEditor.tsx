@@ -12,9 +12,17 @@ import { cn } from '@/lib/utils';
 /** A little drawing of the template made of its own colours: no pictures to load, so the row appears at once. */
 function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected: boolean; onPick: () => void }): React.JSX.Element {
   const c = theme.colors;
+  const ref = React.useRef<HTMLButtonElement>(null);
+  // The row scrolls: a template chosen for you (the film's theme) has to be in view when the step opens.
+  React.useEffect(() => {
+    if (selected) {
+      ref.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+    }
+  }, [selected]);
   const align = theme.layout === 'center' || theme.layout === 'cards' ? 'items-center' : theme.layout === 'right' ? 'items-end' : 'items-start';
   return (
     <button
+      ref={ref}
       type="button"
       role="radio"
       aria-checked={selected}
