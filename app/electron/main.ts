@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { cacheFileFor, OutputGuard } from './guards';
-import { RpcClient } from './rpcClient';
+import { RpcClient, type RpcError } from './rpcClient';
+import { packRpcError, type RpcErrorData } from '../shared/rpcError';
+import { safeFileName } from '../shared/fileName';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -16,6 +18,7 @@ const devUrl = process.env.VITE_DEV_SERVER_URL;
 if (process.env.MUNINN_USER_DATA) {
   app.setPath('userData', process.env.MUNINN_USER_DATA);
 }
+
 app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 app.commandLine.appendSwitch('use-angle', process.env.MUNINN_ANGLE ?? 'gl');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -51,6 +54,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
 }
+
 
 function detectHardwareEncoder(): 'auto' | null {
   // The server tests every encoder with a one-frame encode and falls back to the CPU on its own.
@@ -149,7 +153,13 @@ function registerIpc(): void {
       // A project that is opened is saved back to its own file.
       outputs.allowExact((params as { path: string }).path);
     }
-    return rpc.call(method, params, callId);
+    try {
+      return await rpc.call(method, params, callId);
+    } catch (e) {
+      // Electron keeps only the message of an error: pack the code and data in it (unpacked by MuninnError in the page).
+      const err = e as RpcError;
+      throw new Error(packRpcError({ message: err.message, code: typeof err.code === 'number' ? err.code : -32000, data: err.data as RpcErrorData | undefined }));
+    }
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
 
@@ -207,7 +217,7 @@ function registerIpc(): void {
   ipcMain.handle('dialog:save-iso', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Guardar la imagen del disco',
-      defaultPath: path.join(app.getPath('videos'), `${defaultName}.iso`),
+      defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.iso`),
       filters: [{ name: 'Imagen de disco', extensions: ['iso'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -216,7 +226,7 @@ function registerIpc(): void {
     const dir = process.env.MUNINN_PROJECTS ?? path.join(app.getPath('documents'), 'Muninn');
     mkdirSync(dir, { recursive: true });
     outputs.allowFolder(dir);
-    const base = (name.trim() || 'Mi película').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const base = safeFileName(name);
     let candidate = path.join(dir, `${base}.muninn.json`);
     for (let n = 2; existsSync(candidate); n++) {
       candidate = path.join(dir, `${base} ${n}.muninn.json`);
@@ -234,7 +244,7 @@ function registerIpc(): void {
   ipcMain.handle('dialog:save-project', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Guardar proyecto',
-      defaultPath: path.join(os.homedir(), `${defaultName}.muninn.json`),
+      defaultPath: path.join(os.homedir(), `${safeFileName(defaultName)}.muninn.json`),
       filters: [{ name: 'Proyecto de Muninn', extensions: ['json'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -243,7 +253,7 @@ function registerIpc(): void {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: 'Guardar la película',
-      defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`),
+      defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`),
       filters: [{ name: ext === 'mp4' ? 'Vídeo MP4' : `Vídeo ${ext.toUpperCase()}`, extensions: [ext] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -252,7 +262,7 @@ function registerIpc(): void {
     const ext = extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'wav';
     const r = await dialog.showSaveDialog(mainWindow!, {
       title,
-      defaultPath: path.join(app.getPath('music'), `${defaultName}.${ext}`),
+      defaultPath: path.join(app.getPath('music'), `${safeFileName(defaultName)}.${ext}`),
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -302,7 +312,7 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Guardar', defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Guardar', defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {
@@ -561,6 +571,7 @@ void app.whenReady().then(() => {
   registerFileProtocol();
   createWindow();
 });
+
 
 app.on('window-all-closed', () => {
   rpc?.stop();

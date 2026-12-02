@@ -1,4 +1,5 @@
 import type { RpcMethod } from '@shared/api';
+import { CANCELLED_CODE, unpackRpcError, type RpcErrorData } from '@shared/rpcError';
 import type { Progress } from './types';
 
 let nextCall = 1;
@@ -31,19 +32,59 @@ export function rpc<T>(method: RpcMethod, params: unknown, onProgress?: (p: Prog
   if (onProgress) {
     listeners.set(id, onProgress);
   }
-  const promise = window.muninn.call<T>(method, params, id).finally(() => {
-    listeners.delete(id);
-  });
+  const promise = window.muninn
+    .call<T>(method, params, id)
+    .catch((e: unknown) => {
+      throw toMuninnError(e);
+    })
+    .finally(() => {
+      listeners.delete(id);
+    });
   return { promise, cancel: () => window.muninn.cancel(id) };
 }
 
-export function isCancelled(error: unknown): boolean {
-  return error instanceof Error && /Cancelled/i.test(error.message);
+/**
+ * An error of the server as the UI sees it: `message` is the sentence for people (Spanish, from the server's catalogue), `code` the JSON-RPC code
+ * (-32800 = cancelled) and `data` the stable id of what went wrong (`data.code`) with the technical detail for «Ver detalles».
+ */
+export class MuninnError extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+    readonly data?: RpcErrorData,
+  ) {
+    super(message);
+    this.name = 'MuninnError';
+  }
+
+  /** Stable id of the error (unreadable-file, missing-files, project-locked...), when the server sent one. */
+  get errorCode(): string | undefined {
+    return this.data?.code;
+  }
 }
 
-/** The message an Electron IPC error carries, without the "Error invoking remote method" wrapper. */
+/** The MuninnError packed in an IPC error by the main process; any other error is returned as it is. */
+export function toMuninnError(e: unknown): unknown {
+  if (e instanceof MuninnError) {
+    return e;
+  }
+  const packed = e instanceof Error ? unpackRpcError(e.message) : typeof e === 'string' ? unpackRpcError(e) : null;
+  return packed ? new MuninnError(packed.message, packed.code, packed.data) : e;
+}
+
+/** A request the person (or a newer request) cancelled: told by its JSON-RPC code, never by the words of the message. */
+export function isCancelled(error: unknown): boolean {
+  const e = toMuninnError(error);
+  return e instanceof MuninnError && e.code === CANCELLED_CODE;
+}
+
+/** The message of an error for people: the server's sentence, without the "Error invoking remote method" wrapper of Electron. */
 export function errorMessage(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const e = toMuninnError(error);
+  if (e instanceof MuninnError) {
+    return e.message;
+  }
+  const text = e instanceof Error ? e.message : String(e);
   return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 

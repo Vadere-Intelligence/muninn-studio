@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import { errorMessage } from './rpc';
+import { errorMessage, toMuninnError } from './rpc';
 
 const GENERIC = 'Algo ha fallado. Prueba de nuevo y, si sigue igual, cierra Muninn y vuelve a abrirla.';
 
@@ -14,7 +14,16 @@ interface CatalogueError {
 }
 
 function asCatalogue(e: unknown): CatalogueError {
-  return typeof e === 'object' && e !== null ? (e as CatalogueError) : {};
+  const unpacked = toMuninnError(e);
+  return typeof unpacked === 'object' && unpacked !== null ? (unpacked as CatalogueError) : {};
+}
+
+/** Codes whose message may still be the English text of an older handler: shown only when it reads as Spanish. */
+const UNTRANSLATED_CODES = new Set(['invalid-params', 'failed']);
+
+/** The stable id of a server error (missing-files, project-locked...), or '' for anything else. */
+export function errorCode(e: unknown): string {
+  return asCatalogue(e).errorCode ?? '';
 }
 
 /** Cancelling is not a failure: show it quietly. */
@@ -53,8 +62,9 @@ export function friendlyError(e: unknown): string {
     return 'Cancelado.';
   }
   const catalogue = asCatalogue(e);
-  if (catalogue.errorCode && e instanceof Error && e.message.trim() !== '') {
-    return e.message.trim();
+  const unpacked = toMuninnError(e);
+  if (catalogue.errorCode && unpacked instanceof Error && unpacked.message.trim() !== '' && (!UNTRANSLATED_CODES.has(catalogue.errorCode) || looksSpanish(unpacked.message))) {
+    return unpacked.message.trim();
   }
   const fromData = dataMessage(e);
   if (fromData !== '' && looksSpanish(fromData)) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { baseName, clock, plural, songTitle, timeAgo } from '../src/lib/format';
 import { spread } from '../src/lib/media';
 import { errorMessage, fileUrl, isCancelled } from '../src/lib/rpc';
+import { packRpcError } from '../shared/rpcError';
 
 describe('format', () => {
   it('says how long ago in plain Spanish', () => {
@@ -42,8 +43,11 @@ describe('rpc helpers', () => {
   it('encodes cache paths for the file protocol', () => {
     expect(fileUrl('/home/u/.cache/muninn/app/a b#1.jpg')).toBe('muninn-file://local/home/u/.cache/muninn/app/a%20b%231.jpg');
   });
-  it('recognises cancellation and strips the IPC wrapper', () => {
-    expect(isCancelled(new Error("Error invoking remote method 'rpc:call': Error: Cancelled."))).toBe(true);
+  it('recognises cancellation by its code and strips the IPC wrapper', () => {
+    const packed = packRpcError({ message: 'Cancelado.', code: -32800, data: { code: 'cancelled' } });
+    expect(isCancelled(new Error(`Error invoking remote method 'rpc:call': Error: ${packed}`))).toBe(true);
+    // the words alone never count (RB-31)
+    expect(isCancelled(new Error("Error invoking remote method 'rpc:call': Error: Cancelled."))).toBe(false);
     expect(isCancelled(new Error('boom'))).toBe(false);
     expect(errorMessage(new Error("Error invoking remote method 'rpc:call': Error: The folder does not exist"))).toBe('The folder does not exist');
   });

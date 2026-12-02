@@ -9,6 +9,7 @@ export class RpcError extends Error {
   constructor(
     message: string,
     readonly code: number,
+    readonly data?: unknown,
   ) {
     super(message);
   }
@@ -127,7 +128,7 @@ export class RpcClient {
   }
 
   private onLine(line: string): void {
-    let message: { id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number; message: string } };
+    let message: { id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number; message: string; data?: unknown } };
     try {
       message = JSON.parse(line);
     } catch {
@@ -145,7 +146,7 @@ export class RpcClient {
     }
     this.pending.delete(id);
     if (message.error) {
-      pending.reject(new RpcError(message.error.message, message.error.code));
+      pending.reject(new RpcError(message.error.message, message.error.code, message.error.data));
     } else {
       pending.resolve(message.result);
     }
