@@ -2,6 +2,7 @@
 // WebGL2 and pipes raw RGBA to an ffmpeg encoder (or dumps a few PNG frames for review).
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ipcRenderer } from 'electron';
@@ -33,8 +34,7 @@ class ExportMedia implements MediaProvider {
   loadImage(clip: PlanClip): Promise<ImageBitmap> {
     let p = this.images.get(clip.id);
     if (!p) {
-      const bytes = readFileSync(clip.asset);
-      p = createImageBitmap(new Blob([bytes]), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      p = readFile(clip.asset).then((bytes) => createImageBitmap(new Blob([bytes]), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
       this.images.set(clip.id, p);
     }
     return p;
@@ -53,7 +53,8 @@ class ExportMedia implements MediaProvider {
   prefetch(clips: PlanClip[]): void {
     for (const c of clips) {
       if (c.kind === 'photo') {
-        void this.loadImage(c);
+        // a failure shows up when the frame needs the photo
+        void this.loadImage(c).catch(() => undefined);
       }
     }
   }
@@ -63,14 +64,29 @@ class ExportMedia implements MediaProvider {
     this.streams.delete(clip.id);
     const img = this.images.get(clip.id);
     if (img) {
-      void img.then((b) => b.close());
+      void img.then((b) => b.close()).catch(() => undefined);
       this.images.delete(clip.id);
     }
   }
 }
 
+/** Set when the GPU drops the context: from then on read-backs return black, so the export must stop instead of writing them. */
+let contextLost = false;
+
+/** Throws when the drawing context is gone (driver reset, GPU hang): better a failed export than a film that turns black. */
+function checkContext(gl: WebGL2RenderingContext, frame: number): void {
+  if (contextLost || gl.isContextLost()) {
+    throw new Error(`The graphics card lost the drawing context at frame ${frame}; the export was stopped so it does not turn black.`);
+  }
+}
+
 function createContext(plan: RenderPlan): WebGL2RenderingContext {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    log('ERROR WebGL context lost');
+  });
   canvas.width = 16;
   canvas.height = 16;
   const gl = canvas.getContext('webgl2', {
@@ -97,6 +113,7 @@ async function dumpFrames(plan: RenderPlan, frames: number[], dir: string): Prom
   for (const f of frames) {
     await renderer.renderFrame(describeFrame(plan, f), media);
     const pixels = renderer.readPixelsSync();
+    checkContext(gl, f);
     const out = path.join(dir, `f${String(f).padStart(6, '0')}.png`);
     const r = spawnSync(
       'ffmpeg',
@@ -150,11 +167,13 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 
   const pool: Buffer[] = [];
-  const writeFrame = async (pboIndex: number): Promise<void> => {
+  const writeFrame = async (pboIndex: number, frame: number): Promise<void> => {
     const buf = pool.pop() ?? Buffer.allocUnsafe(frameBytes);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbos[pboIndex] as WebGLBuffer);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buf);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    // A lost context reads back zeros without any error: never hand those to the encoder.
+    checkContext(gl, frame);
     if (encExit !== null) {
       throw encoderFailed();
     }
@@ -172,23 +191,29 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
   const total = plan.totalFrames;
   const t0 = performance.now();
   let lastLog = t0;
-  for (let f = 0; f < total; f++) {
-    await renderer.renderFrame(describeFrame(plan, f), media);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, renderer.output.fbo);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbos[f % RING] as WebGLBuffer);
-    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    if (f >= RING - 1) {
-      await writeFrame((f - (RING - 1)) % RING);
+  try {
+    for (let f = 0; f < total; f++) {
+      await renderer.renderFrame(describeFrame(plan, f), media);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, renderer.output.fbo);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbos[f % RING] as WebGLBuffer);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      if (f >= RING - 1) {
+        await writeFrame((f - (RING - 1)) % RING, f - (RING - 1));
+      }
+      const now = performance.now();
+      if (now - lastLog > 3000) {
+        lastLog = now;
+        log(`frame ${f + 1}/${total}  ${((f + 1) / ((now - t0) / 1000)).toFixed(1)} fps`);
+      }
     }
-    const now = performance.now();
-    if (now - lastLog > 3000) {
-      lastLog = now;
-      log(`frame ${f + 1}/${total}  ${((f + 1) / ((now - t0) / 1000)).toFixed(1)} fps`);
+    for (let f = Math.max(0, total - (RING - 1)); f < total; f++) {
+      await writeFrame(f % RING, f);
     }
-  }
-  for (let f = Math.max(0, total - (RING - 1)); f < total; f++) {
-    await writeFrame(f % RING);
+  } catch (e) {
+    // Stop the encoder at once: closing its input would let it finish a film that ends early.
+    enc.kill('SIGKILL');
+    throw e;
   }
   enc.stdin.end();
   const code = await encDone;
@@ -228,6 +253,7 @@ async function checkTransitions(dir: string, a: string, b: string): Promise<void
     t.name = name;
     await renderer.renderFrame(describeFrame(plan, 14), media);
     const pixels = renderer.readPixelsSync();
+    checkContext(gl, 14);
     const out = path.join(dir, `${name}.png`);
     const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '480x270', '-i', '-', '-vf', 'vflip', '-frames:v', '1', out], {
       input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength),

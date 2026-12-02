@@ -33,6 +33,8 @@ export interface MediaProvider {
   release(clip: PlanClip): void;
   /** Hint: these clips start soon. */
   prefetch?(clips: PlanClip[]): void;
+  /** Live preview: frees whatever it holds for clips whose id is not in `keep` (also prefetched media that was never drawn). */
+  retainOnly?(keep: Set<string>): void;
 }
 
 interface Target {
@@ -1112,16 +1114,20 @@ export class FrameRenderer {
       let pending = this.loading.get(clip.id);
       if (!pending) {
         pending = (async () => {
-          const image = await media.loadImage(clip);
-          const width = (image as { width: number }).width;
-          const height = (image as { height: number }).height;
-          const tex = this.createTexture(width, height, image);
-          const entry: ClipTexture = { clip, tex, width, height, video: false };
-          this.clipTextures.set(clip.id, entry);
-          this.loading.delete(clip.id);
-          this.textureLru.touch(clip.id, width * height * 4 * 1.34);
-          this.enforceTextureBudget(clip.id, media);
-          return entry;
+          try {
+            const image = await media.loadImage(clip);
+            const width = (image as { width: number }).width;
+            const height = (image as { height: number }).height;
+            const tex = this.createTexture(width, height, image);
+            const entry: ClipTexture = { clip, tex, width, height, video: false };
+            this.clipTextures.set(clip.id, entry);
+            this.textureLru.touch(clip.id, width * height * 4 * 1.34);
+            this.enforceTextureBudget(clip.id, media);
+            return entry;
+          } finally {
+            // Also after a failure: the next frame that needs the photo tries again instead of failing for ever.
+            this.loading.delete(clip.id);
+          }
         })();
         this.loading.set(clip.id, pending);
       }
@@ -1343,6 +1349,21 @@ export class FrameRenderer {
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
   retainOnly(keep: Set<string>, media: MediaProvider): void {
     const gl = this.gl;
+    if (media.retainOnly) {
+      // What the media keeps (also prefetched clips never drawn): the kept clips, their collage cells and the overlays near the playhead.
+      const kept = new Set(keep);
+      for (const clip of this.plan.clips) {
+        if (keep.has(clip.id)) {
+          for (const owned of this.collageClips(clip)) {
+            kept.add(owned.id);
+          }
+        }
+      }
+      for (const po of this.plan.overlays ?? []) {
+        kept.add(this.pseudoOverlayClip(po).id);
+      }
+      media.retainOnly(kept);
+    }
     for (const clip of this.plan.clips) {
       for (const owned of this.collageClips(clip)) {
         const cell = this.clipTextures.get(owned.id);
@@ -1379,14 +1400,13 @@ export class FrameRenderer {
             gl.deleteTexture(entry.tex);
             this.clipTextures.delete(owned.id);
             this.textureLru.remove(owned.id);
-          this.textureLru.remove(owned.id);
             media.release(owned);
           }
         }
       }
     }
     for (const po of this.plan.overlays ?? []) {
-      if (po.startFrame + po.frames < state.frame - 2 || po.startFrame > state.frame + 2 * this.plan.fps.num) {
+      if (po.startFrame + po.frames < state.frame - 2 || po.startFrame > state.frame + 2 * Math.round(this.plan.fps.num / this.plan.fps.den)) {
         const pseudo = this.pseudoOverlayClip(po);
         const entry = this.clipTextures.get(pseudo.id);
         if (entry) {

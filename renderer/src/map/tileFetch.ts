@@ -12,6 +12,15 @@ const DEFAULT_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 /** At most two requests at a time, at least this long between two requests. */
 const SPACING_MS = 150;
+/** A map tile is a few tens of KB: anything bigger is not a tile and is neither kept nor shown. */
+export const MAX_TILE_BYTES = 1024 * 1024;
+
+/** True for PNG or JPEG bytes (the tile services serve one or the other). */
+export function looksLikeTile(bytes: Buffer): boolean {
+  const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  return png || jpeg;
+}
 
 export function defaultTileCache(): string {
   return process.env.MUNINN_TILE_CACHE ?? path.join(os.homedir(), '.cache', 'muninn', 'tiles');
@@ -37,9 +46,28 @@ function download(url: string): Promise<Buffer | null> {
         resolve(null);
         return;
       }
+      const declared = Number(res.headers['content-length'] ?? 0);
+      if (declared > MAX_TILE_BYTES) {
+        res.resume();
+        req.destroy();
+        resolve(null);
+        return;
+      }
       const parts: Buffer[] = [];
-      res.on('data', (d: Buffer) => parts.push(d));
-      res.on('end', () => resolve(Buffer.concat(parts)));
+      let size = 0;
+      res.on('data', (d: Buffer) => {
+        size += d.length;
+        if (size > MAX_TILE_BYTES) {
+          req.destroy();
+          resolve(null);
+          return;
+        }
+        parts.push(d);
+      });
+      res.on('end', () => {
+        const bytes = Buffer.concat(parts);
+        resolve(size <= MAX_TILE_BYTES && looksLikeTile(bytes) ? bytes : null);
+      });
       res.on('error', () => resolve(null));
     });
     req.on('error', () => resolve(null));

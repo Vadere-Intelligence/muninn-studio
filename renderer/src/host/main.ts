@@ -55,6 +55,9 @@ app.whenReady().then(async () => {
       additionalArguments: args,
     },
   });
+  // The page runs with Node: it must never open or navigate to anything else.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('render-process-gone', (_e, details) => {
     process.stderr.write(`renderer process gone: ${details.reason}\n`);
     app.exit(1);
