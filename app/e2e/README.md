@@ -53,6 +53,7 @@ Cada especificación es un **recorrido de usuario**: una app por fichero, tests 
 | `15-effects` | efectos de imagen (familias, elegir, cantidad), partículas desde Añadir, transiciones 3D, importar efecto y transición propios («Mis efectos») con un fichero roto rechazado; el MP4 muestra el cubo, las partículas y el efecto importado |
 | `12-new-features` | herramientas de vídeo (velocidad, estabilizar, al revés, dividir, congelar), vista de línea de tiempo, seguimiento: **se saltan solas** si no encuentran su botón |
 | `13-library` | biblioteca persistente (carpeta vigilada, búsqueda por fecha y lugar, estrellas, etiquetas, álbumes y álbumes inteligentes, «Nueva película» desde una selección) e importación desde una cámara falsa (`MUNINN_FAKE_CAMERA`): copia a una carpeta con fecha, no repite, la añade a la biblioteca; tarjeta del escáner; 1280x720 y 1920x1080, oscuro y claro. Cada spec tiene su propia biblioteca (`MUNINN_LIBRARY`) y su carpeta de importación (`MUNINN_IMPORT_DEST`). Con `E2E_REVIEW_DIR` copia las capturas allí. La parte de personas se salta sola si las fotos no tienen caras agrupables |
+| `16-robustness` | lo que pasa cuando la persona va más rápido que la app o el equipo falla: dos ediciones seguidas, salir o cerrar justo después de editar, editar mientras se añaden fotos, «Variar las transiciones», atajos con un desplegable enfocado, doble clic en grabar, Ctrl+S sin permiso, contexto WebGL perdido, abrir dos proyectos seguidos, el motor que no arranca, rutas de escritura no elegidas y `muninn-file://` |
 
 ## Cómo se lee el resultado
 

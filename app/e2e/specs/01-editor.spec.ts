@@ -198,7 +198,6 @@ test.describe('editor', () => {
   });
 
   test('"Variar las transiciones" reshuffles the unlocked transitions', async ({}, info) => {
-    test.fail(true, 'REAL BUG: Inspector.tsx "Variar las transiciones" calls edit((p) => p, ...) and session.edit returns early when next === present, so nothing happens');
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');

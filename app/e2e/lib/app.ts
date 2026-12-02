@@ -65,6 +65,8 @@ export class Muninn {
       // the library and the camera-import folder of a spec are its own: nothing touches the real ones
       MUNINN_LIBRARY: path.join(dir, 'library', 'library.db'),
       MUNINN_IMPORT_DEST: path.join(dir, 'imported'),
+      // window.__muninn (seek, play, stats...): only installed when asked for.
+      MUNINN_DEBUG_HOOKS: '1',
       ...(opts.firstRun ? { MUNINN_FIRST_RUN: '1' } : {}),
       ...opts.env,
     };
@@ -156,7 +158,13 @@ export class Muninn {
   private async installDialogs(): Promise<void> {
     await this.app.evaluate(({ dialog }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '' };
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1 };
+      // Questions (e.g. "close anyway?" with work in progress): answered with `answer` (1 = the second button) and remembered.
+      dialog.showMessageBox = (async (_w: unknown, options: any) => {
+        const d = g.__dlg;
+        d.messages.push(String((options ?? _w)?.message ?? ''));
+        return { response: d.answer, checkboxChecked: false };
+      }) as any;
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
         const title: string = options?.title ?? '';
@@ -191,7 +199,7 @@ export class Muninn {
     });
   }
 
-  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; shader: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string }>): Promise<void> {
+  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; shader: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string; answer: number }>): Promise<void> {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
   }
 
