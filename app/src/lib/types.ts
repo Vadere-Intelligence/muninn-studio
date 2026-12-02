@@ -260,6 +260,8 @@ export interface Project {
 export interface ProjectReply {
   project: Project;
   plan: RenderPlan;
+  /** Files of the project that are not where they were (project.open, project.relink). */
+  missing?: string[];
 }
 
 /** Reply of project.update / project.retime, which the editor calls with `includePlan: false`: the plan comes from preview.prepare. */
@@ -304,6 +306,8 @@ export interface PreviewReply {
   /** Set when photos with restoration or colour are being processed in the background (call `preview.photos` with it): they show as they are until then. */
   photosPending?: string | null;
   photosCount?: number;
+  /** Files of the project that could not be found. */
+  missing?: string[];
 }
 
 export type Style = 'soft' | 'travel' | 'energetic';
@@ -337,4 +341,5 @@ export interface Loaded {
   request: NewProjectRequest | null;
   /** Files the server could not use when creating the film (`project.new` reply `skipped`), with the reason in plain Spanish. */
   skipped?: { file: string; reason?: string; message: string }[];
+  missing?: string[];
 }

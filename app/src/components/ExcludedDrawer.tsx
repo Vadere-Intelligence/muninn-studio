@@ -8,7 +8,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { baseName } from '@/lib/format';
 import { thumbnail } from '@/lib/media';
 import { cityOf, formatPlace } from '@/lib/places';
-import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { fileUrl, rpc } from '@/lib/rpc';
 import type { ExcludedItem, Project } from '@/lib/types';
 
 const GROUPS: { id: string; title: string; test: (codes: string[]) => boolean }[] = [
@@ -240,7 +241,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
         })
         .catch((e) => {
           if (alive) {
-            setError(errorMessage(e));
+            setError(friendlyError(e));
             setSearching(false);
           }
         });
@@ -289,7 +290,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
     setItems(null);
     rpc<{ items: ExcludedItem[] }>('project.excluded', { project })
       .promise.then((r) => alive && setItems(r.items))
-      .catch((e) => alive && setError(errorMessage(e)));
+      .catch((e) => alive && setError(friendlyError(e)));
     return () => {
       alive = false;
     };
@@ -316,7 +317,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
       onAdded(reply.project, sources.length, base);
       setItems((prev) => (prev ?? []).filter((i) => !sources.includes(i.source)));
     } catch (e) {
-      setError(errorMessage(e));
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }

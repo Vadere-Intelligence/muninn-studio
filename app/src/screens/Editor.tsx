@@ -12,6 +12,7 @@ import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
 import { FullOverlay } from '@/components/FullOverlay';
+import { MissingBanner } from '@/components/MissingBanner';
 import { Inspector } from '@/components/Inspector';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
@@ -30,7 +31,8 @@ import { patchText, setMapSettings } from '@/lib/text';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
@@ -242,6 +244,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [missing, setMissing] = useState<string[]>(() => loaded.missing ?? loaded.preview.missing ?? []);
+  const [relinkBusy, setRelinkBusy] = useState(false);
+  const [canRelink, setCanRelink] = useState(true);
   const [lanesOpen, setLanesOpen] = useState(false);
   const [inlineSeen, setInlineSeen] = useState<string[]>([]);
   const narrow = useNarrow(1400);
@@ -611,7 +616,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const item = await createOverlay(session.project, `sticker:${stickerId}`, null, whereNow());
         insertOverlay(item);
       } catch (e) {
-        toast.error('No se ha podido poner la pegatina', { description: errorMessage(e) });
+        toast.error('No se ha podido poner la pegatina', { description: friendlyError(e) });
       }
     },
     [session.project, whereNow, insertOverlay],
@@ -622,7 +627,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const item = await createOverlay(session.project, 'blur:soft', 'blur', whereNow());
       insertOverlay(item);
     } catch (e) {
-      toast.error('No se ha podido poner el difuminado', { description: errorMessage(e) });
+      toast.error('No se ha podido poner el difuminado', { description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -647,7 +652,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       insertOverlay(item);
       toast.success('Hecho. Arrástrala para colocarla', { id: t });
     } catch (e) {
-      toast.error('No se ha podido poner encima', { id: t, description: errorMessage(e) });
+      toast.error('No se ha podido poner encima', { id: t, description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -925,7 +930,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         session.adopt(reply.project, base);
         toast.success(sources.length === 1 ? 'Añadida a la película' : `${sources.length} añadidas a la película`, { id: t });
       } catch (e) {
-        toast.error('No se ha podido añadir', { id: t, description: errorMessage(e) });
+        toast.error('No se ha podido añadir', { id: t, description: friendlyError(e) });
       }
     },
     [session],
@@ -943,7 +948,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
       session.edit((p) => setSongs(p, [...current, ...added]));
     } catch (e) {
-      toast.error('No se ha podido añadir la música', { description: errorMessage(e) });
+      toast.error('No se ha podido añadir la música', { description: friendlyError(e) });
     }
   }, [project, session]);
 
@@ -970,6 +975,28 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     },
     [duplicateScenes, copyScenes, pasteScenes, move, remove, targetScenes],
   );
+
+  /** Looks for the missing files in a folder the person picks. */
+  const relink = useCallback(async () => {
+    const folder = await window.muninn.pickFolder();
+    if (!folder) {
+      return;
+    }
+    setRelinkBusy(true);
+    try {
+      const reply = await rpc<ProjectReply>('project.relink', { project: session.project, folder }).promise;
+      session.adopt(reply.project);
+      setMissing(reply.missing ?? []);
+      toast(reply.missing && reply.missing.length > 0 ? `Todavía faltan ${reply.missing.length}` : 'Archivos encontrados');
+    } catch (e) {
+      if (/method not found|-32601/i.test(`${(e as { code?: unknown }).code ?? ''} ${e instanceof Error ? e.message : ''}`)) {
+        setCanRelink(false);
+      }
+      toast.error('No se han podido buscar los archivos', { description: friendlyError(e) });
+    } finally {
+      setRelinkBusy(false);
+    }
+  }, [session]);
 
   const addMap = useCallback(() => {
     if (film.tracks.visual.some((c) => c.kind === 'map')) {
@@ -1411,6 +1438,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
+
+      <MissingBanner missing={missing} busy={relinkBusy} canRelink={canRelink} onRelink={() => void relink()} />
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">

@@ -121,10 +121,11 @@ export function App(): React.JSX.Element {
       const promise = (async (): Promise<Loaded> => {
         const opened = rpc<ProjectReply>('project.open', { path });
         current = opened;
-        const { project } = await opened.promise;
+        const reply = await opened.promise;
+        const { project } = reply;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current) };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing };
       })();
       return { promise, cancel: () => current.cancel() };
     },
