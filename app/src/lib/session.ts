@@ -23,6 +23,8 @@ export interface Session {
   saveState: SaveState;
   /** True while a new music mix is being built; the preview keeps playing the previous one. */
   audioUpdating: boolean;
+  /** Photos being restored or colourised in the background: the preview shows them as they are until they are ready (0 = none). */
+  photosProcessing: number;
   path: string | null;
   canUndo: boolean;
   canRedo: boolean;
@@ -46,6 +48,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const [audioUpdating, setAudioUpdating] = useState(false);
   const audioSequence = useRef(0);
   const audioJob = useRef<CallHandle<unknown> | null>(null);
+  const [photosProcessing, setPhotosProcessing] = useState(0);
+  const photoSequence = useRef(0);
+  const photoJob = useRef<CallHandle<unknown> | null>(null);
   const [path, setPath] = useState<string | null>(initial.path);
   const pathRef = useRef(initial.path);
   const sequence = useRef(0);
@@ -59,9 +64,53 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       audioSequence.current++;
       running.current?.cancel();
       audioJob.current?.cancel();
+      photoJob.current?.cancel();
     },
     [],
   );
+
+  /** Waits for the background processing of restored / colourised photos, then asks for the preview again: those clips then play with the finished picture. */
+  const watchPhotos = useCallback((reply: PreviewReply): void => {
+    photoJob.current?.cancel();
+    const mine = ++photoSequence.current;
+    if (!reply.photosPending) {
+      setPhotosProcessing(0);
+      return;
+    }
+    setPhotosProcessing(reply.photosCount ?? 1);
+    const job = rpc<{ done: boolean; failed: number }>('preview.photos', { token: reply.photosPending });
+    photoJob.current = job;
+    void job.promise
+      .then(async (result) => {
+        if (mine !== photoSequence.current) {
+          return;
+        }
+        const fresh = await rpc<PreviewReply>('preview.prepare', { project: historyRef.current.present, width: 960, deferAudio: true }).promise;
+        if (mine !== photoSequence.current) {
+          return;
+        }
+        setPreview((old) => ({ ...fresh, audio: fresh.audio ?? old.audio }));
+        setVersion((v) => v + 1);
+        setPhotosProcessing(0);
+        if (result.failed > 0) {
+          toast.error(result.failed === 1 ? 'No se ha podido procesar una foto' : `No se han podido procesar ${result.failed} fotos`, { description: 'Se muestran como son. Al exportar se vuelve a intentar.' });
+        }
+      })
+      .catch((e: unknown) => {
+        if (mine === photoSequence.current) {
+          setPhotosProcessing(0);
+          if (!isCancelled(e)) {
+            console.debug('[preview] photos', errorMessage(e));
+          }
+        }
+      });
+  }, []);
+
+  // A project that opens with restored or colourised photos starts their processing at once.
+  useEffect(() => {
+    watchPhotos(initial.preview);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const persist = useCallback(async (project: Project): Promise<void> => {
     setSaveState('saving');
@@ -150,7 +199,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
       }
     },
-    [persist],
+    [persist, watchPhotos],
   );
 
   const edit = useCallback(
@@ -216,6 +265,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     version,
     saveState,
     audioUpdating,
+    photosProcessing,
     path,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,

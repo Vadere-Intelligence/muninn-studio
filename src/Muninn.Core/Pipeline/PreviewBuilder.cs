@@ -12,7 +12,8 @@ namespace Muninn.Core.Pipeline;
 /// <summary>Everything the editor needs to play a film in real time: a render plan that points at small proxies, the mixed audio and one thumbnail per clip.</summary>
 /// <param name="AudioPath">Where the mixed audio is (or will be). Always set.</param>
 /// <param name="AudioReady">False when the mix was deferred (<c>deferAudio</c>) and has not been built yet: call <see cref="PreviewBuilder.EnsureAudioAsync"/>.</param>
-public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails, bool AudioReady = true);
+/// <param name="PendingPhotos">Photos whose look asks for restoration or colour and whose processed picture is not ready yet: the plan shows them as they are and the caller runs <see cref="PhotoPipeline.BuildPreviewAsync"/> for each, then builds the preview again.</param>
+public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails, bool AudioReady = true, IReadOnlyList<Clip>? PendingPhotos = null);
 
 public sealed record PreviewProgress(string Stage, int Done, int Total, string? Current);
 
@@ -49,6 +50,7 @@ public static class PreviewBuilder
         var thumbs = new Dictionary<string, string>();
         var sync = new object();
         var done = 0;
+        var pending = new List<Clip>();
         progress?.Invoke(new PreviewProgress("proxies", 0, pairs.Count, null));
         await Parallel.ForEachAsync(pairs, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (pair, token) =>
         {
@@ -57,7 +59,17 @@ public static class PreviewBuilder
             string thumb;
             if (clip.Kind == ClipKind.Photo)
             {
-                asset = await PhotoNormalizer.NormalizeAsync(clip.Source, Math.Max(1280, preview.Width), cacheDir, token, jpeg: true).ConfigureAwait(false);
+                var processed = PhotoPipeline.NeedsPreviewProcessing(clip, PhotoRestorers.Default, PhotoColorizers.Default) ? PhotoPipeline.ReadPreviewMarker(clip, output, cacheDir) : null;
+                if (processed is null && PhotoPipeline.NeedsPreviewProcessing(clip, PhotoRestorers.Default, PhotoColorizers.Default))
+                {
+                    lock (sync)
+                    {
+                        pending.Add(clip);
+                    }
+                }
+
+                // The picture of a restored or colourised photo is the processed one once it exists (the same file the export draws).
+                asset = await PhotoNormalizer.NormalizeAsync(processed ?? clip.Source, Math.Max(1280, preview.Width), cacheDir, token, jpeg: true).ConfigureAwait(false);
                 thumb = (await PhotoNormalizer.NormalizeAsync(clip.Source, 240, cacheDir, token, jpeg: true).ConfigureAwait(false)).Path;
             }
             else
@@ -108,13 +120,13 @@ public static class PreviewBuilder
         var audioPath = AudioPathFor(film, plan, cacheDir);
         if (!File.Exists(audioPath) && deferAudio)
         {
-            return new PreviewResult(plan, audioPath, thumbs, false);
+            return new PreviewResult(plan, audioPath, thumbs, false, pending);
         }
 
         progress?.Invoke(new PreviewProgress("audio", 0, 1, null));
         await EnsureAudioAsync(film, plan, audioPath, ct).ConfigureAwait(false);
         progress?.Invoke(new PreviewProgress("audio", 1, 1, null));
-        return new PreviewResult(plan, audioPath, thumbs);
+        return new PreviewResult(plan, audioPath, thumbs, true, pending);
     }
 
     /// <summary>Cache path of the mix of a film (named after what the mix depends on, see <see cref="AudioKeyText"/>).</summary>

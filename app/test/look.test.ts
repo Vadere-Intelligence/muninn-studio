@@ -54,6 +54,15 @@ describe('look helpers', () => {
     expect(q.films[0]?.tracks.visual[0]?.look).toEqual({ grain: 0.4 });
   });
 
+  it('keeps colourising only while it is on, and drops its strength when it is off or the default', () => {
+    expect(tidyLook({ colorize: false })).toBeNull();
+    expect(tidyLook({ colorize: true, colorizeAmount: 0.8 })).toEqual({ colorize: true });
+    expect(tidyLook({ colorize: true, colorizeAmount: 0.5 })).toEqual({ colorize: true, colorizeAmount: 0.5 });
+    expect(tidyLook({ colorizeAmount: 0.5 })).toBeNull();
+    expect(patchLook({ colorize: true, colorizeAmount: 0.5 }, { colorize: null, colorizeAmount: null })).toBeNull();
+    expect(patchLook({ contrast: 0.2 }, { colorize: true })).toEqual({ contrast: 0.2, colorize: true });
+  });
+
   it('has a Spanish name for every fine slider and readable values', () => {
     for (const s of FINE_SLIDERS) {
       expect(s.label.length).toBeGreaterThan(2);

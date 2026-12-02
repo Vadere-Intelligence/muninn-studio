@@ -15,7 +15,7 @@ export interface RestorePair {
 }
 
 /** Two pictures of the same photo with a draggable divider: the left side shows the original, the right side the restored one. */
-export function BeforeAfter({ before, after }: { before: string; after: string }): React.JSX.Element {
+export function BeforeAfter({ before, after, afterLabel = 'Restaurada' }: { before: string; after: string; afterLabel?: string }): React.JSX.Element {
   const [split, setSplit] = useState(0.5);
   const box = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -51,7 +51,7 @@ export function BeforeAfter({ before, after }: { before: string; after: string }
         }
       }}
     >
-      <img src={fileUrl(after)} alt="Restaurada" draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
+      <img src={fileUrl(after)} alt={afterLabel} draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
       <img src={fileUrl(before)} alt="Original" draggable={false} className="absolute inset-0 size-full object-contain" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }} />
       <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" style={{ left: `${split * 100}%` }} />
       <span className="pointer-events-none absolute top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white" style={{ left: 8 }}>

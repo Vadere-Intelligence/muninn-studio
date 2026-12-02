@@ -1,8 +1,9 @@
-import { ChevronDown, Eye, EyeOff, Frame, ImagePlus, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Frame, ImagePlus, Palette, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
 import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, type RedEyeSpot, type RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
 import { Section } from '@/components/inspector/parts';
 import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
@@ -36,6 +37,10 @@ export interface LookEditorProps {
   faces?: FaceInfo | null;
   /** Clip only: before / after of the restoration of this photo. */
   onRestorePreview?: (mode: RestoreMode, amount: number) => Promise<RestorePair>;
+  /** Clip only: is the photo black and white or sepia (so "Colorear" is suggested), and is the model installed. */
+  colorInfo?: ColorInfo | null;
+  /** Clip only: before / after of the colour (restoration included) at a strength. */
+  onColorPreview?: (amount: number) => Promise<RestorePair>;
 }
 
 export interface FaceInfo {
@@ -226,7 +231,7 @@ const MATTES: { label: string; color: string | null }[] = [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
@@ -289,6 +294,16 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
           <p className="min-w-0 flex-1 text-xs text-foreground">Parece que hay ojos rojos.</p>
           <Button className="h-8 px-3 text-xs" onClick={() => commit({ redEye: faces.spots })} data-testid="redeye-auto">
             Quitar ojos rojos
+          </Button>
+        </div>
+      ) : null}
+
+      {scope === 'clip' && colorInfo?.available && colorInfo.info.suggest && !draft?.colorize ? (
+        <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="colorize-suggestion">
+          <Palette className="size-4 shrink-0 text-accent-text" />
+          <p className="min-w-0 flex-1 text-xs text-foreground">{colorInfo.info.kind === 'tinted' ? 'Parece una foto en sepia.' : 'Parece una foto en blanco y negro.'}</p>
+          <Button className="h-8 px-3 text-xs" onClick={() => commit({ colorize: true })} data-testid="colorize-auto">
+            Colorear
           </Button>
         </div>
       ) : null}
@@ -441,6 +456,19 @@ export function LookEditor({ scope, look, thumb, luts, aspect = 4 / 3, onCommit,
             onMode={(m) => commit({ restore: m === 'off' ? null : m, restoreAmount: m === 'off' ? null : draft?.restoreAmount ?? null })}
             onAmount={(a) => commit({ restoreAmount: a === 1 ? null : a })}
             preview={onRestorePreview}
+          />
+        </Fold>
+      ) : null}
+
+      {scope === 'clip' && onColorPreview ? (
+        <Fold title="Colorear foto" hint="Pone color a fotos en blanco y negro o sepia con IA, sin internet." open={fold.color} onOpenChange={toggleFold('color')} badge={!!draft?.colorize}>
+          <ColorizePanel
+            on={!!draft?.colorize}
+            amount={draft?.colorizeAmount ?? 0.8}
+            colorInfo={colorInfo ?? null}
+            onOn={(on) => commit({ colorize: on ? true : null, colorizeAmount: on ? draft?.colorizeAmount ?? null : null })}
+            onAmount={(a) => commit({ colorizeAmount: a === 0.8 ? null : a })}
+            preview={onColorPreview}
           />
         </Fold>
       ) : null}

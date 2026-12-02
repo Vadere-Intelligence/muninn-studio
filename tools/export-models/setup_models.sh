@@ -26,7 +26,7 @@ if [[ ! -x "$ENVDIR/.venv/bin/python" ]]; then
   mkdir -p "$ENVDIR"
   uv venv --python 3.12 "$ENVDIR/.venv"
   uv pip install --python "$ENVDIR/.venv/bin/python" torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cpu
-  uv pip install --python "$ENVDIR/.venv/bin/python" onnx onnxruntime onnxscript open_clip_torch beat_this numpy soundfile soxr huggingface_hub pillow
+  uv pip install --python "$ENVDIR/.venv/bin/python" onnx onnxruntime onnxscript open_clip_torch beat_this numpy soundfile soxr huggingface_hub pillow opencv-python-headless
 fi
 PY="$ENVDIR/.venv/bin/python"
 
@@ -51,6 +51,19 @@ if [[ ! -f "$MODELS/gfpgan_v14.onnx" ]]; then
   echo "e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad  $TOOLS/dl/GFPGANv1.4.pth" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for GFPGANv1.4.pth" >&2; exit 1; }
   if [[ ! -d "$TOOLS/dl/gfpgan-src/gfpgan" ]]; then uv pip install --python "$PY" --target "$TOOLS/dl/gfpgan-src" --no-deps gfpgan; fi
   "$PY" "$HERE/export_gfpgan.py" "$MODELS" "$TOOLS/dl/GFPGANv1.4.pth" "$TOOLS/dl/gfpgan-src"
+fi
+
+# 4 quater. DDColor-T `ddcolor_paper_tiny` (Apache-2.0, code and weights) -> ONNX: colourising of black and white and sepia photos ("Colorear foto"). The network code is the repo's ddcolor/ and basicsr/archs/ folders (pinned commit).
+if [[ ! -f "$MODELS/ddcolor_tiny.onnx" ]]; then
+  mkdir -p "$TOOLS/dl/ddcolor"
+  DDC=2adb63f2656ac41cbdf7b894cddd94121a3faf13
+  if [[ ! -f "$TOOLS/dl/ddcolor/ddcolor_paper_tiny.bin" ]]; then curl -sSL --fail -o "$TOOLS/dl/ddcolor/ddcolor_paper_tiny.bin" "https://huggingface.co/piddnad/ddcolor_paper_tiny/resolve/main/pytorch_model.bin"; fi
+  echo "8a1277bc90a1bfbb6d2d83933a9a6bc821931879ca93e26e4fcec12165d41fce  $TOOLS/dl/ddcolor/ddcolor_paper_tiny.bin" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for ddcolor_paper_tiny.bin" >&2; exit 1; }
+  if [[ ! -d "$TOOLS/dl/ddcolor/DDColor-$DDC" ]]; then
+    curl -sSL --fail -o "$TOOLS/dl/ddcolor/src.zip" "https://github.com/piddnad/DDColor/archive/$DDC.zip"
+    unzip -oq "$TOOLS/dl/ddcolor/src.zip" -d "$TOOLS/dl/ddcolor"
+  fi
+  "$PY" "$HERE/export_ddcolor.py" "$MODELS" "$TOOLS/dl/ddcolor/ddcolor_paper_tiny.bin" "$TOOLS/dl/ddcolor/DDColor-$DDC"
 fi
 
 # 5. CUDA 13 + cuDNN 9 runtime libraries for ONNX Runtime GPU 1.30 (from PyPI nvidia-* wheels; no system install needed)

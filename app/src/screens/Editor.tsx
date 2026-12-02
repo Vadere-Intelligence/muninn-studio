@@ -68,9 +68,11 @@ function useFit(aspect: number): { ref: React.RefObject<HTMLDivElement | null>; 
   return { ref, width, height: width / aspect };
 }
 
-function SaveBadge({ state, audioUpdating }: { state: SaveState; audioUpdating: boolean }): React.JSX.Element {
+function SaveBadge({ state, audioUpdating, photosProcessing }: { state: SaveState; audioUpdating: boolean; photosProcessing: number }): React.JSX.Element {
   const info =
-    state === 'saved' && audioUpdating
+    state === 'saved' && photosProcessing > 0
+      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: 'Procesando…', tone: 'text-muted-foreground' }
+      : state === 'saved' && audioUpdating
       ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: 'Actualizando música…', tone: 'text-muted-foreground' }
       : state === 'saved'
       ? { icon: <Check className="size-3.5" />, text: 'Guardado', tone: 'text-muted-foreground' }
@@ -713,7 +715,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               </Button>
             </Tip>
           </div>
-          <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} />
+          <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
         <div className="flex items-center gap-2">
           <AddMenu active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : 'sticker') : null} onPick={onAdd} />
@@ -768,6 +770,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity" style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas key={version} ref={canvasRef} onClick={toggle} aria-label="Vista previa de la película" className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10" />
+                {session.photosProcessing > 0 ? (
+                  <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
+                    <Loader2 className="size-3 animate-spin" /> Procesando…
+                  </span>
+                ) : null}
                 {mapOffer && !offerDismissed && !playing ? (
                   <div role="status" title={`Lugares: ${mapOffer.places.join(', ')}`} className="pop-in absolute left-1/2 top-3 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
                     <MapPin className="size-4 shrink-0 text-accent" />

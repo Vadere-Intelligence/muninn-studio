@@ -326,6 +326,62 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Preview_shows_a_colourised_photo_once_the_background_job_has_made_it()
+    {
+        var colorizer = new Muninn.Analysis.Enhance.DdColorizer();
+        if (!colorizer.Available)
+        {
+            return;
+        }
+
+        var previous = Muninn.Core.Looks.PhotoColorizers.Default;
+        Muninn.Core.Looks.PhotoColorizers.Default = colorizer;
+        try
+        {
+            var song = Song("c.wav", 8);
+            var a = Photo("ca.jpg", "gray");
+            var b = Photo("cb.jpg", "blue");
+            var project = Sample(song, 2);
+            var film = project.Films[0];
+            film = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select((c, i) => c with { Source = i == 0 ? a : b, Duration = 3, Look = i == 0 ? new Look { Colorize = true } : null }).ToList() } };
+            project = project with { Films = new List<Film> { film } };
+
+            var first = (await Call("preview.prepare", new JsonObject { ["project"] = ProjectNode(project), ["width"] = 320, ["deferAudio"] = true }))["result"]!;
+            var token = first["photosPending"]!.GetValue<string>();
+            Assert.Equal(1, first["photosCount"]!.GetValue<int>());
+            var plainPath = first["plan"]!["clips"]![0]!["asset"]!.GetValue<string>();
+            var waited = (await Call("preview.photos", new JsonObject { ["token"] = token }))["result"]!;
+            Assert.True(waited["done"]!.GetValue<bool>());
+            Assert.Equal(0, waited["failed"]!.GetValue<int>());
+
+            // The next preview plays the processed picture and has nothing pending.
+            var second = (await Call("preview.prepare", new JsonObject { ["project"] = ProjectNode(project), ["width"] = 320, ["deferAudio"] = true }))["result"]!;
+            Assert.Null(second["photosPending"]);
+            Assert.NotEqual(plainPath, second["plan"]!["clips"]![0]!["asset"]!.GetValue<string>());
+            Assert.Equal(first["plan"]!["clips"]![1]!["asset"]!.GetValue<string>(), second["plan"]!["clips"]![1]!["asset"]!.GetValue<string>());
+        }
+        finally
+        {
+            Muninn.Core.Looks.PhotoColorizers.Default = previous;
+        }
+    }
+
+    [Fact]
+    public async Task Colour_info_tells_black_and_white_from_colour()
+    {
+        var grey = Photo("g.jpg", "gray");
+        var colour = Photo("k.jpg", "red");
+        var g = (await Call("look.colorInfo", new JsonObject { ["source"] = grey }))["result"]!["info"]!;
+        Assert.Equal("gray", g["kind"]!.GetValue<string>());
+        Assert.True(g["suggest"]!.GetValue<bool>());
+        var k = (await Call("look.colorInfo", new JsonObject { ["source"] = colour }))["result"]!["info"]!;
+        Assert.Equal("color", k["kind"]!.GetValue<string>());
+        Assert.False(k["suggest"]!.GetValue<bool>());
+        var missing = await Call("look.colorInfo", new JsonObject { ["source"] = "/nope.jpg" });
+        Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Disc_estimate_sizes_the_films_and_picks_the_disc()
     {
         var song = Song("d.wav", 10);

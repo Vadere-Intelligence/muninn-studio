@@ -1,0 +1,129 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+
+namespace Muninn.Core.Looks;
+
+/// <summary>
+/// The AI chain a photo goes through before it is drawn: clean (old photos), enlarge (AI, when the photo is too small or "old" asks for it),
+/// restore faces and, last, colourise. The export runs it on the 4K normalised photo; the editor runs the very same chain in the background and
+/// shows the result as the clip's picture once it is ready, so both share the caches under <c>photos-*</c> and nothing is computed twice.
+/// </summary>
+public static class PhotoPipeline
+{
+    private const string PreviewVersion = "pp1";
+
+    /// <summary>Clean, enlarge, restore faces and colourise, in that order: each model sees the cleanest pixels the previous one made, faces are pasted at the final size and the colour is carried to the finished picture.</summary>
+    public static async Task<NormalizedAsset> EnhanceAsync(
+        Clip clip,
+        NormalizedAsset asset,
+        OutputSettings output,
+        IPhotoEnhancer? enhancer,
+        IPhotoRestorer? restorer,
+        IPhotoColorizer? colorizer,
+        string filmId,
+        string cacheDir,
+        Action<string> log,
+        CancellationToken token)
+    {
+        var restore = RestorePolicy.Wants(clip);
+        var old = restore && RestorePolicy.IsOld(clip);
+        var name = System.IO.Path.GetFileName(clip.Source);
+        if (old && restorer is { } cleaner)
+        {
+            log($"[{filmId}] cleaning dust and scratches of {name}");
+            asset = await cleaner.CleanAsync(asset, cacheDir, token).ConfigureAwait(false);
+        }
+
+        var upscale = enhancer is { Available: true } && (UpscalePolicy.ShouldUpscale(clip, output, asset.Width, asset.Height) || (old && clip.Look?.Upscale != "off"));
+        if (upscale)
+        {
+            var needed = Math.Max(UpscalePolicy.NeededScale(clip, output, asset.Width, asset.Height), old ? 2 : 1.5);
+            log($"[{filmId}] upscaling {name} ({asset.Width}x{asset.Height}) with AI");
+            asset = await enhancer!.UpscaleAsync(asset, UpscalePolicy.TargetLongSide(needed, asset.Width, asset.Height), cacheDir, token).ConfigureAwait(false);
+        }
+
+        if (restore && restorer is { Available: true } faces)
+        {
+            log($"[{filmId}] restoring faces of {name}");
+            asset = await faces.RestoreFacesAsync(asset, RestorePolicy.Amount(clip), cacheDir, token).ConfigureAwait(false);
+        }
+
+        if (ColorizePolicy.Wants(clip) && colorizer is { Available: true } painter)
+        {
+            log($"[{filmId}] colourising {name}");
+            asset = await painter.ColorizeAsync(asset, ColorizePolicy.Amount(clip), cacheDir, token).ConfigureAwait(false);
+        }
+
+        return asset;
+    }
+
+    /// <summary>True when the clip asks for a step the editor preview shows (restoration or colour) and the model for it is installed.</summary>
+    public static bool NeedsPreviewProcessing(Clip clip, IPhotoRestorer? restorer, IPhotoColorizer? colorizer)
+    {
+        return (RestorePolicy.Wants(clip) && restorer is { Available: true }) || (ColorizePolicy.Wants(clip) && colorizer is { Available: true });
+    }
+
+    /// <summary>Marker file that says where the processed photo of this clip (for this look and this frame size) is: its content is the path of the finished picture.</summary>
+    public static string PreviewMarkerPath(Clip clip, OutputSettings output, string cacheDir)
+    {
+        var look = clip.Look;
+        var needed = Math.Round(UpscalePolicy.NeededScale(clip, output, clip.SourceWidth, clip.SourceHeight), 1);
+        var settings = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{look?.Restore}|{RestorePolicy.Amount(clip)}|{look?.Upscale}|{(ColorizePolicy.Wants(clip) ? ColorizePolicy.Amount(clip) : -1)}|{needed}|{output.Width}x{output.Height}|{PreviewVersion}");
+        var dir = System.IO.Path.Combine(cacheDir, "photos-preview");
+        return System.IO.Path.Combine(dir, PhotoNormalizer.CacheKey(clip.Source, settings) + ".path");
+    }
+
+    /// <summary>The finished picture of a clip if the background job already made it (and its file is still there).</summary>
+    public static string? ReadPreviewMarker(Clip clip, OutputSettings output, string cacheDir)
+    {
+        var marker = PreviewMarkerPath(clip, output, cacheDir);
+        if (!File.Exists(marker))
+        {
+            return null;
+        }
+
+        var path = File.ReadAllText(marker).Trim();
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>
+    /// Runs the whole chain on the 4K normalised photo (the same call, so the same caches, as the export) and records where the result is.
+    /// When a step fails the marker points at the plain photo, so the editor stops waiting; the exception is rethrown after that.
+    /// </summary>
+    public static async Task<string> BuildPreviewAsync(Clip clip, OutputSettings output, string cacheDir, Action<string> log, CancellationToken token)
+    {
+        var marker = PreviewMarkerPath(clip, output, cacheDir);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(marker)!);
+        var plain = await PhotoNormalizer.NormalizeAsync(clip.Source, 3840, cacheDir, token).ConfigureAwait(false);
+        try
+        {
+            var asset = await EnhanceAsync(clip, plain, output, PhotoEnhancers.Default, PhotoRestorers.Default, PhotoColorizers.Default, "preview", cacheDir, log, token).ConfigureAwait(false);
+            WriteMarker(marker, asset.Path);
+            return asset.Path;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            WriteMarker(marker, plain.Path);
+            throw;
+        }
+    }
+
+    private static void WriteMarker(string marker, string path)
+    {
+        var partial = marker + ".part";
+        File.WriteAllText(partial, path);
+        File.Move(partial, marker, overwrite: true);
+    }
+
+    /// <summary>Stable text for the pending list of a preview (used by the server to recognise the same job).</summary>
+    public static string JobKey(IEnumerable<Clip> clips, OutputSettings output, string cacheDir)
+    {
+        var text = string.Join('\n', clips.Select(c => PreviewMarkerPath(c, output, cacheDir)));
+        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..16];
+    }
+}

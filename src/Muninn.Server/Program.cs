@@ -18,6 +18,7 @@ for (var i = 0; i < args.Length - 1; i++)
 
 Muninn.Core.Looks.PhotoEnhancers.Default = new Muninn.Analysis.Enhance.RealEsrganUpscaler();
 Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceRestorer();
+Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
 var rpc = new RpcDispatcher(line => wire.WriteLine(line));
 new AppMethods(cacheDir).Register(rpc);
 

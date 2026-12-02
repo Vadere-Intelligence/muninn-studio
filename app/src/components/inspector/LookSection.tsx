@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { LookEditor, type FaceInfo } from '@/components/inspector/LookEditor';
+import type { ColorInfo } from '@/components/inspector/ColorizePanel';
 import type { RestorePair } from '@/components/inspector/RestorePanel';
 import { patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
@@ -34,12 +35,26 @@ function photoFaces(source: string): Promise<FaceInfo> {
   return p;
 }
 
+const colorCache = new Map<string, Promise<ColorInfo>>();
+
+/** Whether a photo is black and white or sepia (so "Colorear" is suggested), asked once per file. */
+function photoColor(source: string): Promise<ColorInfo> {
+  let p = colorCache.get(source);
+  if (!p) {
+    p = rpc<ColorInfo>('look.colorInfo', { source }).promise;
+    colorCache.set(source, p);
+    p.catch(() => colorCache.delete(source));
+  }
+  return p;
+}
+
 /** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
 export function LookSection({ session, ids, live }: { session: Session; ids: string[] | null; live: LiveLook }): React.JSX.Element | null {
   const { project, preview, edit } = session;
   const film = project.films[0];
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
   const [faces, setFaces] = useState<{ source: string; info: FaceInfo } | null>(null);
+  const [color, setColor] = useState<{ source: string; info: ColorInfo } | null>(null);
   const clips = film?.tracks.visual ?? [];
   const targets = ids ? clips.filter((c) => ids.includes(c.id) && c.kind === 'photo') : [];
   const photos = clips.filter((c) => c.kind === 'photo');
@@ -67,6 +82,17 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     }
     let alive = true;
     void photoFaces(singleSource).then((info) => alive && setFaces({ source: singleSource, info })).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [singleSource]);
+
+  useEffect(() => {
+    if (!singleSource) {
+      return;
+    }
+    let alive = true;
+    void photoColor(singleSource).then((info) => alive && setColor({ source: singleSource, info })).catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -114,6 +140,11 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     return rpc<RestorePair>('look.restorePreview', { source: singleSource, mode, amount }).promise;
   };
 
+  // The colour step is shown after the restoration the clip asks for, as the export does it.
+  const colorPreview = async (amount: number): Promise<RestorePair> => {
+    return rpc<RestorePair>('look.restorePreview', { source: singleSource, mode: first?.look?.restore ?? 'off', amount: first?.look?.restoreAmount ?? 1, colorize: true, colorizeAmount: amount }).promise;
+  };
+
   return (
     <LookEditor
       key={ids ? targetIds.join(',') : 'film'}
@@ -130,6 +161,8 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
       source={singleSource}
       faces={singleSource && faces?.source === singleSource ? faces.info : null}
       onRestorePreview={singleSource ? restorePreview : undefined}
+      colorInfo={singleSource && color?.source === singleSource ? color.info : null}
+      onColorPreview={singleSource ? colorPreview : undefined}
       smallPhoto={small ? { width: small.width, height: small.height, available: upscale?.available ?? false } : null}
     />
   );

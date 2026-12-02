@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Analysis.Integration;
 using Muninn.Core.Directing;
+using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
@@ -34,6 +35,8 @@ public sealed record RetimeParams(Project Project, Timing? Timing = null, double
 public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
 
 public sealed record AudioWaitParams(string Path);
+
+public sealed record PhotosWaitParams(string Token);
 
 public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0);
 
@@ -73,6 +76,7 @@ public sealed partial class AppMethods
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
         rpc.Register("preview.audio", WaitPreviewAudio);
+        rpc.Register("preview.photos", WaitPreviewPhotos);
         rpc.Register("media.list", ListMedia);
         rpc.Register("media.thumbnail", Thumbnail);
         rpc.Register("render.start", StartRender);
@@ -183,13 +187,104 @@ public sealed partial class AppMethods
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "preview", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
             ctx.Cancellation,
             p.DeferAudio).ConfigureAwait(false);
+        var photos = StartPhotoJob(result.PendingPhotos ?? Array.Empty<Clip>(), p.Project.Output);
         if (result.AudioReady)
         {
-            return new { plan = result.Plan, audio = result.AudioPath, audioPending = (string?)null, thumbnails = result.Thumbnails };
+            return new { plan = result.Plan, audio = result.AudioPath, audioPending = (string?)null, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count };
         }
 
         StartAudioJob(film, result.Plan, result.AudioPath!);
-        return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails };
+        return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count };
+    }
+
+    private readonly Dictionary<string, (Task<int> Task, CancellationTokenSource Cts)> _photoJobs = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Processes in the background (restoration, colour: the same chain as the export, so its caches are shared) the photos whose picture the preview could not show yet.
+    /// One job at a time: a different list replaces the running one, an empty list stops it. Returns the token the client waits on with <c>preview.photos</c>.
+    /// </summary>
+    private (string? Token, int Count) StartPhotoJob(IReadOnlyList<Clip> pending, OutputSettings output)
+    {
+        lock (_photoJobs)
+        {
+            var token = pending.Count == 0 ? null : PhotoPipeline.JobKey(pending, output, _cacheDir);
+            foreach (var (key, job) in _photoJobs.ToList())
+            {
+                if (key != token)
+                {
+                    job.Cts.Cancel();
+                    _photoJobs.Remove(key);
+                }
+            }
+
+            if (token is null || _photoJobs.ContainsKey(token))
+            {
+                return (token, pending.Count);
+            }
+
+            var cts = new CancellationTokenSource();
+            var clips = pending.ToList();
+            var task = Task.Run(async () =>
+            {
+                var failed = 0;
+                try
+                {
+                    foreach (var clip in clips)
+                    {
+                        cts.Token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            await PhotoPipeline.BuildPreviewAsync(clip, output, _cacheDir, _ => { }, cts.Token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            failed++;
+                            Console.Error.WriteLine($"preview photo {Path.GetFileName(clip.Source)}: {ex.Message}");
+                        }
+                    }
+
+                    return failed;
+                }
+                finally
+                {
+                    lock (_photoJobs)
+                    {
+                        if (_photoJobs.TryGetValue(token, out var mine) && mine.Cts == cts)
+                        {
+                            _photoJobs.Remove(token);
+                        }
+                    }
+                }
+            });
+            _photoJobs[token] = (task, cts);
+            return (token, pending.Count);
+        }
+    }
+
+    /// <summary><c>preview.photos</c>: waits for the background job started by <c>preview.prepare</c> (<c>photosPending</c>). Then the client prepares the preview again and gets the processed pictures.</summary>
+    private async Task<object?> WaitPreviewPhotos(RpcContext ctx)
+    {
+        var p = ctx.Get<PhotosWaitParams>();
+        Task<int>? task;
+        lock (_photoJobs)
+        {
+            task = _photoJobs.TryGetValue(p.Token, out var job) ? job.Task : null;
+        }
+
+        var failed = 0;
+        if (task is not null)
+        {
+            try
+            {
+                failed = await task.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
+            {
+                throw new RpcException(-32000, "The job was replaced by a newer one.");
+            }
+        }
+
+        return new { done = true, failed };
     }
 
     /// <summary>Mixes the audio of a preview in the background (one mix at a time: a newer one replaces any other still running).</summary>

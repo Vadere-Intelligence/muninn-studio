@@ -62,6 +62,12 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     if (k === 'restoreAmount' && v === 1) {
       continue;
     }
+    if (k === 'colorize' && v === false) {
+      continue;
+    }
+    if (k === 'colorizeAmount' && v === 0.8) {
+      continue;
+    }
     if (k === 'frame' && (v as { style: string }).style === 'none') {
       continue;
     }
@@ -78,6 +84,9 @@ export function tidyLook(look: Look | null | undefined): Look | null {
   }
   if (!('restore' in out)) {
     delete out.restoreAmount;
+  }
+  if (!('colorize' in out)) {
+    delete out.colorizeAmount;
   }
   return Object.keys(out).length === 0 ? null : (out as Look);
 }

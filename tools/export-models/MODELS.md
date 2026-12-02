@@ -16,6 +16,7 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | `beat_this_melfb_513x128.f32` | torchaudio mel filterbank used by beat_this (float32 LE, [513 freqs][128 mels]), dumped so the C# front end is identical | `export_beat_this.py` | MIT | 0.26 MB | `399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03` |
 | `realesrgan_x4v3.onnx` | Real-ESRGAN `realesr-general-x4v3` (SRVGGNetCompact, 32 conv, x4; general photos, also softens noise), dynamic H and W, exported by `export_realesrgan.py` (opset 17, max abs diff vs torch 4e-6) | https://github.com/xinntao/Real-ESRGAN release v0.2.5.0 `realesr-general-x4v3.pth` (SHA256 `8dc7edb9...6292`) | BSD-3-Clause (code and weights) | 4.9 MB | `c7093bae91097cd424f041a45e3cf8ffcdf0cf9a590f528bb0212f05322af91b` |
 | `gfpgan_v14.onnx` | GFPGAN v1.4 face restoration (StyleGAN2-clean decoder with SFT, 512x512 aligned face in, restored face out), deterministic (stored noise buffers), exported by `export_gfpgan.py` (opset 17, max abs diff vs torch 1.5e-5) | https://github.com/TencentARC/GFPGAN release v1.3.4 `GFPGANv1.4.pth` (SHA256 `e2cd4703...e5ad`); network code from the `gfpgan` pip package | Apache-2.0 (code and weights). CodeFormer was not used: its S-Lab licence is non-commercial | 325 MB | `8fa71ac5ca7d494467594d6637d3c6588b46ca9ccf4c0c2e5bdff9c182bf5643` |
+| `ddcolor_tiny.onnx` | DDColor-T `ddcolor_paper_tiny` (ConvNeXt-T encoder + multi-scale colour decoder with 100 queries): colourises black and white and sepia photos. It takes the lightness of the photo as a grey picture at a fixed 512x512 and answers with the Lab a and b channels at that size, exported by `export_ddcolor.py` (opset 17, max abs diff vs torch 2e-3 on a +-150 range, i.e. 1e-5 relative) | https://github.com/piddnad/DDColor (commit `2adb63f2`) + weights https://huggingface.co/piddnad/ddcolor_paper_tiny `pytorch_model.bin` (SHA256 `8a1277bc...fce`) | Apache-2.0 (code, repo LICENSE, and weights, model card). Trained on ImageNet (research data): fine for personal use, check before commercial distribution | 258 MB | `34bbb199bb50408e3e6e5166438835648031630ffd707009bdba3870d65e52a7` |
 | `beat_this_reference.json` | Python reference beats/downbeats of the test songs (only for parity checks) | `export_beat_this.py <audio...>` | n/a | small | n/a |
 
 ## Shapes
@@ -29,12 +30,15 @@ Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Has
 | Silero VAD | `input` `[1,576]` (64 samples context + 512 new, 16 kHz mono), `state` `[2,1,128]`, `sr` int64 scalar | `output` `[1,1]` probability, `stateN` |
 | beat_this | `spect` float32 `[B,T,128]` (log-mel, 50 fps, any T; the C# code feeds 1500-frame chunks with 6-frame borders) | `beat` `[B,T]`, `downbeat` `[B,T]` (logits) |
 | GFPGAN v1.4 | `face` float32 `[1,3,512,512]`, RGB, **-1..1** (mean 0.5, std 0.5), the face aligned to the FFHQ 512 template (similarity transform of the 5 YuNet landmarks, see `FaceAlignment.Ffhq512`) | `restored` `[1,3,512,512]`, -1..1 |
+| DDColor-T | `gray` float32 `[1,3,512,512]`, RGB 0..1: the lightness L of the photo with a = b = 0 converted back to sRGB (so a grey photo goes in as it is), the photo squashed to 512x512 (area average) | `ab` `[1,2,512,512]`: CIE Lab a and b (OpenCV float scale, about -110..110) to be combined with the full-size L (`ChromaTransfer`) |
 | Real-ESRGAN x4v3 | `image` float32 `[1,3,H,W]`, RGB 0..1 (the C# code feeds 256 px tiles with a 12 px border, clamped at the picture edges) | `upscaled` `[1,3,4H,4W]`, not clamped |
 
 ## Verification done
 
 * CLIP ONNX vs torch on a random tensor: cosine 1.0000, max abs diff 4e-6. The first export used the non-QuickGELU config by mistake (a degraded model); `ViT-L-14-quickgelu` is required for the OpenAI weights.
 * beat_this ONNX vs torch for T = 700/1500/1800: max logit diff 8e-6. End-to-end C# vs Python on 4 real songs + 2 synthetic ones: see the main report (recall/precision of beats within +-30 ms >= 99 %).
+
+* DDColor-T ONNX vs torch on two random 512x512 tensors: max abs diff 1.6e-3 and 2.0e-3 (outputs range -170..240). End to end on 12 real photos (grey and sepia copies, see `out/lot3c`): about 1 s per photo on the RTX 4060 including the full-size transfer; the colour is plausible on landscapes, streets, portraits and food, and over-saturates a few greens and cyans (the app holds chroma back above Lab 42). The larger `ddcolor_modelscope` (ConvNeXt-L, about 900 MB) was not used: the tiny one is good enough and four times smaller.
 
 ## GPU runtime
 

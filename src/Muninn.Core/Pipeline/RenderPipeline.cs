@@ -39,6 +39,9 @@ public sealed record RenderOptions
 
     /// <summary>Dust / scratch cleaning and AI face restoration for clips whose look asks for it (null: photos are used as they are).</summary>
     public IPhotoRestorer? PhotoRestorer { get; init; } = PhotoRestorers.Default;
+
+    /// <summary>AI colourising of black and white photos for clips whose look asks for it, the last step of the photo chain (null: photos are used as they are).</summary>
+    public IPhotoColorizer? PhotoColorizer { get; init; } = PhotoColorizers.Default;
 }
 
 public sealed record RenderResult(string FilmId, string? VideoPath, double RenderFps, double RenderSeconds, IReadOnlyList<string> PreviewFiles)
@@ -81,35 +84,6 @@ public static class RenderPipeline
         return System.IO.Path.Combine(dir, $"{System.IO.Path.GetFileNameWithoutExtension(path)}-{suffix}{System.IO.Path.GetExtension(path)}");
     }
 
-    /// <summary>Clean (old photos), enlarge (AI, when the photo is too small or "old" asks for it) and restore faces, in that order: the model sees clean pixels and faces are pasted at the final size.</summary>
-    private static async Task<NormalizedAsset> EnhancePhotoAsync(Clip clip, NormalizedAsset asset, OutputSettings output, RenderOptions options, string filmId, string cacheDir, Action<string> log, CancellationToken token)
-    {
-        var restore = RestorePolicy.Wants(clip);
-        var old = restore && RestorePolicy.IsOld(clip);
-        var name = System.IO.Path.GetFileName(clip.Source);
-        if (old && options.PhotoRestorer is { } cleaner)
-        {
-            log($"[{filmId}] cleaning dust and scratches of {name}");
-            asset = await cleaner.CleanAsync(asset, cacheDir, token).ConfigureAwait(false);
-        }
-
-        var upscale = options.PhotoEnhancer is { Available: true } && (UpscalePolicy.ShouldUpscale(clip, output, asset.Width, asset.Height) || (old && clip.Look?.Upscale != "off"));
-        if (upscale)
-        {
-            var needed = Math.Max(UpscalePolicy.NeededScale(clip, output, asset.Width, asset.Height), old ? 2 : 1.5);
-            log($"[{filmId}] upscaling {name} ({asset.Width}x{asset.Height}) with AI");
-            asset = await options.PhotoEnhancer!.UpscaleAsync(asset, UpscalePolicy.TargetLongSide(needed, asset.Width, asset.Height), cacheDir, token).ConfigureAwait(false);
-        }
-
-        if (restore && options.PhotoRestorer is { Available: true } restorer)
-        {
-            log($"[{filmId}] restoring faces of {name}");
-            asset = await restorer.RestoreFacesAsync(asset, RestorePolicy.Amount(clip), cacheDir, token).ConfigureAwait(false);
-        }
-
-        return asset;
-    }
-
     private static async Task<RenderResult> RenderFilmAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct)
     {
         var output = project.Output;
@@ -140,7 +114,7 @@ public static class RenderPipeline
                     : await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false);
                 if (clip.Kind == ClipKind.Photo)
                 {
-                    asset = await EnhancePhotoAsync(clip, asset, output, options, film.Id, cacheDir, log, token).ConfigureAwait(false);
+                    asset = await PhotoPipeline.EnhanceAsync(clip, asset, output, options.PhotoEnhancer, options.PhotoRestorer, options.PhotoColorizer, film.Id, cacheDir, log, token).ConfigureAwait(false);
                 }
 
                 lock (sync)

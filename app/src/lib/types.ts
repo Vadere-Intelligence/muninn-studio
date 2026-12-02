@@ -254,6 +254,9 @@ export interface PreviewReply {
   /** Set when the mix is being built in the background (call `preview.audio` with it). */
   audioPending?: string | null;
   thumbnails: Record<string, string>;
+  /** Set when photos with restoration or colour are being processed in the background (call `preview.photos` with it): they show as they are until then. */
+  photosPending?: string | null;
+  photosCount?: number;
 }
 
 export type Style = 'soft' | 'travel' | 'energetic';

@@ -79,6 +79,12 @@ public sealed record Look
 
     /// <summary>0..1, how much of the restored faces is blended in (null: 1).</summary>
     public double? RestoreAmount { get; init; }
+
+    /// <summary>Clip only: colourise a black and white or sepia photo with AI at export (and in the editor preview once processed); null or false = nothing. Always the last step after restoration.</summary>
+    public bool? Colorize { get; init; }
+
+    /// <summary>0..1, strength of the added colour (null: <see cref="Muninn.Core.Looks.ColorizePolicy.DefaultAmount"/>).</summary>
+    public double? ColorizeAmount { get; init; }
 }
 
 /// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>

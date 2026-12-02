@@ -72,6 +72,10 @@ export interface Look {
   restore?: RestoreMode | null;
   /** 0..1, how much of the restored faces is blended in. */
   restoreAmount?: number | null;
+  /** Clip only: colourise a black and white or sepia photo with AI (server side; the renderer ignores it). */
+  colorize?: boolean | null;
+  /** 0..1, strength of the added colour (default 0.8). */
+  colorizeAmount?: number | null;
 }
 
 export interface PlanLut {

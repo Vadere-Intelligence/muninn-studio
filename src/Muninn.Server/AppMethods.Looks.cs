@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Analysis.Colorize;
 using Muninn.Analysis.Enhance;
 using Muninn.Analysis.Imaging;
 using Muninn.Core.Looks;
@@ -18,8 +19,11 @@ public sealed record ImportLutParams(string Path);
 
 public sealed record FacesParams(string Source);
 
-/// <param name="Mode">"faces" or "old" (see <see cref="RestorePolicy"/>).</param>
-public sealed record RestorePreviewParams(string Source, string Mode = "faces", double Amount = 1);
+/// <param name="Mode">"faces", "old" (see <see cref="RestorePolicy"/>) or "off" (only the colour, when <paramref name="Colorize"/> is set).</param>
+/// <param name="Colorize">Add the colourising step after the restoration, as the export does.</param>
+public sealed record RestorePreviewParams(string Source, string Mode = "faces", double Amount = 1, bool Colorize = false, double ColorizeAmount = ColorizePolicy.DefaultAmount);
+
+public sealed record ColorInfoParams(string Source);
 
 /// <summary>Methods of the "Aspecto" feature: one-click auto enhance, .cube import and the list of photos that are too small for the frame.</summary>
 public sealed partial class AppMethods
@@ -33,6 +37,38 @@ public sealed partial class AppMethods
         rpc.Register("look.faces", Faces);
         rpc.Register("look.restoreInfo", RestoreInfo);
         rpc.Register("look.restorePreview", RestorePreview);
+        rpc.Register("look.colorInfo", ColorInfo);
+    }
+
+    private static readonly ConcurrentDictionary<string, object> ColorCache = new();
+
+    /// <summary>
+    /// Whether a photo is black and white or toned (sepia...): <c>kind</c> is <c>color</c>, <c>gray</c> or <c>tinted</c> and <c>suggest</c> is true for the last two,
+    /// which is when the inspector offers "Colorear". Cached per file version.
+    /// </summary>
+    private Task<object?> ColorInfo(RpcContext ctx)
+    {
+        var p = ctx.Get<ColorInfoParams>();
+        if (!File.Exists(p.Source))
+        {
+            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+        }
+
+        var key = FileKey(p.Source);
+        if (!ColorCache.TryGetValue(key, out var cached))
+        {
+            var analysis = ColorDetector.Analyze(ImageLoader.Load(p.Source, 320));
+            cached = new
+            {
+                kind = analysis.Kind.ToString().ToLowerInvariant(),
+                suggest = analysis.Suggest,
+                meanChroma = Math.Round(analysis.MeanChroma, 2),
+            };
+            ColorCache[key] = cached;
+        }
+
+        var painter = PhotoColorizers.Default;
+        return Task.FromResult<object?>(new { available = painter?.Available ?? false, info = cached });
     }
 
     private static readonly ConcurrentDictionary<string, object> FaceCache = new();
@@ -89,12 +125,12 @@ public sealed partial class AppMethods
     private Task<object?> RestoreInfo(RpcContext ctx)
     {
         var restorer = PhotoRestorers.Default as FaceRestorer;
-        return Task.FromResult<object?>(new { faces = restorer?.Available ?? false, upscale = new RealEsrganUpscaler().Available });
+        return Task.FromResult<object?>(new { faces = restorer?.Available ?? false, upscale = new RealEsrganUpscaler().Available, colorize = PhotoColorizers.Default?.Available ?? false });
     }
 
     /// <summary>
     /// A before / after pair for the inspector: the restoration of one photo as the export would do it (cleaning for "old", AI enlargement of small photos,
-    /// faces), written as JPEGs in the cache. Cached by file, mode and amount.
+    /// faces) followed by the colourising when asked, written as JPEGs in the cache. Cached by file, mode, amounts and colour settings.
     /// </summary>
     private async Task<object?> RestorePreview(RpcContext ctx)
     {
@@ -104,17 +140,34 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"The file does not exist: {p.Source}");
         }
 
-        var restorer = Restorer();
-        var mode = p.Mode == RestorePolicy.Old ? RestorePolicy.Old : RestorePolicy.Faces;
+        var mode = p.Mode switch
+        {
+            RestorePolicy.Old => RestorePolicy.Old,
+            "off" => "off",
+            _ => RestorePolicy.Faces,
+        };
         var amount = Math.Round(Math.Clamp(p.Amount, 0, 1) * 20) / 20;
-        if (!restorer.Available)
+        var colorAmount = Math.Round(Math.Clamp(p.ColorizeAmount, 0, 1) * 20) / 20;
+        var restoring = mode != "off";
+        var painter = PhotoColorizers.Default;
+        if (restoring && !Restorer().Available)
         {
             throw new RpcException(-32000, "Falta el modelo de restauración de caras en este equipo.");
         }
 
+        if (p.Colorize && painter is not { Available: true })
+        {
+            throw new RpcException(-32000, "Falta el modelo para colorear en este equipo.");
+        }
+
+        if (!restoring && !p.Colorize)
+        {
+            throw new RpcException(-32602, "Nothing to preview: choose a restoration or colour.");
+        }
+
         var dir = Path.Combine(_cacheDir, "restore-preview");
         Directory.CreateDirectory(dir);
-        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{FileKey(p.Source)}|{mode}|{amount}|rp1"))).ToLowerInvariant()[..20];
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{FileKey(p.Source)}|{mode}|{amount}|{(p.Colorize ? colorAmount : -1)}|rp2"))).ToLowerInvariant()[..20];
         var before = Path.Combine(dir, key + ".before.jpg");
         var after = Path.Combine(dir, key + ".after.jpg");
         var meta = Path.Combine(dir, key + ".faces");
@@ -127,24 +180,35 @@ public sealed partial class AppMethods
         var asset = await PhotoNormalizer.NormalizeAsync(p.Source, 3840, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(p.Source, 1600, _cacheDir, ctx.Cancellation, jpeg: true).ConfigureAwait(false);
         File.Copy(original.Path, before, overwrite: true);
-        if (mode == RestorePolicy.Old)
+        var faces = 0;
+        if (restoring)
         {
-            asset = await restorer.CleanAsync(asset, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+            var restorer = Restorer();
+            if (mode == RestorePolicy.Old)
+            {
+                asset = await restorer.CleanAsync(asset, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+            }
+
+            // A small photo is enlarged for the preview too (the export does the same when the frame needs it), so the faces are restored at a useful size.
+            var enhancer = PhotoEnhancers.Default;
+            var longSide = Math.Max(asset.Width, asset.Height);
+            if (enhancer is { Available: true } && longSide < 1600)
+            {
+                asset = await enhancer.UpscaleAsync(asset, 2048, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+            }
+
+            // Count the faces on the picture the model actually sees (after cleaning and enlarging): a small, degraded scan only shows its faces then.
+            faces = restorer.DetectFaces(ImageLoader.Load(asset.Path, 2048)).Count;
+            asset = await restorer.RestoreFacesAsync(asset, amount, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        // A small photo is enlarged for the preview too (the export does the same when the frame needs it), so the faces are restored at a useful size.
-        var enhancer = PhotoEnhancers.Default;
-        var longSide = Math.Max(asset.Width, asset.Height);
-        if (enhancer is { Available: true } && longSide < 1600)
+        if (p.Colorize)
         {
-            asset = await enhancer.UpscaleAsync(asset, 2048, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+            asset = await painter!.ColorizeAsync(asset, colorAmount, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        // Count the faces on the picture the model actually sees (after cleaning and enlarging): a small, degraded scan only shows its faces then.
-        var faces = restorer.DetectFaces(ImageLoader.Load(asset.Path, 2048)).Count;
-        asset = await restorer.RestoreFacesAsync(asset, amount, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
-        var restored = ImageLoader.Load(asset.Path, 2400);
-        FaceRestorer.SaveJpeg(restored, after, 92);
+        var result = ImageLoader.Load(asset.Path, 2400);
+        FaceRestorer.SaveJpeg(result, after, 92);
         File.WriteAllText(meta, faces.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return new { before, after, faces, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
