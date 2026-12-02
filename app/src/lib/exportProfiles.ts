@@ -63,7 +63,7 @@ export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', qualit
 
 export function settingsFor(id: ProfileId, custom: CustomChoice): ExportSettings {
   if (id === 'custom') {
-    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: 'mp4' };
+    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: custom.format };
   }
   return (PROFILES.find((p) => p.id === id) ?? PROFILES[0]!).settings;
 }

@@ -135,7 +135,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
             <circle
               key={String(h.id)}
               cx={xOf(v.freq)}
-              cy={yOf(v.gain)}
+              cy={yOf(Math.max(-EQ_RANGE_DB, Math.min(EQ_RANGE_DB, v.gain)))}
               r={on ? 7 : 6}
               role="slider"
               tabIndex={0}
@@ -163,9 +163,12 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
           );
         })}
       </svg>
+      <p className="text-xs font-medium" aria-live="polite">
+        {HANDLES.find((h) => h.id === selected)?.label} · {hz(selectedValues.freq)} · {db(selectedValues.gain)}
+      </p>
       <div className="grid grid-cols-3 gap-2 text-xs">
         <label className="space-y-1 text-muted-foreground">
-          <span className="block">{HANDLES.find((h) => h.id === selected)?.label}: frecuencia</span>
+          <span className="block">Frecuencia (Hz)</span>
           <input
             type="number"
             min={20}

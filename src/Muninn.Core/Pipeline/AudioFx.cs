@@ -88,7 +88,7 @@ public static class AudioFx
             BassUp => new AudioEq { LowGain = 6, LowFreq = 110, Bands = new() { new EqBand(250, 1.5, 0.8) } },
             BassDown => new AudioEq { LowGain = -7, LowFreq = 140, Bands = new() { new EqBand(300, -2, 0.8) } },
             Radio => new AudioEq { LowGain = -9, LowFreq = 220, Bands = new() { new EqBand(1500, 4, 0.9), new EqBand(3000, 2, 1.2) }, HighGain = -8, HighFreq = 6500 },
-            Phone => new AudioEq { LowGain = -16, LowFreq = 400, Bands = new() { new EqBand(1800, 5, 0.7) }, HighGain = -16, HighFreq = 3400 },
+            Phone => new AudioEq { LowGain = -12, LowFreq = 400, Bands = new() { new EqBand(1800, 5, 0.7) }, HighGain = -12, HighFreq = 3400 },
             Bright => new AudioEq { Bands = new() { new EqBand(4000, 2, 0.9) }, HighGain = 5, HighFreq = 7500 },
             _ => null,
         };

@@ -186,6 +186,7 @@ Four parallel audio tracks (music, original sound of the videos, voice, sound ef
 
 ```bash
 tools/setup-audio.sh           # Piper voices (es_ES), whisper.cpp + model, RNNoise model
+tools/setup-whisper-gpu.sh     # whisper.cpp with CUDA (no root; 12-23x faster; the CPU build stays as the fallback)
 tools/setup-audio-library.sh   # ~120 CC0 / CC BY sounds and songs with credits
 muninn say "Aquel verano..." --out voz.wav
 muninn voiceover project.json --text "Aquel verano..." --at 12.5 --clear-voice

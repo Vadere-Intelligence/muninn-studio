@@ -11,7 +11,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 1 | Cerrar la app y la infraestructura: arreglos de la revisión del paso 2, loudnorm en dos pasadas, perfiles de exportación (HEVC, vertical 9:16, YouTube 4K), grabar el disco desde la app, AppImage y comprobación del primer arranque | **hecho 01/12/2026** (falta probar la grabación en una grabadora real y el AppImage en otra máquina) |
 | 2 | Texto y mapa: capa de texto con plantillas y animación, rótulo «lugar · fecha», créditos finales, mapa animado del viaje | **hecho 01/12/2026** (el mapa en línea con teselas está probado una vez contra el servicio real; falta ver cómo se comporta con rutas muy largas o por el antimeridiano) |
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6); ojos rojos (detección + editor con zoom) y restauración de caras / foto antigua hechos en el lote 3b (02/12/2026); colorear fotos en blanco y negro hecho en el lote 3c (02/12/2026) |
-| 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
+| 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026**; ecualización libre y subtítulos por la capa de texto hechos en la tanda de pendientes (02/12/2026) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
 | 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición) **hecho 02/12/2026**; 6d (línea de tiempo multipista, seguimiento de objetos, sonido de las capas, velocidad, congelar, estabilizar, dividir, copiar y pegar, pantalla dividida, movimientos de cámara) **hecho 02/12/2026**; pendiente: rampas de velocidad, difuminar caras con seguimiento, biblioteca y búsqueda, panoramas |
 
@@ -64,8 +64,8 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Retoque: enmascarar imperfecciones, suavizar luces altas | D | 🟡 (lote 3: luces altas, sombras y brillo; sin inpainting de imperfecciones) | Auto-niveles + recuperación de luces; inpainting LaMa para imperfecciones | L |
 | Voz en off por IA (texto a voz) | D (2025; 10.000 caracteres en la nube) | ✅ (lote 4: Piper local, 3 voces en castellano, sin límite de texto; se puede editar y volver a decir) | – | – |
 | Voz en off y subtítulos sin conexión, sin créditos | D (2027) | ✅ (lote 4: Piper + whisper.cpp, todo local) | – | – |
-| Subtítulos desde la voz, editables | D (2025) | ✅ (lote 4: Whisper small/medium; lista editable, pista activable en el MP4, `.srt` al lado y opción de pegarlos en la imagen; no usan aún la capa de texto del lote 2) | Pasarlos a la capa de texto cuando exista | S |
-| Subtítulos con palabra resaltada | D (2026) | ✅ (lote 4: tiempos por palabra de Whisper y relleno tipo karaoke con libass al pegarlos en la imagen) | – | – |
+| Subtítulos desde la voz, editables | D (2025) | ✅ (lote 4: Whisper small/medium; lista editable, pista activable en el MP4, `.srt` al lado; pendientes: pegados en la imagen **por la capa de texto** con 4 estilos Clásico, Caja, Karaoke y Cine, dentro de la zona segura también en 9:16; Whisper en la tarjeta gráfica, 12 a 23 veces más rápido, con elección small / medium en Ajustes) | – | – |
+| Subtítulos con palabra resaltada | D (2026) | ✅ (tiempos por palabra de Whisper; estilo Karaoke de la capa de texto, la palabra que suena en otro color) | – | – |
 | Seguimiento de objetos (pegar texto/efecto a una persona) | D (2024) | ✅ (lote 6d: se dibuja un cuadro sobre un fotograma y se sigue hacia delante y hacia atrás con un seguidor propio por correlación de color, sin modelos ni conexión; el texto, la pegatina o la foto se quedan pegados con suavizado, distancia al objeto y puntos corregibles a mano) | OpenCV CSRT o un tracker ONNX; guardar trayectoria en el proyecto | L |
 | Difuminar caras con seguimiento | D (2024) | ❌ (el seguidor ya existe, falta el efecto de desenfoque en las capas; lote posterior) | Caras (YuNet, ya presente) + tracker + desenfoque en el shader | M |
 | Mejora de fotos con ajuste automático de tono | D | ✅ (lote 3: botón «Auto» por foto y para toda la película, histograma → luz, contraste, sombras, luces y balance de blancos) | Auto-niveles/CLAHE en el normalizador | S |
@@ -154,7 +154,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Biblioteca de música y sonidos incluidos | D | ✅ (lote 4: biblioteca opcional con buscador y escucha previa; créditos CC BY automáticos) | – | – |
 | Efectos de sonido (clics, aplausos, ambientes) | D | ✅ (lote 4: pista de sonidos con la biblioteca) | – | – |
 | Reducción de ruido de la voz/vídeo | – (no en la ficha) | ✅ (lote 4: RNNoise con `arnndn`, por clip o para el sonido de los vídeos) | – | – |
-| Ecualizador y efectos de audio | D | 🟡 (lote 4: presets «Voz clara» y «Voz cálida» con EQ y compresor; sin ecualizador libre) | EQ de 3 bandas si se pide | S |
+| Ecualizador y efectos de audio | D | ✅ (presets «Voz clara» y «Voz cálida» con EQ y compresor; ecualizador libre por clip y por pista: graves, 3 bandas y agudos con curva dibujada y arrastrable; presets Más graves, Menos graves, Radio, Teléfono y Brillo; la vista previa usa la misma mezcla) | – | – |
 | Mezcla con sonido original del vídeo | D | ✅ (lote 6d: también el sonido de los vídeos puestos encima, con volumen, silenciar y la música baja como con cualquier otro vídeo) | – | – |
 
 ## 8. Salida
@@ -163,7 +163,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 |---|---|---|---|---|
 | Exportar MP4 H.264 hasta 4K | D | ✅ (1080p/4K, VAAPI/NVENC) | – | – |
 | Exportar HEVC | D (con tarifa) | ✅ (perfil «Más pequeño», x265 / NVENC / VAAPI; lote 1) | – | – |
-| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (MP4; MPEG-2 solo dentro del DVD, lote 5) | Contenedores ffmpeg; prioridad baja | S |
+| Exportar AVI, MKV, MOV, WMV, MPEG-2 | D | 🟡 (MP4, MKV, MOV, MOV ProRes 422 HQ, WebM VP9 y AV1, MPEG-2 `.mpg` y AVI Xvid / MJPEG en «Personalizado»; falta WMV, que no tiene uso fuera de Windows) | WMV con `wmv2` si alguien lo pide | S |
 | Perfiles para móvil, TV y tableta | D | ✅ (Alta calidad, Más pequeño, Para el móvil, YouTube 4K, Personalizado; lote 1) | – | – |
 | Vídeo vertical 9:16 para móvil | D | ✅ (reencuadre de cada foto con zoom a las caras y textos con márgenes seguros; lote 1) | – | – |
 | Subida a YouTube y redes | D | ✅ (exporta con el perfil YouTube 4K y abre la página de subida; sin claves ni cuenta; lote 5) | Hecho sin API: el vídeo se sube a mano desde su web | M |
