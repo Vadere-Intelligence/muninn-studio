@@ -29,7 +29,17 @@ test.describe('MP4 profiles', () => {
     const sizes: string[] = [];
     for (const name of ['Vídeo MP4', 'Blu-ray', 'DVD', 'Más']) {
       await tabs.getByRole('radio', { name }).click();
-      await page.waitForTimeout(500);
+      // Wait until the box stops moving (open and tab animations) before measuring.
+      let last = '';
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(150);
+        const b = (await dialog.boundingBox())!;
+        const now = `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)},${Math.round(b.height)}`;
+        if (now === last) {
+          break;
+        }
+        last = now;
+      }
       const box = (await dialog.boundingBox())!;
       sizes.push(`${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}`);
       expect(await tabs.getByRole('radio', { name }).isVisible(), `${name} tab stays where it was`).toBe(true);
