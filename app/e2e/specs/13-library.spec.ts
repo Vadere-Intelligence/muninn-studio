@@ -159,6 +159,7 @@ test.describe('library', () => {
     await m.page.waitForTimeout(1200);
     keep(await m.shot('library-new-film-start', info), 'library-new-film-start-1280x720.png');
     await m.setDialogs({ songs: m.media.songs });
+    await m.page.getByRole('radio', { name: 'Mis canciones' }).click();
     await m.page.getByText('Arrastra tus canciones aquí').click();
     await m.page.waitForTimeout(1500);
     await m.page.getByRole('button', { name: /Crear película/ }).click();
