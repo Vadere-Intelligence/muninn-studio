@@ -987,7 +987,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                   </span>
                 ) : null}
                 {panoOffer && !playing ? (
-                  <div role="status" data-testid="pano-offer" className="pop-in absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
+                  <div role="status" data-testid="pano-offer" className={cn('pop-in absolute left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md', mapOffer && !offerDismissed ? 'top-16' : 'top-3')}>
                     <GalleryHorizontal className="size-4 shrink-0 text-accent" />
                     <span className="truncate">{panoOffer.length} fotos seguidas parecen una sola vista. ¿Las unimos?</span>
                     <Button

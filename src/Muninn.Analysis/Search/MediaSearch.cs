@@ -21,8 +21,8 @@ public sealed record SearchResult(IReadOnlyList<SearchHit> Hits, IReadOnlyList<S
 /// </summary>
 public sealed class MediaSearch : IDisposable
 {
-    /// <summary>A hit needs at least this cosine (CLIP ViT-L/14 puts matching photos around 0.22 to 0.32 and unrelated ones below 0.17).</summary>
-    public const double MinScore = 0.195;
+    /// <summary>A hit needs at least this cosine (CLIP ViT-L/14 with the "a photo of" prompt puts matching photos around 0.19 to 0.30 and unrelated ones below 0.18).</summary>
+    public const double MinScore = 0.185;
 
     /// <summary>...and must be within this distance of the best hit, so the list stays short when one photo is a clear winner.</summary>
     public const double Band = 0.075;
@@ -74,7 +74,7 @@ public sealed class MediaSearch : IDisposable
             filters.AddRange(parsed.Years.Select(y => y.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        filters.AddRange(parsed.Months.Count is > 0 and < 12 && parsed.Months.Count <= 3 ? parsed.Months.Select(m => new System.Globalization.CultureInfo("es-ES").DateTimeFormat.GetMonthName(m)) : Array.Empty<string>());
+        filters.AddRange(parsed.Months.Count is > 0 and < 12 && parsed.Months.Count <= 3 ? parsed.Months.Select(SpanishQuery.MonthName) : Array.Empty<string>());
         filters.AddRange(parsed.Places);
         filters.AddRange(parsed.People.Select(p => $"persona {p}"));
 

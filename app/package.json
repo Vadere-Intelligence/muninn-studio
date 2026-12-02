@@ -8,7 +8,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && node scripts/build.mjs",
     "start": "electron --no-sandbox .",
-    "test": "vitest run",
+    "test": "vitest run --dir test",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:smoke": "playwright test -c e2e/playwright.config.ts --grep @smoke",
     "e2e:report": "playwright show-report ../out/e2e/latest/report",

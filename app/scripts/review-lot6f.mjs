@@ -2,7 +2,7 @@
 // the 8K / HDR10 controls of the export; then the regression pass (play, reorder, transition, duration lock, filter, sticker, Añadir > Texto, sound panel,
 // timeline view, export of a short MP4 and its frames). Usage:
 //   node app/scripts/review-lot6f.mjs [--out out/review/lot6f] [--only a,b] [--no-export]
-// Needs ~/projects/photostory/out/lot6f/raw (5 RAW samples) and out/lot6f/pano (overlapping tiles): see docs/APP_API.md (lot 6f) for how they are made.
+// Needs ~/projects/photostory/out/lot6f/raw (5 RAW samples) and out/lot6f/pano (overlapping tiles): made by scripts/make-lot6f-samples.py.
 
 import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
@@ -365,9 +365,13 @@ await step('search', async () => {
   await shot('40-search-empty-1280x720');
   const top = async (q) => {
     await box.fill(q);
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(600);
+    // wait for the answer: the line above the list says how many photos (or none) were found
+    await page.getByTestId('search-results').getByText(/\d+ fotos?|No he encontrado/).first().waitFor({ timeout: 20000 }).catch(() => undefined);
+    await page.waitForTimeout(500);
     const rows = await page.getByTestId('search-results').locator('li p.font-medium').evaluateAll((els) => els.map((e) => e.textContent));
-    console.log(`«${q}» ->`, JSON.stringify(rows.slice(0, 4)));
+    const status = await page.getByTestId('search-results').locator('[aria-live="polite"]').first().textContent().catch(() => '');
+    console.log(`«${q}» ->`, JSON.stringify(rows.slice(0, 4)), status);
     return rows;
   };
   const beach = await top('playa');

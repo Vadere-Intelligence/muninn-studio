@@ -181,6 +181,14 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
 
   // Free-text search (what a photo shows, a date, a place, a person), a moment after the last key.
   const text = query.trim();
+  // closing the drawer clears the search: it opens on the list of left out photos again
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      setScope('all');
+    }
+  }, [open]);
+
   useEffect(() => {
     if (!open || text === '') {
       setFound(null);

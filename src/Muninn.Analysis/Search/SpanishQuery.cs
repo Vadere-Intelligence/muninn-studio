@@ -39,6 +39,12 @@ public static class SpanishQuery
 
     private static readonly string[] MonthNames = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
 
+    /// <summary>Spanish name of a month (1..12).</summary>
+    public static string MonthName(int month)
+    {
+        return MonthNames[Math.Clamp(month, 1, 12) - 1];
+    }
+
     private static readonly Dictionary<string, int[]> Seasons = new(StringComparer.Ordinal)
     {
         ["verano"] = new[] { 6, 7, 8 },
@@ -49,20 +55,30 @@ public static class SpanishQuery
 
     private static readonly Dictionary<string, string> Lexicon = BuildLexicon();
 
-    /// <summary>Lower case without accents or ñ: «Atardecer», «atardécer» and «ATARDECER» are the same word.</summary>
+    private const string Accented = "áàâäãåéèêëíìîïóòôöõúùûüñçý";
+    private const string Plain = "aaaaaaeeeeiiiiooooouuuuncy";
+
+    /// <summary>
+    /// Lower case without accents or ñ: «Atardecer», «atardécer» and «ATARDECER» are the same word. Done letter by letter: the server runs with
+    /// invariant globalization, where <c>string.Normalize</c> does nothing for non-ASCII text.
+    /// </summary>
     public static string Normalize(string text)
     {
-        var decomposed = text.Normalize(NormalizationForm.FormD);
-        var sb = new StringBuilder(decomposed.Length);
-        foreach (var c in decomposed)
+        var sb = new StringBuilder(text.Length);
+        foreach (var c in text.ToLowerInvariant())
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            var at = Accented.IndexOf(c, StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                sb.Append(Plain[at]);
+            }
+            else if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
             {
                 sb.Append(c);
             }
         }
 
-        return sb.ToString().ToLowerInvariant().Normalize(NormalizationForm.FormC);
+        return sb.ToString();
     }
 
     /// <param name="knownPlaces">Names of the places of the library (towns, regions, countries), as they are written there.</param>

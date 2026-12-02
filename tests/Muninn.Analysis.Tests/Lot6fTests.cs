@@ -36,6 +36,9 @@ public class Lot6fTests
         Assert.Equal(new[] { "lisboa" }, q.Places);
         Assert.Equal("a photo of dogs beach", SpanishQuery.ToEnglish(q.Words));
 
+        // letter by letter, so it also works where the server runs with invariant globalization (string.Normalize does nothing there)
+        Assert.Equal("aeiou n u c", SpanishQuery.Normalize("ÁÉÍÓÚ Ñ ü ç"));
+        Assert.Equal("agosto", SpanishQuery.MonthName(8));
         var accents = SpanishQuery.Parse("niños al atardécer", Array.Empty<string>());
         Assert.Equal("a photo of children sunset", SpanishQuery.ToEnglish(accents.Words));
 
