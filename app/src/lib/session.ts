@@ -163,6 +163,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         const pending = fresh.audioPending ?? null;
         setPreview((old) => (pending ? { ...fresh, audio: old.audio } : fresh));
         setVersion((v) => v + 1);
+        watchPhotos(fresh);
         audioJob.current?.cancel();
         const myAudio = ++audioSequence.current;
         if (pending) {
