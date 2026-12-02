@@ -43,6 +43,7 @@ test.describe('robustness', () => {
     const m = j.m();
     const page = m.page;
     await m.tiles().nth(2).click();
+    await m.inspectorTab('Básico');
     const slider = page.getByRole('slider', { name: 'Duración' });
     await expect(slider).toBeVisible();
     const start = Number(await slider.getAttribute('aria-valuenow'));
