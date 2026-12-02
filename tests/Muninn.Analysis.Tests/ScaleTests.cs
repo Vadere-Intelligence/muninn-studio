@@ -131,6 +131,41 @@ public class ScaleTests
     }
 
     [Fact]
+    public void Face_clustering_of_thousands_of_faces_does_not_build_the_full_matrix()
+    {
+        // 128-d like the real face embeddings: identities are tight, strangers are far from everybody
+        var rng = new Random(7);
+        var faces = new List<float[]>();
+        for (var i = 0; i < 500; i++)
+        {
+            var centre = RandomUnit(rng, 128);
+            for (var k = 0; k < rng.Next(1, 13); k++)
+            {
+                faces.Add(Perturb(rng, centre, 0.08));
+            }
+        }
+
+        for (var i = 0; i < 800; i++)
+        {
+            faces.Add(RandomUnit(rng, 128));
+        }
+
+        Assert.InRange(faces.Count, 2000, 6000);
+        var fullMatrixBytes = (long)faces.Count * faces.Count * sizeof(double);
+
+        var before = GC.GetTotalAllocatedBytes(true);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var labels = FaceClustering.Cluster(faces, 0.45);
+        sw.Stop();
+        var allocated = GC.GetTotalAllocatedBytes(true) - before;
+
+        Assert.Equal(faces.Count, labels.Length);
+        Assert.True(labels.Distinct().Count() > 100);
+        Assert.True(allocated < fullMatrixBytes / 4, $"allocated {allocated} bytes, the full matrix would be {fullMatrixBytes}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}");
+    }
+
+    [Fact]
     public void Face_clustering_handles_no_faces_and_one_face()
     {
         Assert.Empty(FaceClustering.Cluster(Array.Empty<float[]>()));
