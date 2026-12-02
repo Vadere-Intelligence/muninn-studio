@@ -45,7 +45,7 @@ export function VehicleTiles({ value, color, onPick, columns = 4, none }: { valu
           className={cn('flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-lg border px-1 transition-colors', value === v.id ? 'border-accent bg-accent/10 text-foreground' : 'border-border text-muted-foreground hover:bg-raised hover:text-foreground')}
         >
           <VehicleIcon id={v.id} color={color} className="h-7" />
-          <span className="max-w-full truncate text-[11px] leading-none">{v.label}</span>
+          <span className="max-w-full truncate text-[10.5px] leading-none">{v.label}</span>
         </button>
       ))}
     </div>

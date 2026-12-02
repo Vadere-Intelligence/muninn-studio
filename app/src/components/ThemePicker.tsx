@@ -8,13 +8,13 @@ export function ThemeThumb({ theme, label, className }: { theme: ThemeInfo; labe
   const [a, b, accent] = theme.swatch;
   const ink = onColor(a);
   return (
-    <span aria-hidden="true" className={cn('relative block aspect-video w-full overflow-hidden rounded-lg', className)} style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>
+    <span aria-hidden="true" className={cn('relative block aspect-video w-full overflow-hidden rounded-lg', className)} style={{ background: `linear-gradient(135deg, ${a}, ${b})`, containerType: 'inline-size' }}>
       <span className="theme-drift absolute inset-[-12%]" style={{ background: `radial-gradient(70% 90% at 25% 30%, ${b}, transparent 70%), radial-gradient(60% 80% at 80% 80%, ${a}, transparent 65%)` }} />
       <span className="theme-glow absolute -right-1/4 -top-1/3 size-[75%] rounded-full blur-xl" style={{ background: `radial-gradient(circle, ${accent}, transparent 68%)` }} />
       <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center" style={{ color: ink }}>
         <span
-          className="max-w-full truncate text-[clamp(14px,1.6vw,22px)] leading-tight"
-          style={{ fontFamily: `"${theme.font}", "Plus Jakarta Sans", sans-serif`, fontWeight: 600, textShadow: ink === '#ffffff' ? '0 1px 8px rgba(0,0,0,0.45)' : '0 1px 6px rgba(255,255,255,0.35)' }}
+          className="max-w-full truncate leading-tight"
+          style={{ fontSize: 'clamp(10px, 14cqw, 20px)', fontFamily: `"${theme.font}", "Plus Jakarta Sans", sans-serif`, fontWeight: 600, textShadow: ink === '#ffffff' ? '0 1px 8px rgba(0,0,0,0.45)' : '0 1px 6px rgba(255,255,255,0.35)' }}
         >
           {label ?? theme.name}
         </span>

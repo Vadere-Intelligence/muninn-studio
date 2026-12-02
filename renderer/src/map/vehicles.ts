@@ -3,8 +3,8 @@
 // Coordinates: x in -1..1 (right = forward), y in -0.7..0.7 (down), ground line at y = 0.5 for the side views.
 import type { MapTransport } from '../plan.js';
 
-/** Role of a part: `body` takes the vehicle colour, `dark` the tyres and details, `glass` the windows, `light` highlights (lights, hubs, sails). */
-export type PartRole = 'body' | 'dark' | 'glass' | 'light';
+/** Role of a part: `body` takes the vehicle colour, `dark` the tyres and details, `glass` the windows, `light` highlights (lights, hubs, stripes), `tint` a lighter or darker shade of the body that shows on the white badge (sails, decks). */
+export type PartRole = 'body' | 'dark' | 'glass' | 'light' | 'tint';
 
 export interface VehiclePart {
   /** SVG path data. */
@@ -58,7 +58,7 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'classic',
-    label: 'Coche clásico',
+    label: 'Clásico',
     view: 'side',
     parts: parts(
       { d: 'M-0.98 0.34Q-1.0 0.04-0.84 0.0L-0.55-0.02Q-0.46-0.45-0.12-0.47Q0.2-0.47 0.34-0.08L0.78-0.02Q0.98 0.0 0.98 0.2V0.36Q0.98 0.4 0.92 0.4H-0.92Q-0.98 0.4-0.98 0.34Z', role: 'body' },
@@ -186,14 +186,14 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'boat',
-    label: 'Barco de vela',
+    label: 'Velero',
     view: 'side',
     parts: parts(
-      { d: 'M-0.05-0.72V0.1M-0.05-0.72L0.56 0.04H-0.05Z', role: 'light' },
-      { d: 'M-0.1-0.6L-0.7 0.04H-0.1Z', role: 'light' },
+      { d: 'M-0.05-0.72V0.1M-0.05-0.72L0.56 0.04H-0.05Z', role: 'tint' },
+      { d: 'M-0.1-0.6L-0.7 0.04H-0.1Z', role: 'tint' },
       { d: 'M-0.05-0.74V0.12', role: 'dark', stroke: 0.045 },
       { d: 'M-0.98 0.14H0.98Q0.84 0.5 0.5 0.54H-0.5Q-0.84 0.5-0.98 0.14Z', role: 'body' },
-      { d: 'M-0.9 0.64Q-0.7 0.54-0.5 0.64T-0.1 0.64T0.3 0.64T0.7 0.64', role: 'light', stroke: 0.05 },
+      { d: 'M-0.9 0.64Q-0.7 0.54-0.5 0.64T-0.1 0.64T0.3 0.64T0.7 0.64', role: 'tint', stroke: 0.05 },
     ),
   },
   {
@@ -202,12 +202,12 @@ export const VEHICLES: VehicleDef[] = [
     view: 'side',
     parts: parts(
       { d: 'M-1.0 0.06H1.0Q0.9 0.5 0.6 0.54H-0.7Q-0.96 0.5-1.0 0.06Z', role: 'body' },
-      { d: rrect(-0.74, -0.14, 1.34, 0.2, 0.04), role: 'light' },
-      { d: rrect(-0.58, -0.34, 1.0, 0.2, 0.04), role: 'light' },
-      { d: rrect(-0.32, -0.54, 0.6, 0.2, 0.04), role: 'light' },
+      { d: rrect(-0.74, -0.14, 1.34, 0.2, 0.04), role: 'tint' },
+      { d: rrect(-0.58, -0.34, 1.0, 0.2, 0.04), role: 'tint' },
+      { d: rrect(-0.32, -0.54, 0.6, 0.2, 0.04), role: 'tint' },
       { d: 'M0.0-0.7H0.2V-0.54H0.0Z', role: 'body' },
       { d: 'M-0.64-0.06H0.54M-0.5-0.26H0.34', role: 'glass', stroke: 0.06 },
-      { d: 'M-0.9 0.68Q-0.7 0.6-0.5 0.68T-0.1 0.68T0.3 0.68T0.7 0.68', role: 'light', stroke: 0.05 },
+      { d: 'M-0.9 0.68Q-0.7 0.6-0.5 0.68T-0.1 0.68T0.3 0.68T0.7 0.68', role: 'tint', stroke: 0.05 },
     ),
   },
   {
@@ -261,12 +261,18 @@ export interface VehicleColors {
   dark: string;
   glass: string;
   light: string;
+  tint: string;
 }
 
 /** Default and given colour of the vehicle, and the matching detail colours. */
 export function vehicleColors(color: string | null | undefined, fallbackBody: string, badge: string): VehicleColors {
   const body = isHexColor(color) ? (color as string) : fallbackBody;
-  return { body, dark: shade(body, -0.62), glass: mixHex(badge, body, 0.78), light: badge };
+  return { body, dark: shade(body, -0.62), glass: mixHex(badge, body, 0.78), light: badge, tint: luminance(body) > 0.72 ? shade(body, -0.28) : shade(body, 0.5) };
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = rgb(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 }
 
 export function isHexColor(value: string | null | undefined): boolean {

@@ -402,7 +402,7 @@ function drawMarker(ctx: Ctx2D, v: MapView, pal: MapPalette, spec: MapSpec, vehi
   ctx.lineWidth = Math.max(2, r * 0.12);
   ctx.strokeStyle = pal.route;
   ctx.stroke();
-  drawVehicle(ctx, vehicle, r * 0.6, heading, vehicleColors(spec.color, pal.badgeIcon, pal.badge));
+  drawVehicle(ctx, vehicle, r * 0.74, heading, vehicleColors(spec.color, pal.badgeIcon, pal.badge));
   ctx.restore();
 }
 

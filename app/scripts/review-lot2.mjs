@@ -273,11 +273,11 @@ if (want('map')) {
   }
   await page.getByRole('radio', { name: 'Clásico' }).click();
   await s.settle('classic');
-  await page.getByRole('button', { name: 'Avión' }).click();
+  await page.getByRole('radio', { name: 'Avión', exact: true }).click();
   await s.settle('plane');
   await seek(page, 8.5);
   await s.shot('25-map-plane-1280x720');
-  await page.getByRole('button', { name: 'Coche' }).click();
+  await page.getByRole('radio', { name: 'Coche', exact: true }).click();
   await s.settle('car');
 
   // a title from a template, captions and credits

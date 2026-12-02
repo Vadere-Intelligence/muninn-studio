@@ -69,6 +69,11 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `project.autoText` | `{ project, useAi? }` | `{ project, plan }`: fills in missing places, applies the map, chapter-caption and credits switches of the film and fits the film to the music again |
 | `map.suggest` | `{ project }` | `{ suggestion: MapSpec \| null, stops[], spreadKm, project }`: a map is suggested when there are at least two stops more than 30 km apart |
 | `map.stops` | `{ project, clipIds? }` | `{ stops[], project }`: the places of the film (or of those clips) as map stops, in travel order |
+| `gpx.import` | `{ project, path }` | `{ project, plan, summary: { name, points, km, hasTimes, placed, timed } }`: reads a GPX, stores it simplified in `films[].map.track`, places photos without GPS by capture time and refreshes the map |
+| `gpx.clear` | `{ project }` | `{ project, plan }` |
+| `miniMap.set` | `{ project, clipIds?, corner? }` | `{ project, plan }`: corner inset (`tl tr bl br`) on the clips, null `corner` takes it off |
+| `theme.list` | none | `{ themes[] }`: id, Spanish name, blurb, style, swatch, font and what each sets |
+| `theme.apply` | `{ project, themeId, useAi? }` | `{ project, plan }` (`project.update` also takes `theme`, `none` clears) |
 | `look.auto` | `{ source }` | `{ look }` (suggested adjustments of one photo) |
 | `look.autoAll` | `{ project, clipIds? }` | `{ project, plan }` (Auto applied to every photo or the listed clips) |
 | `look.importLut` | `{ path }` | `{ path, name, size }` (validates a `.cube`) |
