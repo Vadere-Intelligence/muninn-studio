@@ -3,12 +3,12 @@ import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { OverlayItem } from 'muninn-renderer';
-import { Section, Shell } from '@/components/inspector/parts';
+import { choiceClass, Section, Shell } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { TrackSection } from '@/components/track/TrackSection';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
-import { seconds1 } from '@/lib/edit';
+import { seconds1, visibleSeconds } from '@/lib/edit';
 import { addOverlay, overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -50,6 +50,11 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
   const mosaic = item.source === 'blur:mosaic';
   const scene = film.tracks.visual.find((c) => c.id === item.clipId);
   const video = scene?.kind === 'video' ? scene : undefined;
+  const sceneIndex = scene ? film.tracks.visual.indexOf(scene) : -1;
+  const sceneLength = sceneIndex >= 0 ? Math.round(visibleSeconds(film, sceneIndex) * 10) / 10 : null;
+  const [partOpen, setPartOpen] = useState(false);
+  const wholeScene = item.anchor === 'clip' && sceneLength !== null && item.start < 0.05 && Math.abs(item.duration - sceneLength) < 0.15;
+  const showTiming = !wholeScene || partOpen;
 
   const findFaces = async (): Promise<void> => {
     if (!video) {
@@ -75,7 +80,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
   };
 
   return (
-    <Shell title={overlayLabel(item)} subtitle={video ? 'Sobre un vídeo' : 'Sobre la escena'} onClose={onClose}>
+    <Shell title={overlayLabel(item)} subtitle={video ? 'Sobre un vídeo' : 'Sobre la escena'} scrollKey={item.id} onClose={onClose}>
       <p className="text-xs text-muted-foreground">Arrástralo en la imagen. La esquina cambia el tamaño.</p>
 
       <Section title="Cómo se tapa">
@@ -101,7 +106,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
               type="button"
               aria-pressed={item.mask.shape === s.value}
               onClick={() => edit({ mask: { ...item.mask, shape: s.value }, radius: s.value === 'none' ? 0.1 : item.radius })}
-              className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg border text-[11px] transition-colors [&_svg]:size-4', item.mask.shape === s.value ? 'border-accent bg-accent/10 text-accent-text' : 'border-border hover:bg-raised')}
+              className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[11px] [&_svg]:size-4', choiceClass(item.mask.shape === s.value))}
             >
               {s.icon}
               {s.label}
@@ -112,18 +117,43 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
       </Section>
 
       <Section title="Cuándo se ve">
-        {item.anchor === 'clip' ? <SliderRow label="Empieza tras" value={item.start} min={0} max={20} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : null}
-        <SliderRow label="Cuánto dura" value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={(v) => `${seconds1(v)} s`} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
-        <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
-          Que se vea en toda la película
-        </Button>
+        {item.anchor === 'clip' && sceneLength !== null ? (
+          <Segmented
+            label="Cuándo se ve"
+            className="w-full [&>button]:flex-1"
+            value={showTiming ? 'part' : 'scene'}
+            onChange={(v) => {
+              if (v === 'scene') {
+                setPartOpen(false);
+                edit({ start: 0, duration: sceneLength });
+              } else {
+                setPartOpen(true);
+              }
+            }}
+            options={[
+              { value: 'scene', label: 'Toda la escena' },
+              { value: 'part', label: 'Solo un rato' },
+            ]}
+          />
+        ) : null}
+        {showTiming ? (
+          <>
+            {item.anchor === 'clip' ? <SliderRow label="Empieza tras" value={item.start} min={0} max={20} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : null}
+            <SliderRow label="Cuánto dura" value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={(v) => `${seconds1(v)} s`} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
+            <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
+              Que se vea en toda la película
+            </Button>
+          </>
+        ) : null}
       </Section>
 
-      <Section title="Caras" hint={video ? 'Busca las caras de esta escena y pone un difuminado en cada una.' : 'Para buscar caras, el difuminado tiene que estar sobre un vídeo.'}>
-        <Button variant="secondary" className="w-full" disabled={!video || busy} onClick={() => void findFaces()}>
-          {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} Difuminar las caras de la escena
-        </Button>
-      </Section>
+      {video ? (
+        <Section title="Caras" hint="Busca las caras de esta escena y pone un difuminado en cada una.">
+          <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void findFaces()}>
+            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} Difuminar las caras de la escena
+          </Button>
+        </Section>
+      ) : null}
 
       <TrackSection
         session={session}

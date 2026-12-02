@@ -42,6 +42,8 @@ interface Props {
   onHome: () => void;
   onVary: () => void;
   canVary: boolean;
+  /** The film this one was made from with «Otra versión» (Ajustes offers the way back). */
+  previousVersion?: { name: string; onOpen: () => void } | null;
   onSaved: (path: string, name: string) => void;
   openExport: boolean;
   onExportOpenChange: (open: boolean) => void;
@@ -165,7 +167,7 @@ function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
   const session = useSession(loaded, onSaved);
   const { project, preview } = session;
   const film = project.films[0]!;
@@ -1226,6 +1228,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
               onRemove={remove}
               onVary={onVary}
+              projectName={session.project.name}
+              previousVersion={previousVersion ?? null}
               text={{
                 frame: { width: plan.width, height: plan.height },
                 clipStarts: new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])),

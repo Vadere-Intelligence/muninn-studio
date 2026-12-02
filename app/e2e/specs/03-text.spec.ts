@@ -82,6 +82,7 @@ test.describe('texts', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /Ajustes/ }).click();
     await page.waitForTimeout(500);
+    await m.settingsFold('Rótulos y créditos');
     await page.getByRole('switch', { name: 'Lugar y fecha en cada capítulo' }).click();
     await m.settle();
     await page.getByRole('switch', { name: 'Créditos al final' }).click();

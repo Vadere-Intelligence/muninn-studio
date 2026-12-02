@@ -244,7 +244,7 @@
   "family": "Formas"
  },
  "burn": {
-  "label": "Quemado",
+  "label": "Destello",
   "family": "Efectos"
  },
  "burn0": {
@@ -352,7 +352,7 @@
   "family": "Formas"
  },
  "multiply_blend": {
-  "label": "Mezcla multiplicada",
+  "label": "Fundido oscuro",
   "family": "Fundidos"
  },
  "old_tv_lost_signal": {

@@ -49,14 +49,15 @@ function photoColor(source: string): Promise<ColorInfo> {
 }
 
 /** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
-export function LookSection({ session, ids, live }: { session: Session; ids: string[] | null; live: LiveLook }): React.JSX.Element | null {
+export function LookSection({ session, ids, live, part = 'all' }: { session: Session; ids: string[] | null; live: LiveLook; part?: 'all' | 'aspect' | 'crop' | 'more' }): React.JSX.Element | null {
   const { project, preview, edit } = session;
   const film = project.films[0];
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
   const [faces, setFaces] = useState<{ source: string; info: FaceInfo } | null>(null);
   const [color, setColor] = useState<{ source: string; info: ColorInfo } | null>(null);
   const clips = film?.tracks.visual ?? [];
-  const targets = ids ? clips.filter((c) => ids.includes(c.id) && c.kind === 'photo') : [];
+  const targets = ids ? clips.filter((c) => ids.includes(c.id) && (c.kind === 'photo' || c.kind === 'video')) : [];
+  const video = targets.length > 0 && targets.every((c) => c.kind === 'video');
   const photos = clips.filter((c) => c.kind === 'photo');
   // The film-wide panel shows its filters on a photo from the middle of the film (the first one is often a dark or empty shot).
   const first = ids ? targets[0] : (photos[Math.min(4, photos.length - 1)] ?? undefined);
@@ -75,7 +76,7 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids?.join(','), outputKey, clips.length]);
 
-  const singleSource = ids && targets.length === 1 ? targets[0]?.source : undefined;
+  const singleSource = ids && targets.length === 1 && !video ? targets[0]?.source : undefined;
   useEffect(() => {
     if (!singleSource) {
       return;
@@ -159,6 +160,8 @@ export function LookSection({ session, ids, live }: { session: Session; ids: str
     <LookEditor
       key={ids ? targetIds.join(',') : 'film'}
       scope={ids ? 'clip' : 'film'}
+      part={part}
+      video={video}
       onMatch={(ids ? targets.length : photos.length) >= 2 ? () => void matchTones() : undefined}
       look={look}
       thumb={thumb}

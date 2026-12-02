@@ -22,7 +22,7 @@ export const FONT_CATALOG: FontInfo[] = [
   { family: 'Bebas Neue', label: 'Titular', category: 'condensada', weights: [400], italic: false },
   { family: 'Dancing Script', label: 'Caligrafía', category: 'caligrafía', weights: [400, 500, 600, 700], italic: false },
   { family: 'Caveat', label: 'A mano', category: 'caligrafía', weights: [400, 500, 600, 700], italic: false },
-  { family: 'Special Elite', label: 'Máquina de escribir', category: 'máquina', weights: [400], italic: false },
+  { family: 'Special Elite', label: 'A máquina', category: 'máquina', weights: [400], italic: false },
 ];
 
 const loaded = new Set<string>();

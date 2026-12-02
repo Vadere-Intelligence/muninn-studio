@@ -1,9 +1,7 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Section } from '@/components/inspector/parts';
-import { GpxSection } from '@/components/map/GpxSection';
-import { MAP_STYLES } from '@/components/map/MapPanel';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import type { Session } from '@/lib/session';
@@ -43,84 +41,93 @@ function CreditLines({ value, onCommit }: { value: string[]; onCommit: (lines: s
   );
 }
 
-function Select({ label, value, options, onChange }: { label: string; value: string; options: { id: string; name: string }[]; onChange: (v: string) => void }): React.JSX.Element {
+type FilmOf = Session['project']['films'][number];
+
+function Pick({ label, value, options, onChange }: { label: string; value: string; options: { id: string; name: string }[]; onChange: (v: string) => void }): React.JSX.Element {
   return (
-    <label className="flex items-center justify-between gap-3">
+    <div className="flex items-center justify-between gap-3">
       <span className="text-sm">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className="h-10 min-w-0 max-w-[190px] flex-1 rounded-lg border border-border bg-raised px-3 text-sm text-foreground">
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.name}
-          </option>
-        ))}
-      </select>
-    </label>
+      <Select label={label} value={value} onChange={onChange} options={options.map((o) => ({ value: o.id, label: o.name }))} className="min-w-0 max-w-[190px] flex-1" />
+    </div>
   );
 }
 
-/** Settings for the text Muninn writes by itself and for the travel map. */
+function autoOf(film: FilmOf): NonNullable<FilmOf['autoText']> {
+  return film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: 'Fin', showMusic: true, lines: [], duration: 0 } };
+}
+
+/** One line for the folded block: what is on. */
+export function autoTextSummary(film: FilmOf): string {
+  const auto = autoOf(film);
+  const on = [auto.chapterCaptions ? 'lugar y fecha' : null, auto.credits.enabled ? 'créditos' : null].filter((x): x is string => x !== null);
+  return on.length > 0 ? on.join(' y ') : 'Ninguno';
+}
+
+/** Settings for the text Muninn writes by itself: place and date of each chapter, credits at the end. */
 export function AutoTextSettings({ session }: { session: Session }): React.JSX.Element {
   const { project, edit } = session;
   const film = project.films[0]!;
-  const auto = film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: 'Fin', showMusic: true, lines: [], duration: 0 } };
-  const map = film.map ?? { mode: 'off', style: 'classic', transport: 'car', onlineTiles: false };
+  const auto = autoOf(film);
   const placed = film.tracks.visual.filter((c) => c.place?.name).length;
-  const hasMap = film.tracks.visual.some((c) => c.kind === 'map');
   const apply = (change: Parameters<typeof setAutoText>[1]): void => edit((p) => setAutoText(p, change), { kind: 'update' });
-  const applyMap = (change: Parameters<typeof setMapSettings>[1]): void => edit((p) => setMapSettings(p, change), { kind: 'update' });
 
   return (
-    <div className="space-y-6 border-t border-border pt-5">
-      <Section title="Rótulos y créditos" hint="Texto que Muninn escribe solo. Luego lo puedes cambiar en la imagen.">
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium">Lugar y fecha en cada capítulo</span>
-          <Switch checked={auto.chapterCaptions} onCheckedChange={(on) => apply({ chapterCaptions: on })} aria-label="Lugar y fecha en cada capítulo" />
-        </label>
-        {auto.chapterCaptions ? (
-          <>
-            <Select label="Estilo del rótulo" value={auto.captionTemplate} options={CAPTION_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ captionTemplate: v })} />
-            {!film.textItems?.some((t) => t.auto === 'chapter-caption') ? <p className="text-xs text-muted-foreground">Las fotos de los capítulos no traen ni lugar ni fecha, así que no hay nada que poner.</p> : placed === 0 ? <p className="text-xs text-muted-foreground">Tus fotos no traen el lugar donde se hicieron, así que solo saldrá la fecha.</p> : null}
-          </>
-        ) : null}
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm font-medium">Créditos al final</span>
-          <Switch checked={auto.credits.enabled} onCheckedChange={(on) => apply({ credits: { ...auto.credits, enabled: on } })} aria-label="Créditos al final" />
-        </label>
-        {auto.credits.enabled ? (
-          <div className="space-y-3">
-            <Select label="Estilo" value={auto.credits.template} options={CREDIT_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ credits: { ...auto.credits, template: v } })} />
-            <Input className="w-full" defaultValue={auto.credits.closing} placeholder="Fin" aria-label="Palabra final" onBlur={(e) => e.target.value !== auto.credits.closing && apply({ credits: { ...auto.credits, closing: e.target.value } })} />
-            <label className="flex items-center justify-between gap-4">
-              <span className="text-sm">Poner la música (con sus datos)</span>
-              <Switch checked={auto.credits.showMusic} onCheckedChange={(on) => apply({ credits: { ...auto.credits, showMusic: on } })} aria-label="Poner la música" />
-            </label>
-            <CreditLines value={auto.credits.lines} onCommit={(lines) => apply({ credits: { ...auto.credits, lines } })} />
-          </div>
-        ) : null}
-      </Section>
-
-      <Section title="Mapa del viaje" hint="Una escena con la ruta entre los lugares de tus fotos. Se dibuja en tu equipo.">
-        <Segmented
-          label="Mapa del viaje"
-          className="w-full [&>button]:flex-1"
-          value={map.mode}
-          onChange={(v) => applyMap({ mode: v })}
-          options={[
-            { value: 'off', label: 'Sin mapa' },
-            { value: 'auto', label: 'Al empezar' },
-          ]}
-        />
-        {map.mode === 'auto' && !hasMap ? <p className="text-xs text-muted-foreground">No hay dos lugares a más de 30 km, así que no hace falta mapa.</p> : null}
-        <Select label="Aspecto" value={map.style} options={MAP_STYLES.map((s) => ({ id: s.value, name: s.label }))} onChange={(v) => applyMap({ style: v as typeof map.style })} />
-        <label className="flex items-center justify-between gap-4">
-          <span>
-            <span className="block text-sm">Mapa detallado con internet</span>
-            <span className="block text-xs text-muted-foreground">Pide la zona del mapa (no tus fotos) a un servicio de mapas en línea. Apagado, no sale nada de tu equipo.</span>
-          </span>
-          <Switch checked={map.onlineTiles} onCheckedChange={(on) => applyMap({ onlineTiles: on })} aria-label="Mapa detallado con internet" />
-        </label>
-      </Section>
-      <GpxSection session={session} />
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">Texto que Muninn escribe solo. Luego lo puedes cambiar en la imagen.</p>
+      <label className="flex min-h-10 items-center justify-between gap-4">
+        <span className="text-sm font-medium">Lugar y fecha en cada capítulo</span>
+        <Switch checked={auto.chapterCaptions} onCheckedChange={(on) => apply({ chapterCaptions: on })} aria-label="Lugar y fecha en cada capítulo" />
+      </label>
+      {auto.chapterCaptions ? (
+        <>
+          <Pick label="Estilo del rótulo" value={auto.captionTemplate} options={CAPTION_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ captionTemplate: v })} />
+          {!film.textItems?.some((t) => t.auto === 'chapter-caption') ? <p className="text-xs text-muted-foreground">Las fotos de los capítulos no traen ni lugar ni fecha, así que no hay nada que poner.</p> : placed === 0 ? <p className="text-xs text-muted-foreground">Tus fotos no traen el lugar donde se hicieron, así que solo saldrá la fecha.</p> : null}
+        </>
+      ) : null}
+      <label className="flex min-h-10 items-center justify-between gap-4">
+        <span className="text-sm font-medium">Créditos al final</span>
+        <Switch checked={auto.credits.enabled} onCheckedChange={(on) => apply({ credits: { ...auto.credits, enabled: on } })} aria-label="Créditos al final" />
+      </label>
+      {auto.credits.enabled ? (
+        <div className="space-y-3">
+          <Pick label="Estilo" value={auto.credits.template} options={CREDIT_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ credits: { ...auto.credits, template: v } })} />
+          <Input className="w-full" defaultValue={auto.credits.closing} placeholder="Fin" aria-label="Palabra final" onBlur={(e) => e.target.value !== auto.credits.closing && apply({ credits: { ...auto.credits, closing: e.target.value } })} />
+          <label className="flex min-h-10 items-center justify-between gap-4">
+            <span className="text-sm">Poner la música (con sus datos)</span>
+            <Switch checked={auto.credits.showMusic} onCheckedChange={(on) => apply({ credits: { ...auto.credits, showMusic: on } })} aria-label="Poner la música" />
+          </label>
+          <CreditLines value={auto.credits.lines} onCommit={(lines) => apply({ credits: { ...auto.credits, lines } })} />
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** The travel map in the film settings: only whether it is made and where. Places, vehicle, look and route are in the map scene's own panel. */
+export function MapStartSettings({ session }: { session: Session }): React.JSX.Element {
+  const { project, edit } = session;
+  const film = project.films[0]!;
+  const map = film.map ?? { mode: 'off', style: 'classic', transport: 'car', onlineTiles: false };
+  const hasMap = film.tracks.visual.some((c) => c.kind === 'map');
+  const applyMap = (change: Parameters<typeof setMapSettings>[1]): void => edit((p) => setMapSettings(p, change), { kind: 'update' });
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">Una escena con la ruta entre los lugares de tus fotos. Se dibuja en tu equipo. Para cambiar los lugares o el vehículo, elige la escena del mapa.</p>
+      <Segmented
+        label="Mapa del viaje"
+        className="w-full [&>button]:flex-1"
+        value={map.mode}
+        onChange={(v) => applyMap({ mode: v })}
+        options={[
+          { value: 'off', label: 'Sin mapa' },
+          { value: 'auto', label: 'Al empezar' },
+        ]}
+      />
+      {map.mode === 'auto' && !hasMap ? <p className="text-xs text-muted-foreground">No hay dos lugares a más de 30 km, así que no hace falta mapa.</p> : null}
+    </div>
+  );
+}
+
+export function mapSummary(film: FilmOf): string {
+  return film.map?.mode === 'auto' ? 'Al empezar' : 'Sin mapa';
 }

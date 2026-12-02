@@ -1,10 +1,16 @@
-import { Lock, LockOpen, X } from 'lucide-react';
+import { ChevronDown, Lock, LockOpen, X } from 'lucide-react';
+import { Collapsible, Tabs } from 'radix-ui';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
 import { seconds1 } from '@/lib/edit';
 import { cn } from '@/lib/utils';
+
+/** The one look of a chosen option in a group of options (format, font, shape): 2 px accent border and a soft background. */
+export function choiceClass(on: boolean): string {
+  return cn('border-2 transition-colors duration-150 motion-reduce:transition-none', on ? 'border-accent bg-accent/10 text-foreground' : 'border-transparent bg-raised/60 text-muted-foreground hover:bg-raised hover:text-foreground');
+}
 
 export function Section({ title, hint, children, className }: { title: string; hint?: string; children: React.ReactNode; className?: string }): React.JSX.Element {
   return (
@@ -30,6 +36,7 @@ export function SecondsLock({
   max,
   step = 0.1,
   autoLabel = 'Auto',
+  autoValue,
   onCommit,
   onUnlock,
 }: {
@@ -40,59 +47,152 @@ export function SecondsLock({
   max: number;
   step?: number;
   autoLabel?: string;
+  /** Show the automatic value next to the word, e.g. «6,0 s · automático» (single scene) instead of just «Auto». */
+  autoValue?: boolean;
   onCommit: (seconds: number) => void;
   onUnlock: () => void;
 }): React.JSX.Element {
   const [draft, setDraft] = React.useState<number | null>(null);
   const shown = draft ?? value;
+  const valueText = locked || draft !== null ? `${seconds1(shown)} s` : autoValue ? `${seconds1(shown)} s · automático` : autoLabel;
+  const valueClass = cn('text-sm tabular', locked || draft !== null ? 'text-foreground' : 'text-muted-foreground');
   return (
-    <div className="flex items-center gap-3">
-      <Slider
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={[Math.min(max, Math.max(min, shown))]}
-        onValueChange={([v]) => setDraft(v ?? null)}
-        onValueCommit={([v]) => {
-          setDraft(null);
-          if (v !== undefined) {
-            onCommit(v);
-          }
-        }}
-        className={cn(!locked && draft === null ? 'opacity-70' : '')}
-      />
-      <span className={cn('w-14 shrink-0 text-right text-sm tabular', locked || draft !== null ? 'text-foreground' : 'text-muted-foreground')}>{locked || draft !== null ? `${seconds1(shown)} s` : autoLabel}</span>
-      <Tip label={locked ? 'Fijada: Muninn no la cambiará. Pulsa para soltarla' : 'Automática. Pulsa para fijarla tal como está'}>
-        <Button
-          variant={locked ? 'primary' : 'secondary'}
-          size="icon"
-          className="size-10"
-          aria-label={locked ? `Soltar ${label.toLowerCase()}` : `Fijar ${label.toLowerCase()}`}
-          aria-pressed={locked}
-          onClick={() => (locked ? onUnlock() : onCommit(value))}
-        >
-          {locked ? <Lock /> : <LockOpen />}
-        </Button>
-      </Tip>
+    <div className="space-y-1">
+      <div className="flex items-center gap-3">
+        <Slider
+          aria-label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={[Math.min(max, Math.max(min, shown))]}
+          onValueChange={([v]) => setDraft(v ?? null)}
+          onValueCommit={([v]) => {
+            setDraft(null);
+            if (v !== undefined) {
+              onCommit(v);
+            }
+          }}
+          className={cn(!locked && draft === null ? 'opacity-70' : '')}
+        />
+        {autoValue ? null : <span className={cn(valueClass, 'w-14 shrink-0 text-right')}>{valueText}</span>}
+        <Tip label={locked ? 'Fijada. Pulsa el candado para volver a automático' : 'Automática. Pulsa el candado para fijarla tal como está'}>
+          <Button
+            variant={locked ? 'primary' : 'secondary'}
+            size="icon"
+            className="size-10"
+            aria-label={locked ? `Soltar ${label.toLowerCase()}` : `Fijar ${label.toLowerCase()}`}
+            aria-pressed={locked}
+            onClick={() => (locked ? onUnlock() : onCommit(value))}
+          >
+            {locked ? <Lock /> : <LockOpen />}
+          </Button>
+        </Tip>
+      </div>
+      {autoValue ? <p className={valueClass}>{valueText}</p> : null}
     </div>
   );
 }
 
-export function Shell({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }): React.JSX.Element {
+function ShellHeader({ title, subtitle, onClose }: { title: string; subtitle?: string; onClose: () => void }): React.JSX.Element {
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
+      <div className="min-w-0">
+        <h2 className="truncate font-display text-lg font-semibold tracking-tight">{title}</h2>
+        {subtitle ? <p className="-mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+      </div>
+      <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label="Cerrar el panel">
+        <X />
+      </Button>
+    </header>
+  );
+}
+
+function ShellBody({ scrollKey, children }: { scrollKey: string; children: React.ReactNode }): React.JSX.Element {
+  const ref = React.useRef<HTMLDivElement>(null);
+  // A panel opened for another thing always starts at the top.
+  React.useLayoutEffect(() => {
+    ref.current?.scrollTo({ top: 0 });
+  }, [scrollKey]);
+  return (
+    <div ref={ref} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1" data-inspector-scroll>
+      {children}
+    </div>
+  );
+}
+
+/** Header and (optional) action bar stay put; the content scrolls inside. */
+export function Shell({ title, subtitle, onClose, children, footer, scrollKey }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; scrollKey?: string }): React.JSX.Element {
   return (
     <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={title}>
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
-        <div className="min-w-0">
-          <h2 className="truncate font-display text-lg font-semibold tracking-tight">{title}</h2>
-          {subtitle ? <p className="-mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
-        </div>
-        <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label="Cerrar el panel">
-          <X />
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1">{children}</div>
+      <ShellHeader title={title} subtitle={subtitle} onClose={onClose} />
+      <ShellBody scrollKey={`${title}|${subtitle ?? ''}|${scrollKey ?? ''}`}>{children}</ShellBody>
+      {footer ? <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">{footer}</div> : null}
     </aside>
+  );
+}
+
+export interface InspectorTab {
+  id: string;
+  label: string;
+  content: React.ReactNode;
+}
+
+const tabMemory = new Map<string, string>();
+
+/** The tab chosen last for this kind of panel; kept while moving between scenes. */
+export function useRememberedTab(key: string, fallback: string): [string, (v: string) => void] {
+  const [tab, setTab] = React.useState(() => tabMemory.get(key) ?? fallback);
+  return [
+    tab,
+    (v) => {
+      tabMemory.set(key, v);
+      setTab(v);
+    },
+  ];
+}
+
+/** A panel with tabs under the header (Radix Tabs: role tab / tabpanel, arrow keys) and an action bar fixed at the bottom. */
+export function TabbedShell({ title, subtitle, onClose, tabs, tab, onTab, footer }: { title: string; subtitle?: string; onClose: () => void; tabs: InspectorTab[]; tab: string; onTab: (id: string) => void; footer?: React.ReactNode }): React.JSX.Element {
+  const value = tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? '');
+  return (
+    <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={title}>
+      <ShellHeader title={title} subtitle={subtitle} onClose={onClose} />
+      <Tabs.Root value={value} onValueChange={onTab} className="flex min-h-0 flex-1 flex-col">
+        <Tabs.List aria-label={`Secciones de ${title.toLowerCase()}`} className="mx-5 mb-3 flex h-10 shrink-0 items-center gap-1 rounded-lg bg-raised p-1">
+          {tabs.map((t) => (
+            <Tabs.Trigger
+              key={t.id}
+              value={t.id}
+              className="h-8 flex-1 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent data-[state=active]:bg-surface data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+            >
+              {t.label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+        {tabs.map((t) => (
+          <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1 focus-visible:outline-none" data-inspector-scroll>
+            {t.content}
+          </Tabs.Content>
+        ))}
+      </Tabs.Root>
+      {footer ? <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">{footer}</div> : null}
+    </aside>
+  );
+}
+
+/** A collapsed block with a one-line summary of its current value (film settings). */
+export function SummaryFold({ title, summary, children, testId }: { title: string; summary: string; children: React.ReactNode; testId?: string }): React.JSX.Element {
+  return (
+    <Collapsible.Root className="border-b border-border pb-1" data-testid={testId}>
+      <Collapsible.Trigger className="group flex min-h-12 w-full items-center justify-between gap-3 py-1.5 text-left hover:text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">{title}</span>
+          <span className="block truncate text-xs text-muted-foreground">{summary}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+      </Collapsible.Trigger>
+      <Collapsible.Content className="space-y-4 pb-4 pt-2">{children}</Collapsible.Content>
+    </Collapsible.Root>
   );
 }
 

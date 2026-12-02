@@ -40,6 +40,7 @@ test.describe('restore and colourise', () => {
     const m = j.m();
     const page = m.page;
     await m.tiles().nth(greyScene).click();
+    await m.inspectorTab('Más');
     await page.getByRole('button', { name: /^Colorear foto/ }).click();
     const preview = page.getByTestId('colorize-preview');
     test.skip((await preview.count()) === 0, 'the colourising panel is not available');
@@ -58,6 +59,7 @@ test.describe('restore and colourise', () => {
     const colourScene = sceneOf(m, 'colour-1');
     await m.tiles().nth(colourScene).click();
     await page.waitForTimeout(800);
+    await m.inspectorTab('Más');
     await page.getByRole('button', { name: /^Ojos rojos/ }).click();
     const manual = page.getByTestId('redeye-manual');
     test.skip((await manual.count()) === 0, 'no manual red-eye editor');
@@ -77,6 +79,7 @@ test.describe('restore and colourise', () => {
   test('restore panel opens with its options', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await m.inspectorTab('Más');
     const fold = page.getByRole('button', { name: /^Restaurar foto/ });
     test.skip((await fold.count()) === 0, 'restoration is not in this build');
     await fold.click();

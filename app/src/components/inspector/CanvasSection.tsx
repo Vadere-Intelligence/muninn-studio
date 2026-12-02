@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Section } from '@/components/inspector/parts';
+import { choiceClass, Section } from '@/components/inspector/parts';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { ProjectReply } from '@/lib/types';
@@ -59,7 +59,7 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
               disabled={busy}
               onClick={() => void choose(c.id)}
               data-testid={`canvas-${c.id}`}
-              className={cn('flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-lg px-1 text-xs transition-colors disabled:opacity-60', on ? 'bg-raised text-foreground shadow-[0_0_0_1.5px_var(--accent)]' : 'text-muted-foreground hover:bg-raised/60 hover:text-foreground')}
+              className={cn('flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-lg px-1 text-xs disabled:opacity-60', choiceClass(on))}
             >
               <span aria-hidden className={cn('block rounded-[3px] border-2', on ? 'border-accent bg-accent/25' : 'border-muted-foreground/70')} style={{ width: Math.max(8, c.w * scale), height: Math.max(8, c.h * scale) }} />
               <span className="font-medium leading-none">{c.id}</span>

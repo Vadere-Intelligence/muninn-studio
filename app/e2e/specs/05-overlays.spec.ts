@@ -84,9 +84,9 @@ test.describe('overlays', () => {
     await m.settle();
     await page.getByRole('radio', { name: 'Dónde empieza' }).click();
     await m.moreOptions();
-    await page.getByLabel('Mezcla con la imagen').selectOption('screen');
+    await m.choose('Mezcla con la imagen', /^Pantalla/);
     await m.settle();
-    await page.getByLabel('Mezcla con la imagen').selectOption('normal');
+    await m.choose('Mezcla con la imagen', 'Normal');
     await m.settle();
     await page.getByRole('switch', { name: 'Desvanecer por un lado' }).click();
     await m.settle();
@@ -103,7 +103,7 @@ test.describe('overlays', () => {
     await m.addMenu(/^Foto o vídeo encima/);
     await m.settle();
     await m.moreOptions();
-    await page.getByLabel('Quitar un color').selectOption('green');
+    await m.choose('Quitar un color', 'Pantalla verde');
     await m.settle();
     await expect.poll(() => JSON.stringify(overlays(m).at(-1))).toMatch(/chroma|keyColor|green/i);
     await m.seek(chromaAt + 1.5, 1800);

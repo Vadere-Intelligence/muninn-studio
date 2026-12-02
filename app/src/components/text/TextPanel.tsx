@@ -3,7 +3,7 @@ import { Collapsible } from 'radix-ui';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { FONT_CATALOG, slotPosition, type TextItem } from 'muninn-renderer';
-import { Section, Shell } from '@/components/inspector/parts';
+import { choiceClass, Section, Shell } from '@/components/inspector/parts';
 import { TemplatePicker } from '@/components/text/TemplatePicker';
 import { TrackSection } from '@/components/track/TrackSection';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { seconds1 } from '@/lib/edit';
 import type { Session } from '@/lib/session';
 import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText, restyle, templateById, textItems } from '@/lib/text';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 export const ENTRANCES: [string, string][] = [
@@ -54,22 +55,13 @@ const EASINGS: [string, string][] = [
 const SWATCHES = ['#ffffff', '#f4b24b', '#ffd166', '#ff5d8f', '#7bd3ea', '#a5e887', '#1a1a1a'];
 
 export function SelectRow({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }): React.JSX.Element {
+  // The drop-down does not accept an empty value: it travels as a word of its own.
+  const EMPTY = '__empty__';
   return (
-    <label className="flex items-center justify-between gap-3">
+    <div className="flex items-center justify-between gap-3">
       <span className="text-sm">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        className="h-10 min-w-0 max-w-[190px] flex-1 rounded-lg border border-border bg-raised px-3 text-sm text-foreground"
-      >
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </label>
+      <Select label={label} value={value === '' ? EMPTY : value} onChange={(v) => onChange(v === EMPTY ? '' : v)} options={options.map(([v, l]) => ({ value: v === '' ? EMPTY : v, label: l }))} className="min-w-0 max-w-[190px] flex-1" />
+    </div>
   );
 }
 
@@ -251,7 +243,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
   };
 
   return (
-    <Shell title={item.auto === 'credits' ? 'Créditos finales' : item.auto === 'chapter-caption' ? 'Rótulo del capítulo' : 'Texto'} subtitle={template ? template.name : undefined} onClose={onClose}>
+    <Shell title={item.auto === 'credits' ? 'Créditos finales' : item.auto === 'chapter-caption' ? 'Rótulo del capítulo' : 'Texto'} subtitle={template ? template.name : undefined} scrollKey={item.id} onClose={onClose}>
       <Section title="Qué dice" hint="También puedes hacer clic en el texto de la imagen y escribir ahí.">
         <textarea
           value={draft}
@@ -295,7 +287,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
               type="button"
               aria-pressed={item.font === f.family}
               onClick={() => edit({ font: f.family, weight: f.weights.includes(item.weight) ? item.weight : (f.weights.includes(700) ? 700 : (f.weights[f.weights.length - 1] as number)) })}
-              className={cn('h-11 truncate rounded-lg border px-2.5 text-left text-[17px] leading-none transition-colors', item.font === f.family ? 'border-accent bg-accent/10' : 'border-border hover:bg-raised')}
+              className={cn('h-11 truncate rounded-lg px-2.5 text-left text-[17px] leading-none', choiceClass(item.font === f.family))}
               style={{ fontFamily: `"${f.family}"` }}
               title={f.label}
             >

@@ -15,6 +15,7 @@ test.describe('look', () => {
     await m.tiles().nth(1).click();
     await page.waitForTimeout(1200);
     await m.shot('clip-panel', info);
+    await m.inspectorTab('Aspecto');
     await page.getByRole('button', { name: 'Sepia', exact: true }).click();
     await m.settle();
     await expect.poll(() => clipJson(m, 1)).toContain('sepia');
@@ -32,6 +33,7 @@ test.describe('look', () => {
   test('fine adjustments move live and persist', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await m.inspectorTab('Aspecto');
     await page.getByRole('button', { name: 'Ajustes finos' }).click();
     await page.waitForTimeout(400);
     const slider = page.getByRole('slider', { name: 'Contraste' });
@@ -58,6 +60,7 @@ test.describe('look', () => {
   test('effects: golden lights and vignette', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await m.inspectorTab('Aspecto');
     await page.getByRole('button', { name: 'Efectos' }).click();
     await page.getByRole('button', { name: 'Luces doradas' }).click();
     await page.getByRole('slider', { name: 'Viñeta' }).focus();
@@ -72,6 +75,7 @@ test.describe('look', () => {
   test('frames: polaroid, rounded corners, back to polaroid', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await m.inspectorTab('Aspecto');
     await page.getByRole('button', { name: 'Marco', exact: true }).click();
     await page.getByRole('button', { name: 'Polaroid' }).click();
     await m.settle();
@@ -87,6 +91,7 @@ test.describe('look', () => {
   test('crop and rotate, then remove it', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await m.inspectorTab('Básico');
     await page.getByRole('button', { name: 'Recortar y girar' }).click();
     await page.getByRole('button', { name: '1:1' }).click();
     await m.settle();
@@ -104,6 +109,7 @@ test.describe('look', () => {
 
   test('Auto look button', async ({}, info) => {
     const m = j.m();
+    await m.inspectorTab('Aspecto');
     await m.page.getByTestId('look-auto').click();
     await m.settle();
     await m.shot('auto', info);
@@ -115,6 +121,7 @@ test.describe('look', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Ajustes' }).click();
     await page.waitForTimeout(500);
+    await m.settingsFold('Aspecto de toda la película');
     await page.getByRole('button', { name: 'Cálido', exact: true }).click();
     await m.settle();
     await m.shot('film-look-warm', info);
@@ -148,6 +155,7 @@ test.describe('look', () => {
     await page.keyboard.press('Escape');
     await m.tiles().nth(2).click();
     await page.waitForTimeout(800);
+    await m.inspectorTab('Más');
     for (const name of ['Ojos rojos', 'Restaurar foto', 'Colorear foto']) {
       const fold = page.getByRole('button', { name: new RegExp(`^${name}`) });
       test.skip((await fold.count()) === 0, `${name} is not in this build`);

@@ -10,6 +10,8 @@ import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
+import { setMapSettings } from '@/lib/text';
 import { mapClip, visibleSeconds } from '@/lib/edit';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -107,7 +109,7 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-raised ring-1 ring-border">
         <MapThumb spec={{ ...spec, track: spec.track ?? film.map?.track ?? null } as MapSpec} width={420} height={236} />
       </div>
-      {film.map?.onlineTiles ? <p className="text-xs text-muted-foreground">Este mapa pide la zona a un servicio de mapas en internet. Lo puedes cambiar en Ajustes.</p> : null}
+      {film.map?.onlineTiles ? <p className="text-xs text-muted-foreground">Este mapa pide la zona a un servicio de mapas en internet. Lo puedes cambiar más abajo, en «Aspecto».</p> : null}
 
       <Section title="Lugares" hint="El recorrido va de uno a otro, en este orden.">
         <ol className="space-y-1">
@@ -138,19 +140,29 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
         ) : null}
       </Section>
 
-      <Section title="Quién viaja" hint="Elige el vehículo de todo el viaje. Para un tramo distinto, usa el vehículo que hay entre dos lugares.">
-        <VehicleTiles value={spec.transport} color={spec.color ?? null} onPick={(id) => id && change({ transport: id as MapTransport })} />
+      <Section title="Cómo viajáis" hint="Elige el vehículo de todo el viaje. Para un tramo distinto, usa el vehículo que hay entre dos lugares.">
+        <VehicleTiles columns={3} value={spec.transport} color={spec.color ?? null} onPick={(id) => id && change({ transport: id as MapTransport })} />
         <div className="space-y-1.5 pt-1">
           <p className="text-xs text-muted-foreground">Color del vehículo</p>
           <VehicleColorPicker value={spec.color ?? null} onChange={(hex) => change({ color: hex })} />
         </div>
       </Section>
 
+      <Section title="Título" hint="Se escribe sobre el mapa. Puedes dejarlo vacío.">
+        <Input className="w-full" defaultValue={spec.title ?? ''} placeholder="Por ejemplo, De Gijón a Lisboa" aria-label="Título del mapa" onBlur={(e) => (e.target.value.trim() || null) !== (spec.title ?? null) && change({ title: e.target.value.trim() || null })} />
+      </Section>
+
       <GpxSection session={session} />
 
       <Section title="Aspecto">
         <Segmented label="Aspecto del mapa" className="w-full [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1.5 [&>button]:text-[13px]" value={spec.style} onChange={(v) => change({ style: v })} options={MAP_STYLES} />
-        <Input className="w-full" defaultValue={spec.title ?? ''} placeholder="Título (opcional)" aria-label="Título del mapa" onBlur={(e) => (e.target.value.trim() || null) !== (spec.title ?? null) && change({ title: e.target.value.trim() || null })} />
+        <label className="flex min-h-10 items-center justify-between gap-4">
+          <span>
+            <span className="block text-sm">Mapa detallado con internet</span>
+            <span className="block text-xs text-muted-foreground">Pide la zona del mapa (no tus fotos) a un servicio en línea. Apagado, no sale nada de tu equipo.</span>
+          </span>
+          <Switch checked={film.map?.onlineTiles ?? false} onCheckedChange={(on) => edit((p) => setMapSettings(p, { onlineTiles: on }), { kind: 'update' })} aria-label="Mapa detallado con internet" />
+        </label>
       </Section>
 
       <Section title="Cuánto dura">

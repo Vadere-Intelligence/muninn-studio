@@ -21,6 +21,10 @@ import { cn } from '@/lib/utils';
 
 export interface LookEditorProps {
   scope: 'clip' | 'film';
+  /** Which group of tools to show (the photo panel splits them over tabs). `all` is the whole editor, as film settings and multi-selection use it. */
+  part?: 'all' | 'aspect' | 'crop' | 'more';
+  /** A video clip: only the colour tools that make sense on moving pictures. */
+  video?: boolean;
   /** "Igualar tonos": evens out light and colour between neighbouring photos (shown when given). */
   onMatch?: () => void;
   /** The committed look. */
@@ -236,7 +240,7 @@ const MATTES: { label: string; color: string | null }[] = [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
@@ -244,6 +248,10 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
   const [fold, setFold] = useState<Record<string, boolean>>({});
   const toggleFold = (k: string) => (o: boolean) => setFold((f) => ({ ...f, [k]: o }));
   const [marking, setMarking] = useState(false);
+  const [allFilters, setAllFilters] = useState(false);
+  const showAspect = part === 'all' || part === 'aspect';
+  const showCrop = part === 'all' || part === 'crop';
+  const showMore = part === 'all' || part === 'more';
 
   const commit = (patch: Partial<Look>): void => {
     const next = patchLook(draft, patch);
@@ -263,17 +271,25 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
   const rotate = (draft?.rotate ?? 0) % 360;
   const odd = (rotate / 90) % 2 !== 0;
   const frameAspect = odd ? 1 / aspect : aspect;
+  // The film-wide editor starts with a short row of filters (the chosen one always among them); the full list is one click away.
+  const collapsedFilters = scope === 'film' && !allFilters && PRESETS.length > 5;
+  const firstFive = PRESETS.slice(0, 5);
+  const picked = preset ? PRESETS.find((q) => q.id === preset) : undefined;
+  const shownPresets = collapsedFilters ? (picked && !firstFive.includes(picked) ? [...firstFive.slice(0, 4), picked] : firstFive) : PRESETS;
   const lutName = draft?.lut ? draft.lut.split('/').pop() : null;
 
   return (
     <div className="space-y-3" data-testid="look-editor">
+      {showAspect ? (
       <div className="flex items-center gap-2">
-        <h3 className="mr-auto text-sm font-medium">{scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
+        <h3 className="mr-auto text-sm font-medium">{part === 'aspect' ? 'Filtros y luz' : scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
+        {video ? null : (
         <Tip label="Ajusta luz, color y contraste de un solo clic">
           <Button variant="secondary" className="h-9 px-3" onClick={onAuto} data-testid="look-auto">
             <Wand2 /> Auto
           </Button>
         </Tip>
+        )}
         <Tip label="Mantén pulsado para ver cómo era antes">
           <Button
             variant="secondary"
@@ -292,8 +308,9 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
           </Button>
         </Tip>
       </div>
+      ) : null}
 
-      {onMatch ? (
+      {showAspect && onMatch && !video ? (
         <div className="flex items-center gap-3 rounded-lg bg-raised/60 p-2.5" data-testid="look-match-row">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">{scope === 'film' ? 'Que las fotos seguidas tengan una luz y un color parecidos.' : 'Que estas fotos tengan una luz y un color parecidos.'}</p>
           <Tip label="Acerca la luz, el contraste y el color de cada foto al de sus vecinas">
@@ -304,7 +321,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </div>
       ) : null}
 
-      {scope === 'clip' && faces && faces.spots.length > 0 && (draft?.redEye?.length ?? 0) === 0 ? (
+      {showAspect && scope === 'clip' && faces && faces.spots.length > 0 && (draft?.redEye?.length ?? 0) === 0 ? (
         <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="redeye-suggestion">
           <EyeOff className="size-4 shrink-0 text-accent-text" />
           <p className="min-w-0 flex-1 text-xs text-foreground">Parece que hay ojos rojos.</p>
@@ -314,7 +331,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </div>
       ) : null}
 
-      {scope === 'clip' && colorInfo?.available && colorInfo.info.suggest && !draft?.colorize ? (
+      {showAspect && scope === 'clip' && colorInfo?.available && colorInfo.info.suggest && !draft?.colorize ? (
         <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="colorize-suggestion">
           <Palette className="size-4 shrink-0 text-accent-text" />
           <p className="min-w-0 flex-1 text-xs text-foreground">{colorInfo.info.kind === 'tinted' ? 'Parece una foto en sepia.' : 'Parece una foto en blanco y negro.'}</p>
@@ -324,18 +341,27 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </div>
       ) : null}
 
-      {previewer ? (
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtros">
-          <PresetTile label="Original" look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
-          {PRESETS.map((p) => (
-            <PresetTile key={p.id} label={p.label} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
-          ))}
+      {showAspect && previewer ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtros">
+            <PresetTile label="Original" look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
+            {shownPresets.map((p) => (
+              <PresetTile key={p.id} label={p.label} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
+            ))}
+          </div>
+          {collapsedFilters ? (
+            <Button variant="ghost" className="h-9 w-full" onClick={() => setAllFilters(true)} data-testid="look-all-filters">
+              Ver todos los filtros
+            </Button>
+          ) : null}
         </div>
       ) : null}
-      {preset ? (
+      {showAspect && preset ? (
         <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft?.intensity ?? 1} onLive={(v) => live({ intensity: v })} onCommit={(v) => commit({ intensity: v })} />
       ) : null}
 
+      {showAspect ? (
+      <>
       <Fold title="Ajustes finos" hint="Luz, color y contraste a tu gusto. Doble clic en un nombre para volver a 0." open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>
         {FINE_SLIDERS.map((s) => (
           <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
@@ -396,8 +422,11 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
           <Tweak def={{ key: 'intensity', label: 'Anchura', min: 0, max: 1, step: 0.02 }} value={frame.size ?? 0.4} onLive={(v) => live({ frame: { ...frame, size: v } })} onCommit={(v) => commit({ frame: { ...frame, size: v } })} />
         ) : null}
       </Fold>
+      </>
+      ) : null}
 
-      <Fold title="Filtro de color 3D (.cube)" hint="Importa un LUT de tu colorista o de internet y úsalo como filtro." open={fold.lut} onOpenChange={toggleFold('lut')} badge={!!draft?.lut}>
+      {showMore ? (
+      <Fold title="Filtro de color de otro programa" hint="Importa un filtro de color (.cube) hecho en otro programa o bajado de internet y úsalo aquí." open={fold.lut} onOpenChange={toggleFold('lut')} badge={!!draft?.lut}>
         <div className="flex items-center gap-2">
           <Button variant="secondary" className="h-9" onClick={onImportLut}>
             <ImagePlus /> Importar…
@@ -417,8 +446,9 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </div>
         {draft?.lut ? <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft.lutIntensity ?? 1} onLive={(v) => live({ lutIntensity: v })} onCommit={(v) => commit({ lutIntensity: v })} /> : null}
       </Fold>
+      ) : null}
 
-      {scope === 'clip' && thumb ? (
+      {showCrop && !video && scope === 'clip' && thumb ? (
         <Fold title="Recortar y girar" hint="Encuadra la foto, gírala o endereza el horizonte. No toca el original." open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten}>
           <div className="flex items-center gap-2">
             <Tip label="Girar a la izquierda">
@@ -444,7 +474,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {scope === 'clip' && source ? (
+      {showMore && !video && scope === 'clip' && source ? (
         <Fold title="Ojos rojos" hint="Quita el rojo de las pupilas. Se detectan solos o los marcas tú en la foto." open={fold.redeye} onOpenChange={toggleFold('redeye')} badge={(draft?.redEye?.length ?? 0) > 0}>
           <p className="text-xs text-muted-foreground" data-testid="redeye-state">
             {(draft?.redEye?.length ?? 0) > 0 ? `${draft?.redEye?.length} ${draft?.redEye?.length === 1 ? 'marca aplicada' : 'marcas aplicadas'}.` : faces && faces.spots.length > 0 ? 'Se han detectado ojos rojos.' : faces?.available === false ? 'Falta el modelo de caras en este equipo: marca los ojos a mano.' : faces && faces.faces > 0 ? 'No se ven ojos rojos.' : 'No se ven caras en esta foto.'}
@@ -466,7 +496,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {scope === 'clip' && onRestorePreview ? (
+      {showMore && !video && scope === 'clip' && onRestorePreview ? (
         <Fold title="Restaurar foto" hint="Para fotos antiguas o borrosas: limpia el polvo y devuelve nitidez a las caras con IA, sin internet." open={fold.restore} onOpenChange={toggleFold('restore')} badge={!!draft?.restore && draft.restore !== 'off'}>
           <RestorePanel
             mode={(draft?.restore ?? 'off') as RestoreMode}
@@ -480,7 +510,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {scope === 'clip' && onColorPreview ? (
+      {showMore && !video && scope === 'clip' && onColorPreview ? (
         <Fold title="Colorear foto" hint="Pone color a fotos en blanco y negro o sepia con IA, sin internet." open={fold.color} onOpenChange={toggleFold('color')} badge={!!draft?.colorize}>
           <ColorizePanel
             on={!!draft?.colorize}
@@ -493,7 +523,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {scope === 'clip' && source ? (
+      {showMore && !video && scope === 'clip' && source ? (
         <Fold title="Estilo artístico" hint="Convierte tu foto en un cuadro con IA, sin internet." open={fold.style} onOpenChange={toggleFold('style')} badge={!!draft?.artStyle}>
           <StylePanel
             source={source}
@@ -506,7 +536,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {scope === 'clip' ? (
+      {showMore && !video && scope === 'clip' ? (
         <Fold title="Ampliar con IA" hint="Para fotos pequeñas: la IA del equipo las rehace con más detalle al exportar. Sin internet." open={fold.ai} onOpenChange={toggleFold('ai')} badge={draft?.upscale === 'on' || !!smallPhoto}>
           {smallPhoto ? (
             <p className="flex items-start gap-2 rounded-lg bg-accent/10 p-2.5 text-xs text-foreground">
@@ -530,7 +560,7 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
         </Fold>
       ) : null}
 
-      {hasLook(draft) ? (
+      {showAspect && hasLook(draft) ? (
         <Button variant="ghost" className="h-9 w-full" onClick={() => commit(Object.fromEntries(Object.keys(draft ?? {}).map((k) => [k, null])))} data-testid="look-reset">
           <Frame /> Quitar todo el aspecto
         </Button>

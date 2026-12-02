@@ -271,6 +271,7 @@ export class Muninn {
     const page = this.page;
     await page.getByRole('button', { name: 'Ajustes' }).click();
     await page.waitForTimeout(400);
+    await this.settingsFold('Tiempos');
     await page.getByRole('group', { name: 'Tiempo por foto' }).or(page.getByRole('radiogroup', { name: 'Tiempo por foto' })).getByText('Fijo').click();
     await this.settle();
     const slider = page.getByRole('slider', { name: 'Tiempo por foto' });
@@ -327,6 +328,20 @@ export class Muninn {
   async choose(label: string | RegExp, option: string | RegExp, scope: Locator | Page = this.page): Promise<void> {
     await scope.getByRole('combobox', { name: label }).click();
     await this.page.getByRole('option', { name: option }).first().click();
+  }
+
+  /** Opens a tab of the scene panel («Básico», «Aspecto» or «Más»). The panel remembers the last one, so always call this before using a control that lives in a tab. */
+  async inspectorTab(name: 'Básico' | 'Aspecto' | 'Más'): Promise<void> {
+    const tab = this.page.getByRole('tab', { name, exact: true });
+    await tab.click();
+  }
+
+  /** Opens a folded block of the film settings (e.g. «Tiempos», «Formato») if it is closed. */
+  async settingsFold(title: string): Promise<void> {
+    const trigger = this.page.getByRole('button', { name: new RegExp(`^${title}`) }).first();
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click();
+    }
   }
 
   async moreOptions(): Promise<void> {

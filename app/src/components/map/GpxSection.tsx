@@ -56,7 +56,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
   };
 
   return (
-    <Section title="Recorrido real (GPX)" hint="Dibuja por dónde fuisteis de verdad, en vez de líneas rectas, y coloca las fotos sin GPS por su hora.">
+    <Section title="Recorrido real (de tu reloj o del móvil)" hint="Dibuja por dónde fuisteis de verdad, en vez de líneas rectas, y coloca las fotos sin GPS por su hora.">
       {track && track.length > 1 ? (
         <div className="flex items-center gap-2 rounded-lg bg-raised/60 py-1.5 pl-3 pr-1.5">
           <Route className="size-4 shrink-0 text-accent-text" />
@@ -70,7 +70,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
         </div>
       ) : (
         <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void load()}>
-          <Route /> {busy ? 'Leyendo el recorrido…' : 'Cargar un GPX…'}
+          <Route /> {busy ? 'Leyendo el recorrido…' : 'Cargar un recorrido (GPX)…'}
         </Button>
       )}
     </Section>

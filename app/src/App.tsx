@@ -18,7 +18,7 @@ import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
+type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
 
 /** What the «Recientes» poster needs: the first picture that has a thumbnail, and how long the film is. */
 function recentCard(loaded: Loaded | null): { cover: string | null; seconds: number | null } {
@@ -66,6 +66,8 @@ export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>({ name: 'check' });
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
+  /** The film this one was made from with «Otra versión»: Ajustes offers the way back. */
+  const [previous, setPrevious] = useState<{ path: string; name: string } | null>(null);
 
   const refreshRecent = useCallback(() => {
     void window.muninn.recent.list().then(setRecent);
@@ -111,7 +113,7 @@ export function App(): React.JSX.Element {
   }), []);
 
   const startCreate = useCallback((request: NewProjectRequest) => {
-    setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null }));
+    setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '' }));
   }, [createJob]);
 
   const editorPath = useRef<string | null>(null);
@@ -126,7 +128,7 @@ export function App(): React.JSX.Element {
 
   const open = useCallback((path: string) => {
     editorPath.current = path;
-    setScreen({ name: 'loading', job: openJob(path), back: null });
+    setScreen({ name: 'loading', job: openJob(path), back: null, fromName: '' });
   }, [openJob]);
 
   useEffect(() => {
@@ -208,10 +210,20 @@ export function App(): React.JSX.Element {
                   ),
                 });
               }
-              setScreen({ name: 'editor', loaded });
+
               if (screen.back) {
-                const previous = screen.back;
-                toast('Aquí tienes otra versión', { action: { label: 'Volver a la anterior', onClick: () => open(previous) } });
+                const back = screen.back;
+                const was = screen.fromName;
+                // Versions are told apart by name: «Título · versión 2».
+                const number = /\u00b7 versi\u00f3n (\d+)$/.exec(was)?.[1];
+                const base = was.replace(/ \u00b7 versi\u00f3n \d+$/, '');
+                const named = { ...loaded, project: { ...loaded.project, name: `${base} \u00b7 versi\u00f3n ${Number(number ?? 1) + 1}` } };
+                setPrevious({ path: back, name: was });
+                setScreen({ name: 'editor', loaded: named });
+                toast('Aquí tienes otra versión', { action: { label: 'Volver a la anterior', onClick: () => open(back) } });
+              } else {
+                setPrevious(null);
+                setScreen({ name: 'editor', loaded });
               }
             }}
             onCancel={() => (screen.back ? open(screen.back) : setScreen({ name: 'start' }))}
@@ -231,6 +243,7 @@ export function App(): React.JSX.Element {
             }}
             onSaved={onSaved}
             canVary={loaded.request !== null}
+            previousVersion={previous ? { name: previous.name, onOpen: () => open(previous.path) } : null}
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}

@@ -164,6 +164,7 @@ test.describe('editor', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Ajustes' }).click();
     await page.waitForTimeout(500);
+    await m.settingsFold('Tiempos');
     await m.shot('settings', info);
     const group = page.getByRole('group', { name: 'Tiempo por foto' }).or(page.getByRole('radiogroup', { name: 'Tiempo por foto' }));
     const timing = () => m.project().films[0].timing;

@@ -138,7 +138,7 @@ export const PRESETS: PresetDef[] = [
   P({ id: 'blanco-y-negro', label: 'Blanco y negro', mono: 1, contrast: 0.2 }),
   P({ id: 'sepia', label: 'Sepia', mono: 1, contrast: 0.06, fade: 0.04, gain: [1.1, 0.96, 0.78], shadowTint: [0.02, 0.005, -0.015], vignette: 0.15 }),
   P({ id: 'vivido', label: 'Vívido', saturation: 0.38, contrast: 0.18, gain: [1.01, 1.0, 1.0] }),
-  P({ id: 'matte', label: 'Matte', saturation: -0.1, contrast: -0.1, fade: 0.1, shadowTint: [0.005, 0.01, 0.015] }),
+  P({ id: 'matte', label: 'Mate', saturation: -0.1, contrast: -0.1, fade: 0.1, shadowTint: [0.005, 0.01, 0.015] }),
   P({ id: 'cine', label: 'Cine', saturation: 0.06, contrast: 0.14, gain: [1.02, 1.0, 0.98], shadowTint: [-0.025, 0.0, 0.035], highlightTint: [0.035, 0.012, -0.03], vignette: 0.2 }),
   P({ id: 'dorado', label: 'Hora dorada', saturation: 0.12, contrast: 0.05, gain: [1.1, 1.02, 0.84], highlightTint: [0.03, 0.015, -0.02], glow: 0.28 }),
   P({ id: 'retro', label: 'Retro 70', saturation: -0.08, contrast: -0.04, fade: 0.07, gain: [1.06, 0.99, 0.9], shadowTint: [0.03, -0.005, 0.025], highlightTint: [0.02, 0.015, -0.01], grain: 0.25, vignette: 0.2 }),

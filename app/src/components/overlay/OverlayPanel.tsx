@@ -2,7 +2,7 @@ import { ArrowDownToLine, ArrowUpToLine, Check, ChevronDown, Circle, Clapperboar
 import { Collapsible } from 'radix-ui';
 import * as React from 'react';
 import { STICKER_CATALOG, STICKER_GROUPS, type OverlayItem } from 'muninn-renderer';
-import { Section, Shell } from '@/components/inspector/parts';
+import { choiceClass, Section, Shell } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
@@ -13,7 +13,7 @@ import { BlurPanel } from '@/components/overlay/BlurPanel';
 import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
 import { seconds1 } from '@/lib/edit';
-import { fileName, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, SPLIT_SLOTS, splitPlacement, splitSlotOf } from '@/lib/overlay';
+import { overlayDescription, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, SPLIT_SLOTS, splitPlacement, splitSlotOf } from '@/lib/overlay';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -189,7 +189,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
                 <li key={o.id}>
                   <button type="button" onClick={() => onSelect(o.id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-raised">
                     <span className="truncate">{overlayLabel(o)}</span>
-                    <span className="shrink-0 truncate text-xs text-muted-foreground">{o.kind === 'sticker' ? o.source.replace('sticker:', '') : fileName(o.source)}</span>
+                    <span className="shrink-0 truncate text-xs text-muted-foreground">{o.kind === 'sticker' ? (STICKER_CATALOG.find((st) => `sticker:${st.id}` === o.source)?.name ?? '') : overlayDescription(o, film)}</span>
                   </button>
                 </li>
               ))}
@@ -218,11 +218,11 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
   const onClip = item.anchor === 'clip';
   const gradient = item.mask.gradient;
   const choice = keyChoice(item);
-  const subtitle = isSticker ? (STICKER_CATALOG.find((s) => `sticker:${s.id}` === item.source)?.name ?? '') : fileName(item.source);
+  const subtitle = isSticker ? (STICKER_CATALOG.find((s) => `sticker:${s.id}` === item.source)?.name ?? '') : overlayDescription(item, film);
 
   return (
-    <Shell title={overlayLabel(item)} subtitle={subtitle} onClose={onClose}>
-      <p className="-mt-2 text-xs text-muted-foreground">Arrástrala en la imagen. La esquina cambia el tamaño y el círculo de arriba la gira.</p>
+    <Shell title={overlayLabel(item)} subtitle={subtitle || undefined} scrollKey={item.id} onClose={onClose}>
+      <p className="text-xs text-muted-foreground">Arrástrala en la imagen. La esquina cambia el tamaño y el círculo de arriba la gira.</p>
 
       <Section title="Cuándo se ve">
         {onClip ? <SliderRow label="Empieza tras" value={item.start} min={0} max={20} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : <SliderRow label="Empieza en" value={item.start} min={0} max={600} step={0.5} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} />}
@@ -237,7 +237,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
       <Section title="Tamaño y posición">
         {slider('Tamaño', 'width', 0.03, 1, 0.01, (v) => pct(v))}
         {slider('Giro', 'rotation', -180, 180, 1, (v) => `${Math.round(v)}°`)}
-        {slider('Transparencia', 'opacity', 0.1, 1, 0.05, (v) => pct(1 - v))}
+        {slider('Opacidad', 'opacity', 0.1, 1, 0.05, (v) => pct(v))}
       </Section>
 
       {isSticker ? null : <Layout item={item} frame={session.project.output} onChange={edit} />}
@@ -263,7 +263,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
                 type="button"
                 aria-pressed={item.mask.shape === s.value}
                 onClick={() => edit({ mask: { ...item.mask, shape: s.value }, ...(['circle', 'heart', 'star', 'soft'].includes(s.value) && item.aspect === 0 ? { aspect: 1 } : {}), ...(s.value === 'none' && item.aspect === 1 && item.kind !== 'sticker' ? { aspect: 0 } : {}) })}
-                className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg border text-[11px] transition-colors [&_svg]:size-4', item.mask.shape === s.value ? 'border-accent bg-accent/10 text-accent-text' : 'border-border hover:bg-raised')}
+                className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[11px] [&_svg]:size-4', choiceClass(item.mask.shape === s.value))}
               >
                 {s.icon}
                 {s.label}

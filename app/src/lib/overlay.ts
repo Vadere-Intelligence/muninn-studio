@@ -63,6 +63,21 @@ export function overlayLabel(item: OverlayItem): string {
   return item.kind === 'video' ? 'Vídeo encima' : 'Foto encima';
 }
 
+/** What a layer shows under its name: where and when its picture was taken when the film has that picture, never a file name like «Pizza_12.jpg». */
+export function overlayDescription(item: OverlayItem, film: Film): string {
+  if (item.kind === 'sticker') {
+    return '';
+  }
+  if (item.kind === 'blur') {
+    return '';
+  }
+  const clip = film.tracks.visual.find((c) => c.source === item.source);
+  const date = clip?.takenAt ? new Date(clip.takenAt) : null;
+  const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('es-ES') : null;
+  const parts = [clip?.place?.name, when].filter((x): x is string => !!x);
+  return parts.join(' · ');
+}
+
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }

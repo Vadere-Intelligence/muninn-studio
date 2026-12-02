@@ -1350,7 +1350,7 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "burn",
   "license": "MIT",
   "author": "gre",
-  "labelEs": "Quemado",
+  "labelEs": "Destello",
   "family": "Efectos",
   "tags": [
    "fade",
@@ -1973,7 +1973,7 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "name": "multiply_blend",
   "license": "MIT",
   "author": "Fernando Kuteken",
-  "labelEs": "Mezcla multiplicada",
+  "labelEs": "Fundido oscuro",
   "family": "Fundidos",
   "tags": [
    "blend",

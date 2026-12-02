@@ -90,7 +90,7 @@ test.describe('travel map', () => {
 
   test('GPX track: the map follows the real route @smoke', async ({}, info) => {
     const m = j.m();
-    const load = m.page.getByRole('button', { name: /Cargar un GPX/ });
+    const load = m.page.getByRole('button', { name: /Cargar un recorrido/ });
     test.skip((await load.count()) === 0, 'no GPX import in this build');
     await m.setDialogs({ gpx: m.media.gpx });
     await load.click();

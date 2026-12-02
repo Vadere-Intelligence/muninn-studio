@@ -58,7 +58,7 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'classic',
-    label: 'Antiguo',
+    label: 'Coche clásico',
     view: 'side',
     parts: parts(
       { d: 'M-0.98 0.34Q-1.0 0.04-0.84 0.0L-0.55-0.02Q-0.46-0.45-0.12-0.47Q0.2-0.47 0.34-0.08L0.78-0.02Q0.98 0.0 0.98 0.2V0.36Q0.98 0.4 0.92 0.4H-0.92Q-0.98 0.4-0.98 0.34Z', role: 'body' },
@@ -97,7 +97,7 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'motorhome',
-    label: 'Autocaravana',
+    label: 'Caravana',
     view: 'side',
     parts: parts(
       { d: 'M-0.98 0.36V-0.5Q-0.98-0.62-0.86-0.62H0.28Q0.4-0.62 0.4-0.5V-0.4H0.6Q0.7-0.4 0.75-0.32L0.9-0.1Q0.98-0.06 0.98 0.04V0.36Q0.98 0.42 0.92 0.42H-0.92Q-0.98 0.42-0.98 0.36Z', role: 'body' },
@@ -234,7 +234,7 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'dot',
-    label: 'Punto',
+    label: 'Sin vehículo',
     view: 'side',
     parts: parts({ d: circle(0, 0, 0.45), role: 'body' }),
   },
