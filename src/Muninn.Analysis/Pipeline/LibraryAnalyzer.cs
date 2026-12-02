@@ -316,6 +316,7 @@ public sealed class LibraryAnalyzer : IDisposable
                 Progress?.Invoke(new AnalysisProgress("videos", Interlocked.Increment(ref videoDone), videoList.Count, f));
             });
             doc.Videos.AddRange(results.OfType<VideoEntry>());
+            UniqueVideoIds(doc.Videos);
         }
 
         Lap("videos");
@@ -352,6 +353,27 @@ public sealed class LibraryAnalyzer : IDisposable
         doc.Stats.ElapsedSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
         doc.Stats.Device = _factory.DeviceDescription + (_factory.CudaUnavailableReason != null ? $" (CUDA unavailable: {_factory.CudaUnavailableReason})" : string.Empty);
         return doc;
+    }
+
+    /// <summary>
+    /// Two files with the same content hash (a copy of a video) get the same base id: the later ones get the "-2", "-3" suffix the photos get, so
+    /// ids stay unique for the chapters and everything that looks a video up by id (BE-20).
+    /// </summary>
+    internal static void UniqueVideoIds(IReadOnlyList<VideoEntry> videos)
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var v in videos)
+        {
+            var baseId = v.Id;
+            var id = baseId;
+            var n = 2;
+            while (!used.Add(id))
+            {
+                id = baseId + "-" + n++;
+            }
+
+            v.Id = id;
+        }
     }
 
     /// <summary>
