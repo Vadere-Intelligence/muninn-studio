@@ -31,6 +31,16 @@ public sealed partial class AppMethods
         {
             item = OverlayFactory.Create(id, OverlayKind.Blur, OverlayFactory.BlurSource(p.Source["blur:".Length..]), 0, 0, "blur", p.Project.Output);
         }
+        else if (p.Source.StartsWith("particles:", StringComparison.Ordinal))
+        {
+            var style = p.Source["particles:".Length..];
+            if (!OverlayFactory.ParticleStyles.Contains(style))
+            {
+                throw new RpcException(-32602, $"Unknown particle style '{style}'.");
+            }
+
+            item = OverlayFactory.Create(id, OverlayKind.Particles, p.Source, 0, 0, "particles", p.Project.Output);
+        }
         else if (p.Source.StartsWith(Muninn.Core.Pipeline.OverlayAssets.StickerPrefix, StringComparison.Ordinal))
         {
             var key = p.Source[Muninn.Core.Pipeline.OverlayAssets.StickerPrefix.Length..];

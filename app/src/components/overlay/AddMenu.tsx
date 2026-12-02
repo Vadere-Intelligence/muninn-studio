@@ -1,4 +1,4 @@
-import { LayoutGrid, PictureInPicture2, Plus, ScanFace, Sticker, Type } from 'lucide-react';
+import { LayoutGrid, PictureInPicture2, Plus, ScanFace, Snowflake, Sticker, Type } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -6,13 +6,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
-export type AddKind = 'text' | 'photo' | 'sticker' | 'collage' | 'blur';
+export type AddKind = 'text' | 'photo' | 'sticker' | 'collage' | 'blur' | 'particles';
 
 const ITEMS: { kind: AddKind; title: string; hint: string; icon: React.ReactNode }[] = [
   { kind: 'text', title: 'Texto', hint: 'Un título, un rótulo o los créditos', icon: <Type /> },
   { kind: 'photo', title: 'Foto o vídeo encima', hint: 'Una imagen pequeña sobre la escena', icon: <PictureInPicture2 /> },
   { kind: 'sticker', title: 'Pegatina', hint: 'Flechas, corazones, marcos…', icon: <Sticker /> },
   { kind: 'collage', title: 'Collage', hint: 'Varias fotos juntas en una escena', icon: <LayoutGrid /> },
+  { kind: 'particles', title: 'Partículas', hint: 'Nieve, lluvia, confeti, chispas, burbujas…', icon: <Snowflake /> },
   { kind: 'blur', title: 'Difuminar una cara o zona', hint: 'Tapa una cara, una matrícula o una pantalla', icon: <ScanFace /> },
 ];
 

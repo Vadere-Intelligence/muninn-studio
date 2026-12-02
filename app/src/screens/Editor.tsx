@@ -491,6 +491,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     }
   }, [session.project, whereNow, insertOverlay]);
 
+  const addParticles = useCallback(async () => {
+    try {
+      const item = await createOverlay(session.project, 'particles:snow', 'particles', whereNow());
+      insertOverlay(item);
+    } catch (e) {
+      toast.error('No se han podido poner las partículas', { description: errorMessage(e) });
+    }
+  }, [session.project, whereNow, insertOverlay]);
+
   const addPictureOnTop = useCallback(async () => {
     const files = await window.muninn.pickPhotos();
     const first = files[0];
@@ -516,13 +525,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         void addPictureOnTop();
       } else if (kind === 'blur') {
         void addBlur();
+      } else if (kind === 'particles') {
+        void addParticles();
       } else if (kind === 'sticker') {
         setSelection({ type: 'overlay', id: null });
       } else {
         setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
       }
     },
-    [addPictureOnTop, addBlur, film, selection, currentId],
+    [addPictureOnTop, addBlur, addParticles, film, selection, currentId],
   );
 
   useEffect(() => {

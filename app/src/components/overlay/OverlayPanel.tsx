@@ -8,6 +8,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { SelectRow } from '@/components/text/TextPanel';
 import { TrackSection } from '@/components/track/TrackSection';
+import { ParticlePanel } from '@/components/overlay/ParticlePanel';
 import { BlurPanel } from '@/components/overlay/BlurPanel';
 import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
@@ -197,6 +198,10 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
         ) : null}
       </Shell>
     );
+  }
+
+  if (item.kind === 'particles') {
+    return <ParticlePanel session={session} item={item} filmSeconds={filmSeconds} onClose={onClose} onLive={onLive} />;
   }
 
   if (item.kind === 'blur') {

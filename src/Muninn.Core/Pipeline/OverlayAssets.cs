@@ -45,7 +45,7 @@ public static class OverlayAssets
         foreach (var overlay in draft.Overlays)
         {
             var item = overlay.Item;
-            if (item.Kind is OverlayKind.Sticker or OverlayKind.Blur || string.IsNullOrEmpty(item.Source) || !File.Exists(item.Source))
+            if (item.Kind is OverlayKind.Sticker or OverlayKind.Blur or OverlayKind.Particles || string.IsNullOrEmpty(item.Source) || !File.Exists(item.Source))
             {
                 continue;
             }

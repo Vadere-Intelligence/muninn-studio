@@ -40,7 +40,7 @@ public sealed class TransitionCatalog
 
     public bool Contains(string name)
     {
-        return _byName.ContainsKey(name);
+        return _byName.ContainsKey(name) || UserShaders.Contains(name);
     }
 
     public TransitionInfo? Find(string name)

@@ -152,7 +152,7 @@ export class Muninn {
   private async installDialogs(): Promise<void> {
     await this.app.evaluate(({ dialog }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '' };
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '' };
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
         const title: string = options?.title ?? '';
@@ -171,6 +171,9 @@ export class Muninn {
         if (title.includes('.gpx')) {
           return { canceled: !d.gpx, filePaths: d.gpx ? [d.gpx] : [] };
         }
+        if (title.includes('.glsl')) {
+          return { canceled: !d.shader, filePaths: d.shader ? [d.shader] : [] };
+        }
         if (title.includes('filtro de color')) {
           return { canceled: !d.lut, filePaths: d.lut ? [d.lut] : [] };
         }
@@ -184,7 +187,7 @@ export class Muninn {
     });
   }
 
-  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string }>): Promise<void> {
+  async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; shader: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string }>): Promise<void> {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
   }
 

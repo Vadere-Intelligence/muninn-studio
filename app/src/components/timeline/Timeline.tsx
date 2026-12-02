@@ -1,3 +1,4 @@
+import { PARTICLE_STYLES } from 'muninn-renderer';
 import { Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight } from 'lucide-react';
 import type { PlanOverlay, PlanText, RenderPlan } from 'muninn-renderer';
 import * as React from 'react';
@@ -175,6 +176,9 @@ interface Bar {
 }
 
 function nameOfOverlay(o: PlanOverlay): string {
+  if (o.item.kind === 'particles') {
+    return PARTICLE_STYLES.find((s) => `particles:${s.id}` === o.item.source)?.label ?? 'Partículas';
+  }
   if (o.item.kind === 'blur') {
     return overlayLabel(o.item);
   }

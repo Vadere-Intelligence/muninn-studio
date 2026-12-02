@@ -67,6 +67,9 @@ public static class OverlayFactory
         }
     }
 
+    /// <summary>Particle styles the renderer knows (renderer/src/particles.ts).</summary>
+    public static readonly IReadOnlyList<string> ParticleStyles = new[] { "snow", "rain", "confetti", "sparks", "bubbles", "petals", "dust", "hearts" };
+
     /// <summary>Source of a blur overlay: <c>blur:soft</c> (a smooth blur) or <c>blur:mosaic</c> (big square pixels).</summary>
     public static string BlurSource(string? style)
     {
@@ -126,7 +129,7 @@ public static class OverlayFactory
     {
         var portrait = output.Height > output.Width;
         var aspect = width > 0 && height > 0 ? (double)width / height : 1.0;
-        role ??= kind == OverlayKind.Blur ? "blur" : kind == OverlayKind.Sticker ? "sticker" : kind == OverlayKind.Video ? "pip" : "photo";
+        role ??= kind == OverlayKind.Particles ? "particles" : kind == OverlayKind.Blur ? "blur" : kind == OverlayKind.Sticker ? "sticker" : kind == OverlayKind.Video ? "pip" : "photo";
         var item = new OverlayItem
         {
             Id = id,
@@ -163,6 +166,18 @@ public static class OverlayFactory
                     Fit = "contain",
                     Mask = new OverlayMask { Shape = "circle", Feather = 0.25 },
                     Animation = new OverlayAnimation { In = "none", InSeconds = 0, Out = "none", OutSeconds = 0 },
+                };
+            case "particles":
+                return item with
+                {
+                    Width = 1,
+                    X = 0.5,
+                    Y = 0.5,
+                    Aspect = 0,
+                    Duration = 8,
+                    Fit = "cover",
+                    Particles = new ParticleSpec { Style = source.StartsWith("particles:", StringComparison.Ordinal) ? source["particles:".Length..] : "snow", Seed = 1 + id.Sum(c => c) % 251 },
+                    Animation = new OverlayAnimation { In = "fade", InSeconds = 1, Out = "fade", OutSeconds = 1 },
                 };
             case "sticker":
                 return item with

@@ -12,6 +12,9 @@ import { BLUR } from './blur.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
 import { PLANET_GLSL, planetView } from './planet.js';
+import { customEffectFor, fxGlsl } from './effects.js';
+import { registerCustomShaders, type CustomShader } from './customShaders.js';
+import { PARTICLE_BY_ID, PARTICLE_FS, PARTICLE_VS, particleCount, particleSpecOf } from './particles.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 
@@ -47,7 +50,7 @@ interface ClipTexture {
   video: boolean;
 }
 
-const LAYER_FS = `#version 300 es
+export const layerFs = (custom?: string | null): string => `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D uSrc;
@@ -83,6 +86,7 @@ vec2 containUv(vec2 q) {
 vec3 tone(vec3 c) {
   return lookLut(lookGrade(c));
 }
+${fxGlsl(custom)}
 ${PLANET_GLSL}
 // A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
 vec3 photo(vec2 suv) {
@@ -129,6 +133,9 @@ vec3 photo(vec2 suv) {
     vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6 + scale).rgb);
     g = mix(g, 1.0 - (1.0 - g) * (1.0 - wide), uGlow * 0.75);
   }
+  if (uFx != 0) {
+    g = fxColor(g, tc);
+  }
   return g;
 }
 void main() {
@@ -155,12 +162,14 @@ void main() {
   vec2 e = uMode == 0 ? coverUv(q) : containUv(q);
   vec2 suv0 = lookGeo(e);
   gLod = max(0.0, log2(max(max(length(dFdx(suv0 * uTexSize)), length(dFdy(suv0 * uTexSize))), 1e-6)));
+  gE = e;
+  vec2 suvW = uFx == 0 ? suv0 : lookGeo(fxWarp(e));
 
   vec3 pic;
   if (uMode == 3) {
     pic = planetPixel(ptIn);
   } else if (uMode == 0) {
-    pic = photo(suv0);
+    pic = photo(suvW);
   } else {
     vec3 bg = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
     // Triangular dither (about 1.5 LSB) hides 8-bit banding of the smooth blur.
@@ -172,7 +181,7 @@ void main() {
       bg = tone(bg);
     }
     bool inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0;
-    pic = inside ? photo(suv0) : bg;
+    pic = inside ? photo(suvW) : bg;
   }
   if (uLookOn != 0) {
     pic = lookFinish(pic, ptIn, uOutAspect);
@@ -205,6 +214,7 @@ void main() {
   o.a = 1.0;
 }
 `;
+const LAYER_FS = layerFs();
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
 interface IntroStyle {
@@ -319,6 +329,8 @@ export class FrameRenderer {
   private readonly postProgram: WebGLProgram;
   private readonly overlayProgram: WebGLProgram;
   private readonly transitionPrograms = new Map<string, WebGLProgram>();
+  private readonly customLayerPrograms = new Map<string, WebGLProgram>();
+  private particleProgram: WebGLProgram | null = null;
   private readonly scene: Target;
   private readonly fromTarget: Target;
   private readonly toTarget: Target;
@@ -360,6 +372,7 @@ export class FrameRenderer {
       throw new Error('Cannot create a vertex array');
     }
     this.vao = vao;
+    registerCustomShaders(plan.customShaders);
     this.layerProgram = this.program(VERTEX_SHADER, LAYER_FS, 'layer');
     this.coverProgram = this.program(VERTEX_SHADER, COVER_FS, 'cover');
     this.blurProgram = this.program(VERTEX_SHADER, BLUR_FS, 'blur');
@@ -501,32 +514,33 @@ export class FrameRenderer {
     }
 
     this.bindTarget(target);
-    gl.useProgram(this.layerProgram);
+    const layerProgram = this.layerProgramFor(look);
+    gl.useProgram(layerProgram);
     this.bindTexture(0, tex.tex);
     this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyTexture);
     const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
     this.bindLut(lutTex ?? this.emptyLut);
-    gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
-    gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
-    gl.uniform1i(this.loc(this.layerProgram, 'uLut'), 2);
-    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
-    gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), srcAspect);
-    gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), innerAspect);
-    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), clip.planet ? 3 : blur ? 1 : 0);
+    gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
+    gl.uniform1i(this.loc(layerProgram, 'uBlur'), 1);
+    gl.uniform1i(this.loc(layerProgram, 'uLut'), 2);
+    gl.uniform4f(this.loc(layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
+    gl.uniform1f(this.loc(layerProgram, 'uSrcAspect'), srcAspect);
+    gl.uniform1f(this.loc(layerProgram, 'uOutAspect'), innerAspect);
+    gl.uniform1i(this.loc(layerProgram, 'uMode'), clip.planet ? 3 : blur ? 1 : 0);
     if (clip.planet) {
       const view = planetView(clip.planet, clip.frames <= 1 ? 1 : localFrame / (clip.frames - 1));
-      gl.uniform4f(this.loc(this.layerProgram, 'uPlanet'), view.elevation, view.d, view.scale, view.yaw);
+      gl.uniform4f(this.loc(layerProgram, 'uPlanet'), view.elevation, view.d, view.scale, view.yaw);
     }
-    gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 0.78);
-    gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 1);
-    gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), lookOn ? 1 : 0);
-    gl.uniform1f(this.loc(this.layerProgram, 'uOutHeight'), this.height);
-    gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), look.frame.index);
-    gl.uniform4f(this.loc(this.layerProgram, 'uFrameRect'), rect[0], rect[1], rect[2], rect[3]);
-    gl.uniform3f(this.loc(this.layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
-    gl.uniform1f(this.loc(this.layerProgram, 'uFrameRadius'), look.frame.radius);
-    gl.uniform1f(this.loc(this.layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
-    this.setLookUniforms(this.layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
+    gl.uniform1f(this.loc(layerProgram, 'uBgGain'), 0.78);
+    gl.uniform1f(this.loc(layerProgram, 'uHasBg'), 1);
+    gl.uniform1i(this.loc(layerProgram, 'uLookOn'), lookOn ? 1 : 0);
+    gl.uniform1f(this.loc(layerProgram, 'uOutHeight'), this.height);
+    gl.uniform1i(this.loc(layerProgram, 'uFrameStyle'), look.frame.index);
+    gl.uniform4f(this.loc(layerProgram, 'uFrameRect'), rect[0], rect[1], rect[2], rect[3]);
+    gl.uniform3f(this.loc(layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
+    gl.uniform1f(this.loc(layerProgram, 'uFrameRadius'), look.frame.radius);
+    gl.uniform1f(this.loc(layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
+    this.setLookUniforms(layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (clip.miniMap) {
       await this.drawMiniMap(clip, localFrame, target);
@@ -763,6 +777,37 @@ export class FrameRenderer {
     }
   }
 
+  /** Particles over the scene: one instanced quad per particle, positions computed in the vertex shader from the seed and the time. */
+  private drawParticles(po: PlanOverlay, t: number, duration: number): void {
+    const gl = this.gl;
+    const spec = particleSpecOf(po.item.source, po.item.particles);
+    const def = PARTICLE_BY_ID.get(spec.style);
+    const count = particleCount(spec);
+    const alpha = overlayDraw(po, 1, 1, t, duration, this.width, this.height).alpha;
+    if (!def || count <= 0 || alpha <= 0.001) {
+      return;
+    }
+    const program = (this.particleProgram ??= this.program(PARTICLE_VS, PARTICLE_FS, 'particles'));
+    this.bindTarget(this.scene);
+    gl.useProgram(program);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, def.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+    const L = (name: string): WebGLUniformLocation | null => this.loc(program, name);
+    gl.uniform2f(L('uFrame'), this.width, this.height);
+    gl.uniform1f(L('uTime'), t);
+    gl.uniform1f(L('uSpeed'), spec.speed);
+    gl.uniform1f(L('uSize'), spec.size);
+    gl.uniform1f(L('uSeed'), spec.seed);
+    gl.uniform1i(L('uStyle'), def.index);
+    gl.uniform1i(L('uCount'), count);
+    const rgb = parseColor(spec.color ?? def.color, [1, 1, 1]);
+    gl.uniform3f(L('uColor'), rgb[0], rgb[1], rgb[2]);
+    gl.uniform1f(L('uUseColor'), spec.color || (def.color && def.id !== 'confetti') ? 1 : 0);
+    gl.uniform1f(L('uAlpha'), alpha);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    gl.disable(gl.BLEND);
+  }
+
   /** The photos of a collage as pseudo clips (their textures are cached and freed like a clip's). */
   private collageClips(clip: PlanClip): PlanClip[] {
     return (clip.collage?.cells ?? []).map((cell, i) => ({
@@ -788,6 +833,10 @@ export class FrameRenderer {
   private async drawOverlays(state: FrameState, media: MediaProvider): Promise<void> {
     for (const active of state.overlays ?? []) {
       const po = active.overlay;
+      if (po.item.kind === 'particles') {
+        this.drawParticles(po, active.t, active.duration);
+        continue;
+      }
       if (po.item.kind === 'blur') {
         // A blur patch has no picture: the pass reads the frame so far, and any texture will do for the (unused) source.
         this.overlayPass.paint(this.scene, overlayDraw(po, 1, 1, active.t, active.duration, this.width, this.height), this.overlayScratch.tex);
@@ -1042,6 +1091,8 @@ export class FrameRenderer {
     f('uBlurFx', look.blur);
     gl.uniform1i(this.loc(program, 'uLeak'), look.leak);
     f('uLeakAmount', look.leakAmount);
+    gl.uniform1i(this.loc(program, 'uFx'), look.fx);
+    f('uFxAmount', look.fxAmount);
     const fps = this.plan.fps.num / this.plan.fps.den;
     f('uTime', localFrame / fps);
     f('uFrameNo', localFrame);
@@ -1399,6 +1450,28 @@ export class FrameRenderer {
       map.set(name, this.gl.getUniformLocation(program, name));
     }
     return map.get(name) ?? null;
+  }
+
+  /** The layer shader; an imported image effect gets a variant of it with the user's code inside (compiled once). */
+  private layerProgramFor(look: ResolvedLook): WebGLProgram {
+    if (!look.fxCustom) {
+      return this.layerProgram;
+    }
+    let program = this.customLayerPrograms.get(look.fxCustom);
+    if (!program) {
+      const custom = customEffectFor(look.fxCustom);
+      if (!custom) {
+        return this.layerProgram;
+      }
+      try {
+        program = this.program(VERTEX_SHADER, layerFs(custom), `effect ${look.fxCustom}`);
+      } catch (e) {
+        console.warn(`The effect ${look.fxCustom} does not compile and is ignored:`, e);
+        program = this.layerProgram;
+      }
+      this.customLayerPrograms.set(look.fxCustom, program);
+    }
+    return program;
   }
 
   private transitionProgram(name: string): WebGLProgram {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Muninn.Core.Directing;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Timeline;
@@ -39,6 +40,9 @@ public sealed record RenderPlan
 
     /// <summary>3D LUTs used by the looks, by the path the look names.</summary>
     public Dictionary<string, PlanLut>? Luts { get; init; }
+
+    /// <summary>Imported transitions and image effects ("Mis efectos") the film uses, with their code (null when it uses none).</summary>
+    public List<UserShader>? CustomShaders { get; init; }
 }
 
 public sealed record PlanClip

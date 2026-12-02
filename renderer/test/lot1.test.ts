@@ -10,7 +10,7 @@ const plan = (width: number, height: number): RenderPlan => ({
 });
 
 describe('Spanish transition names', () => {
-  const families = ['Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos'];
+  const families = ['Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos', '3D'];
 
   it('every transition of the library has a label and a family', () => {
     for (const t of TRANSITION_LIBRARY) {

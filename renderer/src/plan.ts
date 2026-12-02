@@ -1,6 +1,8 @@
 // Types of the render plan produced by Muninn.Core (src/Muninn.Core/Timeline/RenderPlan.cs).
 // The renderer has no montage logic: it only plays this plan.
 
+import type { CustomShader } from './customShaders.js';
+import type { ParticleSpec } from './particles.js';
 import type { Look, PlanLut } from './look.js';
 import type { TrackPoint, TrackSpec } from './track.js';
 
@@ -105,7 +107,7 @@ export interface PlanCollage {
   cells: { asset: string; assetWidth: number; assetHeight: number }[];
 }
 
-export type OverlayKind = 'photo' | 'video' | 'sticker' | 'blur';
+export type OverlayKind = 'photo' | 'video' | 'sticker' | 'blur' | 'particles';
 export type OverlayBlend = 'normal' | 'multiply' | 'screen' | 'overlay';
 
 export interface OverlayMask {
@@ -165,6 +167,8 @@ export interface OverlayItem {
   zoom: number;
   /** Blur overlays (`source` is `blur:soft` or `blur:mosaic`): how much is hidden, 0..1. */
   strength?: number;
+  /** Particle overlays (`source` is `particles:<style>`): what falls, rises or floats over the whole frame. */
+  particles?: ParticleSpec | null;
   radius: number;
   mask: OverlayMask;
   border: number;
@@ -330,6 +334,8 @@ export interface RenderPlan {
   look?: Look | null;
   /** 3D LUTs by key (the `lut` field of a look). */
   luts?: Record<string, PlanLut> | null;
+  /** Imported transitions and image effects ("Mis efectos") the film uses, with their code. */
+  customShaders?: CustomShader[] | null;
 }
 
 export interface LayerState {

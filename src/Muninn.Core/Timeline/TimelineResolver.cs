@@ -270,12 +270,12 @@ public static class TimelineResolver
 
             var first = (int)Math.Round(Math.Max(0, start) * fps);
             var frames = Math.Min(total - first, Math.Max(1, (int)Math.Round(overlay.Duration * fps)));
-            if (frames < 1 || (overlay.Kind is not (OverlayKind.Sticker or OverlayKind.Blur) && string.IsNullOrEmpty(overlay.Source)))
+            if (frames < 1 || (overlay.Kind is not (OverlayKind.Sticker or OverlayKind.Blur or OverlayKind.Particles) && string.IsNullOrEmpty(overlay.Source)))
             {
                 continue;
             }
 
-            var asset = overlay.Kind is OverlayKind.Sticker or OverlayKind.Blur ? null : extraAssetFor?.Invoke(OverlayKey(overlay.Id)) ?? new ResolvedAsset(overlay.Source, overlay.SourceWidth, overlay.SourceHeight);
+            var asset = overlay.Kind is OverlayKind.Sticker or OverlayKind.Blur or OverlayKind.Particles ? null : extraAssetFor?.Invoke(OverlayKey(overlay.Id)) ?? new ResolvedAsset(overlay.Source, overlay.SourceWidth, overlay.SourceHeight);
             plan.Overlays.Add(new PlanOverlay
             {
                 Id = overlay.Id,
@@ -288,7 +288,7 @@ public static class TimelineResolver
             });
         }
 
-        return plan;
+        return plan with { CustomShaders = Directing.UserShaders.ForPlan(plan) };
     }
 
     /// <summary>The path of an item that follows an object (null when it does not, or when the scene it follows is gone).</summary>

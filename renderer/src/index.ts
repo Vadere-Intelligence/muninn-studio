@@ -1,5 +1,6 @@
 // Public entry of the renderer for the desktop app's live preview (the headless exporter bundles host/ instead).
-export { FrameRenderer, type MediaProvider } from './renderer.js';
+export { FrameRenderer, layerFs, type MediaProvider } from './renderer.js';
+export { shaderCompileError } from './shaderCheck.js';
 export { describeFrame, windowAt, ease, type RenderPlan, type PlanClip, type PlanTransition, type FrameState } from './plan.js';
 export { listTransitions } from './transitionLibrary.js';
 export { ensureTextFonts, ensureFontsFor, TEXT_FONT, FONT_CATALOG, type FontInfo } from './fonts.js';
@@ -17,3 +18,7 @@ export { planetView, planetSample, type PlanetMode, type PlanetView } from './pl
 export type { OverlayItem, OverlayMask, OverlayKey, OverlayMotion, OverlayAnimation, OverlayBlend, OverlayKind, PlanOverlay, ActiveOverlay, CollageSpec, PlanCollage } from './plan.js';
 export { overlayPose, overlayBox, overlayDraw, collageDraws, collageSlots, collageTemplate, COLLAGE_TEMPLATES, STICKER_CATALOG, STICKER_GROUPS, SHAPES, boxAspect, refHeight, parseColor, type OverlayDraw, type CollageTemplate, type Slot, type StickerEntry, type Pose } from './overlay.js';
 export { pathAt, withTrackedPosition, type TrackPoint, type TrackSpec, type TrackKeyframe } from './track.js';
+export * from './effects.js';
+export { registerCustomShaders, type CustomShader } from './customShaders.js';
+export { getTransition, registerTransition } from './transitionLibrary.js';
+export * from './particles.js';

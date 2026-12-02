@@ -490,5 +490,41 @@
  "zoomInOut": {
   "label": "Zoom de ida y vuelta",
   "family": "Zoom"
+ },
+ "M3dCube": {
+  "label": "Cubo 3D",
+  "family": "3D"
+ },
+ "M3dFlip": {
+  "label": "Giro 3D",
+  "family": "3D"
+ },
+ "M3dPageCurl": {
+  "label": "Rizo de página",
+  "family": "3D"
+ },
+ "M3dDoor": {
+  "label": "Puerta 3D",
+  "family": "3D"
+ },
+ "M3dGlobe": {
+  "label": "Globo",
+  "family": "3D"
+ },
+ "M3dBlinds": {
+  "label": "Persiana 3D",
+  "family": "3D"
+ },
+ "M3dCarousel": {
+  "label": "Carrusel",
+  "family": "3D"
+ },
+ "M3dZoomThrough": {
+  "label": "Atravesar la foto",
+  "family": "3D"
+ },
+ "M3dLid": {
+  "label": "Tapa",
+  "family": "3D"
  }
 }

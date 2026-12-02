@@ -100,6 +100,10 @@ function registerIpc(): void {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige un filtro de color (.cube)', properties: ['openFile'], filters: [{ name: 'Filtro de color 3D', extensions: ['cube'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
+  ipcMain.handle('dialog:shader', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige un efecto o transición (.glsl)', properties: ['openFile'], filters: [{ name: 'Shader GLSL', extensions: ['glsl', 'frag', 'txt'] }] });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
   ipcMain.handle('dialog:gpx', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige el recorrido (.gpx)', properties: ['openFile'], filters: [{ name: 'Recorrido GPS', extensions: ['gpx'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);

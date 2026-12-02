@@ -210,13 +210,22 @@ export function friendlyWhy(why: string[], kind: 'photo' | 'video'): string[] {
 
 /** Spanish display name of a transition ("FilmBurn" -> "Quemado de película"); unknown names fall back to a tidied version. */
 export function transitionLabel(name: string): string {
-  return LABELS[name]?.label ?? humanize(name);
+  return LABELS[name]?.label ?? USER_LABELS.get(name) ?? humanize(name.replace(/^user:/, ''));
 }
 
-export const TRANSITION_FAMILIES = ['Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos'] as const;
+export const TRANSITION_FAMILIES = ['3D', 'Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos', 'Mis efectos'] as const;
 
 export function transitionFamily(name: string): string {
-  return LABELS[name]?.family ?? 'Efectos';
+  return name.startsWith('user:') ? 'Mis efectos' : (LABELS[name]?.family ?? 'Efectos');
+}
+
+const USER_LABELS = new Map<string, string>();
+
+/** Names of the imported transitions ("Mis efectos"), so the picker and the storyboard can show them. */
+export function registerUserLabels(items: { id: string; label: string }[]): void {
+  for (const i of items) {
+    USER_LABELS.set(i.id, i.label);
+  }
 }
 
 /** "ZoomLeftWipe" -> "Zoom left wipe" (fallback only). */

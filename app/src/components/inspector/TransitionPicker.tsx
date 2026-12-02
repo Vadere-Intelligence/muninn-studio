@@ -1,9 +1,11 @@
-import { ChevronDown, Dices, Search, X } from 'lucide-react';
+import { ChevronDown, Dices, FileUp, Search, X } from 'lucide-react';
+import { toast } from 'sonner';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { TRANSITION_FAMILIES, transitionFamily, transitionLabel } from '@/lib/edit';
 import { rpc } from '@/lib/rpc';
+import { importShader, loadUserShaders } from '@/lib/shaders';
 import type { Style, TransitionInfo } from '@/lib/types';
 import { TransitionPreviewer } from '@/lib/transitionPreview';
 import { cn } from '@/lib/utils';
@@ -13,7 +15,7 @@ let listPromise: Promise<TransitionInfo[]> | null = null;
 /** The transition catalogue of the server (loaded once). */
 export function loadTransitions(): Promise<TransitionInfo[]> {
   if (!listPromise) {
-    listPromise = rpc<{ transitions: TransitionInfo[] }>('transition.list', {}).promise.then((r) => r.transitions);
+    listPromise = Promise.all([rpc<{ transitions: TransitionInfo[] }>('transition.list', {}).promise, loadUserShaders().catch(() => [])]).then(([r]) => r.transitions);
     listPromise.catch(() => {
       listPromise = null;
     });
@@ -21,7 +23,12 @@ export function loadTransitions(): Promise<TransitionInfo[]> {
   return listPromise;
 }
 
-export function useTransitions(): TransitionInfo[] {
+/** Forget the loaded list (after importing a transition) so the next load asks the server again. */
+export function resetTransitions(): void {
+  listPromise = null;
+}
+
+export function useTransitions(reload = 0): TransitionInfo[] {
   const [list, setList] = useState<TransitionInfo[]>([]);
   useEffect(() => {
     let alive = true;
@@ -29,7 +36,7 @@ export function useTransitions(): TransitionInfo[] {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [reload]);
   return list;
 }
 
@@ -88,7 +95,8 @@ function Tile({ info, selected, register, onHover, onPick, previewer, visible }:
 
 /** Grid of live previews: every tile is the real transition between the two neighbouring scenes. */
 export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }: { current: string; style: Style; fromThumb: string; toThumb: string; onPick: (name: string) => void }): React.JSX.Element {
-  const list = useTransitions();
+  const [reload, setReload] = useState(0);
+  const list = useTransitions(reload);
   const [all, setAll] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const ctxs = useRef(new Map<string, CanvasRenderingContext2D>());
@@ -219,6 +227,25 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
           );
         })
       )}
+      <Button
+        variant="secondary"
+        className="w-full"
+        data-testid="import-transition"
+        onClick={() => {
+          void importShader()
+            .then((shader) => {
+              if (shader) {
+                resetTransitions();
+                setReload((n) => n + 1);
+                setOpenFamilies((prev) => new Set([...prev, 'Mis efectos']));
+                toast.success(shader.kind === 'transition' ? 'Transición importada' : 'Efecto importado', { description: shader.kind === 'transition' ? `«${shader.label}» está en «Mis efectos».` : `«${shader.label}» está en Aspecto, Efectos de imagen, «Mis efectos».` });
+              }
+            })
+            .catch((e: unknown) => toast.error('No se ha podido importar', { description: e instanceof Error ? e.message : String(e) }));
+        }}
+      >
+        <FileUp /> Importar transición…
+      </Button>
     </div>
   );
 }

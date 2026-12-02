@@ -16,6 +16,9 @@ public enum OverlayKind
     /// The renderer reads the frame drawn so far, so there is no media to load.
     /// </summary>
     Blur,
+
+    /// <summary>Not a picture: snow, rain, confetti and friends drawn by the renderer over the whole frame (<c>particles:snow</c>); see <see cref="OverlayItem.Particles"/>.</summary>
+    Particles,
 }
 
 /// <summary>How an overlay is mixed with what is under it.</summary>
@@ -143,6 +146,9 @@ public sealed record OverlayItem
     /// <summary>Blur overlays only: how much is hidden, 0..1 (blur radius or size of the mosaic cells).</summary>
     public double Strength { get; init; } = 0.6;
 
+    /// <summary>Particle overlays only: what and how many. Deterministic (same seed, same particles), so the preview and the export match.</summary>
+    public ParticleSpec? Particles { get; init; }
+
     // ---- look ----
     /// <summary>Corner rounding, as a fraction of the shorter side of the box (0..0.5).</summary>
     public double Radius { get; init; }
@@ -222,4 +228,26 @@ public sealed record CollageSpec
 
     /// <summary>Ken Burns strength: 0 keeps every photo still.</summary>
     public double Motion { get; init; } = 1;
+}
+
+/// <summary>Settings of a particle overlay (see renderer/src/particles.ts).</summary>
+public sealed record ParticleSpec
+{
+    /// <summary>snow, rain, confetti, sparks, bubbles, petals, dust or hearts.</summary>
+    public string Style { get; init; } = "snow";
+
+    /// <summary>How many, 0..1.</summary>
+    public double Density { get; init; } = 0.5;
+
+    /// <summary>How fast, 0.2..3 (1 = natural).</summary>
+    public double Speed { get; init; } = 1;
+
+    /// <summary>How big, 0.4..2.5 (1 = natural).</summary>
+    public double Size { get; init; } = 1;
+
+    /// <summary>Colour <c>#rrggbb</c>; null = the style's own.</summary>
+    public string? Color { get; init; }
+
+    /// <summary>Makes two particle layers differ; the same seed always gives the same particles.</summary>
+    public int Seed { get; init; } = 1;
 }

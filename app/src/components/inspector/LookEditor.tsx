@@ -4,6 +4,7 @@ import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, t
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
+import { FxPicker } from '@/components/inspector/FxPicker';
 import { Section } from '@/components/inspector/parts';
 import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
@@ -359,6 +360,10 @@ export function LookEditor({ scope, onMatch, look, thumb, luts, aspect = 4 / 3, 
           </div>
           {draft?.leak && draft.leak !== 'none' ? <Tweak def={{ key: 'leakAmount', label: 'Cantidad', min: 0, max: 1, step: 0.02 }} value={draft.leakAmount ?? 0.6} onLive={(v) => live({ leakAmount: v })} onCommit={(v) => commit({ leakAmount: v })} /> : null}
         </Section>
+      </Fold>
+
+      <Fold title="Efectos de imagen" hint="Lápiz, óleo, espejos, glitch… toca uno y mira cómo queda tu foto." open={fold.fximg} onOpenChange={toggleFold('fximg')} badge={!!draft?.fx && draft.fx !== 'none'}>
+        <FxPicker look={draft} scope={scope} previewer={previewer} onCommit={commit} onLive={live} />
       </Fold>
 
       <Fold title="Marco" hint="Un borde o paspartú alrededor de la foto." open={fold.frame} onOpenChange={toggleFold('frame')} badge={!!frame && frame.style !== 'none'}>

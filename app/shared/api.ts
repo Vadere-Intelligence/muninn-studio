@@ -40,6 +40,9 @@ export const RPC_METHODS = [
   'look.auto',
   'look.autoAll',
   'look.importLut',
+  'shaders.list',
+  'shaders.import',
+  'shaders.delete',
   'look.upscaleInfo',
   'gpx.import',
   'gpx.clear',
@@ -121,6 +124,8 @@ export interface MuninnApi {
   pickPhotos(): Promise<string[]>;
   /** Opens a .cube 3D LUT. */
   pickLut(): Promise<string | null>;
+  /** A GLSL file to import as a transition or image effect. */
+  pickShader(): Promise<string | null>;
   /** Opens a GPX track (a walk or a drive recorded with a phone or a watch). */
   pickGpx(): Promise<string | null>;
   pickIsoPath(defaultName: string): Promise<string | null>;

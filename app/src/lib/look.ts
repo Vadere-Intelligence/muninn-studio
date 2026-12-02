@@ -89,6 +89,9 @@ export function tidyLook(look: Look | null | undefined): Look | null {
   if (!('colorize' in out)) {
     delete out.colorizeAmount;
   }
+  if (!('fx' in out)) {
+    delete out.fxAmount;
+  }
   return Object.keys(out).length === 0 ? null : (out as Look);
 }
 

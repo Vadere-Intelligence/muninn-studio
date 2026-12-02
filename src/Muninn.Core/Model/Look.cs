@@ -61,6 +61,12 @@ public sealed record Look
     public string? Leak { get; init; }
 
     public double? LeakAmount { get; init; }
+
+    /// <summary>Image effect: an id from renderer/src/effects.ts (<c>sketch</c>, <c>kaleido-6</c>...) or <c>user:&lt;name&gt;</c> for an imported one; <c>none</c> clears the film's.</summary>
+    public string? Fx { get; init; }
+
+    /// <summary>0..1, how strong the effect is.</summary>
+    public double? FxAmount { get; init; }
     public LookFrame? Frame { get; init; }
 
     /// <summary>Clip only: crop rectangle in the straightened picture (0..1, top-left).</summary>

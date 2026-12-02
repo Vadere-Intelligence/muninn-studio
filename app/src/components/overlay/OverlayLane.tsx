@@ -1,3 +1,4 @@
+import { PARTICLE_STYLES } from 'muninn-renderer';
 import { Layers } from 'lucide-react';
 import * as React from 'react';
 import { useRef, useState } from 'react';
@@ -17,6 +18,9 @@ export function OverlayLabel({ count }: { count: number }): React.JSX.Element {
 }
 
 function nameOf(o: PlanOverlay): string {
+  if (o.item.kind === 'particles') {
+    return PARTICLE_STYLES.find((s) => `particles:${s.id}` === o.item.source)?.label ?? 'Partículas';
+  }
   if (o.item.kind === 'blur') {
     return overlayLabel(o.item);
   }

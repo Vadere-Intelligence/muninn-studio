@@ -46,7 +46,7 @@ function writeFields(item: OverlayItem, end: boolean, values: { x?: number; y?: 
  */
 export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEnd, onSelect, onLive, onCommit }: Props): React.JSX.Element | null {
   const frameNow = Math.floor(time * fps);
-  const active = useMemo(() => overlays.filter((o) => frameNow >= o.startFrame && frameNow < o.startFrame + o.frames), [overlays, frameNow]);
+  const active = useMemo(() => overlays.filter((o) => o.item.kind !== 'particles' && frameNow >= o.startFrame && frameNow < o.startFrame + o.frames), [overlays, frameNow]);
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [guide, setGuide] = useState<{ x?: number; y?: number } | null>(null);

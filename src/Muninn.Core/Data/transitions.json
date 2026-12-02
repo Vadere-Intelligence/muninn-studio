@@ -2541,6 +2541,122 @@
     "blur"
    ],
    "params": {}
+  },
+  {
+   "name": "M3dCube",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Cubo 3D",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "cube",
+    "rotate"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dFlip",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Giro 3D",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "flip",
+    "rotate"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dPageCurl",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Rizo de página",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "page",
+    "curl"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dDoor",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Puerta 3D",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "door",
+    "rotate"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dGlobe",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Globo",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "sphere",
+    "rotate"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dBlinds",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Persiana 3D",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "blinds",
+    "flip"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dCarousel",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Carrusel",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "carousel",
+    "rotate"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dZoomThrough",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Atravesar la foto",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "zoom"
+   ],
+   "params": {}
+  },
+  {
+   "name": "M3dLid",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tapa",
+   "family": "3D",
+   "tags": [
+    "3d",
+    "flip",
+    "rotate"
+   ],
+   "params": {}
   }
  ],
  "excluded": [

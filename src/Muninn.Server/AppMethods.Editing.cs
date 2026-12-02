@@ -39,6 +39,7 @@ public sealed partial class AppMethods
         rpc.Register("project.addMedia", AddMedia);
         RegisterText(rpc);
         RegisterOverlay(rpc);
+        RegisterShaders(rpc);
     }
 
     private static string CleanTitle(string file)
@@ -185,6 +186,11 @@ public sealed partial class AppMethods
             var weights = new { soft = soft.WeightOf(t), travel = travel.WeightOf(t), energetic = energetic.WeightOf(t) };
             return new { name = t.Name, labelEs = t.LabelEs ?? t.Name, family = t.Family ?? "Efectos", tags = t.Tags, weights, banned = weights.soft <= 0 && weights.travel <= 0 && weights.energetic <= 0 };
         }).ToList();
+        foreach (var user in UserShaders.List().Where(u => u.Kind == "transition"))
+        {
+            list.Add(new { name = user.Id, labelEs = user.Label, family = "Mis efectos", tags = Array.Empty<string>(), weights = new { soft = 0.0, travel = 0.0, energetic = 0.0 }, banned = false });
+        }
+
         return Task.FromResult<object?>(new { transitions = list });
     }
 

@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { TRANSITIONS_3D } from './transitions-3d.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -47,6 +48,8 @@ const lib = kept.map((t) => ({
   ),
   glsl: t.glsl,
 }));
+
+lib.push(...TRANSITIONS_3D);
 
 writeFileSync(
   path.join(root, 'renderer', 'src', 'transitions.generated.ts'),

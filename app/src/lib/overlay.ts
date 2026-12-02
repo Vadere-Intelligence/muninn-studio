@@ -51,6 +51,9 @@ export function overlayLabel(item: OverlayItem): string {
   if (item.kind === 'sticker') {
     return 'Pegatina';
   }
+  if (item.kind === 'particles') {
+    return 'Partículas';
+  }
   if (item.kind === 'blur') {
     return item.source === 'blur:mosaic' ? 'Mosaico' : 'Difuminado';
   }

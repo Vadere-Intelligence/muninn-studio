@@ -3,6 +3,7 @@
 // live preview and the export draw exactly the same pixels. `gradeColor` is the CPU twin of the point-wise part of the shader and is
 // what the tests check; the GL output is compared against it in the pixel test (look.pixels.test.ts).
 
+import { FX_BY_ID, FX_CUSTOM_INDEX, USER_FX_PREFIX } from './effects.js';
 import type { Rect } from './plan.js';
 
 export type LookFrameStyle = 'none' | 'thin' | 'white' | 'polaroid' | 'rounded' | 'shadow';
@@ -58,6 +59,10 @@ export interface Look {
   blur?: number | null;
   leak?: LeakStyle | null;
   leakAmount?: number | null;
+  /** Image effect id (see FX_LIST, or `user:<name>` for an imported one). Null inherits from the film; `none` means "no effect" even when the film has one. */
+  fx?: string | null;
+  /** 0..1, how strong the effect is (default per effect). */
+  fxAmount?: number | null;
   frame?: LookFrame | null;
 
   /** Clip only: crop rectangle in the straightened picture (0..1, top-left origin). */
@@ -200,6 +205,10 @@ export interface ResolvedLook {
   blur: number;
   leak: number;
   leakAmount: number;
+  /** Shader index of the effect: 0 none, 1..46 built in, 1000 imported (then `fxCustom` is its id). */
+  fx: number;
+  fxAmount: number;
+  fxCustom: string | null;
   frame: ResolvedFrame;
 }
 
@@ -290,6 +299,10 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
   const lutId = c.lut ?? f.lut ?? null;
   const lutIntensity = lutId ? clamp(num(c.lut != null ? c.lutIntensity : f.lutIntensity, 1), 0, 1) : 0;
   const leakId = c.leak ?? f.leak ?? 'none';
+  const fxId = c.fx ?? f.fx ?? null;
+  const fxDef = fxId && fxId !== 'none' ? FX_BY_ID.get(fxId) : undefined;
+  const fxIsCustom = !!fxId && fxId.startsWith(USER_FX_PREFIX);
+  const fxAmountRaw = c.fx != null ? c.fxAmount : f.fxAmount;
   const crop = c.crop && c.crop.w > 0.02 && c.crop.h > 0.02 ? c.crop : FULL_CROP;
   const k = presetIntensity;
   return {
@@ -319,6 +332,9 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
     blur: clamp(num(c.blur) + num(f.blur), 0, 1),
     leak: LEAK_INDEX[leakId] ?? 0,
     leakAmount: leakId !== 'none' ? clamp(num(c.leak != null ? c.leakAmount : f.leakAmount, 0.6), 0, 1) : 0,
+    fx: fxIsCustom ? FX_CUSTOM_INDEX : (fxDef?.index ?? 0),
+    fxAmount: fxDef || fxIsCustom ? clamp(num(fxAmountRaw, fxDef?.amount ?? 1), 0, 1) : 0,
+    fxCustom: fxIsCustom ? fxId : null,
     frame: resolveFrame(c.frame ?? f.frame, width, height),
   };
 }
@@ -352,6 +368,7 @@ export function isNeutral(r: ResolvedLook): boolean {
     r.glow === 0 &&
     r.blur === 0 &&
     r.leak === 0 &&
+    r.fx === 0 &&
     r.frame.index === 0
   );
 }

@@ -2665,5 +2665,130 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   ],
   "params": {},
   "glsl": "// Author: OllyOllyOlly\n// License: MIT\n// Description: Zooms into the outgoing image until it blurs into a flat color, then out to the incoming one\n// Tags: zoom, blur\n\nvec2 zoom(vec2 uv, float amount) {\n  return 0.5 + ((uv - 0.5) * (1.0 - amount));\n}\n\nvec4 transition (vec2 uv) {\n  float zoomFrom = smoothstep(0.0, 1.0, progress * 2.0);\n  float zoomTo = smoothstep(0.0, 1.0, (1.0 - progress) * 2.0);\n  float crossfade = smoothstep(0.4, 0.6, progress);\n  return mix(\n    getFromColor(zoom(uv, zoomFrom)),\n    getToColor(zoom(uv, zoomTo)),\n    crossfade\n  );\n}\n"
+ },
+ {
+  "name": "M3dCube",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Cubo 3D",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "cube",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 1.5707963;\n  float hw = ratio;\n  vec3 C = vec3(0.0, 0.0, hw + sin(progress * 3.14159) * 1.1);\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 ra = rotY(vec3(-1.0, 0.0, 0.0), th);\n  vec3 rb = rotY(vec3(0.0, 0.0, -1.0), th);\n  vec3 cA = C + rotY(vec3(0.0, 0.0, -hw), th);\n  vec3 cB = C + rotY(vec3(hw, 0.0, 0.0), th);\n  vec3 up = vec3(0.0, 1.0, 0.0);\n  vec2 q;\n  float t;\n  bool back;\n  float best = 1e9;\n  vec3 col = backdrop(uv);\n  if (panelHit(O, D, cA, ra, up, hw, 1.0, false, q, t, back) && t < best) {\n    best = t;\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (0.55 + 0.45 * cos(th));\n  }\n  if (panelHit(O, D, cB, rb, up, hw, 1.0, false, q, t, back) && t < best) {\n    best = t;\n    col = getToColor(vec2(1.0 - q.x, q.y)).rgb * (0.55 + 0.45 * sin(th));\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dFlip",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Giro 3D",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "flip",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 3.14159265;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 C = vec3(0.0, 0.0, sin(progress * 3.14159) * 0.9);\n  vec3 ra = rotY(vec3(-1.0, 0.0, 0.0), th);\n  vec3 up = vec3(0.0, 1.0, 0.0);\n  vec2 q;\n  float t;\n  bool back;\n  vec3 col = backdrop(uv);\n  if (panelHit(O, D, C, ra, up, ratio, 1.0, true, q, t, back)) {\n    float shade = 0.5 + 0.5 * abs(cos(th));\n    col = (back ? getToColor(vec2(q.x, q.y)).rgb : getFromColor(vec2(1.0 - q.x, q.y)).rgb) * (0.6 + 0.4 * shade);\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dPageCurl",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Rizo de página",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "page",
+   "curl"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  const float R = 0.09;\n  const float PI = 3.14159265;\n  float c = mix(1.0 + R, -2.0 * R, easeIO(progress));\n  float x = uv.x;\n  vec4 to = getToColor(uv);\n  vec3 col;\n  if (x > c + R) {\n    float sh = smoothstep(0.0, 0.16, x - (c + R));\n    col = to.rgb * (0.55 + 0.45 * sh);\n  } else if (x > c) {\n    float s = clamp((x - c) / R, 0.0, 1.0);\n    float u = c + R * (PI - asin(s));\n    vec3 pg = u <= 1.0 ? getFromColor(vec2(u, uv.y)).rgb : to.rgb;\n    float lit = 0.62 + 0.38 * s;\n    col = u <= 1.0 ? mix(pg, vec3(0.93, 0.92, 0.9), 0.55) * lit : to.rgb;\n  } else {\n    float u2 = 2.0 * c + PI * R - x;\n    if (u2 <= 1.0) {\n      vec3 pg = getFromColor(vec2(u2, uv.y)).rgb;\n      col = mix(pg, vec3(0.93, 0.92, 0.9), 0.55) * 0.9;\n    } else {\n      float sh = 1.0 - 0.45 * smoothstep(0.12, 0.0, c - x);\n      col = getFromColor(uv).rgb * sh;\n    }\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dDoor",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Puerta 3D",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "door",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 1.45;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 hinge = vec3(-ratio, 0.0, 0.0);\n  vec3 rp = rotY(vec3(1.0, 0.0, 0.0), -th);\n  vec3 r = -rp;\n  vec3 C = hinge + rp * ratio;\n  vec3 up = vec3(0.0, 1.0, 0.0);\n  vec2 q;\n  float t;\n  bool back;\n  vec3 col = getToColor(uv).rgb * (0.5 + 0.5 * smoothstep(0.0, 0.6, p));\n  if (panelHit(O, D, C, r, up, ratio, 1.0, false, q, t, back)) {\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (1.0 - 0.55 * sin(th));\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dGlobe",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Globo",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "sphere",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float t0 = easeIO(clamp(progress / 0.78, 0.0, 1.0));\n  float R0 = ratio * 5.0;\n  float r = mix(R0, 0.78, t0) * (1.0 - smoothstep(0.78, 1.0, progress));\n  vec2 p = (uv - 0.5) * 2.0 * vec2(ratio, 1.0);\n  vec3 col = getToColor(uv).rgb * (0.5 + 0.5 * smoothstep(0.0, 0.7, progress));\n  if (r > 0.001 && length(p) < r) {\n    float z = sqrt(max(r * r - dot(p, p), 0.0));\n    float lon = asin(clamp(p.x / r, -1.0, 1.0)) + t0 * 6.2831853;\n    float lat = asin(clamp(p.y / r, -1.0, 1.0));\n    float W = max(2.0 * ratio / r, 0.0001);\n    float u = 0.5 + lon / W;\n    float v = 0.5 + lat / (2.0 / r);\n    float spin = 0.5 + lon / 6.2831853;\n    float ang = mix(u, fract(spin), step(3.0, W));\n    vec3 pic = getFromColor(vec2(fract(ang), clamp(v, 0.0, 1.0))).rgb;\n    float shade = 0.4 + 0.6 * clamp(z / r, 0.0, 1.0);\n    col = mix(pic, pic * shade, smoothstep(0.0, 0.8, t0));\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dBlinds",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Persiana 3D",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "blinds",
+   "flip"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  const int N = 6;\n  float wN = ratio / float(N);\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 up = vec3(0.0, 1.0, 0.0);\n  vec3 col = getToColor(uv).rgb;\n  float best = 1e9;\n  for (int i = 0; i < N; i++) {\n    float fi = float(i);\n    float local = clamp((progress * (1.0 + 0.5) - fi * 0.5 / float(N)) / 1.0, 0.0, 1.0);\n    float th = easeIO(local) * 3.14159265;\n    float cx = -ratio + wN * (2.0 * fi + 1.0);\n    vec3 r = rotY(vec3(-1.0, 0.0, 0.0), th);\n    vec3 C = vec3(cx, 0.0, 0.0);\n    vec2 q;\n    float t;\n    bool back;\n    if (panelHit(O, D, C, r, up, wN, 1.0, true, q, t, back) && t < best) {\n      best = t;\n      float gx = (fi + (back ? q.x : 1.0 - q.x)) / float(N);\n      vec3 pic = back ? getToColor(vec2(gx, q.y)).rgb : getFromColor(vec2((fi + 1.0 - q.x) / float(N), q.y)).rgb;\n      col = pic * (0.55 + 0.45 * abs(cos(th)));\n    }\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dCarousel",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Carrusel",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "carousel",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float rho = ratio * 1.7;\n  float alpha = 2.0 * ratio / rho * 1.08;\n  float phiA = -alpha * p;\n  float phiB = alpha * (1.0 - p);\n  float dz = sin(progress * 3.14159) * 1.3;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 up = vec3(0.0, 1.0, 0.0);\n  vec3 cA = vec3(rho * sin(phiA), 0.0, rho - rho * cos(phiA) + dz);\n  vec3 cB = vec3(rho * sin(phiB), 0.0, rho - rho * cos(phiB) + dz);\n  vec3 rA = vec3(-cos(phiA), 0.0, -sin(phiA));\n  vec3 rB = vec3(-cos(phiB), 0.0, -sin(phiB));\n  vec2 q;\n  float t;\n  bool back;\n  float best = 1e9;\n  vec3 col = backdrop(uv);\n  if (panelHit(O, D, cA, rA, up, ratio, 1.0, false, q, t, back) && t < best) {\n    best = t;\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (0.6 + 0.4 * cos(phiA));\n  }\n  if (panelHit(O, D, cB, rB, up, ratio, 1.0, false, q, t, back) && t < best) {\n    best = t;\n    col = getToColor(vec2(1.0 - q.x, q.y)).rgb * (0.6 + 0.4 * cos(phiB));\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dZoomThrough",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Atravesar la foto",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "zoom"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec3 streak(bool useFrom, vec2 uv, float amt) {\n  vec3 s = vec3(0.0);\n  for (int i = 0; i < 8; i++) {\n    float k = float(i) / 7.0;\n    vec2 q = 0.5 + (uv - 0.5) * (1.0 - amt * k);\n    s += useFrom ? getFromColor(q).rgb : getToColor(q).rgb;\n  }\n  return s / 8.0;\n}\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float sf = 1.0 + 7.0 * p * p;\n  vec2 qf = 0.5 + (uv - 0.5) / sf;\n  float st = 0.35 + 0.65 * p;\n  vec2 qt = 0.5 + (uv - 0.5) / st;\n  float blur = sin(progress * 3.14159) * 0.22;\n  vec3 a = streak(true, qf, blur);\n  vec3 b = streak(false, qt, blur * 0.7);\n  float k = smoothstep(0.3, 0.7, progress);\n  vec3 col = mix(a, b, k);\n  col *= 1.0 + 0.25 * sin(progress * 3.14159);\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "M3dLid",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tapa",
+  "family": "3D",
+  "tags": [
+   "3d",
+   "flip",
+   "rotate"
+  ],
+  "params": {},
+  "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 1.5;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 hinge = vec3(0.0, 1.0, 0.0);\n  vec3 up = vec3(0.0, -cos(th), sin(th));\n  vec3 r = vec3(-1.0, 0.0, 0.0);\n  vec3 C = hinge + up;\n  vec2 q;\n  float t;\n  bool back;\n  vec3 col = getToColor(uv).rgb * (0.45 + 0.55 * smoothstep(0.0, 0.6, p));\n  if (panelHit(O, D, C, r, -up, ratio, 1.0, false, q, t, back)) {\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (1.0 - 0.5 * sin(th));\n  }\n  return vec4(col, 1.0);\n}"
  }
 ];
