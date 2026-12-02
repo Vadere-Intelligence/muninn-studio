@@ -15,6 +15,8 @@ test.describe('MP4 profiles', () => {
     await m.shot('export-dialog', info);
     for (const p of ['Alta calidad', 'Más pequeño', 'Para el móvil', 'YouTube 4K', 'Personalizado']) {
       await expect(m.page.getByRole('radio', { name: new RegExp(p) }), p).toBeVisible();
+      // Every profile says how big the file will be, in Spanish, before anything is exported.
+      await expect(m.page.getByTestId(`size-${({ 'Alta calidad': 'hq', 'Más pequeño': 'small', 'Para el móvil': 'mobile', 'YouTube 4K': 'youtube', Personalizado: 'custom' } as Record<string, string>)[p]}`), p).toHaveText(/^Ocupará unos [\d.,–]+( MB| GB)?(–[\d.,]+)? (MB|GB)$/, { timeout: 20000 });
     }
     await m.page.keyboard.press('Escape');
   });

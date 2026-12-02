@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { fileSize } from '@/lib/edit';
+import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
 import { ExportFinished } from '@/components/ExportFinished';
@@ -32,6 +33,8 @@ interface Estimate {
   bytes: number;
   media: { key: string; name: string; usableBytes: number } | null;
   fits: boolean;
+  reduced?: boolean;
+  suggestedMedia?: { key: string; name: string; usableBytes: number } | null;
   warnings: string[];
 }
 
@@ -97,6 +100,9 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
   const [profile, setProfile] = useState<ProfileId>('hq');
   const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
   const settings = settingsFor(profile, custom);
+  // The size every choice would give, under its name; «Personalizado» follows the settings live.
+  const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.map((p) => [p.id, settingsFor(p.id, custom)])), [custom]);
+  const sizes = useSizeRanges(project, allSettings);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const call = useRef<{ cancel: () => void } | null>(null);
@@ -227,6 +233,11 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
               <span className="min-w-0">
                 <span className="block text-sm font-medium">{p.title}</span>
                 <span className="block text-xs text-muted-foreground">{p.hint}</span>
+                {sizes[p.id] ? (
+                  <span className="block text-xs tabular text-muted-foreground" data-testid={`size-${p.id}`}>
+                    {sizeRangeText(sizes[p.id]!)}
+                  </span>
+                ) : null}
               </span>
             </button>
           );
@@ -493,11 +504,11 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       <PanelShell
         footer={
           <>
-            <span className="mr-auto text-xs text-muted-foreground">{estimate && estimate.media ? `Ocupará unos ${fileSize(estimate.bytes)} · cabe en ${mediaName(estimate.media)}` : ''}</span>
+            <span className="mr-auto text-xs text-muted-foreground">{estimate && estimate.fits && estimate.media ? `Ocupará unos ${fileSize(estimate.bytes)} · cabe en ${mediaName(estimate.media)}` : ''}</span>
             <Button variant="ghost" onClick={() => setStep('config')}>
               Atrás
             </Button>
-            <Button variant="primary" disabled={!!estimate && !estimate.media} onClick={() => void start()}>
+            <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => void start()}>
               Crear el disco
             </Button>
           </>
@@ -523,11 +534,11 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
             Cancelar
           </Button>
           {hasMenu ? (
-            <Button variant="primary" disabled={!!estimate && !estimate.media} onClick={() => setStep('menu')}>
+            <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => setStep('menu')}>
               Siguiente: el menú
             </Button>
           ) : (
-            <Button variant="primary" disabled={!!estimate && !estimate.media} onClick={() => void start()}>
+            <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => void start()}>
               Crear el disco
             </Button>
           )}
@@ -583,7 +594,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
             <>
               <p>
                 Ocupará unos <strong className="font-semibold tabular">{fileSize(estimate.bytes)}</strong>
-                {estimate.media ? <> y cabe en <strong className="font-semibold">{mediaName(estimate.media)}</strong>.</> : <>. No cabe en ningún disco.</>}
+                {estimate.fits && estimate.media ? <> y cabe en <strong className="font-semibold">{mediaName(estimate.media)}</strong>.</> : <>. No cabe en ningún disco.</>}
               </p>
               {estimate.warnings.map((w) => (
                 <p key={w} className="mt-1 text-xs text-accent-text">

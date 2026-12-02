@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react';
+import { rpc } from '@/lib/rpc';
+import type { Project } from '@/lib/types';
+import type { ExportSettings } from '@/lib/exportProfiles';
+
+export interface SizeRange {
+  bytes: number;
+  low: number;
+  high: number;
+}
+
+function unitOf(bytes: number): 'GB' | 'MB' {
+  return bytes >= 1e9 ? 'GB' : 'MB';
+}
+
+function amount(bytes: number, unit: 'GB' | 'MB'): string {
+  if (unit === 'GB') {
+    return (bytes / 1e9).toFixed(1).replace('.', ',');
+  }
+  const mb = bytes / 1e6;
+  // Round to tens above 100 MB: a heuristic does not know the units digit.
+  const rounded = mb >= 100 ? Math.round(mb / 10) * 10 : Math.max(1, Math.round(mb));
+  return String(rounded);
+}
+
+/** «Ocupará unos 1,2–1,6 GB»: the range of a file export, in the unit of the bigger end (or both units when it crosses 1 GB). */
+export function sizeRangeText(range: { low: number; high: number }): string {
+  const lowUnit = unitOf(range.low);
+  const highUnit = unitOf(range.high);
+  const from = amount(range.low, lowUnit);
+  const to = amount(range.high, highUnit);
+  if (from === to && lowUnit === highUnit) {
+    return `Ocupará unos ${to} ${highUnit}`;
+  }
+  return lowUnit === highUnit ? `Ocupará unos ${from}–${to} ${highUnit}` : `Ocupará unos ${from} ${lowUnit}–${to} ${highUnit}`;
+}
+
+/**
+ * Estimated size of the file for each set of settings (`render.estimate`), debounced: it follows the choices as they change.
+ * The keys are the caller's (profile ids); a failed call leaves that key out and the screen shows nothing for it.
+ */
+export function useSizeRanges(project: Project, settings: Record<string, ExportSettings>): Record<string, SizeRange> {
+  const [ranges, setRanges] = useState<Record<string, SizeRange>>({});
+  const signature = JSON.stringify(settings);
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      for (const [key, s] of Object.entries(settings)) {
+        rpc<SizeRange>('render.estimate', { project, resolution: s.resolution, codec: s.codec, crf: s.crf, fps: s.fps, format: s.format })
+          .promise.then((r) => alive && setRanges((old) => ({ ...old, [key]: r })))
+          .catch(() => alive && setRanges((old) => Object.fromEntries(Object.entries(old).filter(([k]) => k !== key))));
+      }
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // The calls depend on the project and on what was chosen (the signature), not on the identity of the object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, signature]);
+  return ranges;
+}
