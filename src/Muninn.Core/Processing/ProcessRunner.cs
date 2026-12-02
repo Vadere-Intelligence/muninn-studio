@@ -66,6 +66,7 @@ public static class ProcessRunner
             }
         };
 
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             process.Start();
@@ -74,6 +75,8 @@ public static class ProcessRunner
         {
             throw new FileNotFoundException($"Cannot start '{fileName}': {ex.Message}", fileName, ex);
         }
+
+        ChildProcesses.Track(process);
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
@@ -100,7 +103,17 @@ public static class ProcessRunner
             {
             }
         });
-        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            ChildProcesses.Untrack(process);
+        }
+
+        // A tool killed because the caller cancelled is a cancellation, not a failure ("exit code 137" must never reach the person).
+        cancellationToken.ThrowIfCancellationRequested();
         return new ProcessResult(process.ExitCode, stdout.ToString(), stderr.ToString());
     }
 
@@ -115,10 +128,24 @@ public static class ProcessRunner
         var result = await RunAsync(fileName, args, onStdErrLine, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
         {
-            var tail = string.Join('\n', result.StdErr.Split('\n').TakeLast(15));
-            throw new InvalidOperationException($"{fileName} failed with exit code {result.ExitCode}:\n{fileName} {string.Join(' ', args)}\n{tail}");
+            var tail = string.Join('\n', result.StdErr.Split('\n').TakeLast(15)).Trim();
+            throw new ToolFailedException(Path.GetFileName(fileName), result.ExitCode, $"{fileName} {string.Join(' ', args)}", tail, InputOf(args));
         }
 
         return result;
+    }
+
+    /// <summary>The input file of a command line: the argument after the first <c>-i</c>, else the first argument that is an existing file.</summary>
+    internal static string? InputOf(IReadOnlyList<string> args)
+    {
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] == "-i")
+            {
+                return args[i + 1];
+            }
+        }
+
+        return args.FirstOrDefault(a => a.Length > 1 && Path.IsPathRooted(a) && File.Exists(a));
     }
 }

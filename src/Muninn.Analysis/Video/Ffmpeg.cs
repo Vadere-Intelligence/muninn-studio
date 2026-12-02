@@ -33,7 +33,7 @@ public static class Ffmpeg
             psi.ArgumentList.Add(a);
         }
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
+        using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
         var err = proc.StandardError.ReadToEndAsync();
         var size = width * height * 3;
         var stream = proc.StandardOutput.BaseStream;
@@ -78,7 +78,7 @@ public static class Ffmpeg
             psi.ArgumentList.Add(a);
         }
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
+        using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
         var err = proc.StandardError.ReadToEndAsync();
         using var ms = new MemoryStream();
         proc.StandardOutput.BaseStream.CopyTo(ms);
@@ -103,7 +103,7 @@ public static class Ffmpeg
             psi.ArgumentList.Add(a);
         }
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
+        using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
         proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         return proc.ExitCode == 0 && File.Exists(outFile);

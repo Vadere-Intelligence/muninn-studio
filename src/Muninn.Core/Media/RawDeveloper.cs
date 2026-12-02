@@ -111,7 +111,7 @@ public static class RawDeveloper
             psi.ArgumentList.Add(a);
         }
 
-        using var process = Process.Start(psi);
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi);
         if (process is null)
         {
             return false;
@@ -205,7 +205,7 @@ public static class RawDeveloper
             psi.ArgumentList.Add(a);
         }
 
-        using var process = Process.Start(psi);
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi);
         if (process is null)
         {
             return false;

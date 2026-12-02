@@ -312,7 +312,7 @@ public static class DvdBuilder
             info.Environment[k] = v;
         }
 
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("Cannot start spumux.");
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(info) ?? throw new InvalidOperationException("Cannot start spumux.");
         var stderr = process.StandardError.ReadToEndAsync(ct);
         var copyOut = Task.Run(async () =>
         {

@@ -1,0 +1,92 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+
+namespace Muninn.Core.Processing;
+
+/// <summary>
+/// Every external tool this process has started and that is still running (ffmpeg, ffprobe, the renderer, heif-convert...).
+/// When the app server shuts down (its input closes, SIGTERM) it kills them all, so no ffmpeg keeps running without a window.
+/// </summary>
+public static class ChildProcesses
+{
+    private static readonly ConcurrentDictionary<int, Process> Live = new();
+
+    /// <summary>Number of tracked children still running.</summary>
+    public static int Count => Live.Count(p => !HasExited(p.Value));
+
+    /// <summary>Starts tracking a started process; it is forgotten on its own when it exits.</summary>
+    public static Process Track(Process process)
+    {
+        try
+        {
+            var id = process.Id;
+            Live[id] = process;
+            process.EnableRaisingEvents = true;
+            process.Exited += (_, _) => Live.TryRemove(new KeyValuePair<int, Process>(id, process));
+            if (process.HasExited)
+            {
+                Live.TryRemove(new KeyValuePair<int, Process>(id, process));
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // not started
+        }
+
+        return process;
+    }
+
+    /// <summary><see cref="Process.Start(ProcessStartInfo)"/> plus <see cref="Track"/>.</summary>
+    public static Process? Start(ProcessStartInfo info)
+    {
+        var process = Process.Start(info);
+        return process is null ? null : Track(process);
+    }
+
+    public static void Untrack(Process process)
+    {
+        try
+        {
+            Live.TryRemove(process.Id, out _);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    /// <summary>Kills every tracked child with its whole process tree. Returns how many were still running.</summary>
+    public static int KillAll()
+    {
+        var killed = 0;
+        foreach (var (id, process) in Live.ToArray())
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    killed++;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+            {
+            }
+
+            Live.TryRemove(id, out _);
+        }
+
+        return killed;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+}

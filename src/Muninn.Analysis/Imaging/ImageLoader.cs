@@ -62,7 +62,7 @@ public static class ImageLoader
                 psi.ArgumentList.Add(a);
             }
 
-            using var proc = Process.Start(psi);
+            using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi);
             if (proc == null)
             {
                 return null;
@@ -229,7 +229,7 @@ public static class ImageLoader
             psi.ArgumentList.Add(a);
         }
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
+        using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
         using var ms = new MemoryStream();
         var err = proc.StandardError.ReadToEndAsync();
         proc.StandardOutput.BaseStream.CopyTo(ms);

@@ -33,7 +33,7 @@ public static class FrameReader
             info.ArgumentList.Add(arg);
         }
 
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("Cannot start ffmpeg.");
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(info) ?? throw new InvalidOperationException("Cannot start ffmpeg.");
         using var registration = ct.Register(() =>
         {
             try

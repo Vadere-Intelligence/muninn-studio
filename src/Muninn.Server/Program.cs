@@ -29,8 +29,37 @@ Muninn.Core.Looks.PhotoEnhancers.Default = new Muninn.Analysis.Enhance.RealEsrga
 Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceRestorer();
 Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
 Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
-var rpc = new RpcDispatcher(line => wire.WriteLine(line));
-new AppMethods(cacheDir, libraryPath).Register(rpc);
+ServerLog.Configure(cacheDir);
+var rpc = new RpcDispatcher(line =>
+{
+    try
+    {
+        wire.WriteLine(line);
+    }
+    catch (IOException)
+    {
+        // the client has gone; the shutdown below cancels what is still running
+    }
+});
+var methods = new AppMethods(cacheDir, libraryPath);
+methods.Register(rpc);
+
+// When the app goes (window closed, Electron killed, SIGTERM) nothing may keep running for nobody: cancel every request and kill every
+// ffmpeg, renderer and helper this server started (they would otherwise run to the end of a two-hour film without a window).
+void Shutdown(string why)
+{
+    var cancelled = rpc.CancelAll();
+    methods.ReleaseLocks();
+    var killed = Muninn.Core.Processing.ChildProcesses.KillAll();
+    if (cancelled > 0 || killed > 0)
+    {
+        Console.Error.WriteLine($"server: {why}: cancelled {cancelled} requests, killed {killed} child processes");
+    }
+}
+
+using var sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, _ => Shutdown("SIGTERM"));
+using var sighup = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGHUP, _ => Shutdown("SIGHUP"));
+AppDomain.CurrentDomain.ProcessExit += (_, _) => Muninn.Core.Processing.ChildProcesses.KillAll();
 
 var pending = new List<Task>();
 string? text;
@@ -45,11 +74,14 @@ while ((text = await input.ReadLineAsync().ConfigureAwait(false)) is not null)
     }
 }
 
+// End of input: the client is gone. Cancel instead of finishing the work, give the handlers a moment to clean up, then make sure no child survives.
+Shutdown("input closed");
 Task[] rest;
 lock (pending)
 {
     rest = pending.ToArray();
 }
 
-await Task.WhenAll(rest).ConfigureAwait(false);
+await Task.WhenAny(Task.WhenAll(rest), Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+Muninn.Core.Processing.ChildProcesses.KillAll();
 return 0;
