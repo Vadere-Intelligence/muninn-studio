@@ -19,6 +19,7 @@ import { MenuEditor } from '@/components/MenuEditor';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { useThemes } from '@/lib/themes';
 import { clock, songTitle } from '@/lib/format';
+import { friendlyError } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -134,7 +135,7 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
         setPhase({ name: 'config' });
         toast('Exportación cancelada');
       } else {
-        setPhase({ name: 'error', message: errorMessage(e) });
+        setPhase({ name: 'error', message: friendlyError(e) });
       }
     }
   };
@@ -360,7 +361,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       const r = await rpc<ProjectReply>('project.open', { path }).promise;
       setEntries((prev) => [...prev, { key: path, path, name: r.project.name, seconds: r.plan.duration }]);
     } catch (e) {
-      toast.error('No se ha podido abrir esa película', { description: errorMessage(e) });
+      toast.error('No se ha podido abrir esa película', { description: friendlyError(e) });
     }
   };
   const move = (i: number, delta: number): void =>
@@ -398,7 +399,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
         setPhase({ name: 'config' });
         toast('Creación del disco cancelada');
       } else {
-        setPhase({ name: 'error', message: errorMessage(e) });
+        setPhase({ name: 'error', message: friendlyError(e) });
       }
     }
   };
@@ -410,7 +411,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       toast.success('Etiqueta y carátula guardadas', { description: 'Están junto al disco, en PDF a tamaño real.' });
       window.muninn.showInFolder(r.files[0] ?? isoPath);
     } catch (e) {
-      toast.error('No se han podido crear', { description: errorMessage(e) });
+      toast.error('No se han podido crear', { description: friendlyError(e) });
     }
   };
 

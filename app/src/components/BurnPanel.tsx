@@ -8,6 +8,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { gigabytes, mediaProblem, type Drive } from '@/lib/burn';
 import { elapsedText, PanelShell, remainingText } from '@/components/ExportShell';
 import { clock } from '@/lib/format';
+import { friendlyError } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -90,7 +91,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
         setPhase({ name: 'config' });
         toast('Grabación cancelada');
       } else {
-        setPhase({ name: 'error', message: errorMessage(e) });
+        setPhase({ name: 'error', message: friendlyError(e) });
       }
     }
   };

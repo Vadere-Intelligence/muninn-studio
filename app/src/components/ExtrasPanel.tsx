@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { fileName, loadThemes, type MenuTheme } from '@/lib/disc';
 import { settingsFor, DEFAULT_CUSTOM } from '@/lib/exportProfiles';
 import { clock } from '@/lib/format';
+import { friendlyError } from '@/lib/errors';
 import { errorMessage, fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -170,7 +171,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
         setPhase({ name: 'idle' });
         toast('Cancelado');
       } else {
-        setPhase({ name: 'error', message: errorMessage(e) });
+        setPhase({ name: 'error', message: friendlyError(e) });
       }
     }
   };

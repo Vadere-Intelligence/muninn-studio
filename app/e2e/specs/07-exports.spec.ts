@@ -35,6 +35,8 @@ test.describe('MP4 profiles', () => {
       expect(await tabs.getByRole('radio', { name }).isVisible(), `${name} tab stays where it was`).toBe(true);
     }
     expect(new Set(sizes).size, `one size for every tab: ${sizes.join(' | ')}`).toBe(1);
+    // The dialog remembers its tab: leave it on the first one for the next tests.
+    await tabs.getByRole('radio', { name: 'Vídeo MP4' }).click();
     await page.keyboard.press('Escape');
   });
 
