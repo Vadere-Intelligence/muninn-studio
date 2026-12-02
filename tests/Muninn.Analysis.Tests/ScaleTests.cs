@@ -6,6 +6,13 @@ using Xunit;
 
 namespace Muninn.Analysis.Tests;
 
+/// <summary>Runs alone: the memory checks read the process-wide allocation counter, which tests running in parallel would inflate.</summary>
+[CollectionDefinition(nameof(ScaleTests), DisableParallelization = true)]
+public sealed class ScaleTestsCollection
+{
+}
+
+[Collection(nameof(ScaleTests))]
 public class ScaleTests
 {
     private static float[] RandomUnit(Random rng, int dim = 32)

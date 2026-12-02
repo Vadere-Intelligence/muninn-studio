@@ -62,7 +62,10 @@ public static class AudioFx
         if (path.Contains('\'', StringComparison.Ordinal))
         {
             // An apostrophe cannot be escaped on its own inside a filtergraph: quote the whole value and step out of the quotes around it.
-            return $"'{Muninn.Core.Media.VideoStabilizer.Escape(path)}'";
+            // Two parsers read it (the filtergraph, then the option list): backslash, colon and apostrophe are escaped for the second, and the
+            // apostrophe is then taken out of the quotes for the first (it's -> it\'\''s). A plain \' inside the quotes would end them.
+            var option = path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
+            return $"'{option.Replace("'", "'\\''", StringComparison.Ordinal)}'";
         }
 
         return path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);

@@ -511,7 +511,8 @@ public static class VideoFx
             if (!File.Exists(trf))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(trf)!);
-                var partial = trf + "." + Environment.CurrentManagedThreadId + ".part";
+                // Unique per writer: two clips of the same source (a duplicated scene) prepared at once must not share a temporary file (BE-03).
+                var partial = CacheFile.TempPath(trf);
                 try
                 {
                     var chain = PrefixFilters(clip, interlaced);
