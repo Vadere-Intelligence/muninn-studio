@@ -92,14 +92,13 @@ test.describe('editor', () => {
     const n0 = await m.tiles().count();
     await m.tiles().nth(4).click();
     await m.page.keyboard.press('Delete');
-    await m.settle();
-    expect(await m.tiles().count()).toBe(n0 - 1);
-    await m.shot('deleted-toast', info);
     const undoToast = m.page.locator('[data-sonner-toast]', { hasText: 'Escena quitada' });
     await expect(undoToast.first()).toBeVisible();
+    await m.shot('deleted-toast', info);
+    await expect.poll(() => m.tiles().count()).toBe(n0 - 1);
     await m.page.keyboard.press('Control+z');
-    await m.settle();
     await expect(undoToast, 'the «Deshacer» notice goes away with a keyboard undo').toHaveCount(0, { timeout: 2000 });
+    await m.settle();
     expect(await m.tiles().count()).toBe(n0);
     await m.page.keyboard.press('Control+Shift+z');
     await m.settle();
