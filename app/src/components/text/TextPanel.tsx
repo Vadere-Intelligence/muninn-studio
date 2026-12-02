@@ -52,7 +52,7 @@ const EASINGS: [string, string][] = [
 ];
 const SWATCHES = ['#ffffff', '#f4b24b', '#ffd166', '#ff5d8f', '#7bd3ea', '#a5e887', '#1a1a1a'];
 
-function SelectRow({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }): React.JSX.Element {
+export function SelectRow({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }): React.JSX.Element {
   return (
     <label className="flex items-center justify-between gap-3">
       <span className="text-sm">{label}</span>

@@ -242,6 +242,11 @@ export class Player {
     this.forced = true;
   }
 
+  /** Redraws the current frame after the plan's overlays were changed in place (live editing while dragging). */
+  refreshOverlays(): void {
+    this.forced = true;
+  }
+
   get isPlaying(): boolean {
     return this.playing;
   }
@@ -404,7 +409,9 @@ export class Player {
         }
       }
     } catch (e) {
-      console.error('Preview frame failed', e);
+      if (!this.disposed) {
+        console.error('Preview frame failed', e);
+      }
       this.lastFrame = frame;
     } finally {
       this.rendering = false;

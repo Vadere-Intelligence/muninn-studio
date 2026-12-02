@@ -7,6 +7,9 @@ import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { ExportDialog } from '@/components/ExportDialog';
+import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
+import { OverlayLabel, OverlayLane } from '@/components/overlay/OverlayLane';
+import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { Inspector } from '@/components/Inspector';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
@@ -19,6 +22,8 @@ import { Tip } from '@/components/ui/tooltip';
 import { cueAt } from '@/lib/audio';
 import { orderClips, removeClips, setName, setSongs, visibleSeconds } from '@/lib/edit';
 import { patchText, setMapSettings, textItems } from '@/lib/text';
+import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, startAt, type OverlayItem } from '@/lib/overlay';
+import { createOverlay } from '@/lib/overlayActions';
 import { clock } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { useSession, type SaveState } from '@/lib/session';
@@ -145,6 +150,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [audioClip, setAudioClip] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [textRevision, setTextRevision] = useState(0);
+  const [editingEnd, setEditingEnd] = useState(false);
   const [mapOffer, setMapOffer] = useState<{ places: string[]; km: number } | null>(null);
   const [offerDismissed, setOfferDismissed] = useState(false);
   const lastGlow = useRef(0);
@@ -327,6 +333,108 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     }
     return found;
   }, [film.chapters, time]);
+
+  const clipStartMap = useMemo(() => new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])), [plan, fps]);
+
+  /** Shows a change of an overlay in the preview straight away (sliders and dragging); saving happens when the gesture ends. */
+  const liveOverlay = useCallback(
+    (id: string, change: Partial<OverlayItem>) => {
+      const entry = plan.overlays?.find((o) => o.id === id);
+      if (!entry) {
+        return;
+      }
+      entry.item = { ...entry.item, ...change };
+      playerRef.current?.refreshOverlays();
+      setTextRevision((n) => n + 1);
+    },
+    [plan],
+  );
+  const commitOverlay = useCallback((id: string, change: Partial<OverlayItem>) => session.edit((p) => patchOverlay(p, id, change), { kind: 'none' }), [session]);
+
+  /** Puts the playhead where the overlay can be seen: a moment after it starts, or at the end of its movement. */
+  const revealOverlay = useCallback(
+    (id: string, at: 'start' | 'end' | 'view' = 'view') => {
+      const o = plan.overlays?.find((x) => x.id === id);
+      if (o) {
+        rangeEnd.current = null;
+        playerRef.current?.pause();
+        const start = o.startFrame / fps;
+        const length = o.frames / fps;
+        playerRef.current?.seek(at === 'end' ? start + length - 0.1 : at === 'start' ? start + 0.05 : start + Math.min(1.2, length / 2));
+      }
+    },
+    [plan, fps],
+  );
+
+  /** A new overlay goes in, becomes the selection and the playhead moves to where it shows. */
+  const insertOverlay = useCallback(
+    (item: OverlayItem) => {
+      session.edit((p) => addOverlay(p, item), { kind: 'none' });
+      setSettingsOpen(false);
+      setEditingEnd(false);
+      setSelection({ type: 'overlay', id: item.id });
+      const at = overlayStartSeconds(item, film, clipStartMap, duration);
+      if (at !== null) {
+        rangeEnd.current = null;
+        playerRef.current?.pause();
+        playerRef.current?.seek(at + Math.min(1.2, item.duration / 2));
+      }
+    },
+    [session, film, clipStartMap, duration],
+  );
+
+  /** Where a new overlay goes: on the scene under the playhead, a moment after it starts. */
+  const whereNow = useCallback((): { clipId: string | null; start: number } => {
+    const here = currentId && currentId !== 'intro' ? currentId : null;
+    if (!here) {
+      return { clipId: null, start: Math.max(0, Math.round(time * 10) / 10) };
+    }
+    return { clipId: here, start: Math.max(0, Math.round((time - (clipStartMap.get(here) ?? 0)) * 10) / 10) };
+  }, [currentId, time, clipStartMap]);
+
+  const addSticker = useCallback(
+    async (stickerId: string) => {
+      try {
+        const item = await createOverlay(session.project, `sticker:${stickerId}`, null, whereNow());
+        insertOverlay(item);
+      } catch (e) {
+        toast.error('No se ha podido poner la pegatina', { description: errorMessage(e) });
+      }
+    },
+    [session.project, whereNow, insertOverlay],
+  );
+
+  const addPictureOnTop = useCallback(async () => {
+    const files = await window.muninn.pickPhotos();
+    const first = files[0];
+    if (!first) {
+      return;
+    }
+    const t = toast.loading('Poniéndola encima…');
+    try {
+      const item = await createOverlay(session.project, first, null, whereNow());
+      insertOverlay(item);
+      toast.success('Hecho. Arrástrala para colocarla', { id: t });
+    } catch (e) {
+      toast.error('No se ha podido poner encima', { id: t, description: errorMessage(e) });
+    }
+  }, [session.project, whereNow, insertOverlay]);
+
+  const onAdd = useCallback(
+    (kind: AddKind) => {
+      setSettingsOpen(false);
+      if (kind === 'text') {
+        setSelection({ type: 'text', id: null });
+      } else if (kind === 'photo') {
+        void addPictureOnTop();
+      } else if (kind === 'sticker') {
+        setSelection({ type: 'overlay', id: null });
+      } else {
+        setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
+      }
+    },
+    [addPictureOnTop, film, selection, currentId],
+  );
 
   useEffect(() => {
     if (openExport || excludedOpen) {
@@ -525,6 +633,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
         toggle();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'overlay' && selection.id) {
+        e.preventDefault();
+        session.edit((p) => removeOverlay(p, selection.id as string), { kind: 'none' });
+        setSelection(null);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'clips') {
         e.preventDefault();
         remove(selection.ids);
@@ -604,19 +716,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} />
         </div>
         <div className="flex items-center gap-2">
-          <Tip label="Añadir un título o un rótulo">
-            <Button
-              variant="outline"
-              aria-pressed={selection?.type === 'text'}
-              className={cn(selection?.type === 'text' && 'border-accent text-accent-text')}
-              onClick={() => {
-                setSettingsOpen(false);
-                setSelection({ type: 'text', id: null });
-              }}
-            >
-              <Type /> Texto
-            </Button>
-          </Tip>
+          <AddMenu active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : 'sticker') : null} onPick={onAdd} />
           <Tip label="Fotos que Muninn ha dejado fuera">
             <Button variant="outline" onClick={() => setExcludedOpen(true)}>
               <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}
@@ -680,6 +780,21 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                     </Button>
                   </div>
                 ) : null}
+                <OverlayLayer
+                  overlays={plan.overlays ?? []}
+                  frame={{ width: plan.width, height: plan.height }}
+                  fps={fps}
+                  time={time}
+                  selectedId={selection?.type === 'overlay' ? selection.id : null}
+                  editingEnd={editingEnd}
+                  onSelect={(id) => {
+                    setSettingsOpen(false);
+                    setEditingEnd(false);
+                    setSelection({ type: 'overlay', id });
+                  }}
+                  onLive={liveOverlay}
+                  onCommit={commitOverlay}
+                />
                 <TextOverlay
                   texts={plan.texts ?? []}
                   frame={{ width: plan.width, height: plan.height }}
@@ -744,6 +859,27 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                 }}
                 onAdd={() => setSelection({ type: 'text', id: null })}
               />
+              <OverlayLabel count={overlayItems(film).length} />
+              <OverlayLane
+                overlays={plan.overlays ?? []}
+                fps={fps}
+                duration={duration}
+                time={time}
+                selectedId={selection?.type === 'overlay' ? selection.id : null}
+                onSelect={(id) => {
+                  setSettingsOpen(false);
+                  setEditingEnd(false);
+                  setSelection({ type: 'overlay', id });
+                  revealOverlay(id);
+                }}
+                onTime={(id, startSeconds, length) => {
+                  const item = overlayItems(film).find((o) => o.id === id);
+                  if (item) {
+                    session.edit((p) => patchOverlay(p, id, { ...startAt(item, startSeconds, film, clipStartMap), duration: length }), { kind: 'none' });
+                  }
+                }}
+                onAdd={() => onAdd('sticker')}
+              />
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
               <MusicLane film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
               <AudioLanes
@@ -797,6 +933,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                 backdropSrc: preview.thumbnails[currentId ?? ''] ?? null,
                 onLive: liveText,
                 onReveal: revealText,
+              }}
+              overlay={{
+                clipStarts: clipStartMap,
+                filmSeconds: duration,
+                editingEnd,
+                onEditingEnd: setEditingEnd,
+                onLive: liveOverlay,
+                onReveal: revealOverlay,
+                onAddSticker: (id) => void addSticker(id),
+                onCollageCreated: (clipId) => {
+                  setSelection({ type: 'clips', ids: [clipId] });
+                },
               }}
               live={live}
             />

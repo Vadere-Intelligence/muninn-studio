@@ -1,4 +1,4 @@
-import { Blend, ImagePlus, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
+import { Blend, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
 import * as React from 'react';
@@ -9,7 +9,7 @@ import { fileUrl } from '@/lib/rpc';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
+export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'overlay'; id: string | null; mode?: 'sticker' | 'collage'; clipIds?: string[] } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
 
 interface Props {
   film: Film;
@@ -70,7 +70,7 @@ const Thumb = memo(function Thumb({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : clip.kind === 'map' ? ', mapa del viaje' : ''}`}
+      aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : clip.kind === 'map' ? ', mapa del viaje' : clip.kind === 'collage' ? ', collage' : ''}`}
       className={cn(
         'group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-[box-shadow,opacity,transform] duration-150',
         TILE,
@@ -82,6 +82,11 @@ const Thumb = memo(function Thumb({
       {clip.kind === 'map' ? (
         <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
           <MapIcon className="size-3" />
+        </span>
+      ) : null}
+      {clip.kind === 'collage' ? (
+        <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
+          <LayoutGrid className="size-3" />
         </span>
       ) : null}
       {clip.kind === 'video' ? (

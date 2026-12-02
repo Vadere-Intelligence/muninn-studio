@@ -305,8 +305,8 @@ export interface FrameState {
   title: TitleState | null;
   /** Text items visible at this frame, in drawing order. */
   texts: ActiveText[];
-  /** Overlays visible at this frame, bottom first. */
-  overlays: ActiveOverlay[];
+  /** Overlays visible at this frame, bottom first (absent in frame states built by hand before lot 6b). */
+  overlays?: ActiveOverlay[];
 }
 
 /**

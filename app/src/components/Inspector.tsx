@@ -3,6 +3,8 @@ import { Collapsible } from 'radix-ui';
 import * as React from 'react';
 import { useState } from 'react';
 import { MapPanel } from '@/components/map/MapPanel';
+import { CollagePanel, CollagePicker } from '@/components/overlay/CollagePanel';
+import { OverlayPanel, type OverlayPanelProps } from '@/components/overlay/OverlayPanel';
 import { AutoTextSettings } from '@/components/text/AutoTextSettings';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
@@ -34,6 +36,8 @@ interface Props {
   onVary: () => void;
   /** What the text panel needs from the editor (frame size, playhead, live preview). */
   text: Omit<TextPanelProps, 'session' | 'id' | 'newOnClip' | 'onSelect' | 'onClose'>;
+  /** What the overlay panels need from the editor (playhead, live preview). */
+  overlay: Omit<OverlayPanelProps, 'session' | 'id' | 'onSelect' | 'onClose'> & { onCollageCreated: (clipId: string) => void };
   live: LiveLook;
 }
 
@@ -57,6 +61,9 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
   }
   if (first.kind === 'map' && ids.length === 1) {
     return <MapPanel session={session} clipId={first.id} onClose={onClose} onRemove={onRemove} />;
+  }
+  if (first.kind === 'collage' && ids.length === 1) {
+    return <CollagePanel session={session} clipId={first.id} onClose={onClose} onRemove={onRemove} />;
   }
   const index = clips.indexOf(first);
   const thumb = preview.thumbnails[first.id] ?? null;
@@ -395,12 +402,18 @@ function SettingsPanel({ session, onClose, onSelect, onVary, live }: { session: 
   );
 }
 
-export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, text, live }: Props): React.JSX.Element | null {
+export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, text, overlay, live }: Props): React.JSX.Element | null {
   if (settingsOpen) {
     return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} live={live} />;
   }
   if (selection?.type === 'text') {
     return <TextPanel session={session} id={selection.id} newOnClip={selection.clipId ?? null} onSelect={(id) => onSelect({ type: 'text', id })} onClose={onClose} {...text} />;
+  }
+  if (selection?.type === 'overlay') {
+    if (selection.mode === 'collage') {
+      return <CollagePicker session={session} clipIds={selection.clipIds ?? []} onCreated={overlay.onCollageCreated} onClose={onClose} />;
+    }
+    return <OverlayPanel session={session} id={selection.id} onSelect={(id) => onSelect({ type: 'overlay', id })} onClose={onClose} {...overlay} />;
   }
   if (selection?.type === 'clips') {
     return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} />;

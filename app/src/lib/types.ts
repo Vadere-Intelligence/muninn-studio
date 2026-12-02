@@ -1,6 +1,6 @@
-import type { Look, MapSpec, RenderPlan, TextItem } from 'muninn-renderer';
+import type { CollageSpec, Look, MapSpec, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
 
-export type { Look, MapSpec, TextItem };
+export type { CollageSpec, Look, MapSpec, OverlayItem, TextItem };
 
 export type TimeSetting = 'auto' | number;
 
@@ -32,7 +32,7 @@ export interface Transition {
 
 export interface Clip {
   id: string;
-  kind: 'photo' | 'video' | 'map';
+  kind: 'photo' | 'video' | 'map' | 'collage';
   source: string;
   sourceWidth: number;
   sourceHeight: number;
@@ -49,6 +49,8 @@ export interface Clip {
   why?: string[];
   /** Map clips only. */
   map?: MapSpec | null;
+  /** Collage clips only. */
+  collage?: CollageSpec | null;
   place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
   takenAt?: string | null;
 }
@@ -180,6 +182,7 @@ export interface Film {
   look?: Look | null;
   excluded: ExcludedMedia[];
   textItems?: TextItem[];
+  overlays?: OverlayItem[];
   autoText?: AutoTextSettings;
   map?: MapSettings;
 }

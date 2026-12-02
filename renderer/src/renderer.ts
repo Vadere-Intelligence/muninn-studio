@@ -700,7 +700,7 @@ export class FrameRenderer {
 
   /** Pictures, videos and stickers over the finished scene, bottom first. */
   private async drawOverlays(state: FrameState, media: MediaProvider): Promise<void> {
-    for (const active of state.overlays) {
+    for (const active of state.overlays ?? []) {
       const po = active.overlay;
       let tex: ClipTexture | null = null;
       try {

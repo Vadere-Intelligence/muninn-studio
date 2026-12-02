@@ -82,6 +82,26 @@ public static class PreviewBuilder
             assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
         }
 
+        // A collage card in the storyboard shows its first photo; the editor draws the template with all of them (keys "<clip>#<n>").
+        foreach (var collage in film.Tracks.Visual.Where(c => c.Kind == ClipKind.Collage && c.Collage is not null))
+        {
+            for (var i = 0; i < collage.Collage!.Cells.Count; i++)
+            {
+                var cell = collage.Collage.Cells[i].Source;
+                if (!File.Exists(cell))
+                {
+                    continue;
+                }
+
+                var path = (await PhotoNormalizer.NormalizeAsync(cell, 240, cacheDir, ct, jpeg: true).ConfigureAwait(false)).Path;
+                thumbs[TimelineResolver.CellKey(collage.Id, i)] = path;
+                if (i == 0)
+                {
+                    thumbs[collage.Id] = path;
+                }
+            }
+        }
+
         var extra = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, preview, cacheDir, true, ct).ConfigureAwait(false));
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
 

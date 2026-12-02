@@ -49,7 +49,7 @@ export function removeClips(project: Project, ids: string[]): Project {
   return withFilm(project, (f) => ({
     ...f,
     tracks: { ...f.tracks, visual: f.tracks.visual.filter((c) => !gone.has(c.id)) },
-    excluded: [...f.excluded.filter((e) => !removed.some((c) => c.source === e.source)), ...removed.map((c) => ({ source: c.source, kind: c.kind, reasons: [REMOVED_BY_USER] }))],
+    excluded: [...f.excluded.filter((e) => !removed.some((c) => c.source === e.source)), ...removed.filter((c) => c.kind !== 'collage').map((c) => ({ source: c.source, kind: c.kind, reasons: [REMOVED_BY_USER] }))],
   }));
 }
 

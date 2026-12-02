@@ -290,9 +290,13 @@ export function overlayPose(item: OverlayItem, srcWidth: number, srcHeight: numb
   return { cx: cx + dx, cy: cy + dy, w, h, rot: r, alpha: clamp(alpha, 0, 1) };
 }
 
-/** The unrotated box of an overlay in frame pixels, as the editor draws its handles (same pose the renderer uses, without the idle motion and the animations). */
-export function overlayBox(item: OverlayItem, srcWidth: number, srcHeight: number, W: number, H: number): { cx: number; cy: number; w: number; h: number; rot: number } {
-  const p = overlayPose({ ...item, animation: { in: 'none', inSeconds: 0, out: 'none', outSeconds: 0, emphasis: 'none' } }, srcWidth, srcHeight, 0, 1, W, H);
+/**
+ * The box of an overlay in frame pixels as the editor draws its handles: the pose the renderer uses, without the entrance, exit and idle motion.
+ * With `end` it is where a movement ends instead of where it starts.
+ */
+export function overlayBox(item: OverlayItem, srcWidth: number, srcHeight: number, W: number, H: number, end = false): { cx: number; cy: number; w: number; h: number; rot: number } {
+  const calm = { ...item, animation: { in: 'none', inSeconds: 0, out: 'none', outSeconds: 0, emphasis: 'none' } };
+  const p = overlayPose(calm, srcWidth, srcHeight, end ? 1 : 0, 1, W, H);
   return { cx: p.cx, cy: p.cy, w: p.w, h: p.h, rot: p.rot };
 }
 

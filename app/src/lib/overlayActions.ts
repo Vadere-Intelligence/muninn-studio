@@ -1,0 +1,19 @@
+import { rpc } from './rpc';
+import type { OverlayItem, Project } from './types';
+
+export interface OverlayWhere {
+  clipId: string | null;
+  /** Seconds after the start of the scene (or of the film when there is no scene). */
+  start: number;
+}
+
+/** Asks the server for an overlay (photo, video or `sticker:<id>`) with the defaults of its role. */
+export async function createOverlay(project: Project, source: string, role: string | null, where: OverlayWhere): Promise<OverlayItem> {
+  const reply = await rpc<{ item: OverlayItem }>('overlay.create', { project, source, role, clipId: where.clipId, start: where.start }).promise;
+  return reply.item;
+}
+
+export async function createCollage(project: Project, clipIds: string[], templateId: string): Promise<{ project: Project; clipId: string }> {
+  const reply = await rpc<{ project: Project; clipId: string }>('collage.create', { project, clipIds, templateId }).promise;
+  return { project: reply.project, clipId: reply.clipId };
+}

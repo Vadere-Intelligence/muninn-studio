@@ -13,7 +13,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | 3 | Aspecto de las fotos: corrección de color, filtros y LUT, auto-niveles, ampliar con Real-ESRGAN, marcos y pegatinas, recorte libre | **hecho 02/12/2026** (pegatinas pasan al lote 6); ojos rojos (detección + editor con zoom) y restauración de caras / foto antigua hechos en el lote 3b (02/12/2026) |
 | 4 | Sonido y voz: pistas de audio paralelas, voz en off, voz sintética, subtítulos con Whisper, reducción de ruido, biblioteca de música CC0 | **hecho 02/12/2026** (falta la ecualización libre; los subtítulos aún no pasan por la capa de texto) |
 | 5 | Discos y salida: plantillas de menú, personalizar menús, fondo animado, editor visual, DVD y AVCHD, subida a YouTube | **hecho 02/12/2026** (DVD verificado con libdvdnav; AVCHD sin probar en reproductor; ninguno grabado en un disco real) |
-| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | pendiente |
+| 6 | Edición avanzada: línea de tiempo multipista, superposiciones y collage, máscaras, chroma key, velocidad, estabilización, seguimiento, biblioteca y búsqueda, panoramas | 6b (capas y composición: superposiciones, pegatinas, collage, máscaras, chroma) **hecho 02/12/2026**; el resto pendiente |
 
 **Tiempos reales de agente (calibrados el 01/12/2026):** una función son 10–30 min de agente y una fase entera 1–3 h. Los «S/M/L/XL» de las tablas son más pesimistas que eso; sirven para ordenar, no para prometer plazos.
 
@@ -114,10 +114,10 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Optimización de imagen automática | D | ✅ (lote 3: «Auto») | Auto-niveles al normalizar | S |
 | Recorte y cuadro de foto | D | ✅ (lote 3: recorte libre o 16:9 / 4:3 / 3:2 / 1:1 / 9:16, giro y enderezado no destructivos) | Rectángulo de recorte fijo en el inspector | S |
 | Desenfoque y ambiente de fondo para bandas negras | D (histórico) | ✅ (fondo desenfocado para verticales) | – | – |
-| Máscaras y recortes con forma | D | ❌ | Máscaras alfa en el compositor (círculo, corazón, degradado) | L |
-| Chroma key (pantalla verde) | D (2024) | ❌ | Shader de clave de color en la capa de vídeo | M |
-| Foto sobre foto, imagen en imagen y collage | D | ❌ | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
-| Marcos, adornos y pegatinas | D | 🟡 (lote 3: marcos Borde fino, Marco blanco, Polaroid, Esquinas redondeadas y Con sombra; pegatinas en el lote 6) | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
+| Máscaras y recortes con forma | D | ✅ (lote 6b: círculo, redondeada, corazón, estrella, borde suave y degradado, sobre fotos y vídeos encima) | Máscaras alfa en el compositor (círculo, corazón, degradado) | L |
+| Chroma key (pantalla verde) | D (2024) | ✅ (lote 6b: pantalla verde o azul con tolerancia, suavizado y reflejo; clave por luminosidad) | Shader de clave de color en la capa de vídeo | M |
+| Foto sobre foto, imagen en imagen y collage | D | ✅ (lote 6b: foto o vídeo encima con posición, tamaño, giro, borde, sombra, recorrido y mezcla; collage de 2, 3, 4 y 6 fotos en 12 plantillas) | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
+| Marcos, adornos y pegatinas | D | 🟡 (lote 3: marcos Borde fino, Marco blanco, Polaroid, Esquinas redondeadas y Con sombra; pegatinas: lote 6b, 45 propias CC0, movimiento rebotar/flotar/girar/latir/balancear) | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
 | Efectos de partículas y luz (brillo, nieve, destellos) | D | 🟡 (lote 3: destellos de luz y luces suaves (bokeh) procedurales, animados y deterministas; sin nieve ni partículas libres) | Capa de partículas en el renderizador | L |
 | Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | 🟡 (lote 3: viñeta, grano de película y resplandor suave; falta el desenfoque) | Pasadas de shader por clip | M |
 | Más de 1.500 efectos, sonidos y rutas | D | ❌ (123 transiciones, sin biblioteca de efectos) | Paquetes por categorías; el valor está en los más usados, no en el número | XL |

@@ -164,9 +164,9 @@ describe('frames', () => {
       clips: [{ id: 'a', kind: 'photo', asset: 'a', assetWidth: 1, assetHeight: 1, startFrame: 0, frames: 100, fit: 'cover' }], transitions: [], titles: [],
       overlays: [po(item({ id: 'x' }), 10, 20), po(item({ id: 'y' }), 20, 20)],
     } as unknown as RenderPlan;
-    expect(describeFrame(plan, 5).overlays).toHaveLength(0);
-    expect(describeFrame(plan, 15).overlays.map((o) => o.overlay.id)).toEqual(['x']);
-    const both = describeFrame(plan, 25).overlays;
+    expect(describeFrame(plan, 5).overlays ?? []).toHaveLength(0);
+    expect((describeFrame(plan, 15).overlays ?? []).map((o) => o.overlay.id)).toEqual(['x']);
+    const both = describeFrame(plan, 25).overlays ?? [];
     expect(both.map((o) => o.overlay.id)).toEqual(['x', 'y']);
     expect(both[0]?.t).toBeCloseTo(1.5);
     expect(both[1]?.localFrame).toBe(5);
