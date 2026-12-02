@@ -1,0 +1,80 @@
+using Muninn.Core.Model;
+using Muninn.Core.Pipeline;
+using Muninn.Core.Timeline;
+
+namespace Muninn.Core.Tests;
+
+public class RenderRobustnessTests
+{
+    [Fact]
+    public async Task WhenOneSideFailsTheOtherIsCancelledAndTheRealErrorSurfaces()
+    {
+        var siblingCancelled = false;
+        Func<CancellationToken, Task> failing = _ => Task.FromException(new InvalidOperationException("audio failed"));
+        Func<CancellationToken, Task> slow = async token =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), token);
+            }
+            catch (OperationCanceledException)
+            {
+                siblingCancelled = true;
+                throw;
+            }
+        };
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => LinkedTasks.RunTogetherAsync(failing, slow, CancellationToken.None));
+        Assert.Equal("audio failed", ex.Message);
+        Assert.True(siblingCancelled);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task TheSecondTaskFailingCancelsTheFirstToo()
+    {
+        Func<CancellationToken, Task> slow = token => Task.Delay(TimeSpan.FromSeconds(30), token);
+        Func<CancellationToken, Task> failing = _ => Task.FromException(new InvalidOperationException("renderer failed"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => LinkedTasks.RunTogetherAsync(slow, failing, CancellationToken.None));
+        Assert.Equal("renderer failed", ex.Message);
+    }
+
+    [Fact]
+    public async Task CallerCancellationStaysACancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        Func<CancellationToken, Task> slow = token => Task.Delay(TimeSpan.FromSeconds(30), token);
+        var run = LinkedTasks.RunTogetherAsync(slow, slow, cts.Token);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Fact]
+    public async Task BothSucceedingReturns()
+    {
+        await LinkedTasks.RunTogetherAsync(_ => Task.CompletedTask, _ => Task.CompletedTask, CancellationToken.None);
+    }
+
+    [Fact]
+    public void PartPathIsUniqueBesideTheTargetAndKeepsTheExtension()
+    {
+        var a = RenderPipeline.PartPath("/out/film.mkv");
+        var b = RenderPipeline.PartPath("/out/film.mkv");
+        Assert.NotEqual(a, b);
+        Assert.Equal("/out", Path.GetDirectoryName(a));
+        Assert.EndsWith(".part.mkv", a);
+        Assert.StartsWith("film.", Path.GetFileName(a));
+    }
+
+    [Fact]
+    public void ChapterTimecodeRoundsToMilliseconds()
+    {
+        var project = TestData.Project(3);
+        var film = project.Films[0] with { Chapters = new List<Chapter> { new("A", 10.04), new("B", 20.9996) } };
+        var plan = TimelineResolver.Resolve(film, project.Output, c => new ResolvedAsset("x", 1, 1));
+        var file = RenderPipeline.BuildChaptersFile(film, plan, "/out/film.mp4");
+        Assert.Equal("00:00:10.040", file.Chapters[0].Timecode);
+        Assert.Equal("00:00:21.000", file.Chapters[1].Timecode);
+    }
+}

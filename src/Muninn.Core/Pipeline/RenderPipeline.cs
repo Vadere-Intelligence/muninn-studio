@@ -61,6 +61,40 @@ public sealed record RenderResult(string FilmId, string? VideoPath, double Rende
     public RenderPlan? Plan { get; init; }
 }
 
+/// <summary>Runs two jobs together; when one fails the other is cancelled and the first real error surfaces.</summary>
+public static class LinkedTasks
+{
+    public static async Task RunTogetherAsync(Func<CancellationToken, Task> first, Func<CancellationToken, Task> second, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = new List<Task> { Task.Run(() => first(linked.Token), CancellationToken.None), Task.Run(() => second(linked.Token), CancellationToken.None) };
+        Exception? firstError = null;
+        while (pending.Count > 0)
+        {
+            var done = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(done);
+            if (done.IsCompletedSuccessfully)
+            {
+                continue;
+            }
+
+            var error = done.Exception?.InnerException ?? new OperationCanceledException();
+            // A cancellation we caused ourselves in the sibling is not the story; the first other error is.
+            if (firstError is null && !(error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                firstError = error;
+            }
+
+            linked.Cancel();
+        }
+
+        if (firstError is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
+        }
+    }
+}
+
 public sealed record ChapterEntry(int Index, string Title, double Time, string Timecode);
 
 /// <summary>Chapter list written next to the output, consumed by the Blu-ray authoring step.</summary>
@@ -118,12 +152,53 @@ public static class RenderPipeline
 
     private static async Task<RenderResult> RenderFilmAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct)
     {
-        var output = project.Output;
         var outputFull = System.IO.Path.GetFullPath(options.OutputPath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outputFull)!);
         var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
-        var workDir = System.IO.Path.GetFullPath(options.WorkDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "work", film.Id));
+
+        // The work folder lives under the cache (never next to the export) and is removed at the end, whatever happens.
+        // A folder handed in by the caller (or kept on request) is the caller's to clean.
+        var ownedWork = options.WorkDir is null;
+        var workDir = System.IO.Path.GetFullPath(options.WorkDir ?? System.IO.Path.Combine(cacheDir, "work", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(workDir);
+        try
+        {
+            return await RenderFilmCoreAsync(project, film, options, log, ct, outputFull, cacheDir, workDir).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (ownedWork && !options.KeepWork)
+            {
+                TryDeleteDirectory(workDir);
+            }
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // best effort: the folder is under the cache, so a leftover is harmless
+        }
+    }
+
+    /// <summary>Unique temporary name next to the export, keeping the extension (<c>film.1a2b3c4d.part.mp4</c>).</summary>
+    public static string PartPath(string outputFull)
+    {
+        var dir = System.IO.Path.GetDirectoryName(outputFull) ?? "";
+        return System.IO.Path.Combine(dir, $"{System.IO.Path.GetFileNameWithoutExtension(outputFull)}.{Guid.NewGuid().ToString("N")[..8]}.part{System.IO.Path.GetExtension(outputFull)}");
+    }
+
+    private static async Task<RenderResult> RenderFilmCoreAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct, string outputFull, string cacheDir, string workDir)
+    {
+        var output = project.Output;
 
         // 1. frame-accurate layout, then normalise every clip to exactly the frames it needs.
         var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
@@ -217,20 +292,35 @@ public static class RenderPipeline
             return list;
         }
 
-        var audioTask = AudioMixer.MixTwoPassAsync(film, plan, audioPath, options.Loudness ?? LoudnessSpec.File, ct, AudioMix.Full, log);
         var stats = new RendererStats();
-        var renderTask = RenderWithFallbackAsync(renderer, RendererArgs, hardware, log, ct, stats);
-        await Task.WhenAll(audioTask, renderTask).ConfigureAwait(false);
+        await LinkedTasks.RunTogetherAsync(
+            token => AudioMixer.MixTwoPassAsync(film, plan, audioPath, options.Loudness ?? LoudnessSpec.File, token, AudioMix.Full, log),
+            token => RenderWithFallbackAsync(renderer, RendererArgs, hardware, log, token, stats),
+            ct).ConfigureAwait(false);
 
         // 3. mux with chapters.
         var metaPath = System.IO.Path.Combine(workDir, $"{film.Id}.ffmetadata");
         File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
         var subtitles = await SubtitleOutput.PrepareAsync(film, plan, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
-        var muxArgs = BuildMuxArgs(subtitles, audioPath, metaPath, outputFull, options.Format);
-        await ProcessRunner.RunCheckedAsync(
-            "ffmpeg",
-            muxArgs,
-            cancellationToken: ct).ConfigureAwait(false);
+
+        // Mux beside the target under a unique name and rename at the end: a failure never destroys an earlier export with the same name.
+        var partPath = PartPath(outputFull);
+        try
+        {
+            var muxArgs = BuildMuxArgs(subtitles, audioPath, metaPath, partPath, options.Format);
+            await ProcessRunner.RunCheckedAsync(
+                "ffmpeg",
+                muxArgs,
+                cancellationToken: ct).ConfigureAwait(false);
+            File.Move(partPath, outputFull, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(partPath))
+            {
+                File.Delete(partPath);
+            }
+        }
 
         subtitles.Cleanup();
 
@@ -315,7 +405,7 @@ public static class RenderPipeline
 
     private static string Timecode(double seconds)
     {
-        var t = TimeSpan.FromSeconds(seconds);
+        var t = TimeSpan.FromMilliseconds(Math.Round(seconds * 1000));
         return $"{(int)t.TotalHours:D2}:{t.Minutes:D2}:{t.Seconds:D2}.{t.Milliseconds:D3}";
     }
 
