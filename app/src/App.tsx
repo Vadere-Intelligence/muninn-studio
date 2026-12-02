@@ -11,11 +11,13 @@ import { useTheme } from '@/lib/theme';
 import type { Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
 import { Editor } from '@/screens/Editor';
+import { Import } from '@/screens/Import';
+import { Library } from '@/screens/Library';
 import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'check' } | { name: 'start' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
+type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string };
 
 /** Original media folder of a project that was opened from disk (the folder all its clips share). */
 function commonFolder(project: Project): string | null {
@@ -58,6 +60,10 @@ export function App(): React.JSX.Element {
     void window.muninn.recent.list().then(setRecent);
   }, []);
   useEffect(refreshRecent, [refreshRecent]);
+  // the library looks for new photos in the folders it watches, quietly, once per start (nothing happens when it watches none)
+  useEffect(() => {
+    void rpc('library.scan', {}).promise.catch(() => undefined);
+  }, []);
 
   const createJob = useCallback((request: NewProjectRequest): Job => ({
     title: 'Creando tu película',
@@ -126,9 +132,36 @@ export function App(): React.JSX.Element {
     switch (screen.name) {
       case 'check':
         return <Check onContinue={() => setScreen({ name: 'start' })} />;
+      case 'library':
+        return (
+          <Library
+            theme={theme}
+            toggleTheme={toggle}
+            onBack={() => setScreen({ name: 'start' })}
+            onImport={() => setScreen({ name: 'import', from: 'library' })}
+            onNewFilm={(folder, count) => {
+              toast(`${count} ${count === 1 ? 'archivo preparado' : 'archivos preparados'}`, { description: 'Añade la música y crea la película.' });
+              setScreen({ name: 'start', prefill: folder });
+            }}
+          />
+        );
+      case 'import':
+        return (
+          <Import
+            theme={theme}
+            toggleTheme={toggle}
+            onBack={() => setScreen(screen.from === 'library' ? { name: 'library' } : { name: 'start' })}
+            onOpenLibrary={() => setScreen({ name: 'library' })}
+            onNewFilm={(folder) => setScreen({ name: 'start', prefill: folder })}
+          />
+        );
       case 'start':
         return (
           <Start
+            key={screen.prefill ?? 'start'}
+            prefillFolder={screen.prefill ?? null}
+            onLibrary={() => setScreen({ name: 'library' })}
+            onImport={() => setScreen({ name: 'import', from: 'start' })}
             theme={theme}
             toggleTheme={toggle}
             recent={recent}

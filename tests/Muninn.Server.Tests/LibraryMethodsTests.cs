@@ -210,8 +210,8 @@ public sealed class LibraryMethodsTests : IDisposable
     [Fact]
     public async Task ScannerIsReportedAsNotSupportedWhenThereIsNoSane()
     {
-        var devices = Ok(await Call("import.devices"));
-        var supported = devices["scanners"]!["supported"]!.GetValue<bool>();
+        var devices = Ok(await Call("scan.devices"));
+        var supported = devices["supported"]!.GetValue<bool>();
         if (!supported)
         {
             var failed = await Call("scan.start");
@@ -219,7 +219,7 @@ public sealed class LibraryMethodsTests : IDisposable
         }
         else
         {
-            Assert.NotNull(devices["scanners"]!["devices"]);
+            Assert.NotNull(devices["devices"]);
         }
     }
 
@@ -230,8 +230,9 @@ public sealed class LibraryMethodsTests : IDisposable
         Environment.SetEnvironmentVariable("MUNINN_FAKE_SCANNER", sample);
         try
         {
-            var devices = Ok(await Call("import.devices"));
-            Assert.True(devices["scanners"]!["supported"]!.GetValue<bool>());
+            var devices = Ok(await Call("scan.devices"));
+            Assert.True(devices["supported"]!.GetValue<bool>());
+            Assert.Equal("Escáner de prueba", devices["devices"]![0]!["name"]!.GetValue<string>());
             var scan = Ok(await Call("scan.start"));
             Assert.EndsWith(".jpg", scan["path"]!.GetValue<string>());
             Assert.True(File.Exists(scan["path"]!.GetValue<string>()));
@@ -247,7 +248,7 @@ public sealed class LibraryMethodsTests : IDisposable
     public async Task TheMethodsAreListedByServerInfo()
     {
         var methods = Ok(await Call("server.info"))["methods"]!.AsArray().Select(m => m!.GetValue<string>()).ToList();
-        foreach (var m in new[] { "library.status", "library.addFolder", "library.removeFolder", "library.scan", "library.query", "library.facets", "library.item", "library.rate", "library.tag", "library.namePerson", "library.hidePerson", "library.albumCreate", "library.albumUpdate", "library.albumDelete", "library.stage", "import.devices", "import.start", "import.destination", "scan.start" })
+        foreach (var m in new[] { "library.status", "library.addFolder", "library.removeFolder", "library.scan", "library.query", "library.facets", "library.item", "library.rate", "library.tag", "library.namePerson", "library.hidePerson", "library.albumCreate", "library.albumUpdate", "library.albumDelete", "library.stage", "import.devices", "import.start", "import.destination", "scan.devices", "scan.start" })
         {
             Assert.Contains(m, methods);
         }

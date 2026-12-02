@@ -50,6 +50,7 @@ Cada especificación es un **recorrido de usuario**: una app por fichero, tests 
 | `10-start` | arrastrar carpeta y canciones, tema claro/oscuro, selector de temas (si existe), pantalla de comprobación con piezas que faltan |
 | `11-layout` | 1280x720 y 1920x1080, oscuro y claro, cada vista principal: sin scroll lateral y con lo importante a la vista |
 | `12-new-features` | herramientas de vídeo (velocidad, estabilizar, al revés, dividir, congelar), vista de línea de tiempo, seguimiento: **se saltan solas** si no encuentran su botón |
+| `13-library` | biblioteca persistente (carpeta vigilada, búsqueda por fecha y lugar, estrellas, etiquetas, álbumes y álbumes inteligentes, «Nueva película» desde una selección) e importación desde una cámara falsa (`MUNINN_FAKE_CAMERA`): copia a una carpeta con fecha, no repite, la añade a la biblioteca; tarjeta del escáner; 1280x720 y 1920x1080, oscuro y claro. Cada spec tiene su propia biblioteca (`MUNINN_LIBRARY`) y su carpeta de importación (`MUNINN_IMPORT_DEST`). Con `E2E_REVIEW_DIR` copia las capturas allí. La parte de personas se salta sola si las fotos no tienen caras agrupables |
 
 ## Cómo se lee el resultado
 

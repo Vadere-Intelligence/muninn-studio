@@ -101,6 +101,7 @@ public sealed partial class AppMethods
         rpc.Register("import.devices", ImportDevices);
         rpc.Register("import.start", ImportStart);
         rpc.Register("import.destination", ImportDestination);
+        rpc.Register("scan.devices", ScanDevices);
         rpc.Register("scan.start", ScanStart);
     }
 
@@ -472,8 +473,7 @@ public sealed partial class AppMethods
     }
 
     /// <summary>
-    /// <c>import.devices</c>: cameras, phones and cards that are mounted, with how many photos and videos are new since the last import. A scanner is
-    /// listed when SANE (<c>scanimage</c>) is installed; otherwise <c>scanners.supported</c> is false and the app says so.
+    /// <c>import.devices</c>: cameras, phones and cards that are mounted, with how many photos and videos are new since the last import.
     /// </summary>
     private async Task<object?> ImportDevices(RpcContext ctx)
     {
@@ -497,14 +497,15 @@ public sealed partial class AppMethods
             });
         }
 
+        return new { devices, destination = ImportRoot(LibraryIfAny), gphoto2 = false };
+    }
+
+    /// <summary><c>scan.devices</c>: the scanners SANE finds (asking SANE can take several seconds, so it is not part of <c>import.devices</c>). <c>supported</c> is false when <c>scanimage</c> is not installed.</summary>
+    private async Task<object?> ScanDevices(RpcContext ctx)
+    {
+        var supported = ScannerSupport.Available || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ScannerSupport.FakeScannerEnv));
         var scanners = await ScannerSupport.ListAsync(ctx.Cancellation).ConfigureAwait(false);
-        return new
-        {
-            devices,
-            destination = ImportRoot(LibraryIfAny),
-            scanners = new { supported = ScannerSupport.Available || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ScannerSupport.FakeScannerEnv)), devices = scanners },
-            gphoto2 = false,
-        };
+        return new { supported, devices = scanners };
     }
 
     private static bool MediaSample(string name) => Muninn.Core.Media.MediaProbe.IsPhoto(name);

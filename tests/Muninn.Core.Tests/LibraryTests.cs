@@ -367,7 +367,7 @@ public sealed class LibraryTests : IDisposable
     {
         var output = "device `epson2:net:192.168.1.5' is a Epson ET-2850 flatbed scanner\ndevice `v4l:/dev/video0' is a Noname Integrated Camera virtual device\n";
         var scanners = ScannerSupport.ParseList(output);
-        Assert.Equal(2, scanners.Count);
+        Assert.Single(scanners); // the webcam SANE lists is not a scanner
         Assert.Equal("epson2:net:192.168.1.5", scanners[0].Id);
         Assert.Equal("Epson ET-2850 flatbed scanner", scanners[0].Name);
         Assert.Empty(ScannerSupport.ParseList("No scanners were identified."));

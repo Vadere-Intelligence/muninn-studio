@@ -1,4 +1,4 @@
-import { ArrowRight, FolderOpen, GripVertical, Images, Music2, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, Camera, FolderOpen, GripVertical, Images, Library, Music2, Plus, SlidersHorizontal, X } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
@@ -24,6 +24,10 @@ interface Props {
   onCreate: (request: NewProjectRequest) => void;
   onOpen: (path: string) => void;
   onForgetRecent: (path: string) => void;
+  /** A folder chosen elsewhere (the library's «Nueva película»): it starts as if it had been dropped here. */
+  prefillFolder?: string | null;
+  onLibrary: () => void;
+  onImport: () => void;
 }
 
 type DropTarget = 'folder' | 'songs' | null;
@@ -67,8 +71,8 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent }: Props): React.JSX.Element {
-  const [folder, setFolder] = useState<string | null>(null);
+export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, onLibrary, onImport }: Props): React.JSX.Element {
+  const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const themes = useThemes();
@@ -190,6 +194,16 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       <header className="mx-auto flex h-12 w-full max-w-[1500px] items-center justify-between">
         <Brand />
         <div className="flex items-center gap-2">
+          <Tip label="Tus fotos y vídeos, con búsqueda, personas y álbumes">
+            <Button variant="outline" onClick={onLibrary}>
+              <Library /> Biblioteca
+            </Button>
+          </Tip>
+          <Tip label="Traer fotos de la cámara, el móvil o una tarjeta">
+            <Button variant="outline" onClick={onImport}>
+              <Camera /> Importar
+            </Button>
+          </Tip>
           <Tip label="Abrir un proyecto guardado" shortcut="Ctrl+O">
             <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))}>
               <FolderOpen /> Abrir proyecto

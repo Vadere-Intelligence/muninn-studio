@@ -40,7 +40,8 @@ public static class ScannerSupport
         foreach (var raw in output.Split('\n'))
         {
             var m = Line.Match(raw.Trim());
-            if (m.Success)
+            // SANE also lists webcams (v4l) and other virtual devices: they are not scanners
+            if (m.Success && !m.Groups["id"].Value.StartsWith("v4l:", StringComparison.Ordinal) && !m.Groups["name"].Value.Contains("virtual device", StringComparison.OrdinalIgnoreCase))
             {
                 list.Add(new ScannerDevice(m.Groups["id"].Value, m.Groups["name"].Value.Trim()));
             }
