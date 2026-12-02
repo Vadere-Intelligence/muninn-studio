@@ -149,7 +149,7 @@ test.describe('look', () => {
     await m.tiles().nth(2).click();
     await page.waitForTimeout(800);
     for (const name of ['Ojos rojos', 'Restaurar foto', 'Colorear foto']) {
-      const fold = page.getByRole('button', { name, exact: true });
+      const fold = page.getByRole('button', { name: new RegExp(`^${name}`) });
       test.skip((await fold.count()) === 0, `${name} is not in this build`);
       await fold.click();
       await page.waitForTimeout(500);

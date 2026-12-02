@@ -11,7 +11,8 @@
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:smoke": "playwright test -c e2e/playwright.config.ts --grep @smoke",
-    "e2e:report": "playwright show-report ../out/e2e/latest/report"
+    "e2e:report": "playwright show-report ../out/e2e/latest/report",
+    "e2e:clean": "node e2e/clean.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

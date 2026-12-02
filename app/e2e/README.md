@@ -1,0 +1,73 @@
+# Batería e2e de Muninn
+
+Una sola batería que prueba **toda la app como lo haría una persona**: abre la app de Electron de verdad (Playwright `_electron`), pulsa, arrastra y escribe, y comprueba tanto lo que se ve en pantalla como lo que sale de la app (ffprobe de los vídeos exportados, volumen EBU R128, fotogramas extraídos con comprobaciones de píxeles, ISOs de disco abiertas con libbluray / isoinfo).
+
+Es lo que hay que lanzar **después de cada cambio** y al final de cada ronda.
+
+## Cómo se lanza
+
+```bash
+export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # si no hay node en el sistema
+npm run app:build                      # una vez, y cada vez que cambie el código (renderer, servidor .NET, app)
+
+cd app
+npm run e2e                            # la batería completa
+npm run e2e:smoke                      # el recorrido principal, unos 5 minutos
+npm run e2e -- --grep "travel map"     # una zona (cualquier parte del título del test o del fichero)
+npm run e2e -- e2e/specs/05-overlays.spec.ts
+npm run e2e:report                     # abre el informe HTML de la última pasada
+npm run e2e:clean                      # borra las pasadas antiguas y deja solo la última
+```
+
+Variables útiles: `E2E_WORKERS` (por defecto 3 especificaciones en paralelo), `E2E_RUN` (nombre de la carpeta de la pasada), `E2E_OUT` (por defecto `~/projects/photostory/out/e2e`), `E2E_LIBRARY` (por defecto `~/projects/photostory-media`).
+
+Necesita pantalla (usa la GPU real para WebGL2), `ffmpeg`/`ffprobe`, `exiv2` (mapa del viaje), `bd_info`/`bd_list_titles` e `isoinfo` (discos). Si falta alguna, el test que la usa falla con un mensaje claro.
+
+## Cómo está montada
+
+| Pieza | Para qué |
+|---|---|
+| `playwright.config.ts` | Dos fases: `create` (la especificación `00-*`, que crea la película base) y `journeys` (el resto, en paralelo, depende de `create`). |
+| `global-setup.ts` | Crea la carpeta de la pasada, genera el material de prueba y deja el enlace `out/e2e/latest`. |
+| `lib/media.ts` | Genera con ffmpeg el material (una sola vez, en `out/e2e/_media`, para que la caché de análisis siga valiendo): carpeta corta (7 fotos + un vídeo de 6 s con voz), dos canciones, viaje con GPS, fotos en gris/sepia/color, pantalla verde y clip tembloroso. |
+| `lib/app.ts` | `Muninn`: lanza la app con perfil, caché y proyectos aislados, sustituye los diálogos nativos, hace capturas, espera al «Guardado», lee el proyecto del disco y el plan de render. `journey()` monta el `beforeAll/afterEach/afterAll` de cada especificación. |
+| `lib/media-tools.ts` | `probe`, `loudness`, `frameAt`, `frameDiff`, `fractionNear`, `saturation`. |
+
+Cada especificación es un **recorrido de usuario**: una app por fichero, tests en serie que comparten estado (como una persona editando una película). Las especificaciones corren en paralelo entre sí, cada una con su perfil (`out/e2e/<pasada>/<spec>/profile`), su carpeta de proyectos y su micrófono falso (`--use-fake-device-for-media-stream`). La caché de miniaturas y la de análisis se comparten.
+
+| Fichero | Zona |
+|---|---|
+| `00-create` | pantalla de comprobación, inicio, elegir carpeta y canciones, análisis, editor, reproducción (fps), película base |
+| `01-editor` | título, inspector (duración con candado, encuadre, «¿por qué esta foto?»), multiselección, reordenar (arrastrar y Alt+flechas), borrar y deshacer, transiciones (buscar, familia, elegir), portada, ajustes (ritmo, tiempo de transición, variar), «Fuera», añadir fotos, vídeo (recorte), deshacer/rehacer, autoguardado y reabrir |
+| `02-look` | filtros, ajustes finos, comparar, efectos, marcos, recorte, Auto, aspecto de toda la película; el MP4 demuestra que los píxeles cambian |
+| `03-text` | plantillas, edición en la vista previa, arrastrar y redimensionar, estilo, rótulos de capítulo, créditos; el MP4 demuestra que el texto se dibuja |
+| `04-map` | oferta de mapa, añadir, estilos, paradas, vehículos, exportación con la ruta |
+| `05-overlays` | pegatina, foto sobre foto (formas, movimiento, mezcla), croma (sin verde en el MP4), collage, carril de capas |
+| `06-sound` | grabar voz con micrófono falso, voz sintética, efecto de la biblioteca, subtítulos, mezcla, carriles, deshacer, volumen del MP4 |
+| `07-exports` | MP4 (H.264, HEVC, vertical, personalizado, YouTube 4K), GIF, foto, secuencia, solo sonido, etiqueta y carátula |
+| `08-discs` | Blu-ray Full HD con menú y simulador, grabar (simulado), grabar ISO existente, UHD, DVD, AVCHD; cada ISO se abre con libbluray / isoinfo |
+| `09-restore-colour` | sugerencia de colorear, antes/después, ojos rojos a mano, restaurar; el MP4 demuestra el color |
+| `10-start` | arrastrar carpeta y canciones, tema claro/oscuro, selector de temas (si existe), pantalla de comprobación con piezas que faltan |
+| `11-layout` | 1280x720 y 1920x1080, oscuro y claro, cada vista principal: sin scroll lateral y con lo importante a la vista |
+| `12-new-features` | herramientas de vídeo (velocidad, estabilizar, al revés, dividir, congelar), vista de línea de tiempo, seguimiento: **se saltan solas** si no encuentran su botón |
+
+## Cómo se lee el resultado
+
+* En la terminal: una línea por test (`✓` pasa, `✘` falla, `-` saltado). Un `✘` en un test marcado como **BUG CONOCIDO** (`test.fail`) cuenta como correcto: significa que el fallo sigue ahí; cuando se arregle el test «pasará de forma inesperada» y habrá que quitar la marca.
+* Todo en `out/e2e/<pasada>/` (la última, también en `out/e2e/latest`):
+  * `report/index.html`: informe HTML con cada paso y sus capturas (`npm run e2e:report`);
+  * `<spec>/shots/NNN-paso.png`: captura de cada paso, en orden;
+  * `<spec>/frames/*.png`: fotogramas extraídos de los vídeos exportados;
+  * `<spec>/exports/`, `<spec>/discs/`, `<spec>/extras/`: lo que ha exportado la app;
+  * `results.json`: resultado en bruto.
+* **Cualquier `console.error`, error de GL, `pageerror` o rechazo sin tratar de la app hace fallar el test** en el que ocurre (se adjunta como `console-problems`). Los ruidos conocidos e inofensivos están en la lista `IGNORED_CONSOLE` de `lib/app.ts`.
+* Cuando un test falla se guarda también una captura `FAILED-…`.
+
+## Escribir o arreglar un test
+
+* Los selectores son por rol y nombre accesible (como los ve una persona); se añade un `data-testid` solo cuando no hay otra forma estable.
+* Tras una acción que edita la película se espera con `await m.settle()` (la insignia «Guardado») y, para comprobar el fichero del proyecto, con `expect.poll(...)`: la insignia puede seguir en «Guardado» unos milisegundos antes de pasar a «Guardando».
+* Las comprobaciones sobre el proyecto deben ser estrictas (`map.transport === 'car'`, no un `toMatch(/car/)`, que casa con «Barcelona»).
+* Las funciones que aún no existen se escriben con `test.skip(<no hay botón>, 'motivo')` para que se enciendan solas.
+* Un fallo real de la app que se quiere dejar anotado sin romper la pasada: `test.fail(true, 'BUG REAL: …')`.
+* Nada de ficheros grandes en `/tmp`: todo va a `out/e2e/`.
