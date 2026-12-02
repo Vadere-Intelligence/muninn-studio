@@ -75,6 +75,8 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
               style={rect}
               className="absolute cursor-pointer"
             >
+              {/* The drawn button is a thin line: its click area is at least 32 x 32 px so it can be hit (UX-50). */}
+              <span aria-hidden className="absolute left-1/2 top-1/2 h-8 w-full min-w-8 -translate-x-1/2 -translate-y-1/2" />
               <span
                 aria-hidden
                 className={cn('absolute transition-opacity duration-150', on ? 'opacity-100' : 'opacity-0')}
@@ -99,7 +101,7 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
                 setSim({ page: p.id, focus: p.defaultButton ?? p.buttons[0]?.id ?? '' });
                 setMessage('');
               }}
-              className={cn('h-7 rounded-md px-2.5 transition-colors', p.id === page.id ? 'bg-raised text-foreground' : 'hover:text-foreground')}
+              className={cn('h-8 rounded-md px-2.5 transition-colors', p.id === page.id ? 'bg-raised text-foreground' : 'hover:text-foreground')}
             >
               {p.name}
             </button>

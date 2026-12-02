@@ -128,6 +128,8 @@ export interface AppInfo {
   /** `auto` lets the server pick NVENC or VAAPI when they really work (and fall back to the CPU); null forces the CPU. */
   hw: 'auto' | null;
   home: string;
+  /** The app's cache folder: what is written here can be shown with `muninn-file://` (see `fileUrl`). */
+  cache: string;
   /** True when the check screen must show itself even if everything is fine (MUNINN_FIRST_RUN=1, used to review it). */
   firstRun: boolean;
 }
@@ -161,6 +163,8 @@ export interface MuninnApi {
   classify(paths: string[]): Promise<PathInfo[]>;
   pathForFile(file: File): string;
   showInFolder(path: string): void;
+  /** Opens a file with the system's default program (the film in the video player). Resolves to an error text, empty when it worked. */
+  openPath(path: string): Promise<string>;
   /** Save dialog for any extension (GIF, audio, picture...). */
   pickSaveAs(defaultName: string, ext: string, label: string): Promise<string | null>;
   /** A folder to write into (not to read from). */

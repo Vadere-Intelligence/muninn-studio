@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 export const Dialog = D.Root;
 
-export function DialogContent({ className, children, title, description, closable = true, ...props }: React.ComponentProps<typeof D.Content> & { title: string; description?: string; closable?: boolean }): React.JSX.Element {
+export function DialogContent({ className, children, title, description, closable = true, bodyClassName, ...props }: React.ComponentProps<typeof D.Content> & { title: string; description?: string; closable?: boolean; bodyClassName?: string }): React.JSX.Element {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -20,7 +20,7 @@ export function DialogContent({ className, children, title, description, closabl
       >
         <D.Title className="font-display text-2xl font-semibold tracking-tight">{title}</D.Title>
         <D.Description className={description ? 'mt-1 text-sm text-muted-foreground' : 'sr-only'}>{description ?? title}</D.Description>
-        <div className="mt-6">{children}</div>
+        <div className={cn('mt-6', bodyClassName)}>{children}</div>
         {closable ? (
           <D.Close className="absolute right-4 top-4 grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground" aria-label="Cerrar">
             <X className="size-4" />

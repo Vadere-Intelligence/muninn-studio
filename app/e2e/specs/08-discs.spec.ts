@@ -22,9 +22,14 @@ async function makeDisc(m: ReturnType<typeof j.m>, prefix: string, viaMenu: bool
     await m.page.getByRole('button', { name: /Siguiente: el menú/ }).click();
     await m.page.getByRole('application').waitFor({ timeout: 90000 });
     await m.page.waitForTimeout(1200);
+    // Outside the first step the format tabs are gone and the steps are shown.
+    await expect(m.page.getByRole('radiogroup', { name: 'Formato' })).toHaveCount(0);
+    await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Menú/);
   }
   await m.page.getByRole('button', { name: 'Crear el disco' }).click();
-  await expect(m.page.getByText('Tu disco está listo')).toBeVisible({ timeout: 1800000 });
+  await expect(m.page.getByRole('heading', { name: 'Tu disco está listo' })).toBeVisible({ timeout: 1800000 });
+  await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Crear/);
+  await expect(m.page.getByRole('button', { name: 'Grabar en disco' })).toBeVisible();
   return newestFile(isoDir(m), `${prefix}-`, '.iso');
 }
 
@@ -73,7 +78,7 @@ test.describe('discs', () => {
     await page.waitForTimeout(1800);
     await m.shot('menu-customised', info);
     await page.getByRole('button', { name: 'Atrás' }).click();
-    await page.getByRole('button', { name: 'Ahora no' }).click();
+    await page.getByRole('button', { name: 'Cancelar' }).click();
   });
 
   test('Blu-ray Full HD ISO: valid structure, a main title and the menu @smoke', async ({}, info) => {
@@ -109,7 +114,7 @@ test.describe('discs', () => {
     const iso = newestFile(isoDir(m), 'bd-', '.iso');
     await m.setDialogs({ iso });
     await openDiscTab(m, /Blu-ray/);
-    await m.page.getByText(/Grabar un fichero \.iso/).click();
+    await m.page.getByRole('button', { name: 'Grabar un disco que ya creaste antes' }).click();
     await m.page.getByText('Grabar en disco').first().waitFor();
     await m.page.waitForTimeout(1200);
     await m.shot('burn-existing-iso', info);

@@ -59,6 +59,7 @@ public sealed partial class AppMethods
                     buttons = pg.Buttons.Select(b => new { id = b.Id, label = b.Label, role = b.Role, x = b.X, y = b.Y, w = b.W, h = b.H, target = b.Target, filmId = b.FilmId, contentRef = b.ContentRef, up = b.Nav.Up, down = b.Nav.Down, left = b.Nav.Left, right = b.Nav.Right }),
                 }),
                 problems = result.Problems,
+                summary = result.Summary,
             };
         }
         catch (ArgumentException ex)

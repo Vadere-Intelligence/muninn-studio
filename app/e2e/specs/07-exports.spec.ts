@@ -19,6 +19,25 @@ test.describe('MP4 profiles', () => {
     await m.page.keyboard.press('Escape');
   });
 
+  test('the dialog keeps its size and its footer on every tab @smoke', async () => {
+    const m = j.m();
+    const page = m.page;
+    await page.getByRole('button', { name: 'Exportar' }).click();
+    await page.waitForTimeout(700);
+    const dialog = page.getByRole('dialog');
+    const tabs = page.getByRole('radiogroup', { name: 'Formato' });
+    const sizes: string[] = [];
+    for (const name of ['Vídeo MP4', 'Blu-ray', 'DVD', 'Más']) {
+      await tabs.getByRole('radio', { name }).click();
+      await page.waitForTimeout(500);
+      const box = (await dialog.boundingBox())!;
+      sizes.push(`${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}`);
+      expect(await tabs.getByRole('radio', { name }).isVisible(), `${name} tab stays where it was`).toBe(true);
+    }
+    expect(new Set(sizes).size, `one size for every tab: ${sizes.join(' | ')}`).toBe(1);
+    await page.keyboard.press('Escape');
+  });
+
   test('Alta calidad: H.264 1080p, AAC, -16 LUFS, a real picture @smoke', async ({}, info) => {
     const m = j.m();
     const file = await m.exportMp4(/Alta calidad/, 'hq');
@@ -65,7 +84,7 @@ test.describe('MP4 profiles', () => {
     await fps.nth(1).click();
     await page.getByRole('radiogroup', { name: 'Calidad' }).getByRole('radio', { name: 'Ligera' }).click();
     await page.getByRole('radiogroup', { name: 'Formato de vídeo' }).getByRole('radio').nth(1).click();
-    await page.getByRole('button', { name: 'Elegir dónde guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar película…' }).click();
     await m.waitExportDone();
     const dir = path.join(m.dir, 'exports');
     const file = readdirSync(dir).filter((f) => f.startsWith('custom-') && f.endsWith('.mp4')).map((f) => path.join(dir, f))[0];
@@ -174,6 +193,7 @@ test.describe('extras', () => {
   test('printable label and case cover', async ({}, info) => {
     const m = j.m();
     await card(m, 'Etiqueta y carátula');
+    await expect(m.page.getByTestId('artwork-preview').getByRole('img').first(), 'a live picture of what will be printed').toBeVisible({ timeout: 90000 });
     await m.shot('print-config', info);
     await finish(m);
     const out = readdirSync(path.join(m.dir, 'extras'));

@@ -13,7 +13,7 @@ public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format =
 
 public sealed record MenuPreviewParams(List<DiscFilmRef> Films, string? Title = null, MenuCustomization? Menu = null);
 
-public sealed record ArtworkParams(Project Project, string OutDir, string What = "both", string Template = "cine", string? Title = null, string? Subtitle = null, string Case = "bd", bool Bleed = false);
+public sealed record ArtworkParams(Project Project, string OutDir, string What = "both", string Template = "cine", string? Title = null, string? Subtitle = null, string Case = "bd", bool Bleed = false, bool Preview = false);
 
 public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null, MenuCustomization? Menu = null, string? DvdSystem = null);
 

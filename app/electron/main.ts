@@ -66,7 +66,7 @@ function registerIpc(): void {
     const bytes = await fetchTileBytes(z, x, y);
     return bytes ? new Uint8Array(bytes) : null;
   });
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), firstRun: process.env.MUNINN_FIRST_RUN === '1' }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1' }));
 
   ipcMain.handle('fs:size', (_event, p: string): number => {
     try {
@@ -198,6 +198,8 @@ function registerIpc(): void {
     }),
   );
   ipcMain.on('shell:show', (_event, p: string) => shell.showItemInFolder(p));
+  // Opens a finished film with the system's own player (shell.openPath resolves to an error text, empty when it worked).
+  ipcMain.handle('shell:open-path', (_event, p: string): Promise<string> => shell.openPath(p));
   ipcMain.on('shell:open-url', (_event, url: string) => {
     if (/^https:\/\//.test(url)) {
       void shell.openExternal(url);

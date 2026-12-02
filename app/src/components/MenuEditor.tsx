@@ -4,10 +4,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { MenuSimulator } from '@/components/MenuSimulator';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { cleanMenu, fileName, loadThemes, type MenuCustomization, type MenuPage, type MenuPreviewReply, type MenuTheme } from '@/lib/disc';
+import { songTitle } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
+
+const NO_SONG = 'none';
+const OTHER_SONG = '__other';
 
 /** A little drawing of the template made of its own colours: no pictures to load, so the row appears at once. */
 function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected: boolean; onPick: () => void }): React.JSX.Element {
@@ -28,9 +33,10 @@ function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected:
       aria-checked={selected}
       aria-label={`${theme.name}: ${theme.description}`}
       onClick={onPick}
-      className={cn('group w-[132px] shrink-0 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
+      className={cn('group flex min-w-0 items-center gap-3 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
     >
-      <div className="relative aspect-video w-full overflow-hidden rounded-lg" style={{ background: `linear-gradient(150deg, ${c.top}, ${c.bottom})` }}>
+      <div className="relative h-[41px] w-[72px] shrink-0 overflow-hidden rounded-md">
+      <div className="absolute left-0 top-0 aspect-video w-[132px] origin-top-left scale-[0.545] overflow-hidden rounded-lg" style={{ background: `linear-gradient(150deg, ${c.top}, ${c.bottom})` }}>
         {theme.decor === 'cinema' ? (
           <>
             <span className="absolute inset-x-0 top-0 h-[10%] bg-black" />
@@ -61,7 +67,8 @@ function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected:
           )}
         </div>
       </div>
-      <div className="px-1 pb-0.5 pt-1.5 text-sm font-medium">{theme.name}</div>
+      </div>
+      <div className="min-w-0 truncate pr-1 text-sm font-medium">{theme.name}</div>
     </button>
   );
 }
@@ -84,6 +91,7 @@ export function MenuEditor({
   onChange,
   format,
   songs,
+  songTitles,
   filmNames,
 }: {
   films: unknown[];
@@ -92,6 +100,8 @@ export function MenuEditor({
   onChange: (value: MenuCustomization) => void;
   format: 'bd' | 'uhd' | 'dvd';
   songs: string[];
+  /** File -> the song's title: the menu music is chosen by title, never by file name. */
+  songTitles?: Record<string, string>;
   filmNames: string[];
 }): React.JSX.Element {
   const [themes, setThemes] = useState<MenuTheme[]>([]);
@@ -156,15 +166,15 @@ export function MenuEditor({
   const labels = value.labels ?? {};
   return (
     <div className="space-y-5">
-      <div role="radiogroup" aria-label="Plantilla del menú" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+      <div role="radiogroup" aria-label="Plantilla del menú" className="grid grid-cols-4 gap-1.5">
         {themes.map((t) => (
           <TemplateCard key={t.id} theme={t} selected={t.id === value.template} onPick={() => set({ template: t.id })} />
         ))}
-        {themes.length === 0 ? <div className="h-[108px] w-full animate-pulse rounded-xl bg-raised/60" /> : null}
+        {themes.length === 0 ? <div className="col-span-4 h-[112px] animate-pulse rounded-xl bg-raised/60" /> : null}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
-        <div className={cn('mx-auto w-full transition-opacity', loading ? 'opacity-70' : 'opacity-100')} style={{ maxWidth: 'max(380px, calc((100vh - 480px) * 1.7778))' }}>
+        <div className={cn('w-full min-w-0 transition-opacity', loading ? 'opacity-70' : 'opacity-100')}>
           {preview ? (
             <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
           ) : (
@@ -187,19 +197,17 @@ export function MenuEditor({
                 <Input className="w-full" value={value.title ?? ''} placeholder={title} onChange={(e) => set({ title: e.target.value })} />
               </Field>
               <Field label="Línea de debajo">
-                <Input className="w-full" value={value.subtitle ?? ''} placeholder="2 películas · 3:01" onChange={(e) => set({ subtitle: e.target.value })} />
+                <Input className="w-full" value={value.subtitle ?? ''} placeholder={preview?.summary ?? ''} onChange={(e) => set({ subtitle: e.target.value })} />
               </Field>
-              <div className="grid grid-cols-3 gap-2">
-                <Field label="Todo">
-                  <Input className="w-full" value={labels.play_all ?? ''} placeholder="Reproducir todo" onChange={(e) => setLabel('play_all', e.target.value)} />
-                </Field>
-                <Field label="Capítulos">
-                  <Input className="w-full" value={labels.chapters ?? ''} placeholder="Capítulos" onChange={(e) => setLabel('chapters', e.target.value)} />
-                </Field>
-                <Field label="Audio">
-                  <Input className="w-full" value={labels.audio ?? ''} placeholder="Audio" onChange={(e) => setLabel('audio', e.target.value)} />
-                </Field>
-              </div>
+              <Field label="Texto del botón «Reproducir todo»">
+                <Input className="w-full" value={labels.play_all ?? ''} placeholder="Reproducir todo" onChange={(e) => setLabel('play_all', e.target.value)} />
+              </Field>
+              <Field label="Texto del botón «Capítulos»">
+                <Input className="w-full" value={labels.chapters ?? ''} placeholder="Capítulos" onChange={(e) => setLabel('chapters', e.target.value)} />
+              </Field>
+              <Field label="Texto del botón «Audio»">
+                <Input className="w-full" value={labels.audio ?? ''} placeholder="Audio" onChange={(e) => setLabel('audio', e.target.value)} />
+              </Field>
               <div className="space-y-1.5">
                 <div className="text-xs font-medium text-muted-foreground">Foto de fondo</div>
                 <div className="flex items-center gap-2">
@@ -229,20 +237,17 @@ export function MenuEditor({
                     <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <Music2 className="size-3.5" /> Música del menú
                     </div>
-                    <select
-                      aria-label="Música del menú"
-                      value={songs.includes(value.musicFile ?? '') ? (value.musicFile as string) : value.musicFile ? '__other' : ''}
-                      onChange={(e) => (e.target.value === '__other' ? void pickMusic() : set({ musicFile: e.target.value || null }))}
-                      className="h-10 w-full rounded-lg border border-border bg-raised px-3 text-sm"
-                    >
-                      <option value="">Sin música</option>
-                      {songs.map((s) => (
-                        <option key={s} value={s}>
-                          {fileName(s)}
-                        </option>
-                      ))}
-                      <option value="__other">{value.musicFile && !songs.includes(value.musicFile) ? fileName(value.musicFile) : 'Otra canción…'}</option>
-                    </select>
+                    <Select<string>
+                      label="Música del menú"
+                      className="w-full"
+                      value={songs.includes(value.musicFile ?? '') ? (value.musicFile as string) : value.musicFile ? OTHER_SONG : NO_SONG}
+                      onChange={(v) => (v === OTHER_SONG ? void pickMusic() : set({ musicFile: v === NO_SONG ? null : v }))}
+                      options={[
+                        { value: NO_SONG, label: 'Sin música' },
+                        ...songs.map((song) => ({ value: song, label: songTitles?.[song] ?? songTitle(song) })),
+                        { value: OTHER_SONG, label: value.musicFile && !songs.includes(value.musicFile) ? songTitle(value.musicFile) : 'Otra canción…' },
+                      ]}
+                    />
                   </div>
                 ) : null}
               </div>

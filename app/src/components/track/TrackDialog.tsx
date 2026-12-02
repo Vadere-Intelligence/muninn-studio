@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { seconds1, visibleSeconds } from '@/lib/edit';
 import { thumbnail } from '@/lib/media';
@@ -195,25 +196,21 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
       <DialogContent title={title} description={description} className="w-[min(720px,calc(100vw-48px))] p-6">
         <div className="space-y-4">
           {videos.length > 1 && mode === 'draw' ? (
-            <label className="flex items-center justify-between gap-3 text-sm">
+            <div className="flex items-center justify-between gap-3 text-sm">
               <span>Vídeo</span>
-              <select
+              <Select<string>
+                label="Vídeo"
                 value={clip.id}
                 disabled={busy}
-                onChange={(e) => {
-                  setChosen(e.target.value);
+                onChange={(id) => {
+                  setChosen(id);
                   setLocal(0);
                   setBox(null);
                 }}
-                className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-sm"
-              >
-                {videos.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    Escena {film.tracks.visual.indexOf(v) + 1} · {v.source.split('/').pop()}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="min-w-0 flex-1"
+                options={videos.map((v) => ({ value: v.id, label: `Escena ${film.tracks.visual.indexOf(v) + 1} · ${v.source.split('/').pop()}` }))}
+              />
+            </div>
           ) : null}
           <div className="mx-auto w-full overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, maxHeight: '52vh' }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }}>

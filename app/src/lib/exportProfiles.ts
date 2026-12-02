@@ -9,7 +9,7 @@ export const FORMATS: { id: FormatId; label: string; extension: string; hint: st
   { id: 'prores', label: 'MOV ProRes 422 HQ', extension: 'mov', hint: 'Para editar en otro programa. Pesa mucho.' },
   { id: 'webm', label: 'WebM (VP9)', extension: 'webm', hint: 'Para páginas web.' },
   { id: 'webm-av1', label: 'WebM (AV1)', extension: 'webm', hint: 'Más pequeño, tarda más.' },
-  { id: 'mpeg2', label: 'MPEG-2 (.mpg)', extension: 'mpg', hint: 'Para aparatos antiguos.' },
+  { id: 'mpeg2', label: 'MPEG-2', extension: 'mpg', hint: 'Para aparatos antiguos.' },
   { id: 'avi', label: 'AVI (Xvid)', extension: 'avi', hint: 'Para aparatos antiguos.' },
   { id: 'avi-mjpeg', label: 'AVI (MJPEG)', extension: 'avi', hint: 'Cada imagen suelta, fácil de editar.' },
   { id: 'wmv', label: 'WMV', extension: 'wmv', hint: 'Para programas de Windows antiguos.' },
@@ -41,10 +41,10 @@ export interface Profile {
 }
 
 export const PROFILES: Profile[] = [
-  { id: 'hq', title: 'Alta calidad', hint: 'Full HD en H.264. Se ve en cualquier tele, móvil u ordenador.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
-  { id: 'small', title: 'Más pequeño', hint: 'Full HD en HEVC. Ocupa la mitad, pero hace falta un aparato reciente.', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'hq', title: 'Alta calidad', hint: 'Full HD · se ve en cualquier aparato.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'small', title: 'Más pequeño', hint: 'Full HD · ocupa la mitad (aparatos de 2018 en adelante).', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
   { id: 'mobile', title: 'Para el móvil', hint: 'Vertical 9:16 (1080 × 1920), listo para historias y reels.', settings: { resolution: '1080x1920', codec: 'h264', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
-  { id: 'youtube', title: 'YouTube 4K', hint: '4K en H.264, con el volumen que usa YouTube.', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online', format: 'mp4' } },
+  { id: 'youtube', title: 'YouTube 4K', hint: '4K, con el volumen que usa YouTube.', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online', format: 'mp4' } },
   { id: 'custom', title: 'Personalizado', hint: 'Tú eliges el tamaño, los fotogramas y la calidad.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
 ];
 

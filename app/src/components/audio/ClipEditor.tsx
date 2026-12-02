@@ -8,6 +8,7 @@ import { EqEditor } from '@/components/audio/EqEditor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { allClips, removeClip, updateClip } from '@/lib/audio';
 import { errorMessage, rpc } from '@/lib/rpc';
@@ -132,13 +133,7 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
             className="w-full select-text resize-y rounded-lg border border-border bg-raised px-3 py-2 text-sm leading-relaxed focus-visible:border-accent focus-visible:outline-none"
           />
           <div className="flex items-center gap-2">
-            <select aria-label="Voz" value={clip.voice ?? ''} onChange={(e) => set({ voice: e.target.value })} className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-raised px-3 text-sm">
-              {voices.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} ({v.gender})
-                </option>
-              ))}
-            </select>
+            <Select<string> label="Voz" className="min-w-0 flex-1" value={clip.voice ?? voices[0]?.id ?? 'none'} onChange={(v) => set({ voice: v })} options={voices.map((v) => ({ value: v.id, label: `${v.name} (${v.gender})` }))} />
             <Button variant="secondary" disabled={busy || !text.trim() || text === clip.text} onClick={() => void speakAgain()}>
               {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} Decirlo otra vez
             </Button>

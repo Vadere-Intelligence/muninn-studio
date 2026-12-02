@@ -58,6 +58,8 @@ export interface MenuPreviewReply {
   theme: MenuTheme;
   pages: MenuPage[];
   problems: string[];
+  /** The line the menu shows under its title by default, e.g. «1 película · 2:10». */
+  summary?: string;
 }
 
 export const MENU_WIDTH = 1920;

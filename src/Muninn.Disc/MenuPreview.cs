@@ -11,7 +11,7 @@ public sealed record MenuPreviewButton(string Id, string Label, string Role, int
 
 public sealed record MenuPreviewPage(string Id, string Name, string Png, string Shape, bool Animated, string? DefaultButton, IReadOnlyList<MenuPreviewButton> Buttons);
 
-public sealed record MenuPreviewResult(MenuTheme Theme, IReadOnlyList<MenuPreviewPage> Pages, IReadOnlyList<string> Problems);
+public sealed record MenuPreviewResult(MenuTheme Theme, IReadOnlyList<MenuPreviewPage> Pages, IReadOnlyList<string> Problems, string Summary = "");
 
 /// <summary>
 /// Renders the menus of a disc without encoding anything: the stills come straight from the project's photos and videos,
@@ -131,7 +131,7 @@ public static class MenuPreview
         }
 
         var problems = MenuNav.Verify(menus, spec.Films.SelectMany(f => new[] { f.Id, f.Id + "_all" }));
-        return new MenuPreviewResult(theme, pages, problems);
+        return new MenuPreviewResult(theme, pages, problems, MenuLayout.Summary(spec));
     }
 
     private static string Hash(DiscSpec spec, MenuCustomization custom)

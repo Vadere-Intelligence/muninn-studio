@@ -382,8 +382,14 @@ export class Muninn {
     await page.getByRole('button', { name: 'Exportar' }).click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name: profile }).click();
-    await page.getByRole('button', { name: 'Elegir dónde guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar película…' }).click();
     await this.waitExportDone();
+    // The last screen: watch it, open its folder, no format tabs, and no second «exported» toast over the dialog.
+    await expect(page.getByRole('button', { name: 'Ver la película' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Abrir carpeta' })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'Formato' })).toHaveCount(0);
+    await expect(page.getByText('Película exportada')).toHaveCount(0);
+    await expect(page.getByTestId('export-poster').getByRole('img'), 'a frame of the film as the poster').toBeVisible({ timeout: 60000 });
     const file = newestFile(dir, `${prefix}-`, '.mp4');
     await page.getByRole('button', { name: 'Cerrar' }).first().click();
     await page.waitForTimeout(400);

@@ -1,4 +1,4 @@
-import { Copy, Loader2, Music2 } from 'lucide-react';
+import { Copy, Music2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -6,10 +6,11 @@ import { CommitSlider, Field, percent, secs } from '@/components/audio/shared';
 import { EqEditor } from '@/components/audio/EqEditor';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { creditLines, DUCK_LEVELS, duckLevel, setDucking, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
 import { songTitle } from '@/lib/format';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 
 function Row({ title, hint, checked, onChange }: { title: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }): React.JSX.Element {
@@ -53,13 +54,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   return (
     <div className="space-y-4">
       {songs.length > 1 ? (
-        <select aria-label="Canción" value={i} onChange={(e) => setIndex(Number(e.target.value))} className="h-10 w-full rounded-lg border border-border bg-raised px-3 text-sm">
-          {songs.map((s, k) => (
-            <option key={`${k}-${s.file}`} value={k}>
-              {s.title?.trim() || songTitle(s.file)}
-            </option>
-          ))}
-        </select>
+        <Select<string> label="Canción" className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: s.title?.trim() || songTitle(s.file) }))} />
       ) : (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Music2 className="size-4" /> {song.title?.trim() || songTitle(song.file)}
@@ -101,24 +96,7 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
   const ducking = film.ducking ?? {};
   const original = trackOf(film, 'original');
   const credits = creditLines(film);
-  const [exporting, setExporting] = useState<string | null>(null);
   const level = duckLevel(film);
-
-  const exportAudio = async (format: 'wav' | 'mp3'): Promise<void> => {
-    const target = await window.muninn.pickSavePath(session.project.name || 'sonido', format, 'Guardar el sonido de la película');
-    if (!target) {
-      return;
-    }
-    setExporting(format);
-    try {
-      await rpc('audio.export', { project: session.project, out: target, format, loudness: 'file' }).promise;
-      toast.success('Sonido guardado', { action: { label: 'Mostrar', onClick: () => window.muninn.showInFolder(target) } });
-    } catch (e) {
-      toast.error('No se ha podido guardar el sonido', { description: errorMessage(e) });
-    } finally {
-      setExporting(null);
-    }
-  };
 
   return (
     <div className="space-y-7">
@@ -177,20 +155,6 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
             <EqEditor eq={trackOf(film, 'music')?.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'music', { eq }), { kind: 'none' })} />
           </Field>
         ) : null}
-      </section>
-
-      <section className="space-y-3">
-        <div>
-          <h3 className="text-sm font-medium">Guardar solo el sonido</h3>
-          <p className="text-xs text-muted-foreground">La misma mezcla de la película, para escucharla aparte.</p>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {(['wav', 'mp3'] as const).map((f) => (
-            <Button key={f} variant="outline" disabled={exporting !== null} onClick={() => void exportAudio(f)}>
-              {exporting === f ? <Loader2 className="animate-spin" /> : null} {f === 'wav' ? 'WAV (sin pérdida)' : 'MP3'}
-            </Button>
-          ))}
-        </div>
       </section>
 
       {credits.length > 0 ? (

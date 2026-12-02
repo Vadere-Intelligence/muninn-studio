@@ -1260,7 +1260,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         </div>
       ) : null}
 
-      <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} />
+      <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} playhead={time} />
       <ExcludedDrawer
         open={excludedOpen}
         onOpenChange={setExcludedOpen}

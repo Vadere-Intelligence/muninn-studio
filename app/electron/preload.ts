@@ -26,6 +26,7 @@ const api: MuninnApi = {
   classify: (paths) => ipcRenderer.invoke('fs:classify', paths),
   pathForFile: (file) => webUtils.getPathForFile(file),
   showInFolder: (p) => ipcRenderer.send('shell:show', p),
+  openPath: (p) => ipcRenderer.invoke('shell:open-path', p),
   pickSaveAs: (defaultName, ext, label) => ipcRenderer.invoke('dialog:save-as', defaultName, ext, label),
   pickOutputFolder: () => ipcRenderer.invoke('dialog:out-folder'),
   pickFile: (kind) => ipcRenderer.invoke('dialog:file', kind),

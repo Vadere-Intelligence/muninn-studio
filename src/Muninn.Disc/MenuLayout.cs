@@ -24,6 +24,9 @@ public static class MenuLayout
     public const int SafeTop = 54;
     public const int SafeBottom = 1026;
 
+    /// <summary>Smallest text of any menu at 1080 lines: readable from the sofa on a TV (UX-54).</summary>
+    public const int MinTextSize = 28;
+
     public const string MainId = "menu_main";
     public const string AudioId = "menu_audio";
 
@@ -49,6 +52,32 @@ public static class MenuLayout
     public static int TextWidth(string text, int size, int tracking = 0)
     {
         return (int)Math.Ceiling((text.Length * size * 0.56) + (text.Length * tracking));
+    }
+
+    /// <summary>Largest size (down to <paramref name="min"/>) at which a title fits <paramref name="maxWidth"/>; a title that still does not fit is cut with an ellipsis by the caller.</summary>
+    public static int FitTitleSize(string text, int size, int tracking, int maxWidth, int min = 48)
+    {
+        // Upper case and bold letters are wider than the 0.56 average of <see cref="TextWidth"/>.
+        var factor = text.Any(char.IsLower) ? 0.62 : 0.72;
+        while (size > min && Width(size) > maxWidth)
+        {
+            size -= 2;
+        }
+
+        return size;
+
+        double Width(int s)
+        {
+            return (text.Length * s * factor) + (text.Length * tracking);
+        }
+    }
+
+    /// <summary>Cuts a title that does not fit even at the smallest title size.</summary>
+    public static string FitTitle(string text, int tracking, int maxWidth, int min = 48)
+    {
+        var factor = text.Any(char.IsLower) ? 0.62 : 0.72;
+        var fit = (int)(maxWidth / ((min * factor) + tracking));
+        return text.Length <= fit ? text : Truncate(text, Math.Max(8, fit));
     }
 
     /// <param name="playAllTarget">Film id the "Reproducir todo" button starts (the first copy of the play-all chain); null with a single film.</param>
@@ -124,7 +153,7 @@ public static class MenuLayout
         var draws = new List<MenuDraw>();
         var buttons = new List<MenuButtonDef>();
 
-        var title = Truncate(custom.Title is { Length: > 0 } t ? t.Trim() : disc.Title, 30);
+        var title = custom.Title is { Length: > 0 } t ? t.Trim() : disc.Title;
         if (theme.UpperCaseTitle)
         {
             title = title.ToUpperInvariant();
@@ -180,7 +209,9 @@ public static class MenuLayout
         var align = centre ? MenuTextAlign.Center : right ? MenuTextAlign.Right : MenuTextAlign.Left;
         var titleX = centre ? Width / 2 : right ? 1800 : MarginX;
         var titleY = centre ? 290 : 170;
-        draws.Add(new MenuText(title, titleX, titleY, centre ? 84 : 78, theme.Text, bold, align, font, theme.Tracking));
+        var titleWidth = centre ? SafeRight - SafeLeft : right ? 1800 - SafeLeft : SafeRight - MarginX;
+        title = FitTitle(title, theme.Tracking, titleWidth);
+        draws.Add(new MenuText(title, titleX, titleY, FitTitleSize(title, centre ? 84 : 78, theme.Tracking, titleWidth), theme.Text, bold, align, font, theme.Tracking));
         draws.Add(new MenuText(subtitle, titleX + (align == MenuTextAlign.Left ? 2 : 0), titleY + 58, 30, theme.Muted, false, align, font));
 
         var top = centre ? 490 : 350;
@@ -189,7 +220,7 @@ public static class MenuLayout
         var step = FitStep(entries.Count, top, bottom, gap, 84);
         var size = Math.Min(46, (int)(step * 0.56));
         var y = top + (size - 6);
-        var durationSize = Math.Max(22, (int)(size * 0.7));
+        var durationSize = Math.Max(MinTextSize, (int)(size * 0.7));
         var line = theme.Shape == MenuButtonShape.Line;
         var durationSlot = TextWidth("0:00:00", durationSize);
 
@@ -245,7 +276,8 @@ public static class MenuLayout
     private static void BuildCards(DiscSpec disc, List<Entry> entries, MenuTheme theme, string title, string subtitle, List<MenuDraw> draws, List<MenuButtonDef> buttons)
     {
         var font = theme.Font;
-        draws.Add(new MenuText(title, Width / 2, 190, 80, theme.Text, true, MenuTextAlign.Center, font, theme.Tracking));
+        title = FitTitle(title, theme.Tracking, SafeRight - SafeLeft);
+        draws.Add(new MenuText(title, Width / 2, 190, FitTitleSize(title, 80, theme.Tracking, SafeRight - SafeLeft), theme.Text, true, MenuTextAlign.Center, font, theme.Tracking));
         draws.Add(new MenuText(subtitle, Width / 2, 246, 30, theme.Muted, false, MenuTextAlign.Center, font));
         var films = entries.Where(e => !e.Aux && e.Id != "btn_play_all").ToList();
         var n = films.Count;
@@ -261,7 +293,7 @@ public static class MenuLayout
             var film = disc.Films[i];
             draws.Add(new MenuImage(film.BackgroundFrame, new MenuRect(x, y0, cardW, cardH), theme.Thumbs));
             draws.Add(new MenuText(films[i].Label, x + (cardW / 2), y0 + cardH + 66, 34, theme.Text, true, MenuTextAlign.Center, font));
-            draws.Add(new MenuText(films[i].Right ?? string.Empty, x + (cardW / 2), y0 + cardH + 102, 26, theme.Muted, false, MenuTextAlign.Center, font));
+            draws.Add(new MenuText(films[i].Right ?? string.Empty, x + (cardW / 2), y0 + cardH + 102, MinTextSize, theme.Muted, false, MenuTextAlign.Center, font));
             buttons.Add(new MenuButtonDef(films[i].Id, MenuButtonRole.Navigate, films[i].Label, new MenuRect(x, y0 + cardH + 16, cardW, 8), films[i].Target));
         }
 
@@ -280,7 +312,7 @@ public static class MenuLayout
         }
     }
 
-    private static string Summary(DiscSpec disc)
+    public static string Summary(DiscSpec disc)
     {
         var n = disc.Films.Count;
         var total = FormatDuration(disc.Films.Sum(f => f.Duration));
@@ -344,11 +376,11 @@ public static class MenuLayout
                     var full = custom.Label(chapterId, film.Chapters[index].Title);
                     var split = full.LastIndexOf(" · ", StringComparison.Ordinal);
                     var head = split > 0 ? full[..split] : full;
-                    var title = $"{index + 1}. {Truncate(head, 19)}";
-                    draws.Add(new MenuText(title, x, thumbY + ThumbHeight + 54 + pad, 26, theme.Text, false, MenuTextAlign.Left, font));
+                    var title = $"{index + 1}. {Truncate(head, 15)}";
+                    draws.Add(new MenuText(title, x, thumbY + ThumbHeight + 54 + pad, MinTextSize, theme.Text, false, MenuTextAlign.Left, font));
                     if (split > 0)
                     {
-                        draws.Add(new MenuText(Truncate(full[(split + 3)..], 24), x + 34, thumbY + ThumbHeight + 90 + pad, 22, theme.Muted, false, MenuTextAlign.Left, font));
+                        draws.Add(new MenuText(Truncate(full[(split + 3)..], 16), x + 34, thumbY + ThumbHeight + 90 + pad, MinTextSize, theme.Muted, false, MenuTextAlign.Left, font));
                     }
 
                     buttons.Add(new MenuButtonDef($"btn_ch_{film.Id}_{index + 1}", MenuButtonRole.Chapter, title, new MenuRect(x, thumbY + ThumbHeight + 10 + pad, ThumbWidth, 8), FilmId: film.Id, ContentRef: chapterId));

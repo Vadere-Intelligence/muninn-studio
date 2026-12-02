@@ -1,12 +1,14 @@
-import { RotateCcw } from 'lucide-react';
+import { ChevronDown, RotateCcw } from 'lucide-react';
 import * as React from 'react';
 import { useRef, useState } from 'react';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { eqGainAt, eqIsFlat, EQ_RANGE_DB, freqToX, fullEq, moveEqHandle, setBandQ, xToFreq, type EqHandle } from '@/lib/eq';
 import type { AudioEq } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
+const NO_PRESET = '__none';
 const W = 320;
 const H = 132;
 const PAD_X = 10;
@@ -43,6 +45,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
   const tools = useAudioTools();
   const [draft, setDraft] = useState<AudioEq | null>(null);
   const [selected, setSelected] = useState<EqHandle>(1);
+  const [manual, setManual] = useState(false);
   const svg = useRef<SVGSVGElement | null>(null);
   const shown = draft ?? fullEq(eq);
   const flat = eqIsFlat(eq);
@@ -69,145 +72,146 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
   return (
     <div className="space-y-3" data-testid="eq-editor">
       <div className="flex items-center gap-2">
-        <select
-          aria-label="Ajuste rápido del sonido"
-          value=""
-          onChange={(e) => {
-            const preset = presets.find((p) => p.id === e.target.value);
+        <Select<string>
+          label="Ajuste rápido del sonido"
+          className="min-w-0 flex-1"
+          value={NO_PRESET}
+          onChange={(v) => {
+            const preset = presets.find((p) => p.id === v);
             if (preset?.eq) {
               commit(fullEq(preset.eq));
             }
           }}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-raised px-3 text-sm"
-        >
-          <option value="">Ajuste rápido…</option>
-          {presets.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+          options={[{ value: NO_PRESET, label: 'Ajuste rápido…' }, ...presets.map((p) => ({ value: p.id, label: p.label }))]}
+        />
         <Button variant="ghost" disabled={flat} onClick={() => onChange(null)} aria-label="Dejar el sonido como estaba">
           <RotateCcw /> Quitar
         </Button>
       </div>
-      <svg
-        ref={svg}
-        viewBox={`0 0 ${W} ${H}`}
-        role="group"
-        aria-label="Curva del ecualizador"
-        className="w-full touch-none select-none rounded-xl bg-raised"
-        onPointerMove={(e) => {
-          if (e.buttons === 1 && draft) {
-            const p = pointerTo(e);
-            setDraft(moveEqHandle(draft, selected, p.freq, p.gain));
-          }
-        }}
-        onPointerUp={() => {
-          if (draft) {
-            commit(draft);
-            setDraft(null);
-          }
-        }}
-        onPointerLeave={() => {
-          if (draft) {
-            commit(draft);
-            setDraft(null);
-          }
-        }}
-      >
-        {[-6, 0, 6].map((v) => (
-          <line key={v} x1={PAD_X} x2={W - PAD_X} y1={yOf(v)} y2={yOf(v)} stroke="currentColor" strokeWidth={v === 0 ? 1 : 0.5} className="text-border" strokeDasharray={v === 0 ? undefined : '3 3'} />
-        ))}
-        {GRID_HZ.map((f) => (
-          <g key={f}>
-            <line x1={xOf(f)} x2={xOf(f)} y1={PAD_Y} y2={H - PAD_Y} stroke="currentColor" strokeWidth={0.5} className="text-border" strokeDasharray="3 3" />
-            <text x={xOf(f) + 3} y={H - 2} className="fill-muted-foreground" fontSize={8}>
-              {f >= 1000 ? `${f / 1000} k` : f}
-            </text>
-          </g>
-        ))}
-        <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" />
-        {HANDLES.map((h) => {
-          const v = handleValues(full, h.id);
-          const on = selected === h.id;
-          return (
-            <circle
-              key={String(h.id)}
-              cx={xOf(v.freq)}
-              cy={yOf(Math.max(-EQ_RANGE_DB, Math.min(EQ_RANGE_DB, v.gain)))}
-              r={on ? 7 : 6}
-              role="slider"
-              tabIndex={0}
-              aria-label={`${h.label}: ${hz(v.freq)}, ${db(v.gain)}`}
-              aria-valuemin={-EQ_RANGE_DB}
-              aria-valuemax={EQ_RANGE_DB}
-              aria-valuenow={v.gain}
-              className={cn('cursor-grab fill-surface stroke-accent outline-none focus-visible:stroke-foreground', on ? 'stroke-[3]' : 'stroke-2')}
-              onPointerDown={(e) => {
-                (e.target as Element).setPointerCapture?.(e.pointerId);
-                setSelected(h.id);
-                setDraft(full);
-              }}
-              onFocus={() => setSelected(h.id)}
-              onKeyDown={(e) => {
-                const step = e.shiftKey ? 3 : 1;
-                const gain = e.key === 'ArrowUp' ? v.gain + step : e.key === 'ArrowDown' ? v.gain - step : v.gain;
-                const freq = e.key === 'ArrowRight' ? v.freq * 1.12 : e.key === 'ArrowLeft' ? v.freq / 1.12 : v.freq;
-                if (gain !== v.gain || freq !== v.freq) {
-                  e.preventDefault();
-                  commit(moveEqHandle(full, h.id, freq, gain));
-                }
-              }}
+      <Button variant="ghost" aria-expanded={manual} onClick={() => setManual((m) => !m)} className="-ml-2">
+        <ChevronDown className={cn('transition-transform duration-200 motion-reduce:transition-none', manual ? 'rotate-180' : '')} /> Ajuste a mano
+      </Button>
+      {manual ? (
+        <div className="space-y-3">
+        <svg
+          ref={svg}
+          viewBox={`0 0 ${W} ${H}`}
+          role="group"
+          aria-label="Curva del ecualizador"
+          className="w-full touch-none select-none rounded-xl bg-raised"
+          onPointerMove={(e) => {
+            if (e.buttons === 1 && draft) {
+              const p = pointerTo(e);
+              setDraft(moveEqHandle(draft, selected, p.freq, p.gain));
+            }
+          }}
+          onPointerUp={() => {
+            if (draft) {
+              commit(draft);
+              setDraft(null);
+            }
+          }}
+          onPointerLeave={() => {
+            if (draft) {
+              commit(draft);
+              setDraft(null);
+            }
+          }}
+        >
+          {[-6, 0, 6].map((v) => (
+            <line key={v} x1={PAD_X} x2={W - PAD_X} y1={yOf(v)} y2={yOf(v)} stroke="currentColor" strokeWidth={v === 0 ? 1 : 0.5} className="text-border" strokeDasharray={v === 0 ? undefined : '3 3'} />
+          ))}
+          {GRID_HZ.map((f) => (
+            <g key={f}>
+              <line x1={xOf(f)} x2={xOf(f)} y1={PAD_Y} y2={H - PAD_Y} stroke="currentColor" strokeWidth={0.5} className="text-border" strokeDasharray="3 3" />
+              <text x={xOf(f) + 3} y={H - 2} className="fill-muted-foreground" fontSize={8}>
+                {f >= 1000 ? `${f / 1000} k` : f}
+              </text>
+            </g>
+          ))}
+          <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" />
+          {HANDLES.map((h) => {
+            const v = handleValues(full, h.id);
+            const on = selected === h.id;
+            return (
+              <circle
+                key={String(h.id)}
+                cx={xOf(v.freq)}
+                cy={yOf(Math.max(-EQ_RANGE_DB, Math.min(EQ_RANGE_DB, v.gain)))}
+                r={on ? 7 : 6}
+                role="slider"
+                tabIndex={0}
+                aria-label={`${h.label}: ${hz(v.freq)}, ${db(v.gain)}`}
+                aria-valuemin={-EQ_RANGE_DB}
+                aria-valuemax={EQ_RANGE_DB}
+                aria-valuenow={v.gain}
+                className={cn('cursor-grab fill-surface stroke-accent outline-none focus-visible:stroke-foreground', on ? 'stroke-[3]' : 'stroke-2')}
+                onPointerDown={(e) => {
+                  (e.target as Element).setPointerCapture?.(e.pointerId);
+                  setSelected(h.id);
+                  setDraft(full);
+                }}
+                onFocus={() => setSelected(h.id)}
+                onKeyDown={(e) => {
+                  const step = e.shiftKey ? 3 : 1;
+                  const gain = e.key === 'ArrowUp' ? v.gain + step : e.key === 'ArrowDown' ? v.gain - step : v.gain;
+                  const freq = e.key === 'ArrowRight' ? v.freq * 1.12 : e.key === 'ArrowLeft' ? v.freq / 1.12 : v.freq;
+                  if (gain !== v.gain || freq !== v.freq) {
+                    e.preventDefault();
+                    commit(moveEqHandle(full, h.id, freq, gain));
+                  }
+                }}
+              />
+            );
+          })}
+        </svg>
+        <p className="text-xs font-medium" aria-live="polite">
+          {HANDLES.find((h) => h.id === selected)?.label} · {hz(selectedValues.freq)} · {db(selectedValues.gain)}
+        </p>
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          <label className="space-y-1 text-muted-foreground">
+            <span className="block">Frecuencia (Hz)</span>
+            <input
+              type="number"
+              min={20}
+              max={16000}
+              step={10}
+              value={Math.round(selectedValues.freq)}
+              aria-label="Frecuencia en hercios"
+              onChange={(e) => commit(moveEqHandle(full, selected, Number(e.target.value) || selectedValues.freq, selectedValues.gain))}
+              className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
             />
-          );
-        })}
-      </svg>
-      <p className="text-xs font-medium" aria-live="polite">
-        {HANDLES.find((h) => h.id === selected)?.label} · {hz(selectedValues.freq)} · {db(selectedValues.gain)}
-      </p>
-      <div className="grid grid-cols-3 gap-2 text-xs">
-        <label className="space-y-1 text-muted-foreground">
-          <span className="block">Frecuencia (Hz)</span>
-          <input
-            type="number"
-            min={20}
-            max={16000}
-            step={10}
-            value={Math.round(selectedValues.freq)}
-            aria-label="Frecuencia en hercios"
-            onChange={(e) => commit(moveEqHandle(full, selected, Number(e.target.value) || selectedValues.freq, selectedValues.gain))}
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
-          />
-        </label>
-        <label className="space-y-1 text-muted-foreground">
-          <span className="block">Ganancia (dB)</span>
-          <input
-            type="number"
-            min={-EQ_RANGE_DB}
-            max={EQ_RANGE_DB}
-            step={0.5}
-            value={selectedValues.gain}
-            aria-label="Ganancia en decibelios"
-            onChange={(e) => commit(moveEqHandle(full, selected, selectedValues.freq, Number(e.target.value) || 0))}
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
-          />
-        </label>
-        <label className={cn('space-y-1 text-muted-foreground', typeof selected !== 'number' && 'opacity-40')}>
-          <span className="block">Anchura (Q)</span>
-          <input
-            type="number"
-            min={0.3}
-            max={4}
-            step={0.1}
-            disabled={typeof selected !== 'number'}
-            value={typeof selected === 'number' ? full.bands[selected]!.q : 1}
-            aria-label="Anchura de la banda"
-            onChange={(e) => typeof selected === 'number' && commit(setBandQ(full, selected, Number(e.target.value) || 1))}
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
-          />
-        </label>
-      </div>
+          </label>
+          <label className="space-y-1 text-muted-foreground">
+            <span className="block">Ganancia (dB)</span>
+            <input
+              type="number"
+              min={-EQ_RANGE_DB}
+              max={EQ_RANGE_DB}
+              step={0.5}
+              value={selectedValues.gain}
+              aria-label="Ganancia en decibelios"
+              onChange={(e) => commit(moveEqHandle(full, selected, selectedValues.freq, Number(e.target.value) || 0))}
+              className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
+            />
+          </label>
+          <label className={cn('space-y-1 text-muted-foreground', typeof selected !== 'number' && 'opacity-40')}>
+            <span className="block">Anchura (Q)</span>
+            <input
+              type="number"
+              min={0.3}
+              max={4}
+              step={0.1}
+              disabled={typeof selected !== 'number'}
+              value={typeof selected === 'number' ? full.bands[selected]!.q : 1}
+              aria-label="Anchura de la banda"
+              onChange={(e) => typeof selected === 'number' && commit(setBandQ(full, selected, Number(e.target.value) || 1))}
+              className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
+            />
+          </label>
+        </div>
+        </div>
+      ) : null}
     </div>
   );
 }

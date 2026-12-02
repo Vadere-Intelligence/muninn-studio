@@ -35,6 +35,8 @@ interface ListReply {
   categories: { id: string; labelEs: string; count: number }[];
 }
 
+const HIDDEN_CATEGORY = 'ui';
+
 export function SoundsTab({ session, transport, onSelect }: { session: Session; transport: Transport; onSelect: (id: string) => void }): React.JSX.Element {
   const tools = useAudioTools();
   const [kind, setKind] = useState<'sound' | 'music'>('sound');
@@ -105,6 +107,10 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
     }
   };
 
+  // Interface clicks (open, back, close) have no place in a family film.
+  const items = (data?.items ?? []).filter((i) => i.category !== HIDDEN_CATEGORY);
+  const categories = (data?.categories ?? []).filter((c) => c.id !== HIDDEN_CATEGORY);
+
   if (tools && !tools.library.installed) {
     return (
       <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
@@ -132,9 +138,9 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Aplausos, olas, cumpleaños…" aria-label="Buscar" className="w-full pl-9" />
       </div>
-      {data && data.categories.length > 1 ? (
+      {data && categories.length > 1 ? (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categorías">
-          {data.categories.map((c) => (
+          {categories.map((c) => (
             <button
               key={c.id}
               type="button"
@@ -148,7 +154,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
         </div>
       ) : null}
       <ul className="space-y-1.5">
-        {(data?.items ?? []).map((item) => (
+        {items.map((item) => (
           <li key={item.id} className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 hover:bg-raised">
             <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? `Parar ${item.titleEs}` : `Oír ${item.titleEs}`} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
               {playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
@@ -156,7 +162,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{item.titleEs || item.title}</div>
               <div className="truncate text-xs text-muted-foreground">
-                {clock(item.duration)} · {item.kind === 'music' ? item.author : item.categoryEs}
+                {item.duration < 1 ? '<1 s' : clock(item.duration)} · {item.kind === 'music' ? item.author : item.categoryEs}
                 {item.credit ? ' · con crédito' : ''}
               </div>
             </div>
@@ -168,7 +174,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
           </li>
         ))}
       </ul>
-      {data && data.items.length === 0 ? <p className="text-sm text-muted-foreground">No hay nada con ese nombre. Prueba con otra palabra.</p> : null}
+      {data && items.length === 0 ? <p className="text-sm text-muted-foreground">No hay nada con ese nombre. Prueba con otra palabra.</p> : null}
       <p className="text-xs text-muted-foreground">Todo es de uso libre. Si algo pide nombrar al autor, Muninn lo apunta en los créditos del final.</p>
     </div>
   );
