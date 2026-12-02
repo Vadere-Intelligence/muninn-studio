@@ -57,10 +57,10 @@ public static class MediaMetadata
 
             var g = dirs.OfType<GpsDirectory>().FirstOrDefault();
             var loc = g?.GetGeoLocation();
-            if (loc.HasValue && !loc.Value.IsZero)
+            if (loc.HasValue && !loc.Value.IsZero && IsValidCoordinate(loc.Value.Latitude, loc.Value.Longitude))
             {
                 gps = new Gps { Lat = Math.Round(loc.Value.Latitude, 6), Lon = Math.Round(loc.Value.Longitude, 6) };
-                if (g!.TryGetDouble(GpsDirectory.TagAltitude, out var alt))
+                if (g!.TryGetDouble(GpsDirectory.TagAltitude, out var alt) && double.IsFinite(alt) && Math.Abs(alt) < 100_000)
                 {
                     gps.Alt = Math.Round(alt, 1);
                 }
@@ -90,7 +90,7 @@ public static class MediaMetadata
             psi.ArgumentList.Add(a);
         }
 
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("ffprobe not available");
+        using var p = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffprobe not available");
         var json = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         using var doc = JsonDocument.Parse(json);
@@ -185,10 +185,19 @@ public static class MediaMetadata
             return null;
         }
 
-        return new Gps
+        if (!double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
+            || !double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)
+            || !IsValidCoordinate(lat, lon) || (lat == 0 && lon == 0))
         {
-            Lat = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
-            Lon = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
-        };
+            return null;
+        }
+
+        return new Gps { Lat = lat, Lon = lon };
+    }
+
+    /// <summary>A real place on Earth: finite, latitude within ±90 and longitude within ±180 (an EXIF fraction over zero gives infinity or NaN).</summary>
+    public static bool IsValidCoordinate(double lat, double lon)
+    {
+        return double.IsFinite(lat) && double.IsFinite(lon) && Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180;
     }
 }
