@@ -62,5 +62,5 @@ export function approximateLength(seconds: number): string {
     return 'menos de un minuto';
   }
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return minutes === 1 ? 'un minuto' : `${minutes} minutos`;
+  return minutes === 1 ? 'un minuto' : `unos ${minutes} minutos`;
 }

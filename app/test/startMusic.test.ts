@@ -31,6 +31,6 @@ describe('music for the start screen', () => {
   it('says the length the way a person would', () => {
     expect(approximateLength(30)).toBe('menos de un minuto');
     expect(approximateLength(70)).toBe('un minuto');
-    expect(approximateLength(136)).toBe('2 minutos');
+    expect(approximateLength(136)).toBe('unos 2 minutos');
   });
 });

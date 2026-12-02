@@ -79,6 +79,14 @@ public static class AudioTools
 
     public static string LibraryDirectory()
     {
-        return Environment.GetEnvironmentVariable("MUNINN_LIBRARY") ?? Path.Combine(Root(), "library");
+        // MUNINN_LIBRARY also names the photo library's database file: it only counts here when it is the folder of the sound library.
+        var own = Environment.GetEnvironmentVariable("MUNINN_AUDIO_LIBRARY");
+        if (!string.IsNullOrWhiteSpace(own))
+        {
+            return own;
+        }
+
+        var shared = Environment.GetEnvironmentVariable("MUNINN_LIBRARY");
+        return !string.IsNullOrWhiteSpace(shared) && File.Exists(Path.Combine(shared, "manifest.json")) ? shared : Path.Combine(Root(), "library");
     }
 }

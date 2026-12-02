@@ -317,7 +317,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           </Popover>
           <div className="flex items-center gap-5">
             <div className="flex flex-col items-end text-right text-sm" aria-live="polite">
-              {estimate !== null ? <p className="text-muted-foreground">Con estas fotos saldrá una película de unos {approximateLength(estimate)}.</p> : null}
+              {estimate !== null ? <p className="text-muted-foreground">Con estas fotos saldrá una película de {approximateLength(estimate)}.</p> : null}
               {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
             </div>
             <Button variant="primary" size="lg" disabled={!ready} onClick={create}>

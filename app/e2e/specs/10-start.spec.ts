@@ -93,7 +93,7 @@ test.describe('start screen: music, empty folder, recents', () => {
 
       await m.setDialogs({ folder: m.media.short });
       await m.page.getByRole('button', { name: 'Cambiar la carpeta de fotos' }).click();
-      await expect(m.page.getByText(/Con estas fotos saldrá una película de unos/)).toBeVisible({ timeout: 20000 });
+      await expect(m.page.getByText(/Con estas fotos saldrá una película de/)).toBeVisible({ timeout: 20000 });
 
       // Muninn's own music is offered at the same level as «Mis canciones»
       await expect(m.page.getByRole('radio', { name: 'Música de Muninn' })).toBeChecked();

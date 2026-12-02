@@ -25,11 +25,26 @@ export function useMusicLibrary(): MusicLibrary | null {
   const [library, setLibrary] = useState<MusicLibrary | null>(null);
   useEffect(() => {
     let alive = true;
-    rpc<MusicLibrary>('library.list', { kind: 'music' })
-      .promise.then((r) => alive && setLibrary(r))
-      .catch(() => alive && setLibrary({ installed: false, items: [], categories: [] }));
+    let timer: number | undefined;
+    // A busy machine can make the first call fail: ask again a few times before deciding the library is not there.
+    const load = (attempt: number): void => {
+      rpc<MusicLibrary>('library.list', { kind: 'music' })
+        .promise.then((r) => alive && setLibrary(r))
+        .catch(() => {
+          if (!alive) {
+            return;
+          }
+          if (attempt >= 3) {
+            setLibrary({ installed: false, items: [], categories: [] });
+          } else {
+            timer = window.setTimeout(() => load(attempt + 1), 1500);
+          }
+        });
+    };
+    load(0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
   }, []);
   return library;
