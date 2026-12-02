@@ -84,6 +84,9 @@ public static partial class Director
         public int Cells { get; set; }
         public int MaxCells { get; set; } = int.MaxValue;
         public int MinCells { get; set; } = 1;
+
+        /// <summary>Cells the shot would like before the film is fitted to the music; the fitting takes cells proportionally to it.</summary>
+        public double Wanted { get; set; }
         public bool IsVideo => Media.Kind == ClipKind.Video;
     }
 
@@ -308,7 +311,7 @@ public static partial class Director
             {
                 var songItems = sorted.GetRange(cursor, counts[i]);
                 cursor += counts[i];
-                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0));
+                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path))));
             }
 
             // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
@@ -638,7 +641,8 @@ public static partial class Director
         HashSet<string> lockedSources,
         Dictionary<string, VideoPlan> videoPlans,
         Prng rng,
-        double lead = 0)
+        double lead = 0,
+        Func<MediaItem, double>? importance = null)
     {
         var result = new List<Slot>();
         if (songItems.Count == 0)
@@ -662,11 +666,36 @@ public static partial class Director
             items = DropPhotos(items, cellCount, lockedSources);
         }
 
+        // Beat mode: with a bar grid every shot would be a whole number of bars (5,0 s or 7,5 s and nothing in between). When the song has enough
+        // beats, cut on the beat grid instead and let every shot hold a musical number of beats (see PhotoBeats).
+        var beatMode = false;
+        if (level == 0)
+        {
+            var beatGrid = Grid(analysis, 2, span, lead);
+            if (beatGrid.Count - 1 >= items.Count * 3)
+            {
+                beatMode = true;
+                grid = beatGrid;
+                cellCount = grid.Count - 1;
+                level = 2;
+            }
+        }
+
         var cellBars = level == 0 ? 1.0 : level == 1 ? 0.5 : 0.25;
         var cellLength = (span - lead) / cellCount;
         var bars = style.BarsFor(analysis.Bpm);
 
+        var isDown = new bool[grid.Count];
+        var downs = analysis.EffectiveDownbeats();
+        var tolerance = 0.25 * 60.0 / analysis.Bpm;
+        for (var g = 0; g < grid.Count; g++)
+        {
+            var near = BeatGrid.Nearest(downs, grid[g]);
+            isDown[g] = !double.IsNaN(near) && Math.Abs(near - grid[g]) <= tolerance;
+        }
+
         var list = new List<Item>();
+        var position = 0;
         foreach (var m in items)
         {
             var item = new Item { Media = m };
@@ -676,6 +705,16 @@ public static partial class Director
                 item.Cells = Math.Max(1, (int)Math.Round(segment / cellLength));
                 item.MaxCells = Math.Max(1, (int)Math.Floor(Math.Min(m.Duration, options.MaxVideoSegment * 1.5) / cellLength));
                 item.Cells = Math.Min(item.Cells, item.MaxCells);
+                item.Wanted = item.Cells;
+            }
+            else if (beatMode)
+            {
+                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height);
+                var beats = PhotoBeats(bars, stretch, importance?.Invoke(m) ?? 0.5, analysis, grid, isDown, Math.Min(position, grid.Count - 1), rng);
+                item.Wanted = beats;
+                item.Cells = (int)Math.Round(beats);
+                item.MinCells = Math.Max(3, (int)Math.Round(3 * Math.Min(stretch, 1.5)));
+                item.MaxCells = (int)Math.Ceiling(((4 * bars.Max) + 4) * stretch);
             }
             else
             {
@@ -683,12 +722,23 @@ public static partial class Director
                 var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height);
                 item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars * stretch / cellBars));
                 item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max * stretch / cellBars));
+                item.Wanted = item.Cells;
             }
 
+            position += item.Cells;
             list.Add(item);
         }
 
+        if (beatMode)
+        {
+            ScaleToSpan(list, cellCount);
+        }
+
         FitCells(list, cellCount, rng);
+        if (beatMode)
+        {
+            AlignToHalfBars(list, isDown);
+        }
 
         var index = 0;
         foreach (var item in list)
@@ -727,22 +777,166 @@ public static partial class Director
         return result.Take(keep).ToList();
     }
 
-    /// <summary>Adjust the per-item cell counts so they add up to exactly <paramref name="cellCount"/>.</summary>
+    /// <summary>How much a photo deserves to be held, 0..1 (0.5 without analysis): its quality, with a bonus for people.</summary>
+    private static double Importance(PhotoInsight? insight)
+    {
+        return insight is null ? 0.5 : Math.Clamp((InsightSelection.Score(insight) - 0.35) / 0.7, 0, 1);
+    }
+
+    /// <summary>
+    /// Beats a photo is held on the beat grid. Deterministic per seed, and musical rather than a fixed number of bars:
+    /// the range comes from the style (a bar is 4 beats, so 1-2 bars = 4-12 beats, 2-3 bars = 6-16), a draw inside it is moved towards
+    /// the long end for a good photo and towards the short end where the music is energetic, whole half-bars are preferred (even beat counts),
+    /// a shot that starts on a downbeat is, most of the time, stretched or shortened to end exactly on the next phrase end (every 8 bars) when
+    /// that is within reach (the phrase-end hold), and a panorama gets its time factor on top so it is never the first to be shortened.
+    /// </summary>
+    private static double PhotoBeats(
+        (int Min, int Max) bars,
+        double stretch,
+        double importance,
+        BeatAnalysis analysis,
+        List<double> grid,
+        bool[] isDown,
+        int position,
+        Prng rng)
+    {
+        var low = Math.Max(4, (4 * bars.Min) - 2);
+        var high = (4 * bars.Max) + 4;
+        var draw = rng.NextDouble();
+        var phrase = rng.NextDouble();
+        var energy = EnergyAt(analysis, grid[position]);
+        var u = Math.Clamp(draw + (0.35 * (importance - 0.5)) - (energy is { } e ? 0.3 * (e - 0.5) : 0), 0, 0.999);
+        var beats = low + (2 * (int)(u * (((high - low) / 2) + 1)));
+
+        // Downbeats counted from the start of the cut: every eighth one closes a phrase.
+        var bar = 0;
+        for (var g = 0; g < position && g < isDown.Length; g++)
+        {
+            if (isDown[g])
+            {
+                bar++;
+            }
+        }
+
+        if (position < isDown.Length && isDown[position] && phrase < 0.6)
+        {
+            var toPhrase = (8 - (bar % 8)) % 8 * 4;
+            if (toPhrase >= low && toPhrase <= high + 4)
+            {
+                beats = toPhrase;
+            }
+        }
+
+        return beats * stretch;
+    }
+
+    /// <summary>Energy of the song around <paramref name="t"/> (0..1 relative to its loudest point), or null without analysis data.</summary>
+    private static double? EnergyAt(BeatAnalysis analysis, double t)
+    {
+        if (analysis.Energy.Count == 0)
+        {
+            return null;
+        }
+
+        var max = analysis.Energy.Max(p => p.V);
+        if (max <= 0)
+        {
+            return null;
+        }
+
+        var nearest = analysis.Energy.OrderBy(p => Math.Abs(p.T - t)).First();
+        return nearest.V / max;
+    }
+
+    /// <summary>Scales the wanted beats of the photos so that, with the videos, they roughly fill the grid (the exact fit is done by <see cref="FitCells"/>).</summary>
+    private static void ScaleToSpan(List<Item> items, int cellCount)
+    {
+        var fixedCells = items.Where(i => i.IsVideo).Sum(i => i.Cells);
+        var wanted = items.Where(i => !i.IsVideo).Sum(i => i.Wanted);
+        if (wanted <= 0)
+        {
+            return;
+        }
+
+        var factor = Math.Clamp((cellCount - fixedCells) / wanted, 0.5, 2.0);
+        foreach (var item in items.Where(i => !i.IsVideo))
+        {
+            item.Wanted *= factor;
+            item.Cells = Math.Max(item.MinCells, (int)Math.Round(item.Wanted / 2) * 2);
+            item.MaxCells = Math.Max(item.MaxCells, (int)Math.Ceiling(item.Wanted * 1.5));
+        }
+    }
+
+    /// <summary>
+    /// Moves a cut that fell on a weak beat (1 or 3 of the bar counting from 0, i.e. not a downbeat or the middle of the bar) by at most two beats onto the nearest
+    /// strong one while both neighbours keep their limits, so the sum of cells does not change. Cuts on beat 3 are fine: that is what gives 6- and 10-beat shots.
+    /// </summary>
+    private static void AlignToHalfBars(List<Item> items, bool[] isDown)
+    {
+        var strong = new bool[isDown.Length];
+        var since = 0;
+        for (var g = 0; g < isDown.Length; g++)
+        {
+            since = isDown[g] ? 0 : since + 1;
+            strong[g] = since % 4 == 0 || since % 4 == 2;
+        }
+
+        var boundary = 0;
+        for (var i = 0; i < items.Count - 1; i++)
+        {
+            boundary += items[i].Cells;
+            if (boundary >= strong.Length || strong[boundary])
+            {
+                continue;
+            }
+
+            foreach (var shift in new[] { 1, -1, 2, -2 })
+            {
+                var target = boundary + shift;
+                if (target < 0 || target >= strong.Length || !strong[target])
+                {
+                    continue;
+                }
+
+                var left = items[i].Cells + shift;
+                var right = items[i + 1].Cells - shift;
+                if (left < items[i].MinCells || right < items[i + 1].MinCells || left > items[i].MaxCells || right > items[i + 1].MaxCells)
+                {
+                    continue;
+                }
+
+                items[i].Cells = left;
+                items[i + 1].Cells = right;
+                boundary = target;
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adjust the per-item cell counts so they add up to exactly <paramref name="cellCount"/>. Cells are taken from (or given to) the shot that is
+    /// furthest above (below) what it wanted in proportion, so a panorama or a held photo is not the first to be shortened.
+    /// </summary>
     private static void FitCells(List<Item> items, int cellCount, Prng rng)
     {
+        double Ratio(Item i)
+        {
+            return i.Cells / Math.Max(0.5, i.Wanted);
+        }
+
         var sum = items.Sum(i => i.Cells);
         var guard = 0;
         while (sum > cellCount && guard++ < 10000)
         {
-            var photos = items.Where(i => !i.IsVideo && i.Cells > 1).ToList();
+            var photos = items.Where(i => !i.IsVideo && i.Cells > i.MinCells).ToList();
             var pool = photos.Count > 0 ? photos : items.Where(i => i.Cells > 1).ToList();
             if (pool.Count == 0)
             {
                 break;
             }
 
-            var max = pool.Max(i => i.Cells);
-            var candidates = pool.Where(i => i.Cells == max).ToList();
+            var max = pool.Max(Ratio);
+            var candidates = pool.Where(i => Ratio(i) >= max - 1e-9).ToList();
             rng.Pick(candidates).Cells--;
             sum--;
         }
@@ -761,8 +955,8 @@ public static partial class Director
                 }
             }
 
-            var min = pool.Min(i => i.Cells);
-            var candidates = pool.Where(i => i.Cells == min).ToList();
+            var min = pool.Min(Ratio);
+            var candidates = pool.Where(i => Ratio(i) <= min + 1e-9).ToList();
             rng.Pick(candidates).Cells++;
             sum++;
         }
