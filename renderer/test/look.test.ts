@@ -8,7 +8,7 @@ describe('presets', () => {
     expect(PRESETS.length).toBeGreaterThanOrEqual(15);
     expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
     expect(new Set(PRESETS.map((p) => p.label)).size).toBe(PRESETS.length);
-    for (const name of ['Cálido', 'Película antigua', 'Blanco y negro', 'Sepia', 'Vívido', 'Matte', 'Verano', 'Invierno']) {
+    for (const name of ['Cálido', 'Película antigua', 'Blanco y negro', 'Sepia', 'Vívido', 'Mate', 'Verano', 'Invierno']) {
       expect(PRESETS.map((p) => p.label)).toContain(name);
     }
   });
