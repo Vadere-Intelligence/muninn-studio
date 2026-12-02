@@ -1,0 +1,71 @@
+import { Star, User } from 'lucide-react';
+import * as React from 'react';
+import { useEffect, useState } from 'react';
+import { faceCrop } from '@/lib/library';
+import { thumbnail } from '@/lib/media';
+import { fileUrl } from '@/lib/rpc';
+import { cn } from '@/lib/utils';
+
+/** The cached thumbnail of a photo or video as a loadable URL (null while it is being made). */
+export function useThumb(path: string | null, size = 360): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setUrl(null);
+    if (path) {
+      thumbnail(path, size)
+        .then((p) => alive && setUrl(fileUrl(p)))
+        .catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [path, size]);
+  return url;
+}
+
+/** Five stars. Pressing the star that is already lit takes the rating off. */
+export function Stars({ value, onChange, size = 'md', label = 'Estrellas' }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'md'; label?: string }): React.JSX.Element {
+  const px = size === 'sm' ? 'size-3.5' : 'size-5';
+  return (
+    <div role="group" aria-label={label} className="inline-flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          disabled={!onChange}
+          aria-label={`${n} ${n === 1 ? 'estrella' : 'estrellas'}`}
+          aria-pressed={value >= n}
+          onClick={() => onChange?.(value === n ? 0 : n)}
+          className={cn('grid place-items-center rounded-md p-0.5 transition-transform enabled:hover:scale-110 disabled:cursor-default', value >= n ? 'text-accent' : 'text-muted-foreground/60 enabled:hover:text-accent')}
+        >
+          <Star className={cn(px, value >= n && 'fill-current')} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The face of a person, cut out of one of their photos with CSS (no extra files). The picture's own shape is read once it has loaded. */
+export function FaceAvatar({ path, box, size = 44, className }: { path: string | null; box: { x: number; y: number; w: number; h: number } | null; size?: number; className?: string }): React.JSX.Element {
+  const url = useThumb(path, 480);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => setNatural(null), [url]);
+  const crop = box && natural ? faceCrop(box, natural.w, natural.h, size) : null;
+  return (
+    <span className={cn('relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-raised text-muted-foreground', className)} style={{ width: size, height: size }} aria-hidden="true">
+      {url && box ? (
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+          className={cn('absolute max-w-none transition-opacity', crop ? 'opacity-100' : 'opacity-0')}
+          style={crop ? { width: crop.width, height: crop.height, left: crop.left, top: crop.top } : { width: size, height: size }}
+        />
+      ) : (
+        <User className="size-1/2" />
+      )}
+    </span>
+  );
+}

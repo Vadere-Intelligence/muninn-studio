@@ -62,6 +62,9 @@ export class Muninn {
       MUNINN_SHADERS: path.join(userData, 'shaders'),
       MUNINN_FAKE_DRIVE: '1',
       MUNINN_BURN_DRYRUN: '1',
+      // the library and the camera-import folder of a spec are its own: nothing touches the real ones
+      MUNINN_LIBRARY: path.join(dir, 'library', 'library.db'),
+      MUNINN_IMPORT_DEST: path.join(dir, 'imported'),
       ...(opts.firstRun ? { MUNINN_FIRST_RUN: '1' } : {}),
       ...opts.env,
     };

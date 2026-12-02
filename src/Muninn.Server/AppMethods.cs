@@ -63,9 +63,11 @@ public sealed partial class AppMethods
     private readonly object _renderLock = new();
     private CancellationTokenSource? _render;
 
-    public AppMethods(string cacheDir)
+    /// <param name="libraryPath">The library database file (<c>--library</c>); null falls back to <c>MUNINN_LIBRARY</c> and then to <c>~/.local/share/muninn/library.db</c>.</param>
+    public AppMethods(string cacheDir, string? libraryPath = null)
     {
         _cacheDir = cacheDir;
+        _libraryOption = libraryPath;
         Muninn.Core.Media.RawDeveloper.CacheDirectory = Path.Combine(cacheDir, "raw");
         _aiCache = Path.Combine(cacheDir, "analysis");
         Directory.CreateDirectory(cacheDir);
@@ -97,6 +99,7 @@ public sealed partial class AppMethods
         RegisterBurn(rpc);
         RegisterAudio(rpc);
         RegisterTracking(rpc);
+        RegisterLibrary(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }
 

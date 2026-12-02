@@ -1,0 +1,575 @@
+using System.Globalization;
+using System.Text;
+using Muninn.Analysis.Library;
+using Muninn.Core.Library;
+
+namespace Muninn.Server;
+
+public sealed record LibraryPathParams(string Path);
+
+public sealed record LibraryScanParams(string? Folder = null, bool Index = true);
+
+public sealed record LibraryQueryParams(LibraryFilter? Filter = null);
+
+public sealed record LibraryIdParams(long Id);
+
+public sealed record LibraryRateParams(List<long> Ids, int Rating);
+
+public sealed record LibraryTagParams(List<long> Ids, List<string>? Add = null, List<string>? Remove = null);
+
+public sealed record LibraryNameParams(long Id, string? Name);
+
+/// <param name="Kind"><c>manual</c> (a list of photos) or <c>smart</c> (a saved filter).</param>
+public sealed record LibraryAlbumCreateParams(string Name, string Kind = "manual", List<long>? Ids = null, LibraryFilter? Filter = null);
+
+public sealed record LibraryAlbumUpdateParams(long Id, string? Name = null, LibraryFilter? Filter = null, List<long>? Add = null, List<long>? Remove = null);
+
+/// <param name="Ids">The photos, or leave it out and give <paramref name="AlbumId"/> or a <paramref name="Filter"/>.</param>
+public sealed record LibraryStageParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, string? Name = null);
+
+public sealed record ImportDevicesParams(bool Files = true);
+
+public sealed record ImportStartParams(string DeviceId, string? Destination = null, bool OnlyNew = true);
+
+public sealed record ImportDestinationParams(string? Path = null);
+
+public sealed record ScanStartParams(string? Device = null, string? Destination = null);
+
+/// <summary>Persistent library (<c>library.*</c>) and import from cameras, phones and scanners (<c>import.*</c>, <c>scan.*</c>). Documented in docs/APP_API.md.</summary>
+public sealed partial class AppMethods
+{
+    private readonly string? _libraryOption;
+    private LibraryStore? _library;
+    private readonly object _libraryGate = new();
+    private LibrarySearch? _librarySearch;
+
+    private readonly object _scanGate = new();
+    private CancellationTokenSource? _scanCts;
+    private Task? _scanTask;
+    private (string Stage, int Done, int Total) _scanState = ("idle", 0, 0);
+
+    private string LibraryFile => LibraryPaths.DatabasePath(_libraryOption);
+
+    /// <summary>The library, created on first use (a write or an explicit add).</summary>
+    private LibraryStore Library
+    {
+        get
+        {
+            lock (_libraryGate)
+            {
+                return _library ??= new LibraryStore(LibraryFile);
+            }
+        }
+    }
+
+    /// <summary>The library when its file already exists: the app asks for it on every start, and a machine that never used the library should not get an empty database for it.</summary>
+    private LibraryStore? LibraryIfAny
+    {
+        get
+        {
+            lock (_libraryGate)
+            {
+                if (_library is not null)
+                {
+                    return _library;
+                }
+
+                return File.Exists(LibraryFile) ? _library = new LibraryStore(LibraryFile) : null;
+            }
+        }
+    }
+
+    private LibrarySearch Searching => _librarySearch ??= new LibrarySearch();
+
+    private void RegisterLibrary(RpcDispatcher rpc)
+    {
+        rpc.Register("library.status", LibraryStatus);
+        rpc.Register("library.addFolder", LibraryAddFolder);
+        rpc.Register("library.removeFolder", LibraryRemoveFolder);
+        rpc.Register("library.scan", LibraryScan);
+        rpc.Register("library.query", LibraryQuery);
+        rpc.Register("library.facets", LibraryFacets);
+        rpc.Register("library.item", LibraryItem);
+        rpc.Register("library.rate", LibraryRate);
+        rpc.Register("library.tag", LibraryTag);
+        rpc.Register("library.namePerson", LibraryNamePerson);
+        rpc.Register("library.hidePerson", LibraryHidePerson);
+        rpc.Register("library.albumCreate", LibraryAlbumCreate);
+        rpc.Register("library.albumUpdate", LibraryAlbumUpdate);
+        rpc.Register("library.albumDelete", LibraryAlbumDelete);
+        rpc.Register("library.stage", LibraryStage);
+        rpc.Register("import.devices", ImportDevices);
+        rpc.Register("import.start", ImportStart);
+        rpc.Register("import.destination", ImportDestination);
+        rpc.Register("scan.devices", ScanDevices);
+        rpc.Register("scan.start", ScanStart);
+    }
+
+    // ---------- status and folders ----------
+
+    private Task<object?> LibraryStatus(RpcContext ctx)
+    {
+        var store = LibraryIfAny;
+        (string Stage, int Done, int Total) state;
+        bool running;
+        lock (_scanGate)
+        {
+            state = _scanState;
+            running = _scanTask is { IsCompleted: false };
+        }
+
+        return Task.FromResult<object?>(new
+        {
+            path = LibraryFile,
+            exists = store is not null,
+            folders = store?.Folders() ?? Array.Empty<LibraryFolder>(),
+            counts = store?.Counts() ?? new LibraryCounts(0, 0, 0, 0, 0, 0, 0, 0, 0),
+            scan = new { running, stage = running ? state.Stage : "idle", done = state.Done, total = state.Total },
+            aiAvailable = LibraryIndexer.AiAvailable,
+            textModel = Searching.TextModel,
+            importDestination = ImportRoot(store),
+        });
+    }
+
+    private Task<object?> LibraryAddFolder(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryPathParams>();
+        if (!Directory.Exists(p.Path))
+        {
+            throw new RpcException(-32602, $"La carpeta no existe: {p.Path}");
+        }
+
+        var id = Library.AddFolder(p.Path);
+        return Task.FromResult<object?>(new { id, folders = Library.Folders() });
+    }
+
+    private Task<object?> LibraryRemoveFolder(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryPathParams>();
+        var removed = LibraryIfAny?.RemoveFolder(p.Path) ?? false;
+        return Task.FromResult<object?>(new { removed, folders = LibraryIfAny?.Folders() ?? Array.Empty<LibraryFolder>() });
+    }
+
+    // ---------- scan and index ----------
+
+    /// <summary>
+    /// <c>library.scan</c>: looks at the watched folders (all, or one) for new, changed and missing files, then indexes what is pending in the background:
+    /// capture dates, places, the CLIP embedding and the faces. One scan at a time (a second call returns <c>running: true</c> at once). The request
+    /// lasts until the work is done and can be cancelled; <c>library.status</c> shows the progress meanwhile.
+    /// </summary>
+    private async Task<object?> LibraryScan(RpcContext ctx)
+    {
+        var p = ctx.Params.ValueKind is System.Text.Json.JsonValueKind.Object ? ctx.Get<LibraryScanParams>() : new LibraryScanParams();
+        var store = LibraryIfAny;
+        if (store is null)
+        {
+            return new { running = false, added = 0, changed = 0, missing = 0, indexed = 0, folders = 0 };
+        }
+
+        var folders = store.Folders().Where(f => p.Folder is null || string.Equals(f.Path.TrimEnd('/'), p.Folder.TrimEnd('/'), StringComparison.Ordinal)).ToList();
+        if (folders.Count == 0)
+        {
+            return new { running = false, added = 0, changed = 0, missing = 0, indexed = 0, folders = 0 };
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancellation);
+        TaskCompletionSource done;
+        lock (_scanGate)
+        {
+            if (_scanTask is { IsCompleted: false })
+            {
+                return new { running = true, added = 0, changed = 0, missing = 0, indexed = 0, folders = folders.Count };
+            }
+
+            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _scanTask = done.Task;
+            _scanCts = cts;
+            _scanState = ("scanning", 0, folders.Count);
+        }
+
+        void Report(string stage, int doneCount, int total, string? current)
+        {
+            lock (_scanGate)
+            {
+                _scanState = (stage, doneCount, total);
+            }
+
+            ctx.Notify("progress", new { requestId = ctx.Id, task = "library", stage, done = doneCount, total, current });
+        }
+
+        try
+        {
+            int added = 0, changed = 0, missing = 0;
+            for (var i = 0; i < folders.Count; i++)
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                Report("scanning", i, folders.Count, folders[i].Path);
+                var r = await Task.Run(() => store.ScanFolder(folders[i].Id, cts.Token), cts.Token).ConfigureAwait(false);
+                added += r.Added;
+                changed += r.Changed;
+                missing += r.Missing;
+            }
+
+            var indexed = 0;
+            if (p.Index)
+            {
+                using var indexer = new LibraryIndexer(store, _aiCache);
+                var result = await Task.Run(() => indexer.Run(pr => Report(pr.Stage, pr.Done, pr.Total, pr.Current), cts.Token), cts.Token).ConfigureAwait(false);
+                indexed = result.Metadata + result.Analysed;
+            }
+
+            Report("done", 1, 1, null);
+            return new { running = false, added, changed, missing, indexed, folders = folders.Count };
+        }
+        finally
+        {
+            lock (_scanGate)
+            {
+                _scanState = ("idle", 0, 0);
+                _scanCts = null;
+            }
+
+            done.TrySetResult();
+        }
+    }
+
+    // ---------- query ----------
+
+    private Task<object?> LibraryQuery(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryQueryParams>();
+        var filter = p.Filter ?? new LibraryFilter();
+        var store = LibraryIfAny;
+        if (store is null)
+        {
+            return Task.FromResult<object?>(new { items = Array.Empty<LibraryRow>(), total = 0, english = (string?)null, contentSearch = false, textModel = Searching.TextModel, unindexed = 0, understood = Array.Empty<string>() });
+        }
+
+        LibrarySearchResult result;
+        if (filter.AlbumId is { } albumId && store.Album(albumId) is { } album)
+        {
+            result = Searching.RunAlbum(store, album, filter with { AlbumId = null }, ctx.Cancellation);
+        }
+        else
+        {
+            result = Searching.Run(store, filter, ctx.Cancellation);
+        }
+
+        return Task.FromResult<object?>(new { items = result.Rows, total = result.Rows.Count, english = result.English, contentSearch = result.ContentSearch, textModel = result.TextModel, unindexed = result.Unindexed, understood = result.Understood });
+    }
+
+    private Task<object?> LibraryFacets(RpcContext ctx)
+    {
+        var store = LibraryIfAny;
+        if (store is null)
+        {
+            return Task.FromResult<object?>(new { places = Array.Empty<LibraryCount>(), tags = Array.Empty<LibraryCount>(), years = Array.Empty<LibraryCount>(), people = Array.Empty<LibraryPerson>(), albums = Array.Empty<LibraryAlbum>() });
+        }
+
+        return Task.FromResult<object?>(new { places = store.PlaceCounts(), tags = store.TagCounts(), years = store.YearCounts(), people = store.People(), albums = store.Albums() });
+    }
+
+    private Task<object?> LibraryItem(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryIdParams>();
+        var detail = LibraryIfAny?.Detail(p.Id) ?? throw new RpcException(-32602, "Esa foto ya no está en la biblioteca.");
+        return Task.FromResult<object?>(new { item = detail });
+    }
+
+    // ---------- stars, tags, people ----------
+
+    private Task<object?> LibraryRate(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryRateParams>();
+        if (p.Rating is < 0 or > 5)
+        {
+            throw new RpcException(-32602, "Las estrellas van de 0 a 5.");
+        }
+
+        return Task.FromResult<object?>(new { updated = Library.SetRating(p.Ids, p.Rating) });
+    }
+
+    private Task<object?> LibraryTag(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryTagParams>();
+        Library.ChangeTags(p.Ids, p.Add ?? new List<string>(), p.Remove ?? new List<string>());
+        return Task.FromResult<object?>(new { tags = Library.TagCounts() });
+    }
+
+    /// <summary>
+    /// <c>library.namePerson</c>: gives a face cluster a name. From then on every photo of that face, already in the library or added later, is that
+    /// person. A name that already belongs to somebody joins the two (the surviving id is returned).
+    /// </summary>
+    private Task<object?> LibraryNamePerson(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryNameParams>();
+        var id = Library.NamePerson(p.Id, p.Name);
+        if (!string.IsNullOrWhiteSpace(p.Name))
+        {
+            // faces that were waiting for somebody to look like (the unassigned ones) may now be recognised
+            Muninn.Analysis.Library.PeopleMatcher.MatchKnown(Library);
+        }
+
+        return Task.FromResult<object?>(new { id, people = Library.People() });
+    }
+
+    private Task<object?> LibraryHidePerson(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryIdParams>();
+        Library.HidePerson(p.Id);
+        return Task.FromResult<object?>(new { people = Library.People() });
+    }
+
+    // ---------- albums ----------
+
+    private Task<object?> LibraryAlbumCreate(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryAlbumCreateParams>();
+        if (string.IsNullOrWhiteSpace(p.Name))
+        {
+            throw new RpcException(-32602, "Ponle un nombre al álbum.");
+        }
+
+        if (p.Kind is not ("manual" or "smart"))
+        {
+            throw new RpcException(-32602, "Un álbum es manual o inteligente.");
+        }
+
+        var id = Library.CreateAlbum(p.Name, p.Kind, p.Filter, p.Ids);
+        return Task.FromResult<object?>(new { id, albums = Library.Albums() });
+    }
+
+    private Task<object?> LibraryAlbumUpdate(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryAlbumUpdateParams>();
+        Library.UpdateAlbum(p.Id, p.Name, p.Filter, p.Add, p.Remove);
+        return Task.FromResult<object?>(new { albums = Library.Albums() });
+    }
+
+    private Task<object?> LibraryAlbumDelete(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryIdParams>();
+        Library.DeleteAlbum(p.Id);
+        return Task.FromResult<object?>(new { albums = Library.Albums() });
+    }
+
+    // ---------- «Nueva película desde…» ----------
+
+    /// <summary>
+    /// <c>library.stage</c>: puts the chosen photos (a selection, an album or a filter) in one folder of links, in capture order, so the app can start a
+    /// new film exactly as if the user had dropped that folder (<c>project.new</c> takes a folder). Nothing is copied.
+    /// </summary>
+    private Task<object?> LibraryStage(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryStageParams>();
+        var store = LibraryIfAny ?? throw new RpcException(-32602, "La biblioteca está vacía.");
+        List<LibraryRow> rows;
+        string name = p.Name ?? "Selección";
+        if (p.Ids is { Count: > 0 })
+        {
+            var wanted = p.Ids.ToHashSet();
+            rows = store.Query(new LibraryFilter { Sort = "date-asc" }).Where(r => wanted.Contains(r.Id)).ToList();
+        }
+        else if (p.AlbumId is { } albumId && store.Album(albumId) is { } album)
+        {
+            rows = Searching.RunAlbum(store, album, new LibraryFilter { Sort = "date-asc" }, ctx.Cancellation).Rows.ToList();
+            name = p.Name ?? album.Name;
+        }
+        else if (p.Filter is { } filter)
+        {
+            rows = Searching.Run(store, filter with { Sort = "date-asc" }, ctx.Cancellation).Rows.OrderBy(r => r.TakenAt).ToList();
+        }
+        else
+        {
+            throw new RpcException(-32602, "Elige fotos, un álbum o un filtro.");
+        }
+
+        rows = rows.Where(r => File.Exists(r.Path)).ToList();
+        if (rows.Count == 0)
+        {
+            throw new RpcException(-32602, "No hay ninguna foto que se pueda usar.");
+        }
+
+        var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
+        var folder = Path.Combine(root, Slug(name));
+        RebuildStaging(folder, rows);
+        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name });
+    }
+
+    private static string Slug(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in name.Trim())
+        {
+            sb.Append(char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' ? c : '-');
+        }
+
+        var slug = sb.ToString().Trim(' ', '-', '.');
+        return slug.Length == 0 ? "Selección" : slug.Length > 60 ? slug[..60].TrimEnd() : slug;
+    }
+
+    private static void RebuildStaging(string folder, IReadOnlyList<LibraryRow> rows)
+    {
+        if (Directory.Exists(folder))
+        {
+            // only a folder made by an earlier staging (links only) is emptied; anything else is somebody's folder
+            var entries = new DirectoryInfo(folder).GetFileSystemInfos();
+            if (entries.Any(e => e.LinkTarget is null))
+            {
+                folder += "-" + DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                foreach (var e in entries)
+                {
+                    e.Delete();
+                }
+            }
+        }
+
+        Directory.CreateDirectory(folder);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var n = 0;
+        foreach (var row in rows)
+        {
+            var file = Path.GetFileName(row.Path);
+            var linkName = used.Add(file) ? file : $"{++n:D3}-{file}";
+            used.Add(linkName);
+            File.CreateSymbolicLink(Path.Combine(folder, linkName), row.Path);
+        }
+    }
+
+    // ---------- import from camera, phone, card and scanner ----------
+
+    private string ImportRoot(LibraryStore? store)
+    {
+        var env = Environment.GetEnvironmentVariable(LibraryPaths.ImportEnv);
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            return Path.GetFullPath(env);
+        }
+
+        var saved = store?.GetSetting("importDestination");
+        return string.IsNullOrWhiteSpace(saved) ? LibraryPaths.DefaultImportDestination() : saved;
+    }
+
+    private Task<object?> ImportDestination(RpcContext ctx)
+    {
+        if (ctx.Params.ValueKind is System.Text.Json.JsonValueKind.Object)
+        {
+            var p = ctx.Get<ImportDestinationParams>();
+            if (!string.IsNullOrWhiteSpace(p.Path))
+            {
+                if (!Path.IsPathRooted(p.Path))
+                {
+                    throw new RpcException(-32602, "Elige una carpeta completa, por ejemplo /home/tu-usuario/Imágenes/Muninn.");
+                }
+
+                Library.SetSetting("importDestination", Path.GetFullPath(p.Path));
+            }
+        }
+
+        return Task.FromResult<object?>(new { destination = ImportRoot(LibraryIfAny) });
+    }
+
+    /// <summary>
+    /// <c>import.devices</c>: cameras, phones and cards that are mounted, with how many photos and videos are new since the last import.
+    /// </summary>
+    private async Task<object?> ImportDevices(RpcContext ctx)
+    {
+        var imported = LibraryIfAny?.ImportedKeys() ?? new HashSet<string>(StringComparer.Ordinal);
+        var devices = new List<object>();
+        foreach (var device in await Task.Run(() => CameraImport.Detect(), ctx.Cancellation).ConfigureAwait(false))
+        {
+            ctx.Cancellation.ThrowIfCancellationRequested();
+            var files = await Task.Run(() => CameraImport.ListFiles(device, imported, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            var fresh = files.Where(f => f.IsNew).ToList();
+            devices.Add(new
+            {
+                id = device.Id,
+                name = device.Name,
+                kind = device.Kind,
+                path = device.Path,
+                total = files.Count,
+                @new = fresh.Count,
+                newBytes = fresh.Sum(f => f.Size),
+                sample = (fresh.Count > 0 ? fresh : files).Where(f => MediaSample(f.Name)).Take(8).Select(f => f.Path).ToList(),
+            });
+        }
+
+        return new { devices, destination = ImportRoot(LibraryIfAny), gphoto2 = false };
+    }
+
+    /// <summary><c>scan.devices</c>: the scanners SANE finds (asking SANE can take several seconds, so it is not part of <c>import.devices</c>). <c>supported</c> is false when <c>scanimage</c> is not installed.</summary>
+    private async Task<object?> ScanDevices(RpcContext ctx)
+    {
+        var supported = ScannerSupport.Available || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ScannerSupport.FakeScannerEnv));
+        var scanners = await ScannerSupport.ListAsync(ctx.Cancellation).ConfigureAwait(false);
+        return new { supported, devices = scanners };
+    }
+
+    private static bool MediaSample(string name) => Muninn.Core.Media.MediaProbe.IsPhoto(name);
+
+    /// <summary>
+    /// <c>import.start</c>: copies what is new on the device into <c>&lt;destination&gt;/AAAA-MM-DD</c>, skips what was imported before and what is already
+    /// there (same content), reports <c>progress</c> (<c>task: "import"</c>) and watches the destination from the library.
+    /// </summary>
+    private async Task<object?> ImportStart(RpcContext ctx)
+    {
+        var p = ctx.Get<ImportStartParams>();
+        var device = CameraImport.Detect().FirstOrDefault(d => d.Id == p.DeviceId) ?? throw new RpcException(-32602, "No encuentro ese dispositivo. ¿Sigue conectado?");
+        var store = Library;
+        var root = string.IsNullOrWhiteSpace(p.Destination) ? ImportRoot(store) : Path.GetFullPath(p.Destination);
+        var folder = CameraImport.DatedFolder(root, DateTime.Now);
+        ctx.Notify("progress", new { requestId = ctx.Id, task = "import", stage = "listing", done = 0, total = 0, current = device.Name });
+        var imported = store.ImportedKeys();
+        var files = await Task.Run(() => CameraImport.ListFiles(device, imported, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        var todo = p.OnlyNew ? files.Where(f => f.IsNew).ToList() : files.ToList();
+        var result = await Task.Run(
+            () => CameraImport.Copy(
+                todo,
+                folder,
+                (key, hash) => store.WasImported(key, hash),
+                (file, hash, dest) => store.MarkImported(file.Key, hash, dest),
+                pr => ctx.Notify("progress", new { requestId = ctx.Id, task = "import", stage = "copying", done = pr.Done, total = pr.Total, current = pr.Current, bytes = pr.Bytes }),
+                ctx.Cancellation),
+            ctx.Cancellation).ConfigureAwait(false);
+
+        var folderId = store.AddFolder(root);
+        store.ScanFolder(folderId, ctx.Cancellation);
+        ctx.Notify("progress", new { requestId = ctx.Id, task = "import", stage = "done", done = todo.Count, total = todo.Count });
+        return new { destination = result.Destination, root, copied = result.Copied, skipped = result.Skipped, duplicates = result.Duplicates, failed = result.Failed, bytes = result.Bytes, files = result.Files };
+    }
+
+    /// <summary><c>scan.start</c>: scans one page with SANE into the import folder and adds it to the library.</summary>
+    private async Task<object?> ScanStart(RpcContext ctx)
+    {
+        var p = ctx.Params.ValueKind is System.Text.Json.JsonValueKind.Object ? ctx.Get<ScanStartParams>() : new ScanStartParams();
+        var devices = await ScannerSupport.ListAsync(ctx.Cancellation).ConfigureAwait(false);
+        if (devices.Count == 0)
+        {
+            throw new RpcException(-32000, ScannerSupport.Available
+                ? "No encuentro ningún escáner. Enciéndelo, conéctalo y vuelve a probar."
+                : "Este equipo no tiene SANE instalado. Instala el paquete «sane» (en Arch: sudo pacman -S sane) para usar el escáner.");
+        }
+
+        var device = devices.FirstOrDefault(d => d.Id == p.Device) ?? devices[0];
+        var store = Library;
+        var root = string.IsNullOrWhiteSpace(p.Destination) ? ImportRoot(store) : Path.GetFullPath(p.Destination);
+        var folder = Path.Combine(root, "Escaneos");
+        ctx.Notify("progress", new { requestId = ctx.Id, task = "import", stage = "scanning", done = 0, total = 1, current = device.Name });
+        string file;
+        try
+        {
+            file = await ScannerSupport.ScanAsync(device.Id, folder, ctx.Cancellation).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            throw new RpcException(-32000, ex.Message);
+        }
+
+        var folderId = store.AddFolder(root);
+        store.ScanFolder(folderId, ctx.Cancellation);
+        return new { path = file, device = device.Name };
+    }
+}
