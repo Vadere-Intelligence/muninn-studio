@@ -82,11 +82,11 @@ public static class SubtitleLayer
                 return item with
                 {
                     Font = "Cormorant Garamond",
-                    Weight = 600,
+                    Weight = 700,
                     Italic = true,
-                    Size = size * 1.12,
-                    Tracking = 0.04,
-                    Shadow = 0.8,
+                    Size = size * 1.15,
+                    Tracking = 0.03,
+                    Shadow = 1,
                     Animation = new TextAnimation { In = "fade", InSeconds = 0.35, Out = "fade", OutSeconds = 0.35 },
                 };
             case "karaoke":

@@ -212,6 +212,7 @@ if (want('subs')) {
   await s.settle('burn');
   const first = await page.getByLabel('Segundo de entrada').first().inputValue();
   const at = Number(first) + 0.9;
+  globalThis.cueFrame = at;
   for (const preset of ['Clásico', 'Caja', 'Karaoke', 'Cine']) {
     await page.getByRole('radio', { name: preset, exact: true }).click();
     await s.settle(`style ${preset}`);
@@ -251,13 +252,14 @@ if (want('formats')) {
     { label: 'AVI (Xvid)', ext: 'avi', custom: 'AVI (Xvid) (.avi)' },
   ];
   for (const run of runs) {
+   try {
     const file = path.join(exportDir, `film-${run.ext}-${run.label.replace(/\W+/g, '')}.${run.ext}`);
     await saveTo(file);
     await page.getByRole('button', { name: 'Exportar' }).click();
     await page.waitForTimeout(600);
     if (run.custom) {
       await page.getByRole('radio', { name: /Personalizado/ }).click();
-      await page.getByRole('radio', { name: 'HD' }).or(page.getByRole('button', { name: 'HD' })).first().click().catch(() => undefined);
+      await page.getByRole('radio', { name: 'HD', exact: true }).click();
       await page.getByLabel('Tipo de archivo').selectOption({ label: run.custom });
       if (run.label === 'MKV') {
         await s.shots4('07-export-custom-format');
@@ -270,10 +272,15 @@ if (want('formats')) {
     await page.getByText('Tu película está lista').waitFor({ timeout: 900000 });
     note(`export ${run.label}: ${((Date.now() - t) / 1000).toFixed(1)} s, ${(existsSync(file) ? statSync(file).size / 1e6 : 0).toFixed(1)} MB`);
     note(`  ffprobe ${run.label}: ${probe(file)}`);
-    frame(file, 4, `frame-${run.ext}-${run.label.replace(/\W+/g, '')}.png`);
+    frame(file, globalThis.cueFrame ?? 4, `frame-${run.ext}-${run.label.replace(/\W+/g, '')}.png`);
     check(`${run.label} file exists`, existsSync(file) && statSync(file).size > 10000);
     await page.getByRole('button', { name: 'Cerrar' }).first().click();
     await page.waitForTimeout(500);
+   } catch (e) {
+    check(`export ${run.label}`, false, String(e.message).split('\n')[0]);
+    await s.shot(`99-fail-${run.ext}-1280x720`);
+    await page.keyboard.press('Escape');
+   }
   }
 }
 
@@ -287,7 +294,7 @@ if (want('vertical')) {
   await page.getByRole('button', { name: 'Elegir dónde guardar' }).click();
   await page.getByText('Tu película está lista').waitFor({ timeout: 900000 });
   note(`  ffprobe vertical: ${probe(file)}`);
-  for (const at of [1.5, 3, 5]) {
+  for (const at of [globalThis.cueFrame ?? 3, (globalThis.cueFrame ?? 3) + 0.4]) {
     frame(file, at, `frame-vertical-${at}.png`);
   }
   await page.getByRole('button', { name: 'Cerrar' }).first().click();
