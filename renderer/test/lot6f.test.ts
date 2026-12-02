@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { encoderArgs } from '../src/host/encoder.js';
 import { type RenderPlan } from '../src/plan.js';
@@ -38,7 +42,7 @@ describe('HDR10 encoder arguments', () => {
     expect(() => encoderArgs(plan(1920, 1080), 'o.mp4', undefined, 18, 'h264', true)).toThrow(/hevc/);
     const sdr = encoderArgs(plan(1920, 1080), 'o.mp4', undefined, 18, 'hevc').join(' ');
     expect(sdr).toContain('-color_trc bt709');
-    expect(sdr).toContain('scale=out_color_matrix=bt709:out_range=tv,format=yuv420p');
+    expect(sdr).toContain('scale=out_color_matrix=bt709:out_range=tv,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv,format=yuv420p');
     expect(sdr).not.toContain('smpte2084');
   });
 
@@ -61,4 +65,29 @@ describe('safe area per canvas', () => {
     expect((wide.y + wide.h) / 1080).toBeCloseTo(0.93, 3);
     expect(wide.x / 1920).toBeCloseTo(0.06, 3);
   });
+});
+
+describe('colour tags of the exported MP4 (RB-30)', () => {
+  const probe = (file: string): string =>
+    spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_transfer,color_primaries,color_range', '-of', 'default=nw=1', file], { encoding: 'utf8' }).stdout;
+
+  for (const codec of ['h264', 'hevc']) {
+    it(`an SDR ${codec} export says bt709 in the file, not only in the command line`, () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muninn-tags-'));
+      try {
+        const out = path.join(dir, 'o.mp4');
+        const frame = Buffer.alloc(64 * 48 * 4, 128);
+        const args = encoderArgs(plan(64, 48), out, undefined, 30, codec).map((a) => (a === 'medium' ? 'ultrafast' : a));
+        const r = spawnSync('ffmpeg', args, { input: Buffer.concat([frame, frame, frame, frame, frame]) });
+        expect(r.status).toBe(0);
+        const tags = probe(out);
+        expect(tags).toContain('color_transfer=bt709');
+        expect(tags).toContain('color_primaries=bt709');
+        expect(tags).toContain('color_space=bt709');
+        expect(tags).toContain('color_range=tv');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });

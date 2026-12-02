@@ -34,6 +34,12 @@ export const HDR10_CONVERT =
 export const HDR10_X265 =
   'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:range=limited:hdr10=1:hdr10-opt=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=203,100';
 
+/**
+ * SDR: BT.709 limited range. The final setparams puts the colour tags on the frames themselves: the -color_* output options alone leave the
+ * transfer and primaries "unknown" in the MP4 (the encoders read them from the frames), and some players and TVs then guess wrong.
+ */
+export const SDR_CONVERT = 'vflip,scale=out_color_matrix=bt709:out_range=tv,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv';
+
 /** ffmpeg arguments that encode raw RGBA frames from stdin (bottom-up rows) into a video-only MP4 (H.264 or HEVC). */
 export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefined, crf: number, codec: string = 'h264', hdr: boolean = false): string[] {
   const rate = `${plan.fps.num}/${plan.fps.den}`;
@@ -48,7 +54,7 @@ export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefine
     '-v', 'error', '-y',
     '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${plan.width}x${plan.height}`, '-framerate', rate, '-i', '-',
   ];
-  const convert = hdr ? HDR10_CONVERT : 'vflip,scale=out_color_matrix=bt709:out_range=tv';
+  const convert = hdr ? HDR10_CONVERT : SDR_CONVERT;
   // 10-bit surfaces for HDR10, 8-bit for everything else
   const sw = hdr ? 'yuv420p10le' : 'yuv420p';
   const vaapiFormat = hdr ? 'p010' : 'nv12';
