@@ -198,7 +198,7 @@ public static class TimelineResolver
                 continue;
             }
 
-            plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item });
+            plan.Texts.Add(new PlanText { Id = item.Id, StartFrame = first, Frames = frames, Item = item with { Path = BakePath(item.Track, clips, startFrames, first, frames, output) } });
         }
 
         foreach (var overlay in film.Overlays)
@@ -225,11 +225,31 @@ public static class TimelineResolver
                 Asset = asset?.Path ?? string.Empty,
                 AssetWidth = asset?.Width ?? overlay.SourceWidth,
                 AssetHeight = asset?.Height ?? overlay.SourceHeight,
-                Item = overlay,
+                Item = overlay with { Path = BakePath(overlay.Track, clips, startFrames, first, frames, output) },
             });
         }
 
         return plan;
+    }
+
+    /// <summary>The path of an item that follows an object (null when it does not, or when the scene it follows is gone).</summary>
+    private static List<TrackPoint>? BakePath(TrackSpec? track, IReadOnlyList<Clip> clips, int[] startFrames, int firstFrame, int frames, OutputSettings output)
+    {
+        if (track is null || string.IsNullOrEmpty(track.ClipId))
+        {
+            return null;
+        }
+
+        for (var i = 0; i < clips.Count; i++)
+        {
+            if (clips[i].Id == track.ClipId)
+            {
+                var fps = output.Fps.Value;
+                return Tracking.TrackBaker.Bake(track, clips[i], (firstFrame - startFrames[i]) / fps, frames, fps, output.Width, output.Height);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Key under which the media of an overlay is looked up (see <see cref="Resolve"/>).</summary>
@@ -328,6 +348,19 @@ public static class TimelineResolver
     {
         var t = frames <= 1 ? 1.0 : Math.Clamp((double)localFrame / (frames - 1), 0, 1);
         var e = Ease(kb.Easing, t);
+        if (kb.Via is { Count: > 0 } via)
+        {
+            // From, the waypoints and To split the eased time into equal parts.
+            var points = new List<Rect>(via.Count + 2) { kb.From };
+            points.AddRange(via);
+            points.Add(kb.To);
+            var scaled = e * (points.Count - 1);
+            var i = Math.Min(points.Count - 2, (int)Math.Floor(scaled));
+            var k = scaled - i;
+            var (a, b) = (points[i], points[i + 1]);
+            return new Rect(a.X + ((b.X - a.X) * k), a.Y + ((b.Y - a.Y) * k), a.W + ((b.W - a.W) * k), a.H + ((b.H - a.H) * k));
+        }
+
         return new Rect(
             kb.From.X + ((kb.To.X - kb.From.X) * e),
             kb.From.Y + ((kb.To.Y - kb.From.Y) * e),

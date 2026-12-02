@@ -1,6 +1,7 @@
 // Text layer: layout, animation and drawing of TextItems onto a 2D canvas. One code path for the live preview, the export and the thumbnails,
 // and pure functions of (item, size, time): the same frame always gives the same pixels.
 import { ease, textLayout, type ActiveText, type TextItem } from './plan.js';
+import { withTrackedPosition } from './track.js';
 
 export interface Rect {
   x: number;
@@ -187,8 +188,10 @@ export function layoutText(ctx: Ctx2D, item: TextItem, width: number, height: nu
   const outerHeight = blockHeight + pad * 2;
 
   // Anchor: X is the left edge, the centre or the right edge of the block depending on the alignment; Y its top, centre or bottom.
-  let left = item.align === 'left' ? item.x * width : item.align === 'right' ? item.x * width - outerWidth : item.x * width - outerWidth / 2;
-  let top = item.y < 1 / 3 ? item.y * height : item.y > 2 / 3 ? item.y * height - outerHeight : item.y * height - outerHeight / 2;
+  // A text that follows an object is centred on it, whatever its alignment says, so it never jumps when the object crosses a third of the frame.
+  const followed = !!item.path?.length;
+  let left = !followed && item.align === 'left' ? item.x * width : !followed && item.align === 'right' ? item.x * width - outerWidth : item.x * width - outerWidth / 2;
+  let top = !followed && item.y < 1 / 3 ? item.y * height : !followed && item.y > 2 / 3 ? item.y * height - outerHeight : item.y * height - outerHeight / 2;
   const isRoll = item.animation.in === 'roll';
   if (!isRoll) {
     if (outerWidth <= safe.w) {
@@ -499,7 +502,7 @@ export function drawTexts(ctx: Ctx2D, width: number, height: number, texts: Acti
   let any = false;
   const ref = textLayout(width, height).ref;
   for (const active of texts) {
-    const item = active.text.item;
+    const item = withTrackedPosition(active.text.item, active.t);
     if (!item.text.trim()) {
       continue;
     }
@@ -556,7 +559,11 @@ export function textLayerKey(width: number, height: number, texts: ActiveText[])
   }
   return `${width}x${height}|` + texts.map((a) => {
     const state = textState(a.text.item, a.t, a.duration);
-    return `${a.text.id}:${state.still ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(a.text.item)}`;
+    // A text that follows an object moves on every frame; its baked path is part of the item, not of the key.
+    const followed = !!a.text.item.path?.length;
+    const { path: _path, ...rest } = a.text.item;
+    void _path;
+    return `${a.text.id}:${state.still && !followed ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
   }).join('|');
 }
 

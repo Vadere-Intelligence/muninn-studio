@@ -3,6 +3,7 @@
 
 import { ease, type Easing, type OverlayItem, type PlanCollage, type PlanOverlay } from './plan.js';
 import { safeRect } from './text.js';
+import { pathAt } from './track.js';
 import COLLAGE from './collage-templates.json';
 import STICKERS from './stickers.json';
 
@@ -226,6 +227,12 @@ export function overlayPose(item: OverlayItem, srcWidth: number, srcHeight: numb
     width = lerp(width, motion.width ?? width, p);
     rot = lerp(rot, motion.rotation ?? rot, p);
     opacity = lerp(opacity, motion.opacity ?? opacity, p);
+  }
+  // Following an object of the scene below: the path (already smoothed and offset) says where the centre is.
+  const followed = pathAt(item.path, t);
+  if (followed) {
+    x = followed.x;
+    y = followed.y;
   }
   const aspect = boxAspect(item, srcWidth, srcHeight);
   let w = width * W;

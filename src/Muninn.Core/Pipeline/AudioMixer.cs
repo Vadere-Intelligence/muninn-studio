@@ -69,8 +69,66 @@ public static class AudioMixer
     public static bool HasOriginalSound(Film film)
     {
         var audible = Audible(film).ToList();
-        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0))
+        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && (film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0 && !c.Freeze) || film.Overlays.Any(o => IsAudibleOverlay(o, "original"))))
+            || (audible.Any(t => t.Kind == AudioTrackKind.Effects) && film.Overlays.Any(o => IsAudibleOverlay(o, "effects")))
             || audible.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
+    }
+
+    /// <summary>A video laid on the film whose own sound is heard (it has sound, is not muted and goes to the given track).</summary>
+    public static bool IsAudibleOverlay(OverlayItem item, string track)
+    {
+        return item.Kind == OverlayKind.Video && item.HasAudio && item.Volume > 0 && string.Equals(item.AudioTrack, track, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(item.Source);
+    }
+
+    /// <summary><c>atempo</c> steps for a speed (one step only covers 0.5 to 2), empty for normal speed.</summary>
+    public static string Tempo(double speed)
+    {
+        if (Math.Abs(speed - 1) < 0.001 || speed <= 0)
+        {
+            return string.Empty;
+        }
+
+        var steps = new List<string>();
+        var rest = Math.Clamp(speed, 0.25, 4);
+        while (rest < 0.5)
+        {
+            steps.Add("atempo=0.5");
+            rest /= 0.5;
+        }
+
+        while (rest > 2)
+        {
+            steps.Add("atempo=2");
+            rest /= 2;
+        }
+
+        steps.Add($"atempo={F(rest)}");
+        return string.Join(',', steps);
+    }
+
+    /// <summary>Adds the own sound of the videos laid on the film: each one plays from its in point for as long as it is on screen.</summary>
+    private static void AddOverlaySound(Film film, RenderPlan plan, string track, Func<string, int> addInput, List<string> filters, List<string> labels, string normalise, string? clean, double trackVolume)
+    {
+        var fps = plan.Fps.Value;
+        foreach (var planned in plan.Overlays)
+        {
+            var item = planned.Item;
+            if (!IsAudibleOverlay(item, track))
+            {
+                continue;
+            }
+
+            var input = addInput(item.Source);
+            var duration = planned.Frames / fps;
+            var delay = (int)Math.Round(planned.StartFrame / fps * 1000);
+            var label = $"ov{track[0]}{labels.Count}";
+            var fade = Math.Min(Math.Max(item.Animation.InSeconds, 0.05), duration / 4);
+            var fadeOut = Math.Min(Math.Max(item.Animation.OutSeconds, 0.05), duration / 4);
+            filters.Add(
+                $"[{input}:a]atrim=start={F(item.In)}:duration={F(duration)},asetpts=PTS-STARTPTS,{normalise},{Chain(clean, $"volume={F(item.Volume * trackVolume)}")}," +
+                $"afade=t=in:d={F(fade)},afade=t=out:st={F(Math.Max(0, duration - fadeOut))}:d={F(fadeOut)},adelay={delay}|{delay}[{label}]");
+            labels.Add(label);
+        }
     }
 
     private static string Chain(params string?[] parts)
@@ -133,13 +191,13 @@ public static class AudioMixer
 
         var music = MixLabels(filters, musicLabels, "musicmix");
 
-        // ---- original sound of the video clips ----
+        // ---- original sound of the video clips (and of the videos laid on top) ----
         string? original = null;
         var originalTrack = audible.FirstOrDefault(t => t.Kind == AudioTrackKind.Original);
         if (originalTrack is not null)
         {
             var labels = new List<string>();
-            var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0).ToList();
+            var clips = film.Tracks.Visual.Zip(plan.Clips.Where(c => c.Intro is null)).Where(p => p.First.Kind == ClipKind.Video && p.First.HasAudio && p.First.Volume > 0 && !p.First.Freeze).ToList();
             var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance);
             foreach (var (clip, planned) in clips)
             {
@@ -149,12 +207,14 @@ public static class AudioMixer
                 var volume = clip.Volume * originalTrack.Volume;
                 var label = $"o{labels.Count}";
                 var fade = Math.Min(0.2, duration / 4);
+                var speed = Math.Clamp(clip.Speed, 0.25, 4);
                 filters.Add(
-                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration)},asetpts=PTS-STARTPTS,{Normalise},{Chain(clean, $"volume={F(volume)}")}," +
+                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,{Normalise},{Chain(Tempo(speed), clean, $"volume={F(volume)}")}," +
                     $"afade=t=in:d={F(fade)},afade=t=out:st={F(duration - fade)}:d={F(fade)},adelay={delay}|{delay}[{label}]");
                 labels.Add(label);
             }
 
+            AddOverlaySound(film, plan, "original", AddInput, filters, labels, Normalise, clean, originalTrack.Volume);
             original = MixLabels(filters, labels, "original");
             if (original is not null && AudioFx.Envelope(originalTrack.Envelope) is { } originalEnvelope)
             {
@@ -166,6 +226,22 @@ public static class AudioMixer
         // ---- voice and effects: clips placed on the timeline ----
         var voice = ClipTracks(filters, audible, AudioTrackKind.Voice, "voice", AddInput, Normalise);
         var effects = kind == AudioMix.Full ? ClipTracks(filters, audible, AudioTrackKind.Effects, "fx", AddInput, Normalise) : null;
+        var effectsTrack = audible.FirstOrDefault(t => t.Kind == AudioTrackKind.Effects);
+        if (kind == AudioMix.Full && effectsTrack is not null)
+        {
+            var overlayLabels = new List<string>();
+            AddOverlaySound(film, plan, "effects", AddInput, filters, overlayLabels, Normalise, AudioFx.Clean(effectsTrack.Denoise, effectsTrack.Enhance), effectsTrack.Volume);
+            if (overlayLabels.Count > 0)
+            {
+                if (effects is not null)
+                {
+                    overlayLabels.Insert(0, effects);
+                }
+
+                effects = MixLabels(filters, overlayLabels, "fxall");
+            }
+        }
+
 
         // ---- ducking and final mix ----
         var others = new List<(string Label, bool Key)>();

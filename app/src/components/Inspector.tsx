@@ -10,6 +10,7 @@ import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
+import { SpeedSection } from '@/components/inspector/SpeedSection';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
 import type { Selection } from '@/components/Storyboard';
@@ -125,11 +126,11 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
                 source={first.source}
                 total={info.duration}
                 start={first.in ?? 0}
-                length={visible}
+                length={first.freeze ? Math.min(visible, 1) : visible * (first.speed ?? 1)}
                 onCommit={(start, length) => {
                   edit(
                     (p) => mapClip(p, first.id, (c) => ({ ...c, in: start, durationLocked: true })),
-                    { kind: 'update', options: { durations: { [first.id]: length } } },
+                    { kind: 'update', options: { durations: { [first.id]: first.freeze ? visible : length / (first.speed ?? 1) } } },
                   );
                 }}
               />
@@ -137,7 +138,13 @@ function ClipPanel({ session, ids, autoKenBurns, onClose, onRemove, onAddText, l
               <div className="h-14 animate-pulse rounded-lg bg-raised" />
             )}
           </Section>
-          {first.hasAudio ? (
+          <SpeedSection
+            clip={first}
+            visible={visible}
+            onChange={(change) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, ...change })), { kind: 'update' })}
+            onLength={setLength.bind(null, [first.id])}
+          />
+          {first.hasAudio && !first.freeze ? (
             <label className="flex min-h-10 items-center justify-between gap-4">
               <span className="flex items-center gap-2 text-sm font-medium">
                 {(first.volume ?? 1) > 0 ? <Volume2 className="size-4 text-accent-text" /> : <VolumeX className="size-4 text-muted-foreground" />}

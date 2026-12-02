@@ -42,7 +42,7 @@ public sealed partial class AppMethods
             RequireFile(p.Source);
             var probed = await MediaProbe.ProbeAsync(p.Source, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
             var kind = probed.Kind == ClipKind.Video ? OverlayKind.Video : OverlayKind.Photo;
-            item = OverlayFactory.Create(id, kind, Path.GetFullPath(p.Source), probed.Width, probed.Height, p.Role, p.Project.Output, probed.Duration, probed.Hdr);
+            item = OverlayFactory.Create(id, kind, Path.GetFullPath(p.Source), probed.Width, probed.Height, p.Role, p.Project.Output, probed.Duration, probed.Hdr, probed.HasAudio);
         }
 
         var anchored = p.ClipId is { Length: > 0 } clipId && film.Tracks.Visual.Any(c => c.Id == clipId)

@@ -167,3 +167,43 @@ export function collageSources(film: Film, picked: string[], currentId: string |
   const here = photos.find((c) => c.id === currentId) ?? photos[0];
   return here ? [here.id] : [];
 }
+
+export type SplitSlot = 'full' | 'left' | 'right' | 'top' | 'bottom';
+
+export const SPLIT_SLOTS: { value: SplitSlot; label: string }[] = [
+  { value: 'left', label: 'Mitad izquierda' },
+  { value: 'right', label: 'Mitad derecha' },
+  { value: 'top', label: 'Mitad de arriba' },
+  { value: 'bottom', label: 'Mitad de abajo' },
+  { value: 'full', label: 'Toda la imagen' },
+];
+
+/** The placement that makes an overlay fill a half (or all) of the frame: split screen with the scene under it, or two overlays side by side. */
+export function splitPlacement(slot: SplitSlot, frame: { width: number; height: number }): Partial<OverlayItem> {
+  const base = { role: 'photo', rotation: 0, radius: 0, border: 0, shadow: 0, opacity: 1, fit: 'cover' as const, zoom: 1, motion: null };
+  const w = frame.width;
+  const h = frame.height;
+  switch (slot) {
+    case 'left':
+      return { ...base, width: 0.5, aspect: (0.5 * w) / h, x: 0.25, y: 0.5 };
+    case 'right':
+      return { ...base, width: 0.5, aspect: (0.5 * w) / h, x: 0.75, y: 0.5 };
+    case 'top':
+      return { ...base, width: 1, aspect: w / (0.5 * h), x: 0.5, y: 0.25 };
+    case 'bottom':
+      return { ...base, width: 1, aspect: w / (0.5 * h), x: 0.5, y: 0.75 };
+    default:
+      return { ...base, width: 1, aspect: w / h, x: 0.5, y: 0.5 };
+  }
+}
+
+/** Which slot an overlay currently fills (to light up its button), or null. */
+export function splitSlotOf(item: Pick<OverlayItem, 'x' | 'y' | 'width' | 'aspect'>, frame: { width: number; height: number }): SplitSlot | null {
+  for (const s of SPLIT_SLOTS) {
+    const p = splitPlacement(s.value, frame);
+    if (Math.abs((p.x ?? 0) - item.x) < 0.01 && Math.abs((p.y ?? 0) - item.y) < 0.01 && Math.abs((p.width ?? 0) - item.width) < 0.01 && Math.abs((p.aspect ?? 0) - item.aspect) < 0.02) {
+      return s.value;
+    }
+  }
+  return null;
+}

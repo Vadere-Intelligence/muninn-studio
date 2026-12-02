@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { SelectRow } from '@/components/text/TextPanel';
+import { TrackSection } from '@/components/track/TrackSection';
+import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
 import { seconds1 } from '@/lib/edit';
-import { fileName, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay } from '@/lib/overlay';
+import { fileName, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, SPLIT_SLOTS, splitPlacement, splitSlotOf } from '@/lib/overlay';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +23,8 @@ export interface OverlayPanelProps {
   clipStarts: Map<string, number>;
   /** Length of the whole film, for "all the film". */
   filmSeconds: number;
+  /** Playhead, in film seconds. */
+  time: number;
   editingEnd: boolean;
   onEditingEnd: (end: boolean) => void;
   onSelect: (id: string | null) => void;
@@ -114,6 +118,32 @@ function keyFor(choice: string, item: OverlayItem): OverlayItem['key'] {
 
 const pct = (v: number): string => `${Math.round(v * 100)} %`;
 
+/** Split screen: the picture or video fills one half of the frame (or all of it). */
+function Layout({ item, frame, onChange }: { item: OverlayItem; frame: { width: number; height: number }; onChange: (change: Partial<OverlayItem>) => void }): React.JSX.Element {
+  const current = splitSlotOf(item, frame);
+  return (
+    <Section title="Pantalla dividida" hint="Que ocupe una mitad de la imagen, con la escena en la otra.">
+      <div role="group" aria-label="Pantalla dividida" className="grid grid-cols-5 gap-1.5">
+        {SPLIT_SLOTS.map((s) => (
+          <button
+            key={s.value}
+            type="button"
+            title={s.label}
+            aria-label={s.label}
+            aria-pressed={current === s.value}
+            onClick={() => onChange(splitPlacement(s.value, frame))}
+            className={cn('grid h-12 place-items-center rounded-lg border transition-colors', current === s.value ? 'border-accent bg-accent/10' : 'border-border hover:bg-raised')}
+          >
+            <span className="relative block h-6 w-9 overflow-hidden rounded-[3px] border border-current text-muted-foreground">
+              <span className={cn('absolute bg-accent', s.value === 'left' && 'inset-y-0 left-0 w-1/2', s.value === 'right' && 'inset-y-0 right-0 w-1/2', s.value === 'top' && 'inset-x-0 top-0 h-1/2', s.value === 'bottom' && 'inset-x-0 bottom-0 h-1/2', s.value === 'full' && 'inset-0')} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 /** One sticker as a tile: the same SVG the renderer draws. */
 function StickerTile({ id, name, onPick }: { id: string; name: string; onPick: () => void }): React.JSX.Element {
   const entry = STICKER_CATALOG.find((s) => s.id === id);
@@ -141,7 +171,7 @@ export function StickerPicker({ onPick }: { onPick: (id: string) => void }): Rea
   );
 }
 
-export function OverlayPanel({ session, id, clipStarts, filmSeconds, editingEnd, onEditingEnd, onSelect, onClose, onLive, onReveal, onAddSticker }: OverlayPanelProps): React.JSX.Element {
+export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editingEnd, onEditingEnd, onSelect, onClose, onLive, onReveal, onAddSticker }: OverlayPanelProps): React.JSX.Element {
   const film = session.project.films[0]!;
   const list = overlays(film);
   const item = id ? list.find((o) => o.id === id) : undefined;
@@ -192,11 +222,17 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, editingEnd,
         </Button>
       </Section>
 
+      {item.kind === 'video' ? <OverlaySound item={item} hasEffects={film.tracks.audio.some((t) => t.kind === 'effects')} onChange={edit} /> : null}
+
       <Section title="Tamaño y posición">
         {slider('Tamaño', 'width', 0.03, 1, 0.01, (v) => pct(v))}
         {slider('Giro', 'rotation', -180, 180, 1, (v) => `${Math.round(v)}°`)}
         {slider('Transparencia', 'opacity', 0.1, 1, 0.05, (v) => pct(1 - v))}
       </Section>
+
+      {isSticker ? null : <Layout item={item} frame={session.project.output} onChange={edit} />}
+
+      <TrackSection session={session} item={item} isText={false} clipStarts={clipStarts} time={time} onPatch={(change) => edit(change as Partial<OverlayItem>)} />
 
       {isSticker ? (
         <Section title="Cómo se mueve">

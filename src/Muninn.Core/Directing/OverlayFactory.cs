@@ -71,7 +71,7 @@ public static class OverlayFactory
     /// An overlay with the defaults of its role: <c>pip</c> (a picture in a corner with rounded corners, a white border and a shadow), <c>photo</c>
     /// (a photo laid on the scene, slightly turned), <c>logo</c> (small, in the top right corner) or <c>sticker</c>.
     /// </summary>
-    public static OverlayItem Create(string id, OverlayKind kind, string source, int width, int height, string? role, OutputSettings output, double? sourceSeconds = null, bool hdr = false)
+    public static OverlayItem Create(string id, OverlayKind kind, string source, int width, int height, string? role, OutputSettings output, double? sourceSeconds = null, bool hdr = false, bool hasAudio = false)
     {
         var portrait = output.Height > output.Width;
         var aspect = width > 0 && height > 0 ? (double)width / height : 1.0;
@@ -84,6 +84,7 @@ public static class OverlayFactory
             SourceWidth = width,
             SourceHeight = height,
             Hdr = hdr,
+            HasAudio = kind == OverlayKind.Video && hasAudio,
             Role = role,
             Aspect = 0,
             Duration = kind == OverlayKind.Video && sourceSeconds is > 0 ? Math.Round(Math.Min(sourceSeconds.Value, 8), 1) : 4,

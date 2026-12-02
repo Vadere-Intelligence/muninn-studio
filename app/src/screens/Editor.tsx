@@ -17,10 +17,12 @@ import { TextLabel, TextLane } from '@/components/text/TextLane';
 import { TextOverlay } from '@/components/text/TextOverlay';
 import { Storyboard, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt } from '@/lib/audio';
-import { orderClips, removeClips, setName, setSongs, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings, textItems } from '@/lib/text';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, startAt, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
@@ -28,7 +30,7 @@ import { clock } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
-import type { KenBurns, Loaded, Project, ProjectReply, Song, SongInfo } from '@/lib/types';
+import type { Clip, KenBurns, Loaded, Project, ProjectReply, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Player, type PlayerStats } from '@/player/Player';
 
@@ -129,6 +131,39 @@ function TitleEditor({ name, onRename }: { name: string; onRename: (name: string
   );
 }
 
+type EditMode = 'board' | 'timeline';
+
+function readPref(key: string, fallback: string): string {
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writePref(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the choice is simply not remembered.
+  }
+}
+
+/** Switch between the storyboard (the simple default) and the multitrack timeline. */
+function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode) => void }): React.JSX.Element {
+  const item = (value: EditMode, label: string): React.JSX.Element => (
+    <button type="button" role="tab" aria-selected={mode === value} onClick={() => onChange(value)} className={cn('h-6 rounded-md px-2.5 text-xs font-medium transition-colors', mode === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+      {label}
+    </button>
+  );
+  return (
+    <div role="tablist" aria-label="Forma de ver la película" className="inline-flex items-center gap-0.5 rounded-lg bg-raised p-0.5">
+      {item('board', 'Guion gráfico')}
+      {item('timeline', 'Línea de tiempo')}
+    </div>
+  );
+}
+
 export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
   const session = useSession(loaded, onSaved);
   const { project, preview } = session;
@@ -155,6 +190,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [editingEnd, setEditingEnd] = useState(false);
   const [mapOffer, setMapOffer] = useState<{ places: string[]; km: number } | null>(null);
   const [offerDismissed, setOfferDismissed] = useState(false);
+  const [mode, setModeState] = useState<EditMode>(() => (readPref('muninn.editMode', 'board') === 'timeline' ? 'timeline' : 'board'));
+  const [rippleOn, setRippleOnState] = useState(() => readPref('muninn.ripple', 'on') !== 'off');
+  const timelineRef = useRef<TimelineHandle>(null);
+  const sceneClipboard = useRef<Clip[]>([]);
+  const jumpStep = useRef({ at: 0, step: 1 });
+  const setMode = useCallback((m: EditMode) => {
+    setModeState(m);
+    writePref('muninn.editMode', m);
+  }, []);
+  const setRippleOn = useCallback((on: boolean) => {
+    setRippleOnState(on);
+    writePref('muninn.ripple', on ? 'on' : 'off');
+  }, []);
   const lastGlow = useRef(0);
   const lastTick = useRef(0);
   const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
@@ -537,11 +585,27 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         toast('La película necesita al menos una escena');
         return;
       }
-      session.edit((p) => removeClips(p, ids));
+      const spans = ids
+        .map((id) => {
+          const c = plan.clips.find((x) => x.id === id);
+          const i = film.tracks.visual.findIndex((x) => x.id === id);
+          return c && i >= 0 ? { end: (c.startFrame + c.frames) / fps - (film.tracks.visual[i]?.transition?.duration ?? 0) / 2, seconds: visibleSeconds(film, i) } : null;
+        })
+        .filter((x): x is { end: number; seconds: number } => !!x)
+        .sort((a, b) => b.end - a.end);
+      session.edit((p) => {
+        let next = removeClips(p, ids);
+        if (rippleOn && next !== p) {
+          for (const s of spans) {
+            next = rippleProject(next, s.end, -s.seconds);
+          }
+        }
+        return next;
+      });
       setSelection(null);
       toast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
     },
-    [session, film.tracks.visual.length],
+    [session, film, plan.clips, fps, rippleOn],
   );
 
   const move = useCallback(
@@ -560,6 +624,64 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     },
     [selection, film.tracks.visual, session],
   );
+
+  /** Scenes the scene commands act on: the selected ones, or the one under the playhead. */
+  const targetScenes = useCallback((): string[] => {
+    if (selection?.type === 'clips' && selection.ids.length > 0) {
+      return film.tracks.visual.filter((c) => selection.ids.includes(c.id)).map((c) => c.id);
+    }
+    return currentId && currentId !== 'intro' ? [currentId] : [];
+  }, [selection, film.tracks.visual, currentId]);
+
+  const splitHere = useCallback(() => {
+    const t = playerRef.current?.currentTime ?? timeRef.current;
+    const hit = plan.clips.find((c) => c.id !== 'intro' && c.startFrame / fps <= t + 0.001 && t < (c.startFrame + c.frames) / fps);
+    const clip = film.tracks.visual.find((c) => c.id === hit?.id);
+    if (!hit || !canSplit(clip)) {
+      toast('Aquí no se puede dividir', { description: 'Pon el cursor sobre una foto o un vídeo.' });
+      return;
+    }
+    const done = splitClip(session.project, hit.id, t - hit.startFrame / fps);
+    if (!done) {
+      toast('Queda un trozo demasiado corto', { description: 'Mueve el cursor un poco más hacia el centro.' });
+      return;
+    }
+    const f = done.project.films[0]!;
+    const durations = Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(f, f.tracks.visual.findIndex((c) => c.id === id))]));
+    session.edit(() => done.project, { kind: 'update', options: { durations } });
+    setSelection({ type: 'clips', ids: [done.ids[1]] });
+    toast('Escena dividida', { action: { label: 'Deshacer', onClick: () => session.undo() } });
+  }, [plan.clips, fps, film.tracks.visual, session]);
+
+  const copyScenes = useCallback(() => {
+    const ids = targetScenes();
+    sceneClipboard.current = film.tracks.visual.filter((c) => ids.includes(c.id));
+    if (sceneClipboard.current.length > 0) {
+      toast(ids.length === 1 ? 'Escena copiada' : `${ids.length} escenas copiadas`);
+    }
+  }, [targetScenes, film.tracks.visual]);
+
+  const pasteScenes = useCallback(() => {
+    if (sceneClipboard.current.length === 0) {
+      toast('No hay nada copiado', { description: 'Elige una escena y pulsa Ctrl+C.' });
+      return;
+    }
+    const ids = targetScenes();
+    const done = pasteClips(session.project, sceneClipboard.current, ids[ids.length - 1] ?? null);
+    session.edit(() => done.project);
+    setSelection({ type: 'clips', ids: done.ids });
+  }, [targetScenes, session]);
+
+  const duplicateScenes = useCallback(() => {
+    const ids = targetScenes();
+    if (ids.length === 0) {
+      return;
+    }
+    const done = duplicateClips(session.project, ids);
+    session.edit(() => done.project);
+    setSelection({ type: 'clips', ids: done.ids });
+    toast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
+  }, [targetScenes, session]);
 
   const addFiles = useCallback(
     async (sources: string[]) => {
@@ -635,6 +757,55 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
         toggle();
+      } else if (mod && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        const k = e.key.toLowerCase();
+        if (k === 'c') {
+          copyScenes();
+        } else if (k === 'v') {
+          pasteScenes();
+        } else {
+          duplicateScenes();
+        }
+      } else if (!mod && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        splitHere();
+      } else if (mode === 'timeline' && !mod && !e.altKey && ['j', 'k', 'l'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        const p = playerRef.current;
+        const k = e.key.toLowerCase();
+        if (k === 'k') {
+          p?.pause();
+        } else if (k === 'l') {
+          rangeEnd.current = null;
+          p?.play();
+        } else {
+          // J steps back a second; pressed again quickly it goes back further each time.
+          const now = performance.now();
+          jumpStep.current = { at: now, step: now - jumpStep.current.at < 700 ? Math.min(16, jumpStep.current.step * 2) : 1 };
+          p?.pause();
+          p?.seek(Math.max(0, (p?.currentTime ?? 0) - jumpStep.current.step));
+        }
+      } else if (mode === 'timeline' && !mod && !e.altKey && ['+', '=', '-', '_', '\\'].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === '\\') {
+          timelineRef.current?.fit();
+        } else {
+          timelineRef.current?.zoom(e.key === '-' || e.key === '_' ? 1 / 1.5 : 1.5);
+        }
+      } else if (mode === 'timeline' && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        const p = playerRef.current;
+        const dir = e.key === 'ArrowRight' ? 1 : -1;
+        if (e.shiftKey) {
+          const cut = neighbourCut(plan.clips.slice(1).map((c) => c.startFrame / fps), p?.currentTime ?? 0, dir);
+          if (cut !== null) {
+            p?.seek(cut + 0.001);
+          }
+        } else {
+          p?.pause();
+          p?.seek(Math.max(0, (p?.currentTime ?? 0) + dir / fps));
+        }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'overlay' && selection.id) {
         e.preventDefault();
         session.edit((p) => removeOverlay(p, selection.id as string), { kind: 'none' });
@@ -659,7 +830,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere]);
 
   const onDrop = async (e: React.DragEvent): Promise<void> => {
     e.preventDefault();
@@ -836,11 +1007,58 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               </div>
             </div>
 
+            {mode === 'timeline' ? (
+              <div className="mt-2 flex h-[clamp(250px,44vh,380px)] w-full shrink-0 flex-col">
+                <div className="flex h-10 shrink-0 items-center gap-2">
+                  <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
+                    <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
+                      {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
+                    </Button>
+                  </Tip>
+                  <span className="shrink-0 text-sm tabular text-muted-foreground">
+                    <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
+                  </span>
+                  <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">
+                    {chapter ?? ''}
+                  </p>
+                  <ModeToggle mode={mode} onChange={setMode} />
+                </div>
+                <Timeline
+                  ref={timelineRef}
+                  session={session}
+                  film={film}
+                  plan={plan}
+                  thumbnails={preview.thumbnails}
+                  fps={fps}
+                  duration={duration}
+                  time={time}
+                  playing={playing}
+                  selection={selection}
+                  clipStarts={clipStartMap}
+                  ripple={rippleOn}
+                  onRipple={setRippleOn}
+                  select={select}
+                  onSeek={(t) => {
+                    rangeEnd.current = null;
+                    playerRef.current?.seek(t);
+                  }}
+                  onReveal={(kind, id) => (kind === 'text' ? revealText(id) : revealOverlay(id))}
+                  onAudio={(tab, id) => openAudio(tab, id)}
+                  onSplit={splitHere}
+                  onDuplicate={duplicateScenes}
+                  canSplit={currentId !== null && currentId !== 'intro' && canSplit(film.tracks.visual.find((c) => c.id === currentId))}
+                  canDuplicate={targetScenes().length > 0}
+                />
+              </div>
+            ) : (
             <div className="mt-2 grid w-full max-w-[1100px] shrink-0 grid-cols-[152px_minmax(0,1fr)] gap-x-4">
               <div />
-              <p className="h-5 truncate text-xs text-muted-foreground" aria-live="off">
-                {chapter ?? ''}
-              </p>
+              <div className="flex h-6 items-center justify-between gap-3">
+                <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">
+                  {chapter ?? ''}
+                </p>
+                <ModeToggle mode={mode} onChange={setMode} />
+              </div>
               <div className="flex h-10 items-center gap-2">
                 <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
                   <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
@@ -900,8 +1118,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
                 onAdd={(kind) => openAudio(kind === 'voice' ? 'voice' : 'sounds', null)}
               />
             </div>
+            )}
           </main>
 
+          {mode === 'board' ? (
           <footer className="mt-2 h-[112px] shrink-0 px-6">
             <Storyboard
               film={film}
@@ -914,6 +1134,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               onAdd={() => void pickAndAdd()}
             />
           </footer>
+          ) : null}
         </div>
 
         {panelOpen ? (
@@ -944,6 +1165,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
               overlay={{
                 clipStarts: clipStartMap,
                 filmSeconds: duration,
+                time,
                 editingEnd,
                 onEditingEnd: setEditingEnd,
                 onLive: liveOverlay,

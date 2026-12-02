@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { useRef, useState } from 'react';
+import { CAMERA_PRESETS, midpoint, presetOf } from '@/lib/camera';
 import { fileUrl } from '@/lib/rpc';
 import type { Clip, KenBurns, Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 const MIN = 0.25;
 
-type Which = 'from' | 'to';
+type Which = 'from' | 'via' | 'to';
 type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -34,14 +35,19 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Cli
   const [which, setWhich] = useState<Which>('from');
   const [draft, setDraft] = useState<KenBurns | null>(null);
   const kb = draft ?? value;
-  const active = kb[which];
-  const other = kb[which === 'from' ? 'to' : 'from'];
+  const hasVia = (kb.via?.length ?? 0) > 0;
+  const current: Which = which === 'via' && !hasVia ? 'from' : which;
+  const get = (k: KenBurns, w: Which): Rect => (w === 'via' ? (k.via?.[0] ?? midpoint(k)) : k[w]);
+  const put = (k: KenBurns, w: Which, rect: Rect): KenBurns => (w === 'via' ? { ...k, via: [rect] } : { ...k, [w]: rect });
+  const active = get(kb, current);
+  const other = current === 'to' ? kb.from : current === 'from' ? (hasVia ? get(kb, 'via') : kb.to) : kb.to;
+  const preset = presetOf(kb);
   const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
 
   const begin = (handle: Handle) => (e: React.PointerEvent): void => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    act.current = { handle, x: e.clientX, y: e.clientY, start: kb[which] };
+    act.current = { handle, x: e.clientX, y: e.clientY, start: get(kb, current) };
   };
   const move = (e: React.PointerEvent): void => {
     const a = act.current;
@@ -50,7 +56,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Cli
       return;
     }
     const rect = drag(a.start, a.handle, (e.clientX - a.x) / r.width, (e.clientY - a.y) / r.height);
-    setDraft({ ...value, [which]: rect });
+    setDraft(put(value, current, rect));
   };
   const end = (): void => {
     if (act.current && draft) {
@@ -65,16 +71,33 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Cli
 
   return (
     <div className="space-y-2.5">
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Movimientos de cámara">
+        {CAMERA_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            title={p.hint}
+            aria-pressed={preset?.id === p.id}
+            onClick={() => {
+              setWhich('from');
+              onChange({ ...p.move });
+            }}
+            className={cn('h-9 truncate rounded-lg px-1.5 text-xs font-medium transition-colors', preset?.id === p.id ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground hover:text-foreground')}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
       <div className="flex h-10 items-center gap-1 rounded-lg bg-raised p-1" role="group" aria-label="Qué parte del movimiento editas">
-        {(['from', 'to'] as const).map((w) => (
+        {(hasVia ? (['from', 'via', 'to'] as const) : (['from', 'to'] as const)).map((w) => (
           <button
             key={w}
             type="button"
             onClick={() => setWhich(w)}
-            aria-pressed={which === w}
-            className={cn('h-8 flex-1 rounded-md text-sm font-medium transition-colors', which === w ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            aria-pressed={current === w}
+            className={cn('h-8 flex-1 rounded-md text-sm font-medium transition-colors', current === w ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
           >
-            {w === 'from' ? 'Empieza aquí' : 'Acaba aquí'}
+            {w === 'from' ? 'Empieza aquí' : w === 'via' ? 'Pasa por aquí' : 'Acaba aquí'}
           </button>
         ))}
       </div>
@@ -94,7 +117,24 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange }: { clip: Cli
           <span className={cn(corner, '-bottom-2 -right-2 cursor-nwse-resize')} onPointerDown={begin('se')} />
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Arrastra el recuadro para moverlo y las esquinas para acercar o alejar. La cámara va del primero al segundo.</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">Arrastra el recuadro para moverlo y las esquinas para acercar o alejar.</p>
+        <button
+          type="button"
+          onClick={() => {
+            if (hasVia) {
+              setWhich('from');
+              onChange({ ...value, via: null });
+            } else {
+              setWhich('via');
+              onChange({ ...value, via: [midpoint(value)] });
+            }
+          }}
+          className="h-8 shrink-0 rounded-md px-2.5 text-xs font-medium text-accent-text transition-colors hover:bg-raised"
+        >
+          {hasVia ? 'Quitar el punto' : 'Añadir un punto'}
+        </button>
+      </div>
     </div>
   );
 }

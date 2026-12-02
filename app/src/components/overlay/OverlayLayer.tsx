@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { useMemo, useRef, useState } from 'react';
-import type { PlanOverlay } from 'muninn-renderer';
+import { withTrackedPosition, type PlanOverlay } from 'muninn-renderer';
 import { boxFractions, overlayLabel, snapCentre, type OverlayItem } from '@/lib/overlay';
+import { offsetFor, shiftPath } from '@/lib/track';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -55,6 +56,9 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
     return null;
   }
 
+  /** The overlay as it is on screen right now: one that follows an object sits where the object is. */
+  const posed = (o: PlanOverlay): OverlayItem => withTrackedPosition(o.item, time - o.startFrame / fps);
+
   const begin = (e: React.PointerEvent, o: PlanOverlay, kind: Drag['kind']): void => {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -62,9 +66,9 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
     if (!rect) {
       return;
     }
-    const b = boxFractions(o.item, frame, editingEnd);
+    const b = boxFractions(posed(o), frame, editingEnd);
     const centre = { x: rect.left + b.cx * rect.width, y: rect.top + b.cy * rect.height };
-    drag.current = { id: o.id, kind, startX: e.clientX, startY: e.clientY, item: o.item, centre, startDistance: Math.max(8, Math.hypot(e.clientX - centre.x, e.clientY - centre.y)), moved: false };
+    drag.current = { id: o.id, kind, startX: e.clientX, startY: e.clientY, item: posed(o), centre, startDistance: Math.max(8, Math.hypot(e.clientX - centre.x, e.clientY - centre.y)), moved: false };
     if (selectedId !== o.id) {
       onSelect(o.id);
     }
@@ -88,7 +92,13 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
     if (d.kind === 'move') {
       const s = snapCentre(clamp(b.cx + dx, 0.02, 0.98), clamp(b.cy + dy, 0.02, 0.98), b.w / 2, b.h / 2, frame);
       setGuide({ x: s.guideX, y: s.guideY });
-      onLive(d.id, writeFields(d.item, editingEnd, { x: s.x, y: s.y }));
+      if (d.item.track && d.item.path?.length && !editingEnd) {
+        // It follows an object: dragging changes how far from the object it sits, not where the object is.
+        const next = offsetFor(d.item.track, { x: b.cx, y: b.cy }, s.x, s.y);
+        onLive(d.id, { track: next, path: shiftPath(d.item.path, next.offsetX - d.item.track.offsetX, next.offsetY - d.item.track.offsetY) });
+      } else {
+        onLive(d.id, writeFields(d.item, editingEnd, { x: s.x, y: s.y }));
+      }
     } else if (d.kind === 'resize') {
       const factor = Math.hypot(e.clientX - d.centre.x, e.clientY - d.centre.y) / d.startDistance;
       const base = editingEnd ? (d.item.motion?.width ?? d.item.width) : d.item.width;
@@ -117,7 +127,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
     if (!current) {
       return;
     }
-    onCommit(d.id, editingEnd ? { motion: current.motion } : { x: current.x, y: current.y, width: current.width, rotation: current.rotation });
+    onCommit(d.id, editingEnd ? { motion: current.motion } : current.track && current.path?.length ? { track: current.track, width: current.width, rotation: current.rotation } : { x: current.x, y: current.y, width: current.width, rotation: current.rotation });
     void o;
   };
 
@@ -126,7 +136,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
       {guide?.x !== undefined ? <div className="absolute inset-y-0 w-px bg-accent/70" style={{ left: `${guide.x * 100}%` }} /> : null}
       {guide?.y !== undefined ? <div className="absolute inset-x-0 h-px bg-accent/70" style={{ top: `${guide.y * 100}%` }} /> : null}
       {active.map((o) => {
-        const b = boxFractions(o.item, frame, selectedId === o.id && editingEnd);
+        const b = boxFractions(posed(o), frame, selectedId === o.id && editingEnd);
         const selected = selectedId === o.id;
         // Near the top edge the knob goes below the box so it stays within reach.
         const knobBelow = b.cy - b.h / 2 < 0.1;

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FONT_CATALOG, slotPosition, type TextItem } from 'muninn-renderer';
 import { Section, Shell } from '@/components/inspector/parts';
 import { TemplatePicker } from '@/components/text/TemplatePicker';
+import { TrackSection } from '@/components/track/TrackSection';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
@@ -309,6 +310,8 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
       <Section title="Dónde" hint="Arrastra el texto en la imagen, o elige un sitio.">
         <PositionGrid item={item} width={frame.width} height={frame.height} onPick={(slot) => edit(slotPosition(slot, frame.width, frame.height))} />
       </Section>
+
+      <TrackSection session={session} item={item} isText clipStarts={clipStarts} time={time} onPatch={(change) => edit(change as Partial<TextItem>)} />
 
       <Section title="Cómo entra y sale">
         <SelectRow label="Entrada" value={item.animation.in} options={ENTRANCES} onChange={(v) => edit({ animation: { ...item.animation, in: v } })} />

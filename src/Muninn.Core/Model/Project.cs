@@ -204,6 +204,9 @@ public sealed record KenBurns
     public required Rect From { get; init; }
     public required Rect To { get; init; }
     public Easing Easing { get; init; } = Easing.EaseInOut;
+
+    /// <summary>Optional waypoints the camera passes through between <see cref="From"/> and <see cref="To"/>, evenly spaced in time.</summary>
+    public List<Rect>? Via { get; init; }
 }
 
 public sealed record Transition
@@ -250,6 +253,12 @@ public sealed record Clip
 
     /// <summary>Volume of the original sound of this clip (0 mutes it).</summary>
     public double Volume { get; init; } = 1.0;
+
+    /// <summary>Video only: playback speed (0.25 slow motion ... 4 fast, 1 = normal). <see cref="Duration"/> is the time on the film; the source runs <c>Duration * Speed</c> seconds.</summary>
+    public double Speed { get; init; } = 1.0;
+
+    /// <summary>Video only: freeze the frame at <see cref="In"/> for the whole scene (the sound is dropped).</summary>
+    public bool Freeze { get; init; }
 
     /// <summary>Source is HDR (HLG/PQ) and is tone-mapped to SDR when normalised.</summary>
     public bool Hdr { get; init; }

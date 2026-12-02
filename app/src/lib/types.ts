@@ -21,6 +21,8 @@ export interface KenBurns {
   from: Rect;
   to: Rect;
   easing: 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out';
+  /** Waypoints the camera passes through between `from` and `to`. */
+  via?: Rect[] | null;
 }
 
 export interface Transition {
@@ -44,6 +46,10 @@ export interface Clip {
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;
+  /** Video speed: 1 normal, 0.25 slow motion, 4 fast. */
+  speed?: number;
+  /** Freezes the picture at `in` for the whole scene (no sound). */
+  freeze?: boolean;
   locked?: boolean;
   durationLocked?: boolean;
   why?: string[];

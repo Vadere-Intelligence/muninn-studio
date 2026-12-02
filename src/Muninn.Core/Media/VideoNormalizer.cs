@@ -24,6 +24,17 @@ public static class VideoNormalizer
             filters.Add("zscale=t=bt709:m=bt709:r=tv");
         }
 
+        if (clip.Freeze)
+        {
+            // One frame, then the last frame is held by tpad below.
+            filters.Add("trim=end_frame=1");
+            filters.Add("setpts=PTS-STARTPTS");
+        }
+        else if (Math.Abs(clip.Speed - 1) > 0.001 && clip.Speed > 0)
+        {
+            filters.Add($"setpts=PTS/{Math.Clamp(clip.Speed, 0.25, 4).ToString("0.####", CultureInfo.InvariantCulture)}");
+        }
+
         filters.Add($"fps={output.Fps.Num}/{output.Fps.Den}");
         var color = "out_color_matrix=bt709:out_range=tv";
         if (clip.Fit == FitMode.Cover)

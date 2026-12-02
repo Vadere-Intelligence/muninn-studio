@@ -2,6 +2,7 @@
 // The renderer has no montage logic: it only plays this plan.
 
 import type { Look, PlanLut } from './look.js';
+import type { TrackPoint, TrackSpec } from './track.js';
 
 export type ClipKind = 'photo' | 'video' | 'map' | 'collage';
 export type FitMode = 'cover' | 'contain-blur';
@@ -18,6 +19,8 @@ export interface KenBurns {
   from: Rect;
   to: Rect;
   easing: Easing;
+  /** Waypoints between `from` and `to`, evenly spaced in time. */
+  via?: Rect[] | null;
 }
 
 export interface PlanClip {
@@ -145,6 +148,16 @@ export interface OverlayItem {
   motion?: OverlayMotion | null;
   animation: OverlayAnimation;
   role?: string | null;
+  /** Video overlays: the source has sound. */
+  hasAudio?: boolean;
+  /** Volume of the overlay's own sound (0 = muted). */
+  volume?: number;
+  /** Track the sound joins: `original` (default) or `effects`. */
+  audioTrack?: 'original' | 'effects';
+  /** Follows an object of a video scene. */
+  track?: TrackSpec | null;
+  /** Baked from `track` by the server, per frame of the item. */
+  path?: TrackPoint[] | null;
 }
 
 export interface PlanOverlay {
@@ -223,6 +236,10 @@ export interface TextItem {
   template?: string | null;
   auto?: string | null;
   locked?: boolean;
+  /** Follows an object of a video scene. */
+  track?: TrackSpec | null;
+  /** Baked from `track` by the server, per frame of the item. */
+  path?: TrackPoint[] | null;
 }
 
 export interface PlanText {
@@ -359,6 +376,15 @@ export function windowAt(clip: PlanClip, localFrame: number): Rect {
   }
   const t = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
   const e = ease(kb.easing, t);
+  if (kb.via && kb.via.length > 0) {
+    const points = [kb.from, ...kb.via, kb.to];
+    const scaled = e * (points.length - 1);
+    const i = Math.min(points.length - 2, Math.floor(scaled));
+    const k = scaled - i;
+    const a = points[i] as Rect;
+    const b = points[i + 1] as Rect;
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k };
+  }
   return {
     x: kb.from.x + (kb.to.x - kb.from.x) * e,
     y: kb.from.y + (kb.to.y - kb.from.y) * e,

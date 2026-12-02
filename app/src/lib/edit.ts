@@ -252,3 +252,95 @@ export function sameKenBurns(a: KenBurns | null | undefined, b: KenBurns | null 
   const close = (p: { x: number; y: number; w: number; h: number }, q: { x: number; y: number; w: number; h: number }): boolean => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) + Math.abs(p.w - q.w) + Math.abs(p.h - q.h) < 0.002;
   return close(a.from, b.from) && close(a.to, b.to);
 }
+
+// ---- split, duplicate, paste (timeline, lot 6d) ----
+
+/** Next free scene id in the `c001` style the server uses. */
+export function nextSceneId(used: Iterable<string>): string {
+  const taken = new Set(used);
+  for (let n = 1; ; n++) {
+    const id = `c${String(n).padStart(3, '0')}`;
+    if (!taken.has(id)) {
+      return id;
+    }
+  }
+}
+
+/** Scenes that can be cut in two: a photo or a video (maps and collages are made of other things). */
+export function canSplit(clip: Clip | undefined): boolean {
+  return !!clip && (clip.kind === 'photo' || clip.kind === 'video');
+}
+
+/** Shortest piece a split may leave on either side, in seconds. */
+export const MIN_PIECE = 0.4;
+
+/**
+ * Cuts a scene in two at `offset` seconds after the scene begins (as it plays on the timeline). The second half starts where the first stops: for a
+ * video its `in` moves on by `offset` times the speed. The cut gets a 0 s transition; the old transition goes with the second half. Texts and
+ * overlays hung on the scene stay with the half they are on. Returns null when a piece would be too short.
+ */
+export function splitClip(project: Project, clipId: string, offset: number): { project: Project; ids: [string, string] } | null {
+  const film = project.films[0];
+  const index = film?.tracks.visual.findIndex((c) => c.id === clipId) ?? -1;
+  const clip = film?.tracks.visual[index];
+  if (!film || !clip || !canSplit(clip) || offset < MIN_PIECE || clip.duration - offset < MIN_PIECE) {
+    return null;
+  }
+  const secondId = nextSceneId(film.tracks.visual.map((c) => c.id));
+  const speed = clip.speed ?? 1;
+  const first: Clip = { ...clip, duration: offset, durationLocked: true, transition: { name: clip.transition?.name ?? 'fade', duration: 0, locked: true } };
+  const second: Clip = {
+    ...clip,
+    id: secondId,
+    duration: clip.duration - offset,
+    durationLocked: true,
+    ...(clip.kind === 'video' ? { in: (clip.in ?? 0) + offset * speed } : {}),
+  };
+  const visual = [...film.tracks.visual.slice(0, index), first, second, ...film.tracks.visual.slice(index + 1)];
+  // An item that follows an object keeps following it in the half it moves to (the keyframes are in source time, so they still fit).
+  const rehome = <T extends { anchor: string; clipId?: string | null; start: number; track?: { clipId: string } | null }>(item: T): T =>
+    item.anchor === 'clip' && item.clipId === clipId && item.start >= offset - 0.0001
+      ? { ...item, clipId: secondId, start: Math.round((item.start - offset) * 100) / 100, ...(item.track?.clipId === clipId ? { track: { ...item.track, clipId: secondId } } : {}) }
+      : item;
+  const next: Project = {
+    ...project,
+    films: [
+      {
+        ...film,
+        tracks: { ...film.tracks, visual },
+        textItems: film.textItems?.map(rehome),
+        overlays: film.overlays?.map(rehome),
+      },
+      ...project.films.slice(1),
+    ],
+  };
+  return { project: next, ids: [clipId, secondId] };
+}
+
+/** Copies of scenes (new ids) placed right after the scene `afterId` (or at the end). Texts and overlays are not copied. */
+export function pasteClips(project: Project, copies: Clip[], afterId: string | null): { project: Project; ids: string[] } {
+  const film = project.films[0];
+  if (!film || copies.length === 0) {
+    return { project, ids: [] };
+  }
+  const used = new Set(film.tracks.visual.map((c) => c.id));
+  const made = copies.map((c) => {
+    const id = nextSceneId(used);
+    used.add(id);
+    return { ...c, id, transition: c.transition ?? { name: 'fade', duration: 0.8 } };
+  });
+  const at = afterId ? film.tracks.visual.findIndex((c) => c.id === afterId) : -1;
+  const index = at < 0 ? film.tracks.visual.length : at + 1;
+  const visual = [...film.tracks.visual.slice(0, index), ...made, ...film.tracks.visual.slice(index)];
+  return { project: { ...project, films: [{ ...film, tracks: { ...film.tracks, visual } }, ...project.films.slice(1)] }, ids: made.map((c) => c.id) };
+}
+
+/** Duplicates the given scenes (in film order) right after the last of them. */
+export function duplicateClips(project: Project, ids: string[]): { project: Project; ids: string[] } {
+  const film = project.films[0];
+  if (!film) {
+    return { project, ids: [] };
+  }
+  const chosen = film.tracks.visual.filter((c) => ids.includes(c.id));
+  return pasteClips(project, chosen, chosen[chosen.length - 1]?.id ?? null);
+}

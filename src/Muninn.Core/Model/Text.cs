@@ -129,6 +129,12 @@ public sealed record TextItem
 
     /// <summary>An automatic item the user edited: it is kept when the automatic text is refreshed.</summary>
     public bool Locked { get; init; }
+
+    /// <summary>When set, the text follows an object of a video scene (see <see cref="TrackSpec"/>).</summary>
+    public TrackSpec? Track { get; init; }
+
+    /// <summary>Baked by the resolver from <see cref="Track"/>: one point per frame, relative to the item. Not part of the saved project.</summary>
+    public List<TrackPoint>? Path { get; init; }
 }
 
 /// <summary>Film-level switches for the automatic text.</summary>

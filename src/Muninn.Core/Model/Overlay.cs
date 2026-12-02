@@ -152,6 +152,23 @@ public sealed record OverlayItem
     public OverlayMotion? Motion { get; init; }
     public OverlayAnimation Animation { get; init; } = new();
 
+    // ---- sound (video overlays) ----
+    /// <summary>Video only: the source has an audio stream.</summary>
+    public bool HasAudio { get; init; }
+
+    /// <summary>Volume of the overlay's own sound, 0 mutes it. Only heard when <see cref="HasAudio"/>.</summary>
+    public double Volume { get; init; } = 1;
+
+    /// <summary>Audio track the sound joins: <c>original</c> (the sound of the videos, default) or <c>effects</c>. Ducking follows that track.</summary>
+    public string AudioTrack { get; init; } = "original";
+
+    // ---- tracking ----
+    /// <summary>When set, the item follows an object of a video scene (see <see cref="TrackSpec"/>).</summary>
+    public TrackSpec? Track { get; init; }
+
+    /// <summary>Baked by the resolver from <see cref="Track"/>: one point per frame, relative to the item. Not part of the saved project.</summary>
+    public List<TrackPoint>? Path { get; init; }
+
     // ---- bookkeeping ----
     /// <summary>What it is for, informative: <c>pip</c>, <c>photo</c>, <c>sticker</c>, <c>logo</c>.</summary>
     public string? Role { get; init; }

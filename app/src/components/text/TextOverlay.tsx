@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { measureItem, safeRect, type PlanText, type TextItem } from 'muninn-renderer';
+import { measureItem, safeRect, withTrackedPosition, type PlanText, type TextItem } from 'muninn-renderer';
+import { offsetFor, shiftPath } from '@/lib/track';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -74,6 +75,8 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
     return null;
   }
   const scale = shownWidth / frame.width;
+  /** The text as it is on screen right now: one that follows an object sits where the object is. */
+  const posed = (t: PlanText): TextItem => withTrackedPosition(t.item, time - t.startFrame / fps);
 
   const begin = (e: React.PointerEvent, t: PlanText, kind: Drag['kind']): void => {
     if (editing === t.id) {
@@ -81,8 +84,8 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
     }
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const rect = measureItem(t.item, frame.width, frame.height);
-    drag.current = { id: t.id, kind, startX: e.clientX, startY: e.clientY, item: t.item, rect, moved: false };
+    const rect = measureItem(posed(t), frame.width, frame.height);
+    drag.current = { id: t.id, kind, startX: e.clientX, startY: e.clientY, item: posed(t), rect, moved: false };
     if (selectedId !== t.id) {
       onSelect(t.id);
     }
@@ -101,7 +104,11 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
     if (!d.moved) {
       return;
     }
-    if (d.kind === 'move') {
+    if (d.kind === 'move' && d.item.track && d.item.path?.length) {
+      // It follows an object: dragging changes how far from the object it sits.
+      const next = offsetFor(d.item.track, { x: d.item.x, y: d.item.y }, d.item.x + dx, d.item.y + dy);
+      onLive(d.id, { track: next, path: shiftPath(d.item.path, next.offsetX - d.item.track.offsetX, next.offsetY - d.item.track.offsetY) });
+    } else if (d.kind === 'move') {
       const s = snap(d.item.x + dx, d.item.y + dy, frame);
       setGuide({ x: s.x !== d.item.x + dx ? s.x : undefined, y: s.y !== d.item.y + dy ? s.y : undefined });
       onLive(d.id, { x: s.x, y: s.y, ...(s.align ? { align: s.align } : {}) });
@@ -127,7 +134,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
     }
     const current = texts.find((x) => x.id === d.id)?.item;
     if (current) {
-      onCommit(d.id, d.kind === 'move' ? { x: current.x, y: current.y, align: current.align } : { size: current.size });
+      onCommit(d.id, d.kind === 'move' ? (current.track && current.path?.length ? { track: current.track } : { x: current.x, y: current.y, align: current.align }) : { size: current.size });
     }
   };
 
@@ -137,7 +144,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
       {guide?.x !== undefined ? <div className="absolute inset-y-0 w-px bg-accent/70" style={{ left: `${guide.x * 100}%` }} /> : null}
       {guide?.y !== undefined ? <div className="absolute inset-x-0 h-px bg-accent/70" style={{ top: `${guide.y * 100}%` }} /> : null}
       {active.map((t) => {
-        const r = measureItem(t.item, frame.width, frame.height);
+        const r = measureItem(posed(t), frame.width, frame.height);
         const selected = selectedId === t.id;
         const isEditing = editing === t.id;
         return (
