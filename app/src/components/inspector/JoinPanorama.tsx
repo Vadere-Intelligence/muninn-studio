@@ -13,9 +13,10 @@ import type { ProjectReply } from '@/lib/types';
 export async function joinPanorama(session: Session, clipIds: string[]): Promise<boolean> {
   const t = toast.loading('Uniendo las fotos…', { description: 'Puede tardar unos segundos.' });
   try {
-    const reply = await rpc<ProjectReply>('pano.stitch', { project: session.project, clipIds }).promise;
-    session.adopt(reply.project);
-    toast.success('Panorámica lista', { id: t, description: 'Las fotos originales están en «Lo que quedó fuera».', action: { label: 'Deshacer', onClick: () => session.undo() } });
+    const base = session.current();
+    const reply = await rpc<ProjectReply>('pano.stitch', { project: base, clipIds }).promise;
+    session.adopt(reply.project, base);
+    toast.success('Panorámica lista', { id: t, description: 'Las fotos originales están en «Lo que quedó fuera».', action: { label: 'Deshacer', onClick: session.undoAction() } });
     return true;
   } catch (e) {
     toast.error('No se han podido unir', { id: t, description: friendlyError(e) });

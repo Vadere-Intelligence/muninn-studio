@@ -22,6 +22,7 @@ import { clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
+import { markBusy } from '@/lib/busy';
 import { cn } from '@/lib/utils';
 
 type Phase = { name: 'config' } | { name: 'running'; stage: string; done: number; total: number; fps: number; started: number; film?: number; films?: number } | { name: 'done'; path: string; seconds: number; extra?: string[] } | { name: 'error'; message: string; error?: unknown };
@@ -100,6 +101,8 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
+  // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
+  useEffect(() => () => call.current?.cancel(), []);
   useEffect(() => {
     setHeader(phase.name === 'done' ? { title: 'Tu película está lista', hideTabs: true } : null);
   }, [phase.name, setHeader]);
@@ -339,6 +342,8 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
   const [existingIso, setExistingIso] = useState<string | null>(null);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
+  // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
+  useEffect(() => () => call.current?.cancel(), []);
   const hasMenu = format !== 'avchd';
   // Which of the steps «Disco · Menú · Crear · Grabar» the screen is, for the dialog's title and indicator.
   useEffect(() => {
@@ -614,6 +619,10 @@ export function ExportDialog({ open, onOpenChange, project, playhead }: { open: 
   const close = (): void => onOpenChange(false);
   const wide = header?.wide === true;
   const inFlow = (header?.step ?? 1) > 1 || header?.hideTabs === true;
+  useEffect(() => {
+    markBusy('export', busy ? 'Se está creando un vídeo o un disco' : null);
+    return () => markBusy('export', null);
+  }, [busy]);
   return (
     <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onOpenChange(o))}>
       <DialogContent

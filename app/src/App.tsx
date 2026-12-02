@@ -2,12 +2,16 @@ import { introTitle } from './lib/edit';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { busyLabel } from '@/lib/busy';
+import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
 import { errorDetails, friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
+import { flushEditor } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
 import type { Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
@@ -30,26 +34,10 @@ function recentCard(loaded: Loaded | null): { cover: string | null; seconds: num
   return { cover: first ? (loaded.preview.thumbnails[first.id] ?? null) : null, seconds: loaded.preview.plan.duration > 0 ? Math.round(loaded.preview.plan.duration) : null };
 }
 
-/** Original media folder of a project that was opened from disk (the folder all its clips share). */
-function commonFolder(project: Project): string | null {
-  const dirs = (project.films[0]?.tracks.visual ?? []).map((c) => c.source.split('/').slice(0, -1));
-  if (dirs.length === 0) {
-    return null;
-  }
-  let common = dirs[0] ?? [];
-  for (const d of dirs) {
-    let i = 0;
-    while (i < common.length && i < d.length && common[i] === d[i]) {
-      i++;
-    }
-    common = common.slice(0, i);
-  }
-  return common.join('/') || '/';
-}
-
-function requestFor(project: Project): NewProjectRequest | null {
+/** What made a project that was opened from disk, so "Otra versión" can make it again; null when its photo folder is not clear. */
+function requestFor(project: Project, home: string | null): NewProjectRequest | null {
   const film = project.films[0];
-  const folder = commonFolder(project);
+  const folder = mediaFolderOf((film?.tracks.visual ?? []).filter((c) => c.kind === 'photo' || c.kind === 'video').map((c) => c.source), home);
   const songs = film?.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((s) => s.file)) ?? [];
   if (!film || !folder || songs.length === 0) {
     return null;
@@ -68,6 +56,7 @@ export function App(): React.JSX.Element {
   const [exportOpen, setExportOpen] = useState(false);
   /** The film this one was made from with «Otra versión»: Ajustes offers the way back. */
   const [previous, setPrevious] = useState<{ path: string; name: string } | null>(null);
+  const home = useRef<string | null>(null);
 
   const refreshRecent = useCallback(() => {
     void window.muninn.recent.list().then(setRecent);
@@ -77,8 +66,35 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void rpc('library.scan', {}).promise.catch(() => undefined);
   }, []);
+  useEffect(() => {
+    void window.muninn.appInfo().then((info) => {
+      home.current = info.home;
+    });
+  }, []);
+
+  // Closing the window: the editor saves what is pending first, and work in progress is reported so the main process can ask.
+  useEffect(
+    () =>
+      window.muninn.onCloseRequest(async () => {
+        const saved = await flushEditor();
+        return { unsaved: !saved, busy: busyLabel() };
+      }),
+    [],
+  );
+
+  // The engine stopped on its own (a crash): the next call starts it again, but what was running has been lost.
+  useEffect(
+    () =>
+      window.muninn.onEvent((event) => {
+        if (event.method === 'engine.stopped') {
+          toast.error('El motor de Muninn se ha detenido', { description: 'Se ha vuelto a poner en marcha. Si algo no ha terminado, repítelo.' });
+        }
+      }),
+    [],
+  );
 
   const createJob = useCallback((request: NewProjectRequest): Job => ({
+    id: crypto.randomUUID(),
     title: 'Creando tu película',
     mosaicFolder: request.mediaFolder,
     run: (onProgress) => {
@@ -96,6 +112,8 @@ export function App(): React.JSX.Element {
   }), []);
 
   const openJob = useCallback((path: string): Job => ({
+    id: crypto.randomUUID(),
+    path,
     title: 'Abriendo tu proyecto',
     mosaicFolder: null,
     run: (onProgress) => {
@@ -106,15 +124,35 @@ export function App(): React.JSX.Element {
         const { project } = await opened.promise;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project) };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current) };
       })();
       return { promise, cancel: () => current.cancel() };
     },
   }), []);
 
+  /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. */
+  const leaveEditor = useCallback(async (): Promise<boolean> => {
+    if (await flushEditor()) {
+      return true;
+    }
+    return new Promise<boolean>((resolve) => {
+      toast.error('Hay cambios sin guardar', {
+        description: 'Si sales ahora, se perderán.',
+        duration: 10000,
+        action: { label: 'Salir sin guardar', onClick: () => resolve(true) },
+        onDismiss: () => resolve(false),
+        onAutoClose: () => resolve(false),
+      });
+    });
+  }, []);
+
   const startCreate = useCallback((request: NewProjectRequest) => {
-    setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '' }));
-  }, [createJob]);
+    void leaveEditor().then((ok) => {
+      if (ok) {
+        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '' }));
+      }
+    });
+  }, [createJob, leaveEditor]);
 
   const editorPath = useRef<string | null>(null);
   const editorLoaded = useRef<Loaded | null>(null);
@@ -127,14 +165,33 @@ export function App(): React.JSX.Element {
   );
 
   const open = useCallback((path: string) => {
-    editorPath.current = path;
-    setScreen({ name: 'loading', job: openJob(path), back: null, fromName: '' });
-  }, [openJob]);
+    void leaveEditor().then((ok) => {
+      if (!ok) {
+        return;
+      }
+      editorPath.current = path;
+      // The same project asked for again while it is opening (a repeated Ctrl+O) goes on loading; another one replaces it.
+      setScreen((s) => (s.name === 'loading' && s.job.path === path ? s : { name: 'loading', job: openJob(path), back: null, fromName: '' }));
+    });
+  }, [openJob, leaveEditor]);
+
+  const goHome = useCallback(() => {
+    void leaveEditor().then((ok) => {
+      if (ok) {
+        setExportOpen(false);
+        setScreen({ name: 'start' });
+      }
+    });
+  }, [leaveEditor]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
+        // Not over a dialog: an export or a disc in progress must not lose its window.
+        if (document.querySelector('[role=dialog], [role=alertdialog]') || busyLabel()) {
+          return;
+        }
         void window.muninn.pickProject().then((p) => p && open(p));
       }
     };
@@ -187,7 +244,7 @@ export function App(): React.JSX.Element {
       case 'loading':
         return (
           <Loading
-            key={screen.job.title + String(screen.back === null)}
+            key={screen.job.id}
             job={screen.job}
             onDone={(loaded) => {
               if (loaded.path) {
@@ -237,10 +294,7 @@ export function App(): React.JSX.Element {
             loaded={loaded}
             theme={theme}
             toggleTheme={toggle}
-            onHome={() => {
-              setExportOpen(false);
-              setScreen({ name: 'start' });
-            }}
+            onHome={goHome}
             onSaved={onSaved}
             canVary={loaded.request !== null}
             previousVersion={previous ? { name: previous.name, onOpen: () => open(previous.path) } : null}
@@ -271,9 +325,19 @@ export function App(): React.JSX.Element {
     }
   })();
 
+  const reopen = screen.name === 'editor' && editorPath.current ? editorPath.current : null;
   return (
     <TooltipProvider>
-      {body}
+      <ErrorBoundary
+        resetKey={screen.name === 'loading' ? screen.job.id : screen.name === 'editor' ? `editor:${screen.loaded.path ?? ''}:${String(screen.loaded.project.seed)}` : screen.name}
+        onHome={() => {
+          setExportOpen(false);
+          setScreen({ name: 'start' });
+        }}
+        onReopen={reopen ? () => open(reopen) : null}
+      >
+        {body}
+      </ErrorBoundary>
       <Toaster theme={theme} />
     </TooltipProvider>
   );

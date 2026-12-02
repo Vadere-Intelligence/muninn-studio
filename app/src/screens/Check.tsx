@@ -92,7 +92,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
             {allGood ? 'Todo listo' : reply || failed ? 'Esto es lo que Muninn necesita' : 'Comprobando lo que necesita Muninn…'}
           </h1>
           <p className="mt-2 text-muted-foreground" aria-live="polite">
-            {failed ? 'No se ha podido hacer la comprobación.' : reply ? (allGood ? readyLine(reply) : summary(reply)) : 'Un momento.'}
+            {failed ? 'Falta una pieza: el motor de Muninn no arranca, así que no se ha podido comprobar nada más.' : reply ? (allGood ? readyLine(reply) : summary(reply)) : 'Un momento.'}
           </p>
         </div>
 

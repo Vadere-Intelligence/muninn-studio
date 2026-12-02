@@ -155,7 +155,7 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
         onClick={() => {
           session.edit((p) => removeClip(p, clip.id), { kind: 'none' });
           onBack();
-          toast('Sonido quitado', { action: { label: 'Deshacer', onClick: () => session.undo() } });
+          toast('Sonido quitado', { action: { label: 'Deshacer', onClick: session.undoAction() } });
         }}
       >
         <Trash2 /> Quitar este sonido

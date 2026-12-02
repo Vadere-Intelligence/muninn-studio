@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
+import { merge3 } from './merge';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
@@ -16,6 +17,57 @@ export interface UpdateOptions {
 }
 
 export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing };
+
+export function hasOptions(options: UpdateOptions | undefined): boolean {
+  return !!options && Object.values(options).some((v) => v !== undefined);
+}
+
+/**
+ * Joins what two edits ask of the server, so a quick second edit never drops what the first one needed: an update wins over a retime
+ * (the timing is already in the project and `project.update` fits it too) and over nothing; options are merged, the later edit winning.
+ */
+export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
+  if (!a || a.kind === 'none') {
+    return b;
+  }
+  if (b.kind === 'none') {
+    return a;
+  }
+  if (a.kind === 'retime' && b.kind === 'retime') {
+    return b;
+  }
+  const oa = a.kind === 'update' ? (a.options ?? {}) : {};
+  const ob = b.kind === 'update' ? (b.options ?? {}) : {};
+  const options: UpdateOptions = {};
+  if (oa.durations || ob.durations) {
+    options.durations = { ...(oa.durations ?? {}), ...(ob.durations ?? {}) };
+  }
+  const last = <K extends keyof UpdateOptions>(k: K): void => {
+    const v = ob[k] !== undefined ? ob[k] : oa[k];
+    if (v !== undefined) {
+      options[k] = v;
+    }
+  };
+  last('shuffleTransitions');
+  last('style');
+  last('theme');
+  return hasOptions(options) ? { kind: 'update', options } : { kind: 'update' };
+}
+
+/** Plain-Spanish reason for a failed save (the server speaks English). */
+export function saveErrorText(error: unknown): string {
+  const text = errorMessage(error);
+  if (/access to the path .* is denied|permission denied|unauthorized|read-only/i.test(text)) {
+    return 'No hay permiso para escribir en esa carpeta.';
+  }
+  if (/could not find (a part of )?the path|no such file or directory|directory.*not found/i.test(text)) {
+    return 'La carpeta del proyecto ya no existe.';
+  }
+  if (/no space left|disk full|not enough space/i.test(text)) {
+    return 'El disco está lleno.';
+  }
+  return text;
+}
 
 export interface Session {
   project: Project;
@@ -34,16 +86,32 @@ export interface Session {
   edit: (change: (p: Project) => Project, step?: ServerStep) => void;
   undo: () => void;
   redo: () => void;
-  saveNow: () => Promise<void>;
-  /** Replaces the project with another one that came from the server (e.g. after adding photos). */
-  adopt: (project: Project) => void;
+  /** Saves now; true when it was written. */
+  saveNow: () => Promise<boolean>;
+  /**
+   * Takes a project that came from the server (e.g. after adding photos). `base` is the project the server worked on: edits made while
+   * it was busy are kept (the server's changes are merged on top of them) instead of being overwritten.
+   */
+  adopt: (project: Project, base?: Project) => void;
+  /** The newest project, including edits not rendered yet (use it as the base of a server call). */
+  current: () => Project;
+  /** An undo for a toast: it undoes only while nothing else has changed since, so an old toast never undoes something else. */
+  undoAction: () => () => void;
+  /** Waits for the edits in progress and saves; true when everything is on disk. */
+  flush: () => Promise<boolean>;
+}
+
+let openEditorFlush: (() => Promise<boolean>) | null = null;
+
+/** Waits until the project open in the editor (if any) is applied and saved. True when there is nothing left unsaved. */
+export function flushEditor(): Promise<boolean> {
+  return openEditorFlush ? openEditorFlush() : Promise.resolve(true);
 }
 
 /** Edit history, live preview and autosave of the project that is open in the editor. */
 export function useSession(initial: Loaded, onSaved: (path: string, name: string) => void): Session {
   const [history, setHistory] = useState<History<Project>>(() => startHistory(initial.project));
   const historyRef = useRef(history);
-  historyRef.current = history;
   const [preview, setPreview] = useState<PreviewReply>(initial.preview);
   const [version, setVersion] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>('saved');
@@ -59,17 +127,27 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const running = useRef<CallHandle<unknown> | null>(null);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
+  /** What the server still has to do for the present (edits superseded before their answer came are merged in here). */
+  const pending = useRef<ServerStep | null>(null);
+  /** The last history the server had fitted, to go back to when the pending edits fail. */
+  const lastGood = useRef<History<Project> | null>(null);
+  /** History entries the server never fitted, with the step they still need (undo or redo to one of them fits it then). */
+  const unfitted = useRef(new WeakMap<Project, ServerStep>());
+  /** The newest settle, so a flush can wait for it. */
+  const inflight = useRef<Promise<void> | null>(null);
+  /** Sequence of the settle that is running (0 = none). */
+  const activeSettle = useRef(0);
+  /** Something changed that is not on disk yet. */
+  const dirty = useRef(false);
+  /** Grows with every change of the project (edit, undo, redo, adopt). */
+  const revision = useRef(0);
+  const saveChain = useRef<Promise<void>>(Promise.resolve());
+  const saveSequence = useRef(0);
 
-  useEffect(
-    () => () => {
-      sequence.current++;
-      audioSequence.current++;
-      running.current?.cancel();
-      audioJob.current?.cancel();
-      photoJob.current?.cancel();
-    },
-    [],
-  );
+  const setPresentHistory = useCallback((h: History<Project>) => {
+    historyRef.current = h;
+    setHistory(h);
+  }, []);
 
   /** Waits for the background processing of restored / colourised photos, then asks for the preview again: those clips then play with the finished picture. */
   const watchPhotos = useCallback((reply: PreviewReply): void => {
@@ -114,37 +192,82 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const persist = useCallback(async (project: Project): Promise<void> => {
+  /**
+   * Writes a project to its file. Saves run one after the other (an older one can never land after a newer one), and the badge only says
+   * "Guardado" when this was the last save and no edit is still being applied (`owner` is the settle that asked for it, if any).
+   */
+  const persist = useCallback((project: Project, owner = 0): Promise<void> => {
+    const mine = ++saveSequence.current;
     setSaveState('saving');
-    let target = pathRef.current;
-    if (!target) {
-      target = await window.muninn.defaultProjectPath(project.name || 'Mi película');
-      pathRef.current = target;
-      setPath(target);
-    }
-    await rpc('project.save', { path: target, project }).promise;
-    onSavedRef.current(target, project.name || 'Mi película');
-    setSaveState('saved');
+    const run = saveChain.current
+      .catch(() => undefined)
+      .then(async () => {
+        let target = pathRef.current;
+        if (!target) {
+          target = await window.muninn.defaultProjectPath(project.name || 'Mi película');
+          pathRef.current = target;
+          setPath(target);
+        }
+        await rpc('project.save', { path: target, project }).promise;
+        if (project === historyRef.current.present) {
+          dirty.current = false;
+        }
+        onSavedRef.current(target, project.name || 'Mi película');
+      });
+    saveChain.current = run;
+    return run.then(() => {
+      if (mine === saveSequence.current && (activeSettle.current === 0 || activeSettle.current === owner)) {
+        setSaveState('saved');
+      }
+    });
   }, []);
+
+  /** A failed save: says why and offers to save the project somewhere else. */
+  const saveFailed = useCallback(
+    (e: unknown) => {
+      setSaveState('error');
+      toast.error('No se ha podido guardar', {
+        description: saveErrorText(e),
+        action: {
+          label: 'Guardar en otro sitio',
+          onClick: () => {
+            const project = historyRef.current.present;
+            void window.muninn.pickProjectSavePath(project.name || 'Mi película').then((target) => {
+              if (!target) {
+                return;
+              }
+              pathRef.current = target;
+              setPath(target);
+              persist(historyRef.current.present).catch((err: unknown) => {
+                setSaveState('error');
+                toast.error('No se ha podido guardar', { description: saveErrorText(err) });
+              });
+            });
+          },
+        },
+      });
+    },
+    [persist],
+  );
 
   // A new film gets its project file right away (the name comes from the film), so nothing is lost.
   useEffect(() => {
     if (!pathRef.current) {
-      void persist(historyRef.current.present).catch(() => setSaveState('error'));
+      void persist(historyRef.current.present).catch(saveFailed);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** Waits for a mix that the server builds in the background (`pending` is its path) and swaps it into the preview; null when there is nothing to wait for. */
-  const followAudio = useCallback((pending: string | null): void => {
+  const followAudio = useCallback((pendingMix: string | null): void => {
     audioJob.current?.cancel();
     const myAudio = ++audioSequence.current;
-    if (!pending) {
+    if (!pendingMix) {
       setAudioUpdating(false);
       return;
     }
     setAudioUpdating(true);
-    const job = rpc<{ audio: string }>('preview.audio', { path: pending });
+    const job = rpc<{ audio: string }>('preview.audio', { path: pendingMix });
     audioJob.current = job;
     void job.promise
       .then((r) => {
@@ -171,124 +294,246 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Gets the server's version of a project (optional), prepares its preview and saves it. */
-  const settle = useCallback(
-    async (next: Project, call: ((p: Project) => CallHandle<EditReply>) | null, onFail: () => void): Promise<void> => {
-      const mine = ++sequence.current;
-      running.current?.cancel();
-      setSaveState('working');
-      const t0 = performance.now();
-      try {
-        let project = next;
-        if (call) {
-          const handle = call(next);
-          running.current = handle;
-          project = (await handle.promise).project;
-          if (mine !== sequence.current) {
-            return;
-          }
-        }
-        const t1 = performance.now();
-        // The picture is ready first; a new music mix (6-15 s) is built in the background and the preview plays the previous mix meanwhile.
-        const prep = rpc<PreviewReply>('preview.prepare', { project, width: 960, deferAudio: true });
-        running.current = prep;
-        const fresh = await prep.promise;
+  /**
+   * Brings the present to the server: runs what is still pending on the newest project (a quick second edit restarts this with both
+   * edits' needs merged), prepares the preview and saves. Only the newest settle applies its answer.
+   */
+  const settleNow = useCallback(async (): Promise<void> => {
+    const mine = ++sequence.current;
+    activeSettle.current = mine;
+    running.current?.cancel();
+    running.current = null;
+    setSaveState('working');
+    const t0 = performance.now();
+    const next = historyRef.current.present;
+    const step = pending.current ?? { kind: 'none' };
+    let project = next;
+    try {
+      if (step.kind !== 'none') {
+        const handle =
+          step.kind === 'update'
+            ? rpc<EditReply>('project.update', { project: next, includePlan: false, ...(step.options ?? {}) })
+            : rpc<EditReply>('project.retime', { project: next, timing: step.timing, includePlan: false });
+        running.current = handle;
+        project = (await handle.promise).project;
         if (mine !== sequence.current) {
           return;
         }
-        setHistory((h) => replacePresent(h, project));
-        historyRef.current = replacePresent(historyRef.current, project);
-        const pending = fresh.audioPending ?? null;
-        setPreview((old) => (pending ? { ...fresh, audio: old.audio } : fresh));
-        setVersion((v) => v + 1);
-        watchPhotos(fresh);
-        followAudio(pending);
-        const t2 = performance.now();
-        await persist(project);
-        console.debug(`[perf] update ${Math.round(t1 - t0)} ms, preview ${Math.round(t2 - t1)} ms, save ${Math.round(performance.now() - t2)} ms`);
-      } catch (e) {
-        if (isCancelled(e) || mine !== sequence.current) {
-          return;
-        }
-        onFail();
-        setSaveState('error');
-        toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
       }
+      const t1 = performance.now();
+      // The picture is ready first; a new music mix (6-15 s) is built in the background and the preview plays the previous mix meanwhile.
+      const prep = rpc<PreviewReply>('preview.prepare', { project, width: 960, deferAudio: true });
+      running.current = prep;
+      const fresh = await prep.promise;
+      if (mine !== sequence.current) {
+        return;
+      }
+      running.current = null;
+      pending.current = null;
+      lastGood.current = null;
+      setPresentHistory(replacePresent(historyRef.current, project));
+      const audioPending = fresh.audioPending ?? null;
+      setPreview((old) => (audioPending ? { ...fresh, audio: old.audio } : fresh));
+      setVersion((v) => v + 1);
+      watchPhotos(fresh);
+      followAudio(audioPending);
+      const t2 = performance.now();
+      try {
+        await persist(project, mine);
+      } catch (e) {
+        if (mine === sequence.current) {
+          saveFailed(e);
+        }
+        return;
+      }
+      console.debug(`[perf] update ${Math.round(t1 - t0)} ms, preview ${Math.round(t2 - t1)} ms, save ${Math.round(performance.now() - t2)} ms`);
+    } catch (e) {
+      if (isCancelled(e) || mine !== sequence.current) {
+        return;
+      }
+      running.current = null;
+      const back = lastGood.current;
+      pending.current = null;
+      lastGood.current = null;
+      if (back) {
+        setPresentHistory(back);
+      }
+      setSaveState('error');
+      toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
+    } finally {
+      if (activeSettle.current === mine) {
+        activeSettle.current = 0;
+      }
+    }
+  }, [persist, saveFailed, watchPhotos, followAudio, setPresentHistory]);
+
+  const settle = useCallback((): void => {
+    const p = settleNow();
+    inflight.current = p;
+  }, [settleNow]);
+
+  /** A new present: one undo step, with what the server still has to do for it. */
+  const change = useCallback(
+    (next: Project, step: ServerStep) => {
+      const before = historyRef.current;
+      if (!pending.current) {
+        // First change the server has not answered yet: where to go back to if applying it fails.
+        lastGood.current = before;
+      }
+      const merged = mergeSteps(pending.current, step);
+      pending.current = merged;
+      if (merged.kind !== 'none') {
+        unfitted.current.set(next, merged);
+      }
+      setPresentHistory(pushHistory(before, next));
+      revision.current++;
+      dirty.current = true;
+      settle();
     },
-    [persist, watchPhotos, followAudio],
+    [settle, setPresentHistory],
   );
 
   const edit = useCallback(
-    (change: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => {
-      const before = historyRef.current;
-      const next = change(before.present);
-      if (next === before.present) {
-        return;
+    (fn: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => {
+      const present = historyRef.current.present;
+      let next = fn(present);
+      if (next === present) {
+        // Nothing changed in the project itself: only an edit that asks the server for something (e.g. new transitions) goes on.
+        if (step.kind === 'none' || (step.kind === 'update' && !hasOptions(step.options))) {
+          return;
+        }
+        next = { ...present };
       }
-      const after = pushHistory(before, next);
-      historyRef.current = after;
-      setHistory(after);
-      const call =
-        step.kind === 'none'
-          ? null
-          : step.kind === 'update'
-            ? (p: Project) => rpc<EditReply>('project.update', { project: p, includePlan: false, ...(step.options ?? {}) })
-            : (p: Project) => rpc<EditReply>('project.retime', { project: p, timing: step.timing, includePlan: false });
-      void settle(next, call, () => {
-        historyRef.current = before;
-        setHistory(before);
-      });
+      change(next, step);
     },
-    [settle],
+    [change],
   );
 
   const restore = useCallback(
     (to: History<Project>) => {
       const previous = historyRef.current;
-      historyRef.current = to;
-      setHistory(to);
-      void settle(to.present, null, () => {
-        historyRef.current = previous;
-        setHistory(previous);
-      });
+      if (to === previous) {
+        // Nothing to undo or redo: keep the preview (and the playback) as it is.
+        return;
+      }
+      pending.current = unfitted.current.get(to.present) ?? { kind: 'none' };
+      lastGood.current = previous;
+      setPresentHistory(to);
+      revision.current++;
+      dirty.current = true;
+      settle();
     },
-    [settle],
+    [settle, setPresentHistory],
   );
 
   const undo = useCallback(() => restore(undoHistory(historyRef.current)), [restore]);
   const redo = useCallback(() => restore(redoHistory(historyRef.current)), [restore]);
+
   const adopt = useCallback(
-    (project: Project) => {
-      const after = pushHistory(historyRef.current, project);
-      historyRef.current = after;
-      setHistory(after);
-      void settle(project, null, () => undefined);
+    (project: Project, base?: Project) => {
+      const present = historyRef.current.present;
+      if (base && present !== base) {
+        // The user went on editing while the server worked: keep both, and let the server fit the result.
+        change(merge3(base, present, project), { kind: 'update' });
+        return;
+      }
+      change(project, { kind: 'none' });
     },
-    [settle],
+    [change],
   );
-  const saveNow = useCallback(async () => {
+
+  const current = useCallback(() => historyRef.current.present, []);
+
+  const undoAction = useCallback(() => {
+    const at = revision.current;
+    return () => {
+      if (revision.current === at) {
+        undo();
+      } else {
+        toast('Ya has hecho otros cambios', { description: 'Usa Deshacer (Ctrl+Z) para ir paso a paso.' });
+      }
+    };
+  }, [undo]);
+
+  const saveNow = useCallback(async (): Promise<boolean> => {
     try {
       await persist(historyRef.current.present);
+      return true;
     } catch (e) {
-      setSaveState('error');
-      toast.error('No se ha podido guardar', { description: errorMessage(e) });
+      saveFailed(e);
+      return false;
     }
-  }, [persist]);
+  }, [persist, saveFailed]);
 
-  return {
-    project: history.present,
-    preview,
-    version,
-    saveState,
-    audioUpdating,
-    photosProcessing,
-    path,
-    canUndo: history.past.length > 0,
-    canRedo: history.future.length > 0,
-    edit,
-    undo,
-    redo,
-    saveNow,
-    adopt,
-  };
+  const flush = useCallback(async (): Promise<boolean> => {
+    // A settle can start another one (a quick edit): wait until the newest has finished.
+    for (let i = 0; i < 50; i++) {
+      const p = inflight.current;
+      if (!p) {
+        break;
+      }
+      await p;
+      if (inflight.current === p) {
+        break;
+      }
+    }
+    if (!dirty.current) {
+      return true;
+    }
+    try {
+      await persist(historyRef.current.present);
+      return !dirty.current;
+    } catch (e) {
+      saveFailed(e);
+      return false;
+    }
+  }, [persist, saveFailed]);
+
+  useEffect(() => {
+    openEditorFlush = flush;
+    return () => {
+      if (openEditorFlush === flush) {
+        openEditorFlush = null;
+      }
+    };
+  }, [flush]);
+
+  useEffect(
+    () => () => {
+      sequence.current++;
+      audioSequence.current++;
+      running.current?.cancel();
+      audioJob.current?.cancel();
+      photoJob.current?.cancel();
+      // Leaving without a flush (e.g. the editor crashed): at least what the user did is written, even if the server has not fitted it.
+      if (dirty.current) {
+        void persist(historyRef.current.present).catch(() => undefined);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  return useMemo(
+    () => ({
+      project: history.present,
+      preview,
+      version,
+      saveState,
+      audioUpdating,
+      photosProcessing,
+      path,
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+      edit,
+      undo,
+      redo,
+      saveNow,
+      adopt,
+      current,
+      undoAction,
+      flush,
+    }),
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush],
+  );
 }

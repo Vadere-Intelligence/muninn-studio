@@ -99,10 +99,11 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
     }
     setBusy(templateId);
     try {
-      const reply = await createCollage(project, clipIds, templateId);
-      session.adopt(reply.project);
+      const base = session.current();
+      const reply = await createCollage(base, clipIds, templateId);
+      session.adopt(reply.project, base);
       onCreated(reply.clipId);
-      toast.success('Collage hecho', { description: 'Sustituye a las fotos que has elegido. Puedes deshacerlo.', action: { label: 'Deshacer', onClick: () => session.undo() } });
+      toast.success('Collage hecho', { description: 'Sustituye a las fotos que has elegido. Puedes deshacerlo.', action: { label: 'Deshacer', onClick: session.undoAction() } });
     } catch (e) {
       toast.error('No se ha podido hacer el collage', { description: friendlyError(e) });
     } finally {

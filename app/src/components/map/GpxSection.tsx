@@ -20,7 +20,7 @@ const km = (n: number): string => n.toLocaleString('es-ES', { maximumFractionDig
 
 /** Loads a GPX track: the map follows the real route and the photos without GPS are placed on it by the time they were taken. */
 export function GpxSection({ session }: { session: Session }): React.JSX.Element {
-  const { project, adopt } = session;
+  const { project, adopt, current } = session;
   const film = project.films[0]!;
   const track = film.map?.track ?? null;
   const [busy, setBusy] = useState(false);
@@ -32,8 +32,9 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
     }
     setBusy(true);
     try {
-      const reply = await rpc<GpxReply>('gpx.import', { project, path }).promise;
-      adopt(reply.project);
+      const base = current();
+      const reply = await rpc<GpxReply>('gpx.import', { project: base, path }).promise;
+      adopt(reply.project, base);
       const s = reply.summary;
       const placed = s.placed > 0 ? ` Hemos colocado ${s.placed === 1 ? '1 foto' : `${s.placed} fotos`} sin GPS en el recorrido.` : '';
       toast.success(`Recorrido cargado: ${km(s.km)} km.${placed}`, { description: s.hasTimes ? undefined : 'Este GPX no trae horas: las fotos sin GPS no se pueden colocar.' });
@@ -47,8 +48,9 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
   const clear = async (): Promise<void> => {
     setBusy(true);
     try {
-      const reply = await rpc<ProjectReply>('gpx.clear', { project }).promise;
-      adopt(reply.project);
+      const base = current();
+      const reply = await rpc<ProjectReply>('gpx.clear', { project: base }).promise;
+      adopt(reply.project, base);
     } catch (e) {
       toast.error('No se ha podido quitar el recorrido', { description: friendlyError(e) });
     } finally {

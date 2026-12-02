@@ -117,9 +117,10 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
   const auto = async (): Promise<void> => {
     const t = toast.loading('Mirando tus fotos…');
     try {
-      const reply = await rpc<ProjectReply>('look.autoAll', { project, clipIds: ids ? targetIds : null }).promise;
-      session.adopt(reply.project);
-      toast.success(ids ? 'Listo: luz y color ajustados' : 'Listo: todas las fotos ajustadas', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
+      const base = session.current();
+      const reply = await rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }).promise;
+      session.adopt(reply.project, base);
+      toast.success(ids ? 'Listo: luz y color ajustados' : 'Listo: todas las fotos ajustadas', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
     } catch (e) {
       toast.error('No se ha podido ajustar', { id: t, description: friendlyError(e) });
     }
@@ -127,9 +128,10 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
   const matchTones = async (): Promise<void> => {
     const t = toast.loading('Igualando los tonos…');
     try {
-      const reply = await rpc<ProjectReply>('look.match', { project, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }).promise;
-      session.adopt(reply.project);
-      toast.success('Listo: las fotos se parecen más entre sí', { id: t, action: { label: 'Deshacer', onClick: () => session.undo() } });
+      const base = session.current();
+      const reply = await rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }).promise;
+      session.adopt(reply.project, base);
+      toast.success('Listo: las fotos se parecen más entre sí', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
     } catch (e) {
       toast.error('No se han podido igualar', { id: t, description: friendlyError(e) });
     }

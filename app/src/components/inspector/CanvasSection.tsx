@@ -35,9 +35,10 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
     setBusy(true);
     const t = toast.loading('Ajustando las fotos al nuevo formato…');
     try {
-      const reply = await rpc<ProjectReply>('canvas.set', { project: session.project, aspect: id }).promise;
-      session.adopt(reply.project);
-      toast.success(`Película en ${id}`, { id: t, description: 'El zoom de cada foto vuelve a seguir las caras.', action: { label: 'Deshacer', onClick: () => session.undo() } });
+      const base = session.current();
+      const reply = await rpc<ProjectReply>('canvas.set', { project: base, aspect: id }).promise;
+      session.adopt(reply.project, base);
+      toast.success(`Película en ${id}`, { id: t, description: 'El zoom de cada foto vuelve a seguir las caras.', action: { label: 'Deshacer', onClick: session.undoAction() } });
     } catch (e) {
       toast.error('No se ha podido cambiar el formato', { id: t, description: friendlyError(e) });
     } finally {

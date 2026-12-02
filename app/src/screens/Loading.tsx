@@ -24,6 +24,10 @@ const STAGES: { id: string; weight: number; title: string; unit?: [string, strin
 ];
 
 export interface Job {
+  /** Unique per request: two jobs of the same kind are still two screens (the second one must run, not reuse the first). */
+  id: string;
+  /** The project file an "open" job opens. */
+  path?: string;
   title: string;
   /** Folder whose photos fill the mosaic while the job runs. */
   mosaicFolder: string | null;
@@ -68,9 +72,16 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
       setProgress({ stage: p.stage, fraction: overall, done: p.done, total: p.total });
     });
     handle.current = call;
+    let settled = false;
     call.promise.then(
-      (loaded) => alive && onDone(loaded),
+      (loaded) => {
+        settled = true;
+        if (alive) {
+          onDone(loaded);
+        }
+      },
       (e: unknown) => {
+        settled = true;
         if (!alive) {
           return;
         }
@@ -83,6 +94,10 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
     );
     return () => {
       alive = false;
+      // Leaving the screen (another project opened meanwhile) stops the work on the server: an analysis can take minutes.
+      if (!settled) {
+        call.cancel();
+      }
     };
     // The job is fixed for the lifetime of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps

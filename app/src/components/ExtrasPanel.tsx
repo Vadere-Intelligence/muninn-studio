@@ -107,6 +107,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
   const total = filmSeconds(project);
   const name = project.name || 'Mi película';
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
+  useEffect(() => () => call.current?.cancel(), []);
 
   // settings of each tool
   const startAt = Math.min(Math.max(0, Math.round(playhead * 2) / 2), Math.max(0, total - 2));

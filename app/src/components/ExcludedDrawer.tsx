@@ -169,7 +169,7 @@ function SearchResults({ found, searching, busy, error, onAdd, onShow }: { found
 }
 
 /** Photos and videos Muninn left out, with the reason in plain words and a button to bring each one back where it belongs by date. */
-export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFiles, onShowClip }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; onAdded: (project: Project, count: number) => void; onAddFiles: () => void; onShowClip?: (clipId: string) => void }): React.JSX.Element {
+export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFiles, onShowClip }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; onAdded: (project: Project, count: number, base: Project) => void; onAddFiles: () => void; onShowClip?: (clipId: string) => void }): React.JSX.Element {
   const [items, setItems] = useState<ExcludedItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -260,8 +260,9 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
   const add = async (sources: string[]): Promise<void> => {
     setBusy(true);
     try {
-      const reply = await rpc<{ project: Project }>('project.addMedia', { project, sources }).promise;
-      onAdded(reply.project, sources.length);
+      const base = project;
+      const reply = await rpc<{ project: Project }>('project.addMedia', { project: base, sources }).promise;
+      onAdded(reply.project, sources.length, base);
       setItems((prev) => (prev ?? []).filter((i) => !sources.includes(i.source)));
     } catch (e) {
       setError(errorMessage(e));
