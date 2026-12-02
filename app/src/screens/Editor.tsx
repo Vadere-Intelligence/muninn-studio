@@ -760,12 +760,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const undoableToast = useCallback(
     (message: string, settled = false) => {
       dismissUndoToast();
+      // Undoes exactly this edit, even if something else was edited since.
+      const undo = session.undoAction();
       const id = toast(message, {
         action: {
           label: 'Deshacer',
           onClick: () => {
             undoToast.current = null;
-            session.undo();
+            undo();
           },
         },
       });
@@ -984,8 +986,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     setRelinkBusy(true);
     try {
-      const reply = await rpc<ProjectReply>('project.relink', { project: session.project, folder }).promise;
-      session.adopt(reply.project);
+      const base = session.project;
+      const reply = await rpc<ProjectReply>('project.relink', { project: base, folder }).promise;
+      session.adopt(reply.project, base);
       setMissing(reply.missing ?? []);
       const found = reply.relinked ?? 0;
       toast(found > 0 ? (found === 1 ? '1 archivo encontrado' : `${found} archivos encontrados`) : 'No se ha encontrado ninguno en esa carpeta');
