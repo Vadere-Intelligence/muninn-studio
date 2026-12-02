@@ -113,7 +113,7 @@ public static partial class Director
 
         if (songs.Count == 0)
         {
-            throw new ArgumentException("The director needs at least one song.", nameof(songs));
+            return GenerateSilent(media, options, previous);
         }
 
         var style = FilmThemes.Tune(StyleProfile.Get(options.Style), options.Theme);
@@ -435,6 +435,28 @@ public static partial class Director
             Style = style.Name,
             Output = options.Output,
             Films = new List<Film> { film },
+        };
+    }
+
+    /// <summary>
+    /// A film without music: the pictures decide the length (photos at the style's pace, videos at their natural length).
+    /// The director plans against a silent stand-in song of exactly that length, then the stand-in is taken out of the music track.
+    /// </summary>
+    private static Project GenerateSilent(IReadOnlyList<MediaItem> media, DirectorOptions options, Project? previous)
+    {
+        var style = FilmThemes.Tune(StyleProfile.Get(options.Style), options.Theme);
+        var photos = media.Count(m => m.Kind == ClipKind.Photo);
+        var videoSeconds = media.Where(m => m.Kind == ClipKind.Video).Sum(m => Math.Min(m.Duration, options.MaxVideoSegment));
+        var length = Math.Max(10.0, (options.Intro ? options.IntroSeconds : 0) + videoSeconds + (photos * style.PaceSeconds));
+        var silent = new SongInput("silence.wav", length, null, "Silencio");
+        var project = Generate(media, new[] { silent }, options, previous);
+        return project with
+        {
+            Films = project.Films.Select(f => f with
+            {
+                Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(a => a.Kind == AudioTrackKind.Music ? a with { Songs = new List<Song>(), Crossfade = 0 } : a).ToList() },
+                Chapters = f.Chapters.Select(c => c with { Song = null }).ToList(),
+            }).ToList(),
         };
     }
 

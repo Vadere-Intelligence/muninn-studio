@@ -133,11 +133,6 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"The media folder does not exist: {p.MediaFolder}");
         }
 
-        if (p.Songs.Count == 0)
-        {
-            throw new RpcException(-32602, "Add at least one song.");
-        }
-
         var request = new AutoRequest
         {
             MediaFolder = p.MediaFolder,

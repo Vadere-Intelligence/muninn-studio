@@ -62,11 +62,7 @@ public static class AutoMontage
             throw new DirectoryNotFoundException($"The media folder does not exist: {mediaDir}");
         }
 
-        if (request.Songs.Count == 0)
-        {
-            throw new ArgumentException("At least one song is needed.");
-        }
-
+        // No songs is allowed: the film then has no music and the pictures decide its length.
         foreach (var song in request.Songs)
         {
             if (!File.Exists(song))
@@ -132,6 +128,7 @@ public static class AutoMontage
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        project = AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
         if (FilmThemes.Find(request.Theme) is { } theme)
         {
             project = FilmThemes.Apply(project, theme);
@@ -157,6 +154,52 @@ public static class AutoMontage
         }
 
         return project;
+    }
+
+    /// <summary>
+    /// Songs that come from Muninn's own music library (the app hands them over as plain file paths) keep their library id, their title and the
+    /// attribution line of their licence, so the film credits name the author exactly as when the song is added from the editor.
+    /// </summary>
+    public static Project AttachLibraryCredits(Project project, Muninn.Core.Audio.AudioLibrary library)
+    {
+        if (!library.Installed)
+        {
+            return project;
+        }
+
+        var byFile = new Dictionary<string, Muninn.Core.Audio.LibraryItem>(StringComparer.Ordinal);
+        foreach (var item in library.Items().Where(i => i.Kind == "music"))
+        {
+            var path = library.FilePath(item);
+            if (path.Length > 0)
+            {
+                byFile[path] = item;
+            }
+        }
+
+        if (byFile.Count == 0)
+        {
+            return project;
+        }
+
+        Song Attach(Song s)
+        {
+            if (!byFile.TryGetValue(Path.GetFullPath(s.File), out var item))
+            {
+                return s;
+            }
+
+            var known = Muninn.Core.Audio.AudioLibrary.ToSong(item, s.File);
+            return s with { LibraryId = known.LibraryId, Credit = known.Credit, Title = known.Title, Artist = known.Artist };
+        }
+
+        return project with
+        {
+            Films = project.Films.Select(f => f with
+            {
+                Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(a => a with { Songs = a.Songs.Select(Attach).ToList() }).ToList() },
+            }).ToList(),
+        };
     }
 
     /// <summary>
