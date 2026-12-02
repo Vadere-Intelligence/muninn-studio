@@ -50,6 +50,7 @@ Cada especificación es un **recorrido de usuario**: una app por fichero, tests 
 | `10-start` | arrastrar carpeta y canciones, tema claro/oscuro, selector de temas (si existe), pantalla de comprobación con piezas que faltan |
 | `11-layout` | 1280x720 y 1920x1080, oscuro y claro, cada vista principal: sin scroll lateral y con lo importante a la vista |
 | `14-style` | «Estilo artístico»: el selector enseña tu foto en cada estilo, elegir escribe el aspecto, la intensidad, «Quitar» y el MP4 pintado (se salta solo si faltan los modelos de estilo) |
+| `15-effects` | efectos de imagen (familias, elegir, cantidad), partículas desde Añadir, transiciones 3D, importar efecto y transición propios («Mis efectos») con un fichero roto rechazado; el MP4 muestra el cubo, las partículas y el efecto importado |
 | `12-new-features` | herramientas de vídeo (velocidad, estabilizar, al revés, dividir, congelar), vista de línea de tiempo, seguimiento: **se saltan solas** si no encuentran su botón |
 
 ## Cómo se lee el resultado

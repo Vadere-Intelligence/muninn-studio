@@ -196,6 +196,10 @@ muninn audio project.json --out mix.mp3 --loudness online
 
 In the app, the **Sonido** button opens the panel: record with the microphone (countdown, level meter, plays the film meanwhile), write a text for the voice, browse the library, create subtitles from the speech, tune the mix. Details in `docs/APP_API.md`.
 
+### Effects, particles, 3D transitions and your own shaders (lot 6g)
+
+In **Aspecto → Efectos de imagen** there are 46 one-click effects in five families (Color, Dibujo, Lente, Espejo, Retro) with live thumbnails of your photo and one amount slider. **Añadir → Partículas** puts snow, rain, confetti, sparks, bubbles, petals, dust motes or hearts over the film (amount, speed, size, colour; the same seed always draws the same particles, so the preview equals the export). The transition picker has a **3D** family (cube, flip, page curl, door, globe, blinds, carousel, fly-through, lid). **Importar…** takes a `.glsl` file (a gl-transitions `vec4 transition(vec2 uv)` or an image effect `vec4 effect(vec2 uv)` using `getColor(uv)`), validates it and lists it under **Mis efectos**; they live in `~/.local/share/muninn/shaders`. Review helpers: `renderer/scripts/fx-looks.mjs` + `look-sheet.mjs`, `transition-sheet.mjs`, `particle-sheet.mjs`.
+
 ### RAW, canvas shapes, search, panoramas, 8K and HDR10 (lot 6f)
 
 Camera RAW files (CR2, NEF, ARW, DNG, ORF, RW2 and more) are photos like any other: `dcraw_emu` (LibRaw) develops each one once into a cached JPEG, the date and GPS come from the RAW itself. The film can be 16:9, 9:16, 1:1, 4:5, 4:3 or 21:9 (**Ajustes > Formato de la película**), and the named export sizes follow it. **Igualar tonos** evens out light and colour between neighbouring photos, **Copiar / Pegar los ajustes** moves the look, framing, effects and transition of one scene to many, **Fuera** became a search box (what a photo shows, a date, a place, a person; Spanish, local CLIP) and overlapping shots are offered as one panorama (OpenCV). The Export dialog has **8K** (HEVC) and **HDR10**, checked against the memory and the encoder of the machine before it starts.

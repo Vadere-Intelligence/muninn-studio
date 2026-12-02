@@ -97,12 +97,12 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Biblioteca de transiciones (fundidos, cortinillas, disoluciones animadas) | D | ✅ (123 con GLSL de gl-transitions; MAGIX no publica el número) | – | – |
-| Transiciones 3D | D (introducción 3D) | 🟡 (cubo, giro y similares de gl-transitions; no 3D con perspectiva real) | Escribir 5–10 shaders propios (cubo, página, puerta) | M |
+| Transiciones 3D | D (introducción 3D) | ✅ (lote 6g: 9 propias con perspectiva real, un rayo por píxel contra paneles en 3D: Cubo 3D, Giro 3D, Rizo de página, Puerta 3D, Globo, Persiana 3D, Carrusel, Atravesar la foto y Tapa; familia «3D» con vista previa viva; `renderer/scripts/transitions-3d.mjs`) | – | – |
 | Duración de transición configurable | D | ✅ | – | – |
 | Elegir transición por escena | D | ✅ (rejilla con vista previa viva, nombres en castellano, familias y buscador; lote 1) | – | – |
 | Aleatorio con estilo, sin repetir seguidas, fijar lo que gusta | D | ✅ (y semilla) | MAGIX no deja fijar el resto | – |
 | Intros y finales («outros») animados | D | ✅ (diapositiva de apertura con población y fecha; cierre con «Fin» y créditos de la música, en pantalla fija o en rodillo, con 3 plantillas; lote 2) | – | – |
-| Transiciones personalizadas | D | 🟡 (se pueden añadir shaders a mano; sin editor) | Carpeta de shaders del usuario | S |
+| Transiciones personalizadas | D | ✅ (lote 6g: «Importar…» un `.glsl` en formato gl-transitions o un efecto de imagen; se comprueba en el servidor (sin directivas, sin muestreadores propios, bucles acotados) y compilándolo en WebGL; aparece en «Mis efectos»; `~/.local/share/muninn/shaders`) | – | – |
 
 ## 5. Efectos, color y estilo
 
@@ -118,9 +118,9 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Chroma key (pantalla verde) | D (2024) | ✅ (lote 6b: pantalla verde o azul con tolerancia, suavizado y reflejo; clave por luminosidad) | Shader de clave de color en la capa de vídeo | M |
 | Foto sobre foto, imagen en imagen y collage | D | ✅ (lote 6b: foto o vídeo encima con posición, tamaño, giro, borde, sombra, recorrido y mezcla; collage de 2, 3, 4 y 6 fotos en 12 plantillas; lote 6d: pantalla dividida en mitades y sonido propio del vídeo de encima) | Capas de superposición con posición y tamaño; plantillas de collage de 2–6 fotos | L |
 | Marcos, adornos y pegatinas | D | 🟡 (lote 3: marcos Borde fino, Marco blanco, Polaroid, Esquinas redondeadas y Con sombra; pegatinas: lote 6b, 45 propias CC0, movimiento rebotar/flotar/girar/latir/balancear) | Capa PNG/SVG con paquete libre (OpenMoji, Twemoji) | M |
-| Efectos de partículas y luz (brillo, nieve, destellos) | D | 🟡 (lote 3: destellos de luz y luces suaves (bokeh) procedurales, animados y deterministas; sin nieve ni partículas libres) | Capa de partículas en el renderizador | L |
+| Efectos de partículas y luz (brillo, nieve, destellos) | D | ✅ (lote 3: destellos y luces suaves; lote 6g: capa «Partículas» en el menú Añadir con nieve, lluvia, confeti, chispas, burbujas, pétalos, motas de polvo y corazones; cantidad, velocidad, tamaño y color; deterministas por semilla, igual en la vista previa y en el vídeo) | – | – |
 | Efectos de vídeo (desenfoque, viñeta, grano, glow) | D | ✅ (lote 3: viñeta, grano de película y resplandor suave; lote 6e: desenfoque suave de toda la imagen) | Pasadas de shader por clip | M |
-| Más de 1.500 efectos, sonidos y rutas | D | ❌ (123 transiciones, sin biblioteca de efectos) | Paquetes por categorías; el valor está en los más usados, no en el número | XL |
+| Más de 1.500 efectos, sonidos y rutas | D | 🟡 (lote 6g: 46 efectos de imagen en cinco familias con miniaturas vivas, más 132 transiciones, más los que importes; los sonidos van en la biblioteca de audio; el valor está en los más usados, no en el número) | – | – |
 | Mapa animado del viaje (Travel Maps) | D | ✅ (escena de mapa con línea animada y marcador; lote 6c: 15 vehículos dibujados en vectores —coche, clásico, 4x4, furgoneta, autocaravana, autobús, moto, bici, tren, a pie, velero, crucero, avión, helicóptero, punto—, color a elegir (paleta y libre), vehículo distinto por tramo, 3 aspectos, dibujada sin conexión; teselas en línea solo si el proyecto lo activa) | – | – |
 | Superposición de datos GPS / ruta en vídeo | – | ✅ (lote 6c: carga de GPX, simplificado Douglas-Peucker a 400 puntos, el mapa sigue el recorrido real, las fotos sin GPS se colocan por su hora y minimapa en una esquina de cualquier foto o vídeo con el punto donde se hizo) | – | – |
 | Temas y plantillas de estilo completas | D | ✅ (lote 6c: 8 temas —Viaje, Familia, Boda, Cumpleaños, Navidad, Aventura, Elegante, Retro— con ritmo, familias de transiciones, rótulos, créditos, portada, filtro y mapa; se eligen en la pantalla de inicio con miniaturas animadas y en Ajustes; falta la plantilla de menú del disco) | – | – |
