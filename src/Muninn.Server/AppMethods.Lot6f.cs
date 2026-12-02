@@ -80,11 +80,12 @@ public sealed partial class AppMethods
     {
         var film = FirstFilm(project);
         var items = new List<SearchCandidate>();
+        var usual = PlaceFormat.UsualCountry(film.Tracks.Visual.Select(c => c.Place?.Country));
         if (scope is "all" or "film")
         {
             foreach (var c in film.Tracks.Visual.Where(c => c.Kind == ClipKind.Photo && File.Exists(c.Source)))
             {
-                var place = c.Place is null ? null : string.Join(", ", new[] { c.Place.Name, c.Place.Region, c.Place.Country }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                var place = c.Place is null ? null : PlaceFormat.Display(c.Place.Name, c.Place.Region, c.Place.Country, usual);
                 items.Add(new SearchCandidate(c.Source, c.Id, false, c.TakenAt, place));
             }
         }
@@ -110,7 +111,7 @@ public sealed partial class AppMethods
         }
 
         var candidates = SearchCandidates(p.Project, p.Scope);
-        var result = Searcher().Search(candidates, p.Query ?? string.Empty, ctx.Cancellation);
+        var result = Searcher().Search(candidates, p.Query ?? string.Empty, ctx.Cancellation, PlaceFormat.UsualCountry(FirstFilm(p.Project).Tracks.Visual.Select(c => c.Place?.Country)));
         return Task.FromResult<object?>(new
         {
             hits = result.Hits.Select(h => new { source = h.Source, clipId = h.ClipId, excluded = h.Excluded, score = h.Score, takenAt = h.TakenAt, place = h.Place, people = h.People }).ToList(),

@@ -41,7 +41,7 @@ public sealed class MediaSearch : IDisposable
         _tags = new Lazy<TagClassifier?>(() => ModelLocator.HasModel("clip_tags.json") ? new TagClassifier() : null);
     }
 
-    public SearchResult Search(IReadOnlyList<SearchCandidate> items, string query, CancellationToken ct = default)
+    public SearchResult Search(IReadOnlyList<SearchCandidate> items, string query, CancellationToken ct = default, string? usualCountry = null)
     {
         var loaded = items.Select(i =>
         {
@@ -50,12 +50,12 @@ public sealed class MediaSearch : IDisposable
             // photos that are not in the film have no place yet: take it from their GPS
             if (string.IsNullOrWhiteSpace(i.Place) && raw?.Gps is { } gps && _geocoder.Value?.Find(gps.Lat, gps.Lon) is { } near)
             {
-                i = i with { Place = string.Join(", ", new[] { near.Name, near.Region, near.Country }.Where(x => !string.IsNullOrWhiteSpace(x))) };
+                i = i with { Place = Muninn.Core.Directing.PlaceFormat.Display(near.Name, near.Region, near.CountryCode, usualCountry) };
             }
 
             return (Item: i, Raw: raw);
         }).ToList();
-        var parsed = SpanishQuery.Parse(query, loaded.Select(l => l.Item.Place).Where(p => !string.IsNullOrWhiteSpace(p)).SelectMany(p => p!.Split('·', ',', '/')).Select(p => p.Trim()));
+        var parsed = SpanishQuery.Parse(query, loaded.Select(l => l.Item.Place).Where(p => !string.IsNullOrWhiteSpace(p)).SelectMany(p => p!.Split('·', ',', '/', '(', ')')).Select(p => p.Trim()));
 
         var people = ClusterPeople(loaded.Where(l => l.Raw is not null).Select(l => (l.Item.Source, l.Raw!)).ToList());
         var peopleOf = people.Faces;
