@@ -1,17 +1,20 @@
-import { ArrowRight, Camera, FolderOpen, GripVertical, Images, Library, Music2, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
+import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
+import { RecentCard } from '@/components/RecentProjects';
 import { DEFAULT_SETTINGS, SettingsPanel, type Settings } from '@/components/SettingsPanel';
 import { ThemePicker } from '@/components/ThemePicker';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
-import { baseName, clock, plural, songTitle } from '@/lib/format';
+import { baseName, plural } from '@/lib/format';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
+import { approximateLength, estimateFilmSeconds, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -77,8 +80,9 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const themes = useThemes();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [musicMode, setMusicMode] = useState<MusicMode | null>(null);
+  const [fromLibrary, setFromLibrary] = useState<Record<string, LibrarySong>>({});
+  const library = useMusicLibrary();
   const dragDepth = useRef(0);
   const { listing, thumbs } = useMosaic(folder);
   const [info, setInfo] = useState<Record<string, SongInfo>>({});
@@ -96,6 +100,17 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     };
   }, [songs, info]);
   const musicSeconds = songs.reduce((sum, s) => sum + (info[s]?.duration ?? 0), 0);
+  // Until the person chooses, Muninn's own music is the first offer when it is installed.
+  const mode: MusicMode | null = musicMode ?? (library === null ? null : library.installed && library.items.length > 0 ? 'muninn' : 'mine');
+
+  const addLibrarySongs = useCallback(async (items: LibrarySong[]): Promise<void> => {
+    for (const item of items) {
+      const used = await rpc<{ file: string }>('library.use', { id: item.id }).promise;
+      setFromLibrary((prev) => ({ ...prev, [used.file]: item }));
+      setInfo((prev) => ({ ...prev, [used.file]: { file: used.file, title: item.titleEs || item.title, artist: item.author, duration: item.duration } }));
+      setSongs((prev) => (prev.includes(used.file) ? prev : [...prev, used.file]));
+    }
+  }, []);
 
   const addSongs = useCallback((paths: string[]) => {
     setSongs((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))]);
@@ -108,7 +123,11 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     }
   }, []);
   const chooseSongs = useCallback(async () => {
-    addSongs(await window.muninn.pickSongs());
+    const picked = await window.muninn.pickSongs();
+    if (picked.length > 0) {
+      addSongs(picked);
+      setMusicMode('mine');
+    }
   }, [addSongs]);
 
   const handleDrop = useCallback(
@@ -126,6 +145,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       const audio = kinds.filter((k) => k.kind === 'audio').map((k) => k.path);
       if (audio.length > 0) {
         addSongs(audio);
+        setMusicMode('mine');
       }
       if (folderDrop) {
         setFolder(folderDrop.path);
@@ -145,20 +165,34 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     setDropTarget(item && item.type.startsWith('audio/') ? 'songs' : 'folder');
   };
 
-  const moveSong = (from: number, to: number): void => {
-    setSongs((prev) => {
-      if (from === to || to < 0 || to >= prev.length) {
-        return prev;
-      }
-      const next = [...prev];
-      const [item] = next.splice(from, 1);
-      next.splice(to, 0, item as string);
-      return next;
-    });
-  };
-
-  const ready = folder !== null && songs.length > 0;
-  const missing = folder === null ? 'Elige primero la carpeta de fotos.' : songs.length === 0 ? 'Añade al menos una canción.' : '';
+  const mediaCount = listing ? listing.photos.length + listing.videos.length : null;
+  const emptyFolder = folder !== null && mediaCount === 0;
+  const chosenSongs = mode === 'none' ? [] : songs;
+  const needsMusic = mode !== 'none' && songs.length === 0;
+  const unusable = mode === 'none' ? [] : songs.filter((x) => info[x]?.error);
+  const ready = folder !== null && !emptyFolder && !needsMusic && unusable.length === 0;
+  const missing =
+    folder === null
+      ? 'Elige primero la carpeta de fotos.'
+      : emptyFolder
+        ? 'En esa carpeta no hay fotos ni vídeos. Elige otra.'
+        : needsMusic
+          ? 'Elige música, o pulsa «Sin música».'
+          : unusable.length > 0
+            ? 'Hay una canción que no se puede usar. Quítala para seguir.'
+            : '';
+  const chosenTheme = themes.find((t) => t.id === settings.theme) ?? null;
+  const estimate =
+    listing && mediaCount
+      ? estimateFilmSeconds({
+          photos: listing.photos.length,
+          videos: listing.videos.length,
+          style: chosenTheme?.style ?? settings.style,
+          photoSeconds: typeof settings.photoSeconds === 'number' ? settings.photoSeconds : null,
+          musicSeconds: mode === 'none' ? 0 : musicSeconds,
+          intro: settings.intro,
+        })
+      : null;
 
   const create = (): void => {
     if (!folder) {
@@ -167,7 +201,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     const theme = themes.find((t) => t.id === settings.theme) ?? null;
     onCreate({
       mediaFolder: folder,
-      songs,
+      songs: chosenSongs,
       style: theme?.style ?? settings.style,
       theme: theme?.id ?? null,
       seed: settings.seed,
@@ -204,6 +238,22 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               <Camera /> Importar
             </Button>
           </Tip>
+          {recent.length > 0 ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="[@media(min-height:960px)]:hidden">
+                  <Clock /> Recientes
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-[min(600px,calc(100vw-64px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3">
+                <div className="grid grid-cols-3 gap-2">
+                  {recent.slice(0, 6).map((r) => (
+                    <RecentCard key={r.path} project={r} onOpen={onOpen} onForget={onForgetRecent} />
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
           <Tip label="Abrir un proyecto guardado" shortcut="Ctrl+O">
             <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))}>
               <FolderOpen /> Abrir proyecto
@@ -221,93 +271,25 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
 
         <div className="grid min-h-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6">
           <FolderScreen folder={folder} listing={listing} thumbs={thumbs} active={dropTarget === 'folder'} onChoose={() => void chooseFolder()} />
-          <section
-            aria-label="Música"
-            className={cn('flex min-h-0 flex-col rounded-xl border bg-surface p-5 transition-colors', dropTarget === 'songs' ? 'border-accent bg-accent/10' : 'border-border')}
-          >
-            <div className="mb-3 flex h-10 items-center justify-between">
-              <h2 className="font-display text-xl font-semibold tracking-tight">Música</h2>
-              {songs.length > 0 ? (
-                <Button variant="ghost" onClick={() => void chooseSongs()}>
-                  <Plus /> Añadir más
-                </Button>
-              ) : null}
-            </div>
-            {songs.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => void chooseSongs()}
-                className="grid min-h-[168px] flex-1 place-items-center rounded-lg border border-dashed border-border text-center transition-colors hover:border-accent hover:bg-accent/5"
-              >
-                <span className="flex flex-col items-center gap-3 px-6">
-                  <span className="grid size-12 place-items-center rounded-full bg-raised text-accent-text">
-                    <Music2 className="size-5" />
-                  </span>
-                  <span className="font-medium">Arrastra tus canciones aquí</span>
-                  <span className="text-sm text-muted-foreground">o pulsa para elegirlas. Sonarán en este orden.</span>
-                </span>
-              </button>
-            ) : (
-              <ul className="-mr-2 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-2" aria-label="Canciones, en orden de reproducción">
-                {songs.map((s, i) => (
-                  <li
-                    key={s}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('application/x-muninn-song', String(i));
-                      e.dataTransfer.effectAllowed = 'move';
-                      setDragFrom(i);
-                    }}
-                    onDragOver={(e) => {
-                      if (dragFrom !== null) {
-                        e.preventDefault();
-                        setDragOver(i);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      if (dragFrom !== null) {
-                        e.preventDefault();
-                        moveSong(dragFrom, i);
-                      }
-                      setDragFrom(null);
-                      setDragOver(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragFrom(null);
-                      setDragOver(null);
-                    }}
-                    className={cn(
-                      'group flex h-14 shrink-0 items-center gap-3 rounded-lg bg-raised pl-2 pr-1 transition-[box-shadow,opacity]',
-                      dragOver === i && dragFrom !== i && 'shadow-[0_-2px_0_0_var(--accent)]',
-                      dragFrom === i && 'opacity-40',
-                    )}
-                  >
-                    <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1" title={baseName(s)}>
-                      <span className="block truncate text-sm font-medium">{info[s]?.title ?? songTitle(s)}</span>
-                      {info[s] ? (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {info[s]!.artist ? `${info[s]!.artist} · ` : ''}
-                          {clock(info[s]!.duration)}
-                        </span>
-                      ) : null}
-                    </span>
-                    <Tip label="Quitar">
-                      <Button variant="ghost" size="icon" className="size-9" onClick={() => setSongs((p) => p.filter((x) => x !== s))} aria-label={`Quitar ${songTitle(s)}`}>
-                        <X />
-                      </Button>
-                    </Tip>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {songs.length > 0 ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                {musicSeconds > 0 ? `${plural(songs.length, 'canción', 'canciones')} · ${clock(musicSeconds)} de música. ` : ''}
-                {songs.length > 1 ? 'Arrastra las canciones para cambiar el orden.' : ''}
-              </p>
-            ) : null}
-          </section>
+          {mode ? (
+            <MusicPanel
+              mode={mode}
+              onModeChange={setMusicMode}
+              library={library}
+              songs={songs}
+              setSongs={setSongs}
+              info={info}
+              fromLibrary={fromLibrary}
+              onAddLibrary={addLibrarySongs}
+              themeId={settings.theme}
+              themeName={chosenTheme?.name ?? null}
+              musicSeconds={musicSeconds}
+              dropActive={dropTarget === 'songs'}
+              onPickOwn={() => void chooseSongs()}
+            />
+          ) : (
+            <section aria-label="Música" className="rounded-xl border border-border bg-surface p-4" />
+          )}
         </div>
 
         {themes.length > 0 ? (
@@ -329,14 +311,15 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                 </Button>
               </PopoverTrigger>
             </Tip>
-            <PopoverContent side="top">
+            <PopoverContent side="top" collisionPadding={16} className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
               <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((t) => t.id === settings.theme)?.name ?? null} />
             </PopoverContent>
           </Popover>
           <div className="flex items-center gap-5">
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {ready ? `${plural(songs.length, 'canción', 'canciones')} y ${listing ? plural(listing.photos.length + listing.videos.length, 'archivo', 'archivos') : 'tu carpeta'}.` : missing}
-            </p>
+            <div className="flex flex-col items-end text-right text-sm" aria-live="polite">
+              {estimate !== null ? <p className="text-muted-foreground">Con estas fotos saldrá una película de unos {approximateLength(estimate)}.</p> : null}
+              {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
+            </div>
             <Button variant="primary" size="lg" disabled={!ready} onClick={create}>
               Crear película <ArrowRight />
             </Button>
@@ -345,23 +328,11 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       </div>
 
       {recent.length > 0 ? (
-        <nav aria-label="Proyectos recientes" className="mx-auto mt-4 flex w-full max-w-[1500px] items-center gap-3 overflow-hidden">
-          <span className="shrink-0 text-sm text-muted-foreground">Recientes</span>
-          <div className="flex min-w-0 gap-2 overflow-x-auto">
-            {recent.slice(0, 5).map((r) => (
-              <span key={r.path} className="group relative flex shrink-0">
-                <button type="button" onClick={() => onOpen(r.path)} className="h-9 max-w-[220px] truncate rounded-lg bg-raised pl-3 pr-8 text-sm hover:bg-border" title={r.path}>
-                  {r.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Quitar ${r.name} de recientes`}
-                  onClick={() => onForgetRecent(r.path)}
-                  className="absolute right-1 top-1 grid size-7 place-items-center rounded-md text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </span>
+        <nav aria-label="Proyectos recientes" className="mx-auto mt-3 hidden w-full max-w-[1500px] items-start gap-4 overflow-hidden [@media(min-height:960px)]:flex">
+          <span className="shrink-0 pt-2 text-sm text-muted-foreground">Recientes</span>
+          <div className="flex min-w-0 gap-3 overflow-x-auto pb-1">
+            {recent.slice(0, 6).map((r) => (
+              <RecentCard key={r.path} project={r} onOpen={onOpen} onForget={onForgetRecent} className="w-[200px] shrink-0" />
             ))}
           </div>
         </nav>

@@ -159,12 +159,16 @@ public sealed class DispatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task New_project_rejects_a_missing_folder_and_empty_songs()
+    public async Task New_project_rejects_a_missing_folder_and_a_folder_without_media()
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.new","params":{"mediaFolder":"/no/such/folder","songs":["/a.mp3"]}}""");
+        Directory.CreateDirectory(_dir);
         var dir = JsonSerializer.Serialize(_dir);
         await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"project.new\",\"params\":{\"mediaFolder\":" + dir + ",\"songs\":[]}}");
-        Assert.All(Sent(), m => Assert.Equal(-32602, m["error"]!["code"]!.GetValue<int>()));
+        var sent = Sent();
+        Assert.Equal(-32602, sent.First(m => m["id"]?.GetValue<int>() == 1)["error"]!["code"]!.GetValue<int>());
+        // no songs is allowed now (a film without music); the empty folder is what stops it
+        Assert.Contains("No photos or videos", sent.First(m => m["id"]?.GetValue<int>() == 2)["error"]!["message"]!.GetValue<string>());
     }
 
     [Fact]

@@ -10,10 +10,12 @@ const j = journey({ name: '00-create', firstRun: true });
 test.describe('create a project', () => {
   test('first-run check screen lists what Muninn needs @smoke', async ({}, info) => {
     const m = j.m();
-    await expect(m.page.getByRole('heading', { name: /Esto es lo que Muninn necesita/ })).toBeVisible();
+    await expect(m.page.getByRole('heading', { name: /Todo listo/ })).toBeVisible();
     await m.page.waitForTimeout(800);
     await m.shot('check-screen', info);
     await expect(m.page.getByRole('button', { name: 'Empezar' })).toBeEnabled();
+    await expect(m.page.getByRole('button', { name: 'Empezar' }), 'the first thing in focus is Empezar').toBeFocused();
+    await expect(m.page.getByText(/\(ffmpeg\)|\(CUDA\)|\(LibRaw\)/), 'no technical names on the first card').toHaveCount(0);
     await m.page.getByRole('button', { name: 'Empezar' }).click();
     await expect(m.page.getByRole('button', { name: 'Elegir la carpeta de fotos' })).toBeVisible();
   });
@@ -37,6 +39,7 @@ test.describe('create a project', () => {
     const m = j.m();
     await m.setDialogs({ folder: m.media.short, songs: m.media.songs });
     await m.page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
+    await m.page.getByRole('radio', { name: 'Mis canciones' }).click();
     await m.page.getByText('Arrastra tus canciones aquí').click();
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled({ timeout: 20000 });
     await m.shot('start-ready', info);

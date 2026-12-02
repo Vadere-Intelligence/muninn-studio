@@ -30,6 +30,7 @@ const api: MuninnApi = {
   pickSaveAs: (defaultName, ext, label) => ipcRenderer.invoke('dialog:save-as', defaultName, ext, label),
   pickOutputFolder: () => ipcRenderer.invoke('dialog:out-folder'),
   pickFile: (kind) => ipcRenderer.invoke('dialog:file', kind),
+  pickModelsFolder: () => ipcRenderer.invoke('dialog:models-folder'),
   openExternal: (url) => ipcRenderer.send('shell:open-url', url),
   fileSize: (p) => ipcRenderer.invoke('fs:size', p),
   saveRecording: (bytes) => ipcRenderer.invoke('recording:save', bytes),

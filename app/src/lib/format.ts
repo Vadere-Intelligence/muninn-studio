@@ -19,3 +19,31 @@ export function songTitle(path: string): string {
 export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** «hace 5 minutos», «ayer», «hace 3 días»... for when something was last opened; a plain date (DD/MM/AAAA) after a month. */
+export function timeAgo(when: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - when) / 60000));
+  if (minutes < 2) {
+    return 'hace un momento';
+  }
+  if (minutes < 60) {
+    return `hace ${minutes} minutos`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours === 1 ? 'hace 1 hora' : `hace ${hours} horas`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days === 1) {
+    return 'ayer';
+  }
+  if (days < 7) {
+    return `hace ${days} días`;
+  }
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return weeks === 1 ? 'hace 1 semana' : `hace ${weeks} semanas`;
+  }
+  const d = new Date(when);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}

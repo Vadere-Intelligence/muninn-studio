@@ -116,6 +116,9 @@ export interface RecentProject {
   path: string;
   name: string;
   openedAt: number;
+  /** Cover picture (a thumbnail in the app cache) and film length in seconds; missing in entries saved by older versions. */
+  cover?: string | null;
+  seconds?: number | null;
 }
 
 export interface PathInfo {
@@ -171,6 +174,8 @@ export interface MuninnApi {
   pickOutputFolder(): Promise<string | null>;
   /** One file of a kind: a photo, a video or a song. */
   pickFile(kind: 'image' | 'video' | 'audio'): Promise<string | null>;
+  /** Asks for the folder with the AI models, keeps it in the app settings and restarts the server with it. Null when cancelled. */
+  pickModelsFolder(): Promise<string | null>;
   /** Opens an https page in the default browser. */
   openExternal(url: string): void;
   /** Size in bytes of a file (0 when it does not exist). */
@@ -181,7 +186,7 @@ export interface MuninnApi {
   pickSavePath(defaultName: string, extension: string, title: string): Promise<string | null>;
   recent: {
     list(): Promise<RecentProject[]>;
-    add(entry: { path: string; name: string }): Promise<void>;
+    add(entry: { path: string; name: string; cover?: string | null; seconds?: number | null }): Promise<void>;
     remove(path: string): Promise<void>;
   };
 }

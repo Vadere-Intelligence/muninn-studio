@@ -1,9 +1,11 @@
-import { Check as CheckIcon, CircleAlert, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
+import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, FolderOpen, Loader2, RefreshCw } from 'lucide-react';
 import * as React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { Collapsible } from 'radix-ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { shouldShow, sortItems, summary, type CheckReply } from '@/lib/check';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { missingSentence, plainLabel, readyLine, shouldShow, sortItems, summary, type CheckItem, type CheckReply } from '@/lib/check';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 const SEEN_KEY = 'muninn.checked';
@@ -37,7 +39,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
       setReply(r);
     } catch (e) {
       setQuiet(false);
-      setFailed(errorMessage(e));
+      setFailed(friendlyError(e));
     }
   }, [onContinue]);
 
@@ -56,53 +58,111 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
     onContinue();
   };
 
+  const startButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (reply?.ok) {
+      startButton.current?.focus();
+    }
+  }, [reply]);
+
+  const chooseModels = async (): Promise<void> => {
+    const dir = await window.muninn.pickModelsFolder();
+    if (dir) {
+      void run(true);
+    }
+  };
+
   if (quiet && !slow) {
     return null;
   }
+
+  const missingRequired = reply ? reply.items.filter((i) => i.required && !i.ok) : [];
+  const allGood = reply?.ok === true;
 
   return (
     <div className="screen-in flex h-full justify-center px-6 py-6">
       <div className="my-auto flex max-h-full min-h-0 w-full max-w-[640px] flex-col gap-5">
         <div className="shrink-0">
-          <h1 className="font-display text-[clamp(24px,3vw,34px)] font-semibold leading-tight tracking-tight">{reply || failed ? 'Esto es lo que Muninn necesita' : 'Comprobando lo que necesita Muninn…'}</h1>
+          {allGood ? (
+            <span className="mb-4 grid size-12 place-items-center rounded-full bg-accent/15 text-accent-text" aria-hidden="true">
+              <CheckIcon className="size-6" />
+            </span>
+          ) : null}
+          <h1 className="font-display text-[clamp(24px,3vw,34px)] font-semibold leading-tight tracking-tight">
+            {allGood ? 'Todo listo' : reply || failed ? 'Esto es lo que Muninn necesita' : 'Comprobando lo que necesita Muninn…'}
+          </h1>
           <p className="mt-2 text-muted-foreground" aria-live="polite">
-            {failed ? 'No se ha podido hacer la comprobación.' : reply ? summary(reply) : 'Un momento.'}
+            {failed ? 'No se ha podido hacer la comprobación.' : reply ? (allGood ? readyLine(reply) : summary(reply)) : 'Un momento.'}
           </p>
         </div>
 
-        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Comprobando" /> : null}
+        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label="Comprobando" /> : null}
         {failed ? <p className="text-sm text-destructive select-text">{failed}</p> : null}
 
-        {reply ? (
-          <ul className="min-h-0 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-surface" aria-label="Lo que necesita Muninn">
-            {sortItems(reply.items).map((item) => (
-              <li key={item.id} className="flex items-start gap-3 px-4 py-2.5">
-                <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden>
-                  {item.ok ? <CheckIcon className="size-3.5" /> : item.required ? <CircleAlert className="size-3.5" /> : <CircleDashed className="size-3.5" />}
+        {reply && !allGood ? (
+          <ul className="shrink-0 space-y-3" aria-label="Lo que falta">
+            {missingRequired.map((item) => (
+              <li key={item.id} className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4">
+                <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive" aria-hidden="true">
+                  <CircleAlert className="size-4" />
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-2">
-                    <span className="text-sm font-medium">{item.label}</span>
-                    {!item.required ? <span className="text-xs text-muted-foreground">opcional</span> : null}
-                  </span>
-                  {item.detail ? <span className="mt-0.5 block break-words text-xs text-muted-foreground select-text">{item.detail}</span> : null}
-                  {item.hint ? <span className="mt-1.5 block break-words rounded-md bg-raised px-2.5 py-1.5 font-mono text-xs select-text">{item.hint}</span> : null}
-                </span>
-                <span className="sr-only">{item.ok ? 'Listo' : item.required ? 'Falta' : 'No está'}</span>
+                <div className="min-w-0 flex-1 space-y-3">
+                  <p className="text-sm font-medium">{missingSentence(item)}</p>
+                  {item.id === 'models' ? (
+                    <Button variant="primary" onClick={() => void chooseModels()}>
+                      <FolderOpen /> Elegir la carpeta de modelos…
+                    </Button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
+        ) : null}
+
+        {reply ? (
+          <Collapsible.Root className="flex min-h-0 flex-col">
+            <Collapsible.Trigger className="group flex h-10 shrink-0 items-center gap-2 self-start rounded-lg px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent">
+              {allGood ? 'Ver detalles' : 'Detalles'}
+              <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+            </Collapsible.Trigger>
+            <Collapsible.Content className="min-h-0 overflow-y-auto pt-2">
+              <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label="Lo que necesita Muninn">
+                {sortItems(reply.items).map((item) => (
+                  <Row key={item.id} item={item} />
+                ))}
+              </ul>
+            </Collapsible.Content>
+          </Collapsible.Root>
         ) : null}
 
         <div className="flex shrink-0 justify-end gap-2">
           <Button variant="ghost" onClick={() => void run(true)}>
             <RefreshCw /> Comprobar de nuevo
           </Button>
-          <Button variant="primary" disabled={!reply?.ok} onClick={start}>
+          <Button ref={startButton} variant="primary" disabled={!reply?.ok} onClick={start}>
             Empezar
           </Button>
         </div>
       </div>
     </div>
+  );
+}
+
+function Row({ item }: { item: CheckItem }): React.JSX.Element {
+  return (
+    <li className="flex items-start gap-3 px-4 py-2.5">
+      <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden="true">
+        {item.ok ? <CheckIcon className="size-3.5" /> : item.required ? <CircleAlert className="size-3.5" /> : <CircleDashed className="size-3.5" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="text-sm font-medium">{plainLabel(item)}</span>
+          {!item.required ? <span className="text-xs text-muted-foreground">opcional</span> : null}
+        </span>
+        {item.detail ? <span className="mt-0.5 block break-words text-xs text-muted-foreground select-text">{item.detail}</span> : null}
+        {item.hint ? <span className="mt-1.5 block break-words rounded-md bg-raised px-2.5 py-1.5 font-mono text-xs select-text">{item.hint}</span> : null}
+      </span>
+      <span className="sr-only">{item.ok ? 'Listo' : item.required ? 'Falta' : 'No está'}</span>
+    </li>
   );
 }

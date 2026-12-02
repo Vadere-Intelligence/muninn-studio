@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
 
@@ -62,6 +63,85 @@ test.describe('check screen with missing parts', () => {
       await m.page.waitForTimeout(800);
       await m.shot('check-missing', info);
       await expect(m.page.getByRole('button', { name: 'Empezar' })).toBeDisabled();
+      // one plain sentence and the way out; the list of files is folded away
+      await expect(m.page.getByText('Faltan los modelos de IA. Sin ellos Muninn no puede elegir las mejores fotos.')).toBeVisible();
+      await expect(m.page.getByRole('button', { name: /Elegir la carpeta de modelos/ })).toBeVisible();
+      await expect(m.page.getByText('clip_vit_l14_image.onnx')).toBeHidden();
+      await m.page.getByRole('button', { name: 'Detalles' }).click();
+      await expect(m.page.getByText(/clip_vit_l14_image\.onnx/)).toBeVisible();
+      await m.shot('check-missing-details', info);
+    } finally {
+      await m.close();
+    }
+  });
+});
+
+test.describe('start screen: music, empty folder, recents', () => {
+  test('music of Muninn, no music at all, and an empty folder', async ({}, info) => {
+    const m = await Muninn.launch({ name: '10-start-music', firstRun: false });
+    try {
+      await m.passCheck();
+      const create = m.page.getByRole('button', { name: /Crear película/ });
+      const empty = path.join(m.dir, 'empty-folder');
+      mkdirSync(empty, { recursive: true });
+
+      // an empty folder cannot be turned into a film
+      await m.setDialogs({ folder: empty });
+      await m.page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
+      await expect(m.page.getByText('En esa carpeta no hay fotos ni vídeos. Elige otra.')).toBeVisible({ timeout: 20000 });
+      await expect(create).toBeDisabled();
+
+      await m.setDialogs({ folder: m.media.short });
+      await m.page.getByRole('button', { name: 'Cambiar la carpeta de fotos' }).click();
+      await expect(m.page.getByText(/Con estas fotos saldrá una película de unos/)).toBeVisible({ timeout: 20000 });
+
+      // Muninn's own music is offered at the same level as «Mis canciones»
+      await expect(m.page.getByRole('radio', { name: 'Música de Muninn' })).toBeChecked();
+      await expect(m.page.getByRole('radio', { name: 'Mis canciones' })).toBeVisible();
+      await expect(m.page.getByRole('radio', { name: 'Sin música' })).toBeVisible();
+      await expect(create).toBeDisabled();
+      await m.shot('music-muninn', info);
+
+      // the mood of a style is preselected and two songs are proposed
+      await m.page.getByRole('radio', { name: 'Navidad' }).click();
+      await expect(m.page.getByRole('button', { name: 'Alegre', pressed: true })).toBeVisible();
+      await expect(m.page.getByText(/Para «Navidad», estas 2/)).toBeVisible();
+      await m.shot('music-proposal', info);
+      await m.page.getByRole('button', { name: 'Usarlas' }).click();
+      await expect(create).toBeEnabled({ timeout: 20000 });
+      await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / })).toHaveCount(2);
+
+      // listening to one
+      await m.page.getByRole('button', { name: /^Escuchar / }).first().click();
+      await expect(m.page.getByRole('button', { name: /^Parar / })).toBeVisible({ timeout: 10000 });
+      await m.page.getByRole('button', { name: /^Parar / }).click();
+
+      // no music is a clear choice of its own
+      await m.page.getByRole('radio', { name: 'Sin música' }).click();
+      await expect(m.page.getByText('La película saldrá sin música')).toBeVisible();
+      await expect(create).toBeEnabled();
+      await m.shot('music-none', info);
+    } finally {
+      await m.close();
+    }
+  });
+
+  test('a film without music is created end to end', async ({}, info) => {
+    const m = await Muninn.launch({ name: '10-start-nomusic', firstRun: false });
+    try {
+      await m.passCheck();
+      await m.setDialogs({ folder: m.media.short });
+      await m.page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
+      await m.page.getByRole('radio', { name: 'Sin música' }).click();
+      await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled({ timeout: 20000 });
+      await m.page.getByRole('button', { name: /Crear película/ }).click();
+      await m.waitEditor(900000);
+      await m.settle();
+      await m.shot('film-without-music', info);
+      const project = m.project();
+      const songs = project.films[0].tracks.audio.filter((t: any) => t.kind === 'music').flatMap((t: any) => t.songs);
+      expect(songs, 'no songs in the film').toHaveLength(0);
+      expect(project.films[0].tracks.visual.length).toBeGreaterThanOrEqual(5);
     } finally {
       await m.close();
     }

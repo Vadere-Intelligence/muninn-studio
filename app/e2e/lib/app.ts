@@ -215,6 +215,7 @@ export class Muninn {
     await this.passCheck();
     await this.setDialogs({ folder, songs });
     await page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
+    await page.getByRole('radio', { name: 'Mis canciones' }).click();
     await page.getByText('Arrastra tus canciones aquí').click();
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: /Crear película/ }).click();

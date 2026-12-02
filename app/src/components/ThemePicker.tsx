@@ -32,8 +32,11 @@ export function ThemePicker({ themes, value, onChange, compact = false }: { them
   return (
     <div role="radiogroup" aria-label="Estilo de la película" className={cn('grid gap-2', compact ? 'grid-cols-3' : 'grid-cols-9')}>
       <Tile selected={value === null} name="Automático" onClick={() => onChange(null)} title="Muninn elige el ritmo y los rótulos">
-        <span className="relative grid aspect-video w-full place-items-center rounded-lg border border-dashed border-border bg-raised text-muted-foreground">
-          <Sparkles className="size-5" />
+        <span className="relative flex aspect-video w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-raised text-muted-foreground" style={{ containerType: 'inline-size' }}>
+          <Sparkles className="size-4" aria-hidden="true" />
+          <span className="max-w-full truncate px-2 font-semibold leading-tight text-foreground" style={{ fontSize: 'clamp(10px, 14cqw, 20px)' }}>
+            Automático
+          </span>
         </span>
       </Tile>
       {themes.map((t) => (
@@ -45,6 +48,7 @@ export function ThemePicker({ themes, value, onChange, compact = false }: { them
   );
 }
 
+/** One pattern for «selected» in every tile: a 2 px accent border and a soft accent background. The name is the one written inside the picture. */
 function Tile({ selected, name, title, onClick, children }: { selected: boolean; name: string; title: string; onClick: () => void; children: React.ReactNode }): React.JSX.Element {
   return (
     <button
@@ -54,10 +58,12 @@ function Tile({ selected, name, title, onClick, children }: { selected: boolean;
       aria-label={name}
       title={title}
       onClick={onClick}
-      className={cn('group flex min-w-0 flex-col gap-1.5 rounded-xl p-1.5 text-left outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-accent', selected ? 'bg-accent/15 shadow-[0_0_0_2px_var(--accent)]' : 'hover:bg-raised')}
+      className={cn(
+        'group block min-w-0 rounded-xl border-2 p-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        selected ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised',
+      )}
     >
       {children}
-      <span className={cn('truncate px-0.5 text-[13px] font-medium', selected ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground')}>{name}</span>
     </button>
   );
 }

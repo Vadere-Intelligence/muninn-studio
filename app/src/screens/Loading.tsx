@@ -4,7 +4,7 @@ import { Brand } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { listFolder, runPool, spread, thumbnail } from '@/lib/media';
-import { errorMessage, fileUrl, isCancelled } from '@/lib/rpc';
+import { fileUrl, isCancelled } from '@/lib/rpc';
 import type { Loaded, Progress as ProgressEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -34,7 +34,8 @@ interface Props {
   job: Job;
   onDone: (loaded: Loaded) => void;
   onCancel: () => void;
-  onError: (message: string) => void;
+  /** The error as it came: the app turns it into plain Spanish (`friendlyError`) and keeps the original for the details. */
+  onError: (error: unknown) => void;
 }
 
 const TILES = 36;
@@ -76,7 +77,7 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
         if (isCancelled(e)) {
           onCancel();
         } else {
-          onError(errorMessage(e));
+          onError(e);
         }
       },
     );

@@ -282,6 +282,8 @@ export interface SongInfo {
   title: string;
   artist: string | null;
   duration: number;
+  /** Set by the server when the file cannot be used as music (plain Spanish). */
+  error?: string | null;
 }
 
 export interface TransitionInfo {
@@ -333,4 +335,6 @@ export interface Loaded {
   preview: PreviewReply;
   path: string | null;
   request: NewProjectRequest | null;
+  /** Files the server could not use when creating the film (`project.new` reply `skipped`), with the reason in plain Spanish. */
+  skipped?: { file: string; reason?: string; message: string }[];
 }

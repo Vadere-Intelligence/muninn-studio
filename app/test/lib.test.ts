@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { baseName, clock, plural, songTitle } from '../src/lib/format';
+import { baseName, clock, plural, songTitle, timeAgo } from '../src/lib/format';
 import { spread } from '../src/lib/media';
 import { errorMessage, fileUrl, isCancelled } from '../src/lib/rpc';
 
 describe('format', () => {
+  it('says how long ago in plain Spanish', () => {
+    const now = new Date(2026, 11, 2, 12, 0).getTime();
+    const ago = (ms: number): string => timeAgo(now - ms, now);
+    expect(ago(30_000)).toBe('hace un momento');
+    expect(ago(5 * 60_000)).toBe('hace 5 minutos');
+    expect(ago(3 * 3_600_000)).toBe('hace 3 horas');
+    expect(ago(26 * 3_600_000)).toBe('ayer');
+    expect(ago(2 * 86_400_000)).toBe('hace 2 días');
+    expect(ago(15 * 86_400_000)).toBe('hace 2 semanas');
+    expect(ago(60 * 86_400_000)).toMatch(/^\d{2}\/\d{2}\/2026$/);
+  });
+
   it('formats clock times', () => {
     expect(clock(0)).toBe('0:00');
     expect(clock(65.9)).toBe('1:05');

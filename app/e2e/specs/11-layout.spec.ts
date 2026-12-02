@@ -83,3 +83,39 @@ for (const view of views) {
     await view.close(m);
   });
 }
+
+// Last on purpose: it leaves the editor for the start screen.
+test('start screen with recent projects keeps «Elige un estilo» at every size and theme', async ({}, info) => {
+  const m = j.m();
+  await m.closeDialogs();
+  await m.page.getByRole('button', { name: 'Volver al inicio' }).click();
+  await expect(m.page.getByRole('heading', { name: /Tus fotos, hechas película/ })).toBeVisible({ timeout: 30000 });
+  for (const theme of ['dark', 'light'] as const) {
+    for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+      await m.size(w, h);
+      await m.theme(theme);
+      await m.page.waitForTimeout(400);
+      const title = m.page.getByRole('heading', { name: 'Elige un estilo' });
+      await expect(title, `${theme} ${w}x${h}: the style title is there`).toBeVisible();
+      const box = (await title.boundingBox())!;
+      expect(box.y, `${theme} ${w}x${h}: the style title is inside the window`).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(h);
+      const create = (await m.page.getByRole('button', { name: /Crear película/ }).boundingBox())!;
+      expect(create.y + create.height, `${theme} ${w}x${h}: Crear película inside the window`).toBeLessThanOrEqual(h + 1);
+      // tall windows show the posters inline, short ones put them behind «Recientes»
+      if (h >= 960) {
+        await expect(m.page.getByRole('navigation', { name: 'Proyectos recientes' })).toBeVisible();
+      } else {
+        await expect(m.page.getByRole('button', { name: 'Recientes' })).toBeVisible();
+      }
+      await m.shot(`start-recents-${theme}-${w}x${h}`, info);
+      await assertFits(m, `start ${theme} ${w}x${h}`);
+    }
+  }
+  await m.theme('dark');
+  await m.size(1280, 720);
+  await m.page.getByRole('button', { name: 'Recientes' }).click();
+  await expect(m.page.getByRole('button', { name: /Quitar .* de recientes/ }).first()).toBeAttached();
+  await m.shot('start-recents-popover', info);
+  await m.page.keyboard.press('Escape');
+});

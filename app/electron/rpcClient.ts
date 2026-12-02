@@ -25,6 +25,8 @@ export class RpcClient {
     private readonly repoRoot: string,
     private readonly cacheDir: string,
     private readonly onNotification: (method: string, params: Record<string, unknown>) => void,
+    /** Extra environment for the server, read every time it starts (so a changed setting reaches it after a restart). */
+    private readonly extraEnv: () => Record<string, string> = () => ({}),
   ) {}
 
   /** Where the packaged app keeps its parts (server, exporter, scripts, fonts); null when running from the repository. */
@@ -68,7 +70,7 @@ export class RpcClient {
       return this.child;
     }
     const { command, args } = this.serverCommand();
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment() } });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment() } });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => this.onData(chunk));
     child.stderr.setEncoding('utf8');
@@ -76,6 +78,10 @@ export class RpcClient {
       process.stderr.write(`[server] ${text}`);
     });
     child.on('exit', (code) => {
+      if (this.child !== null && this.child !== child) {
+        // An old server that was stopped on purpose: a newer one is already running.
+        return;
+      }
       this.child = null;
       for (const [, p] of this.pending) {
         p.reject(new Error(`The server stopped (code ${String(code)}).`));
@@ -139,6 +145,10 @@ export class RpcClient {
   stop(): void {
     const child = this.child;
     this.child = null;
+    for (const [, p] of this.pending) {
+      p.reject(new Error('The server stopped (restarted).'));
+    }
+    this.pending.clear();
     if (child) {
       child.stdin.end();
       setTimeout(() => child.kill(), 1500).unref();

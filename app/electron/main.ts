@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, screen, shell, session } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -45,6 +45,54 @@ function readRecent(): RecentProject[] {
   } catch {
     return [];
   }
+}
+
+interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+}
+
+/** What the app remembers between sessions (window size and place, the folder with the AI models). */
+interface AppConfig {
+  window?: WindowBounds;
+  modelsDir?: string;
+}
+
+function configFile(): string {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function readConfig(): AppConfig {
+  try {
+    return JSON.parse(readFileSync(configFile(), 'utf8')) as AppConfig;
+  } catch {
+    return {};
+  }
+}
+
+function writeConfig(patch: Partial<AppConfig>): void {
+  try {
+    mkdirSync(path.dirname(configFile()), { recursive: true });
+    writeFileSync(configFile(), JSON.stringify({ ...readConfig(), ...patch }, null, 2));
+  } catch {
+    // not saved: the app just starts with its defaults next time
+  }
+}
+
+/** The saved window place, only when it still lands on a screen that is connected (a removed monitor must not hide the window). */
+function savedBounds(): WindowBounds | null {
+  const w = readConfig().window;
+  if (!w || ![w.x, w.y, w.width, w.height].every((n) => Number.isFinite(n)) || w.width < 1100 || w.height < 640) {
+    return null;
+  }
+  const visible = screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return w.x + 80 < a.x + a.width && w.x + w.width - 80 > a.x && w.y + 40 < a.y + a.height && w.y + 40 > a.y - 1;
+  });
+  return visible ? w : null;
 }
 
 function writeRecent(list: RecentProject[]): void {
@@ -224,8 +272,21 @@ function registerIpc(): void {
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('recent:list', () => readRecent());
-  ipcMain.handle('recent:add', (_event, entry: { path: string; name: string }) => {
-    writeRecent([{ ...entry, openedAt: Date.now() }, ...readRecent().filter((r) => r.path !== entry.path)]);
+  ipcMain.handle('recent:add', (_event, entry: { path: string; name: string; cover?: string | null; seconds?: number | null }) => {
+    const before = readRecent().find((r) => r.path === entry.path);
+    // A save that knows nothing new about the cover or the length keeps what the entry already had.
+    const merged: RecentProject = { ...entry, cover: entry.cover ?? before?.cover ?? null, seconds: entry.seconds ?? before?.seconds ?? null, openedAt: Date.now() };
+    writeRecent([merged, ...readRecent().filter((r) => r.path !== entry.path)]);
+  });
+  ipcMain.handle('dialog:models-folder', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la carpeta con los modelos de IA', properties: ['openDirectory'] });
+    const dir = r.canceled ? null : (r.filePaths[0] ?? null);
+    if (dir) {
+      writeConfig({ modelsDir: dir });
+      // The server reads MUNINN_MODELS when it starts: the next call starts a new one with the chosen folder.
+      rpc?.stop();
+    }
+    return dir;
   });
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
@@ -277,9 +338,11 @@ function registerFileProtocol(): void {
 }
 
 function createWindow(): void {
+  const saved = savedBounds();
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: saved?.width ?? 1440,
+    height: saved?.height ?? 900,
+    ...(saved ? { x: saved.x, y: saved.y } : {}),
     minWidth: 1100,
     minHeight: 640,
     show: false,
@@ -296,7 +359,30 @@ function createWindow(): void {
     },
   });
   mainWindow.removeMenu();
+  if (saved?.maximized) {
+    mainWindow.maximize();
+  }
   mainWindow.once('ready-to-show', () => mainWindow?.show());
+  // Remember where the window is and how big (not while it is maximised or full screen: then the normal bounds are kept).
+  let saveTimer: NodeJS.Timeout | null = null;
+  const remember = (): void => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+    }
+    saveTimer = setTimeout(() => {
+      const w = mainWindow;
+      if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) {
+        return;
+      }
+      const maximized = w.isMaximized();
+      const b = maximized ? (readConfig().window ?? w.getNormalBounds()) : w.getBounds();
+      writeConfig({ window: { x: b.x, y: b.y, width: b.width, height: b.height, maximized } });
+    }, 400);
+  };
+  mainWindow.on('resize', remember);
+  mainWindow.on('move', remember);
+  mainWindow.on('maximize', remember);
+  mainWindow.on('unmaximize', remember);
   // Nothing outside the app is ever loaded or opened in a window of its own.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -316,9 +402,18 @@ app.whenReady().then(() => {
   const micOnly = (permission: string, details: { mediaTypes?: string[] }): boolean => permission === 'media' && (details.mediaTypes ?? []).every((t) => t === 'audio');
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(micOnly(permission, details as { mediaTypes?: string[] })));
   session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'media' && (details as { mediaType?: string }).mediaType === 'audio');
-  rpc = new RpcClient(repoRoot, cacheDir, (method, params) => {
-    mainWindow?.webContents.send('rpc:event', { method, params });
-  });
+  rpc = new RpcClient(
+    repoRoot,
+    cacheDir,
+    (method, params) => {
+      mainWindow?.webContents.send('rpc:event', { method, params });
+    },
+    () => {
+      // The folder chosen on the check screen; a MUNINN_MODELS already set in the environment wins.
+      const dir = readConfig().modelsDir;
+      return dir ? { MUNINN_MODELS: dir } : ({} as Record<string, string>);
+    },
+  );
   registerIpc();
   registerFileProtocol();
   createWindow();
