@@ -65,18 +65,30 @@ public static class Ffmpeg
         return idx;
     }
 
-    /// <summary>Decode audio to mono float32 at the given sample rate. Returns empty when there is no audio stream.</summary>
-    public static float[] ReadAudio(string path, int sampleRate)
+    /// <summary>
+    /// Decode audio to mono float32 at the given sample rate. Returns empty when there is no audio stream.
+    /// <paramref name="maxSeconds"/> &gt; 0 decodes only that much from the start (a two-hour recording would need gigabytes).
+    /// </summary>
+    public static float[] ReadAudio(string path, int sampleRate, double maxSeconds = 0)
     {
         var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in new[]
                  {
                      "-v", "error", "-nostdin", "-i", path, "-vn", "-sn", "-ac", "1", "-ar", sampleRate.ToString(CultureInfo.InvariantCulture),
-                     "-f", "f32le", "-",
                  })
         {
             psi.ArgumentList.Add(a);
         }
+
+        if (maxSeconds > 0)
+        {
+            psi.ArgumentList.Add("-t");
+            psi.ArgumentList.Add(maxSeconds.ToString(CultureInfo.InvariantCulture));
+        }
+
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("f32le");
+        psi.ArgumentList.Add("-");
 
         using var proc = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new InvalidOperationException("ffmpeg not available");
         var err = proc.StandardError.ReadToEndAsync();

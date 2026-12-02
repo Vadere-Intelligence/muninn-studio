@@ -1,5 +1,7 @@
 using Muninn.Analysis.Imaging;
+using Muninn.Analysis.Music;
 using Muninn.Analysis.Pipeline;
+using Muninn.Analysis.Runtime;
 using Muninn.Core.Media;
 using Muninn.Core.Processing;
 using SkiaSharp;
@@ -119,5 +121,37 @@ public class RobustnessTests : IDisposable
         var meta = MediaMetadata.ReadPhoto(jpg);
         Assert.Equal(TakenAtSources.Mtime, meta.TakenAtSource);
         Assert.InRange(meta.TakenAt!.Value.Year, 2000, DateTimeOffset.UtcNow.Year + 1);
+    }
+
+    [Fact]
+    public void Beats_past_the_analysed_window_continue_at_the_detected_tempo()
+    {
+        var beats = Enumerable.Range(0, 40).Select(i => i * 0.5).ToArray();
+        var downbeats = Enumerable.Range(0, 10).Select(i => i * 2.0).ToArray();
+        var (b, d) = MusicAnalyzer.ExtrapolateBeats(beats, downbeats, 20, 100);
+        Assert.Equal(200, b.Length);
+        Assert.Equal(99.5, b[^1], 6);
+        Assert.Equal(50, d.Length);
+        Assert.Equal(98.0, d[^1], 6);
+        // inside the window nothing changes
+        Assert.Equal(beats, b.Take(40).ToArray());
+    }
+
+    [Fact]
+    public void A_long_song_is_analysed_in_a_bounded_window_and_still_covers_its_whole_length()
+    {
+        if (!ModelLocator.HasModel("beat_this.onnx") || !ModelLocator.HasModel("beat_this_melfb_513x128.f32"))
+        {
+            return;
+        }
+
+        var song = Path.Combine(_dir, "long.mp3");
+        ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.8*sin(2*PI*(55+200*exp(-40*mod(t\\,0.5)))*t)*exp(-12*mod(t\\,0.5))+0.15*sin(2*PI*2200*t)*exp(-60*mod(t+0.25\\,0.5)):d=100", "-b:a", "96k", song }).GetAwaiter().GetResult();
+        using var analyzer = new MusicAnalyzer(new OnnxRuntimeFactory(ComputeMode.Cpu)) { MaxAnalysedSeconds = 30 };
+        var result = analyzer.Analyze(song);
+        Assert.InRange(result.Duration, 99, 101);
+        Assert.True(result.Beats.Count > 3 && result.Beats[^1] > 95, $"beats reach the end of the song ({result.Beats.Count} beats)");
+        Assert.True(result.Energy[^1].T > 95, "energy reaches the end of the song");
+        Assert.InRange(result.Bpm, 100, 140);
     }
 }

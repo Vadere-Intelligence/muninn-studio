@@ -20,24 +20,118 @@ public sealed class MusicAnalyzer : IDisposable
         _mel = new MelSpectrogram(ModelLocator.Model("beat_this_melfb_513x128.f32"));
     }
 
+    /// <summary>
+    /// Longest stretch of a song that is analysed, in seconds (default 20 minutes, MUNINN_BEAT_MAX_MINUTES overrides it, 0 = no limit).
+    /// The spectrogram of a two-hour recording took 6 GB of memory; beats past the window are extrapolated at the tempo found.
+    /// </summary>
+    public double MaxAnalysedSeconds { get; set; } = DefaultMaxAnalysedSeconds();
+
+    private static double DefaultMaxAnalysedSeconds()
+    {
+        var env = Environment.GetEnvironmentVariable("MUNINN_BEAT_MAX_MINUTES");
+        return double.TryParse(env, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes >= 0 ? minutes * 60 : 20 * 60;
+    }
+
     public BeatAnalysis Analyze(string path)
     {
-        var audio = Ffmpeg.ReadAudio(path, MelSpectrogram.SampleRate);
+        var audio = Ffmpeg.ReadAudio(path, MelSpectrogram.SampleRate, MaxAnalysedSeconds);
         if (audio.Length < MelSpectrogram.SampleRate)
         {
             throw new InvalidDataException($"Audio too short or unreadable: {path}");
         }
 
+        var analysed = (double)audio.Length / MelSpectrogram.SampleRate;
         var (beats, downbeats) = DetectBeats(audio);
+        var energy = EnergyCurve(audio, MelSpectrogram.SampleRate);
+        var total = analysed;
+        if (MaxAnalysedSeconds > 0 && analysed >= MaxAnalysedSeconds - 1)
+        {
+            // the window is full: the song may go on. Its real length comes from the container (a couple of milliseconds, no decoding).
+            var real = RealDuration(path);
+            if (real > analysed + 1)
+            {
+                total = real;
+                (beats, downbeats) = ExtrapolateBeats(beats, downbeats, analysed, real);
+                ExtendEnergy(energy, analysed, real);
+            }
+        }
+
         return new BeatAnalysis
         {
             File = Path.GetFullPath(path),
-            Duration = Math.Round((double)audio.Length / MelSpectrogram.SampleRate, 3),
+            Duration = Math.Round(total, 3),
             Bpm = Math.Round(EstimateBpm(beats), 2),
             Beats = beats.Select(b => Math.Round(b, 3)).ToList(),
             Downbeats = downbeats.Select(b => Math.Round(b, 3)).ToList(),
-            Energy = EnergyCurve(audio, MelSpectrogram.SampleRate),
+            Energy = energy,
         };
+    }
+
+    private static double RealDuration(string path)
+    {
+        try
+        {
+            return Task.Run(() => Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Continues the beat and downbeat grids from the last analysed ones at their median spacing, up to <paramref name="total"/> seconds.</summary>
+    public static (double[] beats, double[] downbeats) ExtrapolateBeats(double[] beats, double[] downbeats, double analysed, double total)
+    {
+        if (beats.Length < 3)
+        {
+            return (beats, downbeats);
+        }
+
+        var period = MedianInterval(beats);
+        var outBeats = new List<double>(beats);
+        for (var t = beats[^1] + period; t < total; t += period)
+        {
+            outBeats.Add(t);
+        }
+
+        var outDown = new List<double>(downbeats);
+        if (downbeats.Length >= 2)
+        {
+            var bar = MedianInterval(downbeats);
+            for (var t = downbeats[^1] + bar; t < total; t += bar)
+            {
+                outDown.Add(t);
+            }
+        }
+
+        return (outBeats.ToArray(), outDown.ToArray());
+    }
+
+    private static double MedianInterval(double[] times)
+    {
+        var intervals = new double[times.Length - 1];
+        for (var i = 1; i < times.Length; i++)
+        {
+            intervals[i - 1] = times[i] - times[i - 1];
+        }
+
+        Array.Sort(intervals);
+        return intervals[intervals.Length / 2];
+    }
+
+    /// <summary>Past the analysed window the energy is the average of the window (a flat, neutral curve).</summary>
+    private static void ExtendEnergy(List<EnergyPoint> energy, double analysed, double total)
+    {
+        if (energy.Count == 0)
+        {
+            return;
+        }
+
+        var mean = Math.Round(energy.Average(e => e.V), 3);
+        for (var i = energy.Count; i * 0.5 < total; i++)
+        {
+            energy.Add(new EnergyPoint { T = i * 0.5, V = mean });
+        }
     }
 
     public (double[] beats, double[] downbeats) DetectBeats(float[] audio22k)
