@@ -29,6 +29,7 @@ import { addOverlay, collageSources, overlays as overlayItems, overlayStartSecon
 import { createOverlay } from '@/lib/overlayActions';
 import { clock } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
+import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
 import type { Clip, KenBurns, Loaded, Project, ProjectReply, Song, SongInfo } from '@/lib/types';
@@ -224,6 +225,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const panelOpen = settingsOpen || selection !== null || audioOpen;
 
   const version = session.version;
+  // The graphics card can drop the preview's drawing context (driver reset, suspend, too many contexts): the player is rebuilt on a new canvas.
+  const [glEpoch, setGlEpoch] = useState(0);
+  const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
+  const lostAt = useRef(0);
+  const firstPlayer = useRef(true);
+  const retryPreview = useCallback(() => {
+    lostAt.current = 0;
+    setError(null);
+    setGlLost(null);
+    setGlEpoch((n) => n + 1);
+  }, []);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -232,6 +244,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     let player: Player;
     try {
       player = new Player(canvas, plan, audioRef.current, {
+        onContextLost: () => {
+          const now = performance.now();
+          const twice = lostAt.current > 0 && now - lostAt.current < 15000;
+          lostAt.current = now;
+          setPlaying(false);
+          if (twice) {
+            setGlLost('failed');
+            return;
+          }
+          setGlLost('recovering');
+          window.setTimeout(() => setGlEpoch((n) => n + 1), 300);
+        },
         onTick: (t, p) => {
           const now = performance.now();
           timeRef.current = t;
@@ -263,23 +287,34 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     playerRef.current = player;
     setError(null);
+    setGlLost((g) => (g === 'recovering' ? null : g));
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
-    player.seek(version === 0 ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
-    window.__muninn = {
-      stats: () => player.stats,
-      seek: (t) => player.seek(t),
-      play: () => player.play(),
-      pause: () => player.pause(),
-      time: () => player.currentTime,
-      duration: () => player.duration,
-      debug: () => player.debugState(),
-      plan: () => plan,
-    };
+    player.seek(firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
+    firstPlayer.current = false;
+    // Hooks for the e2e battery and the review scripts only (see `debugHooks` in the preload).
+    const hooks = window.muninn.debugHooks
+      ? {
+          stats: () => player.stats,
+          seek: (t: number) => player.seek(t),
+          play: () => player.play(),
+          pause: () => player.pause(),
+          time: () => player.currentTime,
+          duration: () => player.duration,
+          debug: () => player.debugState(),
+          plan: () => plan,
+        }
+      : null;
+    if (hooks) {
+      window.__muninn = hooks;
+    }
     return () => {
       player.dispose();
       playerRef.current = null;
+      if (hooks && window.__muninn === hooks) {
+        delete window.__muninn;
+      }
     };
-  }, [plan, version]);
+  }, [plan, version, glEpoch]);
 
   // Text fonts: the boxes of the overlay are measured with them, so measure again once they are there.
   useEffect(() => {
@@ -319,9 +354,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const photosKey = film.tracks.visual.filter((c) => c.kind === 'photo').map((c) => c.id).join(',');
   useEffect(() => {
     let alive = true;
+    let handle: { cancel: () => void } | null = null;
     const timer = window.setTimeout(() => {
-      void rpc<{ available: boolean; groups: { clipIds: string[] }[] }>('pano.detect', { project }, undefined)
-        .promise.then((r) => {
+      const call = rpc<{ available: boolean; groups: { clipIds: string[] }[] }>('pano.detect', { project: session.current() }, undefined);
+      handle = call;
+      void call.promise
+        .then((r) => {
           const group = r.groups.map((g) => g.clipIds).find((ids) => !panoSkipped.includes(ids.join(',')));
           if (alive) {
             setPanoOffer(group ?? null);
@@ -332,6 +370,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      handle?.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photosKey, panoSkipped]);
@@ -345,12 +384,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     let alive = true;
-    const handle = rpc<{ suggestion: { stops: { label: string }[] } | null; spreadKm: number }>('map.suggest', { project }, undefined);
-    void handle.promise
-      .then((r) => alive && setMapOffer(r.suggestion ? { places: r.suggestion.stops.map((s) => s.label), km: r.spreadKm } : null))
-      .catch(() => undefined);
+    let handle: { cancel: () => void } | null = null;
+    // Waits a moment, like the panorama check: reordering scenes quickly does not send the whole project each time.
+    const timer = window.setTimeout(() => {
+      const call = rpc<{ suggestion: { stops: { label: string }[] } | null; spreadKm: number }>('map.suggest', { project: session.current() }, undefined);
+      handle = call;
+      void call.promise
+        .then((r) => alive && setMapOffer(r.suggestion ? { places: r.suggestion.stops.map((s) => s.label), km: r.spreadKm } : null))
+        .catch(() => undefined);
+    }, 800);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
+      handle?.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placesKey, hasMap, film.map?.mode]);
@@ -655,7 +701,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         return next;
       });
       setSelection(null);
-      toast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
+      toast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`, { action: { label: 'Deshacer', onClick: session.undoAction() } });
     },
     [session, film, plan.clips, fps, rippleOn],
   );
@@ -693,7 +739,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       toast('Aquí no se puede dividir', { description: 'Pon el cursor sobre una foto o un vídeo.' });
       return;
     }
-    const done = splitClip(session.project, hit.id, t - hit.startFrame / fps);
+    const done = splitClip(session.current(), hit.id, t - hit.startFrame / fps);
     if (!done) {
       toast('Queda un trozo demasiado corto', { description: 'Mueve el cursor un poco más hacia el centro.' });
       return;
@@ -702,7 +748,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     const durations = Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(f, f.tracks.visual.findIndex((c) => c.id === id))]));
     session.edit(() => done.project, { kind: 'update', options: { durations } });
     setSelection({ type: 'clips', ids: [done.ids[1]] });
-    toast('Escena dividida', { action: { label: 'Deshacer', onClick: () => session.undo() } });
+    toast('Escena dividida', { action: { label: 'Deshacer', onClick: session.undoAction() } });
   }, [plan.clips, fps, film.tracks.visual, session]);
 
   const copyScenes = useCallback(() => {
@@ -720,7 +766,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     const ids = targetScenes();
-    const done = pasteClips(session.project, sceneClipboard.current, ids[ids.length - 1] ?? null, sceneClipboardItems.current);
+    const done = pasteClips(session.current(), sceneClipboard.current, ids[ids.length - 1] ?? null, sceneClipboardItems.current);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
   }, [targetScenes, session]);
@@ -730,10 +776,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     if (ids.length === 0) {
       return;
     }
-    const done = duplicateClips(session.project, ids);
+    const done = duplicateClips(session.current(), ids);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
-    toast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
+    toast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`, { action: { label: 'Deshacer', onClick: session.undoAction() } });
   }, [targetScenes, session]);
 
   const addFiles = useCallback(
@@ -743,8 +789,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       const t = toast.loading('Añadiendo a la película…');
       try {
-        const reply = await rpc<ProjectReply>('project.addMedia', { project: session.project, sources }).promise;
-        session.adopt(reply.project);
+        const base = session.current();
+        const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
+        session.adopt(reply.project, base);
         toast.success(sources.length === 1 ? 'Añadida a la película' : `${sources.length} añadidas a la película`, { id: t });
       } catch (e) {
         toast.error('No se ha podido añadir', { id: t, description: errorMessage(e) });
@@ -773,8 +820,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      const typing = isTyping(t);
       const mod = e.ctrlKey || e.metaKey;
       if (document.querySelector('[role=dialog]')) {
         return;
@@ -795,7 +842,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void session.saveNow().then(() => toast('Guardado'));
+        void session.saveNow().then((ok) => ok && toast('Guardado'));
         return;
       }
       if (mod && e.key.toLowerCase() === 'e') {
@@ -803,7 +850,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         onExportOpenChange(true);
         return;
       }
-      if (typing || (t && t.getAttribute('role') === 'slider')) {
+      // Single keys belong to the focused control when it uses them (a select, a slider, a tab, a button pressed with Space...).
+      if (!mod && ownsKey(t, e.key)) {
+        return;
+      }
+      if (typing) {
         return;
       }
       if (e.key === ' ') {
@@ -885,12 +936,22 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     return () => window.removeEventListener('keydown', onKey);
   }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere]);
 
+  const dragDepth = useRef(0);
   const onDrop = async (e: React.DragEvent): Promise<void> => {
     e.preventDefault();
+    dragDepth.current = 0;
     setDropping(false);
     const paths = [...e.dataTransfer.files].map((f) => window.muninn.pathForFile(f));
+    if (paths.length === 0) {
+      return;
+    }
     const info = await window.muninn.classify(paths);
-    await addFiles(info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path));
+    const media = info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path);
+    if (media.length === 0) {
+      toast('Aquí solo se pueden soltar fotos y vídeos', { description: info.some((i) => i.kind === 'folder') ? 'Para una carpeta entera, crea una película nueva desde el inicio.' : 'Para la música, usa el panel de sonido.' });
+      return;
+    }
+    await addFiles(media);
   };
 
   const live = useMemo(
@@ -906,14 +967,21 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   return (
     <div
       className="screen-in flex h-full flex-col"
+      onDragEnter={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          dragDepth.current++;
+        }
+      }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           setDropping(true);
         }
       }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) {
+      onDragLeave={() => {
+        // Enter and leave fire for every child the pointer crosses: the hint goes when the drag has left the whole window.
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) {
           setDropping(false);
         }
       }}
@@ -993,7 +1061,21 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             <div ref={fit.ref} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity" style={{ opacity: 'var(--glow-opacity)' }} />
-                <canvas key={version} ref={canvasRef} onClick={toggle} aria-label="Vista previa de la película" className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10" />
+                <canvas
+                  key={`${version}-${glEpoch}`}
+                  ref={canvasRef}
+                  onClick={toggle}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      e.preventDefault();
+                      toggle();
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Vista previa de la película"
+                  className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                />
                 {session.photosProcessing > 0 ? (
                   <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
                     <Loader2 className="size-3 animate-spin" /> Procesando…
@@ -1067,7 +1149,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <span className={cn('whitespace-pre-line rounded-md px-2.5 py-0.5 [box-decoration-break:clone]', film.subtitles?.style?.background === false ? '[text-shadow:0_1px_6px_rgba(0,0,0,.9)]' : 'bg-black/55')}>{subtitle.text}</span>
                   </p>
                 ) : null}
-                {!playing && !error ? (
+                {!playing && !error && !glLost ? (
                   <button
                     type="button"
                     onClick={toggle}
@@ -1077,7 +1159,26 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <Play className="ml-0.5 size-6 fill-current" />
                   </button>
                 ) : null}
-                {error ? <p className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-destructive">No se puede mostrar la vista previa. {error}</p> : null}
+                {error || glLost ? (
+                  <div role="alert" data-testid="preview-problem" className="absolute inset-0 grid place-items-center rounded-2xl bg-black/70 p-8 text-center text-sm">
+                    <div className="max-w-[440px] space-y-3">
+                      {glLost === 'recovering' ? (
+                        <p className="flex items-center justify-center gap-2 text-white">
+                          <Loader2 className="size-4 animate-spin" /> La tarjeta gráfica se ha reiniciado. Recuperando la vista previa…
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-destructive">
+                            {glLost === 'failed' ? 'La vista previa se ha detenido: la tarjeta gráfica ha dejado de dibujar dos veces seguidas.' : `No se puede mostrar la vista previa. ${error ?? ''}`}
+                          </p>
+                          <Button variant="secondary" onClick={retryPreview}>
+                            Reintentar
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
 
@@ -1269,8 +1370,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         open={excludedOpen}
         onOpenChange={setExcludedOpen}
         project={project}
-        onAdded={(p, n) => {
-          session.adopt(p);
+        onAdded={(p, n, base) => {
+          session.adopt(p, base);
           toast.success(n === 1 ? 'Añadida a la película, en su sitio' : `${n} añadidas a la película`);
         }}
         onAddFiles={() => {

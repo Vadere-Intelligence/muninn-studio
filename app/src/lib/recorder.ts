@@ -22,6 +22,21 @@ interface Live {
   timer?: ReturnType<typeof setInterval>;
   raf?: number;
   cancelled: boolean;
+  /** Ends the countdown early (cancel, unmount). */
+  wake?: () => void;
+}
+
+/** Stops everything one recording holds: the microphone (and the system's mic indicator), the level meter, the timers. */
+function freeLive(l: Live): void {
+  if (l.timer) {
+    clearInterval(l.timer);
+  }
+  if (l.raf) {
+    cancelAnimationFrame(l.raf);
+  }
+  l.stream.getTracks().forEach((t) => t.stop());
+  void l.context.close().catch(() => undefined);
+  l.wake?.();
 }
 
 export function micErrorText(error: unknown): string {
@@ -57,6 +72,9 @@ export function useRecorder(options: RecorderOptions): {
   const opts = useRef(options);
   opts.current = options;
   const live = useRef<Live | null>(null);
+  /** Set at once on the first press: a second press while the microphone is being opened must not open another one. */
+  const starting = useRef(false);
+  const mounted = useRef(true);
 
   const release = useCallback(() => {
     const l = live.current;
@@ -64,26 +82,40 @@ export function useRecorder(options: RecorderOptions): {
     if (!l) {
       return;
     }
-    if (l.timer) {
-      clearInterval(l.timer);
-    }
-    if (l.raf) {
-      cancelAnimationFrame(l.raf);
-    }
-    l.stream.getTracks().forEach((t) => t.stop());
-    void l.context.close().catch(() => undefined);
+    freeLive(l);
     levelRef.current = 0;
   }, []);
 
-  useEffect(() => release, [release]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      release();
+    };
+  }, [release]);
 
   const start = useCallback(async () => {
-    if (live.current) {
+    if (live.current || starting.current) {
       return;
     }
+    starting.current = true;
     setError(null);
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) {
+      starting.current = false;
+      setState('idle');
+      setError(micErrorText(e));
+      return;
+    }
+    starting.current = false;
+    if (!mounted.current || live.current) {
+      // The panel closed (or another recording started) while the microphone was opening: give it back at once.
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    try {
       const context = new AudioContext();
       const analyser = context.createAnalyser();
       analyser.fftSize = 1024;
@@ -113,6 +145,7 @@ export function useRecorder(options: RecorderOptions): {
           resolve();
           return;
         }
+        l.wake = resolve;
         l.timer = setInterval(() => {
           left -= 1;
           setCount(left);
@@ -123,6 +156,10 @@ export function useRecorder(options: RecorderOptions): {
         }, 800);
       });
       if (l.cancelled || live.current !== l) {
+        // Cancelled during the countdown: whatever this attempt opened is freed (release() already did it if it was the current one).
+        if (live.current !== l) {
+          freeLive(l);
+        }
         return;
       }
 
@@ -151,6 +188,12 @@ export function useRecorder(options: RecorderOptions): {
           .catch(() => setError('No se ha podido guardar la grabación.'))
           .finally(() => setState('idle'));
       };
+      recorder.onerror = () => {
+        l.cancelled = true;
+        release();
+        setState('idle');
+        setError('La grabación se ha cortado. Vuelve a probar.');
+      };
       l.startedAt = performance.now();
       l.filmStart = opts.current.onStart();
       recorder.start(250);
@@ -159,6 +202,7 @@ export function useRecorder(options: RecorderOptions): {
       setState('recording');
     } catch (e) {
       release();
+      stream.getTracks().forEach((t) => t.stop());
       setState('idle');
       setError(micErrorText(e));
     }

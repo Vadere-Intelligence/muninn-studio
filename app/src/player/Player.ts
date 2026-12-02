@@ -13,6 +13,9 @@ interface VideoSlot {
   ready: Promise<void>;
 }
 
+/** A video that has not shown its first frame after this long is given up (and tried again on the next frame that needs it). */
+const VIDEO_READY_TIMEOUT_MS = 8000;
+
 /** Decodes the proxies of the plan: photos as bitmaps, videos as <video> elements that play along with the clock. */
 class PreviewMedia implements MediaProvider {
   private readonly images = new Map<string, Promise<ImageBitmap>>();
@@ -32,6 +35,13 @@ class PreviewMedia implements MediaProvider {
         // flipY is baked in here: UNPACK_FLIP_Y_WEBGL is ignored for ImageBitmap sources (same as the export).
         return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       })();
+      // A failure (the proxy not written yet, a slow disk) is not remembered: the next frame that needs the photo tries again.
+      const mine = p;
+      p.catch(() => {
+        if (this.images.get(clip.id) === mine) {
+          this.images.delete(clip.id);
+        }
+      });
       this.images.set(clip.id, p);
     }
     return p;
@@ -51,10 +61,31 @@ class PreviewMedia implements MediaProvider {
       el.preload = 'auto';
       el.src = fileUrl(clip.asset);
       const ready = new Promise<void>((resolve, reject) => {
-        el.addEventListener('loadeddata', () => resolve(), { once: true });
-        el.addEventListener('error', () => reject(new Error(`Cannot play ${clip.asset}`)), { once: true });
+        const timer = window.setTimeout(() => reject(new Error(`The video did not load in time: ${clip.asset}`)), VIDEO_READY_TIMEOUT_MS);
+        el.addEventListener(
+          'loadeddata',
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+        el.addEventListener(
+          'error',
+          () => {
+            window.clearTimeout(timer);
+            reject(new Error(`Cannot play ${clip.asset}`));
+          },
+          { once: true },
+        );
       });
-      s = { el, ready };
+      const slot: VideoSlot = { el, ready };
+      ready.catch(() => {
+        if (this.videos.get(clip.id) === slot) {
+          this.release(clip);
+        }
+      });
+      s = slot;
       this.videos.set(clip.id, s);
     }
     return s;
@@ -125,6 +156,15 @@ class PreviewMedia implements MediaProvider {
     }
   }
 
+  /** Frees everything that is not in `keep`, also what was only prefetched and never drawn. */
+  retainOnly(keep: Set<string>): void {
+    for (const id of [...this.images.keys(), ...this.videos.keys()]) {
+      if (!keep.has(id)) {
+        this.release({ id } as PlanClip);
+      }
+    }
+  }
+
   dispose(): void {
     for (const clip of [...this.images.keys(), ...this.videos.keys()]) {
       this.release({ id: clip } as PlanClip);
@@ -137,6 +177,8 @@ export interface PlayerEvents {
   onTick(time: number, playing: boolean): void;
   /** Called after a frame was drawn (use it to read the canvas, e.g. for the glow). */
   onFrame?(frame: number): void;
+  /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
+  onContextLost?(): void;
 }
 
 /**
@@ -166,6 +208,10 @@ export class Player {
   private lastRetain = 0;
   private forced = false;
   private forcedRetain = false;
+  private lost = false;
+  private audioInSync = false;
+  /** Frame errors already written to the console (one line per problem, not one per frame). */
+  private readonly reported = new Set<string>();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -183,6 +229,7 @@ export class Player {
       throw new Error('WebGL2 is not available');
     }
     this.gl = gl;
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer = new FrameRenderer(gl, plan);
     this.media = new PreviewMedia(this.fps);
     this.audioPath = audioPath;
@@ -190,11 +237,29 @@ export class Player {
     if (this.audio && audioPath) {
       this.audio.src = fileUrl(audioPath);
       this.audio.preload = 'auto';
-      this.audio.addEventListener('ended', () => this.pause());
+      this.audio.addEventListener('ended', this.onAudioEnded);
     }
     this.raf = requestAnimationFrame(this.tick);
     this.forced = true;
   }
+
+  private readonly onContextLost = (e: Event): void => {
+    // Without preventDefault the browser never gives the context back; the editor builds a new player anyway.
+    e.preventDefault();
+    if (this.lost || this.disposed) {
+      return;
+    }
+    this.lost = true;
+    this.pause();
+    this.events.onContextLost?.();
+  };
+
+  /** A mix shorter than the film must not stop the picture before its end. */
+  private readonly onAudioEnded = (): void => {
+    if (this.time >= this.duration - 0.1) {
+      this.pause();
+    }
+  };
 
   private meanBrightness(el: HTMLVideoElement): number {
     const c = document.createElement('canvas');
@@ -268,6 +333,7 @@ export class Player {
     this.wallOffset = this.time;
     this.windowStart = performance.now();
     this.windowFrames = 0;
+    this.audioInSync = false;
     if (this.audio) {
       this.audio.currentTime = this.time;
       void this.audio.play().catch(() => undefined);
@@ -281,7 +347,6 @@ export class Player {
     }
     this.audioPath = audioPath;
     const wasPlaying = this.playing;
-    const t = this.time;
     if (this.audio) {
       this.audio.pause();
       this.audio.removeAttribute('src');
@@ -294,13 +359,16 @@ export class Player {
     const next = new Audio();
     next.src = fileUrl(audioPath);
     next.preload = 'auto';
-    next.addEventListener('ended', () => this.pause());
+    next.addEventListener('ended', this.onAudioEnded);
     this.audio = next;
     const start = (): void => {
       if (this.audio !== next) {
         return;
       }
-      next.currentTime = Math.min(t, next.duration || t);
+      // Where the playhead is now (it kept moving while the mix loaded), not where it was when the swap began.
+      const now = this.playing ? this.clock() : this.time;
+      this.audioInSync = false;
+      next.currentTime = Math.min(now, next.duration || now);
       if (wasPlaying && this.playing) {
         void next.play().catch(() => undefined);
       }
@@ -333,6 +401,7 @@ export class Player {
     this.forcedRetain = true;
     this.wallStart = performance.now();
     this.wallOffset = t;
+    this.audioInSync = false;
     if (this.audio) {
       this.audio.currentTime = t;
     }
@@ -342,23 +411,40 @@ export class Player {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.audio?.pause();
     if (this.audio) {
       this.audio.removeAttribute('src');
       this.audio.load();
     }
     this.media.dispose();
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (!this.gl.isContextLost()) {
+      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
   }
 
   private clock(): number {
     if (!this.playing) {
       return this.time;
     }
-    if (this.audio && !this.audio.paused && this.audio.readyState >= 2) {
-      return this.audio.currentTime;
+    const wall = this.wallOffset + (performance.now() - this.wallStart) / 1000;
+    const a = this.audio;
+    if (a && !a.paused && a.readyState >= 2) {
+      // Sound that starts late (still loading when play was pressed, or a new mix swapped in) is brought to the picture, instead of
+      // pulling the picture back to where the sound is.
+      if (!this.audioInSync) {
+        if (Math.abs(a.currentTime - wall) > 0.1) {
+          a.currentTime = wall;
+          return wall;
+        }
+        this.audioInSync = true;
+      }
+      // The wall clock follows the sound, so it carries on from the same point if the sound stalls or is swapped.
+      this.wallOffset = a.currentTime;
+      this.wallStart = performance.now();
+      return a.currentTime;
     }
-    return this.wallOffset + (performance.now() - this.wallStart) / 1000;
+    return wall;
   }
 
   private readonly tick = (): void => {
@@ -373,7 +459,7 @@ export class Player {
       }
     }
     const frame = Math.min(this.totalFrames - 1, Math.max(0, Math.floor(this.time * this.fps)));
-    if ((frame !== this.lastFrame || this.forced) && !this.rendering) {
+    if ((frame !== this.lastFrame || this.forced) && !this.rendering && !this.lost) {
       this.forced = false;
       if (this.playing && this.lastFrame >= 0 && frame > this.lastFrame + 1) {
         this.stats.dropped += frame - this.lastFrame - 1;
@@ -387,6 +473,9 @@ export class Player {
     this.rendering = true;
     try {
       await this.renderer.renderFrame(describeFrame(this.plan, frame), this.media);
+      if (this.disposed || this.lost) {
+        return;
+      }
       this.renderer.present();
       this.lastFrame = frame;
       const now0 = performance.now();
@@ -409,7 +498,9 @@ export class Player {
         }
       }
     } catch (e) {
-      if (!this.disposed) {
+      const text = e instanceof Error ? e.message : String(e);
+      if (!this.disposed && !this.lost && !this.reported.has(text)) {
+        this.reported.add(text);
         console.error('Preview frame failed', e);
       }
       this.lastFrame = frame;

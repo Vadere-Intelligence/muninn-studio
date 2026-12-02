@@ -20,6 +20,7 @@ export class TransitionPreviewer {
   private readonly media: MediaProvider;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  private gl: WebGL2RenderingContext | null = null;
   readonly ok: boolean;
 
   constructor(fromThumb: string, toThumb: string) {
@@ -52,6 +53,7 @@ export class TransitionPreviewer {
       this.ok = false;
       return;
     }
+    this.gl = gl;
     const plan: RenderPlan = {
       version: 1,
       filmId: 'preview',
@@ -102,5 +104,12 @@ export class TransitionPreviewer {
 
   dispose(): void {
     this.disposed = true;
+    // Give the drawing context back at once (after the tile being drawn): the browser keeps only 16, and drops the oldest, maybe the preview's.
+    void this.queue.finally(() => {
+      if (this.gl && !this.gl.isContextLost()) {
+        this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      this.gl = null;
+    });
   }
 }

@@ -12,6 +12,7 @@ export class LookPreviewer {
   private readonly media: MediaProvider;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
+  private gl: WebGL2RenderingContext | null = null;
 
   constructor(thumb: string, private readonly luts: RenderPlan['luts'] = null, private readonly W = 168, private readonly H = 94) {
     this.canvas = document.createElement('canvas');
@@ -43,6 +44,7 @@ export class LookPreviewer {
     if (!gl) {
       return null;
     }
+    this.gl = gl;
     const plan: RenderPlan = { version: 1, filmId: 'look-preview', width: this.W, height: this.H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.clip], transitions: [], titles: [], luts: this.luts };
     this.renderer = new FrameRenderer(gl, plan);
     return this.renderer;
@@ -74,5 +76,12 @@ export class LookPreviewer {
 
   dispose(): void {
     this.disposed = true;
+    // Give the drawing context back at once (after the tile being drawn): the browser keeps only 16, and drops the oldest, maybe the preview's.
+    void this.queue.finally(() => {
+      if (this.gl && !this.gl.isContextLost()) {
+        this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      this.gl = null;
+    });
   }
 }

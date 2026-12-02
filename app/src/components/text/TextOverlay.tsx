@@ -19,7 +19,7 @@ interface Props {
   onCommit: (id: string, change: Partial<TextItem>) => void;
 }
 
-type Drag = { id: string; kind: 'move' | 'resize'; startX: number; startY: number; item: TextItem; rect: { x: number; y: number; w: number; h: number }; moved: boolean };
+type Drag = { id: string; kind: 'move' | 'resize'; startX: number; startY: number; item: TextItem; rect: { x: number; y: number; w: number; h: number }; moved: boolean; before: TextItem };
 
 /** Snap points: the three columns and rows of the safe area. */
 function snap(x: number, y: number, frame: Props['frame']): { x: number; y: number; align?: TextItem['align'] } {
@@ -59,17 +59,38 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
   const [editing, setEditing] = useState<string | null>(null);
   // The text as it was when editing began: the preview shows the typing live, so the item itself cannot tell whether anything changed.
   const original = useRef('');
+  /** What is typed so far, and whether this round of typing still has to be saved (once: on blur, or when the text leaves the screen). */
+  const draft = useRef<{ id: string; text: string; open: boolean } | null>(null);
   const startEditing = (t: PlanText): void => {
     original.current = t.item.text;
+    draft.current = { id: t.id, text: t.item.text, open: true };
     setEditing(t.id);
+  };
+  /** Ends the typing: keeps it, or (Escape) puts the text back as it was. */
+  const finishEditing = (keep: boolean): void => {
+    const d = draft.current;
+    if (!d || !d.open) {
+      return;
+    }
+    d.open = false;
+    if (!keep) {
+      onLive(d.id, { text: original.current });
+    } else if (d.text !== original.current) {
+      onCommit(d.id, { text: d.text });
+    }
   };
   const [guide, setGuide] = useState<{ x?: number; y?: number } | null>(null);
   const [, setTick] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setEditing((e) => (e && active.some((t) => t.id === e) ? e : null));
-  }, [active]);
+    if (editing && !active.some((t) => t.id === editing)) {
+      // The film moved on and the text left the screen while it was being typed: what was typed is kept, not lost.
+      finishEditing(true);
+      setEditing(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, editing]);
 
   if (active.length === 0) {
     return null;
@@ -85,7 +106,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const rect = measureItem(posed(t), frame.width, frame.height);
-    drag.current = { id: t.id, kind, startX: e.clientX, startY: e.clientY, item: posed(t), rect, moved: false };
+    drag.current = { id: t.id, kind, startX: e.clientX, startY: e.clientY, item: posed(t), rect, moved: false, before: t.item };
     if (selectedId !== t.id) {
       onSelect(t.id);
     }
@@ -117,6 +138,16 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
       onLive(d.id, { size: Math.max(0.02, Math.min(0.3, d.item.size * factor)) });
     }
     setTick((n) => n + 1);
+  };
+
+  /** The gesture was taken away (a system gesture, the window lost the pointer): the text goes back to where it was. */
+  const cancelDrag = (): void => {
+    const d = drag.current;
+    drag.current = null;
+    setGuide(null);
+    if (d?.moved) {
+      onLive(d.id, d.before);
+    }
   };
 
   const end = (_e: React.PointerEvent, t: PlanText): void => {
@@ -161,6 +192,8 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
             onPointerDown={(e) => begin(e, t, 'move')}
             onPointerMove={move}
             onPointerUp={(e) => end(e, t)}
+            onPointerCancel={cancelDrag}
+            onLostPointerCapture={cancelDrag}
             onDoubleClick={(e) => {
               e.stopPropagation();
               onSelect(t.id);
@@ -179,17 +212,25 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
                 defaultValue={original.current}
                 aria-label="Escribe el texto"
                 onFocus={(e) => e.currentTarget.select()}
-                onBlur={(e) => {
+                onBlur={() => {
                   setEditing(null);
                   // The preview already shows the typing (live); compare with what was there when editing began.
-                  if (e.currentTarget.value !== original.current) {
-                    onCommit(t.id, { text: e.currentTarget.value });
-                  }
+                  finishEditing(true);
                 }}
-                onChange={(e) => onLive(t.id, { text: e.target.value })}
+                onChange={(e) => {
+                  if (draft.current) {
+                    draft.current.text = e.target.value;
+                  }
+                  onLive(t.id, { text: e.target.value });
+                }}
                 onKeyDown={(e) => {
                   e.stopPropagation();
-                  if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                  if (e.key === 'Escape') {
+                    // Escape gives up the typing: the text stays as it was.
+                    e.preventDefault();
+                    finishEditing(false);
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     e.currentTarget.blur();
                   }
@@ -201,11 +242,26 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
             {selected && !isEditing ? (
               <span
                 role="slider"
+                tabIndex={0}
                 aria-label="Cambiar el tamaño del texto"
+                aria-valuemin={2}
+                aria-valuemax={30}
                 aria-valuenow={Math.round(t.item.size * 100)}
+                onKeyDown={(e) => {
+                  const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 0.01 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -0.01 : 0;
+                  if (step !== 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const size = Math.max(0.02, Math.min(0.3, Math.round((t.item.size + step) * 100) / 100));
+                    onLive(t.id, { size });
+                    onCommit(t.id, { size });
+                  }
+                }}
                 onPointerDown={(e) => begin(e, t, 'resize')}
                 onPointerMove={move}
                 onPointerUp={(e) => end(e, t)}
+                onPointerCancel={cancelDrag}
+                onLostPointerCapture={cancelDrag}
                 className="absolute -bottom-2 -right-2 size-4 cursor-nwse-resize rounded-full border-2 border-accent bg-background shadow"
               />
             ) : null}

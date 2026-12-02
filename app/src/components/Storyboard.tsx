@@ -133,6 +133,10 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   }, [leading]);
 
   useEffect(() => {
+    // A new film while a card is being dragged (the server answered an earlier edit) must not throw the drag away: the drop applies it.
+    if (dragged.current) {
+      return;
+    }
     const ids = clips.map((c) => c.id);
     orderRef.current = ids;
     setOrder(ids);
@@ -180,8 +184,8 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
       return;
     }
     let ids: string[];
-    if (e.shiftKey && anchor.current) {
-      const a = order.indexOf(anchor.current);
+    const a = anchor.current ? order.indexOf(anchor.current) : -1;
+    if (e.shiftKey && a >= 0) {
       const b = order.indexOf(id);
       ids = order.slice(Math.min(a, b), Math.max(a, b) + 1);
     } else if (e.ctrlKey || e.metaKey) {
@@ -255,8 +259,12 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                   dragged.current = false;
                 }, 60);
                 const next = orderRef.current;
-                if (next.join() !== clips.map((c) => c.id).join()) {
+                const now = clips.map((c) => c.id);
+                if (next.join() !== now.join()) {
                   onReorder(next);
+                } else {
+                  orderRef.current = now;
+                  setOrder(now);
                 }
               }}
             >

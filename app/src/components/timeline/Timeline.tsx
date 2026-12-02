@@ -106,7 +106,8 @@ const HINT_KEY = 'muninn.timeline.hint';
 
 // ---- a tiny pointer-drag helper: window listeners, so the block can re-render freely while it is dragged ----
 
-function drag(e: React.PointerEvent, onMove: (dx: number, ev: PointerEvent) => void, onEnd: (moved: boolean, dx: number, ev: PointerEvent) => void): void {
+/** `onCancel` runs instead of `onEnd` when the gesture is taken away (pointercancel) or the user presses Escape: nothing is applied. */
+function drag(e: React.PointerEvent, onMove: (dx: number, ev: PointerEvent) => void, onEnd: (moved: boolean, dx: number, ev: PointerEvent) => void, onCancel: () => void): void {
   if (e.button !== 0) {
     return;
   }
@@ -121,15 +122,31 @@ function drag(e: React.PointerEvent, onMove: (dx: number, ev: PointerEvent) => v
     moved = true;
     onMove(dx, ev);
   };
-  const up = (ev: PointerEvent): void => {
+  const stop = (): void => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', up);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', key, true);
+  };
+  const up = (ev: PointerEvent): void => {
+    stop();
     onEnd(moved, ev.clientX - startX, ev);
+  };
+  const cancel = (): void => {
+    stop();
+    onCancel();
+  };
+  const key = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancel();
+    }
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', up);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('keydown', key, true);
 }
 
 function readHint(): boolean {
@@ -570,9 +587,11 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
       const up = (): void => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
     },
     [props, duration, timeAtEvent],
   );
@@ -631,6 +650,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             props.select(ids.length ? { type: 'clips', ids } : null, ids.length === 1 ? { clipId: ids[0]! } : null);
           }
         },
+        () => setDrop(null),
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -670,6 +690,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           const r = clampVideoTrim(edge, edge === 'end' ? delta : delta, { in: clip.in ?? 0, visible: span.visible }, source, speed);
           return edge === 'end' ? r.visible - span.visible : span.visible - r.visible;
         }
+        if (isVideo) {
+          // The length of the original is not known yet (or cannot be read): a video is never stretched past its end.
+          return 0;
+        }
         return edge === 'end' ? clampPhotoLength(span.visible + delta) - span.visible : span.visible - clampPhotoLength(span.visible - delta);
       };
       drag(
@@ -701,6 +725,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             },
             { kind: 'update', options: { durations: { [clip.id]: visible } } },
           );
+        },
+        () => {
+          setTrim(null);
+          setGuide(null);
         },
       );
     },
@@ -829,6 +857,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           }
           commitItems(latest.map((l) => ({ key: l.key, start: l.start, length: l.end - l.start })));
         },
+        () => {
+          setGhosts({});
+          setGuide(null);
+        },
       );
     },
     [multi, startOf, guidesFor, pps, snapOn, film, commitItems, props],
@@ -857,6 +889,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             edit((p) => setSongs(p, next.map((k) => songs[Number(k)]!)));
           }
         },
+        () => setDrop(null),
       );
     },
     [songSpans, songs, edit, timeAtEvent, props],
@@ -879,7 +912,8 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const voiceWaves = useMemo(() => clipWaves(voiceClips, 'voice'), [clipWaves, voiceClips]);
   const effectWaves = useMemo(() => clipWaves(effectClips, 'effects'), [clipWaves, effectClips]);
 
-  const muteFlag = (kind: AudioTrackKind) => (): void => edit((p) => setTrack(p, kind, { muted: !trackOf(film, kind)?.muted }), { kind: 'none' });
+  // Flips what the project says now (not what this render saw: two quick clicks must mute and unmute).
+  const muteFlag = (kind: AudioTrackKind) => (): void => edit((p) => setTrack(p, kind, { muted: !trackOf(p.films[0]!, kind)?.muted }), { kind: 'none' });
 
   const barLane = (rows: { item: Bar; row: number }[], count: number, selected: string | null, color: string, onEmpty: React.ReactNode): React.JSX.Element => (
     <div className="relative shrink-0 rounded-md bg-raised/50" style={{ width: contentWidth, height: count * ROW + 4 }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
