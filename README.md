@@ -200,6 +200,8 @@ In the app, the **Sonido** button opens the panel: record with the microphone (c
 
 Camera RAW files (CR2, NEF, ARW, DNG, ORF, RW2 and more) are photos like any other: `dcraw_emu` (LibRaw) develops each one once into a cached JPEG, the date and GPS come from the RAW itself. The film can be 16:9, 9:16, 1:1, 4:5, 4:3 or 21:9 (**Ajustes > Formato de la película**), and the named export sizes follow it. **Igualar tonos** evens out light and colour between neighbouring photos, **Copiar / Pegar los ajustes** moves the look, framing, effects and transition of one scene to many, **Fuera** became a search box (what a photo shows, a date, a place, a person; Spanish, local CLIP) and overlapping shots are offered as one panorama (OpenCV). The Export dialog has **8K** (HEVC) and **HDR10**, checked against the memory and the encoder of the machine before it starts.
 
+Artistic style (lot 6g): the Look editor of a photo has an "Estilo artístico" section (Mosaico, Caramelo, Abstracto, Princesa de la lluvia, Puntillismo) painted with the fast neural style networks of the ONNX model zoo (BSD-3-Clause, `setup_models.sh` fetches them); the picker shows your own photo in every style, the strength is a slider, and the editor preview and the export use the same painting. Photos only.
+
 ```bash
 tools/export-models/setup_models.sh            # now also fetches the CLIP text encoder (search by content)
 python -m venv ~/projects/photostory-tools/stitch-env && ~/projects/photostory-tools/stitch-env/bin/pip install opencv-python-headless   # panoramas

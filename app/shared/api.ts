@@ -68,6 +68,8 @@ export const RPC_METHODS = [
   'collage.templates',
   'collage.create',
   'look.colorInfo',
+  'look.styleInfo',
+  'look.stylePreview',
   'preview.photos',
   'track.start',
   'look.match',

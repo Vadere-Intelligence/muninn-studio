@@ -15,7 +15,7 @@ export const PASTE_PARTS: { id: PastePart; label: string; hint: string }[] = [
 
 /** Look fields by what they are for. Red eyes are about one picture, so they never travel. */
 const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten'];
-const EFFECT_LOOK: (keyof Look)[] = ['vignette', 'grain', 'glow', 'blur', 'leak', 'leakAmount', 'restore', 'restoreAmount', 'colorize', 'colorizeAmount', 'upscale'];
+const EFFECT_LOOK: (keyof Look)[] = ['vignette', 'grain', 'glow', 'blur', 'leak', 'leakAmount', 'restore', 'restoreAmount', 'colorize', 'colorizeAmount', 'artStyle', 'artStyleAmount', 'upscale'];
 const NEVER: (keyof Look)[] = ['redEye'];
 
 function partOf(key: keyof Look): PastePart | null {

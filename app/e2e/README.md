@@ -49,6 +49,7 @@ Cada especificación es un **recorrido de usuario**: una app por fichero, tests 
 | `09-restore-colour` | sugerencia de colorear, antes/después, ojos rojos a mano, restaurar; el MP4 demuestra el color |
 | `10-start` | arrastrar carpeta y canciones, tema claro/oscuro, selector de temas (si existe), pantalla de comprobación con piezas que faltan |
 | `11-layout` | 1280x720 y 1920x1080, oscuro y claro, cada vista principal: sin scroll lateral y con lo importante a la vista |
+| `14-style` | «Estilo artístico»: el selector enseña tu foto en cada estilo, elegir escribe el aspecto, la intensidad, «Quitar» y el MP4 pintado (se salta solo si faltan los modelos de estilo) |
 | `12-new-features` | herramientas de vídeo (velocidad, estabilizar, al revés, dividir, congelar), vista de línea de tiempo, seguimiento: **se saltan solas** si no encuentran su botón |
 
 ## Cómo se lee el resultado
