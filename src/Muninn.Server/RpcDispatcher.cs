@@ -107,6 +107,39 @@ public sealed class RpcDispatcher
     /// <summary>Handles one line. The reply (if the message is a request) is written when the handler finishes.</summary>
     public async Task HandleLineAsync(string line)
     {
+        try
+        {
+            await HandleCoreAsync(line).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Whatever is wrong with a message, it never escapes on a pool thread and the caller always gets an answer.
+            ServerLog.Write("Invalid request", ex.Message, ex);
+            try
+            {
+                SendError(TryReadId(line), -32600, "Invalid request.");
+            }
+            catch (Exception)
+            {
+                // the output is gone: nothing else to do
+            }
+        }
+    }
+
+    private static JsonNode? TryReadId(string line)
+    {
+        try
+        {
+            return (JsonNode.Parse(line) as JsonObject)?["id"]?.DeepClone();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task HandleCoreAsync(string line)
+    {
         if (string.IsNullOrWhiteSpace(line))
         {
             return;
@@ -125,7 +158,12 @@ public sealed class RpcDispatcher
 
         var idNode = message["id"];
         var hasId = message.ContainsKey("id") && idNode is not null;
-        var method = message["method"]?.GetValue<string>();
+        string? method = null;
+        if (message["method"] is JsonValue methodNode && !methodNode.TryGetValue(out method))
+        {
+            method = null;
+        }
+
         if (method is null)
         {
             if (hasId)
@@ -166,9 +204,16 @@ public sealed class RpcDispatcher
         var key = hasId ? idNode!.ToJsonString() : null;
         if (key is not null)
         {
+            var duplicate = false;
             lock (_lock)
             {
-                _inFlight[key] = cancellation;
+                duplicate = !_inFlight.TryAdd(key, cancellation);
+            }
+
+            if (duplicate)
+            {
+                SendError(idNode, -32600, "Invalid request: a request with this id is still running.");
+                return;
             }
         }
 
