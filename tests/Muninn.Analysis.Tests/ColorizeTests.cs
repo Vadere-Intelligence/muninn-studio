@@ -156,7 +156,7 @@ public class ColorizeTests
     [Fact]
     public void RealPhotosAreColourAndTheirGreyCopiesAreNot()
     {
-        var names = new[] { "Fishmonger_smiling.jpg", "Sunset_on_the_Aresquiers_beach.jpg", "Pizza_12.jpg", "Jan_Hus_Statue_Old_Town_Square.jpg", "Autumn_in_Delamere_Forest_-_geograph.org.uk_-_4719005.jpg" };
+        var names = new[] { "Fishmonger_smiling.jpg", "Sunset_on_the_Aresquiers_beach.jpg", "Pizza_12.jpg", "Jan_Hus_Statue_Old_Town_Square.jpg", "Autumn_in_Delamere_Forest_-_geograph.org.uk_-_4719005.jpg", "Path_Donard_forest_-_geograph.org.uk_-_1016617.jpg", "Baby_octopuses_street_food_Bangkok.jpg", "Birthday_cake_-_August_2022_-_Sarah_Stierch.jpg" };
         foreach (var name in names)
         {
             var path = Path.Combine(MediaRoot, "photos", name);
