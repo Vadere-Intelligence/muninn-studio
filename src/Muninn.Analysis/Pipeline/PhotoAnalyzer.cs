@@ -86,6 +86,7 @@ public sealed class PhotoAnalyzer : IDisposable
             Gps = meta.Gps,
             Sharpness = Math.Round(q.Sharpness, 4),
             SharpnessRaw = Math.Round(q.SharpnessRaw, 2),
+            Damaged = image.Damaged,
             ExposureScore = Math.Round(q.ExposureScore, 4),
             MeanLuma = Math.Round(q.MeanLuma, 1),
             ClippedDark = Math.Round(q.ClippedDark, 4),

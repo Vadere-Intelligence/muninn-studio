@@ -49,6 +49,9 @@ public sealed class PhotoRaw
 
     public double SharpnessRaw { get; set; }
 
+    /// <summary>The decoder found the file truncated or damaged.</summary>
+    public bool Damaged { get; set; }
+
     public double ExposureScore { get; set; }
 
     public double MeanLuma { get; set; }

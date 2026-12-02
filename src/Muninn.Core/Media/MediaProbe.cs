@@ -143,8 +143,9 @@ public static class MediaProbe
 
     public static async Task<double> ProbeAudioDurationAsync(string path, CancellationToken cancellationToken = default)
     {
-        var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
-        return ReadDuration(json.RootElement) ?? throw new InvalidDataException($"Cannot read the duration of {path}.");
+        using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
+        var duration = ReadDuration(json.RootElement) ?? throw new InvalidDataException($"Cannot read the duration of {path}.");
+        return await ConfirmAudioDurationAsync(path, json.RootElement, duration, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Title and artist of an audio file from its tags (ID3, Vorbis comments, MP4 atoms: keys are matched ignoring case) and its length.</summary>
@@ -191,7 +192,84 @@ public static class MediaProbe
         }
 
         var duration = ReadDuration(root) ?? throw new InvalidDataException($"Cannot read the duration of {path}.");
+        duration = await ConfirmAudioDurationAsync(path, root, duration, cancellationToken).ConfigureAwait(false);
         return new AudioTags(title, artist, duration);
+    }
+
+    /// <summary>Audio durations measured by decoding, by file, size and date (a truncated song is decoded once).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> MeasuredAudio = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// An MP3 with a Xing/VBRI header that was cut short still claims its original length. When the file is much smaller than the length and
+    /// bitrate of its own header say (the average bitrate from file size / claimed length is far below the one of the audio frames), the song
+    /// is decoded to find the real length. Normal songs never pay for this.
+    /// </summary>
+    internal static async Task<double> ConfirmAudioDurationAsync(string path, JsonElement root, double claimed, CancellationToken cancellationToken)
+    {
+        if (!LooksTruncated(root, claimed))
+        {
+            return claimed;
+        }
+
+        var info = new FileInfo(path);
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (MeasuredAudio.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        double measured = 0;
+        try
+        {
+            await ProcessRunner.RunAsync(
+                "ffmpeg",
+                new[] { "-v", "error", "-nostdin", "-i", path, "-map", "0:a:0", "-f", "null", "-progress", "pipe:1", "-" },
+                onStdOutLine: line =>
+                {
+                    if (line.StartsWith("out_time_us=", StringComparison.Ordinal)
+                        && long.TryParse(line["out_time_us=".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us > 0)
+                    {
+                        measured = us / 1_000_000d;
+                    }
+                },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            return claimed;
+        }
+
+        // only ever shorter than the header: a decode that stops early on a bad frame must not shrink a healthy song a little
+        var real = measured > 0 && measured < claimed * 0.9 ? measured : claimed;
+        MeasuredAudio[key] = real;
+        return real;
+    }
+
+    private static bool LooksTruncated(JsonElement root, double claimed)
+    {
+        if (!root.TryGetProperty("format", out var format) || !root.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0)
+        {
+            return false;
+        }
+
+        var name = format.TryGetProperty("format_name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
+        if (!name.Contains("mp3", StringComparison.OrdinalIgnoreCase) || claimed <= 0)
+        {
+            return false;
+        }
+
+        var size = format.TryGetProperty("size", out var sz) && long.TryParse(sz.GetString(), out var bytes) ? bytes : 0;
+        foreach (var stream in streams.EnumerateArray())
+        {
+            if (stream.TryGetProperty("codec_type", out var type) && type.GetString() == "audio"
+                && stream.TryGetProperty("bit_rate", out var br) && double.TryParse(br.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var streamBitrate)
+                && streamBitrate > 0 && size > 0)
+            {
+                return size * 8d / claimed < streamBitrate * 0.8;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Kind, display size and length of any media file (duration 0 for photos).</summary>

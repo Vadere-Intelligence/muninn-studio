@@ -16,6 +16,7 @@ const GROUPS: { id: string; title: string; test: (codes: string[]) => boolean }[
   { id: 'removed', title: 'Las que quitaste tú', test: (c) => c.includes('removed') },
   { id: 'stitched', title: 'Unidas en una panorámica', test: (c) => c.includes('stitched') },
   { id: 'dup', title: 'Muy parecidas a otra', test: (c) => c.includes('duplicate') || c.includes('burst') },
+  { id: 'damaged', title: 'Dañadas o incompletas', test: (c) => c.includes('damaged') },
   { id: 'blur', title: 'Movidas o desenfocadas', test: (c) => c.includes('blurry') },
   { id: 'shot', title: 'Capturas y documentos', test: (c) => c.includes('screenshot') || c.includes('document') || c.includes('meme') },
   { id: 'light', title: 'Muy oscuras, muy claras o vacías', test: (c) => c.includes('dark') || c.includes('bright') || c.includes('exposure') || c.includes('blank') },

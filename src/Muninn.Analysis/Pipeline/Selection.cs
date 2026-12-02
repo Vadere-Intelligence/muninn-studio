@@ -98,6 +98,14 @@ public static class Selection
         foreach (var p in photos)
         {
             p.Include = true;
+            if (p.Damaged)
+            {
+                // the missing part reads as grey or blank: say what is wrong instead of "blurry" or "too dark"
+                p.Include = false;
+                p.Reasons.Add("excluded: damaged (incomplete image data)");
+                continue;
+            }
+
             var excludeTag = p.Tags.FirstOrDefault(t => IsExcludeTag(t.Label) && t.Score >= ExcludeTagScore);
             if (excludeTag != null)
             {

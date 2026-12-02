@@ -115,6 +115,9 @@ public sealed class PhotoEntry
     /// <summary>Raw Laplacian variance at the reference resolution.</summary>
     public double SharpnessRaw { get; set; }
 
+    /// <summary>True when the file is truncated or damaged (the decoder reported incomplete data): excluded as <c>damaged</c>, never as blurry or dark.</summary>
+    public bool Damaged { get; set; }
+
     public ExposureDto Exposure { get; set; } = new();
 
     /// <summary>0 (clean) .. 1 (very noisy).</summary>

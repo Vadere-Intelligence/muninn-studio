@@ -286,6 +286,7 @@ public sealed class LibraryAnalyzer : IDisposable
                 Gps = r.Gps,
                 Sharpness = r.Sharpness,
                 SharpnessRaw = r.SharpnessRaw,
+                Damaged = r.Damaged,
                 Exposure = new ExposureDto { Score = r.ExposureScore, MeanLuma = r.MeanLuma, ClippedDark = r.ClippedDark, ClippedBright = r.ClippedBright },
                 Noise = r.Noise,
                 Aesthetic = r.Aesthetic,

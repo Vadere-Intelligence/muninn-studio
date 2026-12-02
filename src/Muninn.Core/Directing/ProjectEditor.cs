@@ -225,6 +225,11 @@ public static class ExcludedReasons
             return new Described("blank", "Está casi en blanco", null);
         }
 
+        if (r.StartsWith("excluded: damaged", StringComparison.Ordinal))
+        {
+            return new Described("damaged", "Está dañada o incompleta", null);
+        }
+
         if (r.StartsWith("excluded: blurry", StringComparison.Ordinal))
         {
             return new Described("blurry", "Está desenfocada", null);

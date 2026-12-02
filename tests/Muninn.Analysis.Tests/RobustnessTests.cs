@@ -63,6 +63,47 @@ public class RobustnessTests : IDisposable
         Assert.True(image.Data[0] > 200 && image.Data[2] < 60, "first frame is red");
     }
 
+    private string MakeNoisyJpeg(string name, int w, int h)
+    {
+        var path = Path.Combine(_dir, name);
+        var rng = new Random(7);
+        using var bmp = new SKBitmap(w, h);
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                bmp.SetPixel(x, y, new SKColor((byte)rng.Next(256), (byte)rng.Next(256), (byte)rng.Next(256)));
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bmp);
+        File.WriteAllBytes(path, image.Encode(SKEncodedImageFormat.Jpeg, 90).ToArray());
+        return path;
+    }
+
+    [Fact]
+    public void A_truncated_jpeg_is_flagged_damaged_by_the_loader_and_a_whole_one_is_not()
+    {
+        var whole = MakeNoisyJpeg("whole.jpg", 400, 300);
+        var cut = Path.Combine(_dir, "cut.jpg");
+        File.WriteAllBytes(cut, File.ReadAllBytes(whole).Take((int)(new FileInfo(whole).Length / 3)).ToArray());
+        Assert.False(ImageLoader.Load(whole, 256).Damaged);
+        Assert.True(ImageLoader.Load(cut, 256).Damaged);
+    }
+
+    [Fact]
+    public void A_damaged_photo_is_excluded_as_damaged_and_never_as_blurry_or_dark()
+    {
+        var photo = new Muninn.Analysis.Contract.PhotoEntry { Id = "p1", Path = "/x/cut.jpg", Damaged = true, Sharpness = 0.01 };
+        photo.Exposure.Score = 0.0;
+        photo.Exposure.MeanLuma = 10;
+        Selection.Decide(new[] { photo }, Array.Empty<Muninn.Analysis.Contract.GroupDto>());
+        Assert.False(photo.Include);
+        Assert.Single(photo.Reasons);
+        Assert.StartsWith("excluded: damaged", photo.Reasons[0]);
+        Assert.Equal("damaged", Muninn.Core.Directing.ExcludedReasons.Describe(photo.Reasons[0]).Code);
+    }
+
     [Theory]
     [InlineData("1970:01:01 00:00:00")]
     [InlineData("2099:06:01 10:00:00")]

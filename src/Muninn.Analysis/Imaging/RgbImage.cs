@@ -26,6 +26,9 @@ public sealed class RgbImage
 
     public int OriginalHeight { get; init; }
 
+    /// <summary>True when the decoder reported incomplete data (a truncated or damaged file): the pixels past the cut are grey or blank.</summary>
+    public bool Damaged { get; init; }
+
     public float Luma(int x, int y)
     {
         var i = (y * Width + x) * 3;

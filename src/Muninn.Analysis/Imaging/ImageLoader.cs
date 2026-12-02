@@ -99,7 +99,7 @@ public static class ImageLoader
         var oriented = ApplyOrigin(bmp, origin);
         try
         {
-            return ToRgb(oriented, maxSide, origW, origH);
+            return ToRgb(oriented, maxSide, origW, origH, result == SKCodecResult.IncompleteInput);
         }
         finally
         {
@@ -138,7 +138,7 @@ public static class ImageLoader
         return dst;
     }
 
-    private static RgbImage ToRgb(SKBitmap bmp, int maxSide, int origW, int origH)
+    private static RgbImage ToRgb(SKBitmap bmp, int maxSide, int origW, int origH, bool damaged = false)
     {
         var w = bmp.Width;
         var h = bmp.Height;
@@ -170,7 +170,7 @@ public static class ImageLoader
                 rgb[o + 2] = px[i * 4 + 2];
             }
 
-            return new RgbImage(w, h, rgb) { OriginalWidth = origW, OriginalHeight = origH };
+            return new RgbImage(w, h, rgb) { OriginalWidth = origW, OriginalHeight = origH, Damaged = damaged };
         }
         finally
         {
