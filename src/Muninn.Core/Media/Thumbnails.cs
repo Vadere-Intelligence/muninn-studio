@@ -35,13 +35,32 @@ public static class Thumbnails
             return output;
         }
 
-        var partial = output + ".part.jpg";
+        var partial = $"{output}.{Environment.ProcessId}.{Guid.NewGuid():N}.part.jpg";
         var scale = $"scale=w='if(gt(iw,ih),min({size},iw),-2)':h='if(gt(iw,ih),-2,min({size},ih))'";
-        await ProcessRunner.RunCheckedAsync(
-            "ffmpeg",
-            new[] { "-v", "error", "-y", "-ss", atSeconds.ToString("F3", CultureInfo.InvariantCulture), "-i", source, "-frames:v", "1", "-vf", scale + ",format=yuvj420p", "-q:v", "4", partial },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        File.Move(partial, output, overwrite: true);
-        return output;
+        try
+        {
+            // A moment past the end of a short video gives no frame and no error: take the last frame before it, then the very first one.
+            foreach (var at in new[] { atSeconds, Math.Max(0, atSeconds - 1), 0.0 }.Distinct())
+            {
+                await ProcessRunner.RunCheckedAsync(
+                    "ffmpeg",
+                    new[] { "-v", "error", "-nostdin", "-y", "-ss", at.ToString("F3", CultureInfo.InvariantCulture), "-i", source, "-frames:v", "1", "-vf", scale + ",format=yuvj420p", "-q:v", "4", partial },
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (File.Exists(partial) && new FileInfo(partial).Length > 0)
+                {
+                    File.Move(partial, output, overwrite: true);
+                    return output;
+                }
+            }
+        }
+        finally
+        {
+            if (File.Exists(partial))
+            {
+                File.Delete(partial);
+            }
+        }
+
+        throw new UnusableMediaException(UnusableMediaException.Unreadable, source, $"No frame could be read from {source}.");
     }
 }

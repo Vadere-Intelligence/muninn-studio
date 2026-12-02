@@ -79,12 +79,26 @@ public static class AutoCommand
                 return 2;
             }
 
-            var probed = new ProbedMedia[files.Count];
+            var probed = new ProbedMedia?[files.Count];
             await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
             {
-                probed[i] = await MediaProbe.ProbeAsync(files[i], cacheDir, token).ConfigureAwait(false);
+                try
+                {
+                    probed[i] = await MediaProbe.ProbeAsync(files[i], cacheDir, token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // one bad file never stops the film
+                    var skipped = SkippedMedia.From(files[i], ex);
+                    Console.WriteLine($"  skipped {files[i]} ({skipped.Reason}): {ex.Message.Split('\n')[0]}");
+                }
             }).ConfigureAwait(false);
-            var items = probed.Select(MediaProbe.ToMediaItem).ToList();
+            var items = probed.OfType<ProbedMedia>().Select(MediaProbe.ToMediaItem).ToList();
+            if (items.Count == 0)
+            {
+                Console.Error.WriteLine("None of the photos and videos can be read.");
+                return 2;
+            }
             Console.WriteLine($"  {items.Count(i => i.Kind == ClipKind.Photo)} photos, {items.Count(i => i.Kind == ClipKind.Video)} videos");
 
             // ---- local AI ----
@@ -133,17 +147,11 @@ public static class AutoCommand
                     }
                     else if (useAi)
                     {
-                        try
+                        // no beat (silence, a tone, speech), no model or a full GPU: the fixed grid, never a failed film
+                        beatAnalysis = await AutoMontage.AnalyzeBeatsAsync(file, factory, parse.GetValue(aiCache), m => Console.WriteLine("  " + m), ct).ConfigureAwait(false);
+                        if (beatAnalysis is not null)
                         {
-                            using var musicAnalysis = new CachedMusicAnalysis(factory, parse.GetValue(aiCache)) { Log = m => Console.WriteLine("  " + m) };
-                            var result = musicAnalysis.Analyze(file);
-                            beatAnalysis = DirectorBridge.ToCore(result);
-                            beatAnalysis.Validate();
-                            Console.WriteLine($"  {Path.GetFileName(file)}: {result.Bpm:0.0} BPM, {result.Beats.Count} beats, {result.Downbeats.Count} downbeats");
-                        }
-                        catch (FileNotFoundException ex)
-                        {
-                            Console.WriteLine($"  beat model not available ({ex.Message}); using the fixed grid");
+                            Console.WriteLine($"  {Path.GetFileName(file)}: {beatAnalysis.Bpm:0.0} BPM, {beatAnalysis.Beats.Length} beats, {beatAnalysis.Downbeats.Length} downbeats");
                         }
                     }
 

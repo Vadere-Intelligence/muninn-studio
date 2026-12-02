@@ -1,3 +1,4 @@
+using Muninn.Analysis.Contract;
 using Muninn.Analysis.Pipeline;
 using Muninn.Analysis.Runtime;
 using Muninn.Core.Directing;
@@ -56,19 +57,19 @@ public static class AutoMontage
 
     public static async Task<Project> BuildAsync(AutoRequest request, Action<MontageProgress>? progress, Action<string>? log, CancellationToken ct)
     {
+        return (await BuildWithReportAsync(request, progress, log, ct).ConfigureAwait(false)).Project;
+    }
+
+    /// <summary>
+    /// Like <see cref="BuildAsync"/>, plus the files that could not be used (damaged, empty, only sound, too short, unreadable songs).
+    /// Unusable photos and videos are also listed in the film's <see cref="Film.Excluded"/> with their reason.
+    /// </summary>
+    public static async Task<MontageResult> BuildWithReportAsync(AutoRequest request, Action<MontageProgress>? progress, Action<string>? log, CancellationToken ct)
+    {
         var mediaDir = Path.GetFullPath(request.MediaFolder);
         if (!Directory.Exists(mediaDir))
         {
             throw new DirectoryNotFoundException($"The media folder does not exist: {mediaDir}");
-        }
-
-        // No songs is allowed: the film then has no music and the pictures decide its length.
-        foreach (var song in request.Songs)
-        {
-            if (!File.Exists(song))
-            {
-                throw new FileNotFoundException($"Song not found: {song}", song);
-            }
         }
 
         progress?.Invoke(new MontageProgress("probing", 0, 1, null));
@@ -78,27 +79,60 @@ public static class AutoMontage
             throw new InvalidOperationException("No photos or videos found in the folder.");
         }
 
-        var probed = new ProbedMedia[files.Count];
+        var probed = new ProbedMedia?[files.Count];
+        var skipped = new SkippedMedia?[files.Count];
         var probedCount = 0;
         await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 6, 16), CancellationToken = ct }, async (i, token) =>
         {
-            probed[i] = await MediaProbe.ProbeAsync(files[i], request.CacheDir, token).ConfigureAwait(false);
+            // One bad file (damaged, empty, only sound, a single frame) never stops the film: it is left out and listed with its reason.
+            try
+            {
+                probed[i] = await MediaProbe.ProbeAsync(files[i], request.CacheDir, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                skipped[i] = SkippedMedia.From(files[i], ex);
+                log?.Invoke($"skipped {files[i]}: {ex.Message}");
+            }
+
             var n = Interlocked.Increment(ref probedCount);
             progress?.Invoke(new MontageProgress("probing", n, files.Count, files[i]));
         }).ConfigureAwait(false);
-        var items = probed.Select(MediaProbe.ToMediaItem).ToList();
+        var items = probed.OfType<ProbedMedia>().Select(MediaProbe.ToMediaItem).ToList();
+        var unusable = skipped.OfType<SkippedMedia>().ToList();
+        if (items.Count == 0)
+        {
+            throw new NoUsableMediaException(unusable);
+        }
 
         DirectorInsights? insights = null;
         var factory = new OnnxRuntimeFactory(ComputeMode.Auto);
         if (request.UseAi)
         {
-            using var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = factory.Mode, CacheDirectory = request.AiCache })
+            AnalysisDocument Analyze(ComputeMode mode)
             {
-                Log = log,
-                CancellationToken = ct,
-                Progress = p => progress?.Invoke(new MontageProgress(p.Stage, p.Done, p.Total, p.Current)),
-            };
-            var doc = await Task.Run(() => analyzer.Analyze(mediaDir), ct).ConfigureAwait(false);
+                using var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = mode, CacheDirectory = request.AiCache })
+                {
+                    Log = log,
+                    CancellationToken = ct,
+                    Progress = p => progress?.Invoke(new MontageProgress(p.Stage, p.Done, p.Total, p.Current)),
+                };
+                return analyzer.Analyze(mediaDir);
+            }
+
+            AnalysisDocument doc;
+            try
+            {
+                doc = await Task.Run(() => Analyze(factory.Mode), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsOutOfMemory(ex) && factory.Mode != ComputeMode.Cpu)
+            {
+                // the GPU is full (another program, a bigger model): the same analysis on the CPU is slower but works; what is cached stays
+                log?.Invoke($"analysis ran out of GPU memory ({ex.Message.Split('\n')[0]}); trying again on the CPU");
+                factory = new OnnxRuntimeFactory(ComputeMode.Cpu);
+                doc = await Task.Run(() => Analyze(ComputeMode.Cpu), ct).ConfigureAwait(false);
+            }
+
             insights = DirectorBridge.ToInsights(doc);
         }
 
@@ -108,7 +142,22 @@ public static class AutoMontage
             ct.ThrowIfCancellationRequested();
             var file = Path.GetFullPath(request.Songs[i]);
             progress?.Invoke(new MontageProgress("music", i, request.Songs.Count, file));
-            songs.Add(await LoadSongAsync(file, request.UseAi, factory, request.AiCache, log, ct).ConfigureAwait(false));
+            try
+            {
+                songs.Add(await LoadSongAsync(file, request.UseAi, factory, request.AiCache, log, ct).ConfigureAwait(false));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // a damaged or vanished song is left out like a damaged photo; the others still make the film
+                unusable.Add(new SkippedMedia(file, File.Exists(file) ? SkippedMedia.UnreadableSong : SkippedMedia.MissingSong, ex.Message));
+                log?.Invoke($"skipped song {file}: {ex.Message}");
+            }
+        }
+
+        // No songs chosen is a film without music (the director lets the pictures decide its length); songs chosen and none readable is an error.
+        if (songs.Count == 0 && request.Songs.Count > 0)
+        {
+            throw new NoUsableSongsException(unusable.Where(s => s.Reason is SkippedMedia.UnreadableSong or SkippedMedia.MissingSong).ToList());
         }
 
         progress?.Invoke(new MontageProgress("directing", 0, 1, null));
@@ -153,7 +202,13 @@ public static class AutoMontage
             }
         }
 
-        return project;
+        var leftOut = unusable.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
+        if (leftOut.Count > 0)
+        {
+            project = project with { Films = project.Films.Select((f, i) => i == 0 ? f with { Excluded = f.Excluded.Concat(leftOut).ToList() } : f).ToList() };
+        }
+
+        return new MontageResult(project, unusable);
     }
 
     /// <summary>
@@ -265,20 +320,60 @@ public static class AutoMontage
         var tags = await MediaProbe.ProbeAudioTagsAsync(file, ct).ConfigureAwait(false);
         var duration = tags.Duration;
         CoreBeats.BeatAnalysis? beats = null;
+        if (!double.IsFinite(duration) || duration <= 0)
+        {
+            throw new InvalidDataException($"Cannot read the duration of {file}.");
+        }
+
         if (useAi)
         {
-            try
-            {
-                using var music = new CachedMusicAnalysis(factory, aiCache) { Log = log };
-                beats = DirectorBridge.ToCore(await Task.Run(() => music.Analyze(file), ct).ConfigureAwait(false));
-                beats.Validate();
-            }
-            catch (FileNotFoundException ex)
-            {
-                log?.Invoke($"beat model not available ({ex.Message}); using the fixed grid");
-            }
+            beats = await AnalyzeBeatsAsync(file, factory, aiCache, log, ct).ConfigureAwait(false);
         }
 
         return new SongInput(file, duration, beats, tags.Title, tags.Artist);
+    }
+
+    /// <summary>
+    /// Beats of a song, or null when it has none the director can use: silence, a continuous tone, speech, free piano, a one-second clip, no model.
+    /// Null makes the director use its fixed grid, the same one as without AI; a song is never a reason for the film to fail.
+    /// A GPU out of memory (another program holds it) is retried on the CPU.
+    /// </summary>
+    public static async Task<CoreBeats.BeatAnalysis?> AnalyzeBeatsAsync(string file, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        try
+        {
+            return await AnalyzeBeatsOnceAsync(file, factory, aiCache, log, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsOutOfMemory(ex) && factory.Mode != ComputeMode.Cpu)
+        {
+            log?.Invoke($"beat analysis ran out of GPU memory ({ex.Message.Split('\n')[0]}); trying again on the CPU");
+            try
+            {
+                return await AnalyzeBeatsOnceAsync(file, new OnnxRuntimeFactory(ComputeMode.Cpu), aiCache, log, ct).ConfigureAwait(false);
+            }
+            catch (Exception again) when (again is not OperationCanceledException)
+            {
+                log?.Invoke($"beat analysis failed on the CPU too ({again.Message.Split('\n')[0]}); using the fixed grid");
+                return null;
+            }
+        }
+        catch (FileNotFoundException ex)
+        {
+            log?.Invoke($"beat model not available ({ex.Message}); using the fixed grid");
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log?.Invoke($"no usable beat in {Path.GetFileName(file)} ({ex.Message.Split('\n')[0]}); using the fixed grid");
+            return null;
+        }
+    }
+
+    private static async Task<CoreBeats.BeatAnalysis> AnalyzeBeatsOnceAsync(string file, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        using var music = new CachedMusicAnalysis(factory, aiCache) { Log = log };
+        var beats = DirectorBridge.ToCore(await Task.Run(() => music.Analyze(file), ct).ConfigureAwait(false));
+        beats.Validate();
+        return beats;
     }
 }

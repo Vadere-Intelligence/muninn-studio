@@ -24,6 +24,33 @@ public sealed record ProbedMedia(
 
 public sealed record AudioTags(string? Title, string? Artist, double Duration);
 
+/// <summary>A file of the library that cannot go into a film, and why (<see cref="Reason"/>: one of the constants below, stable ids the UI translates).</summary>
+public sealed class UnusableMediaException : IOException
+{
+    /// <summary>Damaged, or not what its extension says.</summary>
+    public const string Unreadable = "unreadable";
+
+    /// <summary>Zero bytes.</summary>
+    public const string Empty = "empty-file";
+
+    /// <summary>A video file with only sound (it can be used as a song).</summary>
+    public const string AudioOnly = "audio-only";
+
+    /// <summary>A video shorter than <see cref="MediaProbe.MinVideoSeconds"/> (or a single frame).</summary>
+    public const string TooShort = "too-short";
+
+    public UnusableMediaException(string reason, string path, string message, Exception? inner = null)
+        : base(message, inner)
+    {
+        Reason = reason;
+        FilePath = path;
+    }
+
+    public string Reason { get; }
+
+    public string FilePath { get; }
+}
+
 public sealed record MediaInfo(string Kind, int Width, int Height, double Duration);
 
 /// <summary>Reads size, duration, capture date, rotation and HDR flags with ffprobe and EXIF.</summary>
@@ -31,6 +58,9 @@ public static class MediaProbe
 {
     public static readonly string[] PhotoExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp" }.Concat(RawDeveloper.Extensions).ToArray();
     public static readonly string[] VideoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".3gp" };
+
+    /// <summary>Shorter videos (a single frame, a fraction of a second) cannot make a scene: they are left out as <see cref="UnusableMediaException.TooShort"/>.</summary>
+    public const double MinVideoSeconds = 0.5;
 
     public static bool IsPhoto(string path)
     {
@@ -70,9 +100,39 @@ public static class MediaProbe
             return known;
         }
 
-        var probed = IsVideo(path)
-            ? await ProbeVideoAsync(path, modified, cancellationToken).ConfigureAwait(false)
-            : await ProbePhotoAsync(path, modified, cacheDir, cancellationToken).ConfigureAwait(false);
+        if (!info.Exists)
+        {
+            throw new FileNotFoundException($"File not found: {path}", path);
+        }
+
+        if (info.Length == 0)
+        {
+            throw new UnusableMediaException(UnusableMediaException.Empty, path, $"The file is empty: {path}");
+        }
+
+        ProbedMedia probed;
+        try
+        {
+            probed = IsVideo(path)
+                ? await ProbeVideoAsync(path, modified, cancellationToken).ConfigureAwait(false)
+                : await ProbePhotoAsync(path, modified, cacheDir, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or UnusableMediaException or FileNotFoundException))
+        {
+            // ffprobe or the decoder could not make sense of it: a damaged file, or one that is not what its extension says
+            throw new UnusableMediaException(UnusableMediaException.Unreadable, path, ex.Message, ex);
+        }
+
+        if (probed.Width <= 0 || probed.Height <= 0)
+        {
+            throw new UnusableMediaException(UnusableMediaException.Unreadable, path, $"No picture in {path}.");
+        }
+
+        if (probed.Kind == ClipKind.Video && probed.Duration < MinVideoSeconds)
+        {
+            throw new UnusableMediaException(UnusableMediaException.TooShort, path, $"The video lasts {probed.Duration:0.##} s: {path}");
+        }
+
         if (key is not null)
         {
             Probed[key] = probed;
@@ -156,7 +216,9 @@ public static class MediaProbe
         var videoIndex = streams.FindIndex(s => s.GetProperty("codec_type").GetString() == "video");
         if (videoIndex < 0)
         {
-            throw new InvalidDataException($"No video stream in {path}.");
+            // a ".mp4" with only sound is not a video: it can still be a song
+            var onlySound = streams.Any(s => s.GetProperty("codec_type").GetString() == "audio");
+            throw new UnusableMediaException(onlySound ? UnusableMediaException.AudioOnly : UnusableMediaException.Unreadable, path, $"No video stream in {path}.");
         }
 
         var video = streams[videoIndex];
@@ -175,7 +237,13 @@ public static class MediaProbe
         var fps = ParseRate(video.TryGetProperty("avg_frame_rate", out var afr) ? afr.GetString() : null)
             ?? ParseRate(video.TryGetProperty("r_frame_rate", out var rfr) ? rfr.GetString() : null)
             ?? 25;
-        var duration = ReadDuration(root) ?? 0;
+        var duration = ReadDuration(root)
+            ?? (video.TryGetProperty("duration", out var sd) && double.TryParse(sd.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var streamSeconds) ? streamSeconds : 0);
+        if (!double.IsFinite(duration) || duration < 0)
+        {
+            duration = 0;
+        }
+
         var created = ReadCreationTime(root, video);
         return new ProbedMedia(path, ClipKind.Video, width, height, duration, hasAudio, created, modified, hdr, fps, 1);
     }
@@ -258,6 +326,9 @@ public static class MediaProbe
                 var video = json.RootElement.GetProperty("streams").EnumerateArray().First();
                 width = video.GetProperty("width").GetInt32();
                 height = video.GetProperty("height").GetInt32();
+
+                // A header is not a picture (plain text named .jpg passes ffprobe): make sure one frame really decodes, or the preview fails later.
+                await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-nostdin", "-i", path, "-frames:v", "1", "-f", "null", "-" }, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
             _ = exifWidth;

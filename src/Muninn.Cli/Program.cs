@@ -34,7 +34,42 @@ public static class Program
 
         root.Subcommands.Add(BuildTransitions());
         var parse = root.Parse(args);
-        return await parse.InvokeAsync().ConfigureAwait(false);
+        try
+        {
+            return await parse.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("muninn: cancelled.");
+            return 130;
+        }
+        catch (Exception ex)
+        {
+            // one readable line instead of a stack trace; MUNINN_DEBUG=1 shows the whole exception
+            Console.Error.WriteLine($"muninn: {Describe(ex)}");
+            if (Environment.GetEnvironmentVariable("MUNINN_DEBUG") == "1")
+            {
+                Console.Error.WriteLine(ex);
+            }
+
+            return 1;
+        }
+    }
+
+    /// <summary>The first line of what went wrong, with the ffmpeg error output when a tool failed.</summary>
+    internal static string Describe(Exception ex)
+    {
+        while (ex is AggregateException { InnerExceptions.Count: 1 } a)
+        {
+            ex = a.InnerExceptions[0];
+        }
+
+        return ex switch
+        {
+            Muninn.Core.Processing.ToolFailedException tool => $"{tool.Message}\n  {tool.Command}",
+            FileNotFoundException f when f.FileName is not null => $"file not found: {f.FileName}",
+            _ => ex.Message.Split('\n')[0],
+        };
     }
 
     private static Command BuildRender()

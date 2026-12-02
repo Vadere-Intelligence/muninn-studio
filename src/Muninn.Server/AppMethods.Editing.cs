@@ -59,16 +59,32 @@ public sealed partial class AppMethods
     private async Task<object?> Songs(RpcContext ctx)
     {
         var p = ctx.Get<SongsParams>();
-        foreach (var file in p.Files)
-        {
-            RequireFile(file);
-        }
 
+        // One answer per file: a damaged or vanished song is marked in its row (error, errorCode) instead of failing the whole list.
         var result = new List<object>();
         foreach (var file in p.Files)
         {
-            var tags = await MediaProbe.ProbeAudioTagsAsync(file, ctx.Cancellation).ConfigureAwait(false);
-            result.Add(new { file, title = tags.Title ?? CleanTitle(file), artist = tags.Artist, duration = tags.Duration });
+            if (!File.Exists(file))
+            {
+                result.Add(new { file, title = CleanTitle(file), artist = (string?)null, duration = (double?)null, errorCode = ErrorCatalog.MissingSong, error = ErrorCatalog.Message(ErrorCatalog.MissingSong, file) });
+                continue;
+            }
+
+            try
+            {
+                var tags = await MediaProbe.ProbeAudioTagsAsync(file, ctx.Cancellation).ConfigureAwait(false);
+                if (!double.IsFinite(tags.Duration) || tags.Duration <= 0)
+                {
+                    throw new InvalidDataException($"Cannot read the duration of {file}.");
+                }
+
+                result.Add(new { file, title = tags.Title ?? CleanTitle(file), artist = tags.Artist, duration = (double?)tags.Duration, errorCode = (string?)null, error = (string?)null });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                ServerLog.Write($"media.songs: cannot read {file}", ex.Message);
+                result.Add(new { file, title = CleanTitle(file), artist = (string?)null, duration = (double?)null, errorCode = ErrorCatalog.UnreadableSong, error = ErrorCatalog.Message(ErrorCatalog.UnreadableSong, file) });
+            }
         }
 
         return new { songs = result };
@@ -129,7 +145,7 @@ public sealed partial class AppMethods
             start.ArgumentList.Add(a);
         }
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start ffmpeg.");
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(start) ?? throw new InvalidOperationException("Cannot start ffmpeg.");
         using var reg = ct.Register(() =>
         {
             try

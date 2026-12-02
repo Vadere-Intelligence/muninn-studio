@@ -135,7 +135,10 @@ public static partial class Director
             candidates = InsightSelection.Apply(candidates, insights, lockedSources, excluded, notes);
             if (candidates.Count == 0)
             {
-                throw new InvalidOperationException("The analysis rejected every photo and there are no videos: nothing to show. Re-run with --no-ai.");
+                // The analysis would leave nothing (all blank, blurry or dark): a film of what there is beats no film at all.
+                candidates = media.ToList();
+                excluded.Clear();
+                notes.Clear();
             }
         }
 
