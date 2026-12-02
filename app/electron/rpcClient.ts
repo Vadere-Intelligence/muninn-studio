@@ -20,6 +20,8 @@ export class RpcClient {
   private buffer = '';
   private readonly pending = new Map<number, Pending>();
   private nextId = 1_000_000;
+  /** Servers stopped on purpose: their exit is not a crash. */
+  private readonly stopped = new WeakSet<ChildProcessWithoutNullStreams>();
 
   constructor(
     private readonly repoRoot: string,
@@ -65,6 +67,15 @@ export class RpcClient {
     };
   }
 
+  /** Rejects every call still waiting for an answer. */
+  private failAll(error: Error): void {
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of waiting) {
+      p.reject(error);
+    }
+  }
+
   private ensureStarted(): ChildProcessWithoutNullStreams {
     if (this.child) {
       return this.child;
@@ -77,16 +88,27 @@ export class RpcClient {
     child.stderr.on('data', (text: string) => {
       process.stderr.write(`[server] ${text}`);
     });
-    child.on('exit', (code) => {
+    // The program could not be started at all (missing dotnet, no permission...): every call fails with the reason instead of waiting for ever.
+    child.on('error', (e) => {
+      this.stopped.add(child);
+      if (this.child === child) {
+        this.child = null;
+      }
+      process.stderr.write(`[server] could not start ${command}: ${e.message}\n`);
+      this.failAll(new Error(`Muninn's engine could not start (${command}): ${e.message}`));
+    });
+    // Writing to a server that has just died: the exit (or error) handler reports it.
+    child.stdin.on('error', () => undefined);
+    child.on('exit', (code, signal) => {
       if (this.child !== null && this.child !== child) {
-        // An old server that was stopped on purpose: a newer one is already running.
         return;
       }
       this.child = null;
-      for (const [, p] of this.pending) {
-        p.reject(new Error(`The server stopped (code ${String(code)}).`));
+      this.buffer = '';
+      this.failAll(new Error(`The server stopped (code ${String(code ?? signal)}).`));
+      if (!this.stopped.has(child)) {
+        this.onNotification('engine.stopped', { code: code ?? null, signal: signal ?? null });
       }
-      this.pending.clear();
     });
     this.child = child;
     return child;
@@ -130,16 +152,29 @@ export class RpcClient {
   }
 
   call(method: string, params: unknown, id?: number): Promise<unknown> {
-    const child = this.ensureStarted();
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = this.ensureStarted();
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
     const callId = id ?? this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(callId, { resolve, reject });
-      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: callId, method, params }) + '\n');
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: callId, method, params }) + '\n', (error) => {
+        if (error && this.pending.get(callId)?.reject === reject) {
+          this.pending.delete(callId);
+          reject(new Error(`Muninn's engine is not running: ${error.message}`));
+        }
+      });
     });
   }
 
   cancel(id: number): void {
-    this.child?.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: '$/cancel', params: { id } }) + '\n');
+    const child = this.child;
+    if (child && child.stdin.writable) {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: '$/cancel', params: { id } }) + '\n');
+    }
   }
 
   stop(): void {
@@ -150,6 +185,7 @@ export class RpcClient {
     }
     this.pending.clear();
     if (child) {
+      this.stopped.add(child);
       child.stdin.end();
       setTimeout(() => child.kill(), 1500).unref();
     }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { MuninnApi, RpcEvent } from '../shared/api';
+import type { CloseReply, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
   call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
@@ -39,6 +39,16 @@ const api: MuninnApi = {
     list: () => ipcRenderer.invoke('recent:list'),
     add: (entry) => ipcRenderer.invoke('recent:add', entry),
     remove: (p) => ipcRenderer.invoke('recent:remove', p),
+  },
+  debugHooks: process.argv.includes('--muninn-debug-hooks'),
+  onCloseRequest: (handler) => {
+    const listener = (_event: unknown, token: string): void => {
+      void handler()
+        .catch((): CloseReply => ({ unsaved: true, busy: null }))
+        .then((reply) => ipcRenderer.send('app:flushed', token, reply));
+    };
+    ipcRenderer.on('app:flush', listener);
+    return () => ipcRenderer.removeListener('app:flush', listener);
   },
 };
 

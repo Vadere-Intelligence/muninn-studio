@@ -27,7 +27,7 @@ console.log('launching', appImage);
 const app = await electron.launch({
   executablePath: appImage,
   args: ['--no-sandbox'],
-  env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', MUNINN_USER_DATA: userData, MUNINN_FIRST_RUN: '1', MUNINN_APP_CACHE: path.join(base, 'cache') },
+  env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', MUNINN_DEBUG_HOOKS: '1', MUNINN_USER_DATA: userData, MUNINN_FIRST_RUN: '1', MUNINN_APP_CACHE: path.join(base, 'cache') },
   timeout: 120000,
 });
 const page = await app.firstWindow();

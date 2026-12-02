@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, screen, shell, session } from 'electron';
 import { spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
+import { cacheFileFor, OutputGuard } from './guards';
 import { RpcClient } from './rpcClient';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
@@ -29,6 +30,26 @@ const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.wma']);
 let mainWindow: BrowserWindow | null = null;
 let rpc: RpcClient | null = null;
+/** Where the UI may make the server write (see OutputGuard). */
+const outputs = new OutputGuard();
+/** A recording larger than this is refused (about 8 hours of voice in Opus). */
+const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
+/** Hooks for the e2e battery and the review scripts (window.__muninn): never in the packaged app unless asked for. */
+const debugHooks = !app.isPackaged || process.env.MUNINN_DEBUG_HOOKS === '1';
+
+// One Muninn at a time per profile: two would share the cache and the recent list, and could save over each other's project.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+      }
+      mainWindow.focus();
+    }
+  });
+}
 
 function detectHardwareEncoder(): 'auto' | null {
   // The server tests every encoder with a one-frame encode and falls back to the CPU on its own.
@@ -97,7 +118,18 @@ function savedBounds(): WindowBounds | null {
 
 function writeRecent(list: RecentProject[]): void {
   mkdirSync(path.dirname(recentFile()), { recursive: true });
-  writeFileSync(recentFile(), JSON.stringify(list.slice(0, 8), null, 2));
+  // Written next to it and renamed: a crash in the middle never leaves a broken list.
+  const temp = `${recentFile()}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(list.slice(0, 8), null, 2));
+  renameSync(temp, recentFile());
+}
+
+/** Remembers a path the user chose to save to, and returns it. */
+function chosenFile(file: string | null | undefined): string | null {
+  if (file) {
+    outputs.allowFile(file);
+  }
+  return file ?? null;
 }
 
 function registerIpc(): void {
@@ -105,7 +137,18 @@ function registerIpc(): void {
     if (!(RPC_METHODS as readonly string[]).includes(method)) {
       throw new Error(`Method not allowed: ${method}`);
     }
-    return rpc?.call(method, params, callId);
+    if (!rpc) {
+      throw new Error("Muninn's engine is not ready yet.");
+    }
+    const refused = outputs.check(method, params);
+    if (refused) {
+      throw new Error(refused);
+    }
+    if (method === 'project.open' && typeof params === 'object' && params !== null && typeof (params as { path?: unknown }).path === 'string') {
+      // A project that is opened is saved back to its own file.
+      outputs.allowExact((params as { path: string }).path);
+    }
+    return rpc.call(method, params, callId);
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
 
@@ -114,7 +157,7 @@ function registerIpc(): void {
     const bytes = await fetchTileBytes(z, x, y);
     return bytes ? new Uint8Array(bytes) : null;
   });
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1' }));
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
   ipcMain.handle('fs:size', (_event, p: string): number => {
     try {
@@ -166,11 +209,12 @@ function registerIpc(): void {
       defaultPath: path.join(app.getPath('videos'), `${defaultName}.iso`),
       filters: [{ name: 'Imagen de disco', extensions: ['iso'] }],
     });
-    return r.canceled ? null : (r.filePath ?? null);
+    return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('project:default-path', (_event, name: string) => {
     const dir = process.env.MUNINN_PROJECTS ?? path.join(app.getPath('documents'), 'Muninn');
     mkdirSync(dir, { recursive: true });
+    outputs.allowFolder(dir);
     const base = (name.trim() || 'Mi película').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
     let candidate = path.join(dir, `${base}.muninn.json`);
     for (let n = 2; existsSync(candidate); n++) {
@@ -192,7 +236,7 @@ function registerIpc(): void {
       defaultPath: path.join(os.homedir(), `${defaultName}.muninn.json`),
       filters: [{ name: 'Proyecto de Muninn', extensions: ['json'] }],
     });
-    return r.canceled ? null : (r.filePath ?? null);
+    return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:save-export', async (_event, defaultName: string, extension?: string) => {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
@@ -201,7 +245,7 @@ function registerIpc(): void {
       defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`),
       filters: [{ name: ext === 'mp4' ? 'Vídeo MP4' : `Vídeo ${ext.toUpperCase()}`, extensions: [ext] }],
     });
-    return r.canceled ? null : (r.filePath ?? null);
+    return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:save-file', async (_event, defaultName: string, extension: string, title: string) => {
     const ext = extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'wav';
@@ -210,9 +254,12 @@ function registerIpc(): void {
       defaultPath: path.join(app.getPath('music'), `${defaultName}.${ext}`),
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
-    return r.canceled ? null : (r.filePath ?? null);
+    return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('recording:save', (_event, bytes: ArrayBuffer): string => {
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > MAX_RECORDING_BYTES) {
+      throw new Error('The recording is too long to keep.');
+    }
     const dir = path.join(cacheDir, 'recordings');
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `rec-${Date.now()}.webm`);
@@ -255,11 +302,15 @@ function registerIpc(): void {
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, { title: 'Guardar', defaultPath: path.join(app.getPath('videos'), `${defaultName}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
-    return r.canceled ? null : (r.filePath ?? null);
+    return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige dónde guardar', properties: ['openDirectory', 'createDirectory'] });
-    return r.canceled ? null : (r.filePaths[0] ?? null);
+    const folder = r.canceled ? null : (r.filePaths[0] ?? null);
+    if (folder) {
+      outputs.allowFolder(folder);
+    }
+    return folder;
   });
   ipcMain.handle('dialog:file', async (_event, kind: 'image' | 'video' | 'audio') => {
     const filters =
@@ -307,6 +358,8 @@ const MIME: Record<string, string> = {
 function serveFile(file: string, request: Request): Response {
   const size = statSync(file).size;
   const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+  // The UI loads these with crossOrigin="anonymous" (WebGL needs untainted pixels), so the answer must allow it. Only this app's window can
+  // reach the scheme at all, so "*" opens nothing to anyone else.
   const headers: Record<string, string> = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
   const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
   if (!match || (match[1] === '' && match[2] === '')) {
@@ -326,15 +379,87 @@ function serveFile(file: string, request: Request): Response {
 }
 
 function registerFileProtocol(): void {
-  const root = path.resolve(cacheDir) + path.sep;
   protocol.handle('muninn-file', (request) => {
-    const url = new URL(request.url);
-    const file = path.resolve(decodeURIComponent(url.pathname));
-    if (!file.startsWith(root) || !existsSync(file)) {
-      return new Response('Not found', { status: 404 });
+    let file: string | null = null;
+    try {
+      file = cacheFileFor(new URL(request.url).pathname, cacheDir);
+    } catch {
+      file = null;
     }
-    return serveFile(file, request);
+    if (!file) {
+      return new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
+    try {
+      return serveFile(file, request);
+    } catch {
+      return new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
   });
+}
+
+/** What the UI answers when the window is about to close: changes it could not save, or an export or a disc in progress. */
+interface CloseReply {
+  unsaved: boolean;
+  busy: string | null;
+}
+
+/** Asks the UI to finish saving before the window closes; null when it does not answer in time (crashed, hung). */
+function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply | null> {
+  return new Promise((resolve) => {
+    if (win.webContents.isCrashed()) {
+      resolve(null);
+      return;
+    }
+    const token = Math.random().toString(36).slice(2);
+    const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
+      if (answer !== token || event.sender !== win.webContents) {
+        return;
+      }
+      clearTimeout(timer);
+      ipcMain.removeListener('app:flushed', onReply);
+      resolve(reply);
+    };
+    const timer = setTimeout(() => {
+      ipcMain.removeListener('app:flushed', onReply);
+      resolve(null);
+    }, timeoutMs);
+    ipcMain.on('app:flushed', onReply);
+    win.webContents.send('app:flush', token);
+  });
+}
+
+let closeAllowed = false;
+let closeAsked = false;
+
+/** Closing the window: the last edits are saved first, and a running export (or unsaved work) asks before it is thrown away. */
+async function closeWhenSafe(win: BrowserWindow): Promise<void> {
+  if (closeAsked) {
+    return;
+  }
+  closeAsked = true;
+  try {
+    const reply = await askUiToFlush(win, 10000);
+    if (reply && (reply.busy || reply.unsaved)) {
+      const r = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Muninn',
+        buttons: ['Seguir en Muninn', 'Cerrar igualmente'],
+        defaultId: 0,
+        cancelId: 0,
+        message: reply.busy ? `${reply.busy}. Si cierras ahora, se perderá.` : 'Hay cambios que no se han podido guardar.',
+        detail: reply.busy ? '' : 'Si cierras ahora, se perderán.',
+      });
+      if (r.response !== 1) {
+        return;
+      }
+    }
+    closeAllowed = true;
+    if (!win.isDestroyed()) {
+      win.close();
+    }
+  } finally {
+    closeAsked = false;
+  }
 }
 
 function createWindow(): void {
@@ -356,6 +481,7 @@ function createWindow(): void {
       sandbox: true,
       webSecurity: true,
       backgroundThrottling: false,
+      additionalArguments: debugHooks ? ['--muninn-debug-hooks'] : [],
     },
   });
   mainWindow.removeMenu();
@@ -383,6 +509,19 @@ function createWindow(): void {
   mainWindow.on('move', remember);
   mainWindow.on('maximize', remember);
   mainWindow.on('unmaximize', remember);
+  const win = mainWindow;
+  win.on('close', (event) => {
+    if (closeAllowed) {
+      return;
+    }
+    event.preventDefault();
+    void closeWhenSafe(win);
+  });
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
   // Nothing outside the app is ever loaded or opened in a window of its own.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -397,7 +536,10 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+void app.whenReady().then(() => {
+  if (!app.hasSingleInstanceLock()) {
+    return;
+  }
   // The only thing the app may ask for is the microphone (voice-over), and only for audio.
   const micOnly = (permission: string, details: { mediaTypes?: string[] }): boolean => permission === 'media' && (details.mediaTypes ?? []).every((t) => t === 'audio');
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(micOnly(permission, details as { mediaTypes?: string[] })));

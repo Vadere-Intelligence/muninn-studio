@@ -108,8 +108,17 @@ export const RPC_METHODS = [
 export type RpcMethod = (typeof RPC_METHODS)[number];
 
 export interface RpcEvent {
-  method: 'progress' | 'log';
+  /** `engine.stopped`: the .NET server ended on its own (a crash); the next call starts it again. */
+  method: 'progress' | 'log' | 'engine.stopped';
   params: Record<string, unknown>;
+}
+
+/** What the UI answers when the window is about to close (after saving what it could). */
+export interface CloseReply {
+  /** Changes that could not be written. */
+  unsaved: boolean;
+  /** Work that closing would throw away (an export, a disc), in plain words; null when there is none. */
+  busy: string | null;
 }
 
 export interface RecentProject {
@@ -135,6 +144,8 @@ export interface AppInfo {
   cache: string;
   /** True when the check screen must show itself even if everything is fine (MUNINN_FIRST_RUN=1, used to review it). */
   firstRun: boolean;
+  /** window.__muninn hooks for the e2e battery and the review scripts (development builds, or MUNINN_DEBUG_HOOKS=1). */
+  debugHooks: boolean;
 }
 
 export interface MuninnApi {
@@ -189,6 +200,10 @@ export interface MuninnApi {
     add(entry: { path: string; name: string; cover?: string | null; seconds?: number | null }): Promise<void>;
     remove(path: string): Promise<void>;
   };
+  /** Same as AppInfo.debugHooks, readable at once (the editor installs window.__muninn only then). */
+  debugHooks: boolean;
+  /** Called when the window is about to close: save what is pending and say what would be lost. */
+  onCloseRequest(handler: () => Promise<CloseReply>): () => void;
 }
 
 declare global {
