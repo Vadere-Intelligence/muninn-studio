@@ -361,7 +361,15 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
           active && 'border-accent shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]',
         )}
       >
-        {folder ? (
+        {folder && listing && listing.photos.length + listing.videos.length === 0 ? (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+            <span className="grid size-14 place-items-center rounded-full bg-raised text-muted-foreground">
+              <Images className="size-6" />
+            </span>
+            <span className="font-display text-xl font-semibold tracking-tight">En «{baseName(folder)}» no hay fotos ni vídeos</span>
+            <span className="rounded-lg bg-raised px-3 py-2 text-sm font-medium group-hover:bg-border">Elegir otra carpeta</span>
+          </span>
+        ) : folder ? (
           <>
             <div className="absolute inset-0 grid grid-cols-4 grid-rows-3 gap-1 bg-background p-1">
               {Array.from({ length: 9 }, (_, i) => {

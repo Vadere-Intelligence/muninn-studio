@@ -91,9 +91,10 @@ describe('wording', () => {
 });
 
 describe('film name follows the opening slide', () => {
-  it('builds one title from place and date', async () => {
+  it('builds the title from the place, or from the date when there is no place', async () => {
     const { introTitle } = await import('../src/lib/edit');
-    expect(introTitle({ enabled: true, place: 'Maracaibo', date: '2006–2026' })).toBe('Maracaibo · 2006–2026');
+    expect(introTitle({ enabled: true, place: 'Maracaibo', date: '2006–2026' })).toBe('Maracaibo');
+    expect(introTitle({ enabled: true, place: null, date: '2006–2026' })).toBe('2006–2026');
     expect(introTitle({ enabled: true, place: ' Gijón ', date: null })).toBe('Gijón');
     expect(introTitle({ enabled: false, place: 'Gijón' })).toBeNull();
     expect(introTitle(null)).toBeNull();
@@ -102,10 +103,10 @@ describe('film name follows the opening slide', () => {
   it('keeps name and slide in step while the name is automatic, and respects a name the user wrote', () => {
     const base = project();
     const withSlide = setIntro({ ...base, name: 'Mi película' }, { enabled: true, place: 'Maracaibo', date: '2006–2026' });
-    expect(withSlide.name).toBe('Maracaibo · 2006–2026');
-    expect(withSlide.films[0]?.name).toBe('Maracaibo · 2006–2026');
+    expect(withSlide.name).toBe('Maracaibo');
+    expect(withSlide.films[0]?.name).toBe('Maracaibo');
     const moved = setIntro(withSlide, { place: 'Isla Mauricio' });
-    expect(moved.name).toBe('Isla Mauricio · 2006–2026');
+    expect(moved.name).toBe('Isla Mauricio');
     const custom = setIntro(setName(moved, 'Nuestro viaje'), { place: 'Caracas' });
     expect(custom.name).toBe('Nuestro viaje');
   });

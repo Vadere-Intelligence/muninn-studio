@@ -8,6 +8,7 @@ import { DetailPanel } from '@/components/library/DetailPanel';
 import { PhotoGrid } from '@/components/library/PhotoGrid';
 import { Sidebar } from '@/components/library/Sidebar';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
@@ -320,33 +321,23 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
                 />
               </div>
               <div className="grid grid-cols-[1fr_1fr_auto_1fr] items-center gap-2">
-                <select aria-label="Año" value={filter.years?.[0] ?? ''} onChange={(e) => patchFilter({ years: e.target.value ? [Number(e.target.value)] : [] })} className="h-10 min-w-0 rounded-lg border border-border bg-raised px-3 text-sm">
-                  <option value="">Cualquier año</option>
-                  {yearOptions.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-                <select aria-label="Lugar" value={filter.place ?? ''} onChange={(e) => patchFilter({ place: e.target.value || undefined })} className="h-10 min-w-0 rounded-lg border border-border bg-raised px-3 text-sm">
-                  <option value="">Cualquier lugar</option>
-                  {facets.places.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {shortPlace(p.name)} ({p.count})
-                    </option>
-                  ))}
-                </select>
+                <Select<string>
+                  label="Año"
+                  value={filter.years?.[0] !== undefined ? String(filter.years[0]) : 'all'}
+                  onChange={(v) => patchFilter({ years: v === 'all' ? [] : [Number(v)] })}
+                  options={[{ value: 'all', label: 'Cualquier año' }, ...yearOptions.map((y) => ({ value: String(y), label: String(y) }))]}
+                />
+                <Select<string>
+                  label="Lugar"
+                  value={filter.place ?? 'all'}
+                  onChange={(v) => patchFilter({ place: v === 'all' ? undefined : v })}
+                  options={[{ value: 'all', label: 'Cualquier lugar' }, ...facets.places.map((p) => ({ value: p.name, label: `${shortPlace(p.name)} (${p.count})` }))]}
+                />
                 <div className="flex h-10 items-center gap-1 rounded-lg border border-border bg-raised px-2">
                   <span className="pr-1 text-xs text-muted-foreground">Desde</span>
                   <Stars value={filter.minRating ?? 0} onChange={(v) => patchFilter({ minRating: v })} size="sm" label="Estrellas mínimas" />
                 </div>
-                <select aria-label="Orden" value={filter.sort ?? 'date-desc'} onChange={(e) => patchFilter({ sort: e.target.value as LibSort })} className="h-10 min-w-0 rounded-lg border border-border bg-raised px-3 text-sm">
-                  {SORTS.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                <Select<string> label="Orden" value={filter.sort ?? 'date-desc'} onChange={(v) => patchFilter({ sort: v as LibSort })} options={SORTS.map((x) => ({ value: x.value, label: x.label }))} />
               </div>
               </div>
 

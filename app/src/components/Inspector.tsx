@@ -469,7 +469,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
           </Button>
         </div>
       ) : null}
-      <div className="-mt-3">
+      <div className="pt-2">
         {themes.length > 0 ? (
           <SummaryFold title="Estilo" summary={theme ? theme.name : 'Automático'}>
             <Section title="Estilo de la película" hint={theme ? theme.blurb : 'Cambia el ritmo, los rótulos y los colores de golpe. Luego lo puedes retocar todo.'}>

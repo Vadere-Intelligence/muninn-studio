@@ -114,7 +114,7 @@ test.describe('library', () => {
     await cells(m.page).nth(3).click({ modifiers: ['Shift'] });
     const panel = m.page.getByTestId('library-detail');
     await expect(panel.getByRole('heading', { name: '4 seleccionadas' })).toBeVisible();
-    await panel.getByRole('combobox', { name: 'Añadir a un álbum' }).selectOption('new');
+    await m.choose('Añadir a un álbum', 'Álbum nuevo…', panel);
     const dialog = m.page.getByRole('dialog', { name: 'Nombre del álbum nuevo' });
     await dialog.getByRole('textbox').fill('Primer día');
     await dialog.getByRole('button', { name: 'Crear' }).click();

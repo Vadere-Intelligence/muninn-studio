@@ -240,3 +240,11 @@
   background: var(--accent);
   border: 0;
 }
+
+/* Search fields clear with the app's own button, not the native blue cross. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}

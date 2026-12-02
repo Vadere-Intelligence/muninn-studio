@@ -1,6 +1,7 @@
 import { Clapperboard, FolderMinus, MapPin, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { baseName, clock, plural } from '@/lib/format';
 import { formatBytes, formatDay, parseTags, shortPlace, type LibAlbum, type LibDetail, type LibFacets, type LibRow } from '@/lib/library';
@@ -146,25 +147,18 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
           <Clapperboard /> {rows.length === 1 ? 'Nueva película con esta' : `Nueva película con ${rows.length}`}
         </Button>
         <div className="flex items-center gap-2">
-          <select
-            aria-label="Añadir a un álbum"
-            value=""
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) {
+          <Select<string>
+            label="Añadir a un álbum"
+            className="min-w-0 flex-1"
+            value="none"
+            placeholder="Añadir a un álbum…"
+            onChange={(v) => {
+              if (v !== 'none') {
                 onAddToAlbum(v === 'new' ? 'new' : Number(v));
               }
             }}
-            className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-raised px-3 text-sm text-foreground"
-          >
-            <option value="">Añadir a un álbum…</option>
-            {manualAlbums.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-            <option value="new">Álbum nuevo…</option>
-          </select>
+            options={[...manualAlbums.map((a) => ({ value: String(a.id), label: a.name })), { value: 'new', label: 'Álbum nuevo…' }]}
+          />
           {album?.kind === 'manual' ? (
             <Button variant="outline" onClick={onRemoveFromAlbum} aria-label="Quitar del álbum">
               <FolderMinus /> Quitar

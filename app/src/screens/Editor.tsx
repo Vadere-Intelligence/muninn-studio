@@ -1580,7 +1580,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </div>
 
             {mode === 'timeline' ? (
-              <div className="mt-2 flex h-[clamp(250px,44vh,380px)] w-full shrink-0 flex-col">
+              <div className="mt-2 flex max-h-[clamp(250px,54vh,460px)] w-full shrink-0 flex-col">
                 <div className="flex h-10 shrink-0 items-center gap-2">
                   <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
                     <Button variant="secondary" size="icon" className="size-8" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>

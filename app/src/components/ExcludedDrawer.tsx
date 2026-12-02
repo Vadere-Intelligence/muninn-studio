@@ -352,8 +352,13 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
                 placeholder="Busca por lo que se ve, el sitio o la fecha…"
                 aria-label="Buscar fotos"
                 data-testid="media-search"
-                className="h-10 w-full pl-9"
+                className="h-10 w-full pl-9 pr-9"
               />
+              {query ? (
+                <button type="button" aria-label="Borrar búsqueda" onClick={() => setQuery('')} className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:text-foreground">
+                  <X className="size-4" />
+                </button>
+              ) : null}
             </div>
             <Segmented<Scope>
               label="Qué fotos ver"

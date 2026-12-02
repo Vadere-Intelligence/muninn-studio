@@ -22,7 +22,7 @@ const STYLE_HINT: Record<Style, string> = {
   energetic: 'Cambios rápidos al compás de la música. Para fiestas y deporte.',
 };
 
-function TimeField({ label, value, onChange, hint }: { label: string; value: TimeSetting; onChange: (v: TimeSetting) => void; hint: string }): React.JSX.Element {
+function TimeField({ label, value, onChange, hint }: { label: string; value: TimeSetting; onChange: (v: TimeSetting) => void; hint: string | null }): React.JSX.Element {
   const fixed = value !== 'auto';
   return (
     <div className="space-y-2">
@@ -54,7 +54,7 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
           </div>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">{hint}</p>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -79,8 +79,8 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
         </div>
         <p className="text-xs text-muted-foreground">{themeName ? `Lo decide el estilo «${themeName}».` : STYLE_HINT[value.style]}</p>
       </div>
-      <TimeField label="Tiempo por foto" value={value.photoSeconds} onChange={(v) => set('photoSeconds', v)} hint="En automático, las fotos se ajustan al ritmo de la música." />
-      <TimeField label="Duración de las transiciones" value={value.transitionSeconds} onChange={(v) => set('transitionSeconds', v)} hint="Con 0 segundos, la película pasa de una foto a otra con un corte seco." />
+      <TimeField label="Tiempo por foto" value={value.photoSeconds} onChange={(v) => set('photoSeconds', v)} hint={value.photoSeconds === 'auto' ? 'En automático, las fotos se ajustan al ritmo de la música.' : null} />
+      <TimeField label="Duración de las transiciones" value={value.transitionSeconds} onChange={(v) => set('transitionSeconds', v)} hint={value.transitionSeconds === 0 ? 'Con 0 segundos, la película pasa de una foto a otra con un corte seco.' : value.transitionSeconds === 'auto' ? 'En automático, Muninn elige cómo pasar de una foto a otra.' : null} />
       <label className="flex items-center justify-between gap-4">
         <span>
           <span className="block text-sm font-medium">Portada con el lugar y la fecha</span>
