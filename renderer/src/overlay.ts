@@ -85,6 +85,10 @@ export interface OverlayDraw {
   blend: number;
   /** Half plane kept: dirX, dirY, offset in pixels (collage diagonal). */
   cut: [number, number, number] | null;
+  /** 0 = a picture, 1 = blurs what is under it, 2 = pixelates it. */
+  blurMode: number;
+  /** Blur radius, or the side of a mosaic cell, in pixels of the frame. */
+  blurPx: number;
 }
 
 export function refHeight(width: number, height: number): number {
@@ -318,6 +322,8 @@ export function overlayDraw(po: PlanOverlay, srcWidth: number, srcHeight: number
   const g = item.mask.gradient;
   const gr = g ? (g.angle * Math.PI) / 180 : 0;
   const keyMode = key.mode === 'chroma' ? 1 : key.mode === 'luma' ? 2 : 0;
+  const blurMode = item.kind === 'blur' ? (item.source === 'blur:mosaic' ? 2 : 1) : 0;
+  const strength = clamp(item.strength ?? 0.6, 0.05, 1);
   return {
     cx: pose.cx,
     cy: pose.cy,
@@ -334,9 +340,9 @@ export function overlayDraw(po: PlanOverlay, srcWidth: number, srcHeight: number
     shape,
     feather: Math.max(item.mask.feather, shape === 5 ? 0.35 : 0) * 0.25 * min,
     gradient: g ? [Math.cos(gr), Math.sin(gr), g.from, g.to] : null,
-    border: item.border * ref,
+    border: blurMode > 0 ? 0 : item.border * ref,
     borderColor: parseColor(item.borderColor),
-    shadow: item.shadow,
+    shadow: blurMode > 0 ? 0 : item.shadow,
     shadowOffset: [0, 0.012 * ref * (0.5 + item.shadow)],
     shadowBlur: 0.02 * ref * (0.5 + item.shadow),
     polaroid: 0,
@@ -348,12 +354,24 @@ export function overlayDraw(po: PlanOverlay, srcWidth: number, srcHeight: number
     keyInvert: key.invert,
     blend: Math.max(0, BLENDS.indexOf(item.blend)),
     cut: null,
+    blurMode,
+    blurPx: blurMode === 2 ? blurCell(strength, ref) : blurRadius(strength, ref),
   };
+}
+
+/** Blur radius in pixels: 0.8 % to 5 % of the reference height. */
+export function blurRadius(strength: number, ref: number): number {
+  return ref * (0.008 + 0.042 * strength);
+}
+
+/** Side of a mosaic cell in pixels: 1.2 % to 6 % of the reference height. */
+export function blurCell(strength: number, ref: number): number {
+  return Math.max(3, ref * (0.012 + 0.048 * strength));
 }
 
 /** Bounding box (frame pixels) a draw can touch, shadow included, clamped to the frame. */
 export function drawBounds(d: OverlayDraw, W: number, H: number): { x: number; y: number; w: number; h: number } {
-  const margin = d.shadow > 0 ? d.shadowBlur * 2.5 + Math.abs(d.shadowOffset[1]) + 2 : 2;
+  const margin = d.blurMode > 0 ? d.blurPx * 1.2 + 2 : d.shadow > 0 ? d.shadowBlur * 2.5 + Math.abs(d.shadowOffset[1]) + 2 : 2;
   const r = Math.hypot(d.w, d.h) / 2 + margin;
   const x0 = d.cut ? 0 : clamp(Math.floor(d.cx - r), 0, W);
   const y0 = d.cut ? 0 : clamp(Math.floor(d.cy - r), 0, H);
@@ -455,6 +473,8 @@ export function collageDraws(collage: PlanCollage, localFrame: number, frames: n
       keyInvert: false,
       blend: 0,
       cut: slot.cut ? [slot.cut[0], slot.cut[1], -((spec.gap * ref) / 2)] : null,
+      blurMode: 0,
+      blurPx: 0,
     };
     out.push({ index: i, draw });
   });
@@ -496,6 +516,8 @@ uniform int uKeyInvert;
 uniform int uBlend;
 uniform int uCutOn;
 uniform vec3 uCut;
+uniform int uBlurMode;
+uniform float uBlurPx;
 in vec2 _uv;
 out vec4 o;
 
@@ -600,6 +622,27 @@ void main() {
   shapeA *= cutKeep;
   if (shapeA <= 0.0) {
     o = vec4(dst, 1.0);
+    return;
+  }
+
+  // A blur patch: no picture, the frame under the shape is blurred (a disc of 64 taps) or turned into big square pixels.
+  if (uBlurMode > 0) {
+    vec3 hidden;
+    if (uBlurMode == 2) {
+      vec2 cell = floor(fp / uBlurPx) * uBlurPx + 0.5 * uBlurPx;
+      hidden = texture(uDst, vec2(cell.x / uFrame.x, 1.0 - cell.y / uFrame.y)).rgb;
+    } else {
+      vec3 acc = dst;
+      for (int i = 1; i < 64; i++) {
+        float fi = float(i);
+        float r = sqrt(fi / 63.0) * uBlurPx;
+        float a = fi * 2.399963;
+        vec2 p = clamp(fp + r * vec2(cos(a), sin(a)), vec2(0.5), uFrame - 0.5);
+        acc += texture(uDst, vec2(p.x / uFrame.x, 1.0 - p.y / uFrame.y)).rgb;
+      }
+      hidden = acc / 64.0;
+    }
+    o = vec4(mix(dst, hidden, shapeA * uAlpha), 1.0);
     return;
   }
 

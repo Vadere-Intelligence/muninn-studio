@@ -10,6 +10,12 @@ public enum OverlayKind
 
     /// <summary>A bundled sticker (<c>sticker:heart</c>): the renderer draws it from its own SVG catalogue.</summary>
     Sticker,
+
+    /// <summary>
+    /// Not a picture: a patch of the film under it that is blurred or pixelated (<c>blur:soft</c>, <c>blur:mosaic</c>) to hide a face, a plate or a screen.
+    /// The renderer reads the frame drawn so far, so there is no media to load.
+    /// </summary>
+    Blur,
 }
 
 /// <summary>How an overlay is mixed with what is under it.</summary>
@@ -94,7 +100,7 @@ public sealed record OverlayItem
     public required string Id { get; init; }
     public OverlayKind Kind { get; init; } = OverlayKind.Photo;
 
-    /// <summary>File path, or <c>sticker:&lt;id&gt;</c> for a bundled sticker.</summary>
+    /// <summary>File path, <c>sticker:&lt;id&gt;</c> for a bundled sticker or <c>blur:soft</c> / <c>blur:mosaic</c> for a hidden patch.</summary>
     public string Source { get; init; } = string.Empty;
     public int SourceWidth { get; init; }
     public int SourceHeight { get; init; }
@@ -133,6 +139,9 @@ public sealed record OverlayItem
     public double FocusX { get; init; } = 0.5;
     public double FocusY { get; init; } = 0.5;
     public double Zoom { get; init; } = 1;
+
+    /// <summary>Blur overlays only: how much is hidden, 0..1 (blur radius or size of the mosaic cells).</summary>
+    public double Strength { get; init; } = 0.6;
 
     // ---- look ----
     /// <summary>Corner rounding, as a fraction of the shorter side of the box (0..0.5).</summary>

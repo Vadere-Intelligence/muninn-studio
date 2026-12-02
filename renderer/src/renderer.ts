@@ -11,6 +11,7 @@ import { getTransition } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
+import { PLANET_GLSL, planetView } from './planet.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 
@@ -82,10 +83,17 @@ vec2 containUv(vec2 q) {
 vec3 tone(vec3 c) {
   return lookLut(lookGrade(c));
 }
+${PLANET_GLSL}
 // A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
 vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
   vec3 c0 = texture(uSrc, tc).rgb;
+  if (uBlurFx > 0.0) {
+    // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
+    float l = gLod + uBlurFx * 5.5;
+    vec2 px = exp2(l) / uTexSize * 0.7;
+    c0 = 0.2 * (textureLod(uSrc, tc, l).rgb + textureLod(uSrc, tc + vec2(px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(px.x, -px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, -px.y), l).rgb);
+  }
   if (uLookOn == 0) {
     return c0;
   }
@@ -149,7 +157,9 @@ void main() {
   gLod = max(0.0, log2(max(max(length(dFdx(suv0 * uTexSize)), length(dFdy(suv0 * uTexSize))), 1e-6)));
 
   vec3 pic;
-  if (uMode == 0) {
+  if (uMode == 3) {
+    pic = planetPixel(ptIn);
+  } else if (uMode == 0) {
     pic = photo(suv0);
   } else {
     vec3 bg = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
@@ -502,7 +512,11 @@ export class FrameRenderer {
     gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), srcAspect);
     gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), innerAspect);
-    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), blur ? 1 : 0);
+    gl.uniform1i(this.loc(this.layerProgram, 'uMode'), clip.planet ? 3 : blur ? 1 : 0);
+    if (clip.planet) {
+      const view = planetView(clip.planet, clip.frames <= 1 ? 1 : localFrame / (clip.frames - 1));
+      gl.uniform4f(this.loc(this.layerProgram, 'uPlanet'), view.elevation, view.d, view.scale, view.yaw);
+    }
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 0.78);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 1);
     gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), lookOn ? 1 : 0);
@@ -774,6 +788,11 @@ export class FrameRenderer {
   private async drawOverlays(state: FrameState, media: MediaProvider): Promise<void> {
     for (const active of state.overlays ?? []) {
       const po = active.overlay;
+      if (po.item.kind === 'blur') {
+        // A blur patch has no picture: the pass reads the frame so far, and any texture will do for the (unused) source.
+        this.overlayPass.paint(this.scene, overlayDraw(po, 1, 1, active.t, active.duration, this.width, this.height), this.overlayScratch.tex);
+        continue;
+      }
       let tex: ClipTexture | null = null;
       try {
         tex = await this.overlayTexture(po, active.localFrame, media);
@@ -1020,6 +1039,7 @@ export class FrameRenderer {
     f('uVignette', look.vignette);
     f('uGrain', look.grain);
     f('uGlow', look.glow);
+    f('uBlurFx', look.blur);
     gl.uniform1i(this.loc(program, 'uLeak'), look.leak);
     f('uLeakAmount', look.leakAmount);
     const fps = this.plan.fps.num / this.plan.fps.den;

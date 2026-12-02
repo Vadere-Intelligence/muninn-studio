@@ -62,7 +62,7 @@ export interface Clip {
   /** Photos and videos: a small map in a corner with the position along the GPX track. */
   miniMap?: { corner: MiniMapCorner } | null;
   /** Photos: how a panoramic photo is shown (`pan`, `sweep` for 360 degrees, `off` to show it whole); absent = from its shape. */
-  panorama?: 'pan' | 'sweep' | 'off' | null;
+  panorama?: 'pan' | 'sweep' | 'off' | 'planet' | 'unfold' | null;
   place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
   takenAt?: string | null;
 }

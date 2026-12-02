@@ -291,7 +291,7 @@ public sealed record Clip
     /// </summary>
     public bool DurationLocked { get; init; }
 
-    /// <summary>Photos only: how a panoramic photo is shown (<c>pan</c>, <c>sweep</c> for a 360° picture, <c>off</c> to show it whole). Null = decided from its shape.</summary>
+    /// <summary>Photos only: how a panoramic photo is shown (<c>pan</c>, <c>sweep</c> for a 360° picture, <c>planet</c> / <c>unfold</c> for a 360° picture projected as a tiny planet, <c>off</c> to show it whole). Null = decided from its shape.</summary>
     public string? Panorama { get; init; }
 
     /// <summary>Photos and videos: a small map in a corner with the position along the GPX track (needs a track in <see cref="MapSettings.Track"/>).</summary>

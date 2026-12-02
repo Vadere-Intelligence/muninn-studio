@@ -13,6 +13,18 @@ public static class PanoramaModes
 
     /// <summary>360° equirectangular picture: a tighter window sweeping over the whole width.</summary>
     public const string Sweep = "sweep";
+
+    /// <summary>360° picture as a "tiny planet": stereographic projection looking down, slowly spinning.</summary>
+    public const string Planet = "planet";
+
+    /// <summary>360° picture that starts as a tiny planet and unfolds into a normal wide view.</summary>
+    public const string Unfold = "unfold";
+
+    /// <summary>The modes that project the 360° picture (the renderer draws them, there is no camera move to plan).</summary>
+    public static bool IsProjected(string? mode)
+    {
+        return mode is Planet or Unfold;
+    }
 }
 
 /// <summary>
@@ -59,6 +71,36 @@ public static class Panoramas
         }
     }
 
+    /// <summary>
+    /// How much longer than a normal photo a panorama stays on screen (the director's timing): proportional to its width, 1.6x for the narrowest
+    /// panorama up to 2.5x for a very wide one, 2x for a 360° picture. Still counted in beats by the caller.
+    /// </summary>
+    public static double TimeFactor(string path, int width, int height)
+    {
+        if (!IsWide(width, height) && !IsEquirect(path, width, height))
+        {
+            return 1.0;
+        }
+
+        return TimeFactor(Detect(path, width, height), (double)width / Math.Max(1, height));
+    }
+
+    /// <summary>The same factor from the mode and the picture's aspect ratio (width over height).</summary>
+    public static double TimeFactor(string mode, double aspect)
+    {
+        if (mode == PanoramaModes.Off)
+        {
+            return 1.0;
+        }
+
+        if (mode is PanoramaModes.Sweep or PanoramaModes.Planet or PanoramaModes.Unfold)
+        {
+            return 2.0;
+        }
+
+        return Math.Clamp(1.6 + ((aspect - MinAspect) * 0.3), 1.6, 2.5);
+    }
+
     /// <summary>The mode the director picks for a photo: pan, sweep or off.</summary>
     public static string Detect(string path, int width, int height)
     {
@@ -89,7 +131,7 @@ public static class Panoramas
     /// </summary>
     public static KenBurns? Move(string mode, int width, int height, OutputSettings output, bool rightToLeft)
     {
-        if (mode == PanoramaModes.Off)
+        if (mode == PanoramaModes.Off || PanoramaModes.IsProjected(mode))
         {
             return null;
         }

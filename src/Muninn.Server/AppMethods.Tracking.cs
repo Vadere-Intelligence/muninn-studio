@@ -1,3 +1,11 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Muninn.Analysis.Enhance;
+using Muninn.Analysis.Imaging;
+using Muninn.Core.Directing;
+using Muninn.Core.Looks;
 using Muninn.Core.Model;
 using Muninn.Core.Tracking;
 
@@ -7,6 +15,9 @@ public sealed record TrackBox(double X, double Y, double W, double H);
 
 /// <param name="At">Seconds after the start of the scene, on the film, at which the box was drawn.</param>
 public sealed record TrackParams(Project Project, string ClipId, TrackBox Box, double At = 0, double? Seconds = null);
+
+/// <param name="Style"><c>soft</c> (blur) or <c>mosaic</c>.</param>
+public sealed record BlurFacesParams(Project Project, string ClipId, string? Style = null, double Strength = 0.7);
 
 /// <summary>Object tracking: follow something in a video scene so a text or an overlay can stay on it.</summary>
 public sealed partial class AppMethods
@@ -20,7 +31,119 @@ public sealed partial class AppMethods
     private void RegisterTracking(RpcDispatcher rpc)
     {
         rpc.Register("track.start", TrackStart);
+        rpc.Register("blur.faces", BlurFaces);
     }
+
+    /// <summary>Frames per second the face finder looks at (a face does not leave its place in 0.2 s; the track is interpolated in between).</summary>
+    private const double FaceFps = 5;
+
+    private static readonly ConcurrentDictionary<string, List<(double T, List<FaceBox> Faces)>> VideoFaceCache = new();
+
+    /// <summary>
+    /// <c>blur.faces</c> <c>{ project, clipId, style?, strength? }</c>: finds the faces in a video scene (YuNet on five frames a second, cached by file and stretch)
+    /// and returns one ready blur overlay per person, each pinned to its face. Result: <c>{ items, faces }</c>; the client adds <c>items</c> to <c>films[0].overlays</c>.
+    /// </summary>
+    private async Task<object?> BlurFaces(RpcContext ctx)
+    {
+        var p = ctx.Get<BlurFacesParams>();
+        var film = FirstFilm(p.Project);
+        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == p.ClipId) ?? throw new RpcException(-32602, "Esa escena no está en la película.");
+        if (clip.Kind != ClipKind.Video)
+        {
+            throw new RpcException(-32602, "Las caras se buscan solo en vídeos.");
+        }
+
+        RequireFile(clip.Source);
+        if (PhotoRestorers.Default is not FaceRestorer { Available: true } restorer)
+        {
+            throw new RpcException(-32000, "Buscar caras no está disponible en este equipo.");
+        }
+
+        var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
+        var length = Math.Clamp(clip.Freeze ? 0.4 : clip.Duration * speed, 0.4, TrackLimitSeconds);
+        var key = FaceCacheKey(clip, length);
+        if (!VideoFaceCache.TryGetValue(key, out var found))
+        {
+            found = LoadFaceCache(key);
+            if (found is null)
+            {
+                var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, FaceFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation).ConfigureAwait(false);
+                found = await Task.Run(() => DetectVideoFaces(restorer, frames, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+                SaveFaceCache(key, found);
+            }
+
+            VideoFaceCache[key] = found;
+        }
+
+        var aspect = (double)clip.SourceWidth / Math.Max(1, clip.SourceHeight);
+        var tracks = FaceTracks.Link(found.Select(f => (f.T, (IReadOnlyList<FaceBox>)f.Faces)).ToList(), aspect);
+        var items = OverlayFactory.FaceBlurs(clip, tracks, p.Style, p.Strength, p.Project.Output, film.Overlays.Select(o => o.Id));
+        return new { items, faces = tracks.Count };
+    }
+
+    private static List<(double T, List<FaceBox> Faces)> DetectVideoFaces(FaceRestorer restorer, List<TrackFrame> frames, CancellationToken ct)
+    {
+        var result = new List<(double T, List<FaceBox> Faces)>();
+        for (var i = 0; i < frames.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var frame = frames[i];
+            var image = new RgbImage(frame.Width, frame.Height, frame.Rgb);
+            var faces = restorer.DetectFaces(image)
+                .Select(f => new FaceBox(i / FaceFps, f.X + (f.W / 2), f.Y + (f.H / 2), f.W, f.H))
+                .ToList();
+            result.Add((i / FaceFps, faces));
+        }
+
+        return result;
+    }
+
+    private string FaceCacheKey(Clip clip, double length)
+    {
+        var info = new FileInfo(clip.Source);
+        var raw = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{clip.In:F3}|{length:F3}|{FaceFps}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..24];
+    }
+
+    private string FaceCachePath(string key)
+    {
+        return Path.Combine(_cacheDir, "video-faces", key + ".json");
+    }
+
+    private List<(double T, List<FaceBox> Faces)>? LoadFaceCache(string key)
+    {
+        try
+        {
+            var path = FaceCachePath(key);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var raw = JsonSerializer.Deserialize<List<FaceCacheFrame>>(File.ReadAllText(path));
+            return raw?.Select(f => (f.T, f.Faces)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void SaveFaceCache(string key, List<(double T, List<FaceBox> Faces)> frames)
+    {
+        try
+        {
+            var path = FaceCachePath(key);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(frames.Select(f => new FaceCacheFrame(f.T, f.Faces)).ToList()));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A cache that cannot be written is only slower next time.
+        }
+    }
+
+    private sealed record FaceCacheFrame(double T, List<FaceBox> Faces);
 
     /// <summary><c>track.start</c>: tracks the object in the box (fractions of the picture) through the scene, forwards and backwards from the moment it was drawn. Returns the <c>TrackSpec</c> to put on a text or an overlay.</summary>
     private async Task<object?> TrackStart(RpcContext ctx)

@@ -3,7 +3,12 @@
 import { mapClip } from './edit';
 import type { Clip, KenBurns, Project } from './types';
 
-export type PanoramaMode = 'pan' | 'sweep' | 'off';
+export type PanoramaMode = 'pan' | 'sweep' | 'off' | 'planet' | 'unfold';
+
+/** The 360 degree projections: the renderer draws them, there is no camera move to plan. */
+export function isProjected(mode: PanoramaMode): boolean {
+  return mode === 'planet' || mode === 'unfold';
+}
 
 /** Width over height from which a photo counts as a panorama. */
 export const PANORAMA_MIN_ASPECT = 2.2;
@@ -26,7 +31,7 @@ const round4 = (n: number): number => Math.round(n * 10000) / 10000;
 
 /** The move over a panorama: windows as big as the frame (a tighter one for a 360 degree sweep) from one end of the picture to the other. Null when there is nothing to pan. */
 export function panoramaMove(mode: PanoramaMode, imageW: number, imageH: number, outW: number, outH: number, rightToLeft = false): KenBurns | null {
-  if (mode === 'off') {
+  if (mode === 'off' || isProjected(mode)) {
     return null;
   }
   const image = coverRect(imageW, imageH, outW, outH);
@@ -56,6 +61,9 @@ export function setPanorama(project: Project, clipId: string, mode: PanoramaMode
   return mapClip(project, clipId, (c) => {
     if (mode === 'off') {
       return { ...c, panorama: 'off', fit: 'contain-blur', kenBurns: null };
+    }
+    if (isProjected(mode)) {
+      return { ...c, panorama: mode, fit: 'cover', kenBurns: null };
     }
     const move = panoramaMove(mode, c.sourceWidth, c.sourceHeight, width, height, reverse);
     return { ...c, panorama: mode, fit: 'cover', kenBurns: move };

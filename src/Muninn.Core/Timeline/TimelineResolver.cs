@@ -199,6 +199,7 @@ public static class TimelineResolver
                 Collage = clip.Kind == ClipKind.Collage && clip.Collage is { } collage ? PlanCollageOf(clip, collage, extraAssetFor) : null,
                 MiniMap = MiniMapFor(film, clip),
                 Look = clip.Look,
+                Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
             });
 
             if (i < clips.Count - 1 && clip.Transition is { } transition)
@@ -269,12 +270,12 @@ public static class TimelineResolver
 
             var first = (int)Math.Round(Math.Max(0, start) * fps);
             var frames = Math.Min(total - first, Math.Max(1, (int)Math.Round(overlay.Duration * fps)));
-            if (frames < 1 || (overlay.Kind != OverlayKind.Sticker && string.IsNullOrEmpty(overlay.Source)))
+            if (frames < 1 || (overlay.Kind is not (OverlayKind.Sticker or OverlayKind.Blur) && string.IsNullOrEmpty(overlay.Source)))
             {
                 continue;
             }
 
-            var asset = overlay.Kind == OverlayKind.Sticker ? null : extraAssetFor?.Invoke(OverlayKey(overlay.Id)) ?? new ResolvedAsset(overlay.Source, overlay.SourceWidth, overlay.SourceHeight);
+            var asset = overlay.Kind is OverlayKind.Sticker or OverlayKind.Blur ? null : extraAssetFor?.Invoke(OverlayKey(overlay.Id)) ?? new ResolvedAsset(overlay.Source, overlay.SourceWidth, overlay.SourceHeight);
             plan.Overlays.Add(new PlanOverlay
             {
                 Id = overlay.Id,

@@ -17,6 +17,9 @@ export function OverlayLabel({ count }: { count: number }): React.JSX.Element {
 }
 
 function nameOf(o: PlanOverlay): string {
+  if (o.item.kind === 'blur') {
+    return overlayLabel(o.item);
+  }
   if (o.item.kind === 'sticker') {
     return o.item.source.replace('sticker:', '').replace(/-/g, ' ');
   }

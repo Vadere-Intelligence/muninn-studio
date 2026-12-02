@@ -13,6 +13,7 @@ import { BurnPanel } from '@/components/BurnPanel';
 import { ExtrasPanel } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
+import { useThemes } from '@/lib/themes';
 import { clock } from '@/lib/format';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
@@ -256,6 +257,15 @@ function DiscPanel({ kind, project, onClose, setBusy, setWide }: { kind: DiscKin
   const [title, setTitle] = useState(project.name || 'Mi película');
   const [entries, setEntries] = useState<DiscEntry[]>([{ key: 'current', name: project.name, seconds: 0 }]);
   const [menu, setMenu] = useState<MenuCustomization>({ ...DEFAULT_MENU, animated: kind === 'bluray' });
+  const themes = useThemes();
+  const themeMenu = themes.find((t) => t.id === project.films[0]?.theme)?.menuTemplate;
+  const menuTouched = useRef(false);
+  // The film's theme picks the menu template to start with, until the user chooses one.
+  useEffect(() => {
+    if (themeMenu && !menuTouched.current) {
+      setMenu((m) => (m.template === themeMenu ? m : { ...m, template: themeMenu }));
+    }
+  }, [themeMenu]);
   const [step, setStep] = useState<'config' | 'menu'>('config');
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [estimating, setEstimating] = useState(false);
@@ -407,7 +417,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setWide }: { kind: DiscKin
   if (step === 'menu' && hasMenu) {
     return (
       <div className="space-y-5">
-        <MenuEditor films={filmsParam} title={title} value={menu} onChange={setMenu} format={format === 'bd' ? 'bd' : format === 'uhd' ? 'uhd' : 'dvd'} songs={songsOf(project)} filmNames={filmNames} />
+        <MenuEditor films={filmsParam} title={title} value={menu} onChange={(m) => { menuTouched.current = true; setMenu(m); }} format={format === 'bd' ? 'bd' : format === 'uhd' ? 'uhd' : 'dvd'} songs={songsOf(project)} filmNames={filmNames} />
         <div className="sticky -bottom-8 -mx-8 -mb-8 flex items-center justify-between gap-3 rounded-b-xl border-t border-border bg-surface px-8 py-4">
           <span className="text-xs text-muted-foreground">{estimate && estimate.media ? `Ocupará unos ${fileSize(estimate.bytes)} · ${estimate.media.name}` : ''}</span>
           <div className="flex gap-2">

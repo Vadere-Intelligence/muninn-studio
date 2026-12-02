@@ -1,5 +1,5 @@
 import labelsEs from 'muninn-renderer/transition-labels';
-import type { Clip, Film, KenBurns, Project, Song, Transition } from './types';
+import type { Clip, Film, KenBurns, OverlayItem, Project, Song, TextItem, Transition } from './types';
 
 const LABELS = labelsEs as Record<string, { label: string; family: string }>;
 
@@ -317,22 +317,83 @@ export function splitClip(project: Project, clipId: string, offset: number): { p
   return { project: next, ids: [clipId, secondId] };
 }
 
-/** Copies of scenes (new ids) placed right after the scene `afterId` (or at the end). Texts and overlays are not copied. */
-export function pasteClips(project: Project, copies: Clip[], afterId: string | null): { project: Project; ids: string[] } {
+/** The texts and overlays hung on scenes (they travel with a copy of the scene). Automatic texts (chapter captions, subtitles) are made again by themselves. */
+export interface SceneItems {
+  texts: TextItem[];
+  overlays: OverlayItem[];
+}
+
+/** What is anchored to the given scenes, as it is now. */
+export function sceneItems(film: Film, ids: readonly string[]): SceneItems {
+  const hung = <T extends { anchor: string; clipId?: string | null }>(item: T): boolean => item.anchor === 'clip' && !!item.clipId && ids.includes(item.clipId);
+  return { texts: (film.textItems ?? []).filter((t) => hung(t) && !t.auto), overlays: (film.overlays ?? []).filter(hung) };
+}
+
+function nextFreeId(prefix: string, used: Iterable<string>): string {
+  const taken = new Set(used);
+  for (let n = 1; ; n++) {
+    const id = `${prefix}${String(n).padStart(3, '0')}`;
+    if (!taken.has(id)) {
+      return id;
+    }
+  }
+}
+
+/**
+ * Copies of scenes (new ids) placed right after the scene `afterId` (or at the end). With `items`, the texts and overlays that hang on the originals
+ * are copied too, hung on the new scenes (a copy that follows an object of its scene follows it in the copy).
+ */
+export function pasteClips(project: Project, copies: Clip[], afterId: string | null, items?: SceneItems): { project: Project; ids: string[] } {
   const film = project.films[0];
   if (!film || copies.length === 0) {
     return { project, ids: [] };
   }
   const used = new Set(film.tracks.visual.map((c) => c.id));
+  const renamed = new Map<string, string>();
   const made = copies.map((c) => {
     const id = nextSceneId(used);
     used.add(id);
+    renamed.set(c.id, id);
     return { ...c, id, transition: c.transition ?? { name: 'fade', duration: 0.8 } };
   });
   const at = afterId ? film.tracks.visual.findIndex((c) => c.id === afterId) : -1;
   const index = at < 0 ? film.tracks.visual.length : at + 1;
   const visual = [...film.tracks.visual.slice(0, index), ...made, ...film.tracks.visual.slice(index)];
-  return { project: { ...project, films: [{ ...film, tracks: { ...film.tracks, visual } }, ...project.films.slice(1)] }, ids: made.map((c) => c.id) };
+  const move = <T extends { clipId?: string | null; track?: { clipId: string } | null }>(item: T): T => ({
+    ...item,
+    clipId: item.clipId ? (renamed.get(item.clipId) ?? item.clipId) : item.clipId,
+    ...(item.track ? { track: { ...item.track, clipId: renamed.get(item.track.clipId) ?? item.track.clipId } } : {}),
+  });
+  let textItems = film.textItems;
+  let overlays = film.overlays;
+  if (items && (items.texts.length > 0 || items.overlays.length > 0)) {
+    const textIds = new Set((film.textItems ?? []).map((t) => t.id));
+    textItems = [
+      ...(film.textItems ?? []),
+      ...items.texts
+        .filter((t) => !!t.clipId && renamed.has(t.clipId))
+        .map((t) => {
+          const id = nextFreeId('t', textIds);
+          textIds.add(id);
+          return { ...move(t), id, path: null };
+        }),
+    ];
+    const overlayIds = new Set((film.overlays ?? []).map((o) => o.id));
+    overlays = [
+      ...(film.overlays ?? []),
+      ...items.overlays
+        .filter((o) => !!o.clipId && renamed.has(o.clipId))
+        .map((o) => {
+          const id = nextFreeId('o', overlayIds);
+          overlayIds.add(id);
+          return { ...move(o), id, path: null };
+        }),
+    ];
+  }
+  return {
+    project: { ...project, films: [{ ...film, tracks: { ...film.tracks, visual }, ...(textItems ? { textItems } : {}), ...(overlays ? { overlays } : {}) }, ...project.films.slice(1)] },
+    ids: made.map((c) => c.id),
+  };
 }
 
 /** Duplicates the given scenes (in film order) right after the last of them. */
@@ -342,5 +403,5 @@ export function duplicateClips(project: Project, ids: string[]): { project: Proj
     return { project, ids: [] };
   }
   const chosen = film.tracks.visual.filter((c) => ids.includes(c.id));
-  return pasteClips(project, chosen, chosen[chosen.length - 1]?.id ?? null);
+  return pasteClips(project, chosen, chosen[chosen.length - 1]?.id ?? null, sceneItems(film, ids));
 }

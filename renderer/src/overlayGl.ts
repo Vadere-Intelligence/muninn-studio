@@ -87,6 +87,8 @@ export class OverlayPass {
     gl.uniform1i(L('uBlend'), draw.blend);
     gl.uniform1i(L('uCutOn'), draw.cut ? 1 : 0);
     gl.uniform3f(L('uCut'), draw.cut?.[0] ?? 0, draw.cut?.[1] ?? 0, draw.cut?.[2] ?? 0);
+    gl.uniform1i(L('uBlurMode'), draw.blurMode);
+    gl.uniform1f(L('uBlurPx'), Math.max(1, draw.blurPx));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.SCISSOR_TEST);
   }

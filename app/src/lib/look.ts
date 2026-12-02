@@ -30,6 +30,7 @@ export const EFFECT_SLIDERS: LookSliderDef[] = [
   { key: 'vignette', label: 'Viñeta', min: 0, max: 1, step: 0.02 },
   { key: 'grain', label: 'Grano', min: 0, max: 1, step: 0.02 },
   { key: 'glow', label: 'Resplandor', min: 0, max: 1, step: 0.02 },
+  { key: 'blur', label: 'Desenfoque', min: 0, max: 1, step: 0.02 },
 ];
 
 const NUMERIC_KEYS: (keyof Look)[] = [...FINE_SLIDERS, ...EFFECT_SLIDERS].map((s) => s.key);

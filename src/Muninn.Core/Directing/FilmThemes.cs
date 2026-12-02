@@ -40,6 +40,9 @@ public sealed record FilmTheme
     /// <summary>The film gets a travel map at its start when its places are far apart.</summary>
     public bool AutoMap { get; init; }
 
+    /// <summary>Id of the disc menu template this theme starts with in the Blu-ray / DVD export (see <c>MenuThemes</c> in Muninn.Disc).</summary>
+    public string MenuTemplate { get; init; } = "cine";
+
     /// <summary>Three colours of the picker thumbnail: background, background 2 and accent.</summary>
     public required string[] Swatch { get; init; }
 
@@ -53,56 +56,56 @@ public static class FilmThemes
     {
         new()
         {
-            Id = "viaje", Name = "Viaje", Blurb = "Ritmo ágil, mapa y rótulos de lugar.", Style = "travel", CaptionTemplate = "lower-third-classic", CreditsTemplate = "credits-end", Closing = "Fin",
+            Id = "viaje", MenuTemplate = "viaje", Name = "Viaje", Blurb = "Ritmo ágil, mapa y rótulos de lugar.", Style = "travel", CaptionTemplate = "lower-third-classic", CreditsTemplate = "credits-end", Closing = "Fin",
             ChapterCaptions = true, AutoMap = true, IntroStyle = IntroStyles.Classic, LookPreset = "vivido", LookIntensity = 0.45, MapStyle = MapStyles.Classic, MapTransport = MapTransports.Car,
             TagWeights = new Dictionary<string, double> { ["slide"] = 3.5, ["push"] = 3, ["zoom"] = 2.2 },
             Swatch = new[] { "#1f6fb2", "#2fb7a6", "#ffb703" }, Font = "Plus Jakarta Sans",
         },
         new()
         {
-            Id = "familia", Name = "Familia", Blurb = "Cálido y tranquilo, para los recuerdos de casa.", Style = "soft", PaceFactor = 1.1, CaptionTemplate = "name-date", CreditsTemplate = "credits-end", Closing = "Fin",
+            Id = "familia", MenuTemplate = "familia", Name = "Familia", Blurb = "Cálido y tranquilo, para los recuerdos de casa.", Style = "soft", PaceFactor = 1.1, CaptionTemplate = "name-date", CreditsTemplate = "credits-end", Closing = "Fin",
             IntroStyle = IntroStyles.Script, LookPreset = "calido", LookIntensity = 0.6, MapStyle = MapStyles.Classic,
             TagWeights = new Dictionary<string, double> { ["fade"] = 4, ["blend"] = 2.5, ["light-leak"] = 1.8 },
             Swatch = new[] { "#f4a261", "#e76f51", "#fff1dc" }, Font = "Dancing Script",
         },
         new()
         {
-            Id = "boda", Name = "Boda", Blurb = "Lento y delicado, con letra elegante.", Style = "soft", PaceFactor = 1.3, CaptionTemplate = "minimal-line", CreditsTemplate = "credits-cinema", Closing = "Gracias por estar",
+            Id = "boda", MenuTemplate = "boda", Name = "Boda", Blurb = "Lento y delicado, con letra elegante.", Style = "soft", PaceFactor = 1.3, CaptionTemplate = "minimal-line", CreditsTemplate = "credits-cinema", Closing = "Gracias por estar",
             IntroStyle = IntroStyles.Serif, LookPreset = "suave", LookIntensity = 0.7, MapStyle = MapStyles.Vintage,
             TagWeights = new Dictionary<string, double> { ["fade"] = 5, ["blend"] = 3, ["blur"] = 2.4, ["light-leak"] = 2, ["slide"] = 0.2, ["wipe"] = 0.2 },
             Swatch = new[] { "#f6e9e4", "#d9b8a8", "#8c5e58" }, Font = "Playfair Display",
         },
         new()
         {
-            Id = "cumpleanos", Name = "Cumpleaños", Blurb = "Cortes vivos y colores alegres.", Style = "energetic", PaceFactor = 1.0, CaptionTemplate = "corner", CreditsTemplate = "credits-roll", Closing = "¡Felicidades!",
+            Id = "cumpleanos", MenuTemplate = "verano", Name = "Cumpleaños", Blurb = "Cortes vivos y colores alegres.", Style = "energetic", PaceFactor = 1.0, CaptionTemplate = "corner", CreditsTemplate = "credits-roll", Closing = "¡Felicidades!",
             IntroStyle = IntroStyles.Bold, LookPreset = "vivido", LookIntensity = 0.7, MapStyle = MapStyles.Classic,
             TagWeights = new Dictionary<string, double> { ["zoom"] = 3.5, ["flash"] = 2.5, ["spin"] = 2.5, ["rotate"] = 2, ["slide"] = 2.5 },
             Swatch = new[] { "#ff4d8d", "#ffb703", "#3a86ff" }, Font = "Oswald",
         },
         new()
         {
-            Id = "navidad", Name = "Navidad", Blurb = "Luz de velas, suave y acogedor.", Style = "soft", PaceFactor = 1.15, CaptionTemplate = "postcard", CreditsTemplate = "credits-end", Closing = "Felices fiestas",
+            Id = "navidad", MenuTemplate = "navidad", Name = "Navidad", Blurb = "Luz de velas, suave y acogedor.", Style = "soft", PaceFactor = 1.15, CaptionTemplate = "postcard", CreditsTemplate = "credits-end", Closing = "Felices fiestas",
             IntroStyle = IntroStyles.Script, LookPreset = "calido", LookIntensity = 0.85, MapStyle = MapStyles.Dark,
             TagWeights = new Dictionary<string, double> { ["fade"] = 4, ["light-leak"] = 3, ["blur"] = 2, ["blend"] = 2.2 },
             Swatch = new[] { "#12372a", "#b3202a", "#f4d58d" }, Font = "Dancing Script",
         },
         new()
         {
-            Id = "aventura", Name = "Aventura", Blurb = "Ritmo fuerte, contraste y mapa nocturno.", Style = "energetic", PaceFactor = 1.05, CaptionTemplate = "route-tag", CreditsTemplate = "credits-roll", Closing = "Hasta la próxima",
+            Id = "aventura", MenuTemplate = "viaje", Name = "Aventura", Blurb = "Ritmo fuerte, contraste y mapa nocturno.", Style = "energetic", PaceFactor = 1.05, CaptionTemplate = "route-tag", CreditsTemplate = "credits-roll", Closing = "Hasta la próxima",
             ChapterCaptions = true, AutoMap = true, IntroStyle = IntroStyles.Bold, LookPreset = "dramatico", LookIntensity = 0.45, MapStyle = MapStyles.Dark, MapTransport = MapTransports.Suv,
             TagWeights = new Dictionary<string, double> { ["zoom"] = 3.5, ["slide"] = 3, ["push"] = 3, ["wipe"] = 2.2, ["glitch"] = 0.8 },
             Swatch = new[] { "#1b263b", "#e07a1f", "#f1faee" }, Font = "Oswald",
         },
         new()
         {
-            Id = "elegante", Name = "Elegante", Blurb = "Sobrio, con aire de cine.", Style = "soft", PaceFactor = 1.2, CaptionTemplate = "minimal-line", CreditsTemplate = "credits-cinema", Closing = "Fin",
+            Id = "elegante", MenuTemplate = "elegante", Name = "Elegante", Blurb = "Sobrio, con aire de cine.", Style = "soft", PaceFactor = 1.2, CaptionTemplate = "minimal-line", CreditsTemplate = "credits-cinema", Closing = "Fin",
             IntroStyle = IntroStyles.Cinema, LookPreset = "cine", LookIntensity = 0.6, MapStyle = MapStyles.Dark,
             TagWeights = new Dictionary<string, double> { ["fade"] = 5, ["blend"] = 3, ["blur"] = 2, ["slide"] = 0.3, ["wipe"] = 0.3, ["zoom"] = 0.6 },
             Swatch = new[] { "#111418", "#2b303a", "#c9a96e" }, Font = "Cinzel",
         },
         new()
         {
-            Id = "retro", Name = "Retro", Blurb = "Película antigua, grano y máquina de escribir.", Style = "travel", PaceFactor = 1.1, CaptionTemplate = "silent-film", CreditsTemplate = "credits-end", Closing = "Fin",
+            Id = "retro", MenuTemplate = "cine", Name = "Retro", Blurb = "Película antigua, grano y máquina de escribir.", Style = "travel", PaceFactor = 1.1, CaptionTemplate = "silent-film", CreditsTemplate = "credits-end", Closing = "Fin",
             IntroStyle = IntroStyles.Typewriter, LookPreset = "retro", LookIntensity = 0.9, MapStyle = MapStyles.Vintage, MapTransport = MapTransports.Classic,
             TagWeights = new Dictionary<string, double> { ["retro"] = 2.5, ["fade"] = 2.5, ["flicker"] = 1.2, ["scanlines"] = 0.6, ["slide"] = 1.5 },
             Swatch = new[] { "#e8d5a7", "#b08a4f", "#6b3e26" }, Font = "Special Elite",

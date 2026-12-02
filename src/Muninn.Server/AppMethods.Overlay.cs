@@ -27,7 +27,11 @@ public sealed partial class AppMethods
         var film = FirstFilm(p.Project);
         var id = OverlayFactory.NextOverlayId(film.Overlays.Select(o => o.Id));
         OverlayItem item;
-        if (p.Source.StartsWith(Muninn.Core.Pipeline.OverlayAssets.StickerPrefix, StringComparison.Ordinal))
+        if (p.Source.StartsWith("blur:", StringComparison.Ordinal))
+        {
+            item = OverlayFactory.Create(id, OverlayKind.Blur, OverlayFactory.BlurSource(p.Source["blur:".Length..]), 0, 0, "blur", p.Project.Output);
+        }
+        else if (p.Source.StartsWith(Muninn.Core.Pipeline.OverlayAssets.StickerPrefix, StringComparison.Ordinal))
         {
             var key = p.Source[Muninn.Core.Pipeline.OverlayAssets.StickerPrefix.Length..];
             if (OverlayFactory.Stickers.All(s => s.Id != key))

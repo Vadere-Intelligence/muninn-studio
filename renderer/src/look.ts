@@ -55,6 +55,7 @@ export interface Look {
   vignette?: number | null;
   grain?: number | null;
   glow?: number | null;
+  blur?: number | null;
   leak?: LeakStyle | null;
   leakAmount?: number | null;
   frame?: LookFrame | null;
@@ -196,6 +197,7 @@ export interface ResolvedLook {
   vignette: number;
   grain: number;
   glow: number;
+  blur: number;
   leak: number;
   leakAmount: number;
   frame: ResolvedFrame;
@@ -314,6 +316,7 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
     vignette: clamp(num(c.vignette) + num(f.vignette) + (preset?.vignette ?? 0) * k, 0, 1),
     grain: clamp(num(c.grain) + num(f.grain) + (preset?.grain ?? 0) * k, 0, 1),
     glow: clamp(num(c.glow) + num(f.glow) + (preset?.glow ?? 0) * k, 0, 1),
+    blur: clamp(num(c.blur) + num(f.blur), 0, 1),
     leak: LEAK_INDEX[leakId] ?? 0,
     leakAmount: leakId !== 'none' ? clamp(num(c.leak != null ? c.leakAmount : f.leakAmount, 0.6), 0, 1) : 0,
     frame: resolveFrame(c.frame ?? f.frame, width, height),
@@ -347,6 +350,7 @@ export function isNeutral(r: ResolvedLook): boolean {
     r.vignette === 0 &&
     r.grain === 0 &&
     r.glow === 0 &&
+    r.blur === 0 &&
     r.leak === 0 &&
     r.frame.index === 0
   );
@@ -465,6 +469,7 @@ uniform vec3 uPHigh;
 uniform float uVignette;
 uniform float uGrain;
 uniform float uGlow;
+uniform float uBlurFx;
 uniform int uLeak;
 uniform float uLeakAmount;
 uniform float uTime;

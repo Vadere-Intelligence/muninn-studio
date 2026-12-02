@@ -680,8 +680,9 @@ public static partial class Director
             else
             {
                 var wantedBars = rng.NextInt(bars.Min, bars.Max);
-                item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars / cellBars));
-                item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max / cellBars));
+                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height);
+                item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars * stretch / cellBars));
+                item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max * stretch / cellBars));
             }
 
             list.Add(item);

@@ -45,6 +45,7 @@ export const RPC_METHODS = [
   'gpx.clear',
   'miniMap.set',
   'theme.list',
+  'blur.faces',
   'theme.apply',
 
   'audio.tools',

@@ -54,6 +54,9 @@ public sealed record Look
     public double? Grain { get; init; }
     public double? Glow { get; init; }
 
+    /// <summary>Soft focus over the whole picture, 0..1 (0 = sharp). Blurs the picture itself; a patch over a face or a plate is the «Difuminar» overlay.</summary>
+    public double? Blur { get; init; }
+
     /// <summary>Light leak / bokeh: warm, sunset, cool, golden, bokeh, bokeh-gold.</summary>
     public string? Leak { get; init; }
 

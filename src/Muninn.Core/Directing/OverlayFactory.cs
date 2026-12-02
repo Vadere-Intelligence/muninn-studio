@@ -67,6 +67,57 @@ public static class OverlayFactory
         }
     }
 
+    /// <summary>Source of a blur overlay: <c>blur:soft</c> (a smooth blur) or <c>blur:mosaic</c> (big square pixels).</summary>
+    public static string BlurSource(string? style)
+    {
+        return string.Equals(style, "mosaic", StringComparison.OrdinalIgnoreCase) ? "blur:mosaic" : "blur:soft";
+    }
+
+    /// <summary>
+    /// One blur overlay per face track of a video scene: each sits on its face (the track is baked into a path by the resolver), starts a moment before
+    /// the face shows and ends a moment after the last sighting. The size is the face's, with a margin, as a fraction of the frame.
+    /// </summary>
+    public static List<OverlayItem> FaceBlurs(Clip clip, IReadOnlyList<Tracking.FaceTrack> tracks, string? style, double strength, OutputSettings output, IEnumerable<string> usedIds)
+    {
+        var used = usedIds.ToList();
+        var speed = clip.Freeze ? 1 : Math.Clamp(clip.Speed, 0.25, 4);
+        var sx = (double)output.Width / Math.Max(1, clip.SourceWidth);
+        var sy = (double)output.Height / Math.Max(1, clip.SourceHeight);
+        var fit = clip.Fit == FitMode.Cover ? Math.Max(sx, sy) : Math.Min(sx, sy);
+        var items = new List<OverlayItem>();
+        foreach (var track in tracks)
+        {
+            var id = NextOverlayId(used);
+            used.Add(id);
+            var boxWidth = track.W * 1.5 * clip.SourceWidth * fit;
+            var boxHeight = track.H * 1.45 * clip.SourceHeight * fit;
+            var start = Math.Max(0, (track.First / speed) - 0.15);
+            var end = Math.Min(clip.Duration, (track.Last / speed) + 0.25);
+            var created = Create(id, OverlayKind.Blur, BlurSource(style), 0, 0, "blur", output) with
+            {
+                Anchor = TextAnchor.Clip,
+                ClipId = clip.Id,
+                Start = Math.Round(start, 2),
+                Duration = Math.Max(0.5, Math.Round(end - start, 2)),
+                Width = Math.Round(Math.Clamp(boxWidth / output.Width, 0.02, 1), 4),
+                Aspect = Math.Round(Math.Max(0.2, boxWidth / Math.Max(1, boxHeight)), 3),
+                Strength = Math.Clamp(strength, 0.1, 1),
+                Track = new TrackSpec
+                {
+                    ClipId = clip.Id,
+                    SourceIn = clip.In,
+                    Keyframes = track.Keyframes(),
+                    BoxW = Math.Round(track.W, 4),
+                    BoxH = Math.Round(track.H, 4),
+                    Smoothing = 0.25,
+                },
+            };
+            items.Add(created);
+        }
+
+        return items;
+    }
+
     /// <summary>
     /// An overlay with the defaults of its role: <c>pip</c> (a picture in a corner with rounded corners, a white border and a shadow), <c>photo</c>
     /// (a photo laid on the scene, slightly turned), <c>logo</c> (small, in the top right corner) or <c>sticker</c>.
@@ -75,7 +126,7 @@ public static class OverlayFactory
     {
         var portrait = output.Height > output.Width;
         var aspect = width > 0 && height > 0 ? (double)width / height : 1.0;
-        role ??= kind == OverlayKind.Sticker ? "sticker" : kind == OverlayKind.Video ? "pip" : "photo";
+        role ??= kind == OverlayKind.Blur ? "blur" : kind == OverlayKind.Sticker ? "sticker" : kind == OverlayKind.Video ? "pip" : "photo";
         var item = new OverlayItem
         {
             Id = id,
@@ -101,6 +152,17 @@ public static class OverlayFactory
                     Fit = "contain",
                     Duration = 6,
                     Animation = new OverlayAnimation { In = "fade", InSeconds = 0.6, Out = "fade", OutSeconds = 0.6 },
+                };
+            case "blur":
+                return item with
+                {
+                    Width = portrait ? 0.3 : 0.16,
+                    Aspect = 1,
+                    X = 0.5,
+                    Y = portrait ? 0.4 : 0.42,
+                    Fit = "contain",
+                    Mask = new OverlayMask { Shape = "circle", Feather = 0.25 },
+                    Animation = new OverlayAnimation { In = "none", InSeconds = 0, Out = "none", OutSeconds = 0 },
                 };
             case "sticker":
                 return item with

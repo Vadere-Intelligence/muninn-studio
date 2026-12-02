@@ -8,6 +8,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { SelectRow } from '@/components/text/TextPanel';
 import { TrackSection } from '@/components/track/TrackSection';
+import { BlurPanel } from '@/components/overlay/BlurPanel';
 import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
 import { seconds1 } from '@/lib/edit';
@@ -196,6 +197,10 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
         ) : null}
       </Shell>
     );
+  }
+
+  if (item.kind === 'blur') {
+    return <BlurPanel session={session} item={item} clipStarts={clipStarts} filmSeconds={filmSeconds} time={time} onSelect={onSelect} onClose={onClose} onLive={onLive} />;
   }
 
   const edit = (change: Partial<OverlayItem>): void => session.edit((p) => patchOverlay(p, item.id, change), { kind: 'none' });

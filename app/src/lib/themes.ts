@@ -19,6 +19,8 @@ export interface ThemeInfo {
   captionTemplate: string;
   creditsTemplate: string;
   chapterCaptions: boolean;
+  /** Disc menu template the export dialog starts with for this theme. */
+  menuTemplate?: string;
 }
 
 let cache: Promise<ThemeInfo[]> | null = null;

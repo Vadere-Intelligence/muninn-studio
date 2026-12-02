@@ -43,6 +43,8 @@ export interface PlanClip {
   miniMap?: PlanMiniMap | null;
   /** The clip's own look (colour, filter, vignette, frame, crop, ...). The film-wide look is `RenderPlan.look`. */
   look?: Look | null;
+  /** 360 degree photos shown as a projection: a tiny planet, or a tiny planet that opens into a normal view. */
+  planet?: 'planet' | 'unfold' | null;
 }
 
 export interface MapStop {
@@ -103,7 +105,7 @@ export interface PlanCollage {
   cells: { asset: string; assetWidth: number; assetHeight: number }[];
 }
 
-export type OverlayKind = 'photo' | 'video' | 'sticker';
+export type OverlayKind = 'photo' | 'video' | 'sticker' | 'blur';
 export type OverlayBlend = 'normal' | 'multiply' | 'screen' | 'overlay';
 
 export interface OverlayMask {
@@ -161,6 +163,8 @@ export interface OverlayItem {
   focusX: number;
   focusY: number;
   zoom: number;
+  /** Blur overlays (`source` is `blur:soft` or `blur:mosaic`): how much is hidden, 0..1. */
+  strength?: number;
   radius: number;
   mask: OverlayMask;
   border: number;

@@ -21,7 +21,7 @@ import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt } from '@/lib/audio';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings, textItems } from '@/lib/text';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, startAt, type OverlayItem } from '@/lib/overlay';
@@ -194,6 +194,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const [rippleOn, setRippleOnState] = useState(() => readPref('muninn.ripple', 'on') !== 'off');
   const timelineRef = useRef<TimelineHandle>(null);
   const sceneClipboard = useRef<Clip[]>([]);
+  const sceneClipboardItems = useRef<SceneItems>({ texts: [], overlays: [] });
   const jumpStep = useRef({ at: 0, step: 1 });
   const setMode = useCallback((m: EditMode) => {
     setModeState(m);
@@ -385,6 +386,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     return found;
   }, [film.chapters, time]);
 
+  const currentOverlayIsBlur = selection?.type === 'overlay' && !!selection.id && overlayItems(film).find((o) => o.id === selection.id)?.kind === 'blur';
   const clipStartMap = useMemo(() => new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])), [plan, fps]);
 
   /** Shows a change of an overlay in the preview straight away (sliders and dragging); saving happens when the gesture ends. */
@@ -455,6 +457,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
     [session.project, whereNow, insertOverlay],
   );
 
+  const addBlur = useCallback(async () => {
+    try {
+      const item = await createOverlay(session.project, 'blur:soft', 'blur', whereNow());
+      insertOverlay(item);
+    } catch (e) {
+      toast.error('No se ha podido poner el difuminado', { description: errorMessage(e) });
+    }
+  }, [session.project, whereNow, insertOverlay]);
+
   const addPictureOnTop = useCallback(async () => {
     const files = await window.muninn.pickPhotos();
     const first = files[0];
@@ -478,13 +489,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
         setSelection({ type: 'text', id: null });
       } else if (kind === 'photo') {
         void addPictureOnTop();
+      } else if (kind === 'blur') {
+        void addBlur();
       } else if (kind === 'sticker') {
         setSelection({ type: 'overlay', id: null });
       } else {
         setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
       }
     },
-    [addPictureOnTop, film, selection, currentId],
+    [addPictureOnTop, addBlur, film, selection, currentId],
   );
 
   useEffect(() => {
@@ -657,6 +670,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
   const copyScenes = useCallback(() => {
     const ids = targetScenes();
     sceneClipboard.current = film.tracks.visual.filter((c) => ids.includes(c.id));
+    sceneClipboardItems.current = sceneItems(film, ids);
     if (sceneClipboard.current.length > 0) {
       toast(ids.length === 1 ? 'Escena copiada' : `${ids.length} escenas copiadas`);
     }
@@ -668,7 +682,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
       return;
     }
     const ids = targetScenes();
-    const done = pasteClips(session.project, sceneClipboard.current, ids[ids.length - 1] ?? null);
+    const done = pasteClips(session.project, sceneClipboard.current, ids[ids.length - 1] ?? null, sceneClipboardItems.current);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
   }, [targetScenes, session]);
@@ -890,7 +904,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, on
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
         <div className="flex items-center gap-2">
-          <AddMenu active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : 'sticker') : null} onPick={onAdd} />
+          <AddMenu active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
           <Tip label="Fotos que Muninn ha dejado fuera">
             <Button variant="outline" onClick={() => setExcludedOpen(true)}>
               <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}

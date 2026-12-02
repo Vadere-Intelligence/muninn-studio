@@ -68,6 +68,9 @@ public sealed record PlanClip
     /// <summary>Corner inset with the position along the GPX track (photos and videos).</summary>
     public PlanMiniMap? MiniMap { get; init; }
     public Look? Look { get; init; }
+
+    /// <summary>360° photos shown as a projection: <c>planet</c> (tiny planet) or <c>unfold</c> (tiny planet that opens into a normal view). Null = flat.</summary>
+    public string? Planet { get; init; }
 }
 
 /// <summary>A collage with its photos resolved to the files the renderer reads.</summary>

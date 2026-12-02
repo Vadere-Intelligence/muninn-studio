@@ -33,6 +33,7 @@ public sealed partial class AppMethods
             captionTemplate = t.CaptionTemplate,
             creditsTemplate = t.CreditsTemplate,
             chapterCaptions = t.ChapterCaptions,
+            menuTemplate = t.MenuTemplate,
         });
         return Task.FromResult<object?>(new { themes });
     }
