@@ -40,6 +40,8 @@ public sealed class LibraryAnalyzer : IDisposable
     private readonly AnalysisCache _cache;
     private PhotoAnalyzer? _photoAnalyzer;
     private VideoAnalyzer? _videoAnalyzer;
+    private readonly object _runGate = new();
+    private bool _disposed;
 
     public LibraryAnalyzer(AnalysisOptions? options = null)
     {
@@ -63,6 +65,16 @@ public sealed class LibraryAnalyzer : IDisposable
     public static readonly string[] VideoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".3gp" };
 
     public AnalysisDocument Analyze(string mediaDir)
+    {
+        // Dispose waits on this lock, so the models are never released while a run still has threads inside them.
+        lock (_runGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return AnalyzeCore(mediaDir);
+        }
+    }
+
+    private AnalysisDocument AnalyzeCore(string mediaDir)
     {
         var sw = Stopwatch.StartNew();
         var root = Path.GetFullPath(mediaDir);
@@ -153,102 +165,30 @@ public sealed class LibraryAnalyzer : IDisposable
         Progress?.Invoke(new AnalysisProgress("photos", 0, todo.Count, null));
         if (todo.Count > 0)
         {
-            // Decoding and the small models (CPU threads) feed the CLIP/aesthetic model (GPU) through a bounded channel: the GPU never waits for a
-            // chunk to finish and memory is capped at Parallelism photos being decoded plus the queue (each queued photo holds one 224x224 tensor).
-            var queue = Channel.CreateBounded<PhotoAnalyzer.Prepared>(new BoundedChannelOptions(Math.Max(_options.ClipBatch * 2, 32))
-            {
-                FullMode = BoundedChannelFullMode.Wait,
-                SingleReader = true,
-            });
-            var producer = Task.Run(() =>
-            {
-                try
+            RunPhotoPipeline(
+                todo,
+                f => Photos.Prepare(f, hashes[f]),
+                (f, ex) =>
                 {
-                    Parallel.ForEach(todo, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
+                    errors.Add($"{f}: {ex.Message}");
+                    Interlocked.Increment(ref analysed);
+                },
+                batch =>
+                {
+                    Photos.Encode(batch);
+                    foreach (var p in batch)
                     {
-                        PhotoAnalyzer.Prepared prepared;
-                        try
-                        {
-                            prepared = Photos.Prepare(f, hashes[f]);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            errors.Add($"{f}: {ex.Message}");
-                            Interlocked.Increment(ref analysed);
-                            return;
-                        }
-
-                        queue.Writer.WriteAsync(prepared, CancellationToken).AsTask().GetAwaiter().GetResult();
-                    });
-                    queue.Writer.TryComplete();
-                }
-                catch (Exception ex)
-                {
-                    queue.Writer.TryComplete(ex);
-                }
-            });
-
-            var batch = new List<PhotoAnalyzer.Prepared>(_options.ClipBatch);
-            void Flush()
-            {
-                if (batch.Count == 0)
-                {
-                    return;
-                }
-
-                Photos.Encode(batch);
-                foreach (var p in batch)
-                {
-                    raws[p.Path] = p.Raw;
-                    _cache.PutPhoto(p.Raw);
-                }
-
-                var n = Interlocked.Add(ref analysed, batch.Count);
-                Progress?.Invoke(new AnalysisProgress("photos", n, todo.Count, batch[^1].Path));
-                if (n % 256 < batch.Count)
-                {
-                    Log?.Invoke($"  photos {n}/{todo.Count}");
-                }
-
-                batch.Clear();
-            }
-
-            var reader = queue.Reader;
-            while (true)
-            {
-                // a partial batch is encoded when nothing new arrives for a moment (so progress never stalls), otherwise batches fill up
-                bool more;
-                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken))
-                {
-                    wait.CancelAfter(batch.Count > 0 ? 250 : Timeout.Infinite);
-                    try
-                    {
-                        more = reader.WaitToReadAsync(wait.Token).AsTask().GetAwaiter().GetResult();
+                        raws[p.Path] = p.Raw;
+                        _cache.PutPhoto(p.Raw);
                     }
-                    catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested)
+
+                    var n = Interlocked.Add(ref analysed, batch.Count);
+                    Progress?.Invoke(new AnalysisProgress("photos", n, todo.Count, batch[^1].Path));
+                    if (n % 256 < batch.Count)
                     {
-                        Flush();
-                        continue;
+                        Log?.Invoke($"  photos {n}/{todo.Count}");
                     }
-                }
-
-                if (!more)
-                {
-                    break;
-                }
-
-                while (reader.TryRead(out var item))
-                {
-                    batch.Add(item);
-                    if (batch.Count >= _options.ClipBatch)
-                    {
-                        Flush();
-                    }
-                }
-            }
-
-            Flush();
-            producer.GetAwaiter().GetResult();
+                });
         }
 
         swPhotos.Stop();
@@ -498,7 +438,129 @@ public sealed class LibraryAnalyzer : IDisposable
 
     public void Dispose()
     {
-        _videoAnalyzer?.Dispose();
-        _photoAnalyzer?.Dispose();
+        lock (_runGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _videoAnalyzer?.Dispose();
+            _photoAnalyzer?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Decoding and the small models (CPU threads) feed the CLIP/aesthetic model (GPU) through a bounded channel: the GPU never waits for a
+    /// chunk to finish and memory is capped at Parallelism photos being decoded plus the queue (each queued photo holds one 224x224 tensor).
+    /// Never returns (or throws) while a worker thread is still inside <paramref name="prepare"/>: on cancellation or when
+    /// <paramref name="processBatch"/> throws, the workers are stopped and awaited first, so the caller can dispose the models safely (BE-02).
+    /// </summary>
+    internal void RunPhotoPipeline(
+        IReadOnlyList<string> todo,
+        Func<string, PhotoAnalyzer.Prepared> prepare,
+        Action<string, Exception> onPrepareFailed,
+        Action<List<PhotoAnalyzer.Prepared>> processBatch)
+    {
+        var queue = Channel.CreateBounded<PhotoAnalyzer.Prepared>(new BoundedChannelOptions(Math.Max(_options.ClipBatch * 2, 32))
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+        });
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        var token = stop.Token;
+        var producer = Task.Run(() =>
+        {
+            try
+            {
+                Parallel.ForEach(todo, new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = token }, f =>
+                {
+                    PhotoAnalyzer.Prepared prepared;
+                    try
+                    {
+                        prepared = prepare(f);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        onPrepareFailed(f, ex);
+                        return;
+                    }
+
+                    queue.Writer.WriteAsync(prepared, token).AsTask().GetAwaiter().GetResult();
+                });
+                queue.Writer.TryComplete();
+            }
+            catch (Exception ex)
+            {
+                queue.Writer.TryComplete(ex);
+            }
+        });
+
+        try
+        {
+            var batch = new List<PhotoAnalyzer.Prepared>(_options.ClipBatch);
+            void Flush()
+            {
+                if (batch.Count == 0)
+                {
+                    return;
+                }
+
+                processBatch(batch);
+                batch.Clear();
+            }
+
+            var reader = queue.Reader;
+            while (true)
+            {
+                // a partial batch is encoded when nothing new arrives for a moment (so progress never stalls), otherwise batches fill up
+                bool more;
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken))
+                {
+                    wait.CancelAfter(batch.Count > 0 ? 250 : Timeout.Infinite);
+                    try
+                    {
+                        more = reader.WaitToReadAsync(wait.Token).AsTask().GetAwaiter().GetResult();
+                    }
+                    catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested)
+                    {
+                        Flush();
+                        continue;
+                    }
+                }
+
+                if (!more)
+                {
+                    break;
+                }
+
+                while (reader.TryRead(out var item))
+                {
+                    batch.Add(item);
+                    if (batch.Count >= _options.ClipBatch)
+                    {
+                        Flush();
+                    }
+                }
+            }
+
+            Flush();
+        }
+        finally
+        {
+            // normal end, cancellation or a failing encoder: stop the workers (also those blocked writing to a queue nobody reads) and wait for them
+            stop.Cancel();
+            queue.Writer.TryComplete();
+            try
+            {
+                producer.GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // the producer never throws (it completes the channel with its error); whatever the consumer is propagating wins
+            }
+        }
+
     }
 }

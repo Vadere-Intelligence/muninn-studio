@@ -6,6 +6,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Muninn.Analysis.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
