@@ -110,10 +110,21 @@ public static class AvchdBuilder
 
         var volume = ObdaProject.SafeName(title).ToUpperInvariant();
         volume = volume.Length > 32 ? volume[..32] : volume;
-        var args = iso.EndsWith("xorriso", StringComparison.Ordinal)
-            ? new List<string> { "-as", "mkisofs", "-udf", "-V", volume, "-o", isoPath, folder }
-            : new List<string> { "-udf", "-V", volume, "-o", isoPath, folder };
+        var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal);
+        var limited = !isXorriso && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
+        if (isXorriso)
+        {
+            warnings.Add("La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.");
+        }
+
+        var args = IsoArgs(iso, limited, volume, isoPath, folder);
         await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
+        var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        if (new FileInfo(isoPath).Length < folderBytes)
+        {
+            File.Delete(isoPath);
+            throw new InvalidOperationException("La imagen del disco ha salido más pequeña que sus archivos: la herramienta ha dejado fuera alguno (por ejemplo, un vídeo de más de 4 GB). No se ha guardado.");
+        }
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
 
@@ -136,6 +147,37 @@ public static class AvchdBuilder
         }
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings);
+    }
+
+    /// <summary>ISO arguments for an AVCHD folder. UDF and ISO level 3 let one .m2ts go past 4 GiB; genisoimage also needs <c>-allow-limited-size</c> for that (cdrtools mkisofs does not know the flag and xorriso has no UDF).</summary>
+    public static List<string> IsoArgs(string isoTool, bool allowLimitedSize, string volume, string isoPath, string folder)
+    {
+        if (isoTool.EndsWith("xorriso", StringComparison.Ordinal))
+        {
+            return new List<string> { "-as", "mkisofs", "-iso-level", "3", "-V", volume, "-o", isoPath, folder };
+        }
+
+        var args = new List<string> { "-udf", "-iso-level", "3" };
+        if (allowLimitedSize)
+        {
+            args.Add("-allow-limited-size");
+        }
+
+        args.AddRange(new[] { "-V", volume, "-o", isoPath, folder });
+        return args;
+    }
+
+    private static async Task<bool> SupportsAllowLimitedSizeAsync(string isoTool, CancellationToken ct)
+    {
+        try
+        {
+            var help = await ProcessRunner.RunAsync(isoTool, new[] { "-help" }, cancellationToken: ct).ConfigureAwait(false);
+            return (help.StdOut + help.StdErr).Contains("allow-limited-size", StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            return false;
+        }
     }
 
     private static string? FindIsoTool()
