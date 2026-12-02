@@ -272,8 +272,8 @@ if (want('vehicles')) {
   const spec = readProject().films[0].tracks.visual.find((c) => c.kind === 'map').map;
   check(spec.transport === 'van' && spec.color === '#2b6fd6' && spec.vehicles?.[0] === 'plane', 'vehicle, colour and per-leg vehicle are saved');
   // every vehicle once, at a legible moment, to see the icons in the film
-  for (const id of ['Moto', 'Bicicleta', 'Autocaravana', 'Tren', 'A pie', 'Crucero', 'Helicóptero', 'Clásico', '4x4', 'Autobús', 'Velero']) {
-    await page.getByRole('radio', { name: id, exact: true }).click();
+  for (const id of ['Moto', 'Bicicleta', 'Autocaravana', 'Tren', 'A pie', 'Crucero', 'Helicóptero', 'Antiguo', '4x4', 'Autobús', 'Velero']) {
+    await page.getByRole('radiogroup', { name: 'Vehículo' }).first().getByRole('radio', { name: id, exact: true }).click();
     await page.waitForTimeout(500);
     await seek(page, at(0.5));
     await s.shot(`15-vehicle-${id.replace(/\W/g, '')}-1280x720`);

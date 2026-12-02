@@ -58,7 +58,7 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'classic',
-    label: 'Clásico',
+    label: 'Antiguo',
     view: 'side',
     parts: parts(
       { d: 'M-0.98 0.34Q-1.0 0.04-0.84 0.0L-0.55-0.02Q-0.46-0.45-0.12-0.47Q0.2-0.47 0.34-0.08L0.78-0.02Q0.98 0.0 0.98 0.2V0.36Q0.98 0.4 0.92 0.4H-0.92Q-0.98 0.4-0.98 0.34Z', role: 'body' },
