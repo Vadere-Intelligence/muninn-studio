@@ -16,7 +16,8 @@ const WRITES: Record<string, (params: Record<string, unknown>) => unknown[]> = {
 
 /**
  * The UI may only make the server write where the user said so: a path chosen in a save dialog (or a file next to it, e.g. the disc
- * artwork beside the ISO), inside a folder chosen to write into, inside the projects folder, or over a project file it opened.
+ * artwork beside the ISO), inside a folder chosen to write into, inside the projects folder or the app's cache, or over a project file
+ * it opened.
  * A bug or an injection in the UI then cannot overwrite arbitrary files of the user.
  */
 export class OutputGuard {

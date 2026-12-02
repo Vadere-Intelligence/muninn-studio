@@ -30,8 +30,9 @@ const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.wma']);
 let mainWindow: BrowserWindow | null = null;
 let rpc: RpcClient | null = null;
-/** Where the UI may make the server write (see OutputGuard). */
+/** Where the UI may make the server write (see OutputGuard). The app's own cache always (e.g. the poster of the final screen). */
 const outputs = new OutputGuard();
+outputs.allowFolder(cacheDir);
 /** A recording larger than this is refused (about 8 hours of voice in Opus). */
 const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
 /** Hooks for the e2e battery and the review scripts (window.__muninn): never in the packaged app unless asked for. */
