@@ -97,7 +97,10 @@ public sealed class DispatcherTests : IDisposable
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":2,"method":"test.echo","params":{"value":"still alive"}}""");
         var sent = Sent();
         Assert.Equal(-32000, sent[0]["error"]!["code"]!.GetValue<int>());
-        Assert.Equal("boom", sent[0]["error"]!["message"]!.GetValue<string>());
+        // people read a Spanish sentence; the technical text travels in data.detail
+        Assert.Equal(ErrorCatalog.Message(ErrorCatalog.Internal), sent[0]["error"]!["message"]!.GetValue<string>());
+        Assert.Equal("internal", sent[0]["error"]!["data"]!["code"]!.GetValue<string>());
+        Assert.Contains("boom", sent[0]["error"]!["data"]!["detail"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("still alive", sent[1]["result"]!["echo"]!.GetValue<string>());
     }
 
@@ -162,13 +165,15 @@ public sealed class DispatcherTests : IDisposable
     public async Task New_project_rejects_a_missing_folder_and_a_folder_without_media()
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.new","params":{"mediaFolder":"/no/such/folder","songs":["/a.mp3"]}}""");
-        Directory.CreateDirectory(_dir);
-        var dir = JsonSerializer.Serialize(_dir);
+        var empty = Path.Combine(_dir, "empty");
+        Directory.CreateDirectory(empty);
+        var dir = JsonSerializer.Serialize(empty);
         await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"project.new\",\"params\":{\"mediaFolder\":" + dir + ",\"songs\":[]}}");
-        var sent = Sent();
-        Assert.Equal(-32602, sent.First(m => m["id"]?.GetValue<int>() == 1)["error"]!["code"]!.GetValue<int>());
-        // no songs is allowed now (a film without music); the empty folder is what stops it
-        Assert.Contains("No photos or videos", sent.First(m => m["id"]?.GetValue<int>() == 2)["error"]!["message"]!.GetValue<string>());
+        var sent = Sent().OrderBy(m => m["id"]!.GetValue<int>()).ToList();
+        Assert.Equal(-32602, sent[0]["error"]!["code"]!.GetValue<int>());
+        Assert.Equal("folder-missing", sent[0]["error"]!["data"]!["code"]!.GetValue<string>());
+        Assert.Equal("no-media", sent[1]["error"]!["data"]!["code"]!.GetValue<string>());
+        Assert.Equal("En esa carpeta no hay fotos ni vídeos. Elige otra.", sent[1]["error"]!["message"]!.GetValue<string>());
     }
 
     [Fact]

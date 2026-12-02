@@ -160,7 +160,7 @@ public sealed partial class AppMethods
         }
         catch (InvalidOperationException ex)
         {
-            throw new RpcException(-32000, "No se ha podido crear: " + ex.Message.Split('\n')[0]);
+            throw ErrorCatalog.Translate(ex);
         }
         finally
         {

@@ -67,7 +67,7 @@ public sealed partial class AppMethods
             {
                 if (!File.Exists(r.Path))
                 {
-                    throw new RpcException(-32602, $"The project file does not exist: {r.Path}");
+                    throw ErrorCatalog.Error(ErrorCatalog.ProjectMissing, r.Path, rpcCode: -32602);
                 }
 
                 try
@@ -76,7 +76,7 @@ public sealed partial class AppMethods
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException)
                 {
-                    throw new RpcException(-32000, "This is not a valid Muninn project: " + ex.Message);
+                    throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, r.Path, ex.Message);
                 }
             }
             else
@@ -196,7 +196,7 @@ public sealed partial class AppMethods
         {
             if (_disc is not null)
             {
-                throw new RpcException(-32000, "A disc is already being created.");
+                throw ErrorCatalog.Error(ErrorCatalog.DiscBusy);
             }
 
             _disc = cts;

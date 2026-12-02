@@ -185,21 +185,22 @@ public sealed class RpcDispatcher
         {
             if (hasId)
             {
-                SendError(idNode, -32800, "Cancelled.");
-            }
-        }
-        catch (RpcException ex)
-        {
-            if (hasId)
-            {
-                SendError(idNode, ex.Code, ex.Message, ex.Data);
+                SendError(idNode, -32800, ErrorCatalog.Message(ErrorCatalog.Cancelled), new ErrorData(ErrorCatalog.Cancelled, null, null, null));
             }
         }
         catch (Exception ex)
         {
+            // Every failure leaves with a catalogue code and a sentence for people; the technical text goes to the log and to data.detail.
+            var error = ErrorCatalog.Translate(ex);
+            var data = error.Data as ErrorData;
+            if (ex is not RpcException || data?.Detail is not null || error.Code != -32602)
+            {
+                ServerLog.Write($"{method} failed [{data?.Code}] {error.Message}", data?.Detail, ex is RpcException ? null : ex);
+            }
+
             if (hasId)
             {
-                SendError(idNode, -32000, ex.Message, new { type = ex.GetType().Name });
+                SendError(idNode, error.Code, error.Message, data is null ? error.Data : data with { LogFile = ServerLog.Path });
             }
         }
         finally
@@ -211,6 +212,26 @@ public sealed class RpcDispatcher
                     _inFlight.Remove(key);
                 }
             }
+        }
+    }
+
+    /// <summary>Cancels every request in flight (the client has gone: nothing should keep working for nobody).</summary>
+    public int CancelAll()
+    {
+        lock (_lock)
+        {
+            foreach (var cts in _inFlight.Values)
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+
+            return _inFlight.Count;
         }
     }
 
