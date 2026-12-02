@@ -21,7 +21,64 @@ public static class ProjectJson
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower));
+        options.Converters.Add(new FiniteDoubleConverter());
+        options.Converters.Add(new FiniteNullableDoubleConverter());
+        options.Converters.Add(new FiniteFloatConverter());
         return options;
+    }
+
+    /// <summary>
+    /// A number that is not finite (an EXIF fraction with a zero denominator, a division by an empty duration) must never make a whole reply or a save fail:
+    /// it is written as 0, and as null where the value may be missing.
+    /// </summary>
+    public sealed class FiniteDoubleConverter : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return reader.GetDouble();
+        }
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            writer.WriteNumberValue(double.IsFinite(value) ? value : 0);
+        }
+    }
+
+    /// <inheritdoc cref="FiniteDoubleConverter"/>
+    public sealed class FiniteNullableDoubleConverter : JsonConverter<double?>
+    {
+        public override bool HandleNull => true;
+
+        public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return reader.TokenType == JsonTokenType.Null ? null : reader.GetDouble();
+        }
+
+        public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+        {
+            if (value is { } v && double.IsFinite(v))
+            {
+                writer.WriteNumberValue(v);
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
+
+    /// <inheritdoc cref="FiniteDoubleConverter"/>
+    public sealed class FiniteFloatConverter : JsonConverter<float>
+    {
+        public override float Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return reader.GetSingle();
+        }
+
+        public override void Write(Utf8JsonWriter writer, float value, JsonSerializerOptions options)
+        {
+            writer.WriteNumberValue(float.IsFinite(value) ? value : 0);
+        }
     }
 
     public static string Serialize<T>(T value)
@@ -721,25 +778,15 @@ public sealed record Project
     public OutputSettings Output { get; init; } = new();
     public List<Film> Films { get; init; } = new();
 
+    /// <summary>Reads a project file (see <see cref="ProjectStore"/>: relative paths resolved, absurd values brought into range).</summary>
     public static Project Load(string path)
     {
-        var project = ProjectJson.Deserialize<Project>(File.ReadAllText(path));
-        if (project.Version != CurrentVersion)
-        {
-            throw new InvalidDataException($"Unsupported project version {project.Version} (expected {CurrentVersion}).");
-        }
-
-        return project;
+        return ProjectStore.Load(path);
     }
 
+    /// <summary>Writes the project atomically, keeping a backup of the previous version (see <see cref="ProjectStore"/>).</summary>
     public void Save(string path)
     {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrEmpty(dir))
-        {
-            Directory.CreateDirectory(dir);
-        }
-
-        File.WriteAllText(path, ProjectJson.Serialize(this));
+        ProjectStore.Save(this, path);
     }
 }

@@ -51,7 +51,7 @@ public sealed record RenderParams(Project Project, string Out, string Resolution
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
-public sealed record RenderReply(string VideoPath, string ChaptersPath, double Seconds, double Fps);
+public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps);
 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
 public sealed partial class AppMethods
@@ -100,6 +100,7 @@ public sealed partial class AppMethods
         RegisterAudio(rpc);
         RegisterTracking(rpc);
         RegisterLibrary(rpc);
+        RegisterFiles(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }
 
@@ -130,9 +131,15 @@ public sealed partial class AppMethods
         var p = ctx.Get<NewProjectParams>();
         if (!Directory.Exists(p.MediaFolder))
         {
-            throw new RpcException(-32602, $"The media folder does not exist: {p.MediaFolder}");
+            throw ErrorCatalog.Error(ErrorCatalog.MissingFolder, p.MediaFolder, rpcCode: -32602);
         }
 
+        if (!MediaProbe.FindMedia(p.MediaFolder).Any())
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.NoMedia, p.MediaFolder);
+        }
+
+        // No songs is allowed (a film with the videos' own sound, at the style's fixed pace); songs that cannot be read are skipped and listed.
         var request = new AutoRequest
         {
             MediaFolder = p.MediaFolder,
@@ -149,12 +156,38 @@ public sealed partial class AppMethods
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };
-        var project = await AutoMontage.BuildAsync(
+        var result = await AutoMontage.BuildWithReportAsync(
             request,
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
             line => ctx.Notify("log", new { requestId = ctx.Id, line }),
             ctx.Cancellation).ConfigureAwait(false);
-        return Reply(project);
+        var project = result.Project;
+        foreach (var s in result.Skipped)
+        {
+            ServerLog.Write($"project.new skipped [{s.Reason}] {s.File}", s.Detail);
+        }
+
+        return new { project, plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), skipped = SkippedReply(result.Skipped) };
+    }
+
+    /// <summary>The files a new film had to leave out, with the reason id and a sentence for people («No se pudieron usar N archivos»).</summary>
+    internal static List<object> SkippedReply(IEnumerable<SkippedMedia> skipped)
+    {
+        return skipped.Select(s => (object)new { file = s.File, name = Path.GetFileName(s.File), reason = s.Reason, message = SkippedMessage(s.Reason) }).ToList();
+    }
+
+    internal static string SkippedMessage(string reason)
+    {
+        return reason switch
+        {
+            UnusableMediaException.Empty => "está vacío",
+            UnusableMediaException.AudioOnly => "solo tiene sonido: puedes añadirlo como canción",
+            UnusableMediaException.TooShort => "dura demasiado poco",
+            SkippedMedia.Missing => "ya no está en la carpeta",
+            SkippedMedia.UnreadableSong => "la canción está dañada o no se puede leer",
+            SkippedMedia.MissingSong => "no encuentro la canción",
+            _ => "está dañado o no es una foto ni un vídeo",
+        };
     }
 
     private Task<object?> OpenProject(RpcContext ctx)
@@ -162,22 +195,41 @@ public sealed partial class AppMethods
         var p = ctx.Get<PathParams>();
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32602, $"The project file does not exist: {p.Path}");
+            throw ErrorCatalog.Error(ErrorCatalog.ProjectMissing, p.Path, rpcCode: -32602);
         }
 
+        LoadedProject loaded;
         try
         {
-            return Task.FromResult<object?>(Reply(Project.Load(p.Path)));
+            // a project cut short by a power failure or a full disk opens from its newest backup
+            loaded = ProjectStore.LoadWithRecovery(p.Path);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
         {
-            throw new RpcException(-32000, "This is not a valid Muninn project: " + ex.Message);
+            throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, p.Path, ex.Message);
         }
+
+        AcquireProjectLock(p.Path);
+        var project = loaded.Project;
+        if (loaded.RecoveredFrom is not null)
+        {
+            ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
+        }
+
+        return Task.FromResult<object?>(new
+        {
+            project,
+            plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
+            missing = MediaGuard.Missing(project),
+            recoveredFrom = loaded.RecoveredFrom,
+            notice = loaded.RecoveredFrom is null ? null : "El proyecto estaba dañado y se ha abierto la última copia de seguridad. Revisa los últimos cambios.",
+        });
     }
 
     private Task<object?> SaveProject(RpcContext ctx)
     {
         var p = ctx.Get<SaveParams>();
+        AcquireProjectLock(p.Path);
         p.Project.Save(p.Path);
         return Task.FromResult<object?>(new { path = Path.GetFullPath(p.Path) });
     }
@@ -206,11 +258,11 @@ public sealed partial class AppMethods
         var photos = StartPhotoJob(result.PendingPhotos ?? Array.Empty<Clip>(), p.Project.Output);
         if (result.AudioReady)
         {
-            return new { plan = result.Plan, audio = result.AudioPath, audioPending = (string?)null, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count };
+            return new { plan = result.Plan, audio = result.AudioPath, audioPending = (string?)null, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count, missing = result.Missing, unreadable = result.Unreadable };
         }
 
-        StartAudioJob(film, result.Plan, result.AudioPath!);
-        return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count };
+        StartAudioJob(await MediaGuard.PlayableAsync(film, result.Missing, _cacheDir, ctx.Cancellation).ConfigureAwait(false), result.Plan, result.AudioPath!);
+        return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count, missing = result.Missing, unreadable = result.Unreadable };
     }
 
     private readonly Dictionary<string, (Task<int> Task, CancellationTokenSource Cts)> _photoJobs = new(StringComparer.Ordinal);
@@ -414,12 +466,13 @@ public sealed partial class AppMethods
         {
             if (_render is not null)
             {
-                throw new RpcException(-32000, "A render is already running.");
+                throw ErrorCatalog.Error(ErrorCatalog.RenderBusy);
             }
 
             _render = cts;
         }
 
+        string? workDir = null;
         try
         {
             if (p.Codec is not ("h264" or "hevc"))
@@ -480,8 +533,12 @@ public sealed partial class AppMethods
                 ctx.Notify("log", new { requestId = ctx.Id, line = warning });
             }
 
+            CheckWritable(p.Out);
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
-            var options = new RenderOptions { OutputPath = p.Out, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
+
+            // Intermediate files go to the app cache and are removed afterwards: the person's folder only ever gets the film.
+            workDir = Path.Combine(_cacheDir, "render-work", Guid.NewGuid().ToString("N"));
+            var options = new RenderOptions { OutputPath = p.Out, WorkDir = workDir, ChaptersBesideVideo = false, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
             void Log(string line)
             {
                 var n = NormalisedLine.Match(line);
@@ -506,7 +563,7 @@ public sealed partial class AppMethods
             var r = results[0];
             ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "done", done = 1, total = 1 });
             var video = r.VideoPath ?? throw new InvalidOperationException("The render produced no file.");
-            return new RenderReply(video, Path.ChangeExtension(video, ".chapters.json"), r.RenderSeconds, r.RenderFps);
+            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps);
         }
         finally
         {
@@ -514,6 +571,8 @@ public sealed partial class AppMethods
             {
                 _render = null;
             }
+
+            DeleteQuietly(workDir);
         }
     }
 

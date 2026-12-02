@@ -1,0 +1,254 @@
+using System.Text;
+using System.Text.Json;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+using Muninn.Core.Pipeline;
+
+namespace Muninn.Server;
+
+public sealed record RelinkParams(Project Project, string Folder, bool IncludePlan = true);
+
+/// <summary>
+/// Project files and the files they point at: one window per project (a lock file next to it), finding moved photos again («Buscar archivos») and checking
+/// that an export can be written before drawing a single frame.
+/// </summary>
+public sealed partial class AppMethods
+{
+    /// <summary>The AppMethods of this process that are alive (a lock written by one of them is held while it lives).</summary>
+    private static readonly HashSet<string> LiveInstances = new(StringComparer.Ordinal);
+
+    private readonly string _instance = Guid.NewGuid().ToString("N");
+    private readonly object _lockGate = new();
+    private string? _lockedProject;
+
+    private void RegisterFiles(RpcDispatcher rpc)
+    {
+        lock (LiveInstances)
+        {
+            LiveInstances.Add(_instance);
+        }
+
+        rpc.Register("project.relink", Relink);
+        rpc.Register("project.missing", ListMissing);
+        rpc.Register("project.close", CloseProject);
+    }
+
+    /// <summary>Lock file of a project: <c>.&lt;name&gt;.lock</c> next to it.</summary>
+    public static string LockPathFor(string project)
+    {
+        var full = Path.GetFullPath(project);
+        return Path.Combine(Path.GetDirectoryName(full)!, "." + Path.GetFileName(full) + ".lock");
+    }
+
+    private sealed record LockOwner(int Pid, string Host, string Instance, DateTimeOffset Since);
+
+    /// <summary>
+    /// Takes the project for this window. Another Muninn that holds it (alive) makes this fail with <c>project-locked</c>; a lock left by a Muninn that
+    /// crashed is taken over. A folder where nothing can be written (read-only) simply goes without a lock.
+    /// </summary>
+    internal void AcquireProjectLock(string project)
+    {
+        var full = Path.GetFullPath(project);
+        lock (_lockGate)
+        {
+            if (_lockedProject == full)
+            {
+                return;
+            }
+
+            var lockPath = LockPathFor(full);
+            if (ReadLock(lockPath) is { } owner && owner.Instance != _instance && IsAlive(owner))
+            {
+                throw ErrorCatalog.Error(ErrorCatalog.ProjectLocked, full, $"Locked by process {owner.Pid} on {owner.Host} since {owner.Since:O}.");
+            }
+
+            try
+            {
+                var temp = lockPath + "." + Environment.ProcessId + ".tmp";
+                File.WriteAllText(temp, JsonSerializer.Serialize(new LockOwner(Environment.ProcessId, Environment.MachineName, _instance, DateTimeOffset.Now)), new UTF8Encoding(false));
+                File.Move(temp, lockPath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // read-only folder or disk: the project can still be opened, only without protection against a second window
+            }
+
+            ReleaseCurrentLock();
+            _lockedProject = full;
+        }
+    }
+
+    /// <summary>Lets go of every project lock of this server (it is closing).</summary>
+    public void ReleaseLocks()
+    {
+        lock (_lockGate)
+        {
+            ReleaseCurrentLock();
+        }
+
+        lock (LiveInstances)
+        {
+            LiveInstances.Remove(_instance);
+        }
+    }
+
+    private void ReleaseCurrentLock()
+    {
+        if (_lockedProject is null)
+        {
+            return;
+        }
+
+        var lockPath = LockPathFor(_lockedProject);
+        try
+        {
+            if (ReadLock(lockPath) is { } owner && owner.Instance == _instance)
+            {
+                File.Delete(lockPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        _lockedProject = null;
+    }
+
+    private static LockOwner? ReadLock(string lockPath)
+    {
+        try
+        {
+            return File.Exists(lockPath) ? JsonSerializer.Deserialize<LockOwner>(File.ReadAllText(lockPath)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether the Muninn that wrote a lock is still running (same process: that instance is alive; another process: it exists and is a Muninn server).</summary>
+    private static bool IsAlive(LockOwner owner)
+    {
+        if (!string.Equals(owner.Host, Environment.MachineName, StringComparison.Ordinal))
+        {
+            // another computer on a shared folder: trust a recent lock
+            return DateTimeOffset.Now - owner.Since < TimeSpan.FromHours(12);
+        }
+
+        if (owner.Pid == Environment.ProcessId)
+        {
+            lock (LiveInstances)
+            {
+                return LiveInstances.Contains(owner.Instance);
+            }
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(owner.Pid);
+            if (process.HasExited)
+            {
+                return false;
+            }
+
+            var cmdline = $"/proc/{owner.Pid}/cmdline";
+            return !File.Exists(cmdline) || File.ReadAllText(cmdline).Contains("muninn", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private Task<object?> CloseProject(RpcContext ctx)
+    {
+        lock (_lockGate)
+        {
+            ReleaseCurrentLock();
+        }
+
+        return Task.FromResult<object?>(new { closed = true });
+    }
+
+    private static Task<object?> ListMissing(RpcContext ctx)
+    {
+        var p = ctx.Get<ProjectOnlyParams>();
+        return Task.FromResult<object?>(new { missing = MediaGuard.Missing(p.Project) });
+    }
+
+    /// <summary>
+    /// <c>project.relink</c> {project, folder}: looks for every missing file of the project inside the folder (and its subfolders) and points the project at
+    /// what it finds. Replies with the project, how many were found and what is still missing.
+    /// </summary>
+    private static Task<object?> Relink(RpcContext ctx)
+    {
+        var p = ctx.Get<RelinkParams>();
+        if (!Directory.Exists(p.Folder))
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.MissingFolder, p.Folder, rpcCode: -32602);
+        }
+
+        var missing = MediaGuard.Missing(p.Project);
+        var result = MediaRelinker.Find(missing, p.Folder);
+        var project = result.Found.Count == 0 ? p.Project : ProjectStore.MapPaths(p.Project, path => result.Found.TryGetValue(path, out var moved) ? moved : path);
+        var still = MediaGuard.Missing(project);
+        object reply = p.IncludePlan
+            ? new { project, plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), relinked = result.Found.Count, missing = still }
+            : new { project, relinked = result.Found.Count, missing = still };
+        return Task.FromResult<object?>(reply);
+    }
+
+    /// <summary>Removes a work folder of the cache, ignoring what cannot be removed.</summary>
+    internal static void DeleteQuietly(string? dir)
+    {
+        if (dir is null || !Directory.Exists(dir))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"could not remove {dir}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Before an export starts: the folder exists and can be written, and the name fits the file system (255 bytes). A long render that fails at the very end
+    /// because of the name or the permissions wastes the whole render.
+    /// </summary>
+    internal static void CheckWritable(string output)
+    {
+        var full = Path.GetFullPath(output);
+        var name = Path.GetFileName(full);
+        if (Encoding.UTF8.GetByteCount(name) > 255)
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.NameTooLong, full);
+        }
+
+        var dir = Path.GetDirectoryName(full)!;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".muninn-write-test-{Environment.ProcessId}-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, string.Empty);
+            File.Delete(probe);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.CannotWrite, dir, ex.Message);
+        }
+        catch (IOException ex) when (ex.Message.Contains("No space left", StringComparison.OrdinalIgnoreCase))
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.DiskFull, dir, ex.Message);
+        }
+        catch (IOException ex) when (ex.Message.Contains("Read-only", StringComparison.OrdinalIgnoreCase))
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.CannotWrite, dir, ex.Message);
+        }
+    }
+}
+

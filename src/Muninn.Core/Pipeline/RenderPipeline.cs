@@ -40,6 +40,9 @@ public sealed record RenderOptions
     public double PreviewFraction { get; init; } = 0.5;
     public bool KeepWork { get; init; }
 
+    /// <summary>Write <c>&lt;film&gt;.chapters.json</c> next to the video (the CLI and the disc step read it). False keeps it in the work folder.</summary>
+    public bool ChaptersBesideVideo { get; init; } = true;
+
     /// <summary>AI upscaler for small photos (null or unavailable: photos are used as they are).</summary>
     public IPhotoEnhancer? PhotoEnhancer { get; init; } = PhotoEnhancers.Default;
 
@@ -72,6 +75,18 @@ public static class RenderPipeline
         if (films.Count == 0)
         {
             throw new InvalidOperationException("The project has no film to render.");
+        }
+
+        // Every file must be there before anything is drawn: finding a missing song at the end of a long render wastes the whole render.
+        var missing = films.SelectMany(MediaGuard.Missing).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            throw new MissingMediaException(missing);
+        }
+
+        foreach (var film in films)
+        {
+            await MediaGuard.EnsureSilentTracksAsync(film, cancellationToken).ConfigureAwait(false);
         }
 
         var results = new List<RenderResult>();
@@ -225,8 +240,8 @@ public static class RenderPipeline
 
         subtitles.Cleanup();
 
-        // 4. chapters.json for the Blu-ray step.
-        var chaptersPath = System.IO.Path.ChangeExtension(outputFull, ".chapters.json");
+        // 4. chapters.json for the Blu-ray step (next to the video, or in the work folder when only the film should land in the person's folder).
+        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{film.Id}.chapters.json");
         File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
         log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
 

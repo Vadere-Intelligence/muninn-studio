@@ -13,7 +13,14 @@ namespace Muninn.Core.Pipeline;
 /// <param name="AudioPath">Where the mixed audio is (or will be). Always set.</param>
 /// <param name="AudioReady">False when the mix was deferred (<c>deferAudio</c>) and has not been built yet: call <see cref="PreviewBuilder.EnsureAudioAsync"/>.</param>
 /// <param name="PendingPhotos">Photos whose look asks for restoration or colour and whose processed picture is not ready yet: the plan shows them as they are and the caller runs <see cref="PhotoPipeline.BuildPreviewAsync"/> for each, then builds the preview again.</param>
-public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails, bool AudioReady = true, IReadOnlyList<Clip>? PendingPhotos = null);
+public sealed record PreviewResult(RenderPlan Plan, string? AudioPath, IReadOnlyDictionary<string, string> Thumbnails, bool AudioReady = true, IReadOnlyList<Clip>? PendingPhotos = null)
+{
+    /// <summary>Files of the film that do not exist (shown as a «Falta el archivo» card).</summary>
+    public IReadOnlyList<string> Missing { get; init; } = Array.Empty<string>();
+
+    /// <summary>Files that exist but could not be decoded (shown as the same card).</summary>
+    public IReadOnlyList<string> Unreadable { get; init; } = Array.Empty<string>();
+}
 
 public sealed record PreviewProgress(string Stage, int Done, int Total, string? Current);
 
@@ -42,6 +49,11 @@ public static class PreviewBuilder
     /// <param name="deferAudio">Do not wait for a new mix: when it is not cached the result says so (<see cref="PreviewResult.AudioReady"/>) and the caller builds it in the background.</param>
     public static async Task<PreviewResult> BuildAsync(Film film, OutputSettings output, int previewWidth, string cacheDir, Action<PreviewProgress>? progress, CancellationToken ct, bool deferAudio = false)
     {
+        // Missing files (moved, deleted, a disk unplugged) never stop the preview: they play as a «Falta el archivo» card and are listed in the result.
+        await MediaGuard.EnsureSilentTracksAsync(film, ct).ConfigureAwait(false);
+        var missing = MediaGuard.Missing(film);
+        film = await MediaGuard.PlayableAsync(film, missing, cacheDir, ct).ConfigureAwait(false);
+        var unreadable = new List<string>();
         var preview = PreviewOutput(output, previewWidth);
         var draft = SourcePlan(film, preview);
         var introClip = TimelineResolver.IntroClip(film);
@@ -55,6 +67,41 @@ public static class PreviewBuilder
         await Parallel.ForEachAsync(pairs, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 3, 3, 8), CancellationToken = ct }, async (pair, token) =>
         {
             var (clip, planned) = pair;
+            NormalizedAsset asset;
+            string thumb;
+            try
+            {
+                (asset, thumb) = await ClipAssetsAsync(clip, planned.Frames, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // One file that cannot be decoded (damaged after the analysis, replaced by something else) shows the card instead of breaking the film.
+                Console.Error.WriteLine($"preview: {clip.Source}: {ex.Message}");
+                lock (sync)
+                {
+                    unreadable.Add(clip.Source);
+                }
+
+                var card = await MediaGuard.PlaceholderPhotoAsync(cacheDir, token).ConfigureAwait(false);
+                var stand = clip.Kind == ClipKind.Video
+                    ? clip with { Source = await MediaGuard.PlaceholderVideoAsync(card, cacheDir, token).ConfigureAwait(false), In = 0, Speed = 1, Freeze = true, HasAudio = false, Stabilize = false, Hdr = false, Look = null }
+                    : clip with { Source = card, Look = null };
+                (asset, thumb) = await ClipAssetsAsync(stand, planned.Frames, token).ConfigureAwait(false);
+            }
+
+            int n;
+            lock (sync)
+            {
+                assets[clip.Id] = asset;
+                thumbs[clip.Id] = thumb;
+                n = ++done;
+            }
+
+            progress?.Invoke(new PreviewProgress("proxies", n, pairs.Count, clip.Source));
+        }).ConfigureAwait(false);
+
+        async Task<(NormalizedAsset Asset, string Thumb)> ClipAssetsAsync(Clip clip, int frames, CancellationToken token)
+        {
             NormalizedAsset asset;
             string thumb;
             if (clip.Kind == ClipKind.Photo)
@@ -84,20 +131,12 @@ public static class PreviewBuilder
             }
             else
             {
-                asset = await VideoProxyAsync(clip, preview, planned.Frames, cacheDir, token).ConfigureAwait(false);
+                asset = await VideoProxyAsync(clip, preview, frames, cacheDir, token).ConfigureAwait(false);
                 thumb = await Thumbnails.GetAsync(clip.Source, 240, cacheDir, clip.In + Math.Min(1.0, clip.Duration / 2), token).ConfigureAwait(false);
             }
 
-            int n;
-            lock (sync)
-            {
-                assets[clip.Id] = asset;
-                thumbs[clip.Id] = thumb;
-                n = ++done;
-            }
-
-            progress?.Invoke(new PreviewProgress("proxies", n, pairs.Count, clip.Source));
-        }).ConfigureAwait(false);
+            return (asset, thumb);
+        }
 
         if (introClip is { Source.Length: > 0 })
         {
@@ -130,13 +169,13 @@ public static class PreviewBuilder
         var audioPath = AudioPathFor(film, plan, cacheDir);
         if (!File.Exists(audioPath) && deferAudio)
         {
-            return new PreviewResult(plan, audioPath, thumbs, false, pending);
+            return new PreviewResult(plan, audioPath, thumbs, false, pending) { Missing = missing, Unreadable = unreadable };
         }
 
         progress?.Invoke(new PreviewProgress("audio", 0, 1, null));
         await EnsureAudioAsync(film, plan, audioPath, ct).ConfigureAwait(false);
         progress?.Invoke(new PreviewProgress("audio", 1, 1, null));
-        return new PreviewResult(plan, audioPath, thumbs, true, pending);
+        return new PreviewResult(plan, audioPath, thumbs, true, pending) { Missing = missing, Unreadable = unreadable };
     }
 
     /// <summary>Cache path of the mix of a film (named after what the mix depends on, see <see cref="AudioKeyText"/>).</summary>
