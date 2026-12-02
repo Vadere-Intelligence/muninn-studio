@@ -263,7 +263,7 @@ if (want('video')) {
   const before = await sceneCount();
   await seek(page, start + 2);
   await s.shot('10-playhead-in-video-1280x720');
-  await page.getByRole('button', { name: 'Dividir aquí' }).click();
+  await page.getByRole('button', { name: 'Cortar aquí' }).click();
   await page.getByText('Vídeo dividido en dos').waitFor({ timeout: 120000 });
   await s.settle('split');
   const afterSplit = await sceneCount();

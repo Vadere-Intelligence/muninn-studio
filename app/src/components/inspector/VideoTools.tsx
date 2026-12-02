@@ -303,7 +303,7 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
       <Section title="Cortar y fotogramas" hint={playhead === null ? 'Lleva el cursor de la película hasta el momento que quieras.' : `Cursor a ${seconds1(playhead)} s del inicio de esta escena.`}>
         <div className="grid grid-cols-1 gap-2">
           <Button variant="secondary" disabled={!splitOk || busy !== null} onClick={() => void run('split')} title={splitOk ? undefined : 'Deja unos instantes a cada lado'}>
-            <Scissors /> Dividir aquí
+            <Scissors /> Cortar aquí
           </Button>
           <Button variant="secondary" disabled={playhead === null || busy !== null} onClick={() => void run('freeze')}>
             <Snowflake /> Congelar este fotograma
