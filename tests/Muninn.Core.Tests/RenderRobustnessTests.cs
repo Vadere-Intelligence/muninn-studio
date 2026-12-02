@@ -68,6 +68,21 @@ public class RenderRobustnessTests
     }
 
     [Fact]
+    public void LoudnessIsMeasuredOnTheSameTrimmedChainThatIsApplied()
+    {
+        var project = TestData.Project(3);
+        var film = project.Films[0];
+        var plan = TimelineResolver.Resolve(film, project.Output, c => new ResolvedAsset("x", 1, 1));
+        foreach (var measure in new[] { true, false })
+        {
+            var args = AudioMixer.BuildArgs(film, plan, "/out/a.wav", loudness: new LoudnessSpec(-16), measureOnly: measure);
+            var graph = args[args.IndexOf("-filter_complex") + 1];
+            Assert.True(graph.IndexOf("atrim=end=", StringComparison.Ordinal) < graph.IndexOf("loudnorm", StringComparison.Ordinal) && graph.Contains("atrim=end=", StringComparison.Ordinal));
+            Assert.Matches(@"atrim=end=[\d.]+,loudnorm", graph);
+        }
+    }
+
+    [Fact]
     public void ChapterTimecodeRoundsToMilliseconds()
     {
         var project = TestData.Project(3);

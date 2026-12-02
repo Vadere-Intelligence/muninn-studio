@@ -313,10 +313,10 @@ public static class AudioMixer
         }
 
         var fadeOut = Math.Clamp(Math.Max(film.FadeOut, 3.0), 0.5, Math.Max(0.5, total / 4));
-        var master = $"{loudness.Filter()},aresample=48000,afade=t=out:st={F(total - fadeOut)}:d={F(fadeOut)}:curve=qsin,apad=whole_dur={F(total)},atrim=end={F(total)}";
+        var master = $"atrim=end={F(total)},{loudness.Filter()},aresample=48000,afade=t=out:st={F(total - fadeOut)}:d={F(fadeOut)}:curve=qsin,apad=whole_dur={F(total)},atrim=end={F(total)}";
         if (measureOnly)
         {
-            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]{loudness.Filter()}:print_format=json[out]");
+            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]atrim=end={F(total)},{loudness.Filter()}:print_format=json[out]");
         }
         else if (mix is null)
         {
