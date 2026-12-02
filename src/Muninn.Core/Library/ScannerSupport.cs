@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Muninn.Core.Library;
+
+public sealed record ScannerDevice(string Id, string Name);
+
+/// <summary>
+/// Flatbed scanners through SANE (<c>scanimage</c>). Without <c>scanimage</c> on the machine scanners are simply «not supported» and nothing else
+/// changes. A scan is written to a file in the destination folder and the library picks it up like any other photo.
+/// </summary>
+public static class ScannerSupport
+{
+    public const string FakeScannerEnv = "MUNINN_FAKE_SCANNER";
+
+    public static bool Available => FindTool("scanimage") is not null;
+
+    public static string? FindTool(string name)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in path.Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir, name);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static readonly Regex Line = new(@"^device `(?<id>[^']+)' is a (?<name>.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>Parses the output of <c>scanimage -L</c>: <c>device `epson2:net:192.168.1.5' is a Epson ET-2850 flatbed scanner</c>.</summary>
+    public static IReadOnlyList<ScannerDevice> ParseList(string output)
+    {
+        var list = new List<ScannerDevice>();
+        foreach (var raw in output.Split('\n'))
+        {
+            var m = Line.Match(raw.Trim());
+            if (m.Success)
+            {
+                list.Add(new ScannerDevice(m.Groups["id"].Value, m.Groups["name"].Value.Trim()));
+            }
+        }
+
+        return list;
+    }
+
+    public static async Task<IReadOnlyList<ScannerDevice>> ListAsync(CancellationToken ct = default)
+    {
+        var fake = Environment.GetEnvironmentVariable(FakeScannerEnv);
+        if (!string.IsNullOrWhiteSpace(fake))
+        {
+            return new[] { new ScannerDevice("fake:0", "Escáner de prueba") };
+        }
+
+        if (!Available)
+        {
+            return Array.Empty<ScannerDevice>();
+        }
+
+        var (_, output) = await RunAsync("scanimage", new[] { "-L" }, null, 20, ct).ConfigureAwait(false);
+        return ParseList(output);
+    }
+
+    /// <summary>Scans one page at 300 dpi into <paramref name="folder"/> and returns the file (a JPEG when ffmpeg can convert the TIFF, else the TIFF).</summary>
+    public static async Task<string> ScanAsync(string deviceId, string folder, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(folder);
+        var stem = "Escaneo " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture);
+        var tiff = Path.Combine(folder, stem + ".tiff");
+        var fake = Environment.GetEnvironmentVariable(FakeScannerEnv);
+        if (!string.IsNullOrWhiteSpace(fake) && deviceId == "fake:0")
+        {
+            var jpg = Path.Combine(folder, stem + ".jpg");
+            File.Copy(fake, jpg, true);
+            return jpg;
+        }
+
+        var (code, _) = await RunAsync("scanimage", new[] { "--device-name", deviceId, "--format=tiff", "--resolution", "300", "--mode", "Color", "-o", tiff }, tiff, 300, ct).ConfigureAwait(false);
+        if (code != 0 || !File.Exists(tiff) || new FileInfo(tiff).Length == 0)
+        {
+            TryDelete(tiff);
+            throw new IOException("El escáner no ha devuelto nada. Comprueba que está encendido y que no lo usa otro programa.");
+        }
+
+        if (FindTool("ffmpeg") is not null)
+        {
+            var jpg = Path.Combine(folder, stem + ".jpg");
+            var (ffCode, _) = await RunAsync("ffmpeg", new[] { "-v", "error", "-y", "-i", tiff, "-q:v", "2", jpg }, null, 120, ct).ConfigureAwait(false);
+            if (ffCode == 0 && File.Exists(jpg))
+            {
+                File.Delete(tiff);
+                return jpg;
+            }
+        }
+
+        return tiff;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static async Task<(int Code, string Output)> RunAsync(string tool, IEnumerable<string> args, string? ignored, int timeoutSeconds, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in args)
+        {
+            psi.ArgumentList.Add(a);
+        }
+
+        using var process = Process.Start(psi) ?? throw new IOException($"{tool} no se ha podido iniciar.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+
+            throw;
+        }
+
+        return (process.ExitCode, await stdout.ConfigureAwait(false) + await stderr.ConfigureAwait(false));
+    }
+}
