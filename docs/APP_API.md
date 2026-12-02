@@ -64,7 +64,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `export.frame` | `{ project, at, out }` | `{ path }` |
 | `disc.cancel` | none | `{ cancelled }` |
 | `burn.devices` | none | `{ tool, tools: { growisofs, xorriso, cdrecord }, installHint, dryRun, drives: [{ path, name, writesBluRay, media: { kind, state, capacityBytes, capacityIsNominal, blank, rewritable } \| null }] }` |
-| `burn.start` | `{ iso, device, speed?, verify?, dryRun? }` | `{ dryRun, verified, seconds, tool }` |
+| `burn.start` | `{ iso, device, speed?, verify?, dryRun? }` | `{ dryRun, verified, seconds, tool, warnings }` |
 | `burn.cancel` | none | `{ cancelled }` |
 | `text.templates` | none | `{ templates: [{ id, name, group, kind, text, duration, item }], groups[] }`: the text styles (Spanish names and groups); `item` is the partial look |
 | `text.create` | `{ templateId, text? }` | `{ item }`: a `TextItem` built from a template (the same code the automatic captions use) |
@@ -130,7 +130,7 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
 
 ## Disc burning and first-run check (lot 1)
 
-* `burn.devices` reads `/sys/class/block/sr*` and the udev database (`udevadm info --query=property`): nothing is sent to the drive. Media is blank / rewritable / full, with the nominal capacity of its type (25 GB for BD-R and BD-RE) unless a tool reports the real one. Programs are searched in PATH in this order: `growisofs` (package `dvd+rw-tools`), `xorriso` (`libisoburn`), `cdrecord`; with none, `installHint` says what to install.
+* `burn.devices` reads `/sys/class/block/sr*` and the udev database (`udevadm info --query=property`): nothing is sent to the drive. Media is blank / rewritable / full, with the real free space read from `dvd+rw-mediainfo` when it is installed (BD-25/50/66/100), else the nominal capacity of its type (25 GB for BD; then an image that does not fit only gives a warning in `burn.start`, never a refusal). The burn command never ejects: the read-back waits for the medium to be ready and the tray opens at the end. Programs are searched in PATH in this order: `growisofs` (package `dvd+rw-tools`), `xorriso` (`libisoburn`), `cdrecord`; with none, `installHint` says what to install.
 * `burn.start` checks the media (Blu-ray writer, BD-R blank or BD-RE, enough room), burns with the first program found (`growisofs -dvd-compat [-speed=N] -Z device=image`) and reads the disc back to compare SHA-256 with the image (`verify`, default true). Progress: `task: "burn"`, stages `burning`, `verifying`, `done`, `done/total` in thousandths. One burn at a time.
 * **Never written during development.** `MUNINN_BURN_DRYRUN=1` turns every burn into a simulation whatever the client sends (the simulated verify reads the image itself, no device is opened); `MUNINN_FAKE_DRIVE=1` lists a pretend blank BD-R and implies the simulation; `MUNINN_NO_BURN_TOOLS=1` pretends no program is installed.
 * `system.check` is what the first-run screen shows: ffmpeg, ffprobe, the exporter, the 8 AI models (required) and the optional parts (hardware encoder, CUDA, GeoNames, libheif, disc tools, burning program), each with a fix hint (Arch package or environment variable).

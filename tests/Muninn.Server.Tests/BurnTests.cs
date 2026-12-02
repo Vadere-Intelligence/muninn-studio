@@ -62,7 +62,7 @@ public sealed class BurnTests : IDisposable
         Assert.Contains("no graba Blu-ray", Service(noBd).Check("/dev/sr0", iso));
         var used = new OpticalDrive("/dev/sr0", "Fake", true, new DriveMedia("BD-R", "complete", UdevParser.NominalBluRay, true));
         Assert.Contains("ya tiene datos", Service(used).Check("/dev/sr0", iso));
-        var tiny = new OpticalDrive("/dev/sr0", "Fake", true, new DriveMedia("BD-R", "blank", 1_000_000, true));
+        var tiny = new OpticalDrive("/dev/sr0", "Fake", true, new DriveMedia("BD-R", "blank", 1_000_000, false));
         Assert.Contains("al disco le caben", Service(tiny).Check("/dev/sr0", iso));
         var rewritable = new OpticalDrive("/dev/sr0", "Fake", true, new DriveMedia("BD-RE", "complete", UdevParser.NominalBluRay, true));
         Assert.Null(Service(rewritable).Check("/dev/sr0", iso));
@@ -121,7 +121,7 @@ public sealed class BurnTests : IDisposable
         var grow = BurnCommands.Build("growisofs", "/dev/sr0", "/x/a.iso", 0);
         Assert.Equal(new[] { "-dvd-compat", "-Z", "/dev/sr0=/x/a.iso" }, grow.Arguments);
         var xorriso = BurnCommands.Build("xorriso", "/dev/sr1", "/x/a.iso", 6);
-        Assert.Equal(new[] { "-as", "cdrecord", "-v", "dev=/dev/sr1", "speed=6", "-eject", "/x/a.iso" }, xorriso.Arguments);
+        Assert.Equal(new[] { "-as", "cdrecord", "-v", "dev=/dev/sr1", "speed=6", "/x/a.iso" }, xorriso.Arguments);
         Assert.Equal(0.261, BurnCommands.ParseProgress("  1234567890/4723449856 (26.1%) @4.0x, remaining 5:10 RBU 100.0% UBU 99.8%")!.Value, 3);
         Assert.Equal(0.03, BurnCommands.ParseProgress("Track 01:  120 of 4000 MB written (fifo 100%) [buf  99%]  12.0x.")!.Value, 3);
         Assert.Null(BurnCommands.ParseProgress("Starting to write CD/DVD/BD at speed 4.0"));
@@ -154,5 +154,85 @@ public sealed class BurnTests : IDisposable
         // The real probe only reads /sys and the udev database; it must work (and return a list) on a machine without a drive.
         var list = new UdevDriveProbe().List();
         Assert.NotNull(list);
+    }
+
+    [Fact]
+    public void RealCapacityOfADualLayerDiscIsReadFromMediaInfo()
+    {
+        var nominal = FakeDriveProbe.BlankBluRay();
+        var real = UdevParser.WithRealCapacity(nominal.Media!, "Mounted Media: 41h, BD-R SRM\n Free Blocks:    24307712*2KB\n");
+        Assert.False(real.CapacityIsNominal);
+        Assert.Equal(24307712L * 2048, real.CapacityBytes);
+        var drive = nominal with { Media = real };
+        Assert.Null(DiscBurner.CheckMedia(drive, 40_000_000_000));
+        Assert.Null(DiscBurner.CheckMediaWarning(drive, 40_000_000_000));
+        Assert.NotNull(DiscBurner.CheckMedia(drive, 60_000_000_000));
+    }
+
+    [Fact]
+    public void NominalCapacityWarnsInsteadOfBlocking()
+    {
+        var drive = FakeDriveProbe.BlankBluRay();
+        Assert.Null(DiscBurner.CheckMedia(drive, 40_000_000_000));
+        Assert.Contains("capacidad real", DiscBurner.CheckMediaWarning(drive, 40_000_000_000));
+        Assert.Null(DiscBurner.CheckMediaWarning(drive, 20_000_000_000));
+        Assert.Same(drive.Media, UdevParser.WithRealCapacity(drive.Media!, "nothing useful"));
+    }
+
+    [Fact]
+    public void ServiceReadsTheRealCapacityThroughTheMediaInfoReader()
+    {
+        var iso = Path.Combine(_dir, "big.iso");
+        using (var f = File.Create(iso))
+        {
+            f.SetLength(40_000_000_000);
+        }
+
+        var service = new BurnService(new FakeDriveProbe(FakeDriveProbe.BlankBluRay()), () => new BurnTools(true, false, false), true, null, null, _ => "Free Blocks: 24307712*2KB");
+        Assert.Null(service.Check("/dev/sr0", iso));
+        var small = new BurnService(new FakeDriveProbe(FakeDriveProbe.BlankBluRay()), () => new BurnTools(true, false, false), true, null, null, _ => "Free Blocks: 12219392*2KB");
+        Assert.NotNull(small.Check("/dev/sr0", iso));
+    }
+
+    [Fact]
+    public async Task VerifyWaitsForTheMediumAndEjectsOnlyAtTheEnd()
+    {
+        var iso = Iso();
+        var opens = 0;
+        var order = new List<string>();
+        var burner = new DiscBurner(
+            new DryRunBurnRunner { Step = TimeSpan.Zero },
+            new BurnTools(false, true, false),
+            (_, _) =>
+            {
+                opens++;
+                order.Add("open");
+                return opens < 3 ? throw new IOException("Medium not present - tray open") : (Stream)File.OpenRead(iso);
+            },
+            (_, _) =>
+            {
+                order.Add("eject");
+                return Task.CompletedTask;
+            })
+        {
+            OpenRetryDelay = TimeSpan.Zero,
+        };
+        var result = await burner.BurnAsync(new BurnRequest(iso, FakeDriveProbe.BlankBluRay()), (_, _) => { }, CancellationToken.None);
+        Assert.True(result.Verified);
+        Assert.Equal(3, opens);
+        Assert.Equal("eject", order[^1]);
+        Assert.Equal(1, order.Count(x => x == "eject"));
+    }
+
+    [Fact]
+    public async Task ADriveThatNeverComesBackIsAReadableError()
+    {
+        var iso = Iso();
+        var service = new BurnService(new FakeDriveProbe(FakeDriveProbe.BlankBluRay()), () => new BurnTools(true, false, false), forceDryRun: false, () => new DryRunBurnRunner { Step = TimeSpan.Zero }, (_, _) => throw new IOException("Medium not present - tray open"));
+        // The dry flag is off, so the burn would use the real runner: go through the burner directly with the same stream factory.
+        var burner = new DiscBurner(new DryRunBurnRunner { Step = TimeSpan.Zero }, new BurnTools(true, false, false), (_, _) => throw new IOException("tray open")) { OpenAttempts = 2, OpenRetryDelay = TimeSpan.Zero };
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => burner.BurnAsync(new BurnRequest(iso, FakeDriveProbe.BlankBluRay()), (_, _) => { }, CancellationToken.None));
+        Assert.Contains("se ha grabado", ex.Message);
+        Assert.NotNull(service);
     }
 }

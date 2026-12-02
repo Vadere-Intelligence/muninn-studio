@@ -93,6 +93,17 @@ public static class UdevParser
         return new DriveMedia(kind, state, capacity, true);
     }
 
+    /// <summary>The disc with the real free space read from <c>dvd+rw-mediainfo</c> output; unchanged when the output has no usable figure.</summary>
+    public static DriveMedia WithRealCapacity(DriveMedia media, string? mediaInfo)
+    {
+        if (mediaInfo is not null && FreeBytesFromMediaInfo(mediaInfo) is { } free && free > 0)
+        {
+            return media with { CapacityBytes = free, CapacityIsNominal = false };
+        }
+
+        return media;
+    }
+
     /// <summary>
     /// Free space from the output of <c>dvd+rw-mediainfo</c> ("Free Blocks: 12219392*2KB"). Read-only; null when the line is missing.
     /// </summary>

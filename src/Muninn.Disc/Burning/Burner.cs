@@ -41,8 +41,8 @@ public static class BurnCommands
         return tool switch
         {
             "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
-            "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { "-eject", iso }).ToList()),
-            "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { "-eject", iso }).ToList()),
+            "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
+            "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             _ => throw new ArgumentException($"Unknown burning tool '{tool}'.", nameof(tool)),
         };
     }
@@ -127,7 +127,7 @@ public sealed class DryRunBurnRunner : IBurnRunner
 
 public sealed record BurnRequest(string Iso, OpticalDrive Drive, int Speed = 0, bool Verify = true);
 
-public sealed record BurnResult(bool DryRun, bool Verified, double Seconds, string Tool);
+public sealed record BurnResult(bool DryRun, bool Verified, double Seconds, string Tool, IReadOnlyList<string>? Warnings = null);
 
 /// <summary>Checks the media, burns the image and reads it back to compare.</summary>
 public sealed class DiscBurner
@@ -135,14 +135,21 @@ public sealed class DiscBurner
     private readonly IBurnRunner _runner;
     private readonly BurnTools _tools;
     private readonly Func<OpticalDrive, long, Stream> _openForVerify;
+    private readonly Func<OpticalDrive, CancellationToken, Task>? _eject;
 
     /// <param name="openForVerify">Opens what was written (read-only): the device, or in tests any stream. Gets the drive and the number of bytes to compare.</param>
-    public DiscBurner(IBurnRunner runner, BurnTools tools, Func<OpticalDrive, long, Stream>? openForVerify = null)
+    /// <param name="eject">Opens the tray once everything is done; null = never (tests, simulations).</param>
+    public DiscBurner(IBurnRunner runner, BurnTools tools, Func<OpticalDrive, long, Stream>? openForVerify = null, Func<OpticalDrive, CancellationToken, Task>? eject = null)
     {
         _runner = runner;
         _tools = tools;
         _openForVerify = openForVerify ?? ((drive, _) => new FileStream(drive.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        _eject = eject;
     }
+
+    /// <summary>How many times to try to open the disc for verification (the drive needs a while to load the medium again) and the pause between tries.</summary>
+    public int OpenAttempts { get; init; } = 30;
+    public TimeSpan OpenRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     public bool DryRun => _runner is DryRunBurnRunner;
 
@@ -175,9 +182,20 @@ public sealed class DiscBurner
             return "Ese disco ya tiene datos y no se puede borrar. Pon un BD-R virgen o un BD-RE.";
         }
 
-        if (media.CapacityBytes is { } capacity && isoBytes > capacity)
+        if (!media.CapacityIsNominal && media.CapacityBytes is { } capacity && isoBytes > capacity)
         {
             return $"La imagen ocupa {isoBytes / 1_000_000_000.0:F1} GB y al disco le caben {capacity / 1_000_000_000.0:F1} GB.";
+        }
+
+        return null;
+    }
+
+    /// <summary>A caution (plain Spanish) when only the nominal capacity of the disc is known and the image does not fit a single layer; null otherwise.</summary>
+    public static string? CheckMediaWarning(OpticalDrive drive, long isoBytes)
+    {
+        if (drive.Media is { CapacityIsNominal: true, CapacityBytes: { } capacity } && isoBytes > capacity)
+        {
+            return $"La imagen ocupa {isoBytes / 1_000_000_000.0:F1} GB y no he podido leer la capacidad real del disco (de una capa caben {capacity / 1_000_000_000.0:F1} GB). Si el disco no es de doble capa o más, la grabación fallará.";
         }
 
         return null;
@@ -194,6 +212,12 @@ public sealed class DiscBurner
         if (CheckMedia(request.Drive, iso.Length) is { } problem)
         {
             throw new InvalidOperationException(problem);
+        }
+
+        var warnings = new List<string>();
+        if (CheckMediaWarning(request.Drive, iso.Length) is { } caution)
+        {
+            warnings.Add(caution);
         }
 
         var tool = _tools.Preferred ?? (DryRun ? "growisofs" : throw new InvalidOperationException($"No hay ningún programa para grabar. Instala uno con: {BurnTools.InstallHint}"));
@@ -213,14 +237,27 @@ public sealed class DiscBurner
             }
         }
 
+        if (_eject is not null)
+        {
+            // The tray opens only now: the burn command no longer ejects, so the drive is still loaded for the read-back above.
+            try
+            {
+                await _eject(request.Drive, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                warnings.Add("El disco está grabado, pero no he podido abrir la bandeja. Sácalo con el botón de la grabadora.");
+            }
+        }
+
         progress("done", 1);
-        return new BurnResult(DryRun, verified, watch.Elapsed.TotalSeconds, tool);
+        return new BurnResult(DryRun, verified, watch.Elapsed.TotalSeconds, tool, warnings);
     }
 
     /// <summary>Reads back as many bytes as the image has and compares SHA-256 with the image.</summary>
     private async Task<bool> VerifyAsync(OpticalDrive drive, FileInfo iso, Action<double> progress, CancellationToken ct)
     {
-        await using var disc = _openForVerify(drive, iso.Length);
+        await using var disc = await OpenWhenReadyAsync(drive, iso.Length, ct).ConfigureAwait(false);
         await using var image = iso.OpenRead();
         using var a = SHA256.Create();
         using var b = SHA256.Create();
@@ -247,6 +284,28 @@ public sealed class DiscBurner
         a.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
         b.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
         return a.Hash!.AsSpan().SequenceEqual(b.Hash!);
+    }
+
+    /// <summary>The drive can need a few seconds to load the medium again after the burn: retry while it is not ready.</summary>
+    private async Task<Stream> OpenWhenReadyAsync(OpticalDrive drive, long bytes, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return _openForVerify(drive, bytes);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= Math.Max(1, OpenAttempts))
+                {
+                    throw new InvalidOperationException("El disco se ha grabado, pero la grabadora no lo ha vuelto a dar por listo para comprobarlo. Cierra la bandeja si está abierta y vuelve a intentarlo, o desactiva la comprobación.", ex);
+                }
+
+                await Task.Delay(OpenRetryDelay, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     private static async Task<int> ReadFullAsync(Stream stream, byte[] buffer, int count, CancellationToken ct)
