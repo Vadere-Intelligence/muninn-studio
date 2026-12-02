@@ -22,7 +22,7 @@ import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
+type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null; prefillSongs?: string[] } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string; request?: NewProjectRequest } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
 
 /** What the «Recientes» poster needs: the first picture that has a thumbnail, and how long the film is. */
 function recentCard(loaded: Loaded | null): { cover: string | null; seconds: number | null } {
@@ -150,7 +150,7 @@ export function App(): React.JSX.Element {
   const startCreate = useCallback((request: NewProjectRequest) => {
     void leaveEditor().then((ok) => {
       if (ok) {
-        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '' }));
+        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '', request }));
       }
     });
   }, [createJob, leaveEditor]);
@@ -232,6 +232,7 @@ export function App(): React.JSX.Element {
           <Start
             key={screen.prefill ?? 'start'}
             prefillFolder={screen.prefill ?? null}
+            prefillSongs={screen.prefillSongs}
             onLibrary={() => setScreen({ name: 'library' })}
             onImport={() => setScreen({ name: 'import', from: 'start' })}
             theme={theme}
@@ -284,7 +285,8 @@ export function App(): React.JSX.Element {
                 setScreen({ name: 'editor', loaded });
               }
             }}
-            onCancel={() => (screen.back ? open(screen.back) : setScreen({ name: 'start' }))}
+            // cancelling the analysis goes back to the start screen with the same folder and songs (RB-25)
+            onCancel={() => (screen.back ? open(screen.back) : setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs }))}
             onError={(e) => setScreen({ name: 'error', message: friendlyError(e), details: errorDetails(e) })}
           />
         );

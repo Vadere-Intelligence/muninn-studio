@@ -29,6 +29,8 @@ interface Props {
   onForgetRecent: (path: string) => void;
   /** A folder chosen elsewhere (the library's «Nueva película»): it starts as if it had been dropped here. */
   prefillFolder?: string | null;
+  /** Songs chosen before (the analysis was cancelled): they come back with the folder. */
+  prefillSongs?: string[];
   onLibrary: () => void;
   onImport: () => void;
 }
@@ -74,9 +76,9 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, onLibrary, onImport }: Props): React.JSX.Element {
+export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, onLibrary, onImport }: Props): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(prefillFolder);
-  const [songs, setSongs] = useState<string[]>([]);
+  const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const themes = useThemes();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
