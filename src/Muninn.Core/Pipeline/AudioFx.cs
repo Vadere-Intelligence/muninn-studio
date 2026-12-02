@@ -59,7 +59,13 @@ public static class AudioFx
     /// <summary>Escapes a path for a filter option (colon, backslash and quote have a meaning in filtergraphs).</summary>
     public static string EscapePath(string path)
     {
-        return path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
+        if (path.Contains('\'', StringComparison.Ordinal))
+        {
+            // An apostrophe cannot be escaped on its own inside a filtergraph: quote the whole value and step out of the quotes around it.
+            return $"'{Muninn.Core.Media.VideoStabilizer.Escape(path)}'";
+        }
+
+        return path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
     }
 
     /// <summary>Noise reduction: the neural RNNoise filter when its model is installed, a spectral denoiser otherwise.</summary>
