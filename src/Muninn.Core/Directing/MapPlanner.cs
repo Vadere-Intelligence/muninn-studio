@@ -37,9 +37,12 @@ public static class MapPlanner
     /// </summary>
     public static List<MapStop> Stops(IEnumerable<Clip> clips)
     {
-        var geo = clips
-            .Select((c, i) => (c, i))
-            .Where(x => x.c.Kind != ClipKind.Map && x.c.Place is { Lat: not null, Lon: not null })
+        var all = clips.Select((c, i) => (c, i)).Where(x => x.c.Kind != ClipKind.Map).ToList();
+
+        // Photos from another time that are also far from the rest (an old picture with a GPS tag) are not part of the route.
+        var far = TripOutliers.ByDateAndPlace(all.Select(x => (x.c.TakenAt, x.c.Place?.Lat, x.c.Place?.Lon)).ToList());
+        var geo = all
+            .Where((x, k) => !far[k] && x.c.Place is { Lat: not null, Lon: not null })
             .Select(x => new Geo(x.c, x.i, x.c.Place!.Lat!.Value, x.c.Place.Lon!.Value))
             .ToList();
         if (geo.Count == 0)
@@ -158,7 +161,124 @@ public static class MapPlanner
             return null;
         }
 
-        return new MapSpec { Stops = stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Auto = true, Color = film.Map.Color, Track = film.Map.Track };
+        return new MapSpec { Stops = stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Auto = true, Color = film.Map.Color, Track = film.Map.Track, Vehicles = DefaultVehicles(stops, film.Map.Transport) };
+    }
+
+    /// <summary>A leg longer than this is flown by default (a car does not do 800 km in a film's worth of map).</summary>
+    public const double FlightKm = 800;
+
+    /// <summary>
+    /// Default vehicle of each leg: a plane when the leg is longer than <see cref="FlightKm"/> or crosses the sea (different continent or a known island
+    /// such as the Balearics or the Canaries), else the film's own transport. Only when the film's transport is the default car; a vehicle chosen on purpose
+    /// is kept. Null when no leg needs a plane.
+    /// </summary>
+    public static List<string?>? DefaultVehicles(IReadOnlyList<MapStop> stops, string transport)
+    {
+        if (transport != MapTransports.Car || stops.Count < 2)
+        {
+            return null;
+        }
+
+        var vehicles = new List<string?>();
+        var any = false;
+        for (var i = 0; i < stops.Count - 1; i++)
+        {
+            var a = stops[i];
+            var b = stops[i + 1];
+            var fly = DistanceKm(a.Lat, a.Lon, b.Lat, b.Lon) > FlightKm || CrossesSea(a.Lat, a.Lon, b.Lat, b.Lon);
+            vehicles.Add(fly ? MapTransports.Plane : null);
+            any |= fly;
+        }
+
+        return any ? vehicles : null;
+    }
+
+    /// <summary>Two points that are in different land masses (continent, or a big island such as Mallorca, Tenerife, Sardinia or Great Britain). A cheap map of boxes, not geography.</summary>
+    public static bool CrossesSea(double latA, double lonA, double latB, double lonB)
+    {
+        var a = LandMass(latA, lonA);
+        var b = LandMass(latB, lonB);
+        return a is not null && b is not null && a != b;
+    }
+
+    private static string? LandMass(double lat, double lon)
+    {
+        bool In(double latMin, double latMax, double lonMin, double lonMax)
+        {
+            return lat >= latMin && lat <= latMax && lon >= lonMin && lon <= lonMax;
+        }
+
+        if (In(38.5, 40.2, 1.1, 4.5))
+        {
+            return "balearics";
+        }
+
+        if (In(27.4, 29.6, -18.4, -13.2))
+        {
+            return "canaries";
+        }
+
+        if (In(38.8, 41.3, 8.1, 9.9))
+        {
+            return "sardinia";
+        }
+
+        if (In(41.3, 43.1, 8.5, 9.6))
+        {
+            return "corsica";
+        }
+
+        if (In(36.6, 38.4, 12.3, 15.7))
+        {
+            return "sicily";
+        }
+
+        if (In(50.1, 61, -10.8, 1.7))
+        {
+            return "britain";
+        }
+
+        if (In(63, 67, -25, -13))
+        {
+            return "iceland";
+        }
+
+        if (In(18.5, 22.5, -161, -154))
+        {
+            return "hawaii";
+        }
+
+        if (In(-56, 13, -82, -34) && !(lon < -77 && lat > 2))
+        {
+            return "south america";
+        }
+
+        if (In(7, 84, -170, -50))
+        {
+            return "north america";
+        }
+
+        if (In(35.95, 72, -25, 45))
+        {
+            return "europe";
+        }
+
+        if (In(-36, 35.95, -20, 52))
+        {
+            return "africa";
+        }
+
+        if (In(-50, -10, 112, 180))
+        {
+            return "oceania";
+        }
+
+        if (In(-11, 80, 45, 180))
+        {
+            return "asia";
+        }
+
+        return null;
     }
 
     /// <summary>Seconds the map plays: a short run-in, about two seconds per leg and a short hold at the end.</summary>
@@ -255,7 +375,7 @@ public static class MapPlanner
         if (autoIndex >= 0)
         {
             var old = clips[autoIndex];
-            var spec = old.Map! with { Stops = suggestion.Stops, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Color = film.Map.Color, Track = film.Map.Track };
+            var spec = old.Map! with { Stops = suggestion.Stops, Vehicles = old.Map.Stops.Count == suggestion.Stops.Count && old.Map.Vehicles is not null ? old.Map.Vehicles : suggestion.Vehicles, Style = film.Map.Style, Transport = film.Map.Transport, Online = film.Map.OnlineTiles, Color = film.Map.Color, Track = film.Map.Track };
             var seconds = old.DurationLocked && Math.Abs(old.Duration - MapSeconds(old.Map!.Stops.Count)) > 0.01 ? old.Duration : MapSeconds(spec.Stops.Count);
             clips[autoIndex] = old with { Map = spec, Duration = Director.Round(seconds) };
             return film with { Tracks = film.Tracks with { Visual = clips } };

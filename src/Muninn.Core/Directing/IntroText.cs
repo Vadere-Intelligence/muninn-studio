@@ -66,6 +66,12 @@ public static class IntroText
         ["IE"] = "Irlanda", ["CZ"] = "Chequia", ["PL"] = "Polonia", ["HR"] = "Croacia", ["TR"] = "Turquía", ["BR"] = "Brasil", ["CU"] = "Cuba",
     };
 
+    /// <summary>Spanish name of a country from its ISO code, or null when it is not in the short list.</summary>
+    public static string? CountryName(string code)
+    {
+        return Countries.TryGetValue(code, out var name) ? name : null;
+    }
+
     /// <summary>
     /// Place line with the route in mind. When the places are far apart (more than <see cref="RouteKm"/>) and the film starts and ends in different
     /// towns: "De Gijón a Barcelona". When it starts and ends in the same area (a loop): the region or, across regions, the country. A stay (everything
