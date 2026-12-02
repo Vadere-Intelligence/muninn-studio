@@ -61,7 +61,7 @@ test.describe('look', () => {
     const m = j.m();
     const page = m.page;
     await m.inspectorTab('Aspecto');
-    await page.getByRole('button', { name: 'Efectos' }).click();
+    await page.getByRole('button', { name: 'Efectos', exact: true }).click();
     await page.getByRole('button', { name: 'Luces doradas' }).click();
     await page.getByRole('slider', { name: 'Viñeta' }).focus();
     for (let i = 0; i < 8; i++) {

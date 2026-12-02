@@ -39,7 +39,7 @@ test.describe('travel map', () => {
     await page.waitForTimeout(1500);
     await m.shot('map-editor', info);
     for (const label of ['Oscuro', 'Papel antiguo', 'Clásico']) {
-      await page.getByRole('radio', { name: label }).click();
+      await page.getByRole('radio', { name: label, exact: true }).click();
       await m.settle();
       await page.waitForTimeout(600);
       await m.shot(`map-style-${label}`, info);

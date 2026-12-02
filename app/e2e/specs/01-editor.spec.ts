@@ -255,6 +255,7 @@ test.describe('editor', () => {
     await video.click();
     await m.seek((await m.time()) + 1.2, 2500);
     await m.shot('video-inspector', info);
+    await m.inspectorTab('Básico');
     await expect(page.getByRole('slider', { name: 'Dónde empieza' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Dónde acaba' })).toBeVisible();
     // optional tools: record which ones exist so the report shows them (they have their own specs when present)
