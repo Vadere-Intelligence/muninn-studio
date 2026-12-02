@@ -29,6 +29,10 @@ export function ownsKey(t: KeyTarget | null, key: string): boolean {
   if (!t) {
     return false;
   }
+  if (key === 'Escape') {
+    // Escape closes the panel from any control (no widget uses it), except while typing, where it ends the typing.
+    return isTyping(t);
+  }
   if (isTyping(t) || t.tagName === 'SELECT' || t.tagName === 'OPTION') {
     return true;
   }

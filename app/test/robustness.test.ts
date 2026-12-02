@@ -105,6 +105,9 @@ describe('shortcuts and focused controls (FE-08)', () => {
     expect(ownsKey(el('BUTTON'), 's')).toBe(false);
     expect(ownsKey(el('BODY'), ' ')).toBe(false);
     expect(ownsKey(null, ' ')).toBe(false);
+    expect(ownsKey(el('SPAN', 'slider'), 'Escape'), 'Escape closes the panel from a slider').toBe(false);
+    expect(ownsKey(el('BUTTON', 'radio'), 'Escape')).toBe(false);
+    expect(ownsKey(el('INPUT'), 'Escape'), 'but ends the typing in a field').toBe(true);
   });
 });
 
