@@ -1,4 +1,4 @@
-import { ChevronDown, Mic, Plus, Volume2, VolumeX } from 'lucide-react';
+import { Headphones, Volume2, VolumeX } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { TRACK_COLOR } from '@/components/audio/shared';
@@ -180,8 +180,8 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
           </button>
         </Tip>
         <Tip label="Oír solo esta pista">
-          <button type="button" aria-pressed={!!track?.solo} aria-label={`Solo ${TRACK_LABEL[kind]}`} onClick={() => flag({ solo: !track?.solo })} className={cn('grid size-5 place-items-center rounded text-[10px] font-bold text-muted-foreground hover:text-foreground', track?.solo && 'bg-accent text-accent-foreground')}>
-            S
+          <button type="button" aria-pressed={!!track?.solo} aria-label={`Oír solo ${TRACK_LABEL[kind]}`} onClick={() => flag({ solo: !track?.solo })} className={cn('grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground', track?.solo && 'bg-accent text-accent-foreground')}>
+            <Headphones className="size-3" />
           </button>
         </Tip>
       </div>
@@ -212,7 +212,7 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
   );
 }
 
-/** The parallel tracks under the music lane: voice, sounds and the original sound of the videos. Compact by default, expandable. */
+/** The parallel tracks under the music lane: voice, sounds and the original sound of the videos. The editor shows them when asked for. */
 export function AudioLanes({
   film,
   duration,
@@ -221,7 +221,6 @@ export function AudioLanes({
   videoSpans,
   selectedClip,
   onSelectClip,
-  onAdd,
 }: {
   film: Film;
   duration: number;
@@ -230,9 +229,7 @@ export function AudioLanes({
   videoSpans: VideoSpan[];
   selectedClip: string | null;
   onSelectClip: (id: string) => void;
-  onAdd: (kind: 'voice' | 'effects') => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   useEffect(() => {
@@ -244,43 +241,15 @@ export function AudioLanes({
     ro.observe(el);
     setWidth(Math.max(100, el.clientWidth));
     return () => ro.disconnect();
-  }, [open]);
+  }, []);
 
   const clipsOf = (kind: AudioTrackKind): AudioClip[] => trackOf(film, kind)?.clips ?? [];
-  const total = clipsOf('voice').length + clipsOf('effects').length;
   const px = (t: number): number => (t / Math.max(1, duration)) * width;
   const kinds = LANE_KINDS.filter((k) => k !== 'original' || trackOf(film, 'original') || videoSpans.length > 0);
-  const hasVoice = clipsOf('voice').length > 0;
 
   return (
     <>
-      <div className="flex h-8 items-center">
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="audio-lanes" className="group flex h-8 items-center gap-1.5 rounded-lg pr-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
-          <ChevronDown className={cn('size-4 transition-transform', !open && '-rotate-90')} />
-          Voz y sonidos
-          {total > 0 ? <span className="rounded-full bg-raised px-1.5 text-xs tabular text-foreground">{total}</span> : null}
-        </button>
-      </div>
-      <div className="flex h-8 items-center gap-1.5" ref={open ? undefined : box}>
-        {open ? (
-          <span className="flex-1 text-xs text-muted-foreground">{total === 0 ? 'Aquí van tu voz y los sonidos. Pulsa + para empezar.' : ''}</span>
-        ) : (
-          <div className="relative h-5 flex-1 overflow-hidden rounded-md bg-raised/60" aria-label="Resumen de la voz y los sonidos">
-            {(['voice', 'effects'] as const).flatMap((k) => clipsOf(k).map((c) => <span key={c.id} className="absolute inset-y-0.5 rounded-sm" style={{ left: `${(c.start / Math.max(1, duration)) * 100}%`, width: `max(4px, ${(c.duration / Math.max(1, duration)) * 100}%)`, background: TRACK_COLOR[k], opacity: 0.75 }} />))}
-            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: `${Math.min(1, time / Math.max(1, duration)) * 100}%` }} />
-          </div>
-        )}
-        {open ? null : (
-          <Tip label="Grabar o añadir una voz">
-            <button type="button" onClick={() => onAdd('voice')} aria-label="Grabar o añadir una voz" className="grid h-7 w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
-              {hasVoice ? <Plus className="size-4" /> : <Mic className="size-4" />}
-            </button>
-          </Tip>
-        )}
-      </div>
-
-      {open
-        ? kinds.map((kind, idx) => {
+      {kinds.map((kind, idx) => {
             const clips = clipsOf(kind);
             const track = trackOf(film, kind);
             const audible = track ? trackAudible(film, track) : true;
@@ -309,20 +278,10 @@ export function AudioLanes({
                         ))}
                     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent" style={{ left: `${Math.min(1, time / Math.max(1, duration)) * 100}%` }} />
                   </div>
-                  {kind === 'original' ? (
-                    <span className="w-9 shrink-0" />
-                  ) : (
-                    <Tip label={kind === 'voice' ? 'Grabar o añadir una voz' : 'Buscar un sonido'}>
-                      <button type="button" onClick={() => onAdd(kind === 'voice' ? 'voice' : 'effects')} aria-label={kind === 'voice' ? 'Añadir a la pista de voz' : 'Añadir a la pista de sonidos'} className="grid w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
-                        <Plus className="size-4" />
-                      </button>
-                    </Tip>
-                  )}
                 </div>
               </React.Fragment>
             );
-          })
-        : null}
+          })}
     </>
   );
 }

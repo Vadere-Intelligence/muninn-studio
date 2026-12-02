@@ -196,6 +196,7 @@ export class Player {
   private audio: HTMLAudioElement | null;
   private audioPath: string | null;
   private playing = false;
+  private muted = false;
   private time = 0;
   private wallStart = 0;
   private wallOffset = 0;
@@ -340,6 +341,14 @@ export class Player {
     }
   }
 
+  /** Silences the preview (the film itself is not touched). */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.audio) {
+      this.audio.muted = muted;
+    }
+  }
+
   /** Swaps the soundtrack without stopping: same playhead, keeps playing when it was playing. */
   setAudio(audioPath: string | null): void {
     if (this.disposed || audioPath === this.audioPath) {
@@ -359,6 +368,7 @@ export class Player {
     const next = new Audio();
     next.src = fileUrl(audioPath);
     next.preload = 'auto';
+    next.muted = this.muted;
     next.addEventListener('ended', this.onAudioEnded);
     this.audio = next;
     const start = (): void => {

@@ -93,6 +93,8 @@ export interface TimelineProps {
   onDuplicate: () => void;
   canSplit: boolean;
   canDuplicate: boolean;
+  /** Opens the new text panel (the empty text lane offers it). */
+  onAddText?: () => void;
 }
 
 type BodyProps = Omit<TimelineProps, 'session' | 'time'> & { edit: Session['edit']; clock: ClockStore };
@@ -290,7 +292,7 @@ const SceneBlock = memo(function SceneBlock({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onTransition(span)}
           className={cn(
-            'absolute top-1/2 z-[6] grid size-[18px] -translate-x-1/2 -translate-y-1/2 rotate-45 place-items-center rounded-[4px] border transition-[transform,background] duration-150 hover:scale-110',
+            'absolute bottom-0 z-[6] grid size-4 -translate-x-1/2 translate-y-1/3 rotate-45 place-items-center rounded-[4px] border transition-[transform,background] duration-150 hover:scale-110',
             transitionSelected ? 'border-accent bg-accent text-accent-foreground' : 'border-white/70 bg-black/70 text-white hover:bg-accent hover:text-accent-foreground',
           )}
           style={{ left: (span.end - span.overlap / 2) * pps }}
@@ -917,7 +919,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
 
   const barLane = (rows: { item: Bar; row: number }[], count: number, selected: string | null, color: string, onEmpty: React.ReactNode): React.JSX.Element => (
     <div className="relative shrink-0 rounded-md bg-raised/50" style={{ width: contentWidth, height: count * ROW + 4 }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
-      {rows.length === 0 ? <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">{onEmpty}</span> : null}
+      {rows.length === 0 ? onEmpty : null}
       {rows
         .filter((r) => r.item.end >= t0 && r.item.start <= t1)
         .map(({ item, row }) => {
@@ -997,13 +999,24 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             <Label icon={<Layers className="size-3.5" />} height={overlayRowCount * ROW + 4}>
               Capas <span className="tabular">{overlayBars.length || ''}</span>
             </Label>
-            {barLane(overlayRows, overlayRowCount, selectedOverlay, '#34d399', 'Fotos, vídeos y pegatinas encima')}
+            {barLane(overlayRows, overlayRowCount, selectedOverlay, '#34d399', <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">Aquí van las fotos, vídeos y pegatinas que pongas encima</span>)}
           </div>
           <div className="flex shrink-0">
             <Label icon={<Type className="size-3.5" />} height={textRowCount * ROW + 4}>
               Textos <span className="tabular">{textBars.length || ''}</span>
             </Label>
-            {barLane(textRows, textRowCount, selectedText, 'var(--accent)', 'Pulsa Texto para añadir uno')}
+            {barLane(
+              textRows,
+              textRowCount,
+              selectedText,
+              'var(--accent)',
+              <span className="absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">
+                Aún no hay textos.
+                <button type="button" onClick={props.onAddText} className="ml-1 rounded px-1 text-accent-text underline-offset-2 hover:underline">
+                  Añadir uno
+                </button>
+              </span>,
+            )}
           </div>
 
           {/* music */}
@@ -1158,14 +1171,14 @@ function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; 
         </button>
       </Tip>
       <span className="mx-1 h-4 w-px bg-border" />
-      <Tip label="Pegarse a los cortes, al cursor y a los bordes (Alt lo desactiva al arrastrar)">
+      <Tip label="Al soltar, lo que arrastras se pega a los cortes, al cursor y a los bordes (con Alt no se pega)">
         <button type="button" aria-pressed={props.snapOn} onClick={() => props.onSnap(!props.snapOn)} className={cn(btn, props.snapOn && 'bg-raised text-accent-text')}>
-          <Magnet className="size-3.5" /> Imán
+          <Magnet className="size-3.5" /> Ajustar al soltar
         </button>
       </Tip>
       <Tip label="Al alargar o quitar una escena, lo que está después (textos, capas, voz) se desplaza con ella">
         <button type="button" aria-pressed={props.ripple} onClick={() => props.onRipple(!props.ripple)} className={cn(btn, props.ripple && 'bg-raised text-accent-text')}>
-          <ChevronsRight className="size-3.5" /> Mover lo de después
+          <ChevronsRight className="size-3.5" /> Empujar lo que viene después
         </button>
       </Tip>
       <div className="ml-auto flex items-center gap-1">

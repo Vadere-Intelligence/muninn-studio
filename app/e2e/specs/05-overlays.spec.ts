@@ -115,7 +115,7 @@ test.describe('overlays', () => {
   test('the lane lists every layer', async ({}, info) => {
     const m = j.m();
     await m.seek(3.0);
-    const bars = await m.page.getByLabel('Fotos, vídeos y pegatinas de la película').getByRole('button').count();
+    const bars = await m.page.getByLabel('Textos, capas y sonidos de la película').getByRole('button').count();
     expect(bars, 'sticker, picture and green-screen video').toBeGreaterThanOrEqual(3);
     await m.shot('layers-lane', info);
   });

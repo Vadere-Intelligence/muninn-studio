@@ -93,7 +93,7 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
 }
 
 /** The soundtrack under the scrub bar: one block per song (drag to reorder), its wave and the bars of its tempo. */
-export function MusicLane({ film, duration, time, onChange, onAdd }: { film: Film; duration: number; time: number; onChange: (songs: Song[]) => void; onAdd: () => void }): React.JSX.Element {
+export function MusicLane({ film, duration, time, onChange, onAdd, compact = false }: { film: Film; duration: number; time: number; onChange: (songs: Song[]) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
   const music = film.tracks.audio.find((t) => t.kind === 'music');
   const songs = useMemo(() => music?.songs ?? [], [music]);
   const crossfade = music?.crossfade ?? 0;
@@ -123,7 +123,7 @@ export function MusicLane({ film, duration, time, onChange, onAdd }: { film: Fil
   const label = (s: Song): string => (s.title && s.title.trim() ? s.title : (s.file.split('/').pop() ?? s.file).replace(/\.[^.]+$/, ''));
 
   return (
-    <div className="relative flex h-11 items-stretch gap-1.5" ref={box}>
+    <div className={cn('relative flex items-stretch gap-1.5', compact ? 'h-6' : 'h-11')} ref={box}>
       <Reorder.Group
         as="div"
         axis="x"
@@ -166,20 +166,27 @@ export function MusicLane({ film, duration, time, onChange, onAdd }: { film: Fil
           );
         })}
       </Reorder.Group>
-      <Tip label="Añadir canciones">
-        <button type="button" onClick={onAdd} aria-label="Añadir canciones" className="grid w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
-          <Plus className="size-4" />
+      {songs.length === 0 ? (
+        <button type="button" onClick={onAdd} className="flex flex-1 items-center rounded-md border border-dashed border-border px-3 text-xs text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
+          Sin música. Añadir canciones
         </button>
-      </Tip>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: `calc((100% - 44px) * ${Math.min(1, time / Math.max(1, duration))})` }} />
+      ) : null}
+      {compact ? null : (
+        <Tip label="Añadir canciones">
+          <button type="button" onClick={onAdd} aria-label="Añadir canciones" className="grid w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
+            <Plus className="size-4" />
+          </button>
+        </Tip>
+      )}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: compact ? `${Math.min(1, time / Math.max(1, duration)) * 100}%` : `calc((100% - 44px) * ${Math.min(1, time / Math.max(1, duration))})` }} />
     </div>
   );
 }
 
 export function MusicLabel({ count }: { count: number }): React.JSX.Element {
   return (
-    <div className="flex h-11 items-center gap-2 text-sm text-muted-foreground">
-      <Music2 className="size-4" /> {count === 1 ? '1 canción' : `${count} canciones`}
+    <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
+      <Music2 className="size-3.5" /> {count === 0 ? 'Sin música' : count === 1 ? '1 canción' : `${count} canciones`}
     </div>
   );
 }

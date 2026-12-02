@@ -237,6 +237,12 @@ export class Muninn {
   async waitEditor(timeout = 120000): Promise<void> {
     await this.page.getByLabel('Vista previa de la película').waitFor({ timeout });
     await this.page.waitForTimeout(1200);
+    // a film that was just made opens with its premiere: skip it
+    const skip = this.page.getByRole('button', { name: 'Saltar', exact: true });
+    if ((await skip.count()) > 0) {
+      await skip.click();
+      await this.page.waitForTimeout(400);
+    }
     // the window may have been resized by the app while it was loading: put it back
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);

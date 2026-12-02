@@ -75,18 +75,15 @@ export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props
         <span key={i} aria-hidden="true" className="absolute top-1/2 h-1.5 w-px -translate-y-1/2 bg-background/70" style={{ left: pct(s) }} />
       ))}
       {chapters.map((c) => (
-        <span
-          key={c.time + c.title}
-          aria-hidden="true"
-          className="absolute top-[7px] h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-accent-text"
-          style={{ left: pct(c.time) }}
-        />
+        <span key={c.time + c.title} title={`Capítulo: ${c.title}`} className="absolute top-[3px] flex h-[18px] w-3 -translate-x-1/2 justify-center" style={{ left: pct(c.time) }}>
+          <span aria-hidden="true" className="mt-1 h-2.5 w-0.5 rounded-full bg-accent-text" />
+        </span>
       ))}
       <span aria-hidden="true" className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-background shadow" style={{ left: pct(time) }} />
       {hover !== null ? (
         <div className="pointer-events-none absolute -top-9 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-raised px-2.5 py-1 text-xs shadow-lg" style={{ left: pct(hover) }}>
           <span className="tabular">{clock(hover)}</span>
-          {chapterAt(hover) ? <span className="ml-2 text-muted-foreground">{chapterAt(hover)}</span> : null}
+          {chapterAt(hover) ? <span className="ml-2 text-muted-foreground">Capítulo: {chapterAt(hover)}</span> : null}
         </div>
       ) : null}
     </div>

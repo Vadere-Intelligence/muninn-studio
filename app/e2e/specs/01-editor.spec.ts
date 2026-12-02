@@ -218,7 +218,8 @@ test.describe('editor', () => {
     await m.tiles().nth(3).click();
     await page.keyboard.press('Delete');
     await m.settle();
-    await page.getByRole('button', { name: /Fuera/ }).click();
+    await page.getByRole('button', { name: 'Fotos', exact: true }).click();
+    await page.getByRole('radio', { name: /^Fuera/ }).click();
     await page.waitForTimeout(1500);
     await m.shot('excluded-drawer', info);
     const before = await m.tiles().count();

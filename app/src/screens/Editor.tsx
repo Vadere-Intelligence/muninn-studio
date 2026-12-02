@@ -1,5 +1,5 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, Download, GalleryHorizontal, Images, Loader2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Type, Undo2, X } from 'lucide-react';
-import { ensureFontsFor, type TextItem } from 'muninn-renderer';
+import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, GalleryHorizontal, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, Search, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -9,25 +9,27 @@ import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { ExportDialog } from '@/components/ExportDialog';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
-import { OverlayLabel, OverlayLane } from '@/components/overlay/OverlayLane';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
+import { CombinedLane } from '@/components/CombinedLane';
+import { FullOverlay } from '@/components/FullOverlay';
 import { Inspector } from '@/components/Inspector';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
-import { TextLabel, TextLane } from '@/components/text/TextLane';
+import { ShortcutsSheet } from '@/components/ShortcutsSheet';
 import { TextOverlay } from '@/components/text/TextOverlay';
-import { Storyboard, type Selection } from '@/components/Storyboard';
+import { Storyboard, type SceneAction, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
-import { cueAt } from '@/lib/audio';
+import { cueAt, trackOf } from '@/lib/audio';
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
-import { patchText, setMapSettings, textItems } from '@/lib/text';
-import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, startAt, type OverlayItem } from '@/lib/overlay';
+import { patchText, setMapSettings } from '@/lib/text';
+import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
-import { clock } from '@/lib/format';
+import { clock, songTitle } from '@/lib/format';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
@@ -86,7 +88,7 @@ function SaveBadge({ state, audioUpdating, photosProcessing }: { state: SaveStat
         ? { icon: <AlertCircle className="size-3.5" />, text: 'Sin guardar', tone: 'text-destructive' }
         : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? 'Guardando…' : 'Actualizando…', tone: 'text-muted-foreground' };
   return (
-    <span role="status" aria-live="polite" className={cn('flex w-[150px] items-center gap-1.5 text-xs transition-colors', info.tone)}>
+    <span role="status" aria-live="polite" className={cn('flex w-[150px] shrink-0 items-center gap-1.5 whitespace-nowrap text-xs transition-colors', info.tone)}>
       {info.icon}
       {info.text}
     </span>
@@ -122,13 +124,13 @@ function TitleEditor({ name, onRename }: { name: string; onRename: (name: string
             setEditing(false);
           }
         }}
-        className="h-10 w-[min(420px,40vw)] select-text rounded-lg border border-accent bg-raised px-3 font-display text-xl font-semibold tracking-tight text-foreground"
+        className="h-10 w-[min(480px,38vw)] select-text rounded-lg border border-accent bg-raised px-3 font-display text-xl font-semibold tracking-tight text-foreground"
       />
     );
   }
   return (
-    <Tip label="Cambiar el nombre">
-      <button type="button" onClick={() => setEditing(true)} className="h-10 max-w-[min(420px,40vw)] truncate rounded-lg px-3 text-left font-display text-xl font-semibold tracking-tight transition-colors hover:bg-raised" aria-label={`Nombre de la película: ${name}. Pulsa para cambiarlo`}>
+    <Tip label={`${name} · cambiar el nombre`}>
+      <button type="button" onClick={() => setEditing(true)} className="h-10 min-w-0 max-w-[min(480px,38vw)] truncate rounded-lg px-3 text-left font-display text-xl font-semibold tracking-tight transition-colors hover:bg-raised" aria-label={`Nombre de la película: ${name}. Pulsa para cambiarlo`}>
         {name}
       </button>
     </Tip>
@@ -153,18 +155,56 @@ function writePref(key: string, value: string): void {
   }
 }
 
+function MuteButton({ muted, onClick }: { muted: boolean; onClick: () => void }): React.JSX.Element {
+  return (
+    <Tip label={muted ? 'Activar el sonido de la vista previa' : 'Silenciar la vista previa'}>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={onClick} aria-pressed={muted} aria-label={muted ? 'Activar el sonido' : 'Silenciar'}>
+        {muted ? <VolumeX /> : <Volume2 />}
+      </Button>
+    </Tip>
+  );
+}
+
 /** Switch between the storyboard (the simple default) and the multitrack timeline. */
 function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode) => void }): React.JSX.Element {
   const item = (value: EditMode, label: string): React.JSX.Element => (
-    <button type="button" role="tab" aria-selected={mode === value} onClick={() => onChange(value)} className={cn('h-6 rounded-md px-2.5 text-xs font-medium transition-colors', mode === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+    <button type="button" role="tab" aria-selected={mode === value} onClick={() => onChange(value)} className={cn('h-7 rounded-md px-2.5 text-xs font-medium transition-colors', mode === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
       {label}
     </button>
   );
   return (
-    <div role="tablist" aria-label="Forma de ver la película" className="inline-flex items-center gap-0.5 rounded-lg bg-raised p-0.5">
+    <div role="tablist" aria-label="Forma de ver la película" className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg bg-raised p-0.5">
       {item('board', 'Guion gráfico')}
       {item('timeline', 'Línea de tiempo')}
     </div>
+  );
+}
+
+/** True while the window is narrower than the given width (CSS pixels). */
+function useNarrow(width: number): boolean {
+  const query = `(max-width: ${width - 1}px)`;
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = (): void => setNarrow(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return narrow;
+}
+
+/** A button of the header: icon and name, or only the icon (with the name as tooltip and accessible name) when the window is narrow. */
+function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+  const iconOnly = narrow && variant !== 'primary';
+  return (
+    <Tip label={tip ?? label} shortcut={shortcut}>
+      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', pressed && 'border-accent text-accent-text')} onClick={onClick}>
+        {icon}
+        {iconOnly ? null : label}
+        {badge}
+      </Button>
+    </Tip>
   );
 }
 
@@ -196,6 +236,24 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [offerDismissed, setOfferDismissed] = useState(false);
   const [panoOffer, setPanoOffer] = useState<string[] | null>(null);
   const [panoSkipped, setPanoSkipped] = useState<string[]>([]);
+  // A film that was just made opens with its premiere (full window); one that was opened from disk goes straight to the editor.
+  const [isNewFilm] = useState(() => loaded.path === null && loaded.request !== null);
+  const [view, setView] = useState<'normal' | 'full' | 'premiere'>(isNewFilm ? 'premiere' : 'normal');
+  const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [lanesOpen, setLanesOpen] = useState(false);
+  const [inlineSeen, setInlineSeen] = useState<string[]>([]);
+  const narrow = useNarrow(1400);
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const pendingReveal = useRef<{ kind: 'text' | 'overlay'; id: string; at: number } | null>(null);
+  const pendingMap = useRef<number | null>(null);
+  const pendingCollage = useRef<{ id: string; at: number } | null>(null);
+  const undoToast = useRef<{ id: string | number; project: Project | null } | null>(null);
+  const premiereStarted = useRef(false);
   const [mode, setModeState] = useState<EditMode>(() => (readPref('muninn.editMode', 'board') === 'timeline' ? 'timeline' : 'board'));
   const [rippleOn, setRippleOnState] = useState(() => readPref('muninn.ripple', 'on') !== 'off');
   const timelineRef = useRef<TimelineHandle>(null);
@@ -286,6 +344,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     playerRef.current = player;
+    player.setMuted(mutedRef.current);
     setError(null);
     setGlLost((g) => (g === 'recovering' ? null : g));
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
@@ -338,16 +397,21 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const commitText = useCallback((id: string, change: Partial<TextItem>) => session.edit((p) => patchText(p, id, change), { kind: 'none' }), [session]);
 
+  /** Puts the playhead where a text can be read: once it has started and its entrance is over. */
   const revealText = useCallback(
     (id: string) => {
-      const t = plan.texts?.find((x) => x.id === id);
-      if (t) {
-        rangeEnd.current = null;
-        playerRef.current?.pause();
-        playerRef.current?.seek(t.startFrame / fps + Math.min(1.2, t.frames / fps / 2));
+      const t: PlanText | undefined = planRef.current.texts?.find((x) => x.id === id);
+      if (!t) {
+        // Just created: the plan with the new text is still on its way. The effect below finishes the job when it arrives.
+        pendingReveal.current = { kind: 'text', id, at: Date.now() };
+        return;
       }
+      rangeEnd.current = null;
+      playerRef.current?.pause();
+      const length = t.frames / fps;
+      playerRef.current?.seek(t.startFrame / fps + Math.min(Math.max(0, t.item.animation.inSeconds) + 0.25, length * 0.6));
     },
-    [plan, fps],
+    [fps],
   );
 
   // Shots of one view taken seconds apart (found by matching their features) are offered as one panorama.
@@ -480,17 +544,39 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   /** Puts the playhead where the overlay can be seen: a moment after it starts, or at the end of its movement. */
   const revealOverlay = useCallback(
     (id: string, at: 'start' | 'end' | 'view' = 'view') => {
-      const o = plan.overlays?.find((x) => x.id === id);
-      if (o) {
-        rangeEnd.current = null;
-        playerRef.current?.pause();
-        const start = o.startFrame / fps;
-        const length = o.frames / fps;
-        playerRef.current?.seek(at === 'end' ? start + length - 0.1 : at === 'start' ? start + 0.05 : start + Math.min(1.2, length / 2));
+      const o = planRef.current.overlays?.find((x) => x.id === id);
+      if (!o) {
+        pendingReveal.current = { kind: 'overlay', id, at: Date.now() };
+        return;
       }
+      rangeEnd.current = null;
+      playerRef.current?.pause();
+      const start = o.startFrame / fps;
+      const length = o.frames / fps;
+      playerRef.current?.seek(at === 'end' ? start + length - 0.1 : at === 'start' ? start + 0.05 : start + Math.min(1.2, length / 2));
     },
-    [plan, fps],
+    [fps],
   );
+
+  // A text or layer that was just created shows up in the plan a moment later: move the playhead to it then.
+  useEffect(() => {
+    const pending = pendingReveal.current;
+    if (!pending) {
+      return;
+    }
+    if (Date.now() - pending.at > 5000) {
+      pendingReveal.current = null;
+      return;
+    }
+    if (pending.kind === 'text' ? plan.texts?.some((t) => t.id === pending.id) : plan.overlays?.some((o) => o.id === pending.id)) {
+      pendingReveal.current = null;
+      if (pending.kind === 'text') {
+        revealText(pending.id);
+      } else {
+        revealOverlay(pending.id);
+      }
+    }
+  }, [plan, revealText, revealOverlay]);
 
   /** A new overlay goes in, becomes the selection and the playhead moves to where it shows. */
   const insertOverlay = useCallback(
@@ -499,6 +585,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       setSettingsOpen(false);
       setEditingEnd(false);
       setSelection({ type: 'overlay', id: item.id });
+      pendingReveal.current = { kind: 'overlay', id: item.id, at: Date.now() };
       const at = overlayStartSeconds(item, film, clipStartMap, duration);
       if (at !== null) {
         rangeEnd.current = null;
@@ -563,26 +650,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       toast.error('No se ha podido poner encima', { id: t, description: errorMessage(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
-
-  const onAdd = useCallback(
-    (kind: AddKind) => {
-      setSettingsOpen(false);
-      if (kind === 'text') {
-        setSelection({ type: 'text', id: null });
-      } else if (kind === 'photo') {
-        void addPictureOnTop();
-      } else if (kind === 'blur') {
-        void addBlur();
-      } else if (kind === 'particles') {
-        void addParticles();
-      } else if (kind === 'sticker') {
-        setSelection({ type: 'overlay', id: null });
-      } else {
-        setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
-      }
-    },
-    [addPictureOnTop, addBlur, addParticles, film, selection, currentId],
-  );
 
   useEffect(() => {
     if (openExport || excludedOpen) {
@@ -677,6 +744,70 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     lastTransition.current = name;
   }, [version, selection, film.tracks.visual, playAround]);
 
+  const dismissUndoToast = useCallback(() => {
+    if (undoToast.current) {
+      toast.dismiss(undoToast.current.id);
+      undoToast.current = null;
+    }
+  }, []);
+
+  /** A notice with «Deshacer». It goes away by itself once the edit is undone or anything else is edited after it. */
+  const undoableToast = useCallback(
+    (message: string, settled = false) => {
+      dismissUndoToast();
+      const id = toast(message, {
+        action: {
+          label: 'Deshacer',
+          onClick: () => {
+            undoToast.current = null;
+            session.undo();
+          },
+        },
+      });
+      // `settled`: the edit is already in the project on screen. Otherwise the next render brings it.
+      undoToast.current = { id, project: settled ? projectRef.current : null };
+    },
+    [session, dismissUndoToast],
+  );
+  useEffect(() => {
+    const current = undoToast.current;
+    if (!current) {
+      return;
+    }
+    if (current.project === null) {
+      current.project = project;
+    } else if (current.project !== project) {
+      dismissUndoToast();
+    }
+  }, [project, dismissUndoToast]);
+
+  // The map or the collage that was just made appears in the plan a moment later: select it, show it and say so.
+  useEffect(() => {
+    const mapAt = pendingMap.current;
+    if (mapAt !== null) {
+      const clip = film.tracks.visual.find((c) => c.kind === 'map');
+      if (Date.now() - mapAt > 20000) {
+        pendingMap.current = null;
+      } else if (clip && plan.clips.some((c) => c.id === clip.id)) {
+        pendingMap.current = null;
+        select({ type: 'clips', ids: [clip.id] }, { clipId: clip.id });
+        undoableToast('Mapa añadido al principio', true);
+      }
+    }
+    const made = pendingCollage.current;
+    if (made) {
+      const clip = film.tracks.visual.find((c) => c.id === made.id);
+      if (Date.now() - made.at > 20000) {
+        pendingCollage.current = null;
+      } else if (clip && plan.clips.some((c) => c.id === clip.id)) {
+        pendingCollage.current = null;
+        select({ type: 'clips', ids: [clip.id] }, { clipId: clip.id });
+        const n = clip.collage?.cells.length ?? 0;
+        undoableToast(n > 0 ? `Collage creado con ${n} fotos` : 'Collage creado', true);
+      }
+    }
+  }, [plan, film.tracks.visual, select, undoableToast]);
+
   const remove = useCallback(
     (ids: string[]) => {
       if (ids.length >= film.tracks.visual.length) {
@@ -701,9 +832,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         return next;
       });
       setSelection(null);
-      toast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`, { action: { label: 'Deshacer', onClick: session.undoAction() } });
+      undoableToast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`);
     },
-    [session, film, plan.clips, fps, rippleOn],
+    [session, film, plan.clips, fps, rippleOn, undoableToast],
   );
 
   const move = useCallback(
@@ -748,8 +879,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     const durations = Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(f, f.tracks.visual.findIndex((c) => c.id === id))]));
     session.edit(() => done.project, { kind: 'update', options: { durations } });
     setSelection({ type: 'clips', ids: [done.ids[1]] });
-    toast('Escena dividida', { action: { label: 'Deshacer', onClick: session.undoAction() } });
-  }, [plan.clips, fps, film.tracks.visual, session]);
+    undoableToast('Escena dividida');
+  }, [plan.clips, fps, film.tracks.visual, session, undoableToast]);
 
   const copyScenes = useCallback(() => {
     const ids = targetScenes();
@@ -779,8 +910,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     const done = duplicateClips(session.current(), ids);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
-    toast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`, { action: { label: 'Deshacer', onClick: session.undoAction() } });
-  }, [targetScenes, session]);
+    undoableToast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`);
+  }, [targetScenes, session, undoableToast]);
 
   const addFiles = useCallback(
     async (sources: string[]) => {
@@ -816,7 +947,106 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
   }, [project, session]);
 
+  /** The right-click menu of a scene (it has been selected by then). */
+  const sceneAction = useCallback(
+    (action: SceneAction, clipId: string) => {
+      if (action === 'text') {
+        setSettingsOpen(false);
+        setSelection({ type: 'text', id: null, clipId });
+      } else if (action === 'duplicate') {
+        duplicateScenes();
+      } else if (action === 'copy') {
+        copyScenes();
+      } else if (action === 'paste') {
+        pasteScenes();
+      } else if (action === 'before') {
+        move(-1);
+      } else if (action === 'after') {
+        move(1);
+      } else {
+        const ids = targetScenes();
+        remove(ids.includes(clipId) ? ids : [clipId]);
+      }
+    },
+    [duplicateScenes, copyScenes, pasteScenes, move, remove, targetScenes],
+  );
+
+  const addMap = useCallback(() => {
+    if (film.tracks.visual.some((c) => c.kind === 'map')) {
+      toast('La película ya tiene un mapa');
+      return;
+    }
+    pendingMap.current = Date.now();
+    session.edit((p) => setMapSettings(p, { mode: 'auto' }), { kind: 'update' });
+  }, [film.tracks.visual, session]);
+
+  const onAdd = useCallback(
+    (kind: AddKind) => {
+      setSettingsOpen(false);
+      if (kind === 'media') {
+        void pickAndAdd();
+      } else if (kind === 'music') {
+        void addSongs();
+      } else if (kind === 'library') {
+        openAudio('sounds');
+      } else if (kind === 'voice') {
+        openAudio('voice');
+      } else if (kind === 'map') {
+        addMap();
+      } else if (kind === 'particles') {
+        void addParticles();
+      } else if (kind === 'text') {
+        setSelection({ type: 'text', id: null });
+      } else if (kind === 'photo') {
+        void addPictureOnTop();
+      } else if (kind === 'blur') {
+        void addBlur();
+      } else if (kind === 'sticker') {
+        setSelection({ type: 'overlay', id: null });
+      } else {
+        setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
+      }
+    },
+    [addPictureOnTop, addBlur, addParticles, film, selection, currentId, pickAndAdd, addSongs, openAudio, addMap],
+  );
+
   const rename = useCallback((name: string) => session.edit((p: Project) => setName(p, name), { kind: 'none' }), [session]);
+
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const exitView = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+    if (viewRef.current === 'premiere') {
+      playerRef.current?.pause();
+    }
+    setView('normal');
+  }, []);
+  const toggleFull = useCallback(() => {
+    if (viewRef.current === 'normal') {
+      setView('full');
+      void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    } else {
+      exitView();
+    }
+  }, [exitView]);
+  useEffect(() => {
+    // Esc in real full screen is taken by the browser: follow it.
+    const onChange = (): void => {
+      if (!document.fullscreenElement && viewRef.current === 'full') {
+        setView('normal');
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleMuted = useCallback(() => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setMuted(next);
+    playerRef.current?.setMuted(next);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -857,7 +1087,30 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (typing) {
         return;
       }
-      if (e.key === ' ') {
+      if (viewRef.current !== 'normal') {
+        // Full window: only what makes sense there.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          exitView();
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          toggle();
+        } else if (!mod && !e.altKey && e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          toggleFull();
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          playerRef.current?.seek((playerRef.current?.currentTime ?? 0) + (e.key === 'ArrowRight' ? 5 : -5));
+        }
+        return;
+      }
+      if (!mod && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFull();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      } else if (e.key === ' ') {
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
         toggle();
@@ -934,7 +1187,68 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull]);
+
+  // The premiere: a film that was just made plays from the start, full window.
+  useEffect(() => {
+    if (view !== 'premiere' || premiereStarted.current) {
+      return;
+    }
+    const player = playerRef.current;
+    if (!player) {
+      return;
+    }
+    premiereStarted.current = true;
+    rangeEnd.current = null;
+    player.seek(0);
+    player.play();
+  }, [view, plan, version]);
+
+  // Songs that were asked for but did not fit in the film: say so once, when the premiere is over.
+  const noticeShown = useRef(false);
+  useEffect(() => {
+    if (!isNewFilm || view !== 'normal' || noticeShown.current) {
+      return;
+    }
+    noticeShown.current = true;
+    const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
+    const missing = (loaded.request?.songs ?? []).filter((f) => !used.has(f));
+    if (missing.length === 0) {
+      return;
+    }
+    const scenes = film.tracks.visual.filter((c) => c.kind === 'photo' || c.kind === 'video').length;
+    const names = missing.map((f) => `«${songTitle(f)}»`).join(' y ');
+    toast(`Con ${scenes} fotos y vídeos la película dura ${clock(duration)}. ${names} ${missing.length === 1 ? 'no ha entrado' : 'no han entrado'}.`, { duration: 20000, action: { label: 'Vale', onClick: () => undefined } });
+  }, [isNewFilm, view, film.tracks.audio, film.tracks.visual, loaded.request, duration]);
+
+  // What Muninn proposes: one place for all of it (a dot in the header), shown once in the row under the preview.
+  const suggestions = useMemo(() => {
+    const list: { id: 'map' | 'pano'; icon: React.ReactNode; text: string; action: string; run: () => void; dismiss: () => void }[] = [];
+    if (mapOffer && !offerDismissed && !hasMap) {
+      list.push({ id: 'map', icon: <MapPin />, text: 'Tus fotos vienen de sitios lejanos. ¿Un mapa del viaje?', action: 'Añadir el mapa', run: addMap, dismiss: () => setOfferDismissed(true) });
+    }
+    if (panoOffer) {
+      const ids = panoOffer;
+      list.push({
+        id: 'pano',
+        icon: <GalleryHorizontal />,
+        text: `${ids.length} fotos seguidas parecen una sola vista. ¿Las unimos?`,
+        action: 'Unir en panorámica',
+        run: () => {
+          setPanoOffer(null);
+          void joinPanorama(session, ids);
+        },
+        dismiss: () => setPanoSkipped((prev) => [...prev, ids.join(',')]),
+      });
+    }
+    return list;
+  }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session]);
+  const inlineSuggestion = suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null;
+  useEffect(() => {
+    if (playing && view === 'normal' && suggestions.length > 0) {
+      setInlineSeen((prev) => [...new Set([...prev, ...suggestions.map((x) => x.id)])]);
+    }
+  }, [playing, view, suggestions]);
 
   const dragDepth = useRef(0);
   const onDrop = async (e: React.DragEvent): Promise<void> => {
@@ -963,6 +1277,24 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
 
   const excludedCount = film.excluded.length;
+  const voiceClips = trackOf(film, 'voice')?.clips ?? [];
+  const effectClips = trackOf(film, 'effects')?.clips ?? [];
+  const hasLayers = (plan.texts?.length ?? 0) + (plan.overlays?.length ?? 0) + voiceClips.length + effectClips.length > 0;
+  /** The offer shown once in the row under the preview; afterwards it lives in the header's «Sugerencias». */
+  const inlineOffer = inlineSuggestion ? (
+    <div role="status" data-testid={inlineSuggestion.id === 'map' ? 'map-offer' : 'pano-offer'} className="flex min-w-0 flex-1 items-center gap-2 text-xs [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
+      {inlineSuggestion.icon}
+      <span className="truncate" title={mapOffer && inlineSuggestion.id === 'map' ? `Lugares: ${mapOffer.places.join(', ')}` : undefined}>
+        {inlineSuggestion.text}
+      </span>
+      <Button variant="primary" className="h-7 shrink-0 px-3 text-xs" data-testid={inlineSuggestion.id === 'pano' ? 'pano-offer-join' : undefined} onClick={inlineSuggestion.run}>
+        {inlineSuggestion.action}
+      </Button>
+      <Button variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setInlineSeen((prev) => [...prev, inlineSuggestion.id])}>
+        Luego
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <div
@@ -995,62 +1327,87 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Button>
           </Tip>
           <TitleEditor name={project.name} onRename={rename} />
-          <div className="ml-1 flex items-center">
+          <div className="ml-1 flex shrink-0 items-center">
             <Tip label="Deshacer" shortcut="Ctrl+Z">
-              <Button variant="ghost" size="icon" onClick={session.undo} disabled={!session.canUndo} aria-label="Deshacer">
+              <Button variant="ghost" size="icon" onClick={session.undo} disabled={!session.canUndo} aria-label="Deshacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Undo2 />
               </Button>
             </Tip>
             <Tip label="Rehacer" shortcut="Ctrl+Mayús+Z">
-              <Button variant="ghost" size="icon" onClick={session.redo} disabled={!session.canRedo} aria-label="Rehacer">
+              <Button variant="ghost" size="icon" onClick={session.redo} disabled={!session.canRedo} aria-label="Rehacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Redo2 />
               </Button>
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
-        <div className="flex items-center gap-2">
-          <AddMenu active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
-          <Tip label="Fotos que Muninn ha dejado fuera">
-            <Button variant="outline" onClick={() => setExcludedOpen(true)}>
-              <Images /> Fuera{excludedCount > 0 ? <span className="tabular text-muted-foreground">{excludedCount}</span> : null}
-            </Button>
-          </Tip>
-          <Tip label="Voz, sonidos y subtítulos">
-            <Button
-              variant="outline"
-              aria-pressed={audioOpen}
-              className={cn(audioOpen && 'border-accent text-accent-text')}
-              onClick={() => {
-                if (audioOpen) {
-                  setAudioOpen(false);
-                } else {
-                  openAudio(audioTab, null);
-                }
-              }}
-            >
-              <AudioLines /> Sonido
-            </Button>
-          </Tip>
-          <Tip label="Estilo, ritmo y portada">
-            <Button
-              variant="outline"
-              aria-pressed={settingsOpen}
-              className={cn(settingsOpen && 'border-accent text-accent-text')}
-              onClick={() => {
-                setSettingsOpen((o) => !o);
-                setSelection(null);
+        <div className="flex shrink-0 items-center gap-2">
+          <AddMenu compact={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
+          <HeaderButton
+            label="Fotos"
+            tip={excludedCount > 0 ? `Buscar tus fotos · ${excludedCount === 1 ? '1 está fuera de la película' : `${excludedCount} están fuera de la película`}` : 'Buscar tus fotos'}
+            icon={<Search />}
+            narrow={narrow}
+            badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', narrow ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
+            onClick={() => setExcludedOpen(true)}
+          />
+          {suggestions.length > 0 ? (
+            <Popover>
+              <Tip label="Sugerencias de Muninn">
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size={narrow ? 'icon' : 'default'} aria-label={`Sugerencias (${suggestions.length})`} className="relative">
+                    <Sparkles />
+                    {narrow ? <span aria-hidden="true" className="absolute right-1 top-1 size-2.5 rounded-full bg-accent" /> : <>Sugerencias <span className="rounded-full bg-accent px-1.5 py-1 text-[11px] font-semibold leading-none text-accent-foreground tabular">{suggestions.length}</span></>}
+                  </Button>
+                </PopoverTrigger>
+              </Tip>
+              <PopoverContent align="end" className="w-[360px] space-y-3 p-4" aria-label="Sugerencias de Muninn">
+                {suggestions.map((x) => (
+                  <div key={x.id} className="space-y-2">
+                    <p className="flex items-start gap-2 text-sm [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
+                      {x.icon}
+                      {x.text}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Button variant="primary" onClick={x.run}>
+                        {x.action}
+                      </Button>
+                      <Button variant="ghost" onClick={x.dismiss}>
+                        No, gracias
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </PopoverContent>
+            </Popover>
+          ) : null}
+          <HeaderButton
+            label="Sonido"
+            tip="Voz, sonidos y subtítulos"
+            icon={<AudioLines />}
+            narrow={narrow}
+            pressed={audioOpen}
+            onClick={() => {
+              if (audioOpen) {
                 setAudioOpen(false);
-              }}
-            >
-              <SlidersHorizontal /> Ajustes
-            </Button>
-          </Tip>
-          <Tip label="Crear el vídeo o el disco" shortcut="Ctrl+E">
-            <Button variant="primary" onClick={() => onExportOpenChange(true)}>
-              <Download /> Exportar
-            </Button>
-          </Tip>
+              } else {
+                openAudio(audioTab, null);
+              }
+            }}
+          />
+          <HeaderButton
+            label="Ajustes"
+            tip="Estilo, ritmo y portada"
+            icon={<SlidersHorizontal />}
+            narrow={narrow}
+            pressed={settingsOpen}
+            onClick={() => {
+              setSettingsOpen((o) => !o);
+              setSelection(null);
+              setAudioOpen(false);
+            }}
+          />
+          <HeaderButton label="Exportar" tip="Crear el vídeo o el disco" shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
@@ -1058,64 +1415,24 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="relative flex min-h-0 flex-1 flex-col items-center px-8">
-            <div ref={fit.ref} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
+            <div ref={fit.ref} className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black')}>
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
-                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className="pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity" style={{ opacity: 'var(--glow-opacity)' }} />
-                <canvas
-                  key={`${version}-${glEpoch}`}
-                  ref={canvasRef}
-                  onClick={toggle}
-                  onKeyDown={(e) => {
-                    if (e.key === ' ' || e.key === 'Enter') {
-                      e.preventDefault();
-                      toggle();
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Vista previa de la película"
-                  className="size-full cursor-pointer rounded-2xl bg-black shadow-2xl ring-1 ring-white/10 focus-visible:outline-2 focus-visible:outline-accent"
-                />
+                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
+                <canvas key={version} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label="Vista previa de la película" className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                {view === 'normal' ? (
+                  <Tip label="Pantalla completa" shortcut="F">
+                    <button type="button" onClick={toggleFull} aria-label="Pantalla completa" className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">
+                      <Maximize2 className="size-4" />
+                    </button>
+                  </Tip>
+                ) : null}
                 {session.photosProcessing > 0 ? (
                   <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
                     <Loader2 className="size-3 animate-spin" /> Procesando…
                   </span>
                 ) : null}
-                {panoOffer && !playing ? (
-                  <div role="status" data-testid="pano-offer" className={cn('pop-in absolute left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md', mapOffer && !offerDismissed ? 'top-16' : 'top-3')}>
-                    <GalleryHorizontal className="size-4 shrink-0 text-accent" />
-                    <span className="truncate">{panoOffer.length} fotos seguidas parecen una sola vista. ¿Las unimos?</span>
-                    <Button
-                      variant="primary"
-                      className="h-8 shrink-0 px-3"
-                      data-testid="pano-offer-join"
-                      onClick={() => {
-                        const ids = panoOffer;
-                        setPanoOffer(null);
-                        void joinPanorama(session, ids);
-                      }}
-                    >
-                      Unir en panorámica
-                    </Button>
-                    <Button variant="ghost" size="icon" className="size-8 shrink-0 text-white/80 hover:bg-white/15 hover:text-white" aria-label="No unir estas fotos" onClick={() => setPanoSkipped((prev) => [...prev, panoOffer.join(',')])}>
-                      <X />
-                    </Button>
-                  </div>
-                ) : null}
-                {mapOffer && !offerDismissed && !playing ? (
-                  <div role="status" title={`Lugares: ${mapOffer.places.join(', ')}`} className="pop-in absolute left-1/2 top-3 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1.5 pl-4 pr-1.5 text-sm text-white shadow-xl backdrop-blur-md">
-                    <MapPin className="size-4 shrink-0 text-accent" />
-                    <span className="truncate">Tus fotos vienen de sitios lejanos. ¿Un mapa del viaje?</span>
-                    <Button variant="primary" className="h-8 shrink-0 px-3" onClick={() => session.edit((p) => setMapSettings(p, { mode: 'auto' }), { kind: 'update' })}>
-                      Añadir el mapa
-                    </Button>
-                    <Button variant="ghost" size="icon" className="size-8 shrink-0 text-white/80 hover:bg-white/15 hover:text-white" aria-label="No, gracias" onClick={() => setOfferDismissed(true)}>
-                      <X />
-                    </Button>
-                  </div>
-                ) : null}
                 <OverlayLayer
-                  overlays={plan.overlays ?? []}
+                  overlays={view === 'normal' ? (plan.overlays ?? []) : []}
                   frame={{ width: plan.width, height: plan.height }}
                   fps={fps}
                   time={time}
@@ -1130,7 +1447,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onCommit={commitOverlay}
                 />
                 <TextOverlay
-                  texts={plan.texts ?? []}
+                  texts={view === 'normal' ? (plan.texts ?? []) : []}
                   frame={{ width: plan.width, height: plan.height }}
                   fps={fps}
                   time={time}
@@ -1180,22 +1497,41 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </div>
                 ) : null}
               </div>
+              {view !== 'normal' ? (
+                <FullOverlay
+                  mode={view === 'premiere' ? 'premiere' : 'full'}
+                  playing={playing}
+                  time={time}
+                  duration={duration}
+                  chapters={film.chapters}
+                  clipStarts={clipStarts}
+                  muted={muted}
+                  showEnd={view === 'premiere' && hasPlayed && !playing}
+                  onToggle={toggle}
+                  onSeek={(t) => playerRef.current?.seek(t)}
+                  onMute={toggleMuted}
+                  onExit={exitView}
+                  onSave={() => {
+                    exitView();
+                    onExportOpenChange(true);
+                  }}
+                />
+              ) : null}
             </div>
 
             {mode === 'timeline' ? (
               <div className="mt-2 flex h-[clamp(250px,44vh,380px)] w-full shrink-0 flex-col">
                 <div className="flex h-10 shrink-0 items-center gap-2">
                   <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
-                    <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
+                    <Button variant="secondary" size="icon" className="size-8" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
                       {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                     </Button>
                   </Tip>
                   <span className="shrink-0 text-sm tabular text-muted-foreground">
                     <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
                   </span>
-                  <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">
-                    {chapter ?? ''}
-                  </p>
+                  {inlineSuggestion ? inlineOffer : <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">{chapter ? `Capítulo: ${chapter}` : ''}</p>}
+                  <MuteButton muted={muted} onClick={toggleMuted} />
                   <ModeToggle mode={mode} onChange={setMode} />
                 </div>
                 <Timeline
@@ -1223,15 +1559,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onDuplicate={duplicateScenes}
                   canSplit={currentId !== null && currentId !== 'intro' && canSplit(film.tracks.visual.find((c) => c.id === currentId))}
                   canDuplicate={targetScenes().length > 0}
+                  onAddText={() => onAdd('text')}
                 />
               </div>
             ) : (
-            <div className="mt-2 grid w-full max-w-[1100px] shrink-0 grid-cols-[152px_minmax(0,1fr)] gap-x-4">
+            <div className="mt-2 grid w-full max-w-[1100px] shrink-0 grid-cols-[196px_minmax(0,1fr)] gap-x-4 gap-y-1">
               <div />
-              <div className="flex h-6 items-center justify-between gap-3">
-                <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">
-                  {chapter ?? ''}
-                </p>
+              <div className="flex h-8 items-center justify-between gap-3">
+                {inlineSuggestion ? inlineOffer : <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">{chapter ? `Capítulo: ${chapter}` : ''}</p>}
                 <ModeToggle mode={mode} onChange={setMode} />
               </div>
               <div className="flex h-10 items-center gap-2">
@@ -1243,55 +1578,53 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <span className="shrink-0 text-sm tabular text-muted-foreground">
                   <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
                 </span>
+                <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
               <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
-              <TextLabel count={textItems(film).length} />
-              <TextLane
-                texts={plan.texts ?? []}
-                fps={fps}
-                duration={duration}
-                time={time}
-                selectedId={selection?.type === 'text' ? selection.id : null}
-                onSelect={(id) => {
-                  setSettingsOpen(false);
-                  setSelection({ type: 'text', id });
-                  revealText(id);
-                }}
-                onAdd={() => setSelection({ type: 'text', id: null })}
-              />
-              <OverlayLabel count={overlayItems(film).length} />
-              <OverlayLane
-                overlays={plan.overlays ?? []}
-                fps={fps}
-                duration={duration}
-                time={time}
-                selectedId={selection?.type === 'overlay' ? selection.id : null}
-                onSelect={(id) => {
-                  setSettingsOpen(false);
-                  setEditingEnd(false);
-                  setSelection({ type: 'overlay', id });
-                  revealOverlay(id);
-                }}
-                onTime={(id, startSeconds, length) => {
-                  const item = overlayItems(film).find((o) => o.id === id);
-                  if (item) {
-                    session.edit((p) => patchOverlay(p, id, { ...startAt(item, startSeconds, film, clipStartMap), duration: length }), { kind: 'none' });
-                  }
-                }}
-                onAdd={() => onAdd('sticker')}
-              />
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
-              <MusicLane film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
-              <AudioLanes
-                film={film}
-                duration={duration}
-                time={time}
-                session={session}
-                videoSpans={videoSpans}
-                selectedClip={audioOpen ? audioClip : null}
-                onSelectClip={(id) => openAudio(audioTab, id)}
-                onAdd={(kind) => openAudio(kind === 'voice' ? 'voice' : 'sounds', null)}
-              />
+              <MusicLane compact film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
+              {hasLayers ? (
+                <>
+                  <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
+                    <Layers className="size-3.5" />
+                    Textos y capas
+                    {voiceClips.length + effectClips.length > 0 ? (
+                      <Tip label={lanesOpen ? 'Ocultar las pistas de voz y sonidos' : 'Ver las pistas de voz y sonidos'}>
+                        <button type="button" aria-label="Voz y sonidos" aria-expanded={lanesOpen} onClick={() => setLanesOpen((o) => !o)} className="ml-auto grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:text-foreground">
+                          <ChevronDown className={cn('size-4 transition-transform', !lanesOpen && '-rotate-90')} />
+                        </button>
+                      </Tip>
+                    ) : null}
+                  </div>
+                  <CombinedLane
+                    texts={plan.texts ?? []}
+                    overlays={plan.overlays ?? []}
+                    voice={voiceClips}
+                    effects={effectClips}
+                    fps={fps}
+                    duration={duration}
+                    time={time}
+                    selectedText={selection?.type === 'text' ? selection.id : null}
+                    selectedOverlay={selection?.type === 'overlay' ? selection.id : null}
+                    selectedAudio={audioOpen ? audioClip : null}
+                    onText={(id) => {
+                      setSettingsOpen(false);
+                      setSelection({ type: 'text', id });
+                      revealText(id);
+                    }}
+                    onOverlay={(id) => {
+                      setSettingsOpen(false);
+                      setEditingEnd(false);
+                      setSelection({ type: 'overlay', id });
+                      revealOverlay(id);
+                    }}
+                    onAudio={(tab, id) => openAudio(tab, id)}
+                  />
+                </>
+              ) : null}
+              {lanesOpen && voiceClips.length + effectClips.length > 0 ? (
+                <AudioLanes film={film} duration={duration} time={time} session={session} videoSpans={videoSpans} selectedClip={audioOpen ? audioClip : null} onSelectClip={(id) => openAudio(audioTab, id)} />
+              ) : null}
             </div>
             )}
           </main>
@@ -1307,6 +1640,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               onSelect={select}
               onReorder={(ids) => session.edit((p) => orderClips(p, ids))}
               onAdd={() => void pickAndAdd()}
+              onAction={sceneAction}
             />
           </footer>
           ) : null}
@@ -1350,6 +1684,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 onAddSticker: (id) => void addSticker(id),
                 onCollageCreated: (clipId) => {
                   setSelection({ type: 'clips', ids: [clipId] });
+                  pendingCollage.current = { id: clipId, at: Date.now() };
                 },
               }}
               live={live}
@@ -1365,6 +1700,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         </div>
       ) : null}
 
+      <ShortcutsSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} playhead={time} />
       <ExcludedDrawer
         open={excludedOpen}

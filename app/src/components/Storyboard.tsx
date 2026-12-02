@@ -1,6 +1,7 @@
-import { Blend, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
+import { ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
+import { ContextMenu as C } from 'radix-ui';
 import * as React from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
@@ -22,17 +23,50 @@ interface Props {
   onSelect: (selection: Selection, seek: { clipId: string } | null) => void;
   onReorder: (ids: string[]) => void;
   onAdd: () => void;
+  /** An entry of the right-click menu of a scene (the scene is selected first). */
+  onAction?: (action: SceneAction, clipId: string) => void;
+}
+
+export type SceneAction = 'text' | 'duplicate' | 'copy' | 'paste' | 'before' | 'after' | 'remove';
+
+const MENU: { action: SceneAction; label: string; danger?: boolean }[] = [
+  { action: 'text', label: 'Añadir un texto aquí' },
+  { action: 'duplicate', label: 'Duplicar' },
+  { action: 'copy', label: 'Copiar' },
+  { action: 'paste', label: 'Pegar después' },
+  { action: 'before', label: 'Mover antes' },
+  { action: 'after', label: 'Mover después' },
+  { action: 'remove', label: 'Quitar de la película', danger: true },
+];
+
+/** «5 s» when whole, «5,5 s» otherwise. */
+function shortSeconds(n: number): string {
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? String(r) : seconds1(r);
+}
+
+/** Two overlapping squares: one picture giving way to the next. */
+function TransitionIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x="1.75" y="1.75" width="8" height="8" rx="1.5" />
+      <rect x="6.25" y="6.25" width="8" height="8" rx="1.5" fill="currentColor" fillOpacity="0.25" />
+    </svg>
+  );
 }
 
 const TILE = 'h-[68px] w-[108px]';
 /** One scene is a 108 px card plus the 36 px column of its transition chip. */
 const ITEM_WIDTH = 144;
 
-function Chip({ name, selected, onClick, label }: { name: string; selected: boolean; onClick: () => void; label: string }): React.JSX.Element {
+function Chip({ name, selected, onClick, label, stop, tabIndex, onFocusStop }: { name: string; selected: boolean; onClick: () => void; label: string; stop: string; tabIndex: number; onFocusStop: React.FocusEventHandler<HTMLButtonElement> }): React.JSX.Element {
   return (
-    <Tip label={`${label}: ${transitionLabel(name)}`}>
+    <Tip label={`${transitionLabel(name)} · cambiar`}>
       <button
         type="button"
+        data-stop={stop}
+        tabIndex={tabIndex}
+        onFocus={onFocusStop}
         onClick={(e) => {
           e.stopPropagation();
           onClick();
@@ -45,7 +79,7 @@ function Chip({ name, selected, onClick, label }: { name: string; selected: bool
           selected ? 'border-accent bg-accent text-accent-foreground hover:text-accent-foreground' : 'border-border bg-surface',
         )}
       >
-        <Blend className="size-3.5" />
+        <TransitionIcon />
       </button>
     </Tip>
   );
@@ -59,6 +93,8 @@ const Thumb = memo(function Thumb({
   current,
   selected,
   onClick,
+  tabIndex,
+  onFocusStop,
 }: {
   clip: Clip;
   index: number;
@@ -67,10 +103,15 @@ const Thumb = memo(function Thumb({
   current: boolean;
   selected: boolean;
   onClick: (e: React.MouseEvent) => void;
+  tabIndex: number;
+  onFocusStop: React.FocusEventHandler<HTMLButtonElement>;
 }): React.JSX.Element {
   return (
     <button
       type="button"
+      data-stop={`card:${clip.id}`}
+      tabIndex={tabIndex}
+      onFocus={onFocusStop}
       onClick={onClick}
       aria-pressed={selected}
       aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : clip.kind === 'map' ? ', mapa del viaje' : clip.kind === 'collage' ? ', collage' : ''}`}
@@ -103,13 +144,13 @@ const Thumb = memo(function Thumb({
         </span>
       ) : null}
       {current ? <span className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
-      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] leading-5 tabular text-white">{seconds1(seconds)} s</span>
+      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] leading-5 tabular text-white">{shortSeconds(seconds)} s</span>
     </button>
   );
 });
 
 /** The film as cards: drag to reorder, click to select (Ctrl or Shift for several), the chips between cards change the transition. */
-export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd }: Props): React.JSX.Element {
+export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction }: Props): React.JSX.Element {
   const clips = film.tracks.visual;
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
   const orderRef = useRef(order);
@@ -177,7 +218,26 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   const end = Math.min(Math.max(range.end, start), order.length);
   const windowIds = order.slice(start, end);
   const selected = new Set(selection?.type === 'clips' ? selection.ids : []);
-  const firstThumb = thumbnails[clips[0]?.id ?? ''] ?? null;
+  // The cover borrows the picture of the first scene that has one (a map scene in front has none).
+  const firstThumb = clips.map((c) => thumbnails[c.id]).find((t): t is string => !!t) ?? null;
+
+  // One tab stop for the whole row: the arrow keys move between cards and transitions.
+  const [activeStop, setActiveStop] = useState<string | null>(null);
+  const stopOf = (key: string): number => ((activeStop ?? (selection?.type === 'clips' && selection.ids[0] ? `card:${selection.ids[0]}` : currentId && currentId !== 'intro' ? `card:${currentId}` : hasIntro ? 'intro' : `card:${clips[0]?.id ?? ''}`)) === key ? 0 : -1);
+  const onFocusStop = (e: React.FocusEvent<HTMLElement>): void => setActiveStop(e.currentTarget.dataset.stop ?? null);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
+      return;
+    }
+    const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-stop]')];
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    stops[Math.min(stops.length - 1, Math.max(0, at + (e.key === 'ArrowRight' ? 1 : -1)))]?.focus();
+  };
 
   const click = (id: string, e: React.MouseEvent): void => {
     if (dragged.current) {
@@ -199,11 +259,14 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   };
 
   return (
-    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label="Escenas de la película" role="list">
+    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label="Escenas de la película" role="list" onKeyDown={onKeyDown}>
       {hasIntro ? (
         <div className="flex shrink-0 items-center" role="listitem">
           <button
             type="button"
+            data-stop="intro"
+            tabIndex={stopOf('intro')}
+            onFocus={onFocusStop}
             onClick={() => onSelect({ type: 'intro' }, { clipId: 'intro' })}
             aria-pressed={selection?.type === 'intro'}
             aria-label="Portada con el lugar y la fecha"
@@ -214,12 +277,12 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
             )}
           >
             {firstThumb ? <img src={fileUrl(firstThumb)} alt="" className="size-full object-cover blur-[3px] brightness-50" draggable={false} /> : null}
-            <span className="absolute inset-0 grid place-items-center px-2 text-center text-xs font-medium leading-tight text-white">
+            <span className={cn('absolute inset-0 grid place-items-center px-2 text-center text-xs font-medium leading-tight', firstThumb ? 'text-white' : 'text-foreground')}>
               {film.intro?.place?.trim() || 'Portada'}
             </span>
           </button>
           <div className="grid w-9 place-items-center">
-            {film.intro?.transition ? <Chip name={film.intro.transition.name} selected={selection?.type === 'introTransition'} onClick={() => onSelect({ type: 'introTransition' }, null)} label="Paso a la primera escena" /> : null}
+            {film.intro?.transition ? <Chip name={film.intro.transition.name} selected={selection?.type === 'introTransition'} onClick={() => onSelect({ type: 'introTransition' }, null)} label="Paso a la primera escena" stop="chip:intro" tabIndex={stopOf('chip:intro')} onFocusStop={onFocusStop} /> : null}
           </div>
         </div>
       ) : null}
@@ -268,17 +331,45 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                 }
               }}
             >
-              <Thumb
-                clip={clip}
-                index={index}
-                seconds={visible[index] ?? clip.duration}
-                thumbnail={thumbnails[id] ?? null}
-                current={currentId === id}
-                selected={selected.has(id)}
-                onClick={(e) => click(id, e)}
-              />
+              <C.Root
+                onOpenChange={(open) => {
+                  if (open && !selected.has(id)) {
+                    anchor.current = id;
+                    onSelect({ type: 'clips', ids: [id] }, { clipId: id });
+                  }
+                }}
+              >
+                <C.Trigger asChild>
+                  <div className="contents">
+                    <Thumb
+                      clip={clip}
+                      index={index}
+                      seconds={visible[index] ?? clip.duration}
+                      thumbnail={thumbnails[id] ?? null}
+                      current={currentId === id}
+                      selected={selected.has(id)}
+                      onClick={(e) => click(id, e)}
+                      tabIndex={stopOf(`card:${id}`)}
+                      onFocusStop={onFocusStop}
+                    />
+                  </div>
+                </C.Trigger>
+                <C.Portal>
+                  <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
+                    {MENU.map((m) => (
+                      <C.Item
+                        key={m.action}
+                        onSelect={() => onAction?.(m.action, id)}
+                        className={cn('flex cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised', m.danger && 'text-destructive')}
+                      >
+                        {m.label}
+                      </C.Item>
+                    ))}
+                  </C.Content>
+                </C.Portal>
+              </C.Root>
               <div className="grid w-9 place-items-center">
-                {!isLast && clip.transition ? <Chip name={clip.transition.name} selected={selection?.type === 'transition' && selection.clipId === id} onClick={() => onSelect({ type: 'transition', clipId: id }, null)} label="Transición" /> : null}
+                {!isLast && clip.transition ? <Chip name={clip.transition.name} selected={selection?.type === 'transition' && selection.clipId === id} onClick={() => onSelect({ type: 'transition', clipId: id }, null)} label="Transición" stop={`chip:${id}`} tabIndex={stopOf(`chip:${id}`)} onFocusStop={onFocusStop} /> : null}
               </div>
             </Reorder.Item>
           );
@@ -288,6 +379,9 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
       <Tip label="Añadir fotos o vídeos">
         <button
           type="button"
+          data-stop="add"
+          tabIndex={stopOf('add')}
+          onFocus={onFocusStop}
           onClick={onAdd}
           aria-label="Añadir fotos o vídeos"
           className={cn('mx-2 grid shrink-0 place-items-center rounded-lg border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text', TILE)}
