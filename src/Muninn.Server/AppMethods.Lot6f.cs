@@ -18,6 +18,9 @@ public sealed record SearchParams(Project Project, string Query, string Scope = 
 
 public sealed record PanoDetectParams(Project Project);
 
+/// <param name="Fit"><c>cover</c> or <c>contain-blur</c>; the faces come back in the layout space of the film frame (where the camera windows live).</param>
+public sealed record PhotoFacesParams(string Path, int SourceWidth, int SourceHeight, int OutputWidth, int OutputHeight, string Fit = "cover");
+
 /// <param name="ClipIds">The photos to join, in the order they were taken.</param>
 public sealed record PanoStitchParams(Project Project, List<string> ClipIds, bool UseAi = true);
 
@@ -33,9 +36,38 @@ public sealed partial class AppMethods
         rpc.Register("render.limits", RenderLimitsCheck);
         rpc.Register("media.search", SearchMedia);
         rpc.Register("media.people", MediaPeople);
+        rpc.Register("photo.faces", PhotoFaces);
         rpc.Register("pano.detect", PanoDetect);
         rpc.Register("pano.stitch", PanoStitch);
         rpc.Register("canvas.list", _ => Task.FromResult<object?>(new { aspects = CanvasAspects.All.Select(a => new { id = a.Name, width = a.W, height = a.H }).ToList() }));
+    }
+
+    /// <summary>
+    /// <c>photo.faces</c>: the faces of a photo (analysis cache first) as camera windows in layout space, with room for hair and chin, biggest faces first
+    /// (faces under a third of the biggest one are left out, as the automatic framing does). Empty when the photo has no faces or the models are missing.
+    /// </summary>
+    private async Task<object?> PhotoFaces(RpcContext ctx)
+    {
+        var p = ctx.Get<PhotoFacesParams>();
+        RequireFile(p.Path);
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { p.Path }, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        var fit = p.Fit == "contain-blur" ? FitMode.ContainBlur : FitMode.Cover;
+        var imageRect = FocusKenBurns.ImageRect(fit, p.SourceWidth, p.SourceHeight, p.OutputWidth, p.OutputHeight);
+        var faces = new List<Rect>();
+        if (insights.TryGetValue(p.Path, out var insight) && insight.FaceBoxes is { Count: > 0 } boxes)
+        {
+            var biggest = boxes.Max(f => f.W * f.H);
+            foreach (var f in boxes.Where(f => f.W * f.H >= biggest / 3).OrderByDescending(f => f.W * f.H))
+            {
+                var padded = new FocusBox(f.X - (0.3 * f.W), f.Y - (0.45 * f.H), 1.6 * f.W, 1.75 * f.H, FocusBox.SourceFaces);
+                if (FocusKenBurns.FocusInLayout(padded, imageRect) is { } rect)
+                {
+                    faces.Add(rect);
+                }
+            }
+        }
+
+        return new { faces };
     }
 
     /// <summary>
