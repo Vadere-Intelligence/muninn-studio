@@ -173,7 +173,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
                   </button>
                 ) : null}
               </div>
-              <div className="mt-2 flex items-center gap-2 pl-8">
+              <div className="mt-2 flex min-w-0 items-center gap-2">
                 {i > 0 ? (
                   <div className="flex h-7 flex-1 items-center gap-0.5 rounded-md bg-raised p-0.5" role="group" aria-label={`Velocidad hasta ${pointName(i, points.length)}`}>
                     {SPEEDS.map((s) => (
@@ -182,22 +182,23 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
                         type="button"
                         aria-pressed={speedIdOf(point.speed) === s.id}
                         onClick={() => patch(i, { speed: s.value })}
-                        className={cn('h-6 min-w-0 flex-1 truncate rounded px-1 text-xs font-medium transition-colors', speedIdOf(point.speed) === s.id ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                        className={cn('h-6 min-w-0 flex-1 rounded px-0 text-xs font-medium transition-colors', speedIdOf(point.speed) === s.id ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
                       >
                         {s.label}
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <span className="flex-1 text-xs text-muted-foreground">Donde empieza</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Donde empieza</span>
                 )}
+                <span className="shrink-0 text-xs text-muted-foreground">Pausa</span>
                 <Select
                   size="sm"
                   label={`Pausa en ${pointName(i, points.length)}`}
                   value={String(point.hold)}
                   onChange={(v) => patch(i, { hold: Number(v) })}
-                  options={HOLDS.map((h) => ({ value: String(h), label: h === 0 ? 'Sin pausa' : `Pausa ${seconds(h)}` }))}
-                  className="w-[8.5rem] shrink-0"
+                  options={HOLDS.map((h) => ({ value: String(h), label: seconds(h) }))}
+                  className="w-[4.75rem] shrink-0"
                 />
               </div>
             </li>

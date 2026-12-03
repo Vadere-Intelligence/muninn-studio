@@ -1,6 +1,6 @@
 import labelsEs from 'muninn-renderer/transition-labels';
 import { editOf, rampIntegral, rampOf, sliceRamp, sourceRate } from './clipSpeed';
-import type { Clip, Film, KenBurns, OverlayItem, Project, Song, TextItem, Transition } from './types';
+import type { Clip, Film, KenBurns, OverlayItem, Project, Rect, Song, TextItem, Transition } from './types';
 
 const LABELS = labelsEs as Record<string, { label: string; family: string }>;
 
@@ -260,7 +260,10 @@ export function sameKenBurns(a: KenBurns | null | undefined, b: KenBurns | null 
     return !a && !b;
   }
   const close = (p: { x: number; y: number; w: number; h: number }, q: { x: number; y: number; w: number; h: number }): boolean => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) + Math.abs(p.w - q.w) + Math.abs(p.h - q.h) < 0.002;
-  return close(a.from, b.from) && close(a.to, b.to);
+  const av = a.via ?? [];
+  const bv = b.via ?? [];
+  const timed = (k: KenBurns): boolean => (k.timing ?? []).some((t) => (t.hold ?? 0) > 0 || (t.speed ?? 1) !== 1);
+  return close(a.from, b.from) && close(a.to, b.to) && av.length === bv.length && av.every((v, i) => close(v, bv[i] as Rect)) && timed(a) === timed(b);
 }
 
 // ---- split, duplicate, paste (timeline, lot 6d) ----
