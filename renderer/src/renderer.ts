@@ -362,6 +362,7 @@ export class FrameRenderer {
   private readonly emptyLut: WebGLTexture;
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
+  private cameraHold: string | null = null;
   private looksOn = true;
 
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
@@ -406,6 +407,11 @@ export class FrameRenderer {
   /** Live preview: looks that replace the plan's own (a slider being dragged). Null goes back to the plan. */
   setLookOverrides(overrides: { film?: Look | null; clips?: Record<string, Look | null> } | null): void {
     this.lookOverrides = overrides;
+  }
+
+  /** Live preview: this clip is shown whole (no camera move) while its camera path is being edited. Null goes back to the plan. */
+  setCameraHold(clipId: string | null): void {
+    this.cameraHold = clipId;
   }
 
   /** Live preview: false draws every photo without any look (hold to compare with the original). */
@@ -501,7 +507,7 @@ export class FrameRenderer {
       return;
     }
     const tex = await this.textureFor(clip, localFrame, media);
-    const win = windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
+    const win = clip.id === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const look = this.lookFor(clip);
     const lookOn = !isNeutral(look);
     const outAspect = this.width / this.height;

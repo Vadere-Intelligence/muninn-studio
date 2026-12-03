@@ -22,4 +22,4 @@ export * from './effects.js';
 export { registerCustomShaders, type CustomShader } from './customShaders.js';
 export { getTransition, registerTransition } from './transitionLibrary.js';
 export * from './particles.js';
-export { naturalSeconds, pathAt, SECONDS_PER_UNIT } from './kenburns.js';
+export { naturalSeconds, cameraPathAt, SECONDS_PER_UNIT } from './kenburns.js';

@@ -296,6 +296,12 @@ export class Player {
     this.forced = true;
   }
 
+  /** Shows a clip whole (no camera move) while its camera path is edited on the preview. Null goes back to the plan. */
+  setCameraHold(clipId: string | null): void {
+    this.renderer.setCameraHold(clipId);
+    this.forced = true;
+  }
+
   /** Hold to compare: false shows the photos without any look. */
   setLooksEnabled(on: boolean): void {
     this.renderer.setLooksEnabled(on);

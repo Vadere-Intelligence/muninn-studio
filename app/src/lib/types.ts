@@ -23,6 +23,15 @@ export interface KenBurns {
   easing: 'linear' | 'ease-in-out' | 'ease-in' | 'ease-out';
   /** Waypoints the camera passes through between `from` and `to`. */
   via?: Rect[] | null;
+  /** Pause and speed of each point, parallel to `from, via..., to`. Absent: the old equal split of the time. */
+  timing?: KenBurnsStop[] | null;
+}
+
+export interface KenBurnsStop {
+  /** Seconds the camera rests on the point. */
+  hold?: number;
+  /** Speed of the stretch that arrives at the point: 0.5 slow, 1 normal, 2 fast. */
+  speed?: number;
 }
 
 export interface Transition {

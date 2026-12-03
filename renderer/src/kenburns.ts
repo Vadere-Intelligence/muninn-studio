@@ -69,7 +69,7 @@ function hermite(p0: number, p1: number, m0: number, m1: number, s: number): num
 }
 
 /** The window at a local frame of a clip of `frames` frames (only for moves with `timing`). */
-export function pathAt(kb: KenBurns, localFrame: number, frames: number, fps: number): Rect {
+export function cameraPathAt(kb: KenBurns, localFrame: number, frames: number, fps: number): Rect {
   const path = build(kb);
   const n = path.weights.length;
   const total = frames <= 1 ? 0 : (frames - 1) / fps;

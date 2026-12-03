@@ -218,7 +218,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
           ]}
         />
         {mode === 'auto' ? <p className="text-xs text-muted-foreground">Muninn mueve la cámara hacia las caras y lo más importante.</p> : null}
-        {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
+        {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} output={project.output} overlap={Math.max(0, first.duration - visible)} onFitDuration={(s) => setLength([first.id], s)} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
       <PanoramaSection session={session} clip={first} />
       <LookSection session={session} ids={[first.id]} live={live} part="crop" />

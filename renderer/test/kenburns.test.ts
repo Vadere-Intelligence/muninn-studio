@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { naturalSeconds, pathAt } from '../src/kenburns.js';
+import { naturalSeconds, cameraPathAt } from '../src/kenburns.js';
 import { windowAt, type KenBurns, type PlanClip } from '../src/plan.js';
 
 interface Case {
@@ -20,7 +20,7 @@ describe('Ken Burns path: parity with Muninn.Core (KenBurnsPath.cs)', () => {
   for (const c of fixture.cases) {
     it(c.name, () => {
       for (const e of c.expected) {
-        const w = pathAt(c.kenBurns, e.frame, c.frames, c.fps);
+        const w = cameraPathAt(c.kenBurns, e.frame, c.frames, c.fps);
         expect(w.x).toBeCloseTo(e.x, 9);
         expect(w.y).toBeCloseTo(e.y, 9);
         expect(w.w).toBeCloseTo(e.w, 9);
@@ -67,7 +67,7 @@ describe('Ken Burns path: behaviour', () => {
   it('stays inside the picture', () => {
     const turn: KenBurns = { from: r(0, 0, 0.4), via: [r(0.6, 0.6, 0.4), r(0, 0.6, 0.4)], to: r(0.6, 0, 0.4), easing: 'ease-in-out', timing: [{}, { speed: 2 }, { speed: 0.5 }, {}] };
     for (let f = 0; f < 401; f++) {
-      const w = pathAt(turn, f, 401, 25);
+      const w = cameraPathAt(turn, f, 401, 25);
       expect(w.x).toBeGreaterThanOrEqual(0);
       expect(w.y).toBeGreaterThanOrEqual(0);
       expect(w.x + w.w).toBeLessThanOrEqual(1 + 1e-12);

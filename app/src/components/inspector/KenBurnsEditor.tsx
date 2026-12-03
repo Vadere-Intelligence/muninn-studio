@@ -1,76 +1,94 @@
+import { naturalSeconds } from 'muninn-renderer';
+import { GripVertical, Plus, ScanFace, Timer, Trash2 } from 'lucide-react';
 import * as React from 'react';
-import { useRef, useState } from 'react';
-import { CAMERA_PRESETS, midpoint, presetOf } from '@/lib/camera';
-import { fileUrl } from '@/lib/rpc';
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { CAMERA_PRESETS, facesMove, HOLDS, insertAfter, pointName, pointsOf, presetOf, reorder, smooth, SPEEDS, speedIdOf, withPoints, type CameraPoint } from '@/lib/camera';
+import { useCameraEdit } from '@/lib/cameraEdit';
+import { fileUrl, rpc } from '@/lib/rpc';
 import type { Clip, KenBurns, Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const MIN = 0.25;
+const seconds = (s: number): string => `${String(Math.round(s * 10) / 10).replace('.', ',')} s`;
 
-type Which = 'from' | 'via' | 'to';
-type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
+/** What the camera sees at `rect`: the picture seen through that window, in the film's frame. */
+function Framed({ clip, thumbnail, rect, aspect, className }: { clip: Clip; thumbnail: string | null; rect: Rect; aspect: number; className?: string }): React.JSX.Element {
+  const w = Math.max(0.05, rect.w);
+  const h = Math.max(0.05, rect.h);
+  return (
+    <div className={cn('relative overflow-hidden rounded-md bg-black ring-1 ring-border', className)} style={{ aspectRatio: String(aspect) }}>
+      {thumbnail ? (
+        <div className="absolute" style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-rect.x / w) * 100}%`, top: `${(-rect.y / h) * 100}%` }}>
+          {clip.fit === 'contain-blur' ? <img src={fileUrl(thumbnail)} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-60 blur-md" draggable={false} /> : null}
+          <img src={fileUrl(thumbnail)} alt="" className={cn('absolute inset-0 size-full', clip.fit === 'cover' ? 'object-cover' : 'object-contain')} draggable={false} />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
-/** Moves or resizes a window of the output frame (the zoom is the same on both axes, so the window keeps the film's shape). */
-function drag(start: Rect, handle: Handle, dx: number, dy: number): Rect {
-  if (handle === 'move') {
-    return { ...start, x: clamp(start.x + dx, 0, 1 - start.w), y: clamp(start.y + dy, 0, 1 - start.h) };
-  }
-  // Corner resize: the opposite corner stays where it is.
-  const ax = handle.includes('w') ? start.x + start.w : start.x;
-  const ay = handle.includes('n') ? start.y + start.h : start.y;
-  const grow = handle === 'se' || handle === 'nw' ? (dx + dy) / 2 : (dx - dy) / 2;
-  const sign = handle === 'se' || handle === 'ne' ? 1 : -1;
-  const maxW = Math.min(handle.includes('w') ? ax : 1 - ax, handle.includes('n') ? ay : 1 - ay);
-  const w = clamp(start.w + sign * grow, MIN, Math.max(MIN, maxW));
-  return { x: handle.includes('w') ? ax - w : ax, y: handle.includes('n') ? ay - w : ay, w, h: w };
+interface Props {
+  clip: Clip;
+  thumbnail: string | null;
+  value: KenBurns;
+  onChange: (kb: KenBurns) => void;
+  /** Width over height of the film's picture (16:9 unless the film has another canvas). */
+  frameAspect?: number;
+  /** Size of the film's picture, to put the faces in the frame. */
+  output?: { width: number; height: number };
+  /** Seconds the clip is on screen that are not its own (the half of each transition that covers it). */
+  overlap?: number;
+  /** Sets the length of the photo and locks it. */
+  onFitDuration?: (visibleSeconds: number) => void;
 }
 
-/** Thumbnail in the film's frame with two draggable windows: where the camera starts and where it ends. */
-export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect = 16 / 9 }: { clip: Clip; thumbnail: string | null; value: KenBurns; onChange: (kb: KenBurns) => void; /** Width over height of the film's picture (16:9 unless the film has another canvas). */ frameAspect?: number }): React.JSX.Element {
-  const box = useRef<HTMLDivElement>(null);
-  const [which, setWhich] = useState<Which>('from');
-  const [draft, setDraft] = useState<KenBurns | null>(null);
-  const kb = draft ?? value;
-  const hasVia = (kb.via?.length ?? 0) > 0;
-  const current: Which = which === 'via' && !hasVia ? 'from' : which;
-  const get = (k: KenBurns, w: Which): Rect => (w === 'via' ? (k.via?.[0] ?? midpoint(k)) : k[w]);
-  const put = (k: KenBurns, w: Which, rect: Rect): KenBurns => (w === 'via' ? { ...k, via: [rect] } : { ...k, [w]: rect });
-  const active = get(kb, current);
-  const other = current === 'to' ? kb.from : current === 'from' ? (hasVia ? get(kb, 'via') : kb.to) : kb.to;
-  const preset = presetOf(kb);
-  const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
+/**
+ * The camera path of a photo: a list of points with the speed of the stretch that arrives at each and a pause on it.
+ * The frame of the selected point is edited on the big preview (CameraLayer).
+ */
+export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect = 16 / 9, output, overlap = 0, onFitDuration }: Props): React.JSX.Element {
+  const camera = useCameraEdit();
+  const points = pointsOf(value);
+  const selected = camera.target && camera.target.clipId === clip.id ? Math.min(camera.target.index, points.length - 1) : 0;
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [faces, setFaces] = useState<'idle' | 'busy' | 'none'>('idle');
+  const preset = presetOf(value);
+  const { setTarget } = camera;
 
-  const begin = (handle: Handle) => (e: React.PointerEvent): void => {
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    act.current = { handle, x: e.clientX, y: e.clientY, start: get(kb, current) };
-  };
-  const move = (e: React.PointerEvent): void => {
-    const a = act.current;
-    const r = box.current?.getBoundingClientRect();
-    if (!a || !r) {
-      return;
-    }
-    const rect = drag(a.start, a.handle, (e.clientX - a.x) / r.width, (e.clientY - a.y) / r.height);
-    setDraft(put(value, current, rect));
-  };
-  const end = (): void => {
-    if (act.current && draft) {
-      onChange(draft);
-    }
-    act.current = null;
-    setDraft(null);
-  };
+  useEffect(() => {
+    setTarget(clip.id, 0);
+    return () => setTarget(null);
+  }, [clip.id, setTarget]);
 
-  const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
-  const corner = 'absolute size-3.5 rounded-sm border-2 border-accent bg-background';
+  const pick = (index: number): void => setTarget(clip.id, index);
+  const change = (next: CameraPoint[], index = selected): void => {
+    onChange(withPoints(value, next));
+    pick(index);
+  };
+  const patch = (index: number, part: Partial<CameraPoint>): void => change(points.map((p, i) => (i === index ? { ...p, ...part } : p)));
+  const natural = naturalSeconds(smooth(value));
+
+  const goToFaces = async (): Promise<void> => {
+    setFaces('busy');
+    try {
+      const r = await rpc<{ faces: Rect[] }>('photo.faces', { path: clip.source, sourceWidth: clip.sourceWidth, sourceHeight: clip.sourceHeight, outputWidth: output?.width ?? 1920, outputHeight: output?.height ?? 1080, fit: clip.fit }).promise;
+      const move = facesMove(r.faces);
+      if (!move) {
+        setFaces('none');
+        return;
+      }
+      setFaces('idle');
+      onChange(move);
+      pick(1);
+    } catch {
+      setFaces('none');
+    }
+  };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Movimientos de cámara">
         {CAMERA_PRESETS.map((p) => (
           <button
@@ -79,8 +97,8 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
             title={p.hint}
             aria-pressed={preset?.id === p.id}
             onClick={() => {
-              setWhich('from');
-              onChange({ ...p.move });
+              onChange(smooth({ ...p.move }));
+              pick(0);
             }}
             className={cn('h-9 truncate rounded-lg px-1.5 text-xs font-medium transition-colors', preset?.id === p.id ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground hover:text-foreground')}
           >
@@ -88,53 +106,120 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
           </button>
         ))}
       </div>
-      <div className="flex h-10 items-center gap-1 rounded-lg bg-raised p-1" role="group" aria-label="Qué parte del movimiento editas">
-        {(hasVia ? (['from', 'via', 'to'] as const) : (['from', 'to'] as const)).map((w) => (
-          <button
-            key={w}
-            type="button"
-            onClick={() => setWhich(w)}
-            aria-pressed={current === w}
-            className={cn('h-8 flex-1 rounded-md text-sm font-medium transition-colors', current === w ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-          >
-            {w === 'from' ? 'Empieza aquí' : w === 'via' ? 'Pasa por aquí' : 'Acaba aquí'}
-          </button>
-        ))}
-      </div>
-      <div ref={box} className="relative mx-auto w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: String(frameAspect), maxHeight: 320, maxWidth: `${Math.round(320 * frameAspect)}px` }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-        {thumbnail ? (
-          <>
-            {clip.fit === 'contain-blur' ? <img src={fileUrl(thumbnail)} alt="" className="absolute inset-0 size-full scale-125 object-cover opacity-60 blur-xl" draggable={false} /> : null}
-            <img src={fileUrl(thumbnail)} alt="" className={cn('absolute inset-0 size-full', clip.fit === 'cover' ? 'object-cover' : 'object-contain')} draggable={false} />
-          </>
-        ) : null}
-        <div className="pointer-events-none absolute inset-0 bg-black/55" style={{ clipPath: `polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${active.x * 100}% ${active.y * 100}%, ${active.x * 100}% ${(active.y + active.h) * 100}%, ${(active.x + active.w) * 100}% ${(active.y + active.h) * 100}%, ${(active.x + active.w) * 100}% ${active.y * 100}%, ${active.x * 100}% ${active.y * 100}%)` }} />
-        <div className="pointer-events-none absolute rounded-sm border border-dashed border-white/60" style={pct(other)} />
-        <div className="absolute cursor-move rounded-sm border-2 border-accent" style={pct(active)} onPointerDown={begin('move')} role="presentation">
-          <span className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
-          <span className={cn(corner, '-right-2 -top-2 cursor-nesw-resize')} onPointerDown={begin('ne')} />
-          <span className={cn(corner, '-bottom-2 -left-2 cursor-nesw-resize')} onPointerDown={begin('sw')} />
-          <span className={cn(corner, '-bottom-2 -right-2 cursor-nwse-resize')} onPointerDown={begin('se')} />
+      {clip.kind === 'photo' ? (
+        <div className="space-y-1">
+          <Button variant="outline" className="w-full" disabled={faces === 'busy'} onClick={() => void goToFaces()}>
+            <ScanFace /> {faces === 'busy' ? 'Buscando caras…' : 'Ir a las caras'}
+          </Button>
+          {faces === 'none' ? <p className="text-xs text-muted-foreground">No he encontrado caras en esta foto.</p> : null}
         </div>
+      ) : null}
+
+      <ol className="space-y-1.5" aria-label="Puntos del recorrido">
+        {points.map((point, i) => {
+          const isSelected = i === selected;
+          return (
+            <li
+              key={i}
+              data-testid={`camera-point-${i}`}
+              aria-current={isSelected ? 'true' : undefined}
+              onDragOver={(e) => {
+                if (dragging !== null) {
+                  e.preventDefault();
+                  setOver(i);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging !== null && dragging !== i) {
+                  change(reorder(points, dragging, i), i);
+                }
+                setDragging(null);
+                setOver(null);
+              }}
+              className={cn('rounded-xl border p-2 transition-colors', isSelected ? 'border-accent bg-accent/10' : 'border-border bg-raised/60', over === i && dragging !== i && 'ring-2 ring-accent')}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  draggable
+                  role="presentation"
+                  title="Arrastra para cambiar el orden"
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(i));
+                    setDragging(i);
+                  }}
+                  onDragEnd={() => {
+                    setDragging(null);
+                    setOver(null);
+                  }}
+                  className="grid size-6 shrink-0 cursor-grab place-items-center rounded text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                >
+                  <GripVertical className="size-4" />
+                </span>
+                <button type="button" onClick={() => pick(i)} aria-label={`Editar ${pointName(i, points.length)}`} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                  <Framed clip={clip} thumbnail={thumbnail} rect={point.rect} aspect={frameAspect} className="h-9 shrink-0" />
+                  <span className="truncate text-sm font-medium">{pointName(i, points.length)}</span>
+                </button>
+                {points.length > 2 ? (
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${pointName(i, points.length)}`}
+                    title="Quitar este punto"
+                    onClick={() => change(points.filter((_, j) => j !== i), Math.min(selected, points.length - 2))}
+                    className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-destructive"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                ) : null}
+              </div>
+              <div className="mt-2 flex items-center gap-2 pl-8">
+                {i > 0 ? (
+                  <div className="flex h-7 flex-1 items-center gap-0.5 rounded-md bg-raised p-0.5" role="group" aria-label={`Velocidad hasta ${pointName(i, points.length)}`}>
+                    {SPEEDS.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        aria-pressed={speedIdOf(point.speed) === s.id}
+                        onClick={() => patch(i, { speed: s.value })}
+                        className={cn('h-6 min-w-0 flex-1 truncate rounded px-1 text-xs font-medium transition-colors', speedIdOf(point.speed) === s.id ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="flex-1 text-xs text-muted-foreground">Donde empieza</span>
+                )}
+                <Select
+                  size="sm"
+                  label={`Pausa en ${pointName(i, points.length)}`}
+                  value={String(point.hold)}
+                  onChange={(v) => patch(i, { hold: Number(v) })}
+                  options={HOLDS.map((h) => ({ value: String(h), label: h === 0 ? 'Sin pausa' : `Pausa ${seconds(h)}` }))}
+                  className="w-[8.5rem] shrink-0"
+                />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="outline" onClick={() => change(insertAfter(points, selected), selected + 1)}>
+          <Plus /> Añadir punto
+        </Button>
+        <p className="text-right text-xs text-muted-foreground">Arrastra el recuadro de la imagen, o usa la rueda para acercar.</p>
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">Arrastra el recuadro para moverlo y las esquinas para acercar o alejar.</p>
-        <button
-          type="button"
-          onClick={() => {
-            if (hasVia) {
-              setWhich('from');
-              onChange({ ...value, via: null });
-            } else {
-              setWhich('via');
-              onChange({ ...value, via: [midpoint(value)] });
-            }
-          }}
-          className="h-8 shrink-0 rounded-md px-2.5 text-xs font-medium text-accent-text transition-colors hover:bg-raised"
-        >
-          {hasVia ? 'Quitar el punto' : 'Añadir un punto'}
-        </button>
-      </div>
+
+      {onFitDuration ? (
+        <div className="space-y-1 border-t border-border pt-3">
+          <Button variant="outline" className="w-full" onClick={() => onFitDuration(Math.min(60, Math.max(1, Math.round((natural - overlap) * 10) / 10)))}>
+            <Timer /> Ajustar la duración al recorrido
+          </Button>
+          <p className="text-xs text-muted-foreground">A su ritmo, el recorrido dura {seconds(natural)}. Si no, se reparte la duración que tenga la foto.</p>
+        </div>
+      ) : null}
     </div>
   );
 }

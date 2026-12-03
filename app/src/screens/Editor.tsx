@@ -21,11 +21,14 @@ import { TextOverlay } from '@/components/text/TextOverlay';
 import { Storyboard, type SceneAction, type Selection } from '@/components/Storyboard';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
+import { CameraLayer } from '@/components/CameraLayer';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { pointsOf, withPoints } from '@/lib/camera';
+import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, setKenBurns, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
@@ -36,7 +39,7 @@ import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
-import type { Clip, KenBurns, Loaded, Project, ProjectReply, Song, SongInfo } from '@/lib/types';
+import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Player, type PlayerStats } from '@/player/Player';
 
@@ -283,6 +286,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   }
 
   const fps = plan.fps.num / plan.fps.den;
+  // Camera path being edited on the preview: the picture is shown whole with the frames of the points over it, until play is pressed.
+  const [cameraTarget, setCameraTarget] = useState<CameraTarget | null>(null);
+  const [cameraPlayed, setCameraPlayed] = useState(false);
+  const cameraNonce = useRef(0);
+  const setCamera = useCallback((clipId: string | null, index = 0) => {
+    if (!clipId) {
+      setCameraTarget(null);
+      return;
+    }
+    cameraNonce.current += 1;
+    setCameraPlayed(false);
+    setCameraTarget({ clipId, index, nonce: cameraNonce.current });
+  }, []);
+  const cameraEdit = useMemo<CameraEdit>(() => ({ target: cameraTarget, setTarget: setCamera }), [cameraTarget, setCamera]);
   const duration = plan.totalFrames / fps;
   const fit = useFit(plan.width / plan.height);
   const panelOpen = settingsOpen || selection !== null || audioOpen;
@@ -379,6 +396,34 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
     };
   }, [plan, version, glEpoch]);
+
+  // While a camera path is edited the photo is shown whole; pressing play shows the path itself.
+  useEffect(() => {
+    if (playing) {
+      setCameraPlayed(true);
+    }
+  }, [playing]);
+  const cameraClip = cameraTarget ? plan.clips.find((c) => c.id === cameraTarget.clipId) : undefined;
+  const cameraEditing = !!cameraClip && view === 'normal' && !playing && !cameraPlayed;
+  const cameraHold = cameraEditing ? cameraTarget!.clipId : null;
+  useEffect(() => {
+    playerRef.current?.setCameraHold(cameraHold);
+  }, [cameraHold, plan, version, glEpoch]);
+  const cameraKb = cameraTarget ? film.tracks.visual.find((c) => c.id === cameraTarget.clipId)?.kenBurns : null;
+  const cameraShown = cameraEditing && !!cameraKb && !!cameraClip && time >= cameraClip.startFrame / fps - 0.001 && time < (cameraClip.startFrame + cameraClip.frames) / fps;
+  const commitCamera = useCallback(
+    (rect: Rect) => {
+      const t = cameraTarget;
+      const kb = t ? projectRef.current.films[0]?.tracks.visual.find((c) => c.id === t.clipId)?.kenBurns : null;
+      if (!t || !kb) {
+        return;
+      }
+      const points = pointsOf(kb).map((p, i) => (i === t.index ? { ...p, rect } : p));
+      session.edit((p) => setKenBurns(p, t.clipId, withPoints(kb, points)), { kind: 'update' });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cameraTarget, session.edit],
+  );
 
   // Text fonts: the boxes of the overlay are measured with them, so measure again once they are there.
   useEffect(() => {
@@ -1355,6 +1400,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   ) : null;
 
   return (
+    <CameraEditContext.Provider value={cameraEdit}>
     <div
       className="screen-in flex h-full flex-col"
       onDragEnter={(e) => {
@@ -1490,6 +1536,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
                     <Loader2 className="size-3 animate-spin" /> Procesando…
                   </span>
+                ) : null}
+                {cameraShown && cameraKb && cameraTarget ? (
+                  <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} />
                 ) : null}
                 <OverlayLayer
                   overlays={view === 'normal' ? (plan.overlays ?? []) : []}
@@ -1785,5 +1834,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         }}
       />
     </div>
+    </CameraEditContext.Provider>
   );
 }

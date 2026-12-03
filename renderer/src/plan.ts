@@ -4,7 +4,7 @@
 import type { CustomShader } from './customShaders.js';
 import type { ParticleSpec } from './particles.js';
 import type { Look, PlanLut } from './look.js';
-import { pathAt } from './kenburns.js';
+import { cameraPathAt } from './kenburns.js';
 import type { TrackPoint, TrackSpec } from './track.js';
 
 export type ClipKind = 'photo' | 'video' | 'map' | 'collage';
@@ -422,7 +422,7 @@ export function windowAt(clip: PlanClip, localFrame: number, fps = 25): Rect {
     return { x: 0, y: 0, w: 1, h: 1 };
   }
   if (kb.timing && kb.timing.length > 0) {
-    return pathAt(kb, localFrame, clip.frames, fps);
+    return cameraPathAt(kb, localFrame, clip.frames, fps);
   }
   const t = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
   const e = ease(kb.easing, t);

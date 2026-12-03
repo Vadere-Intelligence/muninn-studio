@@ -81,6 +81,7 @@ export const RPC_METHODS = [
   'canvas.list',
   'media.search',
   'media.people',
+  'photo.faces',
   'pano.detect',
   'pano.stitch',
   'render.limits',
