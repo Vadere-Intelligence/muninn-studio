@@ -18,6 +18,7 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['Ctrl + Mayús + Z', 'Rehacer'],
       ['S', 'Dividir la escena en el cursor'],
       ['Ctrl + C, V, D', 'Copiar, pegar y duplicar escenas'],
+      ['Ctrl + A', 'Seleccionar todas las escenas'],
       ['Supr', 'Quitar lo elegido'],
       ['Alt + ← →', 'Mover la escena elegida'],
     ],

@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ClipboardCopy, Film as FilmIcon, Lightbulb, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ClipboardCopy, CopyCheck, Film as FilmIcon, Lightbulb, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
 import { PRESET_BY_ID } from 'muninn-renderer';
 import { Collapsible } from 'radix-ui';
 import * as React from 'react';
@@ -16,11 +16,14 @@ import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSet
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
+import { applyTransitionToAll } from '@/lib/bulk';
+import { BulkSections } from '@/components/inspector/BulkSections';
 import { Section, SecondsLock, Shell, SummaryFold, TabbedShell, useRememberedTab } from '@/components/inspector/parts';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
 import { VideoTools } from '@/components/inspector/VideoTools';
 import type { Selection } from '@/components/Storyboard';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -115,6 +118,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         <Section title="Duración de cada una">
           <SecondsLock label="Duración" value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel="Auto" onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
         </Section>
+        <BulkSections session={session} ids={ids} autoKenBurns={autoKenBurns} />
         <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
         <PasteSettings session={session} ids={ids} />
         <JoinPanorama session={session} ids={ids} />
@@ -331,6 +335,18 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
       <Section title="Cuánto dura" hint={transition.duration === 0 ? 'Con 0 segundos es un corte seco.' : undefined}>
         <SecondsLock label="Duración" value={transition.duration} locked={!!transition.locked} min={0} max={3} step={0.1} onCommit={(s) => apply({ duration: s, locked: true })} onUnlock={() => apply({ locked: false })} />
       </Section>
+      {isIntro ? null : (
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => {
+            edit((p) => applyTransitionToAll(p, transition), { kind: 'update' });
+            toast.success('Transición puesta en toda la película', { description: `«${transitionLabel(transition.name)}» en todos los pasos entre escenas.`, action: { label: 'Deshacer', onClick: session.undoAction() } });
+          }}
+        >
+          <CopyCheck /> Aplicar a todas
+        </Button>
+      )}
       <Section title="Elige una">
         {fromThumb && toThumb ? <TransitionPicker current={transition.name} style={style} fromThumb={fromThumb} toThumb={toThumb} onPick={(name) => apply({ name, locked: true })} /> : null}
       </Section>

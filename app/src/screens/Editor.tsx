@@ -1206,6 +1206,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur();
         toggle();
+      } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        const all = film.tracks.visual.map((c) => c.id);
+        if (all.length > 0) {
+          select({ type: 'clips', ids: all }, null);
+        }
       } else if (mod && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) {
         e.preventDefault();
         const k = e.key.toLowerCase();
@@ -1279,7 +1285,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select]);
 
   // The premiere: a film that was just made plays from the start, full window.
   useEffect(() => {

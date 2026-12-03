@@ -254,10 +254,10 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
   );
 }
 
-export function RandomButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+export function RandomButton({ onClick, label = 'Aleatoria' }: { onClick: () => void; label?: string }): React.JSX.Element {
   return (
     <Button variant="secondary" onClick={onClick}>
-      <Dices /> Aleatoria
+      <Dices /> {label}
     </Button>
   );
 }
