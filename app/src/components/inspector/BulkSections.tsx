@@ -82,15 +82,15 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
       </Section>
       {photos.length > 0 ? (
         <Section title="Movimiento de cámara" hint={`Para ${photos.length === 1 ? 'la foto' : `las ${photos.length} fotos`} elegidas.`}>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" disabled={busy} onClick={() => void camera('auto')}>
               <Wand2 /> Automático
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => void camera('off')}>
               Sin movimiento
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void camera('faces')}>
-              <ScanFace /> {busy ? 'Buscando…' : 'A las caras'}
+            <Button variant="outline" className="col-span-2" disabled={busy} onClick={() => void camera('faces')}>
+              <ScanFace /> {busy ? 'Buscando caras…' : 'Ir a las caras'}
             </Button>
           </div>
         </Section>

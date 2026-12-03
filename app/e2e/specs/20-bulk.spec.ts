@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { journey } from '../lib/app';
 
 /** Bulk editing: Ctrl+A, one transition (or a cut) for many scenes, and the camera of many photos at once. */
@@ -80,6 +82,24 @@ test.describe('bulk editing', () => {
       expect(c.transition.name).toBe(t0.name);
       expect(c.transition.duration).toBe(t0.duration);
       expect(c.transition.locked).toBe(true);
+    }
+  });
+
+  test('the multi-scene panel looks right in both themes', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    await m.size(1280, 800);
+    await m.tiles().first().click();
+    await page.keyboard.press('Control+A');
+    for (const theme of ['light', 'dark'] as const) {
+      await m.theme(theme);
+      await page.waitForTimeout(800);
+      await page.getByText('Movimiento de cámara').first().scrollIntoViewIfNeeded();
+      const file = await m.shot(`bulk-panel-${theme}`, info);
+      if (process.env.E2E_SHOTS) {
+        mkdirSync(process.env.E2E_SHOTS, { recursive: true });
+        copyFileSync(file, path.join(process.env.E2E_SHOTS, `bulk-panel-${theme}.png`));
+      }
     }
   });
 });
