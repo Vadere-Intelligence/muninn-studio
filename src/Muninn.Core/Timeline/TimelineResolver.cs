@@ -403,8 +403,13 @@ public static class TimelineResolver
     }
 
     /// <summary>Ken Burns window at a given local frame (same maths as the renderer).</summary>
-    public static Rect KenBurnsAt(KenBurns kb, int localFrame, int frames)
+    public static Rect KenBurnsAt(KenBurns kb, int localFrame, int frames, double fps = 25)
     {
+        if (kb.Timing is { Count: > 0 })
+        {
+            return KenBurnsPath.At(kb, localFrame, frames, fps);
+        }
+
         var t = frames <= 1 ? 1.0 : Math.Clamp((double)localFrame / (frames - 1), 0, 1);
         var e = Ease(kb.Easing, t);
         if (kb.Via is { Count: > 0 } via)

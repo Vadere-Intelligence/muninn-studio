@@ -390,6 +390,23 @@ public sealed record KenBurns
 
     /// <summary>Optional waypoints the camera passes through between <see cref="From"/> and <see cref="To"/>, evenly spaced in time.</summary>
     public List<Rect>? Via { get; init; }
+
+    /// <summary>
+    /// Optional timing of the points, parallel to <c>From, Via..., To</c> (entry 0 is From, the last is To; a missing entry means no pause and normal speed).
+    /// When present the camera follows a smooth path with a speed per stretch and pauses (see <see cref="KenBurnsPath"/>);
+    /// when absent the old behaviour applies (the eased time split in equal parts between the points).
+    /// </summary>
+    public List<KenBurnsStop>? Timing { get; init; }
+}
+
+/// <summary>Timing of one point of a camera path: the pause on it and the speed of the stretch that arrives at it.</summary>
+public sealed record KenBurnsStop
+{
+    /// <summary>Seconds the camera rests on this point (fixed time, not scaled).</summary>
+    public double Hold { get; init; }
+
+    /// <summary>Speed multiplier of the stretch that arrives at this point: 0.5 slow, 1 normal, 2 fast. Ignored on the first point.</summary>
+    public double Speed { get; init; } = 1;
 }
 
 public sealed record Transition

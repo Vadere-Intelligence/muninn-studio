@@ -4,6 +4,7 @@
 import type { CustomShader } from './customShaders.js';
 import type { ParticleSpec } from './particles.js';
 import type { Look, PlanLut } from './look.js';
+import { pathAt } from './kenburns.js';
 import type { TrackPoint, TrackSpec } from './track.js';
 
 export type ClipKind = 'photo' | 'video' | 'map' | 'collage';
@@ -23,6 +24,15 @@ export interface KenBurns {
   easing: Easing;
   /** Waypoints between `from` and `to`, evenly spaced in time. */
   via?: Rect[] | null;
+  /** Timing of the points, parallel to `from, via..., to`: the pause on each and the speed of the stretch that arrives at it. Absent = the old equal split. */
+  timing?: KenBurnsStop[] | null;
+}
+
+export interface KenBurnsStop {
+  /** Seconds the camera rests on this point. */
+  hold?: number;
+  /** Speed of the stretch that arrives at this point: 0.5 slow, 1 normal, 2 fast. */
+  speed?: number;
 }
 
 export interface PlanClip {
@@ -406,10 +416,13 @@ export function ease(easing: Easing, t: number): number {
 }
 
 /** Ken Burns window (layout space, top-left origin) at a local frame of a clip. Full frame when the clip has none. */
-export function windowAt(clip: PlanClip, localFrame: number): Rect {
+export function windowAt(clip: PlanClip, localFrame: number, fps = 25): Rect {
   const kb = clip.kenBurns;
   if (!kb) {
     return { x: 0, y: 0, w: 1, h: 1 };
+  }
+  if (kb.timing && kb.timing.length > 0) {
+    return pathAt(kb, localFrame, clip.frames, fps);
   }
   const t = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
   const e = ease(kb.easing, t);

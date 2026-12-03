@@ -501,7 +501,7 @@ export class FrameRenderer {
       return;
     }
     const tex = await this.textureFor(clip, localFrame, media);
-    const win = windowAt(clip, localFrame);
+    const win = windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const look = this.lookFor(clip);
     const lookOn = !isNeutral(look);
     const outAspect = this.width / this.height;
