@@ -214,7 +214,7 @@ export function transitionLabel(name: string): string {
   return LABELS[name]?.label ?? USER_LABELS.get(name) ?? humanize(name.replace(/^user:/, ''));
 }
 
-export const TRANSITION_FAMILIES = ['3D', 'Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Efectos', 'Mis efectos'] as const;
+export const TRANSITION_FAMILIES = ['3D', 'Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Cortinillas', 'Efectos', 'Mis efectos'] as const;
 
 export function transitionFamily(name: string): string {
   return name.startsWith('user:') ? 'Mis efectos' : (LABELS[name]?.family ?? 'Efectos');

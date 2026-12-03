@@ -288,7 +288,7 @@ public static class TimelineResolver
             });
         }
 
-        return plan with { CustomShaders = Directing.UserShaders.ForPlan(plan) };
+        return plan with { CustomShaders = Directing.UserShaders.ForPlan(plan), TransitionMasks = Directing.TransitionCatalog.MasksFor(plan.Transitions.Select(t => t.Name)) };
     }
 
     /// <summary>The path of an item that follows an object (null when it does not, or when the scene it follows is gone).</summary>

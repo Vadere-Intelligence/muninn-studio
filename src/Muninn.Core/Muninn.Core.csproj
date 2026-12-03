@@ -13,6 +13,7 @@
     <PackageReference Include="SkiaSharp" Version="3.119.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.0" />
     <EmbeddedResource Include="Data\transitions.json" LogicalName="transitions.json" />
+    <EmbeddedResource Include="Data\lumas\*.png" LogicalName="lumas/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\renderer\src\text-templates.json" LogicalName="text-templates.json" />
     <EmbeddedResource Include="..\..\renderer\src\stickers.json" LogicalName="stickers.json" />
     <EmbeddedResource Include="..\..\renderer\src\collage-templates.json" LogicalName="collage-templates.json" />

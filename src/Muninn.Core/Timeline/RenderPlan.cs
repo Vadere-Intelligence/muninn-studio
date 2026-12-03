@@ -43,6 +43,9 @@ public sealed record RenderPlan
 
     /// <summary>Imported transitions and image effects ("Mis efectos") the film uses, with their code (null when it uses none).</summary>
     public List<UserShader>? CustomShaders { get; init; }
+
+    /// <summary>Mask picture (absolute path) of every luma / displacement transition the film uses, by transition name; preview, thumbnails and export load the same file (null when none).</summary>
+    public Dictionary<string, string>? TransitionMasks { get; init; }
 }
 
 public sealed record PlanClip

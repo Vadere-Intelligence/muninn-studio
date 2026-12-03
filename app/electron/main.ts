@@ -12,6 +12,9 @@ import { safeFileName } from '../shared/fileName';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
+// The luma masks the server extracts live in the cache folder, which the UI may read; imported masks are served from the shaders folder.
+process.env.MUNINN_LUMAS ??= path.join(process.env.MUNINN_APP_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'), 'muninn', 'app'), 'lumas');
+const shadersDir = process.env.MUNINN_SHADERS ?? path.join(os.homedir(), '.local', 'share', 'muninn', 'shaders');
 const cacheDir = process.env.MUNINN_APP_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'), 'muninn', 'app');
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -203,7 +206,7 @@ function registerIpc(): void {
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:shader', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige un efecto o transición (.glsl)', properties: ['openFile'], filters: [{ name: 'Shader GLSL', extensions: ['glsl', 'frag', 'txt'] }] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige una transición (.glsl) o una imagen para usarla de cortinilla', properties: ['openFile'], filters: [{ name: 'Shader o imagen', extensions: ['glsl', 'frag', 'txt', 'png', 'jpg', 'jpeg'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:gpx', async () => {
@@ -393,7 +396,8 @@ function registerFileProtocol(): void {
   protocol.handle('muninn-file', (request) => {
     let file: string | null = null;
     try {
-      file = cacheFileFor(new URL(request.url).pathname, cacheDir);
+      // the cache folder, plus the pictures of imported luma transitions (they live next to the imported shaders)
+      file = cacheFileFor(new URL(request.url).pathname, cacheDir, [shadersDir]);
     } catch {
       file = null;
     }

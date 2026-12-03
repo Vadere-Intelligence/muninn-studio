@@ -1,17 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { buildFragmentShader, coerceParam, paramUniforms } from '../src/transitions.js';
-import { getTransition, listTransitions } from '../src/transitionLibrary.js';
+import { buildFragmentShader, coerceParam, FADE_FALLBACK, paramUniforms, textureSampler } from '../src/transitions.js';
+import { getTransition, getTransitionMask, listTransitions, registerTransitionMasks } from '../src/transitionLibrary.js';
 
 describe('transition library', () => {
-  it('only ships permissive licences and no extra-texture shaders', () => {
+  it('only ships permissive licences; extra textures only on luma-style transitions that name a mask', () => {
     const lib = listTransitions();
     expect(lib.length).toBeGreaterThan(100);
     for (const t of lib) {
-      expect(t.license).toMatch(/^(MIT|BSD [23] Clause)$/);
-      expect(t.glsl).not.toMatch(/uniform\s+sampler2D/);
+      expect(t.license).toMatch(/^(MIT|BSD [23] Clause|CC0-1\.0)$/);
+      if (/uniform\s+sampler2D/.test(t.glsl)) {
+        expect(t.texture).toMatch(/^lumas\/[\w-]+\.png$/);
+      } else {
+        expect(t.texture ?? null).toBeNull();
+      }
     }
-    expect(lib.find((t) => t.name === 'luma')).toBeUndefined();
-    expect(lib.find((t) => t.name === 'displacement')).toBeUndefined();
+  });
+
+  it('ships luma, displacement and the Cortinillas family with one sampler each', () => {
+    expect(textureSampler(getTransition('luma'))).toBe('luma');
+    expect(textureSampler(getTransition('displacement'))).toBe('displacementMap');
+    const family = listTransitions().filter((t) => t.family === 'Cortinillas');
+    expect(family.length).toBeGreaterThanOrEqual(30);
+    for (const t of family) {
+      expect(textureSampler(t)).toBe('luma');
+      expect(t.labelEs).toBeTruthy();
+      expect(buildFragmentShader(t)).toContain('uniform sampler2D luma;');
+    }
+    expect(textureSampler(getTransition('fade'))).toBeNull();
+    expect(textureSampler(FADE_FALLBACK)).toBeNull();
+  });
+
+  it('keeps the mask paths of the plan', () => {
+    registerTransitionMasks({ LumaSpiral: '/masks/spiral.png' });
+    expect(getTransitionMask('LumaSpiral')).toBe('/masks/spiral.png');
+    expect(getTransitionMask('nope')).toBeNull();
   });
 
   it('wraps a shader in a GLSL ES 3.00 harness', () => {

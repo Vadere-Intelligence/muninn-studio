@@ -5,7 +5,7 @@ using Muninn.Core.Timeline;
 namespace Muninn.Core.Directing;
 
 /// <summary>A transition or image effect the user imported ("Mis efectos"). <see cref="Id"/> is <c>user:&lt;slug&gt;</c>.</summary>
-public sealed record UserShader(string Id, string Kind, string Label, string Glsl);
+public sealed record UserShader(string Id, string Kind, string Label, string Glsl, string? Mask = null);
 
 /// <summary>
 /// The folder of imported shaders (<c>~/.local/share/muninn/shaders</c>, or <c>MUNINN_SHADERS</c>). Code is checked here before it is stored
@@ -141,7 +141,7 @@ public static class UserShaders
             {
                 if (JsonSerializer.Deserialize<UserShader>(File.ReadAllText(file), Json) is { } shader && shader.Id.StartsWith(Prefix, StringComparison.Ordinal))
                 {
-                    list.Add(shader);
+                    list.Add(shader.Mask is { Length: > 0 } mask ? shader with { Mask = Path.Combine(Directory, Path.GetFileName(mask)) } : shader);
                 }
             }
             catch (JsonException)
@@ -186,14 +186,98 @@ public static class UserShaders
             return false;
         }
 
-        var file = Path.Combine(Directory, Slug(id[Prefix.Length..]) + ".json");
+        var slug = Slug(id[Prefix.Length..]);
+        var file = Path.Combine(Directory, slug + ".json");
         if (!File.Exists(file))
         {
             return false;
         }
 
         File.Delete(file);
+        var picture = Path.Combine(Directory, slug + ".png");
+        if (File.Exists(picture))
+        {
+            File.Delete(picture);
+        }
+
         return true;
+    }
+
+    /// <summary>GLSL of a transition made from a picture: gl-transitions luma semantics with a soft edge (see renderer/scripts/vendor-transitions.mjs).</summary>
+    public const string LumaGlsl = "// @name Cortinilla\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n";
+
+    public const int MaxMaskWidth = 960;
+    public const int MaxMaskHeight = 540;
+    public static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg" };
+
+    public static bool IsImage(string path)
+    {
+        return ImageExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// Turns a picture (PNG or JPG) into a luma transition under "Mis efectos": converted to gray, levels stretched so the wipe uses the whole
+    /// progress, and shrunk to fit 960x540. Throws <see cref="ArgumentException"/> (Spanish message) when the file is not a usable image.
+    /// </summary>
+    public static UserShader SaveMask(string path, string label)
+    {
+        if (new FileInfo(path).Length > 40_000_000)
+        {
+            throw new ArgumentException("La imagen es demasiado grande.");
+        }
+
+        using var source = SkiaSharp.SKBitmap.Decode(path) ?? throw new ArgumentException("No se puede leer la imagen. Usa un PNG o un JPG.");
+        if (source.Width < 2 || source.Height < 2)
+        {
+            throw new ArgumentException("La imagen es demasiado pequeña.");
+        }
+
+        var scale = Math.Min(1.0, Math.Min((double)MaxMaskWidth / source.Width, (double)MaxMaskHeight / source.Height));
+        var width = Math.Max(2, (int)Math.Round(source.Width * scale));
+        var height = Math.Max(2, (int)Math.Round(source.Height * scale));
+        using var rgba = source.Resize(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul), new SkiaSharp.SKSamplingOptions(SkiaSharp.SKFilterMode.Linear, SkiaSharp.SKMipmapMode.Linear))
+            ?? throw new ArgumentException("No se puede leer la imagen.");
+        var pixels = rgba.GetPixelSpan();
+        var gray = new byte[width * height];
+        byte lo = 255;
+        byte hi = 0;
+        for (var i = 0; i < gray.Length; i++)
+        {
+            var a = pixels[i * 4 + 3] / 255.0;
+            // transparent areas count as white, like a picture shown on paper
+            var luma = ((0.2126 * pixels[i * 4]) + (0.7152 * pixels[i * 4 + 1]) + (0.0722 * pixels[i * 4 + 2])) * a + (255 * (1 - a));
+            gray[i] = (byte)Math.Clamp((int)Math.Round(luma), 0, 255);
+            lo = Math.Min(lo, gray[i]);
+            hi = Math.Max(hi, gray[i]);
+        }
+
+        if (hi - lo < 8)
+        {
+            throw new ArgumentException("La imagen es casi de un solo tono: no sirve de cortinilla.");
+        }
+
+        for (var i = 0; i < gray.Length; i++)
+        {
+            gray[i] = (byte)Math.Round((gray[i] - lo) * 255.0 / (hi - lo));
+        }
+
+        using var grayBitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Gray8, SkiaSharp.SKAlphaType.Opaque));
+        System.Runtime.InteropServices.Marshal.Copy(gray, 0, grayBitmap.GetPixels(), gray.Length);
+        using var image = SkiaSharp.SKImage.FromBitmap(grayBitmap);
+        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+
+        var name = label.Trim().Length == 0 ? "Cortinilla" : label.Trim();
+        var slug = Slug(name);
+        System.IO.Directory.CreateDirectory(Directory);
+        var pictureName = slug + ".png";
+        using (var file = File.Create(Path.Combine(Directory, pictureName)))
+        {
+            data.SaveTo(file);
+        }
+
+        var shader = new UserShader(Prefix + slug, "transition", name, LumaGlsl, pictureName);
+        File.WriteAllText(Path.Combine(Directory, slug + ".json"), JsonSerializer.Serialize(shader, Json));
+        return Find(shader.Id) ?? shader;
     }
 
     /// <summary>The imported shaders a plan uses (transitions by name, effects by the look's <c>fx</c>), or null when it uses none.</summary>

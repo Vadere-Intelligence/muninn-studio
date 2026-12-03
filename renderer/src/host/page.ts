@@ -40,6 +40,11 @@ class ExportMedia implements MediaProvider {
     return p;
   }
 
+  // The mask of a luma / displacement transition; a missing or damaged file rejects and the renderer draws a fade instead.
+  loadMask(file: string): Promise<ImageBitmap> {
+    return readFile(file).then((bytes) => createImageBitmap(new Blob([bytes]), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+  }
+
   async getVideoFrame(clip: PlanClip, localFrame: number) {
     let stream = this.streams.get(clip.id);
     if (!stream) {

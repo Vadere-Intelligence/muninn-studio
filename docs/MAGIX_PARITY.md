@@ -97,6 +97,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Función de MAGIX | Edición | Muninn | Cómo lo haríamos | Esfuerzo |
 |---|---|---|---|---|
 | Biblioteca de transiciones (fundidos, cortinillas, disoluciones animadas) | D | ✅ (123 con GLSL de gl-transitions; MAGIX no publica el número) | – | – |
+| Cortinillas con máscara (luma) | D | ✅ (38 máscaras propias en la familia «Cortinillas» —Reloj, Espiral, Persiana diagonal, Rombos, Corazón, Estrella…— más `luma` y `displacement` de gl-transitions; pesan como una transición normal en el sorteo; «Importar transición…» acepta también un PNG o JPG como máscara propia; `tools/gen-lumas.mjs`) | – | – |
 | Transiciones 3D | D (introducción 3D) | ✅ (lote 6g: 9 propias con perspectiva real, un rayo por píxel contra paneles en 3D: Cubo 3D, Giro 3D, Rizo de página, Puerta 3D, Globo, Persiana 3D, Carrusel, Atravesar la foto y Tapa; familia «3D» con vista previa viva; `renderer/scripts/transitions-3d.mjs`) | – | – |
 | Duración de transición configurable | D | ✅ | – | – |
 | Elegir transición por escena | D | ✅ (rejilla con vista previa viva, nombres en castellano, familias y buscador; lote 1) | – | – |

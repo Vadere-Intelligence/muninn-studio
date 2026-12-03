@@ -175,6 +175,9 @@ describe('main process guards (SE-1, SE-4)', () => {
     expect(cacheFileFor(encodeURI(path.join(cache, 'link.txt')), cache)).toBeNull();
     expect(cacheFileFor(encodeURI(path.join(cache, 'thumbs')), cache)).toBeNull();
     expect(cacheFileFor(encodeURI(outside), cache)).toBeNull();
+    // an extra root (the folder of imported shaders and their mask pictures) is served too, with the same symlink and traversal rules
+    expect(cacheFileFor(encodeURI(outside), cache, [root])).toBe(outside);
+    expect(cacheFileFor(encodeURI(outside), cache, [path.join(root, 'no-such-folder')])).toBeNull();
     expect(cacheFileFor(`${encodeURI(cache)}/%2e%2e/secret.txt`, cache)).toBeNull();
     expect(cacheFileFor('%E0%A4%A', cache)).toBeNull();
     expect(cacheFileFor(encodeURI(path.join(cache, 'missing.jpg')), cache)).toBeNull();

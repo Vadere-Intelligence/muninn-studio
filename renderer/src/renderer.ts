@@ -6,8 +6,8 @@ import { loadGeo } from './map/geoData.js';
 import { drawMapInset } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
 import { introTextAlpha, textLayout, windowAt } from './plan.js';
-import { applyUniforms, buildFragmentShader, paramUniforms, VERTEX_SHADER } from './transitions.js';
-import { getTransition } from './transitionLibrary.js';
+import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
+import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
@@ -29,6 +29,8 @@ export interface MediaProvider {
    * `getVideoFrame`. The source must show the clip at `localFrame` when this resolves.
    */
   getVideoSource?(clip: PlanClip, localFrame: number): Promise<{ source: TexImageSource; width: number; height: number } | null>;
+  /** Mask image of a luma / displacement transition (flipY baked in, like `loadImage`). Without it such transitions fall back to a fade. */
+  loadMask?(file: string): Promise<TexImageSource>;
   /** The clip is no longer needed. */
   release(clip: PlanClip): void;
   /** Hint: these clips start soon. */
@@ -331,6 +333,7 @@ export class FrameRenderer {
   private readonly postProgram: WebGLProgram;
   private readonly overlayProgram: WebGLProgram;
   private readonly transitionPrograms = new Map<string, WebGLProgram>();
+  private readonly maskTextures = new Map<string, WebGLTexture | null>();
   private readonly customLayerPrograms = new Map<string, WebGLProgram>();
   private particleProgram: WebGLProgram | null = null;
   private readonly scene: Target;
@@ -376,6 +379,7 @@ export class FrameRenderer {
     }
     this.vao = vao;
     registerCustomShaders(plan.customShaders);
+    registerTransitionMasks(plan.transitionMasks);
     this.layerProgram = this.program(VERTEX_SHADER, LAYER_FS, 'layer');
     this.coverProgram = this.program(VERTEX_SHADER, COVER_FS, 'cover');
     this.blurProgram = this.program(VERTEX_SHADER, BLUR_FS, 'blur');
@@ -446,7 +450,8 @@ export class FrameRenderer {
       }
       await this.drawLayer(a.clip, a.localFrame, this.fromTarget, media);
       await this.drawLayer(b.clip, b.localFrame, this.toTarget, media);
-      this.drawTransition(state.transition.name, state.transition.params, state.progress);
+      const maskTex = await this.maskFor(state.transition.name, media);
+      this.drawTransition(state.transition.name, state.transition.params, state.progress, maskTex);
     } else {
       const layer = state.layers[0];
       if (!layer) {
@@ -932,8 +937,50 @@ export class FrameRenderer {
     }
   }
 
-  private drawTransition(name: string, params: Record<string, unknown>, progress: number): void {
+  /**
+   * Texture of the mask a transition needs: null when it needs none, undefined when it needs one that cannot be loaded (then it is drawn as
+   * a plain fade, never an error).
+   */
+  private async maskFor(name: string, media: MediaProvider): Promise<WebGLTexture | null | undefined> {
+    if (!textureSampler(getTransition(name))) {
+      return null;
+    }
+    const file = getTransitionMask(name);
+    if (!file || !media.loadMask) {
+      return undefined;
+    }
+    let tex = this.maskTextures.get(file);
+    if (tex === undefined) {
+      try {
+        const source = await media.loadMask(file);
+        const created = this.gl.createTexture();
+        if (!created) {
+          throw new Error('Cannot create a mask texture');
+        }
+        const gl = this.gl;
+        gl.activeTexture(gl.TEXTURE0 + 2);
+        gl.bindTexture(gl.TEXTURE_2D, created);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        tex = created;
+      } catch (e) {
+        console.error(`The mask ${file} cannot be loaded; ${name} is drawn as a fade:`, e);
+        tex = null;
+      }
+      this.maskTextures.set(file, tex);
+    }
+    return tex ?? undefined;
+  }
+
+  private drawTransition(name: string, params: Record<string, unknown>, progress: number, maskTex: WebGLTexture | null | undefined): void {
     const gl = this.gl;
+    if (maskTex === undefined) {
+      this.drawFade(progress);
+      return;
+    }
     const program = this.transitionProgram(name);
     this.bindTarget(this.scene);
     gl.useProgram(program);
@@ -944,6 +991,30 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(program, 'progress'), progress);
     gl.uniform1f(this.loc(program, 'ratio'), this.width / this.height);
     applyUniforms(gl, program, paramUniforms(getTransition(name), params));
+    const sampler = textureSampler(getTransition(name));
+    if (sampler && maskTex) {
+      gl.activeTexture(gl.TEXTURE0 + 2);
+      gl.bindTexture(gl.TEXTURE_2D, maskTex);
+      gl.uniform1i(this.loc(program, sampler), 2);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private drawFade(progress: number): void {
+    const gl = this.gl;
+    let program = this.transitionPrograms.get(FADE_FALLBACK.name);
+    if (!program) {
+      program = this.program(VERTEX_SHADER, buildFragmentShader(FADE_FALLBACK), 'transition fallback');
+      this.transitionPrograms.set(FADE_FALLBACK.name, program);
+    }
+    this.bindTarget(this.scene);
+    gl.useProgram(program);
+    this.bindTexture(0, this.fromTarget.tex);
+    this.bindTexture(1, this.toTarget.tex);
+    gl.uniform1i(this.loc(program, '_from'), 0);
+    gl.uniform1i(this.loc(program, '_to'), 1);
+    gl.uniform1f(this.loc(program, 'progress'), progress);
+    gl.uniform1f(this.loc(program, 'ratio'), this.width / this.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

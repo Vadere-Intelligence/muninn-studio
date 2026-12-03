@@ -17,7 +17,25 @@ export interface TransitionDef {
   tags: string[];
   params: Record<string, TransitionParamDef>;
   glsl: string;
+  /** Catalogue only: mask file of a transition with an extra texture (relative to the lumas folder); the plan carries the real path. */
+  texture?: string | null;
 }
+
+/** Name of the extra `sampler2D` a transition declares (luma, displacementMap...), or null when it needs none. */
+export function textureSampler(def: TransitionDef): string | null {
+  const stripped = def.glsl.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  return /uniform\s+sampler2D\s+(\w+)\s*;/.exec(stripped)?.[1] ?? null;
+}
+
+/** Plain cross-fade: what a transition with a missing mask falls back to. */
+export const FADE_FALLBACK: TransitionDef = {
+  name: '_fadeFallback',
+  license: 'MIT',
+  author: 'Muninn',
+  tags: [],
+  params: {},
+  glsl: 'vec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }',
+};
 
 export const VERTEX_SHADER = `#version 300 es
 out vec2 _uv;

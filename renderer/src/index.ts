@@ -19,6 +19,7 @@ export type { OverlayItem, OverlayMask, OverlayKey, OverlayMotion, OverlayAnimat
 export { overlayPose, overlayBox, overlayDraw, collageDraws, collageSlots, collageTemplate, COLLAGE_TEMPLATES, STICKER_CATALOG, STICKER_GROUPS, SHAPES, boxAspect, refHeight, parseColor, type OverlayDraw, type CollageTemplate, type Slot, type StickerEntry, type Pose } from './overlay.js';
 export { pathAt, withTrackedPosition, type TrackPoint, type TrackSpec, type TrackKeyframe } from './track.js';
 export * from './effects.js';
+export { registerTransitionMasks } from './transitionLibrary.js';
 export { registerCustomShaders, type CustomShader } from './customShaders.js';
 export { getTransition, registerTransition } from './transitionLibrary.js';
 export * from './particles.js';

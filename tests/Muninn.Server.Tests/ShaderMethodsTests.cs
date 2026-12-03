@@ -16,6 +16,7 @@ public sealed class ShaderMethodsTests : IDisposable
     {
         Directory.CreateDirectory(_dir);
         Environment.SetEnvironmentVariable("MUNINN_SHADERS", Path.Combine(_dir, "shaders"));
+        Environment.SetEnvironmentVariable("MUNINN_LUMAS", Path.Combine(_dir, "lumas"));
         _rpc = new RpcDispatcher(line =>
         {
             lock (_lines)
@@ -29,6 +30,7 @@ public sealed class ShaderMethodsTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("MUNINN_SHADERS", _previous);
+        Environment.SetEnvironmentVariable("MUNINN_LUMAS", null);
         Directory.Delete(_dir, true);
     }
 
@@ -108,5 +110,56 @@ public sealed class ShaderMethodsTests : IDisposable
         Assert.Equal("rain", ok["result"]!["item"]!["particles"]!["style"]!.GetValue<string>());
         var bad = await Call("overlay.create", new JsonObject { ["project"] = project.DeepClone(), ["source"] = "particles:lava" });
         Assert.Equal(-32602, bad["error"]!["code"]!.GetValue<int>());
+    }
+
+    private string WritePicture(string name, int width, int height)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Opaque));
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var g = (byte)(x * 255 / (width - 1));
+                bitmap.SetPixel(x, y, new SkiaSharp.SKColor(g, g, g));
+            }
+        }
+
+        var path = Path.Combine(_dir, name);
+        using var data = SkiaSharp.SKImage.FromBitmap(bitmap).Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(path, data.ToArray());
+        return path;
+    }
+
+    [Fact]
+    public async Task APictureIsImportedAsALumaTransitionListedAndDeleted()
+    {
+        var file = WritePicture("barrido-lateral.png", 1600, 900);
+        var imported = await Call("shaders.import", new JsonObject { ["path"] = file });
+        var shader = imported["result"]!["shader"]!;
+        Assert.Equal("user:barrido-lateral", shader["id"]!.GetValue<string>());
+        Assert.Equal("transition", shader["kind"]!.GetValue<string>());
+        var mask = shader["mask"]!.GetValue<string>();
+        Assert.True(File.Exists(mask));
+
+        var list = (await Call("transition.list", new JsonObject()))["result"]!["transitions"]!.AsArray();
+        var mine = list.Single(t => t!["name"]!.GetValue<string>() == "user:barrido-lateral");
+        Assert.Equal("Mis efectos", mine!["family"]!.GetValue<string>());
+        Assert.Equal(mask, mine["mask"]!.GetValue<string>());
+        var spiral = list.Single(t => t!["name"]!.GetValue<string>() == "LumaSpiral");
+        Assert.Equal("Cortinillas", spiral!["family"]!.GetValue<string>());
+        Assert.True(File.Exists(spiral["mask"]!.GetValue<string>()));
+
+        var deleted = await Call("shaders.delete", new JsonObject { ["id"] = "user:barrido-lateral" });
+        Assert.True(deleted["result"]!["deleted"]!.GetValue<bool>());
+        Assert.False(File.Exists(mask));
+    }
+
+    [Fact]
+    public async Task ABrokenPictureIsRefusedWithAMessage()
+    {
+        var bad = Write("rota.png", "not really a png");
+        var r = await Call("shaders.import", new JsonObject { ["path"] = bad });
+        Assert.Equal(-32602, r["error"]!["code"]!.GetValue<int>());
+        Assert.Empty((await Call("shaders.list", new JsonObject()))["result"]!["shaders"]!.AsArray());
     }
 }

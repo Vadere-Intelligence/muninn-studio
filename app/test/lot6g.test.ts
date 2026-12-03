@@ -15,6 +15,16 @@ describe('lot 6g helpers', () => {
     expect(transitionLabel('user:sin-registrar')).toBe('Sin registrar');
   });
 
+  it('the Cortinillas have their own family, in the picker order before Efectos', () => {
+    expect(TRANSITION_FAMILIES).toContain('Cortinillas');
+    expect(TRANSITION_FAMILIES.indexOf('Cortinillas')).toBeLessThan(TRANSITION_FAMILIES.indexOf('Efectos'));
+    expect(transitionFamily('LumaSpiral')).toBe('Cortinillas');
+    expect(transitionLabel('LumaSpiral')).toBe('Espiral');
+    expect(transitionLabel('LumaBlindsDiagonal')).toBe('Persiana diagonal');
+    expect(transitionFamily('luma')).toBe('Cortinillas');
+    expect(transitionFamily('displacement')).toBe('Distorsión');
+  });
+
   it('a look keeps its effect and drops the amount when the effect goes', () => {
     const withFx = patchLook(null, { fx: 'sketch', fxAmount: 0.5 });
     expect(withFx).toEqual({ fx: 'sketch', fxAmount: 0.5 });

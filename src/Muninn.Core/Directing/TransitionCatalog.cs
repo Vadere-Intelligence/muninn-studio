@@ -13,6 +13,9 @@ public sealed record TransitionInfo(string Name, string License, string Author, 
 
     /// <summary>Picker family: Fundidos, Deslizamientos, Zoom, Formas, Distorsión or Efectos.</summary>
     public string? Family { get; init; }
+
+    /// <summary>Mask picture of a luma / displacement transition (<c>lumas/spiral.png</c>, an embedded resource); null when it needs none.</summary>
+    public string? Texture { get; init; }
 }
 
 public sealed record ExcludedTransition(string Name, string Reason);
@@ -34,6 +37,12 @@ public sealed class TransitionCatalog
 
     public static TransitionCatalog Default => LazyDefault.Value;
 
+    /// <summary>Picker family of the luma mask pack.</summary>
+    public const string MaskFamily = "Cortinillas";
+
+    /// <summary>What the whole mask family weighs in the automatic pick: about one ordinary transition (a style's default weight is 0.5, its favourites 2 to 5).</summary>
+    public const double MaskFamilyWeight = 1.0;
+
     public string Source { get; }
     public IReadOnlyList<TransitionInfo> All { get; }
     public IReadOnlyList<ExcludedTransition> Excluded { get; }
@@ -41,6 +50,32 @@ public sealed class TransitionCatalog
     public bool Contains(string name)
     {
         return _byName.ContainsKey(name) || UserShaders.Contains(name);
+    }
+
+    /// <summary>The mask file (extracted to the cache on first use) of a catalogue or imported transition, or null when it has none or the file is gone.</summary>
+    public static string? MaskFileOf(string name)
+    {
+        if (UserShaders.Find(name) is { Mask: { Length: > 0 } mask })
+        {
+            return File.Exists(mask) ? mask : null;
+        }
+
+        return Default.Find(name)?.Texture is { } texture ? LumaMasks.Extract(texture) : null;
+    }
+
+    /// <summary>Mask files of the transitions a film uses, by transition name (null when none needs one). A missing file is left out: the renderer then draws a fade.</summary>
+    public static Dictionary<string, string>? MasksFor(IEnumerable<string> names)
+    {
+        var masks = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+        {
+            if (MaskFileOf(name) is { } file)
+            {
+                masks[name] = file;
+            }
+        }
+
+        return masks.Count == 0 ? null : masks;
     }
 
     public TransitionInfo? Find(string name)

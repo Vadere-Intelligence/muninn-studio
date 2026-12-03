@@ -1,4 +1,5 @@
 import { ChevronDown, Dices, FileUp, Search, X } from 'lucide-react';
+import { registerTransitionMasks } from 'muninn-renderer';
 import { toast } from 'sonner';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +16,10 @@ let listPromise: Promise<TransitionInfo[]> | null = null;
 /** The transition catalogue of the server (loaded once). */
 export function loadTransitions(): Promise<TransitionInfo[]> {
   if (!listPromise) {
-    listPromise = Promise.all([rpc<{ transitions: TransitionInfo[] }>('transition.list', {}).promise, loadUserShaders().catch(() => [])]).then(([r]) => r.transitions);
+    listPromise = Promise.all([rpc<{ transitions: TransitionInfo[] }>('transition.list', {}).promise, loadUserShaders().catch(() => [])]).then(([r]) => {
+      registerTransitionMasks(Object.fromEntries(r.transitions.filter((t) => t.mask).map((t) => [t.name, t.mask as string])));
+      return r.transitions;
+    });
     listPromise.catch(() => {
       listPromise = null;
     });

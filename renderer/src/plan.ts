@@ -346,6 +346,8 @@ export interface RenderPlan {
   luts?: Record<string, PlanLut> | null;
   /** Imported transitions and image effects ("Mis efectos") the film uses, with their code. */
   customShaders?: CustomShader[] | null;
+  /** Mask image files (absolute paths) of the luma / displacement transitions the film uses, by transition name. */
+  transitionMasks?: Record<string, string> | null;
 }
 
 export interface LayerState {

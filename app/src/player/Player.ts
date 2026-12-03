@@ -47,6 +47,14 @@ class PreviewMedia implements MediaProvider {
     return p;
   }
 
+  async loadMask(file: string): Promise<ImageBitmap> {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = fileUrl(file);
+    await img.decode();
+    return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  }
+
   async getVideoFrame(): Promise<{ data: Uint8Array; width: number; height: number }> {
     throw new Error('Live preview uses getVideoSource');
   }

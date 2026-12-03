@@ -80,7 +80,7 @@ export class OutputGuard {
  * The file of the app cache a muninn-file:// URL points to, or null when it must not be served: outside the cache (also through `..`,
  * encoded dots or a symbolic link that leads out of it), a folder, missing, or a malformed address.
  */
-export function cacheFileFor(urlPathname: string, cacheDir: string): string | null {
+export function cacheFileFor(urlPathname: string, cacheDir: string, extraRoots: string[] = []): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(urlPathname);
@@ -91,9 +91,16 @@ export function cacheFileFor(urlPathname: string, cacheDir: string): string | nu
     return null;
   }
   try {
-    const root = realpathSync(path.resolve(cacheDir));
     const file = realpathSync(path.resolve(decoded));
-    if (!file.startsWith(root.endsWith(path.sep) ? root : root + path.sep)) {
+    const inside = [cacheDir, ...extraRoots].some((dir) => {
+      try {
+        const root = realpathSync(path.resolve(dir));
+        return file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+      } catch {
+        return false;
+      }
+    });
+    if (!inside) {
       return null;
     }
     return statSync(file).isFile() ? file : null;

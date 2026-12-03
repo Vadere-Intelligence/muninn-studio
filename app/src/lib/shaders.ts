@@ -9,6 +9,8 @@ export interface UserShader {
   kind: 'transition' | 'effect';
   label: string;
   glsl: string;
+  /** Transitions made from a picture: the mask file. */
+  mask?: string | null;
 }
 
 const listeners = new Set<() => void>();
@@ -38,7 +40,8 @@ export async function importShader(): Promise<UserShader | null> {
     return null;
   }
   const r = await rpc<{ shader: UserShader }>('shaders.import', { path: file }).promise;
-  const problem = shaderCompileError(r.shader as CustomShader);
+  // A picture becomes a luma transition made by the server: nothing of the user's code to compile.
+  const problem = r.shader.mask ? null : shaderCompileError(r.shader as CustomShader);
   if (problem) {
     await rpc('shaders.delete', { id: r.shader.id }).promise;
     throw new Error(`No compila: ${problem}`);

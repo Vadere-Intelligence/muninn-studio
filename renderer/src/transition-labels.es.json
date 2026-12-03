@@ -526,5 +526,165 @@
  "M3dLid": {
   "label": "Tapa",
   "family": "3D"
+ },
+ "LumaClock": {
+  "label": "Reloj",
+  "family": "Cortinillas"
+ },
+ "LumaClockDouble": {
+  "label": "Reloj doble",
+  "family": "Cortinillas"
+ },
+ "LumaClockQuarters": {
+  "label": "Cuatro agujas",
+  "family": "Cortinillas"
+ },
+ "LumaRadialOut": {
+  "label": "Círculo que se abre",
+  "family": "Cortinillas"
+ },
+ "LumaRadialIn": {
+  "label": "Círculo que se cierra",
+  "family": "Cortinillas"
+ },
+ "LumaOval": {
+  "label": "Óvalo",
+  "family": "Cortinillas"
+ },
+ "LumaSquare": {
+  "label": "Cuadrado",
+  "family": "Cortinillas"
+ },
+ "LumaDiamond": {
+  "label": "Rombo",
+  "family": "Cortinillas"
+ },
+ "LumaDiamonds": {
+  "label": "Rombos",
+  "family": "Cortinillas"
+ },
+ "LumaCross": {
+  "label": "Cruz",
+  "family": "Cortinillas"
+ },
+ "LumaSpiral": {
+  "label": "Espiral",
+  "family": "Cortinillas"
+ },
+ "LumaSpiralDouble": {
+  "label": "Espiral doble",
+  "family": "Cortinillas"
+ },
+ "LumaRings": {
+  "label": "Anillos",
+  "family": "Cortinillas"
+ },
+ "LumaSpokes": {
+  "label": "Aspas",
+  "family": "Cortinillas"
+ },
+ "LumaBlindsHorizontal": {
+  "label": "Persiana horizontal",
+  "family": "Cortinillas"
+ },
+ "LumaBlindsVertical": {
+  "label": "Persiana vertical",
+  "family": "Cortinillas"
+ },
+ "LumaBlindsDiagonal": {
+  "label": "Persiana diagonal",
+  "family": "Cortinillas"
+ },
+ "LumaBarnDoors": {
+  "label": "Puertas de granero",
+  "family": "Cortinillas"
+ },
+ "LumaBarnDoorsHorizontal": {
+  "label": "Puertas horizontales",
+  "family": "Cortinillas"
+ },
+ "LumaCurtain": {
+  "label": "Telón",
+  "family": "Cortinillas"
+ },
+ "LumaSweepDiagonal": {
+  "label": "Barrido diagonal",
+  "family": "Cortinillas"
+ },
+ "LumaCorner": {
+  "label": "Desde la esquina",
+  "family": "Cortinillas"
+ },
+ "LumaWaves": {
+  "label": "Olas",
+  "family": "Cortinillas"
+ },
+ "LumaZigzag": {
+  "label": "Zigzag",
+  "family": "Cortinillas"
+ },
+ "LumaChecker": {
+  "label": "Ajedrez",
+  "family": "Cortinillas"
+ },
+ "LumaCheckerDiagonal": {
+  "label": "Ajedrez en diagonal",
+  "family": "Cortinillas"
+ },
+ "LumaDots": {
+  "label": "Puntos que crecen",
+  "family": "Cortinillas"
+ },
+ "LumaBlocks": {
+  "label": "Bloques al azar",
+  "family": "Cortinillas"
+ },
+ "LumaBlocksFine": {
+  "label": "Mosaico al azar",
+  "family": "Cortinillas"
+ },
+ "LumaDissolve": {
+  "label": "Granulado",
+  "family": "Cortinillas"
+ },
+ "LumaClouds": {
+  "label": "Nubes",
+  "family": "Cortinillas"
+ },
+ "LumaBrush": {
+  "label": "Pincelada",
+  "family": "Cortinillas"
+ },
+ "LumaBrushVertical": {
+  "label": "Pincelada vertical",
+  "family": "Cortinillas"
+ },
+ "LumaHexagons": {
+  "label": "Panal",
+  "family": "Cortinillas"
+ },
+ "LumaCrystals": {
+  "label": "Cristales",
+  "family": "Cortinillas"
+ },
+ "LumaStar": {
+  "label": "Estrella de cinco puntas",
+  "family": "Cortinillas"
+ },
+ "LumaHeart": {
+  "label": "Corazón que se abre",
+  "family": "Cortinillas"
+ },
+ "LumaFlower": {
+  "label": "Flor",
+  "family": "Cortinillas"
+ },
+ "luma": {
+  "label": "Cortinilla clásica",
+  "family": "Cortinillas"
+ },
+ "displacement": {
+  "label": "Desplazamiento con mapa",
+  "family": "Distorsión"
  }
 }

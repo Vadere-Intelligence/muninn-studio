@@ -179,7 +179,7 @@ public sealed class EditingTests : IDisposable
     public async Task Every_transition_has_a_spanish_name_and_a_family()
     {
         var list = (await Call("transition.list", new JsonObject()))["result"]!["transitions"]!.AsArray();
-        var families = new[] { "Fundidos", "Deslizamientos", "Zoom", "Formas", "Distorsión", "Efectos", "3D", "Mis efectos" };
+        var families = new[] { "Fundidos", "Deslizamientos", "Zoom", "Formas", "Distorsión", "Efectos", "3D", "Cortinillas", "Mis efectos" };
         Assert.All(list, t =>
         {
             var name = t!["name"]!.GetValue<string>();

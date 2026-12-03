@@ -20,3 +20,16 @@ export function getTransition(name: string): TransitionDef {
   }
   return def;
 }
+
+const masks = new Map<string, string>();
+
+/** Files of the masks the film's transitions use, by transition name (the plan's `transitionMasks`; the picker adds the ones it previews). */
+export function registerTransitionMasks(map: Record<string, string> | null | undefined): void {
+  for (const [name, file] of Object.entries(map ?? {})) {
+    masks.set(name, file);
+  }
+}
+
+export function getTransitionMask(name: string): string | null {
+  return masks.get(name) ?? null;
+}

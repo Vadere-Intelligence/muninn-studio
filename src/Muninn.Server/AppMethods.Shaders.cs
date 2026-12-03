@@ -8,7 +8,7 @@ public sealed record ShaderImportParams(string Path);
 
 public sealed record ShaderIdParams(string Id);
 
-/// <summary>"Mis efectos": transitions and image effects the user imports as GLSL files.</summary>
+/// <summary>"Mis efectos": transitions and image effects the user imports as GLSL files, and pictures (PNG, JPG) that become luma transitions.</summary>
 public sealed partial class AppMethods
 {
     private void RegisterShaders(RpcDispatcher rpc)
@@ -30,6 +30,18 @@ public sealed partial class AppMethods
         {
             var p = ctx.Get<ShaderImportParams>();
             RequireFile(p.Path);
+            if (UserShaders.IsImage(p.Path))
+            {
+                try
+                {
+                    return Task.FromResult<object?>(new { shader = UserShaders.SaveMask(p.Path, UserShaders.LabelFor(string.Empty, p.Path)) });
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new RpcException(-32602, ex.Message);
+                }
+            }
+
             var info = new FileInfo(p.Path);
             if (info.Length > UserShaders.MaxChars * 4)
             {

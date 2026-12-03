@@ -1597,6 +1597,25 @@
    }
   },
   {
+   "name": "displacement",
+   "license": "MIT",
+   "author": "Travis Fischer",
+   "labelEs": "Desplazamiento con mapa",
+   "family": "Distorsión",
+   "texture": "lumas/displacement-map.png",
+   "tags": [
+    "displace",
+    "distort",
+    "blend"
+   ],
+   "params": {
+    "strength": {
+     "type": "float",
+     "default": 0.5
+    }
+   }
+  },
+  {
    "name": "dissolve",
    "license": "MIT",
    "author": "hjm1fb",
@@ -1817,6 +1836,20 @@
      "default": 1.5
     }
    }
+  },
+  {
+   "name": "luma",
+   "license": "MIT",
+   "author": "gre",
+   "labelEs": "Cortinilla clásica",
+   "family": "Cortinillas",
+   "texture": "lumas/crystals.png",
+   "tags": [
+    "wipe",
+    "luma",
+    "mask"
+   ],
+   "params": {}
   },
   {
    "name": "luminance_melt",
@@ -2657,16 +2690,653 @@
     "rotate"
    ],
    "params": {}
-  }
- ],
- "excluded": [
-  {
-   "name": "displacement",
-   "reason": "needs extra texture(s): displacementMap"
   },
   {
-   "name": "luma",
-   "reason": "needs extra texture(s): luma"
+   "name": "LumaClock",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Reloj",
+   "family": "Cortinillas",
+   "texture": "lumas/clock.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaClockDouble",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Reloj doble",
+   "family": "Cortinillas",
+   "texture": "lumas/clock-double.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaClockQuarters",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Cuatro agujas",
+   "family": "Cortinillas",
+   "texture": "lumas/clock-quarters.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaRadialOut",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Círculo que se abre",
+   "family": "Cortinillas",
+   "texture": "lumas/radial-out.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaRadialIn",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Círculo que se cierra",
+   "family": "Cortinillas",
+   "texture": "lumas/radial-in.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaOval",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Óvalo",
+   "family": "Cortinillas",
+   "texture": "lumas/oval.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaSquare",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Cuadrado",
+   "family": "Cortinillas",
+   "texture": "lumas/square.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaDiamond",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Rombo",
+   "family": "Cortinillas",
+   "texture": "lumas/diamond.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaDiamonds",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Rombos",
+   "family": "Cortinillas",
+   "texture": "lumas/diamonds.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaCross",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Cruz",
+   "family": "Cortinillas",
+   "texture": "lumas/cross.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaSpiral",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Espiral",
+   "family": "Cortinillas",
+   "texture": "lumas/spiral.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaSpiralDouble",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Espiral doble",
+   "family": "Cortinillas",
+   "texture": "lumas/spiral-double.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaRings",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Anillos",
+   "family": "Cortinillas",
+   "texture": "lumas/rings.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaSpokes",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Aspas",
+   "family": "Cortinillas",
+   "texture": "lumas/spokes.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBlindsHorizontal",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Persiana horizontal",
+   "family": "Cortinillas",
+   "texture": "lumas/blinds-h.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBlindsVertical",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Persiana vertical",
+   "family": "Cortinillas",
+   "texture": "lumas/blinds-v.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBlindsDiagonal",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Persiana diagonal",
+   "family": "Cortinillas",
+   "texture": "lumas/blinds-diagonal.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBarnDoors",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Puertas de granero",
+   "family": "Cortinillas",
+   "texture": "lumas/barn-doors.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBarnDoorsHorizontal",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Puertas horizontales",
+   "family": "Cortinillas",
+   "texture": "lumas/barn-doors-h.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaCurtain",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Telón",
+   "family": "Cortinillas",
+   "texture": "lumas/curtain.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaSweepDiagonal",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Barrido diagonal",
+   "family": "Cortinillas",
+   "texture": "lumas/sweep-diagonal.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaCorner",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Desde la esquina",
+   "family": "Cortinillas",
+   "texture": "lumas/corner.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaWaves",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Olas",
+   "family": "Cortinillas",
+   "texture": "lumas/waves.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaZigzag",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Zigzag",
+   "family": "Cortinillas",
+   "texture": "lumas/zigzag.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaChecker",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Ajedrez",
+   "family": "Cortinillas",
+   "texture": "lumas/checker.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaCheckerDiagonal",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Ajedrez en diagonal",
+   "family": "Cortinillas",
+   "texture": "lumas/checker-diagonal.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaDots",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Puntos que crecen",
+   "family": "Cortinillas",
+   "texture": "lumas/dots.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBlocks",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Bloques al azar",
+   "family": "Cortinillas",
+   "texture": "lumas/blocks.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBlocksFine",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Mosaico al azar",
+   "family": "Cortinillas",
+   "texture": "lumas/blocks-fine.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaDissolve",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Granulado",
+   "family": "Cortinillas",
+   "texture": "lumas/dissolve.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaClouds",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Nubes",
+   "family": "Cortinillas",
+   "texture": "lumas/clouds.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBrush",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Pincelada",
+   "family": "Cortinillas",
+   "texture": "lumas/brush.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaBrushVertical",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Pincelada vertical",
+   "family": "Cortinillas",
+   "texture": "lumas/brush-vertical.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaHexagons",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Panal",
+   "family": "Cortinillas",
+   "texture": "lumas/hexagons.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaCrystals",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Cristales",
+   "family": "Cortinillas",
+   "texture": "lumas/crystals.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaStar",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Estrella de cinco puntas",
+   "family": "Cortinillas",
+   "texture": "lumas/star.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaHeart",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Corazón que se abre",
+   "family": "Cortinillas",
+   "texture": "lumas/heart.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
+  },
+  {
+   "name": "LumaFlower",
+   "license": "CC0-1.0",
+   "author": "Muninn",
+   "labelEs": "Flor",
+   "family": "Cortinillas",
+   "texture": "lumas/flower.png",
+   "tags": [
+    "luma"
+   ],
+   "params": {
+    "softness": {
+     "type": "float",
+     "default": 0.06
+    }
+   }
   }
- ]
+ ],
+ "excluded": []
 }

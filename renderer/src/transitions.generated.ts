@@ -1673,6 +1673,26 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "glsl": "// Author: gre\n// License: MIT\n// Description: A soft-edged diagonal wipe\n// Tags: wipe, directional\n\n// @param Direction of the wipe\nuniform vec2 direction; // = vec2(1.0, -1.0)\n// @param Softness of the edge\nuniform float smoothness; // = 0.5\n \nconst vec2 center = vec2(0.5, 0.5);\n \nvec4 transition (vec2 uv) {\n  vec2 v = normalize(direction);\n  v /= abs(v.x)+abs(v.y);\n  float d = v.x * center.x + v.y * center.y;\n  float m =\n    (1.0-step(progress, 0.0)) * // there is something wrong with our formula that makes m not equals 0.0 with progress is 0.0\n    (1.0 - smoothstep(-smoothness, 0.0, v.x * uv.x + v.y * uv.y - (d-0.5+progress*(1.+smoothness))));\n  return mix(getFromColor(uv), getToColor(uv), m);\n}\n"
  },
  {
+  "name": "displacement",
+  "license": "MIT",
+  "author": "Travis Fischer",
+  "labelEs": "Desplazamiento con mapa",
+  "family": "Distorsión",
+  "texture": "lumas/displacement-map.png",
+  "tags": [
+   "displace",
+   "distort",
+   "blend"
+  ],
+  "params": {
+   "strength": {
+    "type": "float",
+    "default": 0.5
+   }
+  },
+  "glsl": "// Author: Travis Fischer\n// License: MIT\n// Description: A crossfade in which a displacement map (an extra grayscale texture) warps both images\n// Tags: displace, distort, blend\n//\n// Adapted from a Codrops article by Robin Delaporte\n// https://tympanus.net/Development/DistortionHoverEffect\n\nuniform sampler2D displacementMap;\n\n// @param Strength of the displacement\nuniform float strength; // = 0.5\n\nvec4 transition (vec2 uv) {\n  float displacement = texture2D(displacementMap, uv).r * strength;\n\n  vec2 uvFrom = vec2(uv.x + progress * displacement, uv.y);\n  vec2 uvTo = vec2(uv.x - (1.0 - progress) * displacement, uv.y);\n\n  return mix(\n    getFromColor(uvFrom),\n    getToColor(uvTo),\n    progress\n  );\n}\n"
+ },
+ {
   "name": "dissolve",
   "license": "MIT",
   "author": "hjm1fb",
@@ -1903,6 +1923,21 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
    }
   },
   "glsl": "// Author: nwoeanhinnogaehr\n// License: MIT\n// Description: A crossfade through a spinning kaleidoscope\n// Tags: kaleidoscope, distort, blend\n\nuniform float speed; // = 1.0\nuniform float angle; // = 1.0\nuniform float power; // = 1.5\n\nvec4 transition(vec2 uv) {\n  vec2 p = uv.xy / vec2(1.0).xy;\n  vec2 q = p;\n  float t = pow(progress, power)*speed;\n  p = p -0.5;\n  for (int i = 0; i < 7; i++) {\n    p = vec2(sin(t)*p.x + cos(t)*p.y, sin(t)*p.y - cos(t)*p.x);\n    t += angle;\n    p = abs(mod(p, 2.0) - 1.0);\n  }\n  abs(mod(p, 1.0));\n  return mix(\n    mix(getFromColor(q), getToColor(q), progress),\n    mix(getFromColor(p), getToColor(p), progress), 1.0 - 2.0*abs(progress - 0.5));\n}\n"
+ },
+ {
+  "name": "luma",
+  "license": "MIT",
+  "author": "gre",
+  "labelEs": "Cortinilla clásica",
+  "family": "Cortinillas",
+  "texture": "lumas/crystals.png",
+  "tags": [
+   "wipe",
+   "luma",
+   "mask"
+  ],
+  "params": {},
+  "glsl": "// Author: gre\n// License: MIT\n// Description: A wipe that follows the brightness of a grayscale mask (the luma texture)\n// Tags: wipe, luma, mask\n\nuniform sampler2D luma;\n\nvec4 transition(vec2 uv) {\n  return mix(\n    getToColor(uv),\n    getFromColor(uv),\n    step(progress, texture2D(luma, uv).r)\n  );\n}\n"
  },
  {
   "name": "luminance_melt",
@@ -2790,5 +2825,689 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   ],
   "params": {},
   "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 1.5;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 hinge = vec3(0.0, 1.0, 0.0);\n  vec3 up = vec3(0.0, -cos(th), sin(th));\n  vec3 r = vec3(-1.0, 0.0, 0.0);\n  vec3 C = hinge + up;\n  vec2 q;\n  float t;\n  bool back;\n  vec3 col = getToColor(uv).rgb * (0.45 + 0.55 * smoothstep(0.0, 0.6, p));\n  if (panelHit(O, D, C, r, -up, ratio, 1.0, false, q, t, back)) {\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (1.0 - 0.5 * sin(th));\n  }\n  return vec4(col, 1.0);\n}"
+ },
+ {
+  "name": "LumaClock",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Reloj",
+  "family": "Cortinillas",
+  "texture": "lumas/clock.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaClockDouble",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Reloj doble",
+  "family": "Cortinillas",
+  "texture": "lumas/clock-double.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaClockQuarters",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Cuatro agujas",
+  "family": "Cortinillas",
+  "texture": "lumas/clock-quarters.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaRadialOut",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Círculo que se abre",
+  "family": "Cortinillas",
+  "texture": "lumas/radial-out.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaRadialIn",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Círculo que se cierra",
+  "family": "Cortinillas",
+  "texture": "lumas/radial-in.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaOval",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Óvalo",
+  "family": "Cortinillas",
+  "texture": "lumas/oval.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaSquare",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Cuadrado",
+  "family": "Cortinillas",
+  "texture": "lumas/square.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaDiamond",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Rombo",
+  "family": "Cortinillas",
+  "texture": "lumas/diamond.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaDiamonds",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Rombos",
+  "family": "Cortinillas",
+  "texture": "lumas/diamonds.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaCross",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Cruz",
+  "family": "Cortinillas",
+  "texture": "lumas/cross.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaSpiral",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Espiral",
+  "family": "Cortinillas",
+  "texture": "lumas/spiral.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaSpiralDouble",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Espiral doble",
+  "family": "Cortinillas",
+  "texture": "lumas/spiral-double.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaRings",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Anillos",
+  "family": "Cortinillas",
+  "texture": "lumas/rings.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaSpokes",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Aspas",
+  "family": "Cortinillas",
+  "texture": "lumas/spokes.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBlindsHorizontal",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Persiana horizontal",
+  "family": "Cortinillas",
+  "texture": "lumas/blinds-h.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBlindsVertical",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Persiana vertical",
+  "family": "Cortinillas",
+  "texture": "lumas/blinds-v.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBlindsDiagonal",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Persiana diagonal",
+  "family": "Cortinillas",
+  "texture": "lumas/blinds-diagonal.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBarnDoors",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Puertas de granero",
+  "family": "Cortinillas",
+  "texture": "lumas/barn-doors.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBarnDoorsHorizontal",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Puertas horizontales",
+  "family": "Cortinillas",
+  "texture": "lumas/barn-doors-h.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaCurtain",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Telón",
+  "family": "Cortinillas",
+  "texture": "lumas/curtain.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaSweepDiagonal",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Barrido diagonal",
+  "family": "Cortinillas",
+  "texture": "lumas/sweep-diagonal.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaCorner",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Desde la esquina",
+  "family": "Cortinillas",
+  "texture": "lumas/corner.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaWaves",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Olas",
+  "family": "Cortinillas",
+  "texture": "lumas/waves.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaZigzag",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Zigzag",
+  "family": "Cortinillas",
+  "texture": "lumas/zigzag.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaChecker",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Ajedrez",
+  "family": "Cortinillas",
+  "texture": "lumas/checker.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaCheckerDiagonal",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Ajedrez en diagonal",
+  "family": "Cortinillas",
+  "texture": "lumas/checker-diagonal.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaDots",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Puntos que crecen",
+  "family": "Cortinillas",
+  "texture": "lumas/dots.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBlocks",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Bloques al azar",
+  "family": "Cortinillas",
+  "texture": "lumas/blocks.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBlocksFine",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Mosaico al azar",
+  "family": "Cortinillas",
+  "texture": "lumas/blocks-fine.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaDissolve",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Granulado",
+  "family": "Cortinillas",
+  "texture": "lumas/dissolve.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaClouds",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Nubes",
+  "family": "Cortinillas",
+  "texture": "lumas/clouds.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBrush",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Pincelada",
+  "family": "Cortinillas",
+  "texture": "lumas/brush.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaBrushVertical",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Pincelada vertical",
+  "family": "Cortinillas",
+  "texture": "lumas/brush-vertical.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaHexagons",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Panal",
+  "family": "Cortinillas",
+  "texture": "lumas/hexagons.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaCrystals",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Cristales",
+  "family": "Cortinillas",
+  "texture": "lumas/crystals.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaStar",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Estrella de cinco puntas",
+  "family": "Cortinillas",
+  "texture": "lumas/star.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaHeart",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Corazón que se abre",
+  "family": "Cortinillas",
+  "texture": "lumas/heart.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
+ },
+ {
+  "name": "LumaFlower",
+  "license": "CC0-1.0",
+  "author": "Muninn",
+  "labelEs": "Flor",
+  "family": "Cortinillas",
+  "texture": "lumas/flower.png",
+  "tags": [
+   "luma"
+  ],
+  "params": {
+   "softness": {
+    "type": "float",
+    "default": 0.06
+   }
+  },
+  "glsl": "// Author: Muninn (the wipe follows the brightness of a grayscale mask; gl-transitions luma semantics with a soft edge)\n// License: MIT\n// Description: A wipe driven by a luma mask\n// Tags: luma, mask\n\nuniform sampler2D luma;\n\n// @param Softness of the edge\nuniform float softness; // = 0.06\n\nvec4 transition(vec2 uv) {\n  float s = max(softness, 0.001);\n  float p = -s + progress * (1.0 + s);\n  float m = texture2D(luma, uv).r;\n  return mix(getToColor(uv), getFromColor(uv), smoothstep(p, p + s, m));\n}\n"
  }
 ];

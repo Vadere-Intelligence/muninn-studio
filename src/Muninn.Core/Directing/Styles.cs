@@ -41,11 +41,20 @@ public sealed record StyleProfile
         return bpm >= 130 ? BarsFast : BarsMid;
     }
 
+    /// <summary>Weight of each mask wipe: <see cref="TransitionCatalog.MaskFamilyWeight"/> shared by the whole family.</summary>
+    private static readonly double CortinillaWeight = TransitionCatalog.MaskFamilyWeight / Math.Max(1, TransitionCatalog.Default.All.Count(x => x.Family == TransitionCatalog.MaskFamily));
+
     public double WeightOf(TransitionInfo t)
     {
         if (GlobalBans.Contains(t.Name))
         {
             return 0;
+        }
+
+        if (t.Family == TransitionCatalog.MaskFamily)
+        {
+            // Wipes driven by a mask are a pack of ~40: together they weigh as much as one ordinary transition, whatever the style or theme.
+            return CortinillaWeight;
         }
 
         if (NameWeights.TryGetValue(t.Name, out var byName))

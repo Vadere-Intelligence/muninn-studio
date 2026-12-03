@@ -320,6 +320,8 @@ export interface TransitionInfo {
   name: string;
   labelEs?: string;
   family?: string;
+  /** Absolute path of the mask picture of a luma / displacement transition. */
+  mask?: string | null;
   tags: string[];
   weights: Record<Style, number>;
   banned: boolean;

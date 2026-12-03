@@ -45,6 +45,13 @@ export class TransitionPreviewer {
         }
         return p;
       },
+      loadMask: async (file: string) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.src = fileUrl(file);
+        await img.decode();
+        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      },
       getVideoFrame: () => Promise.reject(new Error('no video')),
       release: () => undefined,
     };
