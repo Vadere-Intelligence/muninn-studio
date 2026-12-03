@@ -1,4 +1,4 @@
-import { Clapperboard, ScanFace, Scissors, Wand2 } from 'lucide-react';
+import { CircleOff, Clapperboard, ScanFace, Scissors, Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -87,7 +87,7 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
               <Wand2 /> Automático
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => void camera('off')}>
-              Sin movimiento
+              <CircleOff /> Sin movimiento
             </Button>
             <Button variant="outline" className="col-span-2" disabled={busy} onClick={() => void camera('faces')}>
               <ScanFace /> {busy ? 'Buscando caras…' : 'Ir a las caras'}
