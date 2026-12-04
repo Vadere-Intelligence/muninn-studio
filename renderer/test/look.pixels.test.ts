@@ -110,7 +110,9 @@ describe('GPU output equals the CPU twin', () => {
     const run = spawnSync(process.execPath, [path.join(root, 'bin', 'muninn-renderer.mjs'), '--plan', planPath, '--frames', '10,20', '--frames-dir', dir], { cwd: root, timeout: 60000 });
     expect(run.status).toBe(0);
     expect(`${run.stdout}${run.stderr}`).not.toMatch(/INVALID_OPERATION/);
-  });
+    // A whole renderer process (Chromium start-up plus compiling the look shader, which grew with the photo-editing steps) takes 6 s under software GL:
+    // the test timeout matches the 60 s the child process itself is given.
+  }, 60000);
 
   it('a neutral look leaves the photo exactly as it is', () => {
     if (!glOk) {
