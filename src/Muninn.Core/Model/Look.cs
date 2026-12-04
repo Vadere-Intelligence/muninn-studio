@@ -100,6 +100,9 @@ public sealed record Look
 
     /// <summary>0..1, how much of the painting is mixed with the photo (null: <see cref="Muninn.Core.Looks.StylePolicy.DefaultAmount"/>).</summary>
     public double? ArtStyleAmount { get; init; }
+
+    /// <summary>Clip only: objects removed from the photo (see <see cref="EraseOp"/>), applied before every other step of the photo chain; null or empty = none.</summary>
+    public List<EraseOp>? Erase { get; init; }
 }
 
 /// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>

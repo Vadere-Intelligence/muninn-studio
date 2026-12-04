@@ -50,6 +50,8 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | beat_this | MIT |
 | Real-ESRGAN realesr-general-x4v3 | BSD-3-Clause |
 | GFPGAN v1.4 | Apache-2.0 |
+| LaMa big-lama inpainting (advimman/lama; ONNX export by Carve/LaMa-ONNX), "Borrar objetos" | Apache-2.0 |
+| SAM 2 Hiera-small (Meta; ONNX export by vietanhdev/segment-anything-2-onnx-models), "Borrar objetos" | Apache-2.0 |
 | DDColor tiny | Apache-2.0 (trained on ImageNet, research data) |
 | Fast neural style (ONNX model zoo) | BSD-3-Clause |
 | RNNoise model `bd.rnnn` (GregorR/rnnoise-models) | No copyright claimed by its author |

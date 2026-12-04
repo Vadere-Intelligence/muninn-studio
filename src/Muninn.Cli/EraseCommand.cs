@@ -1,0 +1,103 @@
+using System.CommandLine;
+using System.Diagnostics;
+using System.Globalization;
+using Muninn.Analysis.Erase;
+using Muninn.Analysis.Imaging;
+using Muninn.Core.Model;
+
+namespace Muninn.Cli;
+
+/// <summary><c>muninn erase</c>: take objects out of one photo (SAM 2 selection, LaMa fill), for trying the "Borrar objetos" engine without the app.</summary>
+public static class EraseCommand
+{
+    public static Command Build()
+    {
+        var photo = new Argument<string>("photo") { Description = "The photo." };
+        var output = new Option<string>("--out") { Description = "Where to write the PNG without the objects.", Required = true };
+        var clicks = new Option<string[]>("--click") { Description = "Point on the object as x,y (0..1 of the width and height). Repeat for several. Prefix with - for a point that is NOT the object (-0.3,0.4).", AllowMultipleArgumentsPerToken = false };
+        var box = new Option<string?>("--box") { Description = "Box around the object as x,y,w,h (0..1)." };
+        var strokes = new Option<string[]>("--stroke") { Description = "Brush stroke as x,y;x,y;...@radius (0..1 of the long side, e.g. 0.004). Prefix with - to erase from the selection." };
+        var grow = new Option<double>("--grow") { Description = "Pixels the mask is grown (of a 1024 px long side).", DefaultValueFactory = _ => ErasePolicy() };
+        var size = new Option<int>("--size") { Description = "Long side of the photo the fill works on.", DefaultValueFactory = _ => 3840 };
+        var context = new Option<double>("--context") { Description = "Window around the hole, times its long side.", DefaultValueFactory = _ => 2.5 };
+        var feather = new Option<double>("--feather") { Description = "Soft edge in pixels (0 = automatic).", DefaultValueFactory = _ => 0 };
+        var maskOut = new Option<string?>("--mask-out") { Description = "Also write the mask (PNG) here." };
+        var noGrain = new Option<bool>("--no-grain") { Description = "Do not match the grain." };
+        var noColour = new Option<bool>("--no-colour") { Description = "Do not match the colour." };
+        var cmd = new Command("erase", "Remove objects from a photo: SAM 2 finds the object from your clicks, LaMa fills the hole.");
+        cmd.Arguments.Add(photo);
+        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour })
+        {
+            cmd.Options.Add(o);
+        }
+
+        cmd.SetAction(async (parse, ct) =>
+        {
+            var path = parse.GetValue(photo)!;
+            var points = new List<ErasePoint>();
+            foreach (var c in parse.GetValue(clicks) ?? Array.Empty<string>())
+            {
+                var add = !c.StartsWith('-');
+                var v = c.TrimStart('-').Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+                points.Add(new ErasePoint(v[0], v[1], add));
+            }
+
+            Rect? rect = null;
+            if (parse.GetValue(box) is { } b)
+            {
+                var v = b.Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+                rect = new Rect(v[0], v[1], v[2], v[3]);
+            }
+
+            var watch = Stopwatch.StartNew();
+            var sam = new Sam2Segmenter();
+            var brush = new List<EraseStroke>();
+            foreach (var st in parse.GetValue(strokes) ?? Array.Empty<string>())
+            {
+                var add = !st.StartsWith('-');
+                var parts = st.TrimStart('-').Split('@');
+                var radius = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0.004;
+                var pts = parts[0].Split(';').Select(q => q.Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList();
+                brush.Add(new EraseStroke(pts, radius, add));
+            }
+
+            var (mask, mw, mh) = sam.Select(path, points, rect, brush);
+            Console.WriteLine($"selection: {MaskOps.Count(mask) * 100.0 / mask.Length:F1}% of the photo, {watch.ElapsedMilliseconds} ms (incl. model load)");
+            var op = new EraseOp { Id = "cli", MaskWidth = mw, MaskHeight = mh, Mask = MaskOps.Encode(mask), Grow = parse.GetValue(grow) };
+            var image = ImageLoader.Load(path, parse.GetValue(size));
+            var full = LamaEraser.BuildMask(new[] { op }, image.Width, image.Height);
+            if (parse.GetValue(maskOut) is { } mo)
+            {
+                var gray = new byte[full.Length * 3];
+                for (var i = 0; i < full.Length; i++)
+                {
+                    gray[i * 3] = gray[(i * 3) + 1] = gray[(i * 3) + 2] = (byte)(full[i] * 255);
+                }
+
+                LamaEraser.SavePng(new RgbImage(image.Width, image.Height, gray), mo);
+            }
+
+            var lama = new LamaInpainter();
+            var settings = new EraseSettings
+            {
+                Context = parse.GetValue(context),
+                Feather = parse.GetValue(feather),
+                GrowPixels = parse.GetValue(grow) * Math.Max(image.Width, image.Height) / 1024.0,
+                MatchGrain = !parse.GetValue(noGrain),
+                MatchColour = !parse.GetValue(noColour),
+            };
+            watch.Restart();
+            var result = EraseEngine.Fill(image, full, lama, settings, ct);
+            Console.WriteLine($"fill: {watch.ElapsedMilliseconds} ms on {lama.Device}");
+            watch.Restart();
+            result = EraseEngine.Fill(image, full, lama, settings, ct);
+            Console.WriteLine($"fill again (warm): {watch.ElapsedMilliseconds} ms");
+            LamaEraser.SavePng(result, parse.GetValue(output)!);
+            await Task.CompletedTask.ConfigureAwait(false);
+            return 0;
+        });
+        return cmd;
+    }
+
+    private static double ErasePolicy() => Muninn.Core.Looks.ErasePolicy.DefaultGrow;
+}

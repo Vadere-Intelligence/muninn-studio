@@ -27,6 +27,34 @@ export interface RedEyeSpot {
   r: number;
 }
 
+/** A click on (or off) the object to remove, in the upright source picture (0..1). */
+export interface ErasePoint {
+  x: number;
+  y: number;
+  add?: boolean;
+}
+
+/** A brush stroke of the mask: polyline (0..1), radius as a fraction of the long side, adds to or erases from the mask. */
+export interface EraseStroke {
+  points: number[][];
+  radius: number;
+  add?: boolean;
+}
+
+/** One "Borrar objetos" removal. The run-length mask is what the export fills; the rest only reopens the selection. */
+export interface EraseOp {
+  id: string;
+  enabled?: boolean | null;
+  maskWidth: number;
+  maskHeight: number;
+  mask: string;
+  /** Growth of the mask in pixels of a 1024 px long side (default 6). */
+  grow?: number | null;
+  points?: ErasePoint[] | null;
+  box?: { x: number; y: number; w: number; h: number } | null;
+  strokes?: EraseStroke[] | null;
+}
+
 /** What the user chose for a clip (or for the whole film). Absent fields mean "nothing" (0 / inherit). */
 export interface Look {
   /** Preset id (see PRESETS). Null/absent inherits from the film; `none` means "no filter" even when the film has one. */
@@ -72,6 +100,8 @@ export interface Look {
   /** Clip only: degrees clockwise, -30..30. */
   straighten?: number | null;
   redEye?: RedEyeSpot[] | null;
+  /** Clip only: objects taken out of the photo (server side, before every other step; the renderer ignores it). */
+  erase?: EraseOp[] | null;
   /** Clip only: AI upscaling of the photo for the export (server side; the renderer ignores it). */
   upscale?: UpscaleMode | null;
   /** Clip only: restoration at export ("faces": AI face restoration, "old": dust and scratches, enlargement and faces). Server side; the renderer ignores it. */

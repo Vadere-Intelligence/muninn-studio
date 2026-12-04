@@ -1,0 +1,114 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using Muninn.Analysis.Imaging;
+using Muninn.Core.Looks;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+using SkiaSharp;
+
+namespace Muninn.Analysis.Erase;
+
+/// <summary>
+/// "Borrar objetos": takes the removals of a clip out of a normalised photo with LaMa through the <see cref="EraseEngine"/>. The result is a PNG
+/// in <c>photos-erase</c>, keyed by the photo file, its size and the removals (masks, growth, algorithm version), so the editor preview, the
+/// thumbnails and the export share it.
+/// </summary>
+public sealed class LamaEraser : IPhotoEraser
+{
+    private readonly IInpainter _inpainter;
+    private readonly bool _modelRequired;
+
+    public LamaEraser(IInpainter? inpainter = null)
+    {
+        _inpainter = inpainter ?? new LamaInpainter();
+        _modelRequired = inpainter is null;
+    }
+
+    public bool Available => !_modelRequired || LamaInpainter.ModelInstalled;
+
+    public static string CachePath(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir)
+    {
+        var info = new FileInfo(source.Path);
+        var text = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{ErasePolicy.Key(removals)}";
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..20];
+        return Path.Combine(cacheDir, "photos-erase", key + ".png");
+    }
+
+    /// <summary>The union of the removals as one mask at the photo's size, every removal grown by its own amount (pixels of a 1024 px long side, scaled).</summary>
+    public static byte[] BuildMask(IReadOnlyList<EraseOp> removals, int width, int height)
+    {
+        var mask = new byte[width * height];
+        var scale = Math.Max(width, height) / 1024.0;
+        foreach (var op in removals)
+        {
+            var grid = MaskOps.Decode(op.Mask, op.MaskWidth, op.MaskHeight);
+            var sized = MaskOps.Resize(grid, op.MaskWidth, op.MaskHeight, width, height);
+            var grown = MaskOps.Dilate(sized, width, height, Math.Max(0, op.Grow ?? ErasePolicy.DefaultGrow) * scale);
+            for (var i = 0; i < mask.Length; i++)
+            {
+                mask[i] |= grown[i];
+            }
+        }
+
+        return mask;
+    }
+
+    public async Task<NormalizedAsset> EraseAsync(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir, CancellationToken ct)
+    {
+        if (removals.Count == 0)
+        {
+            return source;
+        }
+
+        var output = CachePath(source, removals, cacheDir);
+        if (File.Exists(output))
+        {
+            return PhotoNormalizer.ReadPngSize(output);
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        var partial = output + ".part.png";
+        try
+        {
+            await Task.Run(
+                () =>
+                {
+                    var image = ImageLoader.Load(source.Path, 16384);
+                    var mask = BuildMask(removals, image.Width, image.Height);
+                    var grow = removals.Average(r => r.Grow ?? ErasePolicy.DefaultGrow) * Math.Max(image.Width, image.Height) / 1024.0;
+                    var result = EraseEngine.Fill(image, mask, _inpainter, new EraseSettings { GrowPixels = grow }, ct);
+                    SavePng(result, partial);
+                },
+                ct).ConfigureAwait(false);
+            File.Move(partial, output, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(partial))
+            {
+                File.Delete(partial);
+            }
+        }
+
+        return PhotoNormalizer.ReadPngSize(output);
+    }
+
+    public static void SavePng(RgbImage image, string path)
+    {
+        var rgba = new byte[image.Width * image.Height * 4];
+        for (int i = 0, s = 0, d = 0; i < image.Width * image.Height; i++, s += 3, d += 4)
+        {
+            rgba[d] = image.Data[s];
+            rgba[d + 1] = image.Data[s + 1];
+            rgba[d + 2] = image.Data[s + 2];
+            rgba[d + 3] = 255;
+        }
+
+        using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
+        using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Png, 100);
+        using var file = File.Create(path);
+        encoded.SaveTo(file);
+    }
+}

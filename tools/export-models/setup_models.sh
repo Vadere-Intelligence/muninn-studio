@@ -101,3 +101,8 @@ done
 if [[ ! -f "$GEO/cities1000.txt" ]]; then unzip -oq "$GEO/cities1000.zip" cities1000.txt -d "$GEO"; fi
 echo "ok geonames ($(wc -l < "$GEO/cities1000.txt") places)"
 echo "done. Export MUNINN_MODELS=$MODELS (and MUNINN_CUDA_LIBS=$CUDA_LIBS/nvidia/cu13/lib:$CUDA_LIBS/nvidia/cudnn/lib if not in the default place)"
+
+# 5. "Borrar objetos": LaMa big-lama (Apache-2.0, Carve's ONNX export, fixed 512x512) fills the hole; SAM 2 Hiera-small (Apache-2.0, vietanhdev's ONNX export) finds the object from a click. Optional: without them the feature explains what is missing.
+fetch "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx" lama_fp32.onnx 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6
+fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/main/sam2_hiera_small.encoder.onnx" sam2_small_encoder.onnx f6a7c74dee5b2e71cce3f0475b778f0f28fa3e6c3646c79027302123d2197f40
+fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/main/sam2_hiera_small.decoder.onnx" sam2_small_decoder.onnx e07f799d2afe8640ef21f47096ad154d9289bb53041191499ebbea8933ef047b

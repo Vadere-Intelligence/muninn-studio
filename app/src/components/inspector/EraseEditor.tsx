@@ -1,0 +1,396 @@
+import { Eraser, Loader2, MousePointerClick, Paintbrush, Redo2, Trash2, Undo2 } from 'lucide-react';
+import type { EraseOp, ErasePoint, EraseStroke } from 'muninn-renderer';
+import * as React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BeforeAfter, type RestorePair } from '@/components/inspector/RestorePanel';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Segmented } from '@/components/ui/segmented';
+import { Slider } from '@/components/ui/slider';
+import { friendlyError } from '@/lib/errors';
+import { thumbnail } from '@/lib/media';
+import { fileUrl, rpc } from '@/lib/rpc';
+
+/** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
+export const BIG_MASK = 0.35;
+export const DEFAULT_GROW = 6;
+const DRAG_PIXELS = 8;
+
+export interface EraseInfo {
+  fill: boolean;
+  select: boolean;
+}
+
+interface Selection {
+  points: ErasePoint[];
+  box: { x: number; y: number; w: number; h: number } | null;
+  strokes: EraseStroke[];
+}
+
+interface SelectReply {
+  width: number;
+  height: number;
+  mask: string;
+  coverage: number;
+  overlay: string;
+  seconds: number;
+}
+
+type Mode = 'pick' | 'brush' | 'rub';
+
+const EMPTY: Selection = { points: [], box: null, strokes: [] };
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+/** Warning text for a selection, or null when its size is fine. */
+export function coverageWarning(coverage: number): string | null {
+  return coverage > BIG_MASK ? 'Es una zona grande; puede que no quede natural.' : null;
+}
+
+/** Seconds as the interface shows them: "3,4 s". */
+export const secondsText = (s: number): string => `${(Math.round(s * 10) / 10).toString().replace('.', ',')} s`;
+
+export function newRemovalId(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/** The removal that a finished selection becomes (mask for the export, clicks and strokes to reopen it). */
+export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'height' | 'mask'>, grow: number): EraseOp {
+  return {
+    id: newRemovalId(),
+    maskWidth: reply.width,
+    maskHeight: reply.height,
+    mask: reply.mask,
+    grow: grow === DEFAULT_GROW ? null : grow,
+    points: sel.points.length > 0 ? sel.points : null,
+    box: sel.box,
+    strokes: sel.strokes.length > 0 ? sel.strokes : null,
+  };
+}
+
+/** "Borrar objetos": the list of removals of the photo and the editor that makes a new one (click, box or brush, then fill). */
+export function EraseEditor({ source, ops, onChange }: { source: string; ops: EraseOp[]; onChange: (ops: EraseOp[] | null) => void }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState<EraseInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void rpc<EraseInfo>('erase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ fill: false, select: false }));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const set = (next: EraseOp[]): void => onChange(next.length > 0 ? next : null);
+  return (
+    <div className="space-y-3" data-testid="erase-panel">
+      {info && !info.fill ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el modelo para borrar objetos en este equipo. Está en Ajustes, en la comprobación del sistema.</p> : null}
+      {info?.fill && !info.select ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el modelo para elegir objetos con un clic: puedes marcarlos con el pincel.</p> : null}
+      {ops.length > 0 ? (
+        <ul className="space-y-1.5" data-testid="erase-list">
+          {ops.map((o, i) => (
+            <li key={o.id} className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5 text-sm">
+              <label className="flex flex-1 items-center gap-2">
+                <input type="checkbox" checked={o.enabled !== false} onChange={(e) => set(ops.map((x) => (x.id === o.id ? { ...x, enabled: e.target.checked ? null : false } : x)))} />
+                <span>Objeto {i + 1}</span>
+              </label>
+              <Button variant="ghost" size="icon" className="size-7" aria-label={`Quitar el borrado ${i + 1}`} onClick={() => set(ops.filter((x) => x.id !== o.id))}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <Button variant="secondary" className="h-9 w-full" disabled={!info?.fill} onClick={() => setOpen(true)} data-testid="erase-open">
+        <Eraser /> {ops.length > 0 ? 'Borrar otro objeto' : 'Borrar objetos'}
+      </Button>
+      {open ? <EraseDialog source={source} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(op) => set([...ops, op])} /> : null}
+    </div>
+  );
+}
+
+function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (op: EraseOp) => void }): React.JSX.Element {
+  const canPick = info?.select ?? false;
+  const [url, setUrl] = useState<string | null>(null);
+  const [aspect, setAspect] = useState(1.5);
+  const [mode, setMode] = useState<Mode>(canPick ? 'pick' : 'brush');
+  const [sel, setSel] = useState<Selection>(EMPTY);
+  const [past, setPast] = useState<Selection[]>([]);
+  const [future, setFuture] = useState<Selection[]>([]);
+  const [reply, setReply] = useState<SelectReply | null>(null);
+  const [grow, setGrow] = useState(DEFAULT_GROW);
+  const [radius, setRadius] = useState(0.012);
+  const [draft, setDraft] = useState<{ x: number; y: number }[] | null>(null);
+  const [drawing, setDrawing] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
+  const [pair, setPair] = useState<RestorePair | null>(null);
+  const [busy, setBusy] = useState<'select' | 'fill' | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const picture = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
+  const ticket = useRef(0);
+  const warning = reply ? coverageWarning(reply.coverage) : null;
+
+  useEffect(() => {
+    let alive = true;
+    void thumbnail(source, 1600).then((p) => alive && setUrl(fileUrl(p)));
+    return () => {
+      alive = false;
+    };
+  }, [source]);
+  useEffect(() => {
+    if (!busy) {
+      return;
+    }
+    const start = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((Date.now() - start) / 1000), 200);
+    return () => clearInterval(timer);
+  }, [busy]);
+
+  const select = useCallback(
+    async (next: Selection): Promise<void> => {
+      const mine = ++ticket.current;
+      setSel(next);
+      setPair(null);
+      setError(null);
+      if (next.points.length === 0 && !next.box && next.strokes.length === 0) {
+        setReply(null);
+        return;
+      }
+      setBusy('select');
+      try {
+        const r = await rpc<SelectReply>('erase.select', { source, points: next.points, box: next.box, strokes: next.strokes }).promise;
+        if (mine === ticket.current) {
+          setReply(r);
+        }
+      } catch (e) {
+        if (mine === ticket.current) {
+          setError(friendlyError(e));
+        }
+      } finally {
+        if (mine === ticket.current) {
+          setBusy(null);
+        }
+      }
+    },
+    [source],
+  );
+  const change = (next: Selection): void => {
+    setPast((p) => [...p, sel]);
+    setFuture([]);
+    void select(next);
+  };
+  const undo = (): void => {
+    const last = past[past.length - 1];
+    if (last) {
+      setFuture((f) => [sel, ...f]);
+      setPast((p) => p.slice(0, -1));
+      void select(last);
+    }
+  };
+  const redo = (): void => {
+    const next = future[0];
+    if (next) {
+      setPast((p) => [...p, sel]);
+      setFuture((f) => f.slice(1));
+      void select(next);
+    }
+  };
+
+  const at = (e: React.PointerEvent): { x: number; y: number } => {
+    const box = picture.current?.getBoundingClientRect();
+    return box ? { x: clamp01((e.clientX - box.left) / box.width), y: clamp01((e.clientY - box.top) / box.height) } : { x: 0, y: 0 };
+  };
+  const onDown = (e: React.PointerEvent): void => {
+    if (busy === 'fill') {
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = at(e);
+    const rub = mode === 'rub' || (mode === 'pick' && (e.button === 2 || e.altKey));
+    gesture.current = { x: e.clientX, y: e.clientY, moved: false, rub, stroke: [[p.x, p.y]] };
+    if (mode !== 'pick') {
+      setDraft([p]);
+    }
+  };
+  const onMove = (e: React.PointerEvent): void => {
+    const g = gesture.current;
+    if (!g) {
+      return;
+    }
+    const p = at(e);
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PIXELS) {
+      g.moved = true;
+    }
+    if (mode === 'pick') {
+      if (g.moved && !g.rub) {
+        const first = g.stroke[0] ?? [p.x, p.y];
+        setDrawing({ x0: first[0] ?? 0, y0: first[1] ?? 0, x: p.x, y: p.y });
+      }
+    } else {
+      g.stroke.push([p.x, p.y]);
+      setDraft((d) => (d ? [...d, p] : d));
+    }
+  };
+  const onUp = (e: React.PointerEvent): void => {
+    const g = gesture.current;
+    gesture.current = null;
+    setDraft(null);
+    setDrawing(null);
+    if (!g) {
+      return;
+    }
+    const p = at(e);
+    if (mode === 'pick') {
+      const first = g.stroke[0] ?? [p.x, p.y];
+      const x0 = first[0] ?? 0;
+      const y0 = first[1] ?? 0;
+      if (g.moved && !g.rub) {
+        change({ ...sel, box: { x: Math.min(x0, p.x), y: Math.min(y0, p.y), w: Math.abs(p.x - x0), h: Math.abs(p.y - y0) } });
+      } else {
+        change({ ...sel, points: [...sel.points, { x: p.x, y: p.y, add: !g.rub }] });
+      }
+      return;
+    }
+    change({ ...sel, strokes: [...sel.strokes, { points: g.stroke, radius, add: mode === 'brush' }] });
+  };
+
+  const fill = async (): Promise<void> => {
+    if (!reply) {
+      return;
+    }
+    setBusy('fill');
+    setError(null);
+    try {
+      const op = buildOp(sel, reply, grow);
+      const r = await rpc<{ before: string; after: string; seconds: number }>('erase.preview', { source, removals: [...ops, op] }).promise;
+      setPair({ before: r.before, after: r.after, faces: 0, seconds: r.seconds });
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const hasSelection = (reply?.coverage ?? 0) > 0;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title="Borrar objetos" description="Quita personas, coches u objetos que sobran de la foto." className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground" data-testid="erase-hint">
+            {mode === 'pick' ? 'Haz clic en lo que quieras quitar. Con Alt (o clic derecho) quitas algo de la selección; arrastra para dibujar un recuadro.' : mode === 'brush' ? 'Pinta encima de lo que quieras quitar.' : 'Pinta para quitar zonas de la selección.'}
+          </p>
+          {pair ? (
+            <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(52vh, 500px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
+              <BeforeAfter before={pair.before} after={pair.after} afterLabel="Sin el objeto" />
+              <p className="text-xs text-muted-foreground" data-testid="erase-result">
+                Hecho{pair.seconds > 0 ? ` en ${secondsText(pair.seconds)}` : ''}. Se aplica igual al exportar.
+              </p>
+            </div>
+          ) : (
+            <div className="relative grid h-[min(56vh,540px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
+              <div
+                ref={picture}
+                className="relative touch-none select-none"
+                style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: 'crosshair' }}
+                onPointerDown={onDown}
+                onPointerMove={onMove}
+                onPointerUp={onUp}
+                onPointerCancel={() => (gesture.current = null)}
+                onContextMenu={(e) => e.preventDefault()}
+                data-testid="erase-stage"
+              >
+                {url ? <img src={url} alt="La foto" draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Cargando la foto…</p>}
+                {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
+                {sel.points.map((p, i) => (
+                  <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
+                ))}
+                {drawing ? <span className="pointer-events-none absolute border-2 border-dashed border-white" style={{ left: `${Math.min(drawing.x0, drawing.x) * 100}%`, top: `${Math.min(drawing.y0, drawing.y) * 100}%`, width: `${Math.abs(drawing.x - drawing.x0) * 100}%`, height: `${Math.abs(drawing.y - drawing.y0) * 100}%` }} /> : null}
+                {draft && draft.length > 0 ? (
+                  <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 1 1" preserveAspectRatio="none">
+                    <polyline points={draft.map((d) => `${d.x},${d.y}`).join(' ')} fill="none" stroke={mode === 'brush' ? 'rgba(255,45,85,0.6)' : 'rgba(255,255,255,0.6)'} strokeWidth={radius * 2} strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ) : null}
+              </div>
+              {busy ? (
+                <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-progress">
+                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? 'Quitando el objeto' : 'Buscando el objeto'}… {secondsText(elapsed)}
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          {warning ? (
+            <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="erase-warning">
+              {warning}
+            </p>
+          ) : null}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+          {!pair ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented<Mode>
+                label="Herramienta"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  ...(canPick ? [{ value: 'pick' as Mode, label: 'Elegir' }] : []),
+                  { value: 'brush', label: 'Pincel' },
+                  { value: 'rub', label: 'Goma' },
+                ]}
+              />
+              {mode !== 'pick' ? (
+                <div className="grid w-56 grid-cols-[3.5rem_1fr] items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Tamaño</span>
+                  <Slider aria-label="Tamaño del pincel" min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
+                </div>
+              ) : null}
+              <div className="ml-auto grid w-64 grid-cols-[4rem_1fr_2rem] items-center gap-2">
+                <span className="text-sm text-muted-foreground">Margen</span>
+                <Slider aria-label="Margen alrededor del objeto" min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
+                <span className="text-right text-xs tabular">{grow}</span>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" className="h-9 px-3" onClick={undo} disabled={past.length === 0 || busy === 'fill'} data-testid="erase-undo">
+              <Undo2 /> Deshacer
+            </Button>
+            <Button variant="secondary" className="h-9 px-3" onClick={redo} disabled={future.length === 0 || busy === 'fill'}>
+              <Redo2 /> Rehacer
+            </Button>
+            <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!hasSelection && sel.strokes.length === 0}>
+              Empezar de nuevo
+            </Button>
+            {pair ? (
+              <Button variant="ghost" className="h-9 px-3" onClick={() => setPair(null)}>
+                <MousePointerClick /> Volver a la selección
+              </Button>
+            ) : null}
+            <span className="ml-auto" />
+            <Button variant="secondary" className="h-9" onClick={onClose}>
+              Cancelar
+            </Button>
+            {!pair ? (
+              <Button className="h-9" onClick={() => void fill()} disabled={!hasSelection || busy !== null} data-testid="erase-run">
+                {busy === 'fill' ? <Loader2 className="animate-spin" /> : <Paintbrush />} Quitar
+              </Button>
+            ) : (
+              <Button
+                className="h-9"
+                onClick={() => {
+                  if (reply) {
+                    onDone(buildOp(sel, reply, grow));
+                  }
+                  onClose();
+                }}
+                data-testid="erase-apply"
+              >
+                Aplicar
+              </Button>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -31,6 +31,12 @@ public static class PhotoPipeline
         var restore = RestorePolicy.Wants(clip);
         var old = restore && RestorePolicy.IsOld(clip);
         var name = System.IO.Path.GetFileName(clip.Source);
+        if (PhotoErasers.Default is { Available: true } eraser && ErasePolicy.Active(clip) is { Count: > 0 } removals)
+        {
+            log($"[{filmId}] removing {removals.Count} object(s) from {name}");
+            asset = await eraser.EraseAsync(asset, removals, cacheDir, token).ConfigureAwait(false);
+        }
+
         if (old && restorer is { } cleaner)
         {
             log($"[{filmId}] cleaning dust and scratches of {name}");
@@ -69,7 +75,8 @@ public static class PhotoPipeline
     /// <summary>True when the clip asks for a step the editor preview shows (restoration or colour) and the model for it is installed.</summary>
     public static bool NeedsPreviewProcessing(Clip clip, IPhotoRestorer? restorer, IPhotoColorizer? colorizer)
     {
-        return (RestorePolicy.Wants(clip) && restorer is { Available: true })
+        return (ErasePolicy.Wants(clip) && PhotoErasers.Default is { Available: true })
+            || (RestorePolicy.Wants(clip) && restorer is { Available: true })
             || (ColorizePolicy.Wants(clip) && colorizer is { Available: true })
             || (StylePolicy.Wants(clip) && PhotoStylizers.Default?.IsAvailable(clip.Look!.ArtStyle!) == true);
     }
@@ -81,7 +88,7 @@ public static class PhotoPipeline
         var needed = Math.Round(UpscalePolicy.NeededScale(clip, output, clip.SourceWidth, clip.SourceHeight), 1);
         var settings = string.Create(
             CultureInfo.InvariantCulture,
-            $"{look?.Restore}|{RestorePolicy.Amount(clip)}|{look?.Upscale}|{(ColorizePolicy.Wants(clip) ? ColorizePolicy.Amount(clip) : -1)}|{needed}|{output.Width}x{output.Height}|{PreviewVersion}{StylePolicy.MarkerKey(clip)}");
+            $"{look?.Restore}|{RestorePolicy.Amount(clip)}|{look?.Upscale}|{(ColorizePolicy.Wants(clip) ? ColorizePolicy.Amount(clip) : -1)}|{needed}|{output.Width}x{output.Height}|{PreviewVersion}{StylePolicy.MarkerKey(clip)}|{ErasePolicy.Key(clip)}");
         var dir = System.IO.Path.Combine(cacheDir, "photos-preview");
         return System.IO.Path.Combine(dir, PhotoNormalizer.CacheKey(clip.Source, settings) + ".path");
     }
