@@ -60,6 +60,25 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
+      - name: Tools the tests call (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dvdauthor genisoimage fonts-dejavu-core
+          echo "MUNINN_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" >> "$GITHUB_ENV"
+
+      - name: Font for the disc menus (Windows)
+        if: runner.os == 'Windows'
+        run: echo "MUNINN_FONT=C:/Windows/Fonts/arial.ttf" >> "$GITHUB_ENV"
+
+      - name: Font for the disc menus (macOS)
+        if: runner.os == 'macOS'
+        run: echo "MUNINN_FONT=/System/Library/Fonts/Supplemental/Arial.ttf" >> "$GITHUB_ENV"
+
+      - uses: FedericoCarboni/setup-ffmpeg@v3
+        with:
+          github-token: ${{ github.token }}
+
       - name: Install npm packages
         run: npm ci --no-audit --no-fund
 

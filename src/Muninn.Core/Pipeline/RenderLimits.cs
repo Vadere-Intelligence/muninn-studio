@@ -134,8 +134,9 @@ public static class RenderLimits
                 return mib / 1024.0;
             }
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
+            // no nvidia-smi on this machine (ProcessRunner reports a missing program as a FileNotFoundException)
         }
 
         return null;
