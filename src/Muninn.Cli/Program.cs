@@ -16,6 +16,7 @@ public static class Program
         Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceRestorer();
         Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
         Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
+        Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
         var root = new RootCommand("Muninn: turn photos, videos and music into a film.");
         root.Subcommands.Add(AutoCommand.Build());
         foreach (var command in AnalysisCommands.Build())
@@ -26,6 +27,7 @@ public static class Program
         root.Subcommands.Add(DiscCommand.Build());
         root.Subcommands.Add(ArtworkCommand.Build());
         root.Subcommands.Add(RetimeCommand.Build());
+        root.Subcommands.Add(EraseCommand.Build());
         foreach (var command in VideoCommand.Build())
         {
             root.Subcommands.Add(command);
