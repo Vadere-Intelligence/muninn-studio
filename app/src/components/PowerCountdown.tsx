@@ -36,7 +36,10 @@ export function PowerCountdown({ countdown, setCountdown, onDone }: { countdown:
     setAsked(true);
     window.muninn.power
       .request(action)
-      .then(() => undefined)
+      // When the computer really goes down the app goes with it; if the system only took the request (or this is a test), the box goes away after a moment.
+      .then(() => {
+        window.setTimeout(onDone, 5000);
+      })
       .catch((e: unknown) => {
         toast.error(action === 'shutdown' ? 'No se ha podido apagar el ordenador' : 'No se ha podido suspender el ordenador', { description: errorMessage(e) });
         sent.current = false;
