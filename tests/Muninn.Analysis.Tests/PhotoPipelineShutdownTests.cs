@@ -8,6 +8,14 @@ public class PhotoPipelineShutdownTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-pp-" + Guid.NewGuid().ToString("N"));
 
+    static PhotoPipelineShutdownTests()
+    {
+        // The pipeline blocks pool threads by design (workers writing to a full queue, the consumer waiting to read) and other test classes run alongside:
+        // on a 2-core Windows runner the pool adds one thread per half second, so the workers could queue for longer than the test waits.
+        ThreadPool.GetMinThreads(out var worker, out var io);
+        ThreadPool.SetMinThreads(Math.Max(worker, 32), io);
+    }
+
     public PhotoPipelineShutdownTests()
     {
         Directory.CreateDirectory(_dir);
