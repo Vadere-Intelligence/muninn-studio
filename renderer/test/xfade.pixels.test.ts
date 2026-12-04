@@ -125,8 +125,8 @@ describe('X* transitions on the GPU', () => {
       return;
     }
     X_NAMES.forEach((name, i) => {
-      const from = i % 2 === 0 ? refA : refB;
-      const to = i % 2 === 0 ? refB : refA;
+      const from = i % 2 === 0 ? refA! : refB!;
+      const to = i % 2 === 0 ? refB! : refA!;
       const before = frames!.get((i + 1) * STEP - 1)!;
       const first = frames!.get((i + 1) * STEP)!;
       const mid = frames!.get((i + 1) * STEP + LEN / 2)!;
