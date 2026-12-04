@@ -97,7 +97,8 @@ test.describe('editor', () => {
     await m.shot('deleted-toast', info);
     await expect.poll(() => m.tiles().count()).toBe(n0 - 1);
     await m.page.keyboard.press('Control+z');
-    await expect(undoToast, 'the «Deshacer» notice goes away with a keyboard undo').toHaveCount(0, { timeout: 2000 });
+    // Sonner removes a dismissed toast on an animation frame, and under the software GL these runs use the preview needs seconds per frame after an undo.
+    await expect(undoToast, 'the «Deshacer» notice goes away with a keyboard undo').toHaveCount(0, { timeout: 15000 });
     await m.settle();
     expect(await m.tiles().count()).toBe(n0);
     await m.page.keyboard.press('Control+Shift+z');
@@ -115,7 +116,7 @@ test.describe('editor', () => {
     await m.chips().nth(2).click();
     await page.waitForTimeout(2500);
     await m.shot('transition-picker', info);
-    const grid = page.locator('[aria-label="Transiciones"] button[aria-pressed]');
+    const grid = page.locator('[aria-label="Transiciones"] button[data-transition]');
     const total = await grid.count();
     expect(total).toBeGreaterThan(20);
     const search = page.getByRole('searchbox', { name: 'Buscar transición' });

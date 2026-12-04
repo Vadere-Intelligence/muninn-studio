@@ -82,7 +82,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     const search = page.getByRole('searchbox', { name: 'Buscar transición' });
     await search.fill('3D');
     await page.waitForTimeout(1200);
-    const grid = page.locator('[aria-label="Transiciones"] button[aria-pressed]');
+    const grid = page.locator('[aria-label="Transiciones"] button[data-transition]');
     expect(await grid.count()).toBeGreaterThanOrEqual(3);
     await m.shot('transitions-3d', info);
     await search.fill('Cubo 3D');
@@ -116,7 +116,7 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     await page.getByTestId('import-transition').click();
     await expect(page.getByText('Transición importada')).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(1500);
-    const mine = page.locator('[aria-label="Transiciones"]').getByRole('button', { name: 'Cortina mía' });
+    const mine = page.locator('[aria-label="Transiciones"]').getByRole('button', { name: 'Cortina mía', exact: true });
     await expect(mine).toBeVisible({ timeout: 10000 });
     await m.shot('mis-efectos-transition', info);
     await mine.click();

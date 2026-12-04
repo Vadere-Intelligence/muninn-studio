@@ -39,7 +39,7 @@ public class TakeoutAnalysisTests : IDisposable
             "{\"title\":\"IMG_0001.jpg\",\"description\":\"Playa\",\"photoTakenTime\":{\"timestamp\":\"1500000000\"},\"geoData\":{\"latitude\":43.5453,\"longitude\":-5.6619,\"altitude\":3.0},\"favorited\":true,\"people\":[{\"name\":\"Ana\"}]}");
         var meta = MediaMetadata.ReadPhoto(photo);
         Assert.Equal(TakenAtSources.Takeout, meta.TakenAtSource);
-        Assert.Equal(Muninn.Core.Library.GoogleTakeout.ToWallClock(DateTimeOffset.FromUnixTimeSeconds(1_500_000_000)), meta.TakenAt);
+        Assert.Equal(Muninn.Core.Library.GoogleTakeout.ToWallClock(DateTimeOffset.FromUnixTimeSeconds(1_500_000_000), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")) /* the sidecar's coordinates are in Gijón: the zone of the place, not the clock of the machine running the test */, meta.TakenAt);
         Assert.Equal(43.5453, meta.Gps!.Lat);
         Assert.True(meta.Takeout!.Favourite);
         Assert.Equal("Playa", meta.Takeout.Description);

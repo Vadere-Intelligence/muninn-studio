@@ -58,15 +58,15 @@ function ease(p: number): number {
 }
 
 /** Heart (favourite) and ban toggles: visible on hover or focus, and always when active. */
-export function PrefButtons({ state, label, onFavourite, onBan, className }: { state: PrefState; label: string; onFavourite: () => void; onBan: () => void; className?: string }): React.JSX.Element {
-  const base = 'grid size-6 place-items-center rounded-md bg-black/60 text-white outline-offset-1 transition-opacity hover:bg-black/80 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
+export function PrefButtons({ state, label, onFavourite, onBan, className, compact = false }: { state: PrefState; label: string; onFavourite: () => void; onBan: () => void; className?: string; compact?: boolean }): React.JSX.Element {
+  const base = (compact ? 'grid size-5' : 'grid size-6') + ' place-items-center rounded-md bg-black/60 text-white outline-offset-1 transition-opacity hover:bg-black/80 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
   return (
     <span className={cn('flex gap-1', className)}>
       <button type="button" aria-pressed={state === 'favourite'} aria-label={`Favorita: ${label}`} title="Favorita" onClick={onFavourite} className={cn(base, state === 'favourite' ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}>
-        <Heart className={cn('size-3.5', state === 'favourite' && 'fill-[var(--accent)] text-[var(--accent)]')} aria-hidden />
+        <Heart className={cn(compact ? 'size-3' : 'size-3.5', state === 'favourite' && 'fill-[var(--accent)] text-[var(--accent)]')} aria-hidden />
       </button>
       <button type="button" aria-pressed={state === 'banned'} aria-label={`No usar al azar: ${label}`} title="No usar al azar" onClick={onBan} className={cn(base, state === 'banned' ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}>
-        <Ban className={cn('size-3.5', state === 'banned' && 'text-red-400')} aria-hidden />
+        <Ban className={cn(compact ? 'size-3' : 'size-3.5', state === 'banned' && 'text-red-400')} aria-hidden />
       </button>
     </span>
   );
@@ -94,12 +94,13 @@ function Tile({ info, selected, state, onPref, register, onHover, onPick, previe
         onBlur={() => onHover(null)}
         aria-pressed={selected}
         aria-label={label}
+        data-transition={info.name}
         className={cn('relative block w-full overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
       >
         <canvas ref={canvas} width={192} height={108} className={cn('block aspect-video w-full', state === 'banned' && 'opacity-40 grayscale')} />
         <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-1.5 pb-1 pt-5 text-left text-[11px] leading-tight text-white">{label}</span>
       </button>
-      <PrefButtons state={state} label={label} onFavourite={() => onPref('favourite')} onBan={() => onPref('banned')} className="absolute right-1 top-1" />
+      <PrefButtons state={state} label={label} onFavourite={() => onPref('favourite')} onBan={() => onPref('banned')} className="absolute right-1 top-1 flex-col gap-0.5" compact />
     </div>
   );
 }

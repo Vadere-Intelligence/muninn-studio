@@ -20,7 +20,7 @@ test.describe('cortinillas (luma masks)', () => {
     const search = page.getByRole('searchbox', { name: 'Buscar transición' });
     await search.fill('Cortinillas');
     await page.waitForTimeout(2000);
-    const grid = page.locator('[aria-label="Transiciones"] button[aria-pressed]');
+    const grid = page.locator('[aria-label="Transiciones"] button[data-transition]');
     expect(await grid.count()).toBeGreaterThanOrEqual(30);
     for (const theme of ['dark', 'light'] as const) {
       await m.theme(theme);
@@ -50,7 +50,7 @@ test.describe('cortinillas (luma masks)', () => {
     await page.getByTestId('import-transition').click();
     await expect(page.getByText('Transición importada')).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(1500);
-    const mine = page.locator('[aria-label="Transiciones"]').getByRole('button', { name: 'Barrido gris' });
+    const mine = page.locator('[aria-label="Transiciones"]').getByRole('button', { name: 'Barrido gris', exact: true });
     await expect(mine).toBeVisible({ timeout: 10000 });
     await m.shot('mis-efectos-mask', info);
     await mine.click();

@@ -17,7 +17,7 @@ test.describe('bulk editing', () => {
     await expect(page.getByText(/transiciones · \d+ (distintas|distinta)/).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Elegir una' }).click();
-    const first = page.getByRole('group', { name: 'Transiciones' }).locator('button[aria-pressed]').first();
+    const first = page.getByRole('group', { name: 'Transiciones' }).locator('button[data-transition]').first();
     const label = (await first.getAttribute('aria-label'))!;
     await first.click();
     await m.settle();

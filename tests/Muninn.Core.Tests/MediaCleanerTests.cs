@@ -33,7 +33,7 @@ public class MediaCleanerTests
     public void Stabilising_uses_the_motion_file_and_the_level_smoothing_then_denoises()
     {
         var chain = MediaCleaner.VideoFilter(new CleanOptions(Stabilize: "strong", ImageNoise: "light"), "/m/a:b.trf")!;
-        Assert.Contains("vidstabtransform=input=/m/a\\:b.trf:smoothing=30", chain, StringComparison.Ordinal);
+        Assert.Contains($"vidstabtransform=input={VideoFx.EscapeFilterPath("/m/a:b.trf")}:smoothing=30", chain, StringComparison.Ordinal);
         Assert.True(chain.IndexOf("vidstabtransform", StringComparison.Ordinal) < chain.IndexOf("hqdn3d", StringComparison.Ordinal));
         Assert.Contains("vidstabdetect", MediaCleaner.DetectFilter("/x/y.trf"), StringComparison.Ordinal);
     }
@@ -41,9 +41,11 @@ public class MediaCleanerTests
     [Fact]
     public void Output_goes_beside_the_original_and_never_overwrites()
     {
-        Assert.Equal(Path.Combine("/m", "voz (limpio).wav"), MediaCleaner.OutputPath("/m/voz.wav", ".wav"));
-        var taken = new HashSet<string> { Path.Combine("/m", "clip (limpio).mp4") };
-        Assert.Equal(Path.Combine("/m", "clip (limpio 2).mp4"), MediaCleaner.OutputPath("/m/clip.mov", "mp4", taken.Contains));
+        // Full paths: on Windows "/m" would gain a drive letter.
+        var m = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "m"));
+        Assert.Equal(Path.Combine(m, "voz (limpio).wav"), MediaCleaner.OutputPath(Path.Combine(m, "voz.wav"), ".wav"));
+        var taken = new HashSet<string> { Path.Combine(m, "clip (limpio).mp4") };
+        Assert.Equal(Path.Combine(m, "clip (limpio 2).mp4"), MediaCleaner.OutputPath(Path.Combine(m, "clip.mov"), "mp4", taken.Contains));
     }
 
     [Theory]
