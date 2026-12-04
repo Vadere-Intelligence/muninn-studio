@@ -1,4 +1,4 @@
-import { ChevronDown, Dices, FileUp, Search, X } from 'lucide-react';
+import { Ban, ChevronDown, Dices, FileUp, Heart, Search, X } from 'lucide-react';
 import { registerTransitionMasks } from 'muninn-renderer';
 import { toast } from 'sonner';
 import * as React from 'react';
@@ -9,6 +9,8 @@ import { rpc } from '@/lib/rpc';
 import { importShader, loadUserShaders } from '@/lib/shaders';
 import type { Style, TransitionInfo } from '@/lib/types';
 import { TransitionPreviewer } from '@/lib/transitionPreview';
+import { pickTransition } from '@/lib/bulk';
+import { getTransitionPrefs, prefState, togglePref, useTransitionPrefs, type PrefState, type TransitionPrefs } from '@/lib/transitionPrefs';
 import { cn } from '@/lib/utils';
 
 let listPromise: Promise<TransitionInfo[]> | null = null;
@@ -44,21 +46,9 @@ export function useTransitions(reload = 0): TransitionInfo[] {
   return list;
 }
 
-/** A random transition that suits the style, different from the current one. */
-export function randomTransition(list: TransitionInfo[], style: Style, current: string): string | null {
-  const pool = list.filter((t) => !t.banned && t.weights[style] > 0 && t.name !== current);
-  if (pool.length === 0) {
-    return null;
-  }
-  const total = pool.reduce((s, t) => s + t.weights[style], 0);
-  let r = Math.random() * total;
-  for (const t of pool) {
-    r -= t.weights[style];
-    if (r <= 0) {
-      return t.name;
-    }
-  }
-  return pool[0]?.name ?? null;
+/** A random transition that suits the style, different from the current one; honours the favourites and bans. */
+export function randomTransition(list: TransitionInfo[], style: Style, current: string, rng: () => number = Math.random, prefs: TransitionPrefs = getTransitionPrefs()): string | null {
+  return pickTransition(list, style, new Set([current]), rng, prefs);
 }
 
 const RECOMMENDED = 15;
@@ -67,7 +57,22 @@ function ease(p: number): number {
   return 0.5 - 0.5 * Math.cos(Math.PI * p);
 }
 
-function Tile({ info, selected, register, onHover, onPick, previewer, visible }: { info: TransitionInfo; selected: boolean; register: (name: string, ctx: CanvasRenderingContext2D | null) => void; onHover: (name: string | null) => void; onPick: () => void; previewer: TransitionPreviewer; visible: boolean }): React.JSX.Element {
+/** Heart (favourite) and ban toggles: visible on hover or focus, and always when active. */
+export function PrefButtons({ state, label, onFavourite, onBan, className }: { state: PrefState; label: string; onFavourite: () => void; onBan: () => void; className?: string }): React.JSX.Element {
+  const base = 'grid size-6 place-items-center rounded-md bg-black/60 text-white outline-offset-1 transition-opacity hover:bg-black/80 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
+  return (
+    <span className={cn('flex gap-1', className)}>
+      <button type="button" aria-pressed={state === 'favourite'} aria-label={`Favorita: ${label}`} title="Favorita" onClick={onFavourite} className={cn(base, state === 'favourite' ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}>
+        <Heart className={cn('size-3.5', state === 'favourite' && 'fill-[var(--accent)] text-[var(--accent)]')} aria-hidden />
+      </button>
+      <button type="button" aria-pressed={state === 'banned'} aria-label={`No usar al azar: ${label}`} title="No usar al azar" onClick={onBan} className={cn(base, state === 'banned' ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100')}>
+        <Ban className={cn('size-3.5', state === 'banned' && 'text-red-400')} aria-hidden />
+      </button>
+    </span>
+  );
+}
+
+function Tile({ info, selected, state, onPref, register, onHover, onPick, previewer, visible }: { info: TransitionInfo; selected: boolean; state: PrefState; onPref: (kind: 'favourite' | 'banned') => void; register: (name: string, ctx: CanvasRenderingContext2D | null) => void; onHover: (name: string | null) => void; onPick: () => void; previewer: TransitionPreviewer; visible: boolean }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const done = useRef(false);
   useEffect(() => {
@@ -79,21 +84,23 @@ function Tile({ info, selected, register, onHover, onPick, previewer, visible }:
     }
     return () => register(info.name, null);
   }, [info.name, previewer, register, visible]);
+  const label = transitionLabel(info.name);
   return (
-    <button
-      type="button"
-      onClick={onPick}
-      onPointerEnter={() => onHover(info.name)}
-      onPointerLeave={() => onHover(null)}
-      onFocus={() => onHover(info.name)}
-      onBlur={() => onHover(null)}
-      aria-pressed={selected}
-      aria-label={transitionLabel(info.name)}
-      className={cn('group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
-    >
-      <canvas ref={canvas} width={192} height={108} className="block aspect-video w-full" />
-      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-1.5 pb-1 pt-5 text-left text-[11px] leading-tight text-white">{transitionLabel(info.name)}</span>
-    </button>
+    <div className="group relative" onPointerEnter={() => onHover(info.name)} onPointerLeave={() => onHover(null)}>
+      <button
+        type="button"
+        onClick={onPick}
+        onFocus={() => onHover(info.name)}
+        onBlur={() => onHover(null)}
+        aria-pressed={selected}
+        aria-label={label}
+        className={cn('relative block w-full overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
+      >
+        <canvas ref={canvas} width={192} height={108} className={cn('block aspect-video w-full', state === 'banned' && 'opacity-40 grayscale')} />
+        <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-1.5 pb-1 pt-5 text-left text-[11px] leading-tight text-white">{label}</span>
+      </button>
+      <PrefButtons state={state} label={label} onFavourite={() => onPref('favourite')} onBan={() => onPref('banned')} className="absolute right-1 top-1" />
+    </div>
   );
 }
 
@@ -101,7 +108,8 @@ function Tile({ info, selected, register, onHover, onPick, previewer, visible }:
 export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }: { current: string; style: Style; fromThumb: string; toThumb: string; onPick: (name: string) => void }): React.JSX.Element {
   const [reload, setReload] = useState(0);
   const list = useTransitions(reload);
-  const [all, setAll] = useState(false);
+  const [onlyFavourites, setOnlyFavourites] = useState(false);
+  const [prefs, setPrefs] = useTransitionPrefs();
   const [hover, setHover] = useState<string | null>(null);
   const ctxs = useRef(new Map<string, CanvasRenderingContext2D>());
   const previewer = useMemo(() => new TransitionPreviewer(fromThumb, toThumb), [fromThumb, toThumb]);
@@ -110,20 +118,20 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
   const [query, setQuery] = useState('');
   const [openFamilies, setOpenFamilies] = useState<Set<string>>(() => new Set(['Recomendadas']));
   const groups = useMemo(() => {
-    const usable = list.filter((t) => !t.banned);
+    const usable = list.filter((t) => !t.banned && (!onlyFavourites || prefState(prefs, t.name, t.family) === 'favourite'));
     const byLabel = (a: TransitionInfo, b: TransitionInfo): number => transitionLabel(a.name).localeCompare(transitionLabel(b.name), 'es');
     const recommended = usable.filter((t) => t.weights[style] > 0).sort((a, b) => b.weights[style] - a.weights[style] || byLabel(a, b)).slice(0, RECOMMENDED);
     const families = TRANSITION_FAMILIES.map((family) => ({ title: family as string, items: usable.filter((t) => transitionFamily(t.name) === family).sort(byLabel) })).filter((g) => g.items.length > 0);
     return [{ title: 'Recomendadas', items: recommended }, ...families];
-  }, [list, style]);
+  }, [list, style, onlyFavourites, prefs]);
   const needle = query.trim().toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const matches = useMemo(() => {
     if (!needle) {
       return null;
     }
     const fold = (x: string): string => x.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return list.filter((t) => !t.banned && (fold(transitionLabel(t.name)).includes(needle) || fold(transitionFamily(t.name)).includes(needle)));
-  }, [list, needle]);
+    return list.filter((t) => !t.banned && (!onlyFavourites || prefState(prefs, t.name, t.family) === 'favourite') && (fold(transitionLabel(t.name)).includes(needle) || fold(transitionFamily(t.name)).includes(needle)));
+  }, [list, needle, onlyFavourites, prefs]);
   const toggle = (title: string): void =>
     setOpenFamilies((prev) => {
       const next = new Set(prev);
@@ -186,7 +194,7 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
   const tiles = (items: TransitionInfo[]): React.JSX.Element => (
     <div className="grid grid-cols-3 gap-2" role="group">
       {items.map((t) => (
-        <Tile key={t.name} info={t} selected={t.name === current} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} visible />
+        <Tile key={t.name} info={t} selected={t.name === current} state={prefState(prefs, t.name, t.family)} onPref={(kind) => setPrefs(togglePref(prefs, t.name, kind))} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} visible />
       ))}
     </div>
   );
@@ -209,23 +217,34 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
           </button>
         ) : null}
       </div>
+      <button
+        type="button"
+        aria-pressed={onlyFavourites}
+        onClick={() => setOnlyFavourites((v) => !v)}
+        className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm outline-offset-2', onlyFavourites ? 'border-[var(--accent)] bg-raised text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
+      >
+        <Heart className={cn('size-4', onlyFavourites && 'fill-[var(--accent)] text-[var(--accent)]')} aria-hidden /> Favoritas
+      </button>
       {matches ? (
         matches.length > 0 ? (
           tiles(matches)
         ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">No hay ninguna con ese nombre.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{onlyFavourites ? 'Ninguna favorita con ese nombre.' : 'No hay ninguna con ese nombre.'}</p>
         )
       ) : (
         groups.map((g) => {
           const open = openFamilies.has(g.title);
           return (
             <section key={g.title} className="space-y-2">
-              <button type="button" onClick={() => toggle(g.title)} aria-expanded={open} className="flex h-9 w-full items-center justify-between rounded-lg px-1 text-left text-sm font-medium hover:bg-raised">
-                <span>
-                  {g.title} <span className="font-normal text-muted-foreground">· {g.items.length}</span>
-                </span>
-                <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
-              </button>
+              <div className="group flex items-center gap-1">
+                <button type="button" onClick={() => toggle(g.title)} aria-expanded={open} className="flex h-9 min-w-0 flex-1 items-center justify-between rounded-lg px-1 text-left text-sm font-medium hover:bg-raised">
+                  <span>
+                    {g.title} <span className="font-normal text-muted-foreground">· {g.items.length}</span>
+                  </span>
+                  <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
+                </button>
+                {g.title !== 'Recomendadas' ? <PrefButtons state={prefState(prefs, g.title)} label={`familia ${g.title}`} onFavourite={() => setPrefs(togglePref(prefs, g.title, 'favourite'))} onBan={() => setPrefs(togglePref(prefs, g.title, 'banned'))} /> : null}
+              </div>
               {open ? tiles(g.items) : null}
             </section>
           );

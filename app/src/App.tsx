@@ -1,3 +1,4 @@
+import { syncTransitionPrefs } from '@/lib/transitionPrefs';
 import { introTitle } from './lib/edit';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -62,6 +63,15 @@ export function App(): React.JSX.Element {
     void window.muninn.recent.list().then(setRecent);
   }, []);
   useEffect(refreshRecent, [refreshRecent]);
+  useEffect(() => {
+    // the server forgets the transition preferences when it restarts: send them at start-up and after a crash
+    syncTransitionPrefs();
+    return window.muninn.onEvent((e) => {
+      if (e.method === 'engine.stopped') {
+        syncTransitionPrefs();
+      }
+    });
+  }, []);
   // the library looks for new photos in the folders it watches, quietly, once per start (nothing happens when it watches none)
   useEffect(() => {
     void rpc('library.scan', {}).promise.catch(() => undefined);

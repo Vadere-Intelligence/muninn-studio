@@ -19,6 +19,8 @@ import { MiniMapSection } from '@/components/map/GpxSection';
 import { applyTransitionToAll } from '@/lib/bulk';
 import { BulkSections } from '@/components/inspector/BulkSections';
 import { Section, SecondsLock, Shell, SummaryFold, TabbedShell, useRememberedTab } from '@/components/inspector/parts';
+import { TransitionPrefsSection, transitionPrefsSummary } from '@/components/SettingsPanel';
+import { useTransitionPrefs } from '@/lib/transitionPrefs';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
 import { VideoTools } from '@/components/inspector/VideoTools';
@@ -464,6 +466,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
     const next = { ...timing, ...change };
     edit((p) => setTiming(p, next), { kind: 'retime', timing: next });
   };
+  const [prefs] = useTransitionPrefs();
   const preset = film.look?.preset && film.look.preset !== 'none' ? PRESET_BY_ID.get(film.look.preset)?.label : null;
   const portadaOn = !!film.intro && film.intro.enabled !== false;
   return (
@@ -524,6 +527,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title="Mapa del viaje" summary={mapSummary(film)}>
           <MapStartSettings session={session} />
+        </SummaryFold>
+        <SummaryFold title="Transiciones al azar" summary={transitionPrefsSummary(prefs.favourite.length, prefs.banned.length)} testId="fold-transition-prefs">
+          <TransitionPrefsSection />
         </SummaryFold>
         <SummaryFold title="Aspecto de toda la película" summary={preset ?? (film.look && hasLook(film.look) ? 'Con ajustes' : 'Sin filtro')} testId="fold-look">
           <LookSection session={session} ids={null} live={live} />

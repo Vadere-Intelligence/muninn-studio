@@ -1,4 +1,5 @@
 import { mapClip } from './edit';
+import { FALLBACK_TRANSITION, getTransitionPrefs, pickWeighted, weightedPool, type TransitionPrefs } from './transitionPrefs';
 import type { Clip, Film, KenBurns, Project, Style, Transition, TransitionInfo } from './types';
 
 /** Ids of the selected scenes that have a transition after them (the last scene of the film has none). */
@@ -41,28 +42,16 @@ export function cutTransitions(project: Project, ids: readonly string[]): Projec
   return setTransitionSeconds(project, ids, 0);
 }
 
-/** Weighted pick by style that avoids the given names. */
-export function pickTransition(list: TransitionInfo[], style: Style, avoid: ReadonlySet<string>, rng: () => number = Math.random): string | null {
-  let pool = list.filter((t) => !t.banned && t.weights[style] > 0 && !avoid.has(t.name));
-  if (pool.length === 0) {
-    pool = list.filter((t) => !t.banned && t.weights[style] > 0);
-  }
-  if (pool.length === 0) {
-    return null;
-  }
-  const total = pool.reduce((s, t) => s + t.weights[style], 0);
-  let r = rng() * total;
-  for (const t of pool) {
-    r -= t.weights[style];
-    if (r <= 0) {
-      return t.name;
-    }
-  }
-  return pool[pool.length - 1]?.name ?? null;
+const NO_PREFS: TransitionPrefs = { favourite: [], banned: [] };
+
+/** Weighted pick by style that avoids the given names; banned transitions are never picked, favourites weigh more. */
+export function pickTransition(list: TransitionInfo[], style: Style, avoid: ReadonlySet<string>, rng: () => number = Math.random, prefs: TransitionPrefs = getTransitionPrefs()): string | null {
+  const name = pickWeighted(weightedPool(list, style, prefs, avoid), rng) ?? pickWeighted(weightedPool(list, style, prefs), rng);
+  return name ?? (list.some((t) => t.name === FALLBACK_TRANSITION) && weightedPool(list, style, NO_PREFS).length > 0 ? FALLBACK_TRANSITION : null);
 }
 
 /** A different random transition for each selected one: never the same as itself or its neighbours, and locked. */
-export function randomizeTransitions(project: Project, ids: readonly string[], list: TransitionInfo[], style: Style, rng: () => number = Math.random): Project {
+export function randomizeTransitions(project: Project, ids: readonly string[], list: TransitionInfo[], style: Style, rng: () => number = Math.random, prefs: TransitionPrefs = getTransitionPrefs()): Project {
   const film = project.films[0];
   if (!film) {
     return project;
@@ -72,7 +61,7 @@ export function randomizeTransitions(project: Project, ids: readonly string[], l
     const clips = next.films[0]!.tracks.visual;
     const i = clips.findIndex((c) => c.id === id);
     const avoid = new Set<string>([clips[i]?.transition?.name, clips[i - 1]?.transition?.name, clips[i + 1]?.transition?.name].filter((n): n is string => !!n));
-    const name = pickTransition(list, style, avoid, rng);
+    const name = pickTransition(list, style, avoid, rng, prefs);
     if (name) {
       next = mapClip(next, id, (c) => (c.transition ? { ...c, transition: { ...c.transition, name, locked: true } } : c));
     }
