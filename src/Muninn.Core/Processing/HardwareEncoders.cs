@@ -43,10 +43,11 @@ public static class HardwareEncoders
             return null;
         }
 
-        var candidates = r == "auto" ? new[] { Nvenc, Vaapi } : new[] { r };
+        var platform = HardwareEncoderPlatform.Current;
+        var candidates = r == "auto" ? platform.AutoCandidates : new[] { r };
         foreach (var candidate in candidates)
         {
-            if (candidate is Nvenc or Vaapi && works(candidate, codec))
+            if (candidate is Nvenc or Vaapi && platform.Supports(candidate) && works(candidate, codec))
             {
                 return candidate;
             }
@@ -82,11 +83,7 @@ public static class HardwareEncoders
         try
         {
             var args = new List<string> { "-v", "error", "-f", "lavfi", "-i", $"color=c=black:s={width}x{height}:r=25:d=0.2" };
-            if (hardware == Vaapi)
-            {
-                args.InsertRange(0, new[] { "-vaapi_device", Environment.GetEnvironmentVariable("MUNINN_VAAPI_DEVICE") ?? "/dev/dri/renderD128" });
-                args.AddRange(new[] { "-vf", "format=nv12,hwupload" });
-            }
+            HardwareEncoderPlatform.Current.Prepare(hardware, args);
 
             args.AddRange(new[] { "-frames:v", "1", "-c:v", EncoderName(codec, hardware), "-f", "null", "-" });
             ok = ProcessRunner.RunAsync("ffmpeg", args).GetAwaiter().GetResult().ExitCode == 0;
@@ -121,11 +118,7 @@ public static class HardwareEncoders
         {
             var encoder = EncoderName(codec, hardware);
             var args = new List<string> { "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=25:d=0.2" };
-            if (hardware == Vaapi)
-            {
-                args.InsertRange(0, new[] { "-vaapi_device", Environment.GetEnvironmentVariable("MUNINN_VAAPI_DEVICE") ?? "/dev/dri/renderD128" });
-                args.AddRange(new[] { "-vf", "format=nv12,hwupload" });
-            }
+            HardwareEncoderPlatform.Current.Prepare(hardware, args);
 
             args.AddRange(new[] { "-frames:v", "2", "-c:v", encoder, "-f", "null", "-" });
             var result = ProcessRunner.RunAsync("ffmpeg", args).GetAwaiter().GetResult();

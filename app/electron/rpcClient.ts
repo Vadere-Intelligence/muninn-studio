@@ -2,6 +2,7 @@ import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { bundledBinDir, serverExecutable } from './platformPaths';
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
@@ -40,7 +41,7 @@ export class RpcClient {
   private serverCommand(): { command: string; args: string[] } {
     const resources = RpcClient.packagedRoot();
     if (resources && !process.env.MUNINN_SERVER_DLL) {
-      const exe = path.join(resources, 'server', 'muninn-server');
+      const exe = serverExecutable(resources, process.platform);
       if (!existsSync(exe)) {
         throw new Error(`The .NET server is missing from the app (${exe}).`);
       }
@@ -65,6 +66,8 @@ export class RpcClient {
       ...defined('MUNINN_ELECTRON', process.execPath),
       ...defined('MUNINN_RENDERER_MAIN', path.join(resources, 'renderer', 'dist', 'main.cjs')),
       ...defined('MUNINN_FONT_DIR', path.join(resources, 'fonts')),
+      // Binaries the build carries for this OS (ffmpeg, tsMuxeR...): the server's ToolLocator looks here before MUNINN_TOOLS and PATH.
+      ...defined('MUNINN_BIN', bundledBinDir(resources, process.platform, process.arch)),
     };
   }
 

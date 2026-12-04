@@ -10,7 +10,7 @@ public static class LumaMasks
 {
     public static string Folder => Environment.GetEnvironmentVariable("MUNINN_LUMAS") is { Length: > 0 } env
         ? env
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "muninn", "lumas");
+        : Path.Combine(Muninn.Core.Platforms.PlatformPaths.CacheRoot(), "lumas");
 
     /// <summary>Absolute path of an embedded mask (<c>lumas/spiral.png</c>), or null when this build does not carry it.</summary>
     public static string? Extract(string resource)

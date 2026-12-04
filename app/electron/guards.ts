@@ -1,6 +1,7 @@
 // Checks the main process applies to what the UI asks for. Kept free of Electron imports so the unit tests can load it.
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { pathFromUrlPathname } from './platformPaths';
 
 /** Server methods that write files, and where each one writes (a file, or a folder it fills). */
 const WRITES: Record<string, (params: Record<string, unknown>) => unknown[]> = {
@@ -91,7 +92,7 @@ export function cacheFileFor(urlPathname: string, cacheDir: string, extraRoots: 
     return null;
   }
   try {
-    const file = realpathSync(path.resolve(decoded));
+    const file = realpathSync(path.resolve(pathFromUrlPathname(decoded, process.platform)));
     const inside = [cacheDir, ...extraRoots].some((dir) => {
       try {
         const root = realpathSync(path.resolve(dir));

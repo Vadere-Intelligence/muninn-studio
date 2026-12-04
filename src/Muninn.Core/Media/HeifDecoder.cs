@@ -33,9 +33,7 @@ public static class HeifDecoder
             return env;
         }
 
-        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        var root = string.IsNullOrEmpty(xdg) ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg;
-        return System.IO.Path.Combine(root, "photostory", "heif");
+        return Muninn.Core.Platforms.PlatformPaths.LegacyCache("heif");
     }
 
     /// <summary>

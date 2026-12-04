@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  # No GPU, no Electron binary and none of the optional tools (ffmpeg models, Piper, Whisper...) on the runners.
+  MUNINN_NO_GL: 1
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+  MUNINN_TOOLS: ${{ github.workspace }}/.no-tools
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        # The macOS minutes cost ten times as much on private repositories: only on main and by hand.
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo 'os=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: ${{ matrix.os }}
+    needs: matrix
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.matrix.outputs.os) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install npm packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Build (.NET)
+        run: dotnet build Muninn.sln -c Release
+
+      - name: Test (.NET)
+        run: dotnet test Muninn.sln -c Release --no-build
+
+      - name: Test (renderer)
+        run: npm test -w renderer
+
+      - name: Test (app)
+        run: npm test -w app
+
+      - name: Build the app
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run app:build

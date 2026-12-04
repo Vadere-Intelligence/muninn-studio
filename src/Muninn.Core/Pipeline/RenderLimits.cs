@@ -98,6 +98,13 @@ public static class RenderLimits
     /// <summary>MemAvailable from /proc/meminfo, in GB (large when it cannot be read).</summary>
     public static double FreeRamGb()
     {
+        if (!Muninn.Core.Platforms.Platform.IsLinux)
+        {
+            // GC knows the physical memory limit on every OS; the total minus what this process holds is a fair guess of what is free.
+            var info = GC.GetGCMemoryInfo();
+            return info.TotalAvailableMemoryBytes > 0 ? Math.Max(0.5, (info.TotalAvailableMemoryBytes - GC.GetTotalMemory(false)) / 1_073_741_824.0) : 64;
+        }
+
         try
         {
             foreach (var line in File.ReadLines("/proc/meminfo"))

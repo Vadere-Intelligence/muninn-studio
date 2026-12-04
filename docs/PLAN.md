@@ -314,3 +314,30 @@ Fase 0 (2–3 días de agente): prototipo CLI con fotos reales de Pedro → MP4 
 
 
 **Lote 6a: herramientas de vídeo (02/12/2026).** Cada vídeo lleva `clips[].video` (velocidad 0,25–16× con cámara lenta por fusión o flujo óptico, al revés, estabilización vid.stab en dos pasadas con caché del análisis, giro y volteo, quitar ruido, desentrelazado automático) y se puede dividir en el cursor, congelar un fotograma o guardarlo como foto. La vista previa usa los mismos filtros en un proxy cacheado; el sonido sigue a la velocidad (`atempo`, y se quita por debajo de 0,5× y por encima de 4×); el zoom sobre el vídeo reutiliza el `kenBurns`. En la app: grupo «Herramientas de vídeo» del inspector, con sugerencia de estabilizar cuando el análisis (o `video.shake`) detecta temblor. CLI: `muninn video`, `muninn shake`, `muninn still`. Detalle en [APP_API.md](APP_API.md). Pendiente: interpolación con RIFE, encuadre libre sobre el vídeo, vídeo vertical estabilizado con recorte inteligente.
+
+## 11. Windows y macOS (base compartida, 04/12/2026)
+
+La base multiplataforma está hecha; cada sistema solo rellena sus huecos y no toca los ficheros del otro.
+
+**Piezas comunes (ya hechas, no tocar salvo bug):**
+
+- `src/Muninn.Core/Platforms/Platform.cs`: detección de SO, sufijo `.exe`, carpeta `linux-x64` / `win-x64` / `mac-arm64`.
+- `src/Muninn.Core/Platforms/PlatformPaths.cs`: carpetas por SO. Linux sigue en XDG; Windows `%LOCALAPPDATA%\Muninn` (caché) y `%APPDATA%\Muninn` (datos); macOS `~/Library/Caches/Muninn` y `~/Library/Application Support/Muninn`. Las variables `MUNINN_*` siguen mandando.
+- `src/Muninn.Core/Platforms/ToolLocator.cs`: todo ejecutable externo se resuelve aquí (lo hacen `ProcessRunner` y `ChildProcesses`). Orden: `MUNINN_<NOMBRE>` (p. ej. `MUNINN_FFMPEG`) → `MUNINN_BIN` (carpeta `<resources>/bin/<so>-<arq>` que pasa Electron) → `MUNINN_TOOLS` (`bin/` y raíz) → `PATH`; `.exe` en Windows.
+- `app/electron/platformPaths.ts`: lo mismo para Electron (caché, shaders, `MUNINN_BIN`, `muninn-server.exe`, rutas de `muninn-file://` con letra de unidad).
+- `app/electron-builder.config.cjs`: secciones `linux`, `win` (nsis) y `mac` (dmg x64+arm64, sin firma) y `extraResources` `bin/${os}-${arch}`. Los binarios van en `app/bin/<so>-<arq>/` (no se versionan). `scripts/dist.mjs` genera el instalador del SO en el que corre.
+- CI: `.github/workflows/ci.yml` (Linux y Windows en cada push; macOS solo en `main` y a mano).
+
+**Huecos para el agente de Windows:**
+
+- `src/Muninn.Disc/Burning/WindowsDiscBurner.cs` y `WindowsDriveProbe.cs` (grabación y listado de grabadoras; hoy devuelven el error `disc-burning-unavailable`).
+- `src/Muninn.Core/Processing/WindowsHardwareEncoders.cs` (NVENC ya vale; añadir QSV y AMF).
+- `CameraImport.DefaultMountRoots` (rama Windows: unidades extraíbles), `AudioTools.WhisperGpu` (variable de librerías CUDA en Windows), `scripts/dist.mjs` (fuentes, binarios de ffmpeg/tsMuxeR a `app/bin/win-x64/`).
+
+**Huecos para el agente de macOS:**
+
+- `src/Muninn.Disc/Burning/MacDiscBurner.cs` y `MacDriveProbe.cs`.
+- `src/Muninn.Core/Processing/MacHardwareEncoders.cs` (VideoToolbox).
+- `CameraImport.DefaultMountRoots` (rama macOS: `/Volumes`), `scripts/dist.mjs` (fuentes, binarios a `app/bin/mac-x64/` y `mac-arm64/`), firma y notarización si Pedro las quiere (hoy `identity: null`).
+
+**Contratos:** `IDiscBurner` (`Muninn.Disc/Burning/IDiscBurner.cs`, con `DiscPlatform.Create` como fábrica) agrupa listado de unidades (`IDriveProbe`), detección de programas, grabación, lectura de verificación y expulsión; `HardwareEncoderPlatform` hace lo propio con los codificadores. Linux queda en `LinuxDiscBurner` y `LinuxHardwareEncoders`.

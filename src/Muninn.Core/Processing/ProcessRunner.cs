@@ -18,7 +18,7 @@ public static class ProcessRunner
         CancellationToken cancellationToken = default,
         string? standardInput = null)
     {
-        var info = new ProcessStartInfo(fileName)
+        var info = new ProcessStartInfo(Muninn.Core.Platforms.ToolLocator.Resolve(fileName))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

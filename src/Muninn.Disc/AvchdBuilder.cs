@@ -15,6 +15,11 @@ public static class AvchdBuilder
 {
     public const int MaxRateKbps = 17000;
 
+    private static string TsMuxerPath(OpenBdAuthTools tools)
+    {
+        return Path.Combine(tools.TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix);
+    }
+
     /// <summary>The tsMuxeR meta of the whole disc: every film's video and its "with music" sound appended in order, and the chapter marks.</summary>
     public static string Meta(IReadOnlyList<DiscFilm> films, double fps, IReadOnlyList<double> chapterTimes)
     {
@@ -95,7 +100,7 @@ public static class AvchdBuilder
 
         var meta = Path.Combine(work, "avchd.meta");
         File.WriteAllText(meta, Meta(films, films[0].Format.FpsValue, ChapterTimes(films)), new UTF8Encoding(false));
-        var mux = await ProcessRunner.RunAsync(Path.Combine(tools.TsMuxerDir, "tsMuxeR"), new[] { meta, folder }, l => log("  [tsmuxer] " + l.Trim()), null, cancellationToken: ct).ConfigureAwait(false);
+        var mux = await ProcessRunner.RunAsync(TsMuxerPath(tools), new[] { meta, folder }, l => log("  [tsmuxer] " + l.Trim()), null, cancellationToken: ct).ConfigureAwait(false);
         if (mux.ExitCode != 0 || !Directory.Exists(Path.Combine(folder, "BDMV")))
         {
             throw new InvalidOperationException($"tsMuxeR failed with code {mux.ExitCode}:\n{mux.StdOut}\n{mux.StdErr}");

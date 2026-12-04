@@ -23,7 +23,7 @@ public sealed partial class AppMethods
 {
     /// <summary>Where frozen frames live (they are part of the film, so they are not in the cache). Tests point it at a temporary folder.</summary>
     internal string StillsDir { get; set; } = Environment.GetEnvironmentVariable("MUNINN_STILLS")
-        ?? Path.Combine(Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data ? data : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "muninn", "stills");
+        ?? Path.Combine(Muninn.Core.Platforms.PlatformPaths.DataRoot(), "stills");
 
     private void RegisterVideo(RpcDispatcher rpc)
     {

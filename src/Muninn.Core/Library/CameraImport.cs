@@ -31,6 +31,17 @@ public static class CameraImport
     public static IReadOnlyList<string> DefaultMountRoots()
     {
         var user = Environment.UserName;
+        if (Muninn.Core.Platforms.Platform.IsMac)
+        {
+            return new List<string> { "/Volumes" };
+        }
+
+        if (Muninn.Core.Platforms.Platform.IsWindows)
+        {
+            // Removable drives: the Windows port lists the ready removable drive letters here.
+            return DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).Select(d => d.RootDirectory.FullName).ToList();
+        }
+
         var roots = new List<string> { Path.Combine("/run/media", user), Path.Combine("/media", user), "/media", "/mnt" };
         var uid = Environment.GetEnvironmentVariable("UID");
         if (!int.TryParse(uid, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))

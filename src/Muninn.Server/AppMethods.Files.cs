@@ -151,6 +151,12 @@ public sealed partial class AppMethods
                 return false;
             }
 
+            if (!Muninn.Core.Platforms.Platform.IsLinux)
+            {
+                // No /proc: a live process that is not ours is taken as the other instance.
+                return true;
+            }
+
             var cmdline = $"/proc/{owner.Pid}/cmdline";
             return !File.Exists(cmdline) || File.ReadAllText(cmdline).Contains("muninn", StringComparison.OrdinalIgnoreCase);
         }

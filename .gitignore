@@ -17,3 +17,7 @@ __pycache__/
 app/dist/
 app/dist-electron/
 !src/Muninn.Core/Data/lumas/*.png
+
+# Bundled binaries are added per OS by the ports (not committed)
+app/bin/*/*
+!app/bin/*/.gitkeep

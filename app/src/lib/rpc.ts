@@ -90,5 +90,7 @@ export function errorMessage(error: unknown): string {
 
 /** URL the UI can load for a file of the app cache (served by the main process, nothing else is reachable). */
 export function fileUrl(path: string): string {
-  return 'muninn-file://local' + encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F');
+  // Windows paths: backslashes become slashes and the drive letter gets its leading slash (/C:/Users/...).
+  const posix = path.replace(/\\/g, '/');
+  return 'muninn-file://local' + encodeURI(posix.startsWith('/') ? posix : '/' + posix).replace(/#/g, '%23').replace(/\?/g, '%3F');
 }

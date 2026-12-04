@@ -32,30 +32,15 @@ public sealed class BurnService
         _verifyStream = verifyStream;
     }
 
+    /// <summary>The burner of this OS (null in tests that inject their own parts).</summary>
+    internal IDiscBurner? Platform { get; init; }
+
     public static BurnService FromEnvironment()
     {
         var fake = Environment.GetEnvironmentVariable("MUNINN_FAKE_DRIVE") == "1";
         var dry = Environment.GetEnvironmentVariable("MUNINN_BURN_DRYRUN") == "1" || fake;
-        return new BurnService(fake ? new FakeDriveProbe(FakeDriveProbe.BlankBluRay()) : new UdevDriveProbe(), () => Environment.GetEnvironmentVariable("MUNINN_NO_BURN_TOOLS") == "1" ? new BurnTools(false, false, false) : BurnTools.Detect(), dry, null, null, fake ? null : ReadMediaInfo, fake ? null : EjectAsync);
-    }
-
-    /// <summary>Asks <c>dvd+rw-mediainfo</c> for the real free space of a Blu-ray in the drive (a read-only query); null when the program is missing or fails.</summary>
-    private static string? ReadMediaInfo(OpticalDrive drive)
-    {
-        try
-        {
-            var result = ProcessRunner.RunAsync("dvd+rw-mediainfo", new[] { drive.Path }, cancellationToken: new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token).GetAwaiter().GetResult();
-            return result.ExitCode == 0 ? result.StdOut : null;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or OperationCanceledException)
-        {
-            return null;
-        }
-    }
-
-    private static async Task EjectAsync(OpticalDrive drive, CancellationToken ct)
-    {
-        await ProcessRunner.RunAsync("eject", new[] { drive.Path }, cancellationToken: ct).ConfigureAwait(false);
+        var os = DiscPlatform.Create();
+        return new BurnService(fake ? new FakeDriveProbe(FakeDriveProbe.BlankBluRay()) : os.Drives, () => Environment.GetEnvironmentVariable("MUNINN_NO_BURN_TOOLS") == "1" ? new BurnTools(false, false, false) : os.DetectTools(), dry, null, fake ? null : os.OpenForVerify, fake ? null : os.ReadMediaInfo, fake ? null : os.EjectAsync) { Platform = os };
     }
 
     /// <summary>A Blu-ray in the drive gets its real capacity when the tool can tell (BD-25, 50, 66 and 100 look the same to udev); otherwise it keeps the nominal one.</summary>
@@ -91,7 +76,8 @@ public sealed class BurnService
         {
             tool = tools.Preferred,
             tools = new { growisofs = tools.Growisofs, xorriso = tools.Xorriso, cdrecord = tools.Cdrecord },
-            installHint = tools.Preferred is null ? BurnTools.InstallHint : null,
+            installHint = tools.Preferred is null ? (Platform?.InstallHint ?? BurnTools.InstallHint) : null,
+            unavailable = !_forceDryRun && Platform is { Available: false },
             dryRun = _forceDryRun,
             drives,
         };
@@ -120,10 +106,15 @@ public sealed class BurnService
     {
         var found = _probe.List().FirstOrDefault(d => d.Path == p.Device) ?? throw new RpcException(-32602, "No encuentro esa grabadora.");
         var dry = _forceDryRun || p.DryRun;
+        if (!dry && Platform is { Available: false })
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.DiscBurningUnavailable);
+        }
+
         var tools = _tools();
         if (!dry && tools.Preferred is null)
         {
-            throw new RpcException(-32000, $"No hay ningún programa para grabar. Instala uno con: {BurnTools.InstallHint}");
+            throw new RpcException(-32000, $"No hay ningún programa para grabar. Instala uno con: {Platform?.InstallHint ?? BurnTools.InstallHint}");
         }
 
         var drive = dry ? found : Refine(found);
@@ -140,11 +131,15 @@ public sealed class BurnService
 
         try
         {
-            IBurnRunner runner = dry ? (_dryRunner?.Invoke() ?? new DryRunBurnRunner()) : new ProcessBurnRunner();
+            IBurnRunner runner = dry ? (_dryRunner?.Invoke() ?? new DryRunBurnRunner()) : (Platform?.CreateRunner() ?? new ProcessBurnRunner());
             // Verifying a simulation reads the image itself: no device is ever opened.
             var verify = dry ? ((_, _) => (Stream)File.OpenRead(p.Iso)) : _verifyStream;
             var burner = new DiscBurner(runner, tools, verify, dry ? null : _eject);
             return await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify), progress, cts.Token).ConfigureAwait(false);
+        }
+        catch (DiscBurningUnavailableException ex)
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.DiscBurningUnavailable, detail: ex.Message);
         }
         catch (InvalidOperationException ex)
         {

@@ -21,8 +21,8 @@ public static class AudioTools
 
     public static string? PiperExecutable()
     {
-        var path = Path.Combine(PiperDirectory(), "piper", "piper");
-        return File.Exists(path) ? path : null;
+        var path = Path.Combine(PiperDirectory(), "piper", "piper" + Muninn.Core.Platforms.Platform.ExeSuffix);
+        return File.Exists(path) ? path : Muninn.Core.Platforms.ToolLocator.Find("piper");
     }
 
     public static string WhisperDirectory()
@@ -32,8 +32,8 @@ public static class AudioTools
 
     public static string? WhisperExecutable()
     {
-        var path = Path.Combine(WhisperDirectory(), "whisper-cli");
-        return File.Exists(path) ? path : null;
+        var path = Path.Combine(WhisperDirectory(), "whisper-cli" + Muninn.Core.Platforms.Platform.ExeSuffix);
+        return File.Exists(path) ? path : Muninn.Core.Platforms.ToolLocator.Find("whisper-cli");
     }
 
     /// <summary>
@@ -48,14 +48,14 @@ public static class AudioTools
         }
 
         var dir = Environment.GetEnvironmentVariable("MUNINN_WHISPER_CUDA") ?? Path.Combine(Root(), "whisper-cuda");
-        var exe = Path.Combine(dir, "whisper-cli");
+        var exe = Path.Combine(dir, "whisper-cli" + Muninn.Core.Platforms.Platform.ExeSuffix);
         if (!File.Exists(exe))
         {
             return null;
         }
 
         var libs = Environment.GetEnvironmentVariable("MUNINN_CUDA_LIBS") ?? Path.Combine(Root(), "cuda13-root", "lib");
-        var path = string.Join(':', new[] { dir, libs, Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") }.Where(p => !string.IsNullOrEmpty(p)));
+        var path = string.Join(Path.PathSeparator, new[] { dir, libs, Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") }.Where(p => !string.IsNullOrEmpty(p)));
         return (exe, new Dictionary<string, string> { ["LD_LIBRARY_PATH"] = path });
     }
 

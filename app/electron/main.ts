@@ -7,22 +7,26 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { cacheFileFor, OutputGuard } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
+import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 // The luma masks the server extracts live in the cache folder, which the UI may read; imported masks are served from the shaders folder.
-process.env.MUNINN_LUMAS ??= path.join(process.env.MUNINN_APP_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'), 'muninn', 'app'), 'lumas');
-const shadersDir = process.env.MUNINN_SHADERS ?? path.join(os.homedir(), '.local', 'share', 'muninn', 'shaders');
-const cacheDir = process.env.MUNINN_APP_CACHE ?? path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'), 'muninn', 'app');
+const platformEnv: PlatformEnv = { platform: process.platform, arch: process.arch, env: process.env, home: os.homedir() };
+const cacheDir = appCacheDir(platformEnv);
+process.env.MUNINN_LUMAS ??= path.join(cacheDir, 'lumas');
+const shadersDir = defaultShadersDir(platformEnv);
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
 if (process.env.MUNINN_USER_DATA) {
   app.setPath('userData', process.env.MUNINN_USER_DATA);
 }
 
-app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+}
 app.commandLine.appendSwitch('use-angle', process.env.MUNINN_ANGLE ?? 'gl');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');

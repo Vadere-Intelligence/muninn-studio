@@ -28,7 +28,7 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
 
         string? Find(string name)
         {
-            return dirs.Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists);
+            return dirs.Select(d => Path.Combine(d, name + Muninn.Core.Platforms.Platform.ExeSuffix)).FirstOrDefault(File.Exists) ?? Muninn.Core.Platforms.ToolLocator.Find(name);
         }
 
         var author = Find("dvdauthor");

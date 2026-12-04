@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
 
 namespace Muninn.Disc.Burning;
@@ -19,10 +20,11 @@ public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord)
     /// <summary>Looks for the programs in PATH (no program is run).</summary>
     public static BurnTools Detect(IEnumerable<string>? pathDirs = null)
     {
-        var dirs = (pathDirs ?? (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(System.IO.Path.PathSeparator)).Where(d => d.Length > 0).ToList();
+        var dirs = pathDirs?.Where(d => d.Length > 0).ToList();
         bool Has(string tool)
         {
-            return dirs.Any(d => File.Exists(System.IO.Path.Combine(d, tool)));
+            // Injected folders (tests) are searched as they are; otherwise the central locator decides.
+            return dirs is null ? ToolLocator.Find(tool) is not null : dirs.Any(d => File.Exists(System.IO.Path.Combine(d, tool)));
         }
 
         return new BurnTools(Has("growisofs"), Has("xorriso"), Has("cdrecord"));

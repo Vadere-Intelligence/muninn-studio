@@ -18,7 +18,7 @@ public static class UserShaders
 
     public static string Directory => Environment.GetEnvironmentVariable("MUNINN_SHADERS") is { Length: > 0 } env
         ? env
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "muninn", "shaders");
+        : Path.Combine(Muninn.Core.Platforms.PlatformPaths.DataRoot(), "shaders");
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 

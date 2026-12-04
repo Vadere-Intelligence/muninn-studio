@@ -1,8 +1,8 @@
-// Builds the Linux AppImage: renderer bundle, self-contained .NET server (linux-x64), the app, then electron-builder.
+// Builds the installer of the OS it runs on (Linux AppImage, Windows NSIS, macOS dmg): renderer bundle, self-contained .NET server, the app, then electron-builder.
 // Heavy external parts (ffmpeg, AI models, CUDA libraries, OpenBDAuth, tsMuxeR) are NOT inside: the app finds them on the machine
 // (see the first-run check). Output: out/dist/Muninn-<version>-x86_64.AppImage
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,9 +10,21 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'out', 'dist');
 const stage = path.join(dist, 'stage');
 
+// Target of this build. MUNINN_DIST_ARCH=arm64 builds the other macOS flavour (default: the machine's own).
+const arch = process.env.MUNINN_DIST_ARCH ?? (process.arch === 'arm64' ? 'arm64' : 'x64');
+const target = {
+  linux: { rid: `linux-${arch}`, flags: ['--linux', 'AppImage'], ext: '.AppImage' },
+  win32: { rid: `win-${arch}`, flags: ['--win', 'nsis'], ext: '.exe' },
+  darwin: { rid: `osx-${arch}`, flags: ['--mac', 'dmg'], ext: '.dmg' },
+}[process.platform];
+if (!target) {
+  throw new Error(`Unsupported platform ${process.platform}`);
+}
+
 function run(cmd, args, cwd = root) {
   console.log(`\n$ ${cmd} ${args.join(' ')}`);
-  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', env: process.env });
+  // npm and the electron-builder shim are .cmd files on Windows
+  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', env: process.env, shell: process.platform === 'win32' && /^(npm|.*\.cmd)$/.test(cmd) });
   if (r.status !== 0) {
     throw new Error(`${cmd} failed (${r.status})`);
   }
@@ -25,8 +37,8 @@ run('npm', ['run', 'build', '-w', 'renderer']);
 
 // .NET server, self-contained so the machine needs no dotnet. The package also drops Windows and TensorRT libraries next to the Linux ones: remove them.
 const server = path.join(stage, 'server');
-run('dotnet', ['publish', 'src/Muninn.Server', '-c', 'Release', '-r', 'linux-x64', '--self-contained', '-p:DebugType=None', '-p:DebugSymbols=false', '-o', server]);
-for (const f of readdirSync(server)) {
+run('dotnet', ['publish', 'src/Muninn.Server', '-c', 'Release', '-r', target.rid, '--self-contained', '-p:DebugType=None', '-p:DebugSymbols=false', '-o', server]);
+for (const f of process.platform === 'linux' ? readdirSync(server) : []) {
   if (/^onnxruntime.*\.dll$/i.test(f) || /tensorrt/i.test(f) || f.endsWith('.pdb')) {
     rmSync(path.join(server, f), { force: true });
   }
@@ -34,15 +46,16 @@ for (const f of readdirSync(server)) {
 
 // Parts the server looks for next to itself (MUNINN_ROOT = the resources folder of the app).
 mkdirSync(path.join(stage, 'renderer'), { recursive: true });
-run('cp', ['-r', path.join(root, 'renderer', 'dist'), path.join(stage, 'renderer', 'dist')]);
-run('cp', ['-r', path.join(root, 'bluray'), path.join(stage, 'bluray')]);
+cpSync(path.join(root, 'renderer', 'dist'), path.join(stage, 'renderer', 'dist'), { recursive: true });
+cpSync(path.join(root, 'bluray'), path.join(stage, 'bluray'), { recursive: true });
 rmSync(path.join(stage, 'bluray', '__pycache__'), { recursive: true, force: true });
 mkdirSync(path.join(stage, 'tools'), { recursive: true });
-run('cp', ['-r', path.join(root, 'tools', 'stitch'), path.join(stage, 'tools', 'stitch')]);
+cpSync(path.join(root, 'tools', 'stitch'), path.join(stage, 'tools', 'stitch'), { recursive: true });
 const fonts = path.join(stage, 'fonts');
 mkdirSync(fonts, { recursive: true });
 for (const f of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
-  const src = ['/usr/share/fonts/noto', '/usr/share/fonts/truetype/noto'].map((d) => path.join(d, f)).find(existsSync);
+  // Font folders per OS: the Windows/macOS ports add theirs (or bundle the fonts in the repository).
+  const src = ['/usr/share/fonts/noto', '/usr/share/fonts/truetype/noto', ...(process.env.MUNINN_FONT_SOURCES ?? '').split(path.delimiter).filter(Boolean)].map((d) => path.join(d, f)).find(existsSync);
   if (src) {
     copyFileSync(src, path.join(fonts, f));
   } else {
@@ -51,11 +64,11 @@ for (const f of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
 }
 
 run('npm', ['run', 'build', '-w', 'app']);
-run(path.join(root, 'node_modules', '.bin', 'electron-builder'), ['--linux', 'AppImage', '--x64', '--publish', 'never', '--config', 'electron-builder.config.cjs'], path.join(root, 'app'));
+run(path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'), [...target.flags, `--${arch}`, '--publish', 'never', '--config', 'electron-builder.config.cjs'], path.join(root, 'app'));
 
-const out = readdirSync(dist).find((f) => f.endsWith('.AppImage'));
+const out = readdirSync(dist).find((f) => f.endsWith(target.ext));
 if (!out) {
-  throw new Error('No AppImage was produced.');
+  throw new Error('No installer was produced.');
 }
 const file = path.join(dist, out);
-console.log(`\nAppImage: ${file} (${(statSync(file).size / 1e6).toFixed(0)} MB)`);
+console.log(`\nInstaller: ${file} (${(statSync(file).size / 1e6).toFixed(0)} MB)`);

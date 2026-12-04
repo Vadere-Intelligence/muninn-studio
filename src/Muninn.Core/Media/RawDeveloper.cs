@@ -24,7 +24,7 @@ public static class RawDeveloper
     private static readonly ConcurrentDictionary<string, object> Locks = new(StringComparer.Ordinal);
 
     /// <summary>Where the developed JPEGs live (the server points it at its cache folder).</summary>
-    public static string CacheDirectory { get; set; } = System.IO.Path.Combine(Environment.GetEnvironmentVariable("HOME") ?? ".", ".cache", "muninn", "raw");
+    public static string CacheDirectory { get; set; } = System.IO.Path.Combine(Muninn.Core.Platforms.PlatformPaths.CacheRoot(), "raw");
 
     public static bool IsRaw(string path)
     {

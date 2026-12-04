@@ -61,7 +61,7 @@ public sealed class OpenBdAuthTools
             throw new FileNotFoundException($"Python for OpenBDAuth not found at {Python} (a venv with only Pillow is enough; set MUNINN_OBDA_PYTHON or --python).");
         }
 
-        if (!File.Exists(Path.Combine(TsMuxerDir, "tsMuxeR")))
+        if (!File.Exists(Path.Combine(TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)))
         {
             throw new FileNotFoundException($"tsMuxeR not found in {TsMuxerDir} (set MUNINN_TSMUXER_DIR or --tsmuxer).");
         }

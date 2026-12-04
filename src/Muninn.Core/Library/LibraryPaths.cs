@@ -25,9 +25,7 @@ public static class LibraryPaths
 
     public static string DataDirectory()
     {
-        var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        var root = string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share") : xdg;
-        return Path.Combine(root, "muninn");
+        return Muninn.Core.Platforms.PlatformPaths.DataRoot();
     }
 
     /// <summary>Default parent folder of the dated import folders (<c>~/Pictures/Muninn</c>), or <c>MUNINN_IMPORT_DEST</c>.</summary>

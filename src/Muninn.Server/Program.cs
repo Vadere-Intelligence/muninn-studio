@@ -6,8 +6,7 @@ var wire = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false
 Console.SetOut(Console.Error);
 var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
 
-var cacheDir = Environment.GetEnvironmentVariable("MUNINN_APP_CACHE")
-    ?? Path.Combine(Environment.GetEnvironmentVariable("XDG_CACHE_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"), "muninn", "app");
+var cacheDir = Muninn.Core.Platforms.PlatformPaths.AppCache();
 for (var i = 0; i < args.Length - 1; i++)
 {
     if (args[i] == "--cache")

@@ -65,7 +65,7 @@ public static class AudioCommands
         {
             var path = parse.GetValue(project)!;
             var loaded = Project.Load(path);
-            var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "muninn", "app", "tts");
+            var cache = Path.Combine(Muninn.Core.Platforms.PlatformPaths.AppCache(), "tts");
             var service = new SpeechService(new PiperSynthesizer(), cache);
             var spoken = await service.SpeakAsync(parse.GetValue(text)!, parse.GetValue(voice), parse.GetValue(speed), ct).ConfigureAwait(false);
             var film = loaded.Films[0];

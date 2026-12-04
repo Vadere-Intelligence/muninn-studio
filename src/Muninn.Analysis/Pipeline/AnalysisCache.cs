@@ -91,11 +91,7 @@ public sealed class AnalysisCache
 
     public static string DefaultDirectory()
     {
-        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        var root = string.IsNullOrEmpty(xdg)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache")
-            : xdg;
-        return Path.Combine(root, "photostory", "analysis");
+        return Muninn.Core.Platforms.PlatformPaths.AnalysisCache();
     }
 
     public string Directory_ => _dir;
