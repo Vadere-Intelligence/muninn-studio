@@ -57,6 +57,56 @@ export interface VideoEdit {
   ramp?: { at: number; speed: number }[] | null;
 }
 
+/** A face at one moment: centre and size as fractions of the upright source picture; `t` in source seconds (0 for a photo). */
+export interface FaceKey {
+  t: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Not seen at this moment: the tracker's prediction. */
+  held?: boolean;
+}
+
+export interface FaceTrackData {
+  id: string;
+  personId: string;
+  keys: FaceKey[];
+  manual?: boolean;
+}
+
+export interface FacePerson {
+  id: string;
+  sightings: number;
+  best?: FaceKey | null;
+}
+
+export interface FaceAnalysisData {
+  version: number;
+  from: number;
+  seconds: number;
+  persons: FacePerson[];
+  tracks: FaceTrackData[];
+}
+
+export type FaceBlurStyle = 'blur' | 'pixelate' | 'block';
+export type FaceBlurScope = 'all' | 'only' | 'except';
+
+/** «Difuminar caras» on a photo or video scene (Muninn.Core `FaceBlurSpec`). */
+export interface FaceBlurSpec {
+  enabled: boolean;
+  style: FaceBlurStyle;
+  strength: number;
+  margin: number;
+  scope: FaceBlurScope;
+  people: string[];
+  removed: string[];
+  manual: FaceTrackData[];
+  analysis?: FaceAnalysisData | null;
+}
+
+export type ReframeMode = 'smart' | 'centre' | 'bands';
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video' | 'map' | 'collage';
@@ -90,6 +140,10 @@ export interface Clip {
   panorama?: 'pan' | 'sweep' | 'off' | 'planet' | 'unfold' | null;
   place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
   takenAt?: string | null;
+  /** Photos and videos: hides faces with a tracked blur. */
+  faceBlur?: FaceBlurSpec | null;
+  /** The path of the crop window that follows the subject (smart reframe); the server writes it. */
+  reframe?: { keys: { t: number; x: number; y: number }[]; source: string } | null;
 }
 
 export interface VolumePoint {
@@ -278,6 +332,8 @@ export interface Project {
   name: string;
   seed: number;
   style: string;
+  /** What happens with media of another shape than the film: smart crop, centred crop or bars. Absent = bars. */
+  reframe?: ReframeMode | null;
   output: { width: number; height: number; fps: { num: number; den: number }; /** Canvas shape: 16:9, 9:16, 1:1, 4:5, 4:3, 21:9 or custom (read only: the server derives it from the size). */ aspect?: string };
   films: Film[];
 }

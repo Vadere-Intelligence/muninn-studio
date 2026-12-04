@@ -5,7 +5,8 @@ import { choiceClass, Section } from '@/components/inspector/parts';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
-import type { ProjectReply } from '@/lib/types';
+import { Segmented } from '@/components/ui/segmented';
+import type { ProjectReply, ReframeMode } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 export const CANVASES: { id: string; label: string; hint: string; w: number; h: number }[] = [
@@ -24,6 +25,19 @@ export function canvasOf(output: { width: number; height: number }): string {
   return found?.id ?? 'custom';
 }
 
+export const REFRAME_OPTIONS: { value: ReframeMode; label: string; hint: string }[] = [
+  { value: 'smart', label: 'Recorte inteligente', hint: 'Recorta siguiendo a las personas y lo importante, con un movimiento suave.' },
+  { value: 'centre', label: 'Centro', hint: 'Recorta siempre por el centro de la imagen.' },
+  { value: 'bands', label: 'Con bandas', hint: 'Se ve entera, con franjas de fondo desenfocado.' },
+];
+
+/** Puts the film in another shape (or only changes how what does not fit is cut) and adopts the result as one undoable edit. */
+export async function applyCanvas(session: Session, aspect: string, reframe?: ReframeMode): Promise<void> {
+  const base = session.current();
+  const reply = await rpc<ProjectReply>('canvas.set', { project: base, aspect, reframe }).promise;
+  session.adopt(reply.project, base);
+}
+
 export function CanvasSection({ session }: { session: Session }): React.JSX.Element {
   const current = canvasOf(session.project.output);
   const [busy, setBusy] = useState(false);
@@ -35,12 +49,28 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
     setBusy(true);
     const t = toast.loading('Ajustando las fotos al nuevo formato…');
     try {
-      const base = session.current();
-      const reply = await rpc<ProjectReply>('canvas.set', { project: base, aspect: id }).promise;
-      session.adopt(reply.project, base);
-      toast.success(`Película en ${id}`, { id: t, description: 'El zoom de cada foto vuelve a seguir las caras.', action: { label: 'Deshacer', onClick: session.undoAction() } });
+      const portrait = (CANVASES.find((c) => c.id === id)?.h ?? 0) > (CANVASES.find((c) => c.id === id)?.w ?? 0);
+      await applyCanvas(session, id, session.current().reframe ?? (portrait ? 'smart' : undefined));
+      toast.success(`Película en ${id}`, { id: t, description: 'El recorte sigue a las personas y el zoom de cada foto, a las caras.', action: { label: 'Deshacer', onClick: session.undoAction() } });
     } catch (e) {
       toast.error('No se ha podido cambiar el formato', { id: t, description: friendlyError(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reframe: ReframeMode = session.project.reframe ?? 'bands';
+  const chooseReframe = async (mode: ReframeMode): Promise<void> => {
+    if (mode === reframe || busy) {
+      return;
+    }
+    setBusy(true);
+    const t = toast.loading('Siguiendo a las personas de cada escena…');
+    try {
+      await applyCanvas(session, current === 'custom' ? '16:9' : current, mode);
+      toast.success('Hecho', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
+    } catch (e) {
+      toast.error('No se ha podido cambiar el recorte', { id: t, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
@@ -69,6 +99,17 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
             </button>
           );
         })}
+      </div>
+      <div className="space-y-1.5 pt-1" data-testid="reframe-picker">
+        <p className="text-xs text-muted-foreground">Lo que no tiene la forma de la película:</p>
+        <Segmented<ReframeMode>
+          label="Qué hacer con lo que no cabe"
+          className="w-full [&>button]:flex-1 [&>button]:px-1"
+          value={reframe}
+          onChange={(m) => void chooseReframe(m)}
+          options={REFRAME_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+        />
+        <p className="text-xs text-muted-foreground">{REFRAME_OPTIONS.find((o) => o.value === reframe)?.hint}</p>
       </div>
     </Section>
   );

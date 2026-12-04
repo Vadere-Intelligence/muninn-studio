@@ -52,6 +52,8 @@ export const RPC_METHODS = [
   'miniMap.set',
   'theme.list',
   'blur.faces',
+  'faceblur.analyze',
+  'faceblur.addRegion',
   'theme.apply',
 
   'audio.tools',

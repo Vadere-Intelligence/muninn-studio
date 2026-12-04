@@ -26,7 +26,7 @@ import { useThemes } from '@/lib/themes';
 import { baseName, clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
-import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
+import type { Progress as ProgressEvent, Project, ProjectReply, ReframeMode } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
 import { cn } from '@/lib/utils';
 
@@ -100,10 +100,13 @@ function Failed({ message, error, onClose, onRetry, onElsewhere }: { message: st
 
 // ---- MP4 ----
 
-function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; onBurn: () => void }): React.JSX.Element {
+function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; onBurn: () => void; onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const [profile, setProfile] = useState<ProfileId>('hq');
   const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
   const settings = settingsFor(profile, custom);
+  // The film is cut for the shape of the export: a vertical export of a wide film follows the people, the centre, or keeps the bars.
+  const [reframe, setReframe] = useState<ReframeMode>(project.reframe ?? 'smart');
+  const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
   // The size every choice would give, under its name; «Personalizado» follows the settings live.
   const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.map((p) => [p.id, settingsFor(p.id, custom)])), [custom]);
   const sizes = useSizeRanges(project, allSettings);
@@ -156,7 +159,7 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true });
+  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined });
 
   /** Puts the export in the queue with the settings as they are now; the film can be edited meanwhile. */
   const enqueue = async (): Promise<void> => {
@@ -336,7 +339,39 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
           ) : null}
         </div>
       ) : null}
-      {isVertical(settings.resolution) ? <p className="text-xs text-muted-foreground">Las fotos horizontales se ven enteras sobre un fondo borroso, y el zoom sigue a las caras.</p> : null}
+      {shapeChanges ? (
+        <div className="space-y-2" data-testid="export-reframe">
+          <p className="text-sm font-medium">Lo que no tiene esta forma</p>
+          <Segmented<ReframeMode>
+            label="Qué hacer con lo que no cabe"
+            className="w-full [&>button]:flex-1 [&>button]:px-1"
+            value={reframe}
+            onChange={setReframe}
+            options={[
+              { value: 'smart', label: 'Recorte inteligente' },
+              { value: 'centre', label: 'Centro' },
+              { value: 'bands', label: 'Con bandas' },
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">
+            {reframe === 'smart' ? 'El recorte sigue a las personas y lo importante, con un movimiento suave.' : reframe === 'centre' ? 'Se recorta siempre por el centro.' : 'Se ve entero sobre un fondo borroso, y el zoom de las fotos sigue a las caras.'}
+          </p>
+          {onUseCanvas ? (
+            <Button
+              variant="ghost"
+              data-testid="export-preview-shape"
+              onClick={() => {
+                const t = toast.loading('Preparando la vista previa…');
+                onUseCanvas(isVertical(settings.resolution) ? '9:16' : '16:9', reframe)
+                  .then(() => toast.success('La vista previa ya tiene esta forma', { id: t, description: 'Puedes deshacerlo en el editor.' }))
+                  .catch((e: unknown) => toast.error('No se ha podido cambiar la vista previa', { id: t, description: friendlyError(e) }));
+              }}
+            >
+              Ver cómo queda en la vista previa
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <PowerOption className="border-t border-border pt-4" />
     </div>
     </PanelShell>
@@ -710,7 +745,7 @@ const TABS: { value: 'mp4' | 'bluray' | 'dvd' | 'more'; label: string }[] = [
   { value: 'more', label: 'Más' },
 ];
 
-export function ExportDialog({ open, onOpenChange, project, playhead }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; playhead?: number }): React.JSX.Element {
+export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'more'>('mp4');
   const [busy, setBusy] = useState(false);
   const [header, setHeader] = useState<DialogHeader | null>(null);
@@ -734,7 +769,7 @@ export function ExportDialog({ open, onOpenChange, project, playhead }: { open: 
       >
         {!busy && !inFlow ? <Segmented label="Formato" className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={setTab} options={TABS} /> : null}
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
-        {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} /> : null}
+        {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
         {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
         {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
         {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}
