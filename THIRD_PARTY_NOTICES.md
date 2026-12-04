@@ -67,7 +67,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | whisper.cpp | MIT | |
 | dvdauthor, spumux | GPL-2.0 | |
 | xorriso / growisofs / cdrtools | GPL / CDDL | Linux disc burning |
-| OpenBDAuth | Its own licence (includes the Commons Clause) | Not bundled. It is installed by the user and run as a separate program for Blu-ray menu authoring. |
+| OpenBDAuth | Apache-2.0 with the Commons Clause and an additional condition of its licensor | Blu-ray menu authoring. On Linux it is installed separately; the Windows and macOS installers bundle it in its own folder with its `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`. It always runs as a separate program and is never linked into Muninn. Its licence allows free redistribution but **forbids selling it, alone or bundled**: anyone who wants to sell a build of Muninn must remove OpenBDAuth from it. |
 
 ## Online services (opt-in only)
 
