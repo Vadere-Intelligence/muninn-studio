@@ -140,7 +140,9 @@ public sealed partial class AppMethods
         }
 
         var id = Library.AddFolder(p.Path);
-        return Task.FromResult<object?>(new { id, folders = Library.Folders() });
+        // Google Takeout: the dates and places live in JSON files next to the photos and the scan picks them up. Zips have to be extracted first.
+        var takeout = GoogleTakeout.Detect(p.Path);
+        return Task.FromResult<object?>(new { id, folders = Library.Folders(), takeout = new { detected = takeout.IsTakeout, albums = takeout.Albums, zips = takeout.Zips } });
     }
 
     private Task<object?> LibraryRemoveFolder(RpcContext ctx)

@@ -15,7 +15,7 @@ public sealed record FaceRow(long Id, long ItemId, float[] Embedding);
 
 public sealed record CentroidRow(long Id, string? Name, float[] Centroid, int Count);
 
-public sealed record LibraryCounts(int Items, int Photos, int Videos, int People, int Named, int Tags, int Albums, int Pending, int PendingAi);
+public sealed record LibraryCounts(int Items, int Photos, int Videos, int People, int Named, int Tags, int Albums, int Pending, int PendingAi, int TakeoutDates = 0, int TakeoutPlaces = 0);
 
 /// <summary>
 /// The persistent library: one SQLite file with the watched folders, the items found in them (incremental by path + size + mtime), their metadata,
@@ -24,7 +24,7 @@ public sealed record LibraryCounts(int Items, int Photos, int Videos, int People
 /// </summary>
 public sealed class LibraryStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly string _connectionString;
 
     public LibraryStore(string path)
@@ -70,7 +70,7 @@ public sealed class LibraryStore : IDisposable
               taken_at INTEGER, taken_source TEXT, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0,
               lat REAL, lon REAL, place TEXT, place_norm TEXT, country TEXT,
               rating INTEGER NOT NULL DEFAULT 0, hash TEXT, meta INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0,
-              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0);
+              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0, description TEXT, takeout INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS items_taken ON items(taken_at);
             CREATE INDEX IF NOT EXISTS items_folder ON items(folder_id);
             CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
@@ -93,6 +93,13 @@ public sealed class LibraryStore : IDisposable
             CREATE INDEX IF NOT EXISTS imported_hash ON imported(hash);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
             """);
+        if (version == 1)
+        {
+            // library of the first schema: the Google Takeout columns are new
+            Run(c, "ALTER TABLE items ADD COLUMN description TEXT;");
+            Run(c, "ALTER TABLE items ADD COLUMN takeout INTEGER NOT NULL DEFAULT 0;");
+        }
+
         Run(c, $"PRAGMA user_version = {SchemaVersion};");
     }
 
@@ -329,7 +336,10 @@ public sealed class LibraryStore : IDisposable
         return list;
     }
 
-    public sealed record Metadata(long Id, long? TakenAt, string? TakenSource, int Width, int Height, double Duration, double? Lat, double? Lon, string? Place, string? Country);
+    public sealed record Metadata(long Id, long? TakenAt, string? TakenSource, int Width, int Height, double Duration, double? Lat, double? Lon, string? Place, string? Country, Takeout? FromTakeout = null);
+
+    /// <summary>What a Google Takeout sidecar contributed to an item: which values came from it (<see cref="Flags"/>: 1 date, 2 place), its description, starred, people.</summary>
+    public sealed record Takeout(int Flags, string? Description, bool Favourite, IReadOnlyList<string> People);
 
     public void SetMetadata(IEnumerable<Metadata> batch)
     {
@@ -342,6 +352,15 @@ public sealed class LibraryStore : IDisposable
                 "UPDATE items SET taken_at=@t, taken_source=@ts, width=@w, height=@h, duration=@d, lat=@lat, lon=@lon, place=@pl, place_norm=@pn, country=@co, meta=1 WHERE id=@i",
                 ("@t", m.TakenAt), ("@ts", m.TakenSource), ("@w", m.Width), ("@h", m.Height), ("@d", m.Duration), ("@lat", m.Lat), ("@lon", m.Lon),
                 ("@pl", m.Place), ("@pn", m.Place is null ? null : TextFold.Fold(m.Place + " " + m.Country)), ("@co", m.Country), ("@i", m.Id));
+            if (m.FromTakeout is { } t)
+            {
+                Run(c, "UPDATE items SET takeout=@f, description=@d, rating=CASE WHEN @fav=1 AND rating=0 THEN 5 ELSE rating END WHERE id=@i", ("@f", t.Flags), ("@d", t.Description), ("@fav", t.Favourite ? 1 : 0), ("@i", m.Id));
+                foreach (var person in t.People)
+                {
+                    Run(c, "INSERT OR IGNORE INTO tags(name) VALUES(@n)", ("@n", person));
+                    Run(c, "INSERT OR IGNORE INTO item_tags(item_id, tag_id) SELECT @i, id FROM tags WHERE name=@n", ("@i", m.Id), ("@n", person));
+                }
+            }
         }
 
         tx.Commit();
@@ -375,7 +394,9 @@ public sealed class LibraryStore : IDisposable
             Count("SELECT COUNT(DISTINCT tag_id) FROM item_tags"),
             Count("SELECT COUNT(*) FROM albums"),
             Count("SELECT COUNT(*) FROM items WHERE missing=0 AND meta=0"),
-            Count("SELECT COUNT(*) FROM items WHERE missing=0 AND kind='photo' AND ai=0"));
+            Count("SELECT COUNT(*) FROM items WHERE missing=0 AND kind='photo' AND ai=0"),
+            Count("SELECT COUNT(*) FROM items WHERE missing=0 AND (takeout & 1)=1"),
+            Count("SELECT COUNT(*) FROM items WHERE missing=0 AND (takeout & 2)=2"));
     }
 
     // ---------- querying ----------
@@ -529,7 +550,7 @@ public sealed class LibraryStore : IDisposable
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT path, kind, size, COALESCE(taken_at, mtime), taken_source, width, height, duration, lat, lon, place, country, rating, ai FROM items WHERE id=@i";
+        cmd.CommandText = "SELECT path, kind, size, COALESCE(taken_at, mtime), taken_source, width, height, duration, lat, lon, place, country, rating, ai, description FROM items WHERE id=@i";
         cmd.Parameters.AddWithValue("@i", id);
         using var r = cmd.ExecuteReader();
         if (!r.Read())
@@ -548,6 +569,7 @@ public sealed class LibraryStore : IDisposable
         var place = r.IsDBNull(10) ? null : r.GetString(10);
         var country = r.IsDBNull(11) ? null : r.GetString(11);
         int rating = r.GetInt32(12), ai = r.GetInt32(13);
+        var description = r.IsDBNull(14) ? null : r.GetString(14);
         r.Close();
 
         var tags = new List<string>();
@@ -574,7 +596,7 @@ public sealed class LibraryStore : IDisposable
             }
         }
 
-        return new LibraryItemDetail(id, path, kind, size, taken, source, w, h, duration, lat, lon, place, country, rating, tags, faces, ai == 1);
+        return new LibraryItemDetail(id, path, kind, size, taken, source, w, h, duration, lat, lon, place, country, rating, tags, faces, ai == 1, description);
     }
 
     // ---------- stars and tags ----------

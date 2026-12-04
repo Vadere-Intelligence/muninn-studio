@@ -80,6 +80,8 @@ public sealed class LibraryIndexer : IDisposable
         double? lat = null, lon = null;
         int width = 0, height = 0;
         double duration = 0;
+        Muninn.Core.Library.TakeoutSidecar? sidecar = null;
+        var fromTakeout = 0;
         try
         {
             if (item.Kind == "video")
@@ -92,6 +94,8 @@ public sealed class LibraryIndexer : IDisposable
                 duration = v.Duration;
                 lat = v.Gps?.Lat;
                 lon = v.Gps?.Lon;
+                sidecar = v.Takeout;
+                fromTakeout = (source == TakenAtSources.Takeout ? 1 : 0) | (sidecar is { HasPlace: true } && lat == sidecar.Lat && lon == sidecar.Lon ? 2 : 0);
             }
             else
             {
@@ -100,6 +104,8 @@ public sealed class LibraryIndexer : IDisposable
                 source = m.TakenAtSource;
                 lat = m.Gps?.Lat;
                 lon = m.Gps?.Lon;
+                sidecar = m.Takeout;
+                fromTakeout = (source == TakenAtSources.Takeout ? 1 : 0) | (sidecar is { HasPlace: true } && lat == sidecar.Lat && lon == sidecar.Lon ? 2 : 0);
                 (width, height) = ImageSize(item.Path);
             }
         }
@@ -117,7 +123,9 @@ public sealed class LibraryIndexer : IDisposable
             country = near.Country;
         }
 
-        return new LibraryStore.Metadata(item.Id, taken, source, width, height, duration, lat, lon, place, country);
+        return new LibraryStore.Metadata(
+            item.Id, taken, source, width, height, duration, lat, lon, place, country,
+            sidecar is null ? null : new LibraryStore.Takeout(fromTakeout, sidecar.Description, sidecar.Favourite, sidecar.People));
     }
 
     private static (int W, int H) ImageSize(string path)

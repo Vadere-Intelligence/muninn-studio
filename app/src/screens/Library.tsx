@@ -193,11 +193,22 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     if (!path) {
       return;
     }
-    if (await run('library.addFolder', { path }, 'No he podido añadir la carpeta')) {
-      toast(`Vigilando ${baseName(path)}`, { description: 'Mirando qué hay dentro…' });
+    try {
+      const r = await rpc<{ takeout?: { detected: boolean; zips: number } }>('library.addFolder', { path }).promise;
+      refresh();
+      const takeout = r.takeout;
+      if (takeout?.detected) {
+        toast(`Vigilando ${baseName(path)}`, { description: 'Es una descarga de Google Fotos: leo las fechas y los lugares de sus archivos .json.' });
+      } else if (takeout && takeout.zips > 0) {
+        toast(`Vigilando ${baseName(path)}`, { description: 'Hay archivos .zip: extráelos primero (si son de Google Takeout, déjalos junto a sus .json) y vuelve a mirar la carpeta.' });
+      } else {
+        toast(`Vigilando ${baseName(path)}`, { description: 'Mirando qué hay dentro…' });
+      }
       rescan();
+    } catch (e) {
+      toast.error('No he podido añadir la carpeta', { description: errorMessage(e) });
     }
-  }, [rescan, run]);
+  }, [rescan, refresh]);
 
   const removeFolder = useCallback(async (path: string) => {
     if (await run('library.removeFolder', { path }, 'No he podido quitar la carpeta')) {
@@ -240,6 +251,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
           <Brand />
           <h1 className="font-display text-2xl font-semibold tracking-tight">Biblioteca</h1>
           {counts && counts.items > 0 ? <span className="text-sm text-muted-foreground tabular">{plural(counts.photos, 'foto', 'fotos')}{counts.videos > 0 ? ` y ${plural(counts.videos, 'vídeo', 'vídeos')}` : ''}</span> : null}
+          {counts && (counts.takeoutDates ?? 0) + (counts.takeoutPlaces ?? 0) > 0 ? (
+            <span className="text-sm text-muted-foreground tabular" data-testid="takeout-summary">
+              Datos de Google Fotos: {plural(counts.takeoutDates ?? 0, 'fecha recuperada', 'fechas recuperadas')} y {plural(counts.takeoutPlaces ?? 0, 'lugar recuperado', 'lugares recuperados')}
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={onImport}>

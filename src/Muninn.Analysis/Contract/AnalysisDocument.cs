@@ -109,6 +109,15 @@ public sealed class PhotoEntry
 
     public PlaceDto? Place { get; set; }
 
+    /// <summary>Starred in Google Photos (Takeout sidecar): its chance to be chosen goes up.</summary>
+    public bool Favourite { get; set; }
+
+    /// <summary>The description the person wrote in Google Photos: a candidate for the caption of this photo.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>Names of the people Google Photos had tagged in the photo.</summary>
+    public List<string> People { get; set; } = new();
+
     /// <summary>0..1 normalised sharpness (75th percentile tile Laplacian variance, log scale).</summary>
     public double Sharpness { get; set; }
 
