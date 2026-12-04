@@ -7,7 +7,7 @@ using Muninn.Analysis.Contract;
 
 namespace Muninn.Analysis.Pipeline;
 
-public sealed record MediaMeta(DateTimeOffset? TakenAt, string TakenAtSource, Gps? Gps, int? Width, int? Height);
+public sealed record MediaMeta(DateTimeOffset? TakenAt, string TakenAtSource, Gps? Gps, int? Width, int? Height, Muninn.Core.Library.TakeoutSidecar? Takeout = null);
 
 /// <summary>Where a capture date came from. <see cref="Mtime"/> is only good for ordering, never for labels.</summary>
 public static class TakenAtSources
@@ -15,6 +15,9 @@ public static class TakenAtSources
     public const string Exif = "exif";
     public const string Container = "container";
     public const string Mtime = "mtime";
+
+    /// <summary>The date comes from a Google Takeout sidecar (the file itself has none, or only the day it was downloaded).</summary>
+    public const string Takeout = "takeout";
 }
 
 public static class MediaMetadata
@@ -78,10 +81,28 @@ public static class MediaMetadata
             source = TakenAtSources.Mtime;
         }
 
-        return new MediaMeta(taken, source, gps, null, null);
+        var sidecar = Muninn.Core.Library.GoogleTakeout.For(path);
+        if (sidecar is not null)
+        {
+            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, taken, source == TakenAtSources.Mtime, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero)) is { } fromSidecar)
+            {
+                taken = fromSidecar;
+                source = TakenAtSources.Takeout;
+            }
+
+            gps ??= SidecarGps(sidecar);
+        }
+
+        return new MediaMeta(taken, source, gps, null, null, sidecar);
     }
 
-    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, string CreatedAtSource, Gps? Gps, bool HasAudio);
+    /// <summary>The place of a Takeout sidecar. Like every other GPS value it stays on this machine: only the offline place lookup uses it.</summary>
+    public static Gps? SidecarGps(Muninn.Core.Library.TakeoutSidecar sidecar)
+    {
+        return sidecar is { Lat: { } la, Lon: { } lo } ? new Gps { Lat = la, Lon = lo, Alt = sidecar.Alt } : null;
+    }
+
+    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, string CreatedAtSource, Gps? Gps, bool HasAudio, Muninn.Core.Library.TakeoutSidecar? Takeout = null);
 
     public static VideoInfo ReadVideo(string path)
     {
@@ -187,7 +208,19 @@ public static class MediaMetadata
             createdSource = TakenAtSources.Mtime;
         }
 
-        return new VideoInfo(duration, fps, w, h, created, createdSource, gps, hasAudio);
+        var sidecar = Muninn.Core.Library.GoogleTakeout.For(path);
+        if (sidecar is not null)
+        {
+            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, created, createdSource == TakenAtSources.Mtime, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero)) is { } fromSidecar)
+            {
+                created = fromSidecar;
+                createdSource = TakenAtSources.Takeout;
+            }
+
+            gps ??= SidecarGps(sidecar);
+        }
+
+        return new VideoInfo(duration, fps, w, h, created, createdSource, gps, hasAudio, sidecar);
     }
 
     /// <summary>Parses "+43.5530-005.8482+012.000/" style locations.</summary>

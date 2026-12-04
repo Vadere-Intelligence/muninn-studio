@@ -11,6 +11,12 @@ public static class Selection
     public const double BadExposureBelow = 0.20;
     public const double ExcludeTagScore = 0.45;
 
+    /// <summary>Added to the group score of a photo starred in Google Photos.</summary>
+    public const double FavouriteBonus = 0.20;
+
+    /// <summary>Added to the group score of the «-editado»/«-edited» copy Google Photos made, so it is the one shown and the original is the hidden duplicate.</summary>
+    public const double EditedCopyBonus = 0.12;
+
     public static double Composite(double sharpness, double aesthetic, double exposure, double noise)
     {
         var aesNorm = Math.Clamp((aesthetic - 3.5) / 3.5, 0, 1);
@@ -23,6 +29,17 @@ public static class Selection
         var s = p.Quality;
         // Among otherwise equal copies prefer the one with more pixels (original over a chat-app resize).
         s += 0.03 * Math.Min(1.0, p.Width * (double)p.Height / 12_000_000.0);
+        // a starred photo of Google Photos beats its look-alikes, and the edited copy Google made beats the original it came from
+        if (p.Favourite)
+        {
+            s += FavouriteBonus;
+        }
+
+        if (Muninn.Core.Library.GoogleTakeout.IsEditedName(p.Path))
+        {
+            s += EditedCopyBonus;
+        }
+
         if (p.Faces.Count > 0)
         {
             var closed = p.Faces.Count(f => f.EyesClosed);

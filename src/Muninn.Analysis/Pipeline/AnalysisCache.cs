@@ -45,6 +45,13 @@ public sealed class PhotoRaw
 
     public Gps? Gps { get; set; }
 
+    /// <summary>From a Google Takeout sidecar: starred in Google Photos, the person's own description, the names of the people tagged.</summary>
+    public bool Favourite { get; set; }
+
+    public string? Description { get; set; }
+
+    public List<string> People { get; set; } = new();
+
     public double Sharpness { get; set; }
 
     public double SharpnessRaw { get; set; }

@@ -25,7 +25,8 @@ public sealed record LibraryItemDetail(
     int Rating,
     IReadOnlyList<string> Tags,
     IReadOnlyList<LibraryFaceRef> Faces,
-    bool Analysed);
+    bool Analysed,
+    string? Description = null);
 
 public sealed record LibraryFaceRef(long FaceId, long? PersonId, string? PersonName, double X, double Y, double W, double H);
 

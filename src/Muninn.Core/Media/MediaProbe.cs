@@ -4,6 +4,7 @@ using MetadataExtractor;
 using Directory = System.IO.Directory;
 using MetadataExtractor.Formats.Exif;
 using Muninn.Core.Directing;
+using Muninn.Core.Library;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
 
@@ -131,6 +132,12 @@ public static class MediaProbe
         if (probed.Kind == ClipKind.Video && probed.Duration < MinVideoSeconds)
         {
             throw new UnusableMediaException(UnusableMediaException.TooShort, path, $"The video lasts {probed.Duration:0.##} s: {path}");
+        }
+
+        // Google Takeout: the capture date lives in the JSON next to the file when the file itself has none (or only the day it was downloaded)
+        if (GoogleTakeout.For(path) is { } sidecar && GoogleTakeout.PreferredDate(sidecar, probed.CapturedAt, probed.CapturedAt is null, modified) is { } fromSidecar)
+        {
+            probed = probed with { CapturedAt = fromSidecar };
         }
 
         if (key is not null)

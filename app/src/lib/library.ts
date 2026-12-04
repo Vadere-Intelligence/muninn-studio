@@ -50,6 +50,9 @@ export interface LibCounts {
   albums: number;
   pending: number;
   pendingAi: number;
+  /** Dates and places taken from the Google Takeout sidecars of the library. */
+  takeoutDates?: number;
+  takeoutPlaces?: number;
 }
 
 export interface LibStatus {
