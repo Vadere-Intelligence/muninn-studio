@@ -41,7 +41,9 @@ function unzip(zip, dest) {
   if (process.platform === 'linux') {
     sh('unzip', ['-q', zip, '-d', dest]);
   } else {
-    sh('tar', ['-xf', zip, '-C', dest]);
+    // Git Bash puts GNU tar first, which reads "D:\..." as a remote host: use the system bsdtar.
+    const tar = process.platform === 'win32' ? `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\tar.exe` : 'tar';
+    sh(tar, ['-xf', zip, '-C', dest]);
   }
 }
 
