@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Muninn.Analysis.Faces;
 using Muninn.Analysis.Integration;
 using Muninn.Core.Directing;
 using Muninn.Core.Looks;
@@ -50,7 +51,7 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <summary>Size of a file export before rendering (same settings as <c>render.start</c>; <c>Fps</c> null = the project's).</summary>
 public sealed record RenderEstimateParams(Project Project, string Resolution = "1080p", int Crf = 18, string Codec = "h264", double? Fps = null, string Format = "mp4");
 
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false);
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false, string? Reframe = null);
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -110,6 +111,7 @@ public sealed partial class AppMethods
         RegisterBurn(rpc);
         RegisterAudio(rpc);
         RegisterTracking(rpc);
+        RegisterFaceBlur(rpc);
         RegisterLibrary(rpc);
         RegisterFiles(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
@@ -279,7 +281,8 @@ public sealed partial class AppMethods
     private async Task<object?> PreparePreview(RpcContext ctx)
     {
         var p = ctx.Get<PreviewParams>();
-        var film = FirstFilm(p.Project);
+        var checkedProject = await FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var film = FirstFilm(checkedProject);
         var result = await PreviewBuilder.BuildAsync(
             film,
             p.Project.Output,
@@ -588,14 +591,15 @@ public sealed partial class AppMethods
             {
                 // Another picture shape (vertical for the phone): photos get a new fit and a Ken Burns that aims at their faces in the new frame.
                 ctx.Notify("log", new { requestId = ctx.Id, line = $"reframing for {target.Width}x{target.Height}" });
-                var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
-                var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, cts.Token), cts.Token).ConfigureAwait(false);
-                project = OutputReframer.Reframe(project, target, insights);
+                project = await FaceBlurWorkflow.ReframeAsync(project, target, p.Reframe, _aiCache, _cacheDir, cts.Token, line => ctx.Notify("log", new { requestId = ctx.Id, line })).ConfigureAwait(false);
             }
             else
             {
                 project = project with { Output = target };
             }
+
+            // Scenes that hide faces and were trimmed longer than what was searched are searched again (cached stretches cost nothing).
+            project = await FaceBlurWorkflow.EnsureAsync(project, _cacheDir, cts.Token).ConfigureAwait(false);
 
             // 8K and HDR10: HEVC only, and the machine must have the memory and the encoder for them (checked now, not half an hour in)
             var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);

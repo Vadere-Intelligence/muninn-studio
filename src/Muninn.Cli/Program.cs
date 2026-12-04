@@ -33,6 +33,11 @@ public static class Program
             root.Subcommands.Add(command);
         }
 
+        foreach (var command in FaceCommands.Build())
+        {
+            root.Subcommands.Add(command);
+        }
+
         root.Subcommands.Add(BuildRender());
         foreach (var command in AudioCommands.Build())
         {
@@ -104,6 +109,7 @@ public static class Program
         cmd.SetAction(async (parse, ct) =>
         {
             var project = Project.Load(parse.GetValue(projectArg)!);
+            project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, parse.GetValue(cache)!, ct).ConfigureAwait(false);
             if (parse.GetValue(resolution) is { Length: > 0 } size)
             {
                 project = project with { Output = project.Output.WithResolution(size) };

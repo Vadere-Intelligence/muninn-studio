@@ -472,6 +472,12 @@ public sealed record Clip
     /// <summary>Video only: speed, direction, stabilisation, rotation and clean-up chosen by hand (null = as filmed).</summary>
     public VideoEdit? Video { get; init; }
 
+    /// <summary>Photos and videos: hides faces with a tracked blur (null = none).</summary>
+    public FaceBlurSpec? FaceBlur { get; init; }
+
+    /// <summary>Photos and videos in a film of another shape: the path of the crop window that follows the subject (null = centred crop or bars).</summary>
+    public ReframeSpec? Reframe { get; init; }
+
     /// <summary>Kept when the director is re-run with another seed.</summary>
     public bool Locked { get; init; }
 
@@ -799,6 +805,10 @@ public sealed record Project
     public long Seed { get; init; }
     public string Style { get; init; } = "soft";
     public OutputSettings Output { get; init; } = new();
+
+    /// <summary>What to do with media whose shape is not the film's: <c>smart</c> (crop that follows the subject), <c>centre</c> or <c>bands</c> (default, null).</summary>
+    public string? Reframe { get; init; }
+
     public List<Film> Films { get; init; } = new();
 
     /// <summary>Reads a project file (see <see cref="ProjectStore"/>: relative paths resolved, absurd values brought into range).</summary>

@@ -6,6 +6,7 @@ import type { ParticleSpec } from './particles.js';
 import type { Look, PlanLut } from './look.js';
 import { cameraPathAt } from './kenburns.js';
 import type { TrackPoint, TrackSpec } from './track.js';
+import type { PlanFaceBlur, PlanReframe } from './faceBlur.js';
 
 export type ClipKind = 'photo' | 'video' | 'map' | 'collage';
 export type FitMode = 'cover' | 'contain-blur';
@@ -57,6 +58,10 @@ export interface PlanClip {
   look?: Look | null;
   /** 360 degree photos shown as a projection: a tiny planet, or a tiny planet that opens into a normal view. */
   planet?: 'planet' | 'unfold' | null;
+  /** Faces to hide: tracked ellipses in the picture of `asset` (applied by the picture shader). */
+  faceBlur?: PlanFaceBlur | null;
+  /** Where the cover crop sits as the scene plays (follows the subject). */
+  reframe?: PlanReframe | null;
 }
 
 export interface MapStop {

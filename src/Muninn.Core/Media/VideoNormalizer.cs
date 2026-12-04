@@ -31,7 +31,12 @@ public static class VideoNormalizer
 
         filters.Add($"fps={output.Fps.Num}/{output.Fps.Den}");
         var color = "out_color_matrix=bt709:out_range=tv";
-        if (clip.Fit == FitMode.Cover)
+        if (Faces.FaceMaskBaker.UncroppedAsset(clip))
+        {
+            var (uw, uh) = VideoFx.UncroppedSize(clip, output);
+            filters.Add($"scale={uw}:{uh}:{color}:flags=lanczos");
+        }
+        else if (clip.Fit == FitMode.Cover)
         {
             filters.Add($"scale={output.Width}:{output.Height}:force_original_aspect_ratio=increase:{color}:flags=lanczos");
             filters.Add($"crop={output.Width}:{output.Height}");

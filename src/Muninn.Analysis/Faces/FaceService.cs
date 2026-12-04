@@ -34,7 +34,7 @@ public sealed class DetectedFace
 public sealed class FaceService : IDisposable
 {
     private const int DetSize = 640;
-    private const float ScoreThreshold = 0.85f;
+    public const float ScoreThreshold = 0.85f;
     private const float NmsThreshold = 0.3f;
 
     // SFace canonical 5 points on a 112x112 crop.
@@ -54,9 +54,9 @@ public sealed class FaceService : IDisposable
     }
 
     /// <summary>Detect faces, compute embeddings, eye openness and cut-off flags.</summary>
-    public List<DetectedFace> Analyze(RgbImage image)
+    public List<DetectedFace> Analyze(RgbImage image, float minScore = ScoreThreshold)
     {
-        var detections = Detect(image);
+        var detections = Detect(image, minScore);
         var result = new List<DetectedFace>();
         foreach (var d in detections)
         {
@@ -75,7 +75,7 @@ public sealed class FaceService : IDisposable
 
     public const double EyeClosedThreshold = 0.40;
 
-    public List<DetectedFace> Detect(RgbImage image)
+    public List<DetectedFace> Detect(RgbImage image, float minScore = ScoreThreshold)
     {
         var scale = (float)DetSize / Math.Max(image.Width, image.Height);
         var nw = Math.Max(1, (int)Math.Round(image.Width * scale));
@@ -120,7 +120,7 @@ public sealed class FaceService : IDisposable
                 {
                     var idx = r * cols + c;
                     var score = MathF.Sqrt(Math.Clamp(cls[idx], 0f, 1f) * Math.Clamp(obj[idx], 0f, 1f));
-                    if (score < ScoreThreshold)
+                    if (score < minScore)
                     {
                         continue;
                     }

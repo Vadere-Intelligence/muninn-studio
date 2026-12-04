@@ -16,6 +16,7 @@ import { customEffectFor, fxGlsl } from './effects.js';
 import { registerCustomShaders, type CustomShader } from './customShaders.js';
 import { PARTICLE_BY_ID, PARTICLE_FS, PARTICLE_VS, particleCount, particleSpecOf } from './particles.js';
 import { brushMaskSize, rasterizeBrush, developIsNeutral, type BrushStroke } from './develop.js';
+import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 
@@ -77,11 +78,12 @@ ${LOOK_GLSL}
 in vec2 _uv;
 out vec4 o;
 float gLod = 0.0;
+uniform vec2 uCoverCentre;
 vec2 coverUv(vec2 q) {
   if (uSrcAspect > uOutAspect) {
-    return vec2(0.5 + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
+    return vec2(uCoverCentre.x + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
   }
-  return vec2(q.x, 0.5 + (q.y - 0.5) * uSrcAspect / uOutAspect);
+  return vec2(q.x, uCoverCentre.y + (q.y - 0.5) * uSrcAspect / uOutAspect);
 }
 vec2 containUv(vec2 q) {
   vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
@@ -93,15 +95,39 @@ vec3 tone(vec3 c) {
 }
 ${fxGlsl(custom)}
 ${PLANET_GLSL}
+${FACE_GLSL}
+// Faces hidden: the pixel's colour where it falls inside a face to hide, and how much of the pixel is inside one (0..1).
+// The bound is a uniform so the compiler does not unroll the loop (it would make the shader very slow to compile).
+vec3 faceHide(vec3 col, vec2 suv) {
+  for (int i = 0; i < uFaceCount; i++) {
+    float w = faceWeight(suv, uFace[i]);
+    if (w > 0.0) {
+      col = mix(col, faceColour(suv, uFace[i]), w);
+    }
+  }
+  return col;
+}
+float faceCover(vec2 suv) {
+  float c = 0.0;
+  for (int i = 0; i < uFaceCount; i++) {
+    c = max(c, faceWeight(suv, uFace[i]));
+  }
+  return c;
+}
 // A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
 vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
   vec3 c0 = texture(uSrc, tc).rgb;
+  float fw = uFaceCount > 0 ? faceCover(suv) : 0.0;
   if (uBlurFx > 0.0) {
     // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
     float l = gLod + uBlurFx * 5.5;
     vec2 px = exp2(l) / uTexSize * 0.7;
     c0 = 0.2 * (textureLod(uSrc, tc, l).rgb + textureLod(uSrc, tc + vec2(px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(px.x, -px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, -px.y), l).rgb);
+  }
+  if (uFaceCount > 0) {
+    // Hidden first, so every later operation works on the hidden picture; the ones that look at the unhidden source around the pixel are held back inside a face.
+    c0 = faceHide(c0, suv);
   }
   if (uLookOn == 0) {
     return c0;
@@ -110,11 +136,11 @@ vec3 photo(vec2 suv) {
   vec3 c = c0;
   if (uDenoise > 0.0) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.3).rgb;
-    c = mix(c, b, uDenoise * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
+    c = mix(c, b, uDenoise * (1.0 - fw) * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
   }
   if (uSharpen > 0.0) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
-    c = clamp(c + uSharpen * 1.5 * (c - b), 0.0, 1.0);
+    c = clamp(c + uSharpen * 1.5 * (1.0 - fw) * (c - b), 0.0, 1.0);
   }
   if (uClarity != 0.0 || uTexture != 0.0) {
     float l0 = lkLuma(c);
@@ -590,6 +616,17 @@ export class FrameRenderer {
     if (clip.planet) {
       const view = planetView(clip.planet, clip.frames <= 1 ? 1 : localFrame / (clip.frames - 1));
       gl.uniform4f(this.loc(layerProgram, 'uPlanet'), view.elevation, view.d, view.scale, view.yaw);
+    }
+    const clipSeconds = localFrame / (this.plan.fps.num / this.plan.fps.den);
+    const [coverX, coverY] = blur || clip.planet ? [0.5, 0.5] : reframeCenterAt(clip.reframe, clipSeconds, srcAspect, innerAspect);
+    gl.uniform2f(this.loc(layerProgram, 'uCoverCentre'), coverX, coverY);
+    const hidden = facesAt(clip.faceBlur, clipSeconds);
+    gl.uniform1i(this.loc(layerProgram, 'uFaceCount'), hidden.length / 4);
+    if (hidden.length > 0) {
+      const packed = new Float32Array(MAX_FACES * 4);
+      packed.set(hidden);
+      gl.uniform4fv(this.loc(layerProgram, 'uFace[0]'), packed);
+      gl.uniform2f(this.loc(layerProgram, 'uFaceFx'), styleCode(clip.faceBlur?.style), clip.faceBlur?.strength ?? 0.8);
     }
     gl.uniform1f(this.loc(layerProgram, 'uBgGain'), 0.78);
     gl.uniform1f(this.loc(layerProgram, 'uHasBg'), 1);
