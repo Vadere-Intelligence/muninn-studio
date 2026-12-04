@@ -1380,6 +1380,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     () => ({
       set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
+      view: (v: { maskOverlay?: string | null; split?: number | null }) => playerRef.current?.setDevelopView(v),
     }),
     [],
   );
