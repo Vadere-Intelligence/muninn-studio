@@ -4,5 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <Authors>Pedro Manso</Authors>
+    <Copyright>Copyright (C) 2026 Pedro Manso</Copyright>
   </PropertyGroup>
 </Project>

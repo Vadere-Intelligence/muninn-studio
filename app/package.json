@@ -1,6 +1,7 @@
 {
   "name": "muninn-app",
   "version": "0.2.0",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -43,7 +44,7 @@
     "vite": "^8.4.0",
     "vitest": "^3.2.7"
   },
-  "description": "Muninn: fotos, v\u00eddeos y m\u00fasica hechos pel\u00edcula",
+  "description": "Muninn: fotos, vídeos y música hechos película",
   "author": "Pedro Manso",
   "homepage": "https://github.com/drheavymetal/photostory"
 }

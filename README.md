@@ -30,13 +30,13 @@ Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/
 * Node.js 24+ and npm. If there is no system npm, use the local one:
 
   ```bash
-  export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH
+  export PATH=$HOME/projects/photostory-tools/node/bin:$PATH
   ```
 
 ## Install and build
 
 ```bash
-export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
+export PATH=$HOME/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
 npm install            # installs Electron, esbuild, vitest, gl-transitions in the root workspace
 npm run build          # renderer bundle (renderer/dist) + dotnet build -c Release
 npm test               # vitest (renderer) + xUnit (core)
@@ -47,7 +47,7 @@ npm test               # vitest (renderer) + xUnit (core)
 ## Desktop app
 
 ```bash
-export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
+export PATH=$HOME/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
 ./muninn-app            # builds what is missing, then opens the app
 npm run app:dev         # development: Vite with hot reload + Electron
 npm run app:build       # renderer bundle, .NET server (Release) and the app
@@ -223,3 +223,11 @@ Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFOR
 ## Naming note
 
 The project was called Photostory before. The old `PHOTOSTORY_*` environment variables still work as a fallback for the `MUNINN_*` ones. The cache and data folders keep their old names so existing caches are reused: `~/.cache/photostory/analysis`, `~/.local/share/photostory/` (models, CUDA libs, GeoNames), and the external `~/projects/photostory-tools` / `photostory-media` folders.
+
+## Licence
+
+Muninn is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version** (`GPL-3.0-or-later`). It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for details.
+
+Copyright (C) 2026 Pedro Manso.
+
+Third-party components (transitions, fonts, map data, AI models and the external programs Muninn runs, such as FFmpeg) keep their own licences: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

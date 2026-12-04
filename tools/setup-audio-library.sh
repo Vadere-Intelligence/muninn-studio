@@ -4,8 +4,8 @@
 #   tools/setup-audio-library.sh
 #
 # Environment overrides:
-#   LIB_DIR   output library folder   (default: /home/drheavymetal/projects/photostory-tools/library)
-#   DL_DIR    scratch download folder (default: /home/drheavymetal/projects/photostory-tools/dl/lot4-lib;
+#   LIB_DIR   output library folder   (default: $HOME/projects/photostory-tools/library)
+#   DL_DIR    scratch download folder (default: $HOME/projects/photostory-tools/dl/lot4-lib;
 #                                      deleted at the end unless KEEP_DL=1)
 #
 # Idempotent: files already present in LIB_DIR are skipped; manifest.json,
@@ -24,8 +24,8 @@
 
 set -euo pipefail
 
-export LIB_DIR="${LIB_DIR:-/home/drheavymetal/projects/photostory-tools/library}"
-export DL_DIR="${DL_DIR:-/home/drheavymetal/projects/photostory-tools/dl/lot4-lib}"
+export LIB_DIR="${LIB_DIR:-$HOME/projects/photostory-tools/library}"
+export DL_DIR="${DL_DIR:-$HOME/projects/photostory-tools/dl/lot4-lib}"
 
 for bin in curl ffmpeg ffprobe python3; do
   command -v "$bin" >/dev/null || { echo "missing dependency: $bin" >&2; exit 1; }

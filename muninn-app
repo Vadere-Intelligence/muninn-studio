@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the desktop app. Builds what is missing first (renderer bundle, .NET server, app).
-# If npm is not installed system-wide: export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH
+# If npm is not installed system-wide: export PATH=$HOME/projects/photostory-tools/node/bin:$PATH
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$here"

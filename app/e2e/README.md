@@ -7,7 +7,7 @@ Es lo que hay que lanzar **después de cada cambio** y al final de cada ronda.
 ## Cómo se lanza
 
 ```bash
-export PATH=/home/drheavymetal/projects/photostory-tools/node/bin:$PATH   # si no hay node en el sistema
+export PATH=$HOME/projects/photostory-tools/node/bin:$PATH   # si no hay node en el sistema
 npm run app:build                      # una vez, y cada vez que cambie el código (renderer, servidor .NET, app)
 
 cd app
