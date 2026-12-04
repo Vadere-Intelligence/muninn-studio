@@ -355,7 +355,7 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean';
   stage: string;
   done: number;
   total: number;

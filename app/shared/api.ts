@@ -17,6 +17,7 @@ export const RPC_METHODS = [
   'media.songs',
   'media.waveform',
   'media.info',
+  'media.clean',
   'transition.list',
   'transition.setPrefs',
   'project.update',
@@ -206,6 +207,20 @@ export interface MuninnApi {
   saveRecording(bytes: ArrayBuffer): Promise<string>;
   /** Save dialog for a file of the given extension (`srt`, `wav`, `mp3`...). */
   pickSavePath(defaultName: string, extension: string, title: string): Promise<string | null>;
+  /** Shutting down or suspending when a long job ends, and keeping the computer awake while it works. */
+  power: {
+    /** Asks the OS to shut down or suspend. Resolves when the request is made (the machine may go down before). */
+    request(action: 'shutdown' | 'suspend'): Promise<void>;
+    /** Prevents (on) or allows (off) the computer to go to sleep while `reason` is working. */
+    keepAwake(reason: string, on: boolean): Promise<void>;
+  };
+  /** Small JSON files in the app data folder: the job queue and the measured export speeds. */
+  store: {
+    read(name: 'queue' | 'timings'): Promise<unknown>;
+    write(name: 'queue' | 'timings', value: unknown): Promise<void>;
+  };
+  /** Open dialog for an audio or video file (the «Limpiar un archivo» tool). */
+  pickMediaFile(): Promise<string | null>;
   recent: {
     list(): Promise<RecentProject[]>;
     add(entry: { path: string; name: string; cover?: string | null; seconds?: number | null }): Promise<void>;

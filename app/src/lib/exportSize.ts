@@ -7,6 +7,8 @@ export interface SizeRange {
   bytes: number;
   low: number;
   high: number;
+  /** Length of the film in seconds (what the time estimate multiplies). */
+  seconds?: number;
 }
 
 function unitOf(bytes: number): 'GB' | 'MB' {

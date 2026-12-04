@@ -292,6 +292,17 @@ public static class VideoFx
         return filters;
     }
 
+    /// <summary>The <c>hqdn3d</c> picture-noise filter of a level; null for off.</summary>
+    public static string? DenoiseFilter(DenoiseLevel level)
+    {
+        return level switch
+        {
+            DenoiseLevel.Light => "hqdn3d=2:1.5:3:2.5",
+            DenoiseLevel.Strong => "hqdn3d=5:4:8:6",
+            _ => null,
+        };
+    }
+
     public static int SmoothingFrames(StabilizeLevel level)
     {
         return level switch
@@ -362,14 +373,9 @@ public static class VideoFx
             filters.Add("unsharp=5:5:0.6:3:3:0.3");
         }
 
-        switch (edit.Denoise)
+        if (DenoiseFilter(edit.Denoise) is { } denoise)
         {
-            case DenoiseLevel.Light:
-                filters.Add("hqdn3d=2:1.5:3:2.5");
-                break;
-            case DenoiseLevel.Strong:
-                filters.Add("hqdn3d=5:4:8:6");
-                break;
+            filters.Add(denoise);
         }
 
         switch (((edit.Rotate % 360) + 360) % 360)

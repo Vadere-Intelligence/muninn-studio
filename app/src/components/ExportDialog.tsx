@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Disc3, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Disc3, ListPlus, Plus, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -10,6 +10,10 @@ import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { fileSize } from '@/lib/edit';
+import { timeText } from '@/lib/estimate';
+import { discInput, filmInput } from '@/lib/exportEstimate';
+import { useJobs, useKeepAwake } from '@/lib/jobs';
+import { PowerOption } from '@/components/PowerOption';
 import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
@@ -19,7 +23,7 @@ import { ExtrasPanel } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { useThemes } from '@/lib/themes';
-import { clock, songTitle } from '@/lib/format';
+import { baseName, clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply } from '@/lib/types';
@@ -103,6 +107,15 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
   // The size every choice would give, under its name; «Personalizado» follows the settings live.
   const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.map((p) => [p.id, settingsFor(p.id, custom)])), [custom]);
   const sizes = useSizeRanges(project, allSettings);
+  const jobs = useJobs();
+  const [hardware, setHardware] = useState(false);
+  useEffect(() => {
+    void window.muninn.appInfo().then((info) => setHardware(info.hw !== null));
+  }, []);
+  const timeOf = (id: ProfileId): string | null => {
+    const seconds = sizes[id]?.seconds;
+    return seconds && seconds > 0 ? timeText(jobs.estimate(filmInput(project, allSettings[id]!, seconds, hardware))) : null;
+  };
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const call = useRef<{ cancel: () => void } | null>(null);
@@ -143,7 +156,10 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const start = async (): Promise<void> => {
+  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true });
+
+  /** Puts the export in the queue with the settings as they are now; the film can be edited meanwhile. */
+  const enqueue = async (): Promise<void> => {
     if (limits && !limits.ok) {
       toast.error('Este equipo no puede hacer esta exportación', { description: limits.problems.join(' ') });
       return;
@@ -153,15 +169,38 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
       return;
     }
     const info = await window.muninn.appInfo();
+    const seconds = sizes[profile]?.seconds ?? 0;
+    jobs.enqueue({ kind: 'film', title: PROFILES.find((p) => p.id === profile)?.title ?? 'Película', detail: `${project.name || 'Mi película'} · ${baseName(out)}`, method: 'render.start', params: renderParams(out, info.hw), allow: [out], input: filmInput(project, settings, seconds, info.hw !== null) });
+    toast.success('Añadido a la cola', { action: { label: 'Ver la cola', onClick: () => jobs.setPanelOpen(true) } });
+    onClose();
+  };
+
+  const start = async (): Promise<void> => {
+    if (limits && !limits.ok) {
+      toast.error('Este equipo no puede hacer esta exportación', { description: limits.problems.join(' ') });
+      return;
+    }
+    if (jobs.running) {
+      toast('La cola está trabajando', { description: 'Añade esta exportación a la cola y se hará después.' });
+      return;
+    }
+    const out = await window.muninn.pickExportPath((project.name || 'Mi película') + suffixFor(profile), extensionOf(settings.format));
+    if (!out) {
+      return;
+    }
+    const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', { project, out, resolution: settings.resolution, hw: info.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true }, (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
     try {
       const r = await handle.promise;
-      setPhase({ name: 'done', path: r.videoPath, seconds: (Date.now() - started) / 1000 });
+      const took = (Date.now() - started) / 1000;
+      jobs.record(filmInput(project, settings, r.seconds, info.hw !== null), took);
+      setPhase({ name: 'done', path: r.videoPath, seconds: took });
+      jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e) || isCancelledError(e)) {
         setPhase({ name: 'config' });
@@ -210,6 +249,9 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
           <Button variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
+          <Button variant="secondary" onClick={() => void enqueue()}>
+            <ListPlus /> Añadir a la cola
+          </Button>
           <Button variant="primary" onClick={() => void start()}>
             Guardar película…
           </Button>
@@ -234,8 +276,9 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
                 <span className="block text-sm font-medium">{p.title}</span>
                 <span className="block text-xs text-muted-foreground">{p.hint}</span>
                 {sizes[p.id] ? (
-                  <span className="block text-xs tabular text-muted-foreground" data-testid={`size-${p.id}`}>
-                    {sizeRangeText(sizes[p.id]!)}
+                  <span className="flex flex-wrap gap-x-2 text-xs tabular text-muted-foreground">
+                    <span data-testid={`size-${p.id}`}>{sizeRangeText(sizes[p.id]!)}</span>
+                    {timeOf(p.id) ? <span data-testid={`time-${p.id}`}>· {timeOf(p.id)}</span> : null}
                   </span>
                 ) : null}
               </span>
@@ -294,6 +337,7 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
         </div>
       ) : null}
       {isVertical(settings.resolution) ? <p className="text-xs text-muted-foreground">Las fotos horizontales se ven enteras sobre un fondo borroso, y el zoom sigue a las caras.</p> : null}
+      <PowerOption className="border-t border-border pt-4" />
     </div>
     </PanelShell>
   );
@@ -373,7 +417,14 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
   }, [existingIso, phase.name, burning, step, hasMenu, setHeader]);
   useEffect(() => () => setHeader(null), [setHeader]);
 
+  const jobs = useJobs();
+  const [hardware, setHardware] = useState(false);
+  useEffect(() => {
+    void window.muninn.appInfo().then((info) => setHardware(info.hw !== null));
+  }, []);
   const filmsParam = React.useMemo(() => entries.map((e) => (e.path ? { path: e.path } : { project })), [project, entries]);
+  const discSeconds = estimate ? estimate.films.reduce((n, f) => n + f.seconds, 0) : 0;
+  const discTime = discSeconds > 0 ? timeText(jobs.estimate(discInput(project, format, discSeconds, hardware))) : null;
   const filmNames = entries.map((e) => (e.key === 'current' ? project.name : e.name));
 
   useEffect(() => {
@@ -414,7 +465,26 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       return next;
     });
 
+  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined });
+
+  /** Puts the disc in the queue as it is now (project and menu are copied), so the film can be edited while it waits. */
+  const enqueue = async (): Promise<void> => {
+    const out = await window.muninn.pickIsoPath(title || 'Mi película');
+    if (!out) {
+      return;
+    }
+    const info = await window.muninn.appInfo();
+    const names: Record<DiscFormatId, string> = { bd: 'Blu-ray', uhd: 'Blu-ray 4K', dvd: 'DVD', avchd: 'DVD en alta definición' };
+    jobs.enqueue({ kind: 'disc', title: names[format], detail: `${title || 'Mi película'} · ${baseName(out)}`, method: 'disc.start', params: discParams(out, info.hw), allow: [out], input: discInput(project, format, discSeconds, info.hw !== null) });
+    toast.success('Añadido a la cola', { action: { label: 'Ver la cola', onClick: () => jobs.setPanelOpen(true) } });
+    onClose();
+  };
+
   const start = async (): Promise<void> => {
+    if (jobs.running) {
+      toast('La cola está trabajando', { description: 'Añade el disco a la cola y se hará después.' });
+      return;
+    }
     const out = await window.muninn.pickIsoPath(title || 'Mi película');
     if (!out) {
       return;
@@ -422,7 +492,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'render', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ isoPath: string; problems: string[]; warnings: string[] }>('disc.start', { films: filmsParam, out, title, format, hw: info.hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined }, (p: ProgressEvent & { film?: number; films?: number }) => {
+    const handle = rpc<{ isoPath: string; problems: string[]; warnings: string[] }>('disc.start', discParams(out, info.hw), (p: ProgressEvent & { film?: number; films?: number }) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started, film: p.film, films: p.films });
     });
     call.current = handle;
@@ -431,7 +501,10 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       if (r.problems.length > 0) {
         setPhase({ name: 'error', message: `El disco se ha creado, pero la comprobación ha encontrado problemas: ${r.problems.join(' · ')}` });
       } else {
-        setPhase({ name: 'done', path: r.isoPath, seconds: (Date.now() - started) / 1000, extra: r.warnings });
+        const took = (Date.now() - started) / 1000;
+        jobs.record(discInput(project, format, discSeconds, info.hw !== null), took);
+        setPhase({ name: 'done', path: r.isoPath, seconds: took, extra: r.warnings });
+        jobs.afterDirect(true);
       }
     } catch (e) {
       if (isCancelled(e) || isCancelledError(e)) {
@@ -504,9 +577,12 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
       <PanelShell
         footer={
           <>
-            <span className="mr-auto text-xs text-muted-foreground">{estimate && estimate.fits && estimate.media ? `Ocupará unos ${fileSize(estimate.bytes)} · cabe en ${mediaName(estimate.media)}` : ''}</span>
+            <span className="mr-auto text-xs text-muted-foreground">{estimate && estimate.fits && estimate.media ? `Ocupará unos ${fileSize(estimate.bytes)} · cabe en ${mediaName(estimate.media)}${discTime ? ` · ${discTime}` : ''}` : ''}</span>
             <Button variant="ghost" onClick={() => setStep('config')}>
               Atrás
+            </Button>
+            <Button variant="secondary" disabled={!!estimate && !estimate.fits} onClick={() => void enqueue()}>
+              <ListPlus /> Añadir a la cola
             </Button>
             <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => void start()}>
               Crear el disco
@@ -538,9 +614,14 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
               Siguiente: el menú
             </Button>
           ) : (
-            <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => void start()}>
-              Crear el disco
-            </Button>
+            <>
+              <Button variant="secondary" disabled={!!estimate && !estimate.fits} onClick={() => void enqueue()}>
+                <ListPlus /> Añadir a la cola
+              </Button>
+              <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => void start()}>
+                Crear el disco
+              </Button>
+            </>
           )}
         </>
       }
@@ -596,6 +677,11 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
                 Ocupará unos <strong className="font-semibold tabular">{fileSize(estimate.bytes)}</strong>
                 {estimate.fits && estimate.media ? <> y cabe en <strong className="font-semibold">{mediaName(estimate.media)}</strong>.</> : <>. No cabe en ningún disco.</>}
               </p>
+              {discTime ? (
+                <p className="mt-1 text-xs text-muted-foreground tabular" data-testid="disc-time">
+                  {discTime}.
+                </p>
+              ) : null}
               {estimate.warnings.map((w) => (
                 <p key={w} className="mt-1 text-xs text-accent-text">
                   {w}
@@ -606,6 +692,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
             <span className="text-muted-foreground">No se ha podido calcular el tamaño.</span>
           )}
         </div>
+        <PowerOption className="border-t border-border pt-4" />
         {kind === 'bluray' ? (
           <Button variant="ghost" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))}>
             <Disc3 /> Grabar un disco que ya creaste antes
@@ -630,6 +717,7 @@ export function ExportDialog({ open, onOpenChange, project, playhead }: { open: 
   const close = (): void => onOpenChange(false);
   const wide = header?.wide === true;
   const inFlow = (header?.step ?? 1) > 1 || header?.hideTabs === true;
+  useKeepAwake('export', busy);
   useEffect(() => {
     markBusy('export', busy ? 'Se está creando un vídeo o un disco' : null);
     return () => markBusy('export', null);

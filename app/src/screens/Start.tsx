@@ -1,4 +1,4 @@
-import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
@@ -7,10 +7,12 @@ import { RecentCard } from '@/components/RecentProjects';
 import { DEFAULT_SETTINGS, SettingsPanel, type Settings } from '@/components/SettingsPanel';
 import { ThemePicker } from '@/components/ThemePicker';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { QueueButton } from '@/components/QueuePanel';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, plural } from '@/lib/format';
+import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
@@ -79,6 +81,7 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
 export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, onLibrary, onImport }: Props): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
+  const { setCleanOpen } = useJobs();
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const themes = useThemes();
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
@@ -235,6 +238,12 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               <Library /> Biblioteca
             </Button>
           </Tip>
+          <Tip label="Quitar ruido, estabilizar o igualar el volumen de un audio o un vídeo">
+            <Button variant="outline" onClick={() => setCleanOpen(true)}>
+              <Sparkles /> Limpiar archivo
+            </Button>
+          </Tip>
+          <QueueButton />
           <Tip label="Traer fotos de la cámara, el móvil o una tarjeta">
             <Button variant="outline" onClick={onImport}>
               <Camera /> Importar

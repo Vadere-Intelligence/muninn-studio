@@ -1,13 +1,17 @@
-import { CheckCircle2, Disc3, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Disc3, ListPlus, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
+import { PowerOption } from '@/components/PowerOption';
 import { gigabytes, mediaProblem, type Drive } from '@/lib/burn';
+import { timeText } from '@/lib/estimate';
+import { burnInput } from '@/lib/exportEstimate';
+import { useJobs } from '@/lib/jobs';
 import { elapsedText, PanelShell, remainingText } from '@/components/ExportShell';
-import { clock } from '@/lib/format';
+import { baseName, clock } from '@/lib/format';
 import { friendlyError } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
@@ -30,6 +34,7 @@ function gb(bytes: number): string {
 
 /** Burns the ISO that was just made onto a Blu-ray, with a media check, a speed choice, progress and a read-back check. */
 export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onClose: () => void; onBack: () => void; setBusy: (b: boolean) => void }): React.JSX.Element {
+  const jobs = useJobs();
   const [devices, setDevices] = useState<Devices | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -70,8 +75,24 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
   const problem = mediaProblem(drive, isoBytes);
   const noTool = devices !== null && !devices.tool && !devices.dryRun;
 
+  const burnTime = isoBytes ? timeText(jobs.estimate(burnInput(isoBytes, Number(speed)))) : null;
+
+  /** Puts the burn in the queue (it burns whatever disc is in that drive when its turn comes). */
+  const enqueue = (): void => {
+    if (!drive || !isoBytes) {
+      return;
+    }
+    jobs.enqueue({ kind: 'burn', title: 'Grabar el disco', detail: `${baseName(iso)} · ${drive.name}`, method: 'burn.start', params: { iso, device: drive.path, speed: Number(speed), verify: true }, allow: [], input: burnInput(isoBytes, Number(speed)) });
+    toast.success('Añadido a la cola', { action: { label: 'Ver la cola', onClick: () => jobs.setPanelOpen(true) } });
+    onClose();
+  };
+
   const start = async (): Promise<void> => {
     if (!drive) {
+      return;
+    }
+    if (jobs.running) {
+      toast('La cola está trabajando', { description: 'Añade la grabación a la cola y se hará después.' });
       return;
     }
     const started = Date.now();
@@ -84,8 +105,13 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
     call.current = handle;
     try {
       const r = await handle.promise;
-      setPhase({ name: 'done', seconds: (Date.now() - started) / 1000, verified: r.verified, dryRun: r.dryRun });
+      const took = (Date.now() - started) / 1000;
+      if (isoBytes && !r.dryRun) {
+        jobs.record(burnInput(isoBytes, Number(speed)), took);
+      }
+      setPhase({ name: 'done', seconds: took, verified: r.verified, dryRun: r.dryRun });
       toast.success(r.dryRun ? 'Grabación simulada terminada' : 'Disco grabado');
+      jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e)) {
         setPhase({ name: 'config' });
@@ -181,6 +207,9 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
           <Button variant="ghost" onClick={onBack}>
             Atrás
           </Button>
+          <Button variant="secondary" disabled={!drive || !!problem || noTool} onClick={enqueue}>
+            <ListPlus /> Añadir a la cola
+          </Button>
           <Button variant="primary" disabled={!drive || !!problem || noTool} onClick={() => void start()}>
             Grabar el disco
           </Button>
@@ -246,6 +275,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
           ) : (
             <p>
               La imagen ocupa <strong className="font-semibold tabular">{isoBytes ? gb(isoBytes) : '…'}</strong> y cabe en el disco.
+              {burnTime ? <span className="text-muted-foreground" data-testid="burn-time"> {burnTime}.</span> : null}
             </p>
           )}
         </div>
@@ -258,6 +288,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       </div>
 
       {devices?.dryRun ? <p className="text-xs text-accent-text">Modo de prueba: no se escribirá nada en ningún disco.</p> : null}
+      <PowerOption className="border-t border-border pt-4" />
 
     </div>
     </PanelShell>
