@@ -50,6 +50,25 @@ public sealed record Look
 
     public double? Dehaze { get; init; }
     public double? Denoise { get; init; }
+
+    /// <summary>Tone curve (master plus red, green, blue). The clip's own wins over the film's.</summary>
+    public ToneCurve? Curve { get; init; }
+
+    /// <summary>Colour mixer: hue, saturation and luminance of 8 colour bands, each -1..1 (adds up with the film's).</summary>
+    public HslMix? Hsl { get; init; }
+
+    /// <summary>Colour grading wheels for shadows, midtones, highlights and global.</summary>
+    public ColorGrading? Grading { get; init; }
+
+    /// <summary>-1..1, local contrast over a wide radius.</summary>
+    public double? Clarity { get; init; }
+
+    /// <summary>-1..1, local contrast over fine detail.</summary>
+    public double? Texture { get; init; }
+
+    /// <summary>Clip only: up to 8 local adjustments (linear gradient, radial gradient, brush) in picture coordinates.</summary>
+    public List<LocalMask>? Masks { get; init; }
+
     public double? Vignette { get; init; }
     public double? Grain { get; init; }
     public double? Glow { get; init; }
@@ -104,3 +123,107 @@ public sealed record Look
 
 /// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>
 public sealed record PlanLut(int Size, string Data);
+
+/// <summary>A point of a tone curve, both 0..1.</summary>
+public sealed record CurvePoint(double X, double Y);
+
+/// <summary>Tone curves, each a list of points sorted by x. Null or the identity does nothing.</summary>
+public sealed record ToneCurve
+{
+    public List<CurvePoint>? Master { get; init; }
+    public List<CurvePoint>? Red { get; init; }
+    public List<CurvePoint>? Green { get; init; }
+    public List<CurvePoint>? Blue { get; init; }
+}
+
+/// <summary>One colour band of the mixer: shifts of hue, saturation and luminance, each -1..1.</summary>
+public sealed record HslBand
+{
+    public double? H { get; init; }
+    public double? S { get; init; }
+    public double? L { get; init; }
+}
+
+/// <summary>The 8 bands of the colour mixer.</summary>
+public sealed record HslMix
+{
+    public HslBand? Red { get; init; }
+    public HslBand? Orange { get; init; }
+    public HslBand? Yellow { get; init; }
+    public HslBand? Green { get; init; }
+    public HslBand? Aqua { get; init; }
+    public HslBand? Blue { get; init; }
+    public HslBand? Purple { get; init; }
+    public HslBand? Magenta { get; init; }
+}
+
+/// <summary>A colour wheel: hue 0..360, saturation 0..1, luminance -1..1.</summary>
+public sealed record GradeWheel
+{
+    public double? Hue { get; init; }
+    public double? Sat { get; init; }
+    public double? Lum { get; init; }
+}
+
+public sealed record ColorGrading
+{
+    public GradeWheel? Shadows { get; init; }
+    public GradeWheel? Midtones { get; init; }
+    public GradeWheel? Highlights { get; init; }
+    public GradeWheel? Global { get; init; }
+
+    /// <summary>0..1, how far the three zones overlap (null: 0.5).</summary>
+    public double? Blending { get; init; }
+
+    /// <summary>-1..1, moves the boundary between shadows and highlights.</summary>
+    public double? Balance { get; init; }
+}
+
+/// <summary>What a local mask changes; same meaning as the global sliders of the same name.</summary>
+public sealed record LocalAdjust
+{
+    public double? Exposure { get; init; }
+    public double? Contrast { get; init; }
+    public double? Highlights { get; init; }
+    public double? Shadows { get; init; }
+    public double? Warmth { get; init; }
+    public double? Tint { get; init; }
+    public double? Saturation { get; init; }
+    public double? Clarity { get; init; }
+    public double? Sharpen { get; init; }
+    public double? Dehaze { get; init; }
+}
+
+/// <summary>One brush stroke: diameter as a fraction of the picture height, centre points in the upright picture (0..1, top-left).</summary>
+public sealed record BrushStroke
+{
+    public bool? Erase { get; init; }
+    public double Size { get; init; }
+    public double? Feather { get; init; }
+    public double? Flow { get; init; }
+    public List<CurvePoint> Points { get; init; } = [];
+}
+
+/// <summary>
+/// A local adjustment: <c>linear</c> (full at x0,y0, gone at x1,y1), <c>radial</c> (centre cx,cy, half sizes rx,ry as fractions of the width / height,
+/// angle in degrees, feather 0..1) or <c>brush</c> (vector strokes). All in picture coordinates, so it follows crops, turns and any output size.
+/// </summary>
+public sealed record LocalMask
+{
+    public string Id { get; init; } = "";
+    public string Kind { get; init; } = "linear";
+    public bool? Enabled { get; init; }
+    public bool? Invert { get; init; }
+    public double? X0 { get; init; }
+    public double? Y0 { get; init; }
+    public double? X1 { get; init; }
+    public double? Y1 { get; init; }
+    public double? Cx { get; init; }
+    public double? Cy { get; init; }
+    public double? Rx { get; init; }
+    public double? Ry { get; init; }
+    public double? Angle { get; init; }
+    public double? Feather { get; init; }
+    public List<BrushStroke>? Strokes { get; init; }
+    public LocalAdjust? Adjust { get; init; }
+}
