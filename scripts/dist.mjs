@@ -1,10 +1,11 @@
 // Builds the installer of the OS it runs on (Linux AppImage, Windows NSIS, macOS dmg): renderer bundle, self-contained .NET server, the app, then electron-builder.
-// Heavy external parts (ffmpeg, AI models, CUDA libraries, OpenBDAuth, tsMuxeR) are NOT inside: the app finds them on the machine
-// (see the first-run check). Output: out/dist/Muninn-<version>-x86_64.AppImage
+// Linux: heavy external parts (ffmpeg, AI models, CUDA libraries, OpenBDAuth, tsMuxeR) are NOT inside: the app finds them on the machine
+// (see the first-run check). Windows: ffmpeg, tsMuxeR, Piper, whisper-cli and OpenBDAuth (+ its own Python) are downloaded pinned and bundled (scripts/win-deps.json). Output: out/dist/Muninn-<version>-x86_64.AppImage
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchWindowsDeps } from './win-deps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'out', 'dist');
@@ -53,7 +54,11 @@ mkdirSync(path.join(stage, 'tools'), { recursive: true });
 cpSync(path.join(root, 'tools', 'stitch'), path.join(stage, 'tools', 'stitch'), { recursive: true });
 const fonts = path.join(stage, 'fonts');
 mkdirSync(fonts, { recursive: true });
-for (const f of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
+if (process.platform === 'win32') {
+  // Windows: pinned downloads (ffmpeg, tsMuxeR, Piper, whisper-cli, OpenBDAuth + its Python, Noto fonts) listed with their SHA-256 in scripts/win-deps.json.
+  await fetchWindowsDeps(root, stage);
+}
+for (const f of process.platform === 'win32' ? [] : ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
   // Font folders per OS: the Windows/macOS ports add theirs (or bundle the fonts in the repository).
   const src = ['/usr/share/fonts/noto', '/usr/share/fonts/truetype/noto', ...(process.env.MUNINN_FONT_SOURCES ?? '').split(path.delimiter).filter(Boolean)].map((d) => path.join(d, f)).find(existsSync);
   if (src) {

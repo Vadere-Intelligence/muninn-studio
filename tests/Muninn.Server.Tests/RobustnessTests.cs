@@ -45,7 +45,19 @@ public sealed class RobustnessTests : IDisposable
             Chmod(dir, "755");
         }
 
-        Directory.Delete(_dir, true);
+        // A background ffmpeg that was cancelled with the test can still hold a .part file for a moment; Windows will not delete an open file.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(_dir, true);
+                return;
+            }
+            catch (IOException) when (attempt < 40)
+            {
+                Thread.Sleep(250);
+            }
+        }
     }
 
     private static void Run(string tool, params string[] args)
@@ -346,7 +358,8 @@ public sealed class RobustnessTests : IDisposable
         ProjectOf((photo, ClipKind.Photo), (outside, ClipKind.Photo)).Save(path);
         var text = File.ReadAllText(path);
         Assert.Contains("\"./fotos/a.jpg\"", text, StringComparison.Ordinal);
-        Assert.Contains(outside, text, StringComparison.Ordinal);
+        // Paths outside the project folder stay absolute (JSON-escaped, so backslashes are doubled on Windows).
+        Assert.Contains(System.Text.Json.JsonSerializer.Serialize(outside), text, StringComparison.Ordinal);
 
         var elsewhere = Path.Combine(_dir, "disco-externo", "viaje");
         Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)!);
@@ -494,9 +507,9 @@ public sealed class RobustnessTests : IDisposable
         var tooLong = await Call("render.start", new JsonObject { ["project"] = ProjectNode(project), ["out"] = Path.Combine(_dir, "out", longName) });
         Assert.Equal("name-too-long", ErrorCode(tooLong));
 
-        if (Environment.UserName == "root")
+        if (Environment.UserName == "root" || OperatingSystem.IsWindows())
         {
-            return; // root writes anywhere
+            return; // root writes anywhere; Windows has no POSIX modes to take the write right away
         }
 
         var ro = Path.Combine(_dir, "ro-out");

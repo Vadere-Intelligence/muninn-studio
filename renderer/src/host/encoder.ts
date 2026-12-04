@@ -21,7 +21,7 @@ export function findVaapiDevice(): string {
 }
 
 /** Quality offsets: `crf` is the x264-equivalent quality; HEVC reaches it with a higher number (and about half the bitrate). */
-const HEVC_OFFSET = { software: 4, nvenc: 5, vaapi: 6 } as const;
+const HEVC_OFFSET = { software: 4, nvenc: 5, vaapi: 6, qsv: 5, amf: 5 } as const;
 
 /**
  * HDR10: the film is graded in SDR (sRGB / BT.709), so it is mapped the way ITU-R BT.2408 says: linear light with the diffuse white of the SDR
@@ -69,6 +69,19 @@ export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefine
     if (hdr) {
       args.push('-profile:v', 'main10');
     }
+  } else if (hw === 'qsv') {
+    // Intel Quick Sync (Windows, also Linux with oneVPL): ICQ rate control, frames go in as system-memory surfaces.
+    args.push('-vf', `${convert},format=${hdr ? 'p010le' : 'nv12'}`, '-c:v', hevc ? 'hevc_qsv' : 'h264_qsv', '-preset', 'medium', '-global_quality', String(crf + (hevc ? HEVC_OFFSET.qsv : 2)));
+    if (hdr) {
+      args.push('-profile:v', 'main10');
+    }
+  } else if (hw === 'amf') {
+    // AMD AMF (Windows): constant quantiser, balanced preset.
+    const qp = String(crf + (hevc ? HEVC_OFFSET.amf : 2));
+    args.push('-vf', `${convert},format=${hdr ? 'p010le' : 'nv12'}`, '-c:v', hevc ? 'hevc_amf' : 'h264_amf', '-quality', 'balanced', '-rc', 'cqp', '-qp_i', qp, '-qp_p', qp);
+    if (hdr) {
+      args.push('-profile:v', 'main10');
+    }
   } else if (hw === undefined || hw === '') {
     args.push('-vf', `${convert},format=${sw}`);
     if (hevc) {
@@ -77,7 +90,7 @@ export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefine
       args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf));
     }
   } else {
-    throw new Error(`Unknown --hw '${hw}' (use vaapi or nvenc)`);
+    throw new Error(`Unknown --hw '${hw}' (use vaapi, nvenc, qsv or amf)`);
   }
   if (hevc) {
     // Apple players and most TVs only open HEVC in MP4 with the hvc1 tag.

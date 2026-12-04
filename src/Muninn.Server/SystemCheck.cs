@@ -32,6 +32,12 @@ public interface ISystemProbe
     string? HardwareEncoder();
 
     BurnTools BurnTools();
+
+    /// <summary>True when dvdauthor and friends are installed (optional everywhere; on Windows there is no build, so DVDs with menus are Linux and macOS only).</summary>
+    bool DvdToolsFound()
+    {
+        return Muninn.Disc.DvdTools.TryLocate() is not null;
+    }
 }
 
 public static class SystemCheck
@@ -67,7 +73,7 @@ public static class SystemCheck
             missing.Count == 0 ? null : "Copia aquí la carpeta de modelos o indica su sitio con la variable MUNINN_MODELS. Cómo crearlos: tools/export-models/MODELS.md"));
 
         var hardware = encoder.GetAwaiter().GetResult();
-        items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware == "nvenc" ? "NVIDIA (NVENC)" : "Intel / AMD (VAAPI)", hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
+        items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware switch { "nvenc" => "NVIDIA (NVENC)", "qsv" => "Intel (Quick Sync)", "amf" => "AMD (AMF)", _ => "Intel / AMD (VAAPI)" }, hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
         var cuda = probe.CudaLibrariesFound();
         items.Add(new CheckItem("gpu-ai", "Tarjeta gráfica para la IA (CUDA)", false, cuda, cuda ? "Encontrada" : "No se han encontrado; el análisis irá por el procesador.", cuda ? null : "Opcional. Indica su carpeta con la variable MUNINN_CUDA_LIBS."));
         var geo = probe.GeoNamesFound();
@@ -76,8 +82,8 @@ public static class SystemCheck
 
         var disc = probe.DiscToolsProblem();
         items.Add(new CheckItem("disc-tools", "Crear discos Blu-ray", false, disc is null, disc ?? "Listo", disc is null ? null : "Opcional. Indica la carpeta de las herramientas con MUNINN_TOOLS (OpenBDAuth y tsMuxeR)."));
-        var dvd = Muninn.Disc.DvdTools.TryLocate();
-        items.Add(new CheckItem("dvd-tools", "Crear DVD con menús (dvdauthor)", false, dvd is not null, dvd is null ? "No está instalado." : "Listo", dvd is null ? "Opcional. " + Muninn.Disc.DvdTools.InstallHint : null));
+        var dvd = probe.DvdToolsFound();
+        items.Add(new CheckItem("dvd-tools", "Crear DVD con menús (dvdauthor)", false, dvd, dvd ? "Listo" : "No está instalado.", dvd ? null : "Opcional. " + Muninn.Disc.DvdTools.InstallHint));
         var burn = probe.BurnTools();
         items.Add(new CheckItem("burn", "Grabar discos desde Muninn", false, burn.Preferred is not null, burn.Preferred is null ? "No hay programa de grabación." : burn.Preferred, burn.Preferred is null ? $"Opcional. Instala uno con: {BurnTools.InstallHint}" : null));
         return items;

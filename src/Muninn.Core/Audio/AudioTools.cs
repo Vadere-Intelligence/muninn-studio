@@ -54,9 +54,15 @@ public static class AudioTools
             return null;
         }
 
-        var libs = Environment.GetEnvironmentVariable("MUNINN_CUDA_LIBS") ?? Path.Combine(Root(), "cuda13-root", "lib");
-        var path = string.Join(Path.PathSeparator, new[] { dir, libs, Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") }.Where(p => !string.IsNullOrEmpty(p)));
-        return (exe, new Dictionary<string, string> { ["LD_LIBRARY_PATH"] = path });
+        // Windows finds the CUDA DLLs through PATH (the toolkit installer sets CUDA_PATH); Linux through LD_LIBRARY_PATH.
+        var windows = OperatingSystem.IsWindows();
+        var key = windows ? "PATH" : "LD_LIBRARY_PATH";
+        var defaultLibs = windows
+            ? (Environment.GetEnvironmentVariable("CUDA_PATH") is { Length: > 0 } cuda ? Path.Combine(cuda, "bin") : null)
+            : Path.Combine(Root(), "cuda13-root", "lib");
+        var libs = Environment.GetEnvironmentVariable("MUNINN_CUDA_LIBS") ?? defaultLibs;
+        var path = string.Join(Path.PathSeparator, new[] { dir, libs, Environment.GetEnvironmentVariable(key) }.Where(p => !string.IsNullOrEmpty(p)));
+        return (exe, new Dictionary<string, string> { [key] = path });
     }
 
     /// <summary>A Whisper model file (<c>ggml-small.bin</c>, <c>ggml-medium.bin</c>, <c>ggml-base.bin</c>), null when it is not installed.</summary>

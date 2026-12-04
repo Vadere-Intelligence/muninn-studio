@@ -59,10 +59,11 @@ public class RenderRobustnessTests
     [Fact]
     public void PartPathIsUniqueBesideTheTargetAndKeepsTheExtension()
     {
-        var a = RenderPipeline.PartPath("/out/film.mkv");
-        var b = RenderPipeline.PartPath("/out/film.mkv");
+        var target = Path.Combine(Path.GetTempPath(), "out", "film.mkv");
+        var a = RenderPipeline.PartPath(target);
+        var b = RenderPipeline.PartPath(target);
         Assert.NotEqual(a, b);
-        Assert.Equal("/out", Path.GetDirectoryName(a));
+        Assert.Equal(Path.GetDirectoryName(target), Path.GetDirectoryName(a));
         Assert.EndsWith(".part.mkv", a);
         Assert.StartsWith("film.", Path.GetFileName(a));
     }

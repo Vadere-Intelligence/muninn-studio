@@ -268,15 +268,24 @@ public sealed class LibraryTests : IDisposable
         Card("media", "KINGSTON", "DCIM/Camera/a.jpg");
         Card("media", "BACKUP", "documents/a.txt");
         Card("media", "CAMCORDER", "PRIVATE/AVCHD/BDMV/STREAM/00001.MTS");
-        Card("gvfs", "mtp:host=SAMSUNG_SAMSUNG_Android_RF8N31", "Almacenamiento interno/DCIM/Camera/20250501.jpg");
+        // A folder named "mtp:host=..." (how gvfs mounts a phone) cannot exist on Windows.
+        var phones = !OperatingSystem.IsWindows();
+        if (phones)
+        {
+            Card("gvfs", "mtp:host=SAMSUNG_SAMSUNG_Android_RF8N31", "Almacenamiento interno/DCIM/Camera/20250501.jpg");
+        }
+
         var devices = CameraImport.Detect(new[] { Path.Combine(_dir, "media"), Path.Combine(_dir, "gvfs"), Path.Combine(_dir, "nothing-here") }, "");
-        Assert.Equal(4, devices.Count);
+        Assert.Equal(phones ? 4 : 3, devices.Count);
         Assert.Equal("camera", devices.Single(d => d.Name == "EOS_DIGITAL").Kind);
         Assert.Equal("card", devices.Single(d => d.Name == "KINGSTON").Kind);
         Assert.Equal("camera", devices.Single(d => d.Name == "CAMCORDER").Kind);
-        var phone = devices.Single(d => d.Kind == "phone");
-        Assert.Equal("SAMSUNG Android", phone.Name);
-        Assert.EndsWith("DCIM", phone.Path);
+        if (phones)
+        {
+            var phone = devices.Single(d => d.Kind == "phone");
+            Assert.Equal("SAMSUNG Android", phone.Name);
+            Assert.EndsWith("DCIM", phone.Path);
+        }
         Assert.DoesNotContain(devices, d => d.Name == "BACKUP");
     }
 

@@ -310,7 +310,7 @@ public class LeftoversTests
 
     // ---- Whisper on the graphics card ----
 
-    [Fact]
+    [UnixFact]
     public async Task WhisperFallsBackToTheCpuWhenTheGraphicsCardRunFails()
     {
         var dir = Path.Combine(Path.GetTempPath(), "muninn-whisper-" + Guid.NewGuid().ToString("N")[..8]);
@@ -364,13 +364,14 @@ public class LeftoversTests
         {
             Environment.SetEnvironmentVariable("MUNINN_WHISPER_CUDA", dir);
             Environment.SetEnvironmentVariable("MUNINN_WHISPER_GPU", null);
-            Environment.SetEnvironmentVariable("MUNINN_CUDA_LIBS", "/cuda/lib");
+            var cudaLibs = Path.Combine(Path.GetTempPath(), "cuda-lib");
+            Environment.SetEnvironmentVariable("MUNINN_CUDA_LIBS", cudaLibs);
             Assert.Null(AudioTools.WhisperGpu());
 
-            File.WriteAllText(Path.Combine(dir, "whisper-cli"), "x");
+            File.WriteAllText(Path.Combine(dir, "whisper-cli" + Muninn.Core.Platforms.Platform.ExeSuffix), "x");
             var found = AudioTools.WhisperGpu()!.Value;
-            Assert.Equal(Path.Combine(dir, "whisper-cli"), found.Executable);
-            Assert.StartsWith($"{dir}:/cuda/lib", found.Environment["LD_LIBRARY_PATH"], StringComparison.Ordinal);
+            Assert.Equal(Path.Combine(dir, "whisper-cli" + Muninn.Core.Platforms.Platform.ExeSuffix), found.Executable);
+            Assert.StartsWith($"{dir}{Path.PathSeparator}{cudaLibs}", found.Environment[OperatingSystem.IsWindows() ? "PATH" : "LD_LIBRARY_PATH"], StringComparison.Ordinal);
 
             Environment.SetEnvironmentVariable("MUNINN_WHISPER_GPU", "0");
             Assert.Null(AudioTools.WhisperGpu());

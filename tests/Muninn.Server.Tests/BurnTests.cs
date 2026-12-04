@@ -179,7 +179,7 @@ public sealed class BurnTests : IDisposable
         Assert.Same(drive.Media, UdevParser.WithRealCapacity(drive.Media!, "nothing useful"));
     }
 
-    [Fact]
+    [UnixFact]
     public void ServiceReadsTheRealCapacityThroughTheMediaInfoReader()
     {
         var iso = Path.Combine(_dir, "big.iso");

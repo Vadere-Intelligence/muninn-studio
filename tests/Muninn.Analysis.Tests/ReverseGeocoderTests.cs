@@ -90,7 +90,7 @@ public class ReverseGeocoderTests
         {
             Photos = { new PhotoEntry { Id = "p1", Path = "/m/a.jpg", Include = true, Place = new PlaceDto { Name = "Gijón", Region = "Asturias", Country = "ES" } } },
         };
-        var meta = DirectorBridge.ToInsights(doc).Meta("/m/a.jpg");
+        var meta = DirectorBridge.ToInsights(doc).Meta(Path.GetFullPath("/m/a.jpg"));
         Assert.Equal("Gijón", meta!.Place!.Name);
         Assert.Equal("Asturias", meta.Place.Region);
     }

@@ -86,7 +86,7 @@ public sealed class VideoToolsTests
     {
         var clip = VideoClip(new VideoEdit { Stabilize = level });
         var filter = VideoNormalizer.BuildFilter(clip, Out720, new VideoPrep(false, "/cache/stabilize/ab12.trf"));
-        Assert.Contains($"vidstabtransform=input=/cache/stabilize/ab12.trf:smoothing={smoothing}", filter, StringComparison.Ordinal);
+        Assert.Contains($"vidstabtransform=input={VideoFx.EscapeFilterPath("/cache/stabilize/ab12.trf")}:smoothing={smoothing}", filter, StringComparison.Ordinal);
         Assert.Contains("unsharp=", filter, StringComparison.Ordinal);
         Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(clip, Out720), StringComparison.Ordinal);
     }
