@@ -12,7 +12,10 @@ public interface IPhotoEraser
     bool Available { get; }
 
     /// <summary>The photo with every removal filled in, at the same size. Cached by the implementation.</summary>
-    Task<NormalizedAsset> EraseAsync(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir, CancellationToken ct);
+    Task<NormalizedAsset> EraseAsync(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir, CancellationToken ct, Action<double>? progress = null);
+
+    /// <summary>True when the diffusion engine of "Calidad alta" is installed.</summary>
+    bool HighQualityAvailable => false;
 }
 
 /// <summary>Which removals of a clip count, and the key that says "same removals".</summary>
@@ -24,7 +27,7 @@ public static class ErasePolicy
     /// <summary>Mask area (fraction of the photo) above which the result rarely looks natural.</summary>
     public const double BigMask = 0.35;
 
-    private const string Version = "er1";
+    private const string Version = "er2";
 
     public static IReadOnlyList<EraseOp> Active(Clip clip)
     {
@@ -35,6 +38,9 @@ public static class ErasePolicy
 
         return ops.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.MaskHeight > 0 && o.Mask.Length > 0).ToList();
     }
+
+    /// <summary>True when the removal asks for the diffusion engine ("Calidad alta").</summary>
+    public static bool IsHigh(EraseOp op) => string.Equals(op.Quality, "high", StringComparison.OrdinalIgnoreCase);
 
     public static bool Wants(Clip clip) => Active(clip).Count > 0;
 
@@ -50,6 +56,10 @@ public static class ErasePolicy
         foreach (var o in removals)
         {
             text.Append('|').Append(o.MaskWidth).Append('x').Append(o.MaskHeight).Append(':').Append(o.Mask).Append(':').Append((o.Grow ?? DefaultGrow).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            if (IsHigh(o))
+            {
+                text.Append(":hq").Append(o.Seed ?? 0);
+            }
         }
 
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];

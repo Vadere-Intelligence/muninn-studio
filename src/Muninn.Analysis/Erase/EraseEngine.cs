@@ -23,6 +23,9 @@ public sealed record EraseSettings
     /// <summary>Shift the filled colours so they meet the colours just outside the hole.</summary>
     public bool MatchColour { get; init; } = true;
 
+    /// <summary>Copy the fine texture of the surroundings into the filled area (see <see cref="TextureTransfer"/>): crisp brick, stucco and pavement instead of a soft fill.</summary>
+    public bool TransferTexture { get; init; } = true;
+
     /// <summary>Add noise to the filled area so its grain matches the photo's.</summary>
     public bool MatchGrain { get; init; } = true;
 }
@@ -35,16 +38,16 @@ public sealed record EraseSettings
 public static class EraseEngine
 {
     /// <summary>Returns the photo with every masked pixel filled. <paramref name="mask"/> is the final (already grown) mask, one byte per pixel.</summary>
-    public static RgbImage Fill(RgbImage image, byte[] mask, IInpainter inpainter, EraseSettings settings, CancellationToken ct = default)
+    public static RgbImage Fill(RgbImage image, byte[] mask, IInpainter inpainter, EraseSettings settings, CancellationToken ct = default, Action<int, int>? onWindow = null)
     {
         var w = image.Width;
         var h = image.Height;
         var work = (byte[])image.Data.Clone();
         var pending = (byte[])mask.Clone();
         var minPixels = Math.Max(4, (int)(w * (long)h / 200000));
+        var windows = new List<CropWindow>();
         foreach (var component in MaskOps.Components(mask, w, h, minPixels))
         {
-            ct.ThrowIfCancellationRequested();
             if (MaskOps.Bounds(component, w, h) is not { } box)
             {
                 continue;
@@ -52,9 +55,15 @@ public static class EraseEngine
 
             foreach (var piece in Pieces(box, settings, w, h))
             {
-                var window = CropWindow.Around(piece.X0, piece.Y0, piece.X1, piece.Y1, w, h, settings.Context, settings.MinSide);
-                FillWindow(work, w, h, pending, window, inpainter, settings, ct);
+                windows.Add(CropWindow.Around(piece.X0, piece.Y0, piece.X1, piece.Y1, w, h, settings.Context, settings.MinSide));
             }
+        }
+
+        for (var i = 0; i < windows.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            onWindow?.Invoke(i, windows.Count);
+            FillWindow(work, w, h, pending, windows[i], inpainter, settings, ct);
         }
 
         return new RgbImage(w, h, work) { OriginalWidth = image.OriginalWidth, OriginalHeight = image.OriginalHeight };
@@ -133,6 +142,11 @@ public static class EraseEngine
         if (settings.MatchColour)
         {
             MatchColour(original, fill, hole, insideDistance, outsideDistance, side);
+        }
+
+        if (settings.TransferTexture)
+        {
+            TextureTransfer.Apply(original, fill, hole, side, n, (window.X * 31) + window.Y + 5, ct);
         }
 
         if (settings.MatchGrain)

@@ -9,7 +9,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
 import { thumbnail } from '@/lib/media';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 
 /** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
 export const BIG_MASK = 0.35;
@@ -19,7 +19,25 @@ const DRAG_PIXELS = 8;
 export interface EraseInfo {
   fill: boolean;
   select: boolean;
+  /** The diffusion model of "Calidad alta" is installed. */
+  high?: boolean;
 }
+
+export type Quality = 'standard' | 'high';
+
+interface Variant {
+  seed: number;
+  after: string;
+  seconds: number;
+}
+
+/** True when the high quality engine should be offered up front: it is installed and the selection is a big area (LaMa smears those). */
+export function suggestHigh(coverage: number, high: boolean | undefined): boolean {
+  return high === true && coverage > BIG_MASK;
+}
+
+/** "35 %" for a 0..1 fraction. */
+export const percentText = (f: number): string => `${Math.round(Math.min(1, Math.max(0, f)) * 100)} %`;
 
 interface Selection {
   points: ErasePoint[];
@@ -54,7 +72,7 @@ export function newRemovalId(): string {
 }
 
 /** The removal that a finished selection becomes (mask for the export, clicks and strokes to reopen it). */
-export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'height' | 'mask'>, grow: number): EraseOp {
+export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'height' | 'mask'>, grow: number, quality: Quality = 'standard', seed = 0): EraseOp {
   return {
     id: newRemovalId(),
     maskWidth: reply.width,
@@ -64,6 +82,8 @@ export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'heig
     points: sel.points.length > 0 ? sel.points : null,
     box: sel.box,
     strokes: sel.strokes.length > 0 ? sel.strokes : null,
+    quality: quality === 'high' ? 'high' : null,
+    seed: quality === 'high' ? seed : null,
   };
 }
 
@@ -122,6 +142,12 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const [pair, setPair] = useState<RestorePair | null>(null);
   const [busy, setBusy] = useState<'select' | 'fill' | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [quality, setQuality] = useState<Quality>('standard');
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [seed, setSeed] = useState(0);
+  const [fraction, setFraction] = useState(0);
+  const touchedQuality = useRef(false);
+  const running = useRef<CallHandle<unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
@@ -135,6 +161,12 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       alive = false;
     };
   }, [source]);
+  useEffect(() => {
+    // A big area: offer the slow, better engine up front (unless the user already chose).
+    if (reply && !touchedQuality.current) {
+      setQuality(suggestHigh(reply.coverage, info?.high) ? 'high' : 'standard');
+    }
+  }, [reply, info?.high]);
   useEffect(() => {
     if (!busy) {
       return;
@@ -150,6 +182,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       const mine = ++ticket.current;
       setSel(next);
       setPair(null);
+      setVariants([]);
       setError(null);
       if (next.points.length === 0 && !next.box && next.strokes.length === 0) {
         setReply(null);
@@ -259,18 +292,40 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     }
     setBusy('fill');
     setError(null);
+    setFraction(0);
     try {
-      const op = buildOp(sel, reply, grow);
-      const r = await rpc<{ before: string; after: string; seconds: number }>('erase.preview', { source, removals: [...ops, op] }).promise;
-      setPair({ before: r.before, after: r.after, faces: 0, seconds: r.seconds });
+      if (quality === 'high' && info?.high) {
+        const op = buildOp(sel, reply, grow, 'high', 0);
+        const call = rpc<{ before: string; variants: Variant[] }>('erase.variants', { source, removals: [...ops, op], opId: op.id, count: 3 }, (p) => setFraction(p.done / Math.max(1, p.total)));
+        running.current = call;
+        const r = await call.promise;
+        const first = r.variants[0];
+        if (first) {
+          setVariants(r.variants);
+          setSeed(first.seed);
+          setPair({ before: r.before, after: first.after, faces: 0, seconds: r.variants.reduce((s, v) => s + v.seconds, 0) });
+        }
+      } else {
+        const op = buildOp(sel, reply, grow);
+        const r = await rpc<{ before: string; after: string; seconds: number }>('erase.preview', { source, removals: [...ops, op] }).promise;
+        setPair({ before: r.before, after: r.after, faces: 0, seconds: r.seconds });
+      }
     } catch (e) {
-      setError(friendlyError(e));
+      if (!isCancelled(e)) {
+        setError(friendlyError(e));
+      }
     } finally {
+      running.current = null;
       setBusy(null);
     }
   };
+  const pickVariant = (v: Variant): void => {
+    setSeed(v.seed);
+    setPair((p) => (p ? { ...p, after: v.after } : p));
+  };
 
   const hasSelection = (reply?.coverage ?? 0) > 0;
+  const hasSelectionNow = hasSelection;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title="Borrar objetos" description="Quita personas, coches u objetos que sobran de la foto." className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
@@ -284,6 +339,25 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               <p className="text-xs text-muted-foreground" data-testid="erase-result">
                 Hecho{pair.seconds > 0 ? ` en ${secondsText(pair.seconds)}` : ''}. Se aplica igual al exportar.
               </p>
+              {variants.length > 1 ? (
+                <div className="flex items-center gap-2" data-testid="erase-variants" role="radiogroup" aria-label="Variantes">
+                  <span className="text-xs text-muted-foreground">Elige la que mejor quede:</span>
+                  {variants.map((v, i) => (
+                    <button
+                      key={v.seed}
+                      type="button"
+                      role="radio"
+                      aria-checked={v.seed === seed}
+                      aria-label={`Variante ${i + 1}`}
+                      className={`h-14 overflow-hidden rounded-md ring-2 ${v.seed === seed ? 'ring-accent' : 'ring-border'}`}
+                      onClick={() => pickVariant(v)}
+                      data-testid={`erase-variant-${i}`}
+                    >
+                      <img src={fileUrl(v.after)} alt="" draggable={false} className="h-full w-auto" />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="relative grid h-[min(56vh,540px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
@@ -312,7 +386,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               </div>
               {busy ? (
                 <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-progress">
-                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? 'Quitando el objeto' : 'Buscando el objeto'}… {secondsText(elapsed)}
+                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? `Quitando el objeto en calidad alta… ${percentText(fraction)}` : 'Quitando el objeto…') : 'Buscando el objeto…'} {secondsText(elapsed)}
                 </span>
               ) : null}
             </div>
@@ -348,6 +422,20 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 <Slider aria-label="Margen alrededor del objeto" min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
                 <span className="text-right text-xs tabular">{grow}</span>
               </div>
+              {info?.high && hasSelectionNow ? (
+                <Segmented<Quality>
+                  label="Calidad"
+                  value={quality}
+                  onChange={(q) => {
+                    touchedQuality.current = true;
+                    setQuality(q);
+                  }}
+                  options={[
+                    { value: 'standard', label: 'Estándar' },
+                    { value: 'high', label: 'Alta (más lento)' },
+                  ]}
+                />
+              ) : null}
             </div>
           ) : null}
 
@@ -367,6 +455,11 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               </Button>
             ) : null}
             <span className="ml-auto" />
+            {busy === 'fill' ? (
+              <Button variant="secondary" className="h-9" onClick={() => running.current?.cancel()} disabled={!running.current} data-testid="erase-cancel">
+                Parar
+              </Button>
+            ) : null}
             <Button variant="secondary" className="h-9" onClick={onClose}>
               Cancelar
             </Button>
@@ -379,7 +472,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 className="h-9"
                 onClick={() => {
                   if (reply) {
-                    onDone(buildOp(sel, reply, grow));
+                    onDone(buildOp(sel, reply, grow, pair && variants.length > 0 ? 'high' : quality === 'high' && info?.high ? 'high' : 'standard', seed));
                   }
                   onClose();
                 }}

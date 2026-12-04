@@ -24,9 +24,13 @@ public static class EraseCommand
         var maskOut = new Option<string?>("--mask-out") { Description = "Also write the mask (PNG) here." };
         var noGrain = new Option<bool>("--no-grain") { Description = "Do not match the grain." };
         var noColour = new Option<bool>("--no-colour") { Description = "Do not match the colour." };
+        var noTexture = new Option<bool>("--no-texture") { Description = "Do not copy the surroundings' fine texture into the fill." };
+        var maskIn = new Option<string?>("--mask-in") { Description = "Use this mask (white = remove, any size) instead of the SAM 2 selection." };
+        var hq = new Option<bool>("--hq") { Description = "High quality: Stable Diffusion inpainting instead of LaMa (slower, needs the optional models)." };
+        var seed = new Option<int>("--seed") { Description = "Variant of the high quality fill.", DefaultValueFactory = _ => 0 };
         var cmd = new Command("erase", "Remove objects from a photo: SAM 2 finds the object from your clicks, LaMa fills the hole.");
         cmd.Arguments.Add(photo);
-        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour })
+        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour, noTexture, maskIn, hq, seed })
         {
             cmd.Options.Add(o);
         }
@@ -50,22 +54,39 @@ public static class EraseCommand
             }
 
             var watch = Stopwatch.StartNew();
-            var sam = new Sam2Segmenter();
-            var brush = new List<EraseStroke>();
-            foreach (var st in parse.GetValue(strokes) ?? Array.Empty<string>())
+            var image = ImageLoader.Load(path, parse.GetValue(size));
+            byte[] full;
+            if (parse.GetValue(maskIn) is { } mi)
             {
-                var add = !st.StartsWith('-');
-                var parts = st.TrimStart('-').Split('@');
-                var radius = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0.004;
-                var pts = parts[0].Split(';').Select(q => q.Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList();
-                brush.Add(new EraseStroke(pts, radius, add));
+                var drawn = ImageLoader.Load(mi, 16384);
+                var raw = new byte[drawn.Width * drawn.Height];
+                for (var i = 0; i < raw.Length; i++)
+                {
+                    raw[i] = drawn.Data[i * 3] > 127 ? (byte)1 : (byte)0;
+                }
+
+                var sized = MaskOps.Resize(raw, drawn.Width, drawn.Height, image.Width, image.Height);
+                full = MaskOps.Dilate(sized, image.Width, image.Height, parse.GetValue(grow) * Math.Max(image.Width, image.Height) / 1024.0);
+            }
+            else
+            {
+                var sam = new Sam2Segmenter();
+                var brush = new List<EraseStroke>();
+                foreach (var st in parse.GetValue(strokes) ?? Array.Empty<string>())
+                {
+                    var add = !st.StartsWith('-');
+                    var parts = st.TrimStart('-').Split('@');
+                    var radius = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0.004;
+                    var pts = parts[0].Split(';').Select(q => q.Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList();
+                    brush.Add(new EraseStroke(pts, radius, add));
+                }
+
+                var (mask, mw, mh) = sam.Select(path, points, rect, brush);
+                Console.WriteLine($"selection: {MaskOps.Count(mask) * 100.0 / mask.Length:F1}% of the photo, {watch.ElapsedMilliseconds} ms (incl. model load)");
+                var op = new EraseOp { Id = "cli", MaskWidth = mw, MaskHeight = mh, Mask = MaskOps.Encode(mask), Grow = parse.GetValue(grow) };
+                full = LamaEraser.BuildMask(new[] { op }, image.Width, image.Height);
             }
 
-            var (mask, mw, mh) = sam.Select(path, points, rect, brush);
-            Console.WriteLine($"selection: {MaskOps.Count(mask) * 100.0 / mask.Length:F1}% of the photo, {watch.ElapsedMilliseconds} ms (incl. model load)");
-            var op = new EraseOp { Id = "cli", MaskWidth = mw, MaskHeight = mh, Mask = MaskOps.Encode(mask), Grow = parse.GetValue(grow) };
-            var image = ImageLoader.Load(path, parse.GetValue(size));
-            var full = LamaEraser.BuildMask(new[] { op }, image.Width, image.Height);
             if (parse.GetValue(maskOut) is { } mo)
             {
                 var gray = new byte[full.Length * 3];
@@ -77,7 +98,9 @@ public static class EraseCommand
                 LamaEraser.SavePng(new RgbImage(image.Width, image.Height, gray), mo);
             }
 
+            var sd = parse.GetValue(hq) ? new SdInpainter() : null;
             var lama = new LamaInpainter();
+            IInpainter engine = sd is not null ? sd.Variant(parse.GetValue(seed), f => Console.Write($"\r  {f * 100:F0}%")) : lama;
             var settings = new EraseSettings
             {
                 Context = parse.GetValue(context),
@@ -85,13 +108,18 @@ public static class EraseCommand
                 GrowPixels = parse.GetValue(grow) * Math.Max(image.Width, image.Height) / 1024.0,
                 MatchGrain = !parse.GetValue(noGrain),
                 MatchColour = !parse.GetValue(noColour),
+                TransferTexture = !parse.GetValue(noTexture),
             };
             watch.Restart();
-            var result = EraseEngine.Fill(image, full, lama, settings, ct);
+            var result = EraseEngine.Fill(image, full, engine, settings, ct);
             Console.WriteLine($"fill: {watch.ElapsedMilliseconds} ms on {lama.Device}");
-            watch.Restart();
-            result = EraseEngine.Fill(image, full, lama, settings, ct);
-            Console.WriteLine($"fill again (warm): {watch.ElapsedMilliseconds} ms");
+            if (sd is null)
+            {
+                watch.Restart();
+                result = EraseEngine.Fill(image, full, engine, settings, ct);
+                Console.WriteLine($"fill again (warm): {watch.ElapsedMilliseconds} ms");
+            }
+
             LamaEraser.SavePng(result, parse.GetValue(output)!);
             await Task.CompletedTask.ConfigureAwait(false);
             return 0;

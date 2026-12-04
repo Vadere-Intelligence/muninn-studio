@@ -29,6 +29,12 @@ public sealed record EraseOp
     /// <summary>How far the mask is grown before filling, in pixels of a 1024 px long side (null: <see cref="Muninn.Core.Looks.ErasePolicy.DefaultGrow"/>).</summary>
     public double? Grow { get; init; }
 
+    /// <summary>"high" fills with the diffusion engine ("Calidad alta", slower); null or anything else uses LaMa.</summary>
+    public string? Quality { get; init; }
+
+    /// <summary>Which of the variants of the high quality fill (0, 1, 2...) the user picked; null = 0.</summary>
+    public int? Seed { get; init; }
+
     public List<ErasePoint>? Points { get; init; }
 
     public Rect? Box { get; init; }

@@ -54,6 +54,10 @@ export interface EraseOp {
   points?: ErasePoint[] | null;
   box?: { x: number; y: number; w: number; h: number } | null;
   strokes?: EraseStroke[] | null;
+  /** "high" fills with the diffusion engine ("Calidad alta"); absent = standard. */
+  quality?: 'high' | null;
+  /** Which variant of the high quality fill was picked (default 0). */
+  seed?: number | null;
 }
 
 /** What the user chose for a clip (or for the whole film). Absent fields mean "nothing" (0 / inherit). */

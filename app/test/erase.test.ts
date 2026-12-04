@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BIG_MASK, buildOp, coverageWarning, DEFAULT_GROW, secondsText } from '../src/components/inspector/EraseEditor';
+import { BIG_MASK, buildOp, coverageWarning, DEFAULT_GROW, percentText, secondsText, suggestHigh } from '../src/components/inspector/EraseEditor';
 import { patchLook, tidyLook } from '../src/lib/look';
 
 describe('erase editor helpers', () => {
@@ -28,5 +28,27 @@ describe('erase editor helpers', () => {
     expect(patchLook(null, { erase: [op] })?.erase).toHaveLength(1);
     expect(tidyLook({ erase: [] })).toBeNull();
     expect(patchLook({ erase: [op] }, { erase: null })).toBeNull();
+  });
+
+  it('suggests the high quality engine only for big areas and only when it is installed', () => {
+    expect(suggestHigh(0.5, true)).toBe(true);
+    expect(suggestHigh(0.5, false)).toBe(false);
+    expect(suggestHigh(0.5, undefined)).toBe(false);
+    expect(suggestHigh(BIG_MASK, true)).toBe(false);
+    expect(suggestHigh(0.05, true)).toBe(false);
+  });
+
+  it('marks a high quality removal with its picked variant and leaves standard ones unmarked', () => {
+    const sel = { points: [], box: null, strokes: [] };
+    const high = buildOp(sel, { width: 4, height: 4, mask: '0,16' }, DEFAULT_GROW, 'high', 2);
+    expect(high).toMatchObject({ quality: 'high', seed: 2 });
+    const plain = buildOp(sel, { width: 4, height: 4, mask: '0,16' }, DEFAULT_GROW);
+    expect(plain).toMatchObject({ quality: null, seed: null });
+  });
+
+  it('shows progress as a whole percentage', () => {
+    expect(percentText(0.347)).toBe('35 %');
+    expect(percentText(2)).toBe('100 %');
+    expect(percentText(-1)).toBe('0 %');
   });
 });
