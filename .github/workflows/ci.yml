@@ -90,9 +90,11 @@ jobs:
         run: dotnet test Muninn.sln -c Release --no-build --filter "Requires!=Models"
 
       - name: Test (renderer)
+        if: ${{ !cancelled() }}
         run: npm test -w renderer
 
       - name: Test (app)
+        if: ${{ !cancelled() }}
         run: npm test -w app
 
       - name: Build the app
