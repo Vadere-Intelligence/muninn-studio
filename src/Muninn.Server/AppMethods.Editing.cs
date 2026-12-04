@@ -34,6 +34,7 @@ public sealed partial class AppMethods
         rpc.Register("media.waveform", Waveform);
         rpc.Register("media.info", Info);
         rpc.Register("transition.list", TransitionList);
+        rpc.Register("transition.setPrefs", TransitionSetPrefs);
         rpc.Register("project.update", UpdateProject);
         rpc.Register("project.excluded", Excluded);
         rpc.Register("project.addMedia", AddMedia);
@@ -208,6 +209,13 @@ public sealed partial class AppMethods
 
         var max = peaks.Max();
         return peaks.Select(v => Math.Round(max > 0 ? v / max : 0, 3)).ToArray();
+    }
+
+    /// <summary>Stores the person's favourite / banned transitions (names or families) for every automatic pick.</summary>
+    private static Task<object?> TransitionSetPrefs(RpcContext ctx)
+    {
+        TransitionPrefs.Current = ctx.Get<TransitionPrefs>();
+        return Task.FromResult<object?>(new { ok = true });
     }
 
     private static Task<object?> TransitionList(RpcContext ctx)

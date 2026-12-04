@@ -1127,9 +1127,11 @@ public static partial class Director
         return meta?.Place is { } p ? new ClipPlace(p.Name, p.Region, p.Country, meta.Lat, meta.Lon) : null;
     }
 
-    internal static string PickTransition(TransitionCatalog catalog, StyleProfile style, Prng rng, string? previous)
+    public static string PickTransition(TransitionCatalog catalog, StyleProfile style, Prng rng, string? previous, TransitionPrefs? prefs = null)
     {
+        prefs ??= TransitionPrefs.Current;
         var weights = new List<(string Name, double Weight)>();
+        var anyBanned = false;
         foreach (var t in catalog.All)
         {
             if (t.Name == previous)
@@ -1137,15 +1139,28 @@ public static partial class Director
                 continue;
             }
 
+            if (prefs.IsBanned(t))
+            {
+                anyBanned = true;
+                continue;
+            }
+
             var w = style.WeightOf(t);
             if (w > 0)
             {
-                weights.Add((t.Name, w));
+                weights.Add((t.Name, w * prefs.Multiplier(t)));
             }
         }
 
         if (weights.Count == 0)
         {
+            // Everything suitable is banned: a plain fade, unless the fade itself is banned too.
+            var fade = catalog.All.FirstOrDefault(t => t.Name == TransitionPrefs.Fallback && t.Name != previous);
+            if (anyBanned && fade is not null)
+            {
+                return fade.Name;
+            }
+
             return catalog.All.First(t => t.Name != previous).Name;
         }
 

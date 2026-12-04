@@ -51,6 +51,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `media.waveform` | `{ file, buckets? }` (400, 8..4000) | `{ peaks[], duration }` |
 | `media.info` | `{ path }` | `{ kind: "photo" \| "video" \| "audio", width, height, duration }` |
 | `transition.list` | none | `{ transitions: [{ name, labelEs, family, mask?, tags[], weights: { soft, travel, energetic }, banned }] }` |
+| `transition.setPrefs` | `{ favourite: string[], banned: string[] }` | `{ ok }` |
 | `project.update` | `{ project, durations?, shuffleTransitions?, style?, useAi?, includePlan? }` | `{ project, plan? }` |
 | `project.excluded` | `{ project }` | `{ items: [{ source, kind, reasonCodes[], reasons[], duplicateOf?, capturedAt? }] }` |
 | `project.addMedia` | `{ project, sources[], useAi? }` | `{ project, plan }` |
@@ -111,6 +112,7 @@ The client edits the project JSON directly (order of `tracks.visual`, removed cl
 * `media.waveform`: `peaks` are `buckets` values in 0..1 (the loudest slice is 1) of a mono 8 kHz decode; `duration` is the full file length. Cached by file size and date.
 * `media.info`: `duration` is 0 for photos; for videos it is the source length (use it for trim handles). Width and height are the display size after rotation (0 for audio).
 * `transition.list`: the whole catalogue with the weight each style gives it (`banned` when all three are 0). `mask` is the absolute path of the grayscale picture of a luma / displacement transition (null for the others).
+* `transition.setPrefs`: the person's **global** favourite / banned transitions (names or families such as `3D`, `Cortinillas`). The app keeps them in its own storage (`muninn.transitionPrefs`) and sends them at start-up, on every change and after the server restarts; the server keeps them in memory and every automatic pick uses them (director, `project.update` / «Variar las transiciones», style changes, «Otra versión», missing transitions). Banned: never picked automatically (hand-picked and locked ones stay). Favourite: weight x4 (`TransitionPrefs.FavouriteBoost`); a ban wins over a favourite. If everything suitable is banned the pick is a plain `fade`. The client-side random (dice, bulk «Aleatorias») applies the same lists.
 * `project.update` normalises and re-fits the project (same retiming as `project.retime`, no analysis):
   * `durations`: `{ [clipId]: seconds | null }`, **visible** seconds of the clip; sets `durationLocked` and the clip `duration` (visible plus half of each neighbouring transition). `null` unlocks.
   * Every clip but the last gets a transition (a missing one is picked with the style weights, never the same as its neighbour); the last one gets none. Locked transitions are kept.

@@ -18,6 +18,7 @@ export const RPC_METHODS = [
   'media.waveform',
   'media.info',
   'transition.list',
+  'transition.setPrefs',
   'project.update',
   'project.excluded',
   'project.addMedia',
