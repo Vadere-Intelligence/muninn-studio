@@ -11,11 +11,11 @@ namespace Muninn.Disc.Burning;
 public sealed record BurnCommand(string Tool, string FileName, IReadOnlyList<string> Arguments);
 
 /// <summary>Which burning programs are installed and how to get the missing ones (Arch package names).</summary>
-public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord)
+public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord, bool Drutil = false)
 {
     public const string InstallHint = "sudo pacman -S dvd+rw-tools";
 
-    public string? Preferred => Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : null;
+    public string? Preferred => Drutil ? "drutil" : Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : null;
 
     /// <summary>Looks for the programs in PATH (no program is run).</summary>
     public static BurnTools Detect(IEnumerable<string>? pathDirs = null)
@@ -27,7 +27,7 @@ public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord)
             return dirs is null ? ToolLocator.Find(tool) is not null : dirs.Any(d => File.Exists(System.IO.Path.Combine(d, tool)));
         }
 
-        return new BurnTools(Has("growisofs"), Has("xorriso"), Has("cdrecord"));
+        return new BurnTools(Has("growisofs"), Has("xorriso"), Has("cdrecord"), Has("drutil"));
     }
 }
 
@@ -42,6 +42,8 @@ public static class BurnCommands
         var s = speed.ToString(CultureInfo.InvariantCulture);
         return tool switch
         {
+            // macOS: `drutil -drive <n> burn` writes a ready-made image (ISO/UDF); Muninn does the read-back itself, so drutil's own verify is off.
+            "drutil" => new BurnCommand(tool, "drutil", new[] { "-drive", device, "burn", "-noverify" }.Concat(speed > 0 ? new[] { "-speed", s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
             "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
@@ -50,11 +52,19 @@ public static class BurnCommands
     }
 
     private static readonly Regex GrowPercent = new(@"\((\d+(?:\.\d+)?)%\)", RegexOptions.Compiled);
+    // drutil burn: "Burning Track 1: [=====     ] 45%" (a bar redrawn with carriage returns; each redraw arrives as a line).
+    private static readonly Regex DrutilPercent = new(@"^\s*(?:Burning|Writing|Finishing)[^%]*?\b(\d{1,3})%", RegexOptions.Compiled);
     private static readonly Regex CdrecordTrack = new(@"(\d+) of (\d+) MB written", RegexOptions.Compiled);
 
     /// <summary>Progress (0..1) from a line of growisofs ("1234/5678 (21.7%) @4.0x") or xorriso / cdrecord ("120 of 4000 MB written"); null for other lines.</summary>
     public static double? ParseProgress(string line)
     {
+        var d = DrutilPercent.Match(line);
+        if (d.Success && double.TryParse(d.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var drutil))
+        {
+            return Math.Clamp(drutil / 100.0, 0, 1);
+        }
+
         var g = GrowPercent.Match(line);
         if (g.Success && double.TryParse(g.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
         {

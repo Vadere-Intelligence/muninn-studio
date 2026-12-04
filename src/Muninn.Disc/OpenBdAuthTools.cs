@@ -38,11 +38,22 @@ public sealed class OpenBdAuthTools
         }
 
         var repo = Pipeline.RepoRoot();
+
+        // Packaged app: Electron's MUNINN_BIN folder holds openbdauth/, python/ (relocatable CPython with Pillow) and tsMuxeR next to ffmpeg.
+        var bundled = Environment.GetEnvironmentVariable(Muninn.Core.Platforms.ToolLocator.BinEnv);
+        var bundledObda = string.IsNullOrEmpty(bundled) ? null : Path.Combine(bundled, "openbdauth");
+        if (bundledObda is not null && !File.Exists(Path.Combine(bundledObda, "modules", "disc_export.py")))
+        {
+            bundledObda = null;
+        }
+
+        var bundledPython = string.IsNullOrEmpty(bundled) ? null : new[] { Path.Combine(bundled, "python", "bin", "python3"), Path.Combine(bundled, "python", "python.exe") }.FirstOrDefault(File.Exists);
+        var bundledTs = !string.IsNullOrEmpty(bundled) && File.Exists(Path.Combine(bundled, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)) ? bundled : null;
         var tools = new OpenBdAuthTools
         {
-            OpenBdAuthDir = Path.GetFullPath(openBdAuth ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA")) ?? Path.Combine(root, "OpenBDAuth")),
-            Python = python ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA_PYTHON") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA_PYTHON")) ?? Path.Combine(root, "obda-venv-lite", "bin", "python"),
-            TsMuxerDir = Path.GetFullPath(tsMuxerDir ?? (Environment.GetEnvironmentVariable("MUNINN_TSMUXER_DIR") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TSMUXER_DIR")) ?? Path.Combine(root, "tsMuxer", "bin")),
+            OpenBdAuthDir = Path.GetFullPath(openBdAuth ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA")) ?? bundledObda ?? Path.Combine(root, "OpenBDAuth")),
+            Python = python ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA_PYTHON") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA_PYTHON")) ?? bundledPython ?? Path.Combine(root, "obda-venv-lite", "bin", "python"),
+            TsMuxerDir = Path.GetFullPath(tsMuxerDir ?? (Environment.GetEnvironmentVariable("MUNINN_TSMUXER_DIR") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TSMUXER_DIR")) ?? bundledTs ?? Path.Combine(root, "tsMuxer", "bin")),
             ScriptsDir = Path.Combine(repo, "bluray", "openbdauth"),
         };
         tools.Validate();

@@ -116,7 +116,8 @@ public static class AvchdBuilder
         var volume = ObdaProject.SafeName(title).ToUpperInvariant();
         volume = volume.Length > 32 ? volume[..32] : volume;
         var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal);
-        var limited = !isXorriso && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
+        var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
+        var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
         if (isXorriso)
         {
             warnings.Add("La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.");
@@ -124,6 +125,7 @@ public static class AvchdBuilder
 
         var args = IsoArgs(iso, limited, volume, isoPath, folder);
         await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
+        Burning.MacIso.Finish(isoPath);
         var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         if (new FileInfo(isoPath).Length < folderBytes)
         {
@@ -157,6 +159,11 @@ public static class AvchdBuilder
     /// <summary>ISO arguments for an AVCHD folder. UDF and ISO level 3 let one .m2ts go past 4 GiB; genisoimage also needs <c>-allow-limited-size</c> for that (cdrtools mkisofs does not know the flag and xorriso has no UDF).</summary>
     public static List<string> IsoArgs(string isoTool, bool allowLimitedSize, string volume, string isoPath, string folder)
     {
+        if (isoTool.EndsWith("hdiutil", StringComparison.Ordinal))
+        {
+            return Burning.MacIso.Args(folder, isoPath, volume, "2.50");
+        }
+
         if (isoTool.EndsWith("xorriso", StringComparison.Ordinal))
         {
             return new List<string> { "-as", "mkisofs", "-iso-level", "3", "-V", volume, "-o", isoPath, folder };
@@ -188,7 +195,7 @@ public static class AvchdBuilder
     private static string? FindIsoTool()
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return new[] { "genisoimage", "mkisofs", "xorriso" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n))).FirstOrDefault(File.Exists);
+        return new[] { "genisoimage", "mkisofs", "xorriso", "hdiutil" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n))).FirstOrDefault(File.Exists);
     }
 
     /// <summary>ffprobe of the muxed stream: H.264 1080, AC-3, the length of the films, and an overall rate AVCHD allows (24 Mbit/s).</summary>

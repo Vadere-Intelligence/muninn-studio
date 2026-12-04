@@ -63,6 +63,14 @@ for (const f of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
   }
 }
 
+if (process.platform === 'darwin') {
+  // ffmpeg, tsMuxeR, piper, whisper-cli, OpenBDAuth + Python go to app/bin/mac-<arch>/ (see scripts/mac-bundle.json); skip with MUNINN_DIST_NO_BUNDLE=1.
+  if (process.env.MUNINN_DIST_NO_BUNDLE !== '1') {
+    const { bundleMac } = await import('./dist-mac.mjs');
+    await bundleMac(root, arch);
+  }
+}
+
 run('npm', ['run', 'build', '-w', 'app']);
 run(path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'), [...target.flags, `--${arch}`, '--publish', 'never', '--config', 'electron-builder.config.cjs'], path.join(root, 'app'));
 

@@ -67,7 +67,7 @@ public static class SystemCheck
             missing.Count == 0 ? null : "Copia aquí la carpeta de modelos o indica su sitio con la variable MUNINN_MODELS. Cómo crearlos: tools/export-models/MODELS.md"));
 
         var hardware = encoder.GetAwaiter().GetResult();
-        items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware == "nvenc" ? "NVIDIA (NVENC)" : "Intel / AMD (VAAPI)", hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
+        items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware == "nvenc" ? "NVIDIA (NVENC)" : hardware == "videotoolbox" ? "Apple (VideoToolbox)" : "Intel / AMD (VAAPI)", hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
         var cuda = probe.CudaLibrariesFound();
         items.Add(new CheckItem("gpu-ai", "Tarjeta gráfica para la IA (CUDA)", false, cuda, cuda ? "Encontrada" : "No se han encontrado; el análisis irá por el procesador.", cuda ? null : "Opcional. Indica su carpeta con la variable MUNINN_CUDA_LIBS."));
         var geo = probe.GeoNamesFound();

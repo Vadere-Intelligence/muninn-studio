@@ -7,6 +7,7 @@ public static class HardwareEncoders
 {
     public const string Nvenc = "nvenc";
     public const string Vaapi = "vaapi";
+    public const string Videotoolbox = "videotoolbox";
 
     /// <summary>A failed probe is forgotten after a few minutes (a card that was busy or a driver that was still loading may work later); a success stays.</summary>
     internal static TimeSpan NegativeLifetime { get; set; } = TimeSpan.FromMinutes(3);
@@ -21,6 +22,7 @@ public static class HardwareEncoders
         {
             Nvenc => hevc ? "hevc_nvenc" : "h264_nvenc",
             Vaapi => hevc ? "hevc_vaapi" : "h264_vaapi",
+            Videotoolbox => hevc ? "hevc_videotoolbox" : "h264_videotoolbox",
             _ => hevc ? "libx265" : "libx264",
         };
     }
@@ -47,7 +49,7 @@ public static class HardwareEncoders
         var candidates = r == "auto" ? platform.AutoCandidates : new[] { r };
         foreach (var candidate in candidates)
         {
-            if (candidate is Nvenc or Vaapi && platform.Supports(candidate) && works(candidate, codec))
+            if (platform.Supports(candidate) && works(candidate, codec))
             {
                 return candidate;
             }

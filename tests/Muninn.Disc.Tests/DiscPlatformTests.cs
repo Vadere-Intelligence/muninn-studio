@@ -7,10 +7,11 @@ namespace Muninn.Disc.Tests;
 public class DiscPlatformTests
 {
     [Fact]
-    public void EveryOsHasADiscBurnerAndOnlyLinuxIsReady()
+    public void EveryOsHasADiscBurnerAndLinuxAndMacAreReady()
     {
         Assert.True(DiscPlatform.Create(OsKind.Linux).Available);
-        foreach (var os in new[] { OsKind.Windows, OsKind.MacOS })
+        Assert.True(DiscPlatform.Create(OsKind.MacOS).Available);
+        foreach (var os in new[] { OsKind.Windows })
         {
             var burner = DiscPlatform.Create(os);
             Assert.False(burner.Available);

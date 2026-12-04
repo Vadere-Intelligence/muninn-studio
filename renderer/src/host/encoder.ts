@@ -24,6 +24,20 @@ export function findVaapiDevice(): string {
 const HEVC_OFFSET = { software: 4, nvenc: 5, vaapi: 6 } as const;
 
 /**
+ * VideoToolbox (macOS). Apple Silicon takes a quality (`-q:v` 1..100, higher is better: crf 18 -> 62, one crf step = 2.5 points); the media engine of
+ * Intel Macs ignores it, so there the bitrate is derived from the frame size: x264 crf 18 needs about 0.2 bit per pixel and frame, one crf step is a factor 2^(1/4.4),
+ * HEVC needs 0.65 of that, and VideoToolbox is about 25 % less efficient than x264 medium.
+ */
+export function videotoolboxRate(plan: RenderPlan, crf: number, hevc: boolean, arm64: boolean = process.arch === 'arm64'): string[] {
+  if (arm64) {
+    return ['-q:v', String(Math.max(1, Math.min(100, Math.round(62 - (crf - 18) * 2.5))))];
+  }
+  const bitsPerFrame = plan.width * plan.height * 0.2 * 1.25 * (hevc ? 0.65 : 1) * 2 ** ((18 - crf) / 4.4);
+  const kbps = Math.max(500, Math.round((bitsPerFrame * (plan.fps.num / plan.fps.den)) / 1000));
+  return ['-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.5)}k`, '-bufsize', `${kbps * 2}k`];
+}
+
+/**
  * HDR10: the film is graded in SDR (sRGB / BT.709), so it is mapped the way ITU-R BT.2408 says: linear light with the diffuse white of the SDR
  * picture at 203 cd/m2, BT.2020 primaries, PQ (SMPTE ST 2084) and BT.2020 non-constant luminance, limited range. A white pixel lands on PQ 58 %.
  */
@@ -69,6 +83,13 @@ export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefine
     if (hdr) {
       args.push('-profile:v', 'main10');
     }
+  } else if (hw === 'videotoolbox') {
+    args.push('-vf', `${convert},format=${hdr ? 'p010le' : 'nv12'}`, '-c:v', hevc ? 'hevc_videotoolbox' : 'h264_videotoolbox', '-allow_sw', '0', ...videotoolboxRate(plan, crf, hevc));
+    if (hdr) {
+      args.push('-profile:v', 'main10');
+    } else if (!hevc) {
+      args.push('-profile:v', 'high');
+    }
   } else if (hw === undefined || hw === '') {
     args.push('-vf', `${convert},format=${sw}`);
     if (hevc) {
@@ -77,7 +98,7 @@ export function encoderArgs(plan: RenderPlan, out: string, hw: string | undefine
       args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf));
     }
   } else {
-    throw new Error(`Unknown --hw '${hw}' (use vaapi or nvenc)`);
+    throw new Error(`Unknown --hw '${hw}' (use vaapi, nvenc or videotoolbox)`);
   }
   if (hevc) {
     // Apple players and most TVs only open HEVC in MP4 with the hvc1 tag.
