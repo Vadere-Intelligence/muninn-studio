@@ -5,6 +5,8 @@ import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import type { Session } from '@/lib/session';
+import { SuggestBox } from '@/components/text/SuggestBox';
+import { setChapterTitle, suggest } from '@/lib/suggest';
 import { setAutoText, setMapSettings, TEMPLATES } from '@/lib/text';
 
 const CAPTION_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'lower-third' || t.kind === 'caption');
@@ -63,6 +65,43 @@ export function autoTextSummary(film: FilmOf): string {
   return on.length > 0 ? on.join(' y ') : 'Ninguno';
 }
 
+/** Names for the chapters, one chapter at a time. Nothing changes until a name is picked; the picked name is also the text of the chapter's caption when there is one. */
+function ChapterNames({ session }: { session: Session }): React.JSX.Element {
+  const film = session.project.films[0]!;
+  const [chapter, setChapter] = useState(0);
+  const index = Math.min(chapter, film.chapters.length - 1);
+  const firstClip = useRef<string | null>(null);
+  return (
+    <div className="space-y-2 rounded-xl border border-border p-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-medium">Nombres de los capítulos</span>
+        <Select label="Capítulo" value={String(index)} onChange={(v) => setChapter(Number(v))} options={film.chapters.map((c, i) => ({ value: String(i), label: `${i + 1}. ${c.title}` }))} className="min-w-0 max-w-[190px] flex-1" />
+      </div>
+      <SuggestBox
+        key={index}
+        label="Sugerir nombres"
+        load={async (seed, exclude) => {
+          const reply = await suggest(session.project, { kind: 'chapter', seed, exclude });
+          const found = reply.chapters?.find((c) => c.index === index);
+          firstClip.current = found?.clipIds[0] ?? null;
+          return { options: found?.options ?? [], modelMissing: reply.modelMissing };
+        }}
+        onPick={(text) =>
+          session.edit(
+            (p) => {
+              const named = setChapterTitle(p, index, text);
+              const f = named.films[0]!;
+              const clipId = firstClip.current;
+              return clipId ? { ...named, films: [{ ...f, textItems: (f.textItems ?? []).map((t) => (t.auto === 'chapter-caption' && t.clipId === clipId ? { ...t, text, locked: true } : t)) }, ...named.films.slice(1)] } : named;
+            },
+            { kind: 'none' },
+          )
+        }
+      />
+    </div>
+  );
+}
+
 /** Settings for the text Muninn writes by itself: place and date of each chapter, credits at the end. */
 export function AutoTextSettings({ session }: { session: Session }): React.JSX.Element {
   const { project, edit } = session;
@@ -84,6 +123,7 @@ export function AutoTextSettings({ session }: { session: Session }): React.JSX.E
           {!film.textItems?.some((t) => t.auto === 'chapter-caption') ? <p className="text-xs text-muted-foreground">Las fotos de los capítulos no traen ni lugar ni fecha, así que no hay nada que poner.</p> : placed === 0 ? <p className="text-xs text-muted-foreground">Tus fotos no traen el lugar donde se hicieron, así que solo saldrá la fecha.</p> : null}
         </>
       ) : null}
+      {film.chapters.length > 1 ? <ChapterNames session={session} /> : null}
       <label className="flex min-h-10 items-center justify-between gap-4">
         <span className="text-sm font-medium">Créditos al final</span>
         <Switch checked={auto.credits.enabled} onCheckedChange={(on) => apply({ credits: { ...auto.credits, enabled: on } })} aria-label="Créditos al final" />

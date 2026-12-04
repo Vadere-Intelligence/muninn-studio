@@ -37,6 +37,7 @@ export const RPC_METHODS = [
   'system.check',
   'text.templates',
   'text.create',
+  'text.suggest',
   'project.autoText',
   'map.suggest',
   'map.stops',
