@@ -106,3 +106,13 @@ echo "done. Export MUNINN_MODELS=$MODELS (and MUNINN_CUDA_LIBS=$CUDA_LIBS/nvidia
 fetch "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx" lama_fp32.onnx 1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6
 fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/main/sam2_hiera_small.encoder.onnx" sam2_small_encoder.onnx f6a7c74dee5b2e71cce3f0475b778f0f28fa3e6c3646c79027302123d2197f40
 fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/main/sam2_hiera_small.decoder.onnx" sam2_small_decoder.onnx e07f799d2afe8640ef21f47096ad154d9289bb53041191499ebbea8933ef047b
+
+# 6. Photo descriptions for title suggestions: Florence-2 base (Microsoft, MIT), ONNX export by onnx-community (fp32). Optional: without it the suggestions use only place, date and tags.
+mkdir -p "$MODELS/florence2"
+FLO="https://huggingface.co/onnx-community/Florence-2-base/resolve/main"
+fetch "$FLO/onnx/vision_encoder.onnx" florence2/vision_encoder.onnx 2c7464fce495ea43b415b48afe7dbe84a9ebbe0cfe3c31fdd81c6dd66b39ff75
+fetch "$FLO/onnx/embed_tokens.onnx" florence2/embed_tokens.onnx fec0fd20276af861afb6a23a11544bf1378c05e2a41001b610cc281e244c4b20
+fetch "$FLO/onnx/encoder_model.onnx" florence2/encoder_model.onnx b155b5a0e56a4244c62060751bb1b70dfe481015d0dbfa6d19b1912d9e58da0d
+fetch "$FLO/onnx/decoder_model.onnx" florence2/decoder_model.onnx 783ca1b3f3a47fe5771d1150a3a569cae00433fd78a927d662f50809d0010b72
+fetch "$FLO/vocab.json" florence2/vocab.json ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e
+fetch "$FLO/merges.txt" florence2/merges.txt 1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5
