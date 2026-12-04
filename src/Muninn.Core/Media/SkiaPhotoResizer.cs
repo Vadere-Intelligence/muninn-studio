@@ -23,7 +23,9 @@ public static class SkiaPhotoResizer
     {
         try
         {
-            using var codec = SKCodec.Create(source);
+            // Read the bytes up front: SKCodec.Create(path) can keep the file open on Windows, which blocks deleting it.
+            using var data = SKData.CreateCopy(File.ReadAllBytes(source));
+            using var codec = SKCodec.Create(data);
             if (codec is null)
             {
                 return false;
