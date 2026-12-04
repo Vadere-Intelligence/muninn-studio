@@ -93,7 +93,7 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
             return source;
         }
 
-        var partial = output + ".part.png";
+        var partial = output + "." + Guid.NewGuid().ToString("N")[..8] + ".part.png";
         try
         {
             SavePng(result, partial);

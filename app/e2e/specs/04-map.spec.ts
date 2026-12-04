@@ -24,7 +24,13 @@ test.describe('travel map', () => {
 
   test('add the map: it becomes a scene @smoke', async ({}, info) => {
     const m = j.m();
-    await m.page.getByRole('button', { name: 'Añadir el mapa' }).click();
+    // The offer stays 25 s in the row under the preview and then lives only in the header's «Sugerencias»: after the slow analysis of this run it may be there already.
+    const offer = m.page.getByRole('button', { name: 'Añadir el mapa' });
+    if (!(await offer.isVisible())) {
+      await m.page.getByRole('button', { name: /^Sugerencias/ }).click();
+    }
+
+    await offer.click();
     await m.settle();
     await m.page.waitForTimeout(1500);
     await expect(m.page.locator('[aria-label*="mapa del viaje"]').first()).toBeVisible();

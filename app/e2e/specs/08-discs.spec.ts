@@ -27,7 +27,12 @@ async function makeDisc(m: ReturnType<typeof j.m>, prefix: string, viaMenu: bool
     await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Menú/);
   }
   await m.page.getByRole('button', { name: 'Crear el disco' }).click();
-  await expect(m.page.getByRole('heading', { name: 'Tu disco está listo' })).toBeVisible({ timeout: 1800000 });
+  // A failed build shows its message at once: do not sit out the whole timeout waiting for the heading that will never come.
+  const ready = m.page.getByRole('heading', { name: 'Tu disco está listo' });
+  const failed = m.page.getByText(/No ha podido crearse/);
+  await expect(ready.or(failed).first()).toBeVisible({ timeout: 1800000 });
+  expect(await failed.count(), `the disc reported a failure: ${(await failed.allTextContents()).join(' ')}`).toBe(0);
+  await expect(ready).toBeVisible();
   await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Crear/);
   await expect(m.page.getByRole('button', { name: 'Grabar en disco' })).toBeVisible();
   return newestFile(isoDir(m), `${prefix}-`, '.iso');

@@ -49,8 +49,10 @@ public sealed class RealEsrganUpscaler : IPhotoEnhancer
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        var rawPath = output + ".part.rgb";
-        var partial = output + ".part.png";
+        // Per-call names: the same photo can be upscaled by two workers at once (it appears twice in the film), and a shared name made one delete the other's raw file.
+        var token = Guid.NewGuid().ToString("N")[..8];
+        var rawPath = output + "." + token + ".part.rgb";
+        var partial = output + "." + token + ".part.png";
         try
         {
             var (width, height) = await Task.Run(() => RunModel(source.Path, rawPath, ct), ct).ConfigureAwait(false);

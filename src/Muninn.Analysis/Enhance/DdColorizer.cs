@@ -75,7 +75,7 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        var partial = output + ".part.png";
+        var partial = output + "." + Guid.NewGuid().ToString("N")[..8] + ".part.png";
         try
         {
             await Task.Run(
