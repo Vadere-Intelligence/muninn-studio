@@ -8,6 +8,7 @@ import { DEFAULT_STYLE_AMOUNT, chooseStyle, styleAmountPatch } from '@/lib/artSt
 import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
 import { FxPicker } from '@/components/inspector/FxPicker';
 import { Section } from '@/components/inspector/parts';
+import { EraseEditor } from '@/components/inspector/EraseEditor';
 import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
@@ -493,6 +494,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             ) : null}
           </div>
           <RedEyeEditor open={marking} onOpenChange={setMarking} source={source} spots={draft?.redEye ?? []} eyes={faces?.eyes ?? []} onDone={(spots) => commit({ redEye: spots.length > 0 ? spots : null })} />
+        </Fold>
+      ) : null}
+
+      {showMore && !video && scope === 'clip' && source ? (
+        <Fold title="Borrar objetos" hint="Quita personas, coches o cosas que sobran. Haz clic en lo que quieras quitar." open={fold.erase} onOpenChange={toggleFold('erase')} badge={(draft?.erase?.length ?? 0) > 0}>
+          <EraseEditor source={source} ops={draft?.erase ?? []} onChange={(erase) => commit({ erase })} />
         </Fold>
       ) : null}
 

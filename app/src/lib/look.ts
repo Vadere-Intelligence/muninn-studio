@@ -54,7 +54,7 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     if (k === 'straighten' && v === 0) {
       continue;
     }
-    if (k === 'redEye' && (v as unknown[]).length === 0) {
+    if ((k === 'redEye' || k === 'erase') && (v as unknown[]).length === 0) {
       continue;
     }
     if (k === 'restore' && v === 'off') {
