@@ -12,7 +12,7 @@ export function cssColor(value: string): string {
   if (!m) {
     return value;
   }
-  return getComputedStyle(document.documentElement).getPropertyValue(m[1]!).trim() || '#f4b24b';
+  return getComputedStyle(document.documentElement).getPropertyValue(m[1]!).trim() || '#35c4ce';
 }
 
 /** Redraws when the scroller scrolls or resizes, and when the theme changes (one frame at most per change). */
@@ -171,7 +171,7 @@ export function RulerCanvas({ pps, duration, scroller, height, viewWidth }: { vi
     const fg = cssColor('var(--muted-foreground)');
     ctx.fillStyle = fg;
     ctx.strokeStyle = fg;
-    ctx.font = '500 10.5px "Geist Variable", system-ui, sans-serif';
+    ctx.font = '500 10.5px "Space Grotesk Variable", system-ui, sans-serif';
     ctx.textBaseline = 'top';
     ctx.lineWidth = 1;
     for (let k = Math.round(t0 / minor); k * minor <= t1; k++) {

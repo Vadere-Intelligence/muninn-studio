@@ -10,7 +10,7 @@ interface Props {
   onSeek: (t: number) => void;
 }
 
-/** Timeline bar: click or drag to seek; amber marks are chapters, thin lines are cuts between clips. */
+/** Timeline bar: click or drag to seek; accent marks are chapters, thin lines are cuts between clips. */
 export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);

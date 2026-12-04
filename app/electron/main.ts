@@ -532,6 +532,7 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
+    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
         buttons: ['Seguir en Muninn', 'Cerrar igualmente'],
         defaultId: 0,
         cancelId: 0,
@@ -562,6 +563,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
+    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

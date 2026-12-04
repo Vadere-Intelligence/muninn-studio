@@ -110,7 +110,7 @@ export function CombinedLane({
       name: c.label?.trim() || 'Sonido',
       tip: `Sonido: ${c.label?.trim() || 'sin nombre'}`,
       icon: <AudioLines />,
-      tone: 'bg-amber-500/45 hover:bg-amber-500/70',
+      tone: 'bg-[#f2b63d]/45 hover:bg-[#f2b63d]/70',
       selected: selectedAudio === c.id,
       onClick: () => onAudio('sounds', c.id),
     })),

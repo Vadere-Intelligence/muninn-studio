@@ -32,7 +32,7 @@ detailed, authoritative list for that folder.
 | Radix UI, motion, sonner, clsx, tailwind-merge, tw-animate-css | MIT |
 | class-variance-authority | Apache-2.0 |
 | lucide-react | ISC |
-| @fontsource-variable fonts | OFL-1.1 |
+| @fontsource-variable fonts (interface: Space Grotesk; text layer: see renderer/fonts/LICENSES.md) | OFL-1.1 |
 
 Development-only tools (TypeScript, Vite, Vitest, Playwright, xUnit, esbuild…) are not distributed.
 
