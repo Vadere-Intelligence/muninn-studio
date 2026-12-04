@@ -80,9 +80,19 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
-      - name: ffmpeg (macOS; setup-ffmpeg has no arm64 build)
+      - name: ffmpeg and dvdauthor (macOS)
+        # setup-ffmpeg has no arm64 build and Homebrew's ffmpeg lacks vidstab: use the pinned static build the DMGs ship.
         if: runner.os == 'macOS'
-        run: brew install ffmpeg
+        run: |
+          mkdir -p "$RUNNER_TEMP/ff"
+          for t in ffmpeg ffprobe; do
+            url=$(node -p "require('./scripts/mac-bundle.json').ffmpeg.arm64.$t.url")
+            curl -fsSL "$url" -o "$RUNNER_TEMP/ff/$t.zip"
+            unzip -oq "$RUNNER_TEMP/ff/$t.zip" -d "$RUNNER_TEMP/ff"
+          done
+          chmod +x "$RUNNER_TEMP/ff/ffmpeg" "$RUNNER_TEMP/ff/ffprobe"
+          echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+          brew install dvdauthor || true
 
       - name: Install npm packages
         run: npm ci --no-audit --no-fund

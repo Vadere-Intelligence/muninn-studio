@@ -48,7 +48,15 @@ public class ExportProfileTests
     [Fact]
     public void HardwareIsOnlyPickedWhenItReallyEncodes()
     {
-        Assert.Equal("nvenc", HardwareEncoders.Resolve("auto", "hevc", (hw, _) => hw == "nvenc"));
+        if (Muninn.Core.Platforms.Platform.IsMac)
+        {
+            Assert.Equal("videotoolbox", HardwareEncoders.Resolve("auto", "hevc", (hw, _) => hw == "videotoolbox"));
+        }
+        else
+        {
+            Assert.Equal("nvenc", HardwareEncoders.Resolve("auto", "hevc", (hw, _) => hw == "nvenc"));
+        }
+
         if (Muninn.Core.Platforms.Platform.IsLinux)
         {
             Assert.Equal("vaapi", HardwareEncoders.Resolve("auto", "h264", (hw, _) => hw == "vaapi"));
