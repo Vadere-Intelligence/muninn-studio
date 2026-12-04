@@ -48,7 +48,7 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
     const w = (c.width = Math.max(40, Math.round(width * 2)));
     const h = (c.height = 80);
     ctx.clearRect(0, 0, w, h);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#f4b24b';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#35c4ce';
     if (wave && wave.peaks.length > 0 && wave.duration > 0) {
       const from = Math.floor(((song.in ?? 0) / wave.duration) * wave.peaks.length);
       const to = Math.max(from + 1, Math.ceil((((song.in ?? 0) + song.duration) / wave.duration) * wave.peaks.length));

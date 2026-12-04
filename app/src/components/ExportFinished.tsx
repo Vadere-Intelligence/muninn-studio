@@ -9,6 +9,7 @@ import { clock } from '@/lib/format';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
+import { Isotype } from '@/components/Brand';
 
 /** A frame from the middle of the film, drawn into the app's cache so the final screen can show it. Null while it is being made (or if it could not be). */
 function usePoster(project: Project): string | null {
@@ -36,16 +37,12 @@ function usePoster(project: Project): string | null {
   return url;
 }
 
-/** The brand's lens (the raven's eye) that opens once over the poster: the only celebration, quiet, and still when the system asks for less motion. */
+/** The brand's isotype that opens once over the poster: the only celebration, quiet, and still when the system asks for less motion. */
 function RavenEye(): React.JSX.Element {
   return (
     <span aria-hidden className="pointer-events-none absolute bottom-3 right-3 grid size-12 place-items-center">
       <span className="absolute inset-0 rounded-full border border-accent/60 duration-700 animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none" style={{ animationTimingFunction: 'cubic-bezier(0.22,1,0.36,1)' }} />
-      <svg width="28" height="28" viewBox="0 0 28 28" className="duration-300 animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none" style={{ animationTimingFunction: 'cubic-bezier(0.22,1,0.36,1)' }}>
-        <circle cx="14" cy="14" r="13" fill="var(--accent)" />
-        <circle cx="14" cy="14" r="7.5" fill="#1a1a1a" />
-        <circle cx="16.5" cy="11.5" r="2.6" fill="var(--accent)" />
-      </svg>
+      <Isotype size={28} className="duration-300 animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none" />
     </span>
   );
 }

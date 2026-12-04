@@ -8,6 +8,7 @@ module.exports = {
   appId: 'ai.vadere.muninn',
   productName: 'Muninn',
   executableName: 'muninn',
+  icon: path.join(__dirname, 'build', 'icons', 'icon'),
   directories: { output: path.join(root, 'out', 'dist'), buildResources: path.join(__dirname, 'build') },
   // The Electron that is already installed in node_modules (same version the exporter was tested with): nothing is downloaded.
   electronDist: path.join(root, 'node_modules', 'electron', 'dist'),

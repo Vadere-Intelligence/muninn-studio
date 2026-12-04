@@ -1,0 +1,26 @@
+:root {
+  --font-brand: "Space Grotesk", sans-serif;
+  --brand-primary: #35C4CE;
+  --brand-secondary: #A2E9ED;
+  --brand-deep: #0E7F86;
+}
+[data-theme="light"] {
+  --background: #F2F6F8;
+  --surface: #FFFFFF;
+  --raised: #E9EFF2;
+  --border: #DDE1E7;
+  --text: #171B24;
+  --muted: #646C79;
+  --accent: #08747B;
+  --on-accent: #FFFFFF;
+}
+[data-theme="dark"] {
+  --background: #0A0C11;
+  --surface: #11141B;
+  --raised: #171B24;
+  --border: #292E39;
+  --text: #F1F3F6;
+  --muted: #A1A7B3;
+  --accent: #35C4CE;
+  --on-accent: #0A0C11;
+}

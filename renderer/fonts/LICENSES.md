@@ -48,3 +48,8 @@ All fonts are licensed under the SIL Open Font License 1.1 (OFL). Files are the 
                             http://www.apache.org/licenses/
 
 Full OFL 1.1 text: https://openfontlicense.org/open-font-license-official-text/ (also in each package LICENSE file of Fontsource).
+
+## @fontsource-variable/space-grotesk (interface font, loaded by app/src/index.css)
+    Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -1,61 +1,66 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/space-grotesk';
 
 /* The fonts of the text layer (titles, captions, credits, opening slide) are drawn on a canvas: they must be there before the text is. */
 @import '../../renderer/fonts/fonts.css';
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-/* Muninn: ink-blue darkness, one projector-lamp amber. Dark is the default; light follows the system or the toggle. */
+/* Muninn: brand kit v2.1: ink-blue darkness, one glacier turquoise. Dark is the default; light follows the system or the toggle. */
 :root {
   color-scheme: dark;
   --background: #0a0c11;
   --surface: #11141b;
-  --raised: #181c26;
-  --border: #252a37;
-  --foreground: #eceef3;
-  --muted-foreground: #9aa1b3;
-  --accent: #f4b24b;
-  --accent-foreground: #1a1204;
-  --accent-text: #f4b24b;
-  --destructive: #ff7b7b;
-  --ring: #f4b24b;
+  --raised: #171b24;
+  --border: #292e39;
+  --foreground: #f1f3f6;
+  --muted-foreground: #a1a7b3;
+  --accent: #35c4ce;
+  --accent-foreground: #0a0c11;
+  --accent-text: #35c4ce;
+  --destructive: #ef6471;
+  --ring: #35c4ce;
+  --brand-ink: #f2f6f8;
+  --brand-strip: #35c4ce;
   --glow-opacity: 0.55;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     color-scheme: light;
-    --background: #f1f3f7;
+    --background: #f2f6f8;
     --surface: #ffffff;
-    --raised: #e7ebf2;
-    --border: #d3d9e4;
-    --foreground: #11141b;
-    --muted-foreground: #4b5367;
-    --accent: #f0a22e;
-    --accent-foreground: #1d1300;
-    --accent-text: #8a5300;
+    --raised: #e9eff2;
+    --border: #dde1e7;
+    --foreground: #171b24;
+    --muted-foreground: #646c79;
+    --accent: #08747b;
+    --accent-foreground: #ffffff;
+    --accent-text: #08747b;
     --destructive: #b42318;
-    --ring: #b86e00;
+    --ring: #08747b;
+    --brand-ink: #0a0c11;
+    --brand-strip: #35c4ce;
     --glow-opacity: 0.16;
   }
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --background: #f1f3f7;
+  --background: #f2f6f8;
   --surface: #ffffff;
-  --raised: #e7ebf2;
-  --border: #d3d9e4;
-  --foreground: #11141b;
-  --muted-foreground: #4b5367;
-  --accent: #f0a22e;
-  --accent-foreground: #1d1300;
-  --accent-text: #8a5300;
+  --raised: #e9eff2;
+  --border: #dde1e7;
+  --foreground: #171b24;
+  --muted-foreground: #646c79;
+  --accent: #08747b;
+  --accent-foreground: #ffffff;
+  --accent-text: #08747b;
   --destructive: #b42318;
-  --ring: #b86e00;
+  --ring: #08747b;
+  --brand-ink: #0a0c11;
+  --brand-strip: #35c4ce;
   --glow-opacity: 0.16;
 }
 
@@ -71,8 +76,8 @@
   --color-accent-text: var(--accent-text);
   --color-destructive: var(--destructive);
   --color-ring: var(--ring);
-  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Bricolage Grotesque Variable', 'Geist Variable', ui-sans-serif, sans-serif;
+  --font-sans: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --radius-lg: 14px;
   --radius-xl: 20px;
 }
@@ -109,7 +114,6 @@
 @layer utilities {
   .font-display {
     font-family: var(--font-display);
-    font-variation-settings: 'wdth' 90;
   }
   .tabular {
     font-variant-numeric: tabular-nums;
