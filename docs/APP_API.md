@@ -365,3 +365,18 @@ A video scene carries every hand edit in `clips[].video` (absent = as filmed; th
 * Engine (`Muninn.Analysis.Erase`): each connected hole gets a square window around it (hole long side x 2.5, never under 512 px, inside the photo), filled by an `IInpainter` at the model's size (LaMa 512), the answer is scaled back, its colour is shifted to meet the ring around the hole, grain measured outside the hole is added, and only the masked pixels are pasted into the full-size photo through a feathered edge. Long thin holes (poles, wires) are filled piece by piece. `IInpainter` is the seam for a future diffusion engine and for video; neither exists yet.
 * Models (`lama_fp32.onnx`, `sam2_small_encoder.onnx`, `sam2_small_decoder.onnx`, see `tools/export-models/MODELS.md`) are optional: `system.check` lists `erase-fill` and `erase-select`. Without LaMa the clip is used as it is; without SAM 2 the brush still works.
 * The editor warns when the mask covers more than 35 % of the photo («Es una zona grande; puede que no quede natural»). CLI: `muninn erase <photo> --click x,y --out file.png`.
+
+## Music that fits the photos (`music.suggest`)
+
+| Method | Params | Result |
+|---|---|---|
+| `music.suggest` | `{ folder? \| project?, style? (soft default, travel, energetic), count? (5, max 12), source? (library default, own, any), songs?[] (the person's own files, used by `own` and `any`), exclude?[] (library ids already in the film), filmSeconds? }` | `{ available, filmSeconds, mood, chapters[], suggestions[], playlist[] }`. Without the CLIP models: `{ available: false, reason }` |
+
+* `folder` is the start screen (the photos of a film to be); `project` is the editor (the clips of the first film, its chapters and its length). Error -32602 when neither is given or the folder does not exist.
+* `mood` and `chapters[].mood`: `{ top: [{ id, labelEs, weight }] (3), energy (0..1), year (median capture year), phrase («de playa y verano», or null), photos }`. Mood ids: `calm`, `joyful`, `nostalgic`, `epic`, `romantic`, `playful`, `festive`.
+* `suggestions[]`: `{ song, score, moodMatch, reason }` best first, varied (a song close to one already picked is held back). `song`: `{ id, source (library \| own), title, file, category, categoryEs, author, duration, bpm, moods[2] }`; for `own`, `id` is the file. `reason` is one Spanish line («Nostálgica, como tus fotos de 1998»).
+* `playlist[]`: `{ song, start, duration, reason }`: songs in playing order, `start` in film seconds, no repeats. A film whose chapters share a mood gets its best songs one after another until covered; chapters whose moods differ (cosine under 0.8) start a new song where they begin.
+* The photos are read from the analysis cache when the film was analysed; otherwise at most 36 evenly spaced photos get a quick CLIP pass (the embedding is kept next to the cache, in `analysis/mood/`). Videos only raise the energy a little.
+* Songs: library songs combine their manifest tags with audio features (tempo from beat_this when the model is there, loudness, brightness, a major/minor estimate); the person's songs only have the features. Features are cached by file hash in `<cache>/music-features/`; the first call over the whole library listens to the first 150 s of every song (a few seconds each) and sends `progress` notifications with `task: "music"`, stage `songs`. One call runs at a time.
+* Scoring: 55 % mood cosine, 20 % energy, 10 % tempo against the pace of the film, 15 % duration fit, plus a small bonus when the song's tags name what the photos show.
+* Never replaces music: it only suggests. The app adds songs with `library.use` (library) or as ordinary files (own).

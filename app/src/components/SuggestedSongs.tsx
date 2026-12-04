@@ -1,0 +1,152 @@
+import { Check, Pause, Play, Plus, Sparkles } from 'lucide-react';
+import * as React from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { friendlyError } from '@/lib/errors';
+import { clock } from '@/lib/format';
+import { freshSuggestions, moodLine, pace, type MatchSong, type MatchState } from '@/lib/musicMatch';
+import { fileUrl, rpc } from '@/lib/rpc';
+
+interface Props {
+  state: MatchState;
+  /** Library ids already in the film. */
+  taken: ReadonlySet<string>;
+  /** Adds one suggested song. Rejects when it cannot be added. */
+  onAdd: (song: MatchSong) => Promise<void>;
+  /** Adds the playlist Muninn would choose («Elegir por mí»). Absent = no such button. */
+  onPickForMe?: () => Promise<void>;
+  /** Called just before a preview starts (the editor stops the film's own playback). */
+  onBeforePlay?: () => void;
+  className?: string;
+}
+
+/** «Sugeridas para estas fotos»: the five songs that fit the photos best, each with the reason, a preview and an add button. */
+export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay, className }: Props): React.JSX.Element | null {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(
+    () => () => {
+      audio.current?.pause();
+    },
+    [],
+  );
+
+  if (state.status === 'idle' || state.status === 'unavailable') {
+    return null;
+  }
+  if (state.status === 'loading') {
+    return (
+      <section aria-label="Sugeridas para estas fotos" aria-busy="true" className={className}>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Sparkles className="size-4 animate-pulse text-accent-text" aria-hidden="true" /> Buscando música que le vaya a tus fotos…
+        </p>
+      </section>
+    );
+  }
+
+  const reply = state.reply;
+  const list = freshSuggestions(reply, taken);
+  if (reply.suggestions.length === 0) {
+    return null;
+  }
+  const line = moodLine(reply.mood);
+
+  const preview = async (song: MatchSong): Promise<void> => {
+    if (playing === song.id) {
+      audio.current?.pause();
+      setPlaying(null);
+      return;
+    }
+    audio.current?.pause();
+    setProblem(null);
+    try {
+      onBeforePlay?.();
+      const path = song.source === 'library' ? (await rpc<{ path: string }>('library.preview', { id: song.id }).promise).path : (song.file ?? '');
+      const el = (audio.current ??= new Audio());
+      el.src = fileUrl(path);
+      el.onended = () => setPlaying(null);
+      await el.play();
+      setPlaying(song.id);
+    } catch (e) {
+      setPlaying(null);
+      setProblem(`No se puede oír esa canción. ${friendlyError(e)}`);
+    }
+  };
+
+  const run = async (key: string, action: () => Promise<void>): Promise<void> => {
+    setBusy(key);
+    setProblem(null);
+    try {
+      await action();
+    } catch {
+      setProblem('No he podido añadir la música.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section aria-label="Sugeridas para estas fotos" className={className}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Sparkles className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> Sugeridas para estas fotos
+          </h3>
+          {line ? <p className="truncate text-xs text-muted-foreground">{line}</p> : null}
+        </div>
+        {onPickForMe ? (
+          <Button variant="outline" className="h-8 shrink-0 px-3" disabled={busy !== null || list.length === 0} onClick={() => void run('pick', onPickForMe)}>
+            Elegir por mí
+          </Button>
+        ) : null}
+      </div>
+      <ul className="flex flex-col gap-1.5" aria-label="Canciones sugeridas">
+        {reply.suggestions.map((s) => {
+          const added = s.song.source === 'library' && taken.has(s.song.id);
+          const rhythm = pace(s.song.bpm);
+          return (
+            <li key={s.song.id} className="flex min-h-12 items-center gap-2 rounded-lg bg-raised py-1 pl-1.5 pr-2">
+              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`${playing === s.song.id ? 'Parar' : 'Escuchar'} ${s.song.title}`} onClick={() => void preview(s.song)}>
+                {playing === s.song.id ? <Pause /> : <Play />}
+              </Button>
+              <span className="min-w-0 flex-1" title={s.reason}>
+                <span className="block truncate text-sm font-medium">{s.song.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">{s.reason}</span>
+                <span className="block truncate text-[11px] text-muted-foreground/80">
+                  {clock(s.song.duration)}
+                  {rhythm ? ` · ${rhythm}` : ''}
+                </span>
+              </span>
+              <Button
+                variant={added ? 'secondary' : 'outline'}
+                className="h-8 shrink-0 px-3"
+                aria-pressed={added}
+                aria-label={added ? `${s.song.title} ya está añadida` : `Añadir ${s.song.title}`}
+                disabled={busy !== null || added}
+                onClick={() => void run(s.song.id, () => onAdd(s.song))}
+              >
+                {added ? (
+                  <>
+                    <Check /> Añadida
+                  </>
+                ) : (
+                  <>
+                    <Plus /> Añadir
+                  </>
+                )}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {problem ? (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {problem}
+        </p>
+      ) : null}
+    </section>
+  );
+}

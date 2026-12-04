@@ -7,6 +7,8 @@ import { Tip } from '@/components/ui/tooltip';
 import { friendlyError } from '@/lib/errors';
 import { fileUrl, rpc } from '@/lib/rpc';
 import { baseName, clock, plural, songTitle } from '@/lib/format';
+import { SuggestedSongs } from '@/components/SuggestedSongs';
+import type { MatchSong, MatchState } from '@/lib/musicMatch';
 import { moodForTheme, proposeSongs, type LibrarySong, type Mood } from '@/lib/startMusic';
 import type { SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -65,6 +67,12 @@ interface Props {
   musicSeconds: number;
   dropActive: boolean;
   onPickOwn: () => void;
+  /** What `music.suggest` found for the photos (idle when nothing was asked). */
+  match?: MatchState;
+  /** Adds a suggested song (library songs by id, the person's own by file). */
+  onAddMatch?: (song: MatchSong) => Promise<void>;
+  /** «Elegir por mí»: adds the playlist Muninn would choose. */
+  onPickForMe?: () => Promise<void>;
 }
 
 /** Short names for the chips, so all of them fit in the panel. */
@@ -76,7 +84,7 @@ function moodName(labelEs: string): string {
   return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
-export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info, fromLibrary, onAddLibrary, themeId, themeName, musicSeconds, dropActive, onPickOwn }: Props): React.JSX.Element {
+export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info, fromLibrary, onAddLibrary, themeId, themeName, musicSeconds, dropActive, onPickOwn, match, onAddMatch, onPickForMe }: Props): React.JSX.Element {
   const hasLibrary = library?.installed === true && library.items.length > 0;
   const options: { value: MusicMode; label: string }[] = [
     ...(hasLibrary ? [{ value: 'muninn' as const, label: 'Música de Muninn' }] : []),
@@ -87,7 +95,7 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
     <section aria-label="Música" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
       <Segmented label="De dónde sale la música" value={mode} onChange={onModeChange} options={options} fill />
       {mode === 'muninn' && library ? (
-        <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} />
+        <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
       ) : null}
       {mode === 'mine' ? <OwnList songs={songs} setSongs={setSongs} info={info} fromLibrary={fromLibrary} musicSeconds={musicSeconds} onPickOwn={onPickOwn} /> : null}
       {mode === 'none' ? (
@@ -126,7 +134,10 @@ function LibraryList({
   themeId,
   themeName,
   musicSeconds,
-}: Pick<Props, 'songs' | 'setSongs' | 'fromLibrary' | 'onAddLibrary' | 'themeId' | 'themeName' | 'musicSeconds'> & { library: MusicLibrary }): React.JSX.Element {
+  match,
+  onAddMatch,
+  onPickForMe,
+}: Pick<Props, 'songs' | 'setSongs' | 'fromLibrary' | 'onAddLibrary' | 'themeId' | 'themeName' | 'musicSeconds' | 'match' | 'onAddMatch' | 'onPickForMe'> & { library: MusicLibrary }): React.JSX.Element {
   const suggested: Mood | null = moodForTheme(themeId);
   const [picked, setPicked] = useState<{ theme: string | null; mood: string | null } | null>(null);
   // The mood follows the style until the person picks one by hand.
@@ -195,7 +206,10 @@ function LibraryList({
     }
   };
 
-  const proposalPending = proposal.length > 0 && proposal.some((p) => fileOf(p) === null) && songs.length === 0;
+  const takenIds = useMemo(() => new Set(library.items.filter((i) => fileOf(i) !== null).map((i) => i.id)), [library.items, fileOf]);
+  const showMatch = match !== undefined && match.status !== 'idle' && onAddMatch !== undefined;
+  // With a match for the photos, the fixed proposal by style steps aside.
+  const proposalPending = !showMatch && proposal.length > 0 && proposal.some((p) => fileOf(p) === null) && songs.length === 0;
   const chips: { id: string | null; label: string }[] = [{ id: null, label: 'Todas' }, ...library.categories.map((c) => ({ id: c.id, label: CHIP_NAME[c.id] ?? moodName(c.labelEs) }))];
 
   return (
@@ -224,8 +238,10 @@ function LibraryList({
           </Button>
         </div>
       ) : null}
-      <ul className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-1.5 overflow-y-auto pr-2" aria-label="Canciones de Muninn">
-        {shown.map((item) => {
+      <div className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-3 overflow-y-auto pr-2">
+        {showMatch ? <SuggestedSongs state={match} taken={takenIds} onAdd={onAddMatch} onPickForMe={onPickForMe} /> : null}
+        <ul className="flex flex-col gap-1.5" aria-label="Canciones de Muninn">
+          {shown.map((item) => {
           const added = fileOf(item) !== null;
           const title = item.titleEs || item.title;
           return (
@@ -262,12 +278,14 @@ function LibraryList({
             </li>
           );
         })}
-      </ul>
+        </ul>
+      </div>
       {problem ? (
         <p role="alert" className="text-xs text-destructive">
           {problem}
         </p>
       ) : null}
+      {songs.length === 0 && showMatch ? <p className="text-xs text-muted-foreground">Si no eliges ninguna, Muninn pondrá las que mejor le van a tus fotos.</p> : null}
       <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? 'Suenan en el orden en que las añadiste.' : undefined} />
     </>
   );

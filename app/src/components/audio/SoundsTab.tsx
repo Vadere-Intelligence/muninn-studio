@@ -1,8 +1,9 @@
 import { Pause, Play, Plus, Search } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type Transport } from '@/components/audio/shared';
+import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -10,6 +11,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { addClip, nextClipId, trackOf } from '@/lib/audio';
 import { setSongs } from '@/lib/edit';
 import { clock } from '@/lib/format';
+import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
 import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip, Song } from '@/lib/types';
@@ -87,7 +89,27 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
     }
   };
 
-  const add = async (item: Item): Promise<void> => {
+  // Music that fits the photos of this film: asked again when the photos or chapters change, never added without a click.
+  const film = session.project.films[0]!;
+  const musicTrackSongs = trackOf(film, 'music')?.songs ?? [];
+  const takenIds = useMemo(() => new Set(musicTrackSongs.map((s) => s.libraryId).filter((id): id is string => typeof id === 'string')), [musicTrackSongs]);
+  const photoKey = `${film.id}:${film.tracks.visual.length}:${film.chapters.length}`;
+  const match = useMusicSuggest({ project: session.project }, 'soft', kind === 'music' && tools?.library.installed === true, [], photoKey);
+
+  const addSuggested = async (song: MatchSong): Promise<void> => {
+    await add({ id: song.id });
+  };
+  const pickForMe = async (): Promise<void> => {
+    if (match.status !== 'ready') {
+      return;
+    }
+    const ids = match.reply.playlist.filter((p) => p.song.source === 'library').map((p) => p.song.id);
+    for (const id of ids.filter((i, n) => ids.indexOf(i) === n && !takenIds.has(i))) {
+      await add({ id });
+    }
+  };
+
+  const add = async (item: { id: string }): Promise<void> => {
     try {
       const used = await rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }).promise;
       if (used.song) {
@@ -104,6 +126,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       }
     } catch (e) {
       toast.error('No se ha podido añadir', { description: errorMessage(e) });
+      throw e;
     }
   };
 
@@ -138,6 +161,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Aplausos, olas, cumpleaños…" aria-label="Buscar" className="w-full pl-9" />
       </div>
+      {kind === 'music' ? <SuggestedSongs state={match} taken={takenIds} onAdd={addSuggested} onPickForMe={pickForMe} onBeforePlay={() => transport.pause()} /> : null}
       {data && categories.length > 1 ? (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categorías">
           {categories.map((c) => (
@@ -167,7 +191,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
               </div>
             </div>
             <Tip label={item.kind === 'music' ? 'Añadir a la música' : 'Poner donde está la película'}>
-              <button type="button" onClick={() => void add(item)} aria-label={`Añadir ${item.titleEs}`} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+              <button type="button" onClick={() => void add(item).catch(() => undefined)} aria-label={`Añadir ${item.titleEs}`} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
                 <Plus className="size-4" />
               </button>
             </Tip>

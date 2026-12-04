@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
+import { playlistLibrarySongs, useMusicSuggest, type MatchSong, type MusicSuggestReply } from '@/lib/musicMatch';
 import { RecentCard } from '@/components/RecentProjects';
 import { DEFAULT_SETTINGS, SettingsPanel, type Settings } from '@/components/SettingsPanel';
 import { ThemePicker } from '@/components/ThemePicker';
@@ -16,7 +17,7 @@ import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
-import { approximateLength, estimateFilmSeconds, type LibrarySong } from '@/lib/startMusic';
+import { approximateLength, estimateFilmSeconds, moodForTheme, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -173,7 +174,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const mediaCount = listing ? listing.photos.length + listing.videos.length : null;
   const emptyFolder = folder !== null && mediaCount === 0;
   const chosenSongs = mode === 'none' ? [] : songs;
-  const needsMusic = mode !== 'none' && songs.length === 0;
+  const needsMusic = mode !== 'none' && songs.length === 0 && !(mode === 'muninn' && library?.installed === true && library.items.length > 0);
   const unusable = mode === 'none' ? [] : songs.filter((x) => info[x]?.error);
   const ready = folder !== null && !emptyFolder && !needsMusic && unusable.length === 0;
   const missing =
@@ -199,14 +200,71 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
         })
       : null;
 
-  const create = (): void => {
-    if (!folder) {
+  const hasLibrary = library?.installed === true && library.items.length > 0;
+  const matchStyle = chosenTheme?.style ?? settings.style;
+  const match = useMusicSuggest({ folder }, matchStyle, mode === 'muninn' && hasLibrary && folder !== null && !emptyFolder);
+  const takenLibraryIds = new Set(Object.entries(fromLibrary).filter(([file]) => songs.includes(file)).map(([, item]) => item.id));
+
+  const addMatchSong = useCallback(
+    async (song: MatchSong): Promise<void> => {
+      const item = song.source === 'library' ? library?.items.find((i) => i.id === song.id) : undefined;
+      if (item) {
+        await addLibrarySongs([item]);
+      } else if (song.file) {
+        addSongs([song.file]);
+      }
+    },
+    [library, addLibrarySongs, addSongs],
+  );
+  const pickForMe = useCallback(async (): Promise<void> => {
+    if (match.status !== 'ready' || !library) {
       return;
     }
+    await addLibrarySongs(playlistLibrarySongs(match.reply, library.items).filter((i) => !takenLibraryIds.has(i.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match, library, addLibrarySongs, songs, fromLibrary]);
+
+  // «Música de Muninn» with nothing chosen: the songs that fit the photos (never when the person picked any).
+  const [creating, setCreating] = useState(false);
+  const autoSongs = async (): Promise<string[]> => {
+    if (!library) {
+      return [];
+    }
+    let reply: MusicSuggestReply | null = match.status === 'ready' ? match.reply : null;
+    if (!reply && folder) {
+      try {
+        reply = await rpc<MusicSuggestReply>('music.suggest', { folder, style: matchStyle, count: 5 }).promise;
+      } catch {
+        reply = null;
+      }
+    }
+    const chosen = reply?.available ? playlistLibrarySongs(reply, library.items) : proposeSongs(library.items, moodForTheme(settings.theme) ?? 'music-calm');
+    const files: string[] = [];
+    for (const item of chosen) {
+      const used = await rpc<{ file: string }>('library.use', { id: item.id }).promise;
+      files.push(used.file);
+    }
+    return files;
+  };
+
+  const create = async (): Promise<void> => {
+    if (!folder || creating) {
+      return;
+    }
+    setCreating(true);
+    let songsToUse = chosenSongs;
+    if (mode === 'muninn' && songs.length === 0 && hasLibrary) {
+      try {
+        songsToUse = await autoSongs();
+      } catch {
+        songsToUse = [];
+      }
+    }
+    setCreating(false);
     const theme = themes.find((t) => t.id === settings.theme) ?? null;
     onCreate({
       mediaFolder: folder,
-      songs: chosenSongs,
+      songs: songsToUse,
       style: theme?.style ?? settings.style,
       theme: theme?.id ?? null,
       seed: settings.seed,
@@ -297,6 +355,9 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               musicSeconds={musicSeconds}
               dropActive={dropTarget === 'songs'}
               onPickOwn={() => void chooseSongs()}
+              match={match}
+              onAddMatch={addMatchSong}
+              onPickForMe={pickForMe}
             />
           ) : (
             <section aria-label="Música" className="rounded-xl border border-border bg-surface p-4" />
@@ -331,7 +392,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               {estimate !== null ? <p className="text-muted-foreground">Con estas fotos saldrá una película de {approximateLength(estimate)}.</p> : null}
               {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
             </div>
-            <Button variant="primary" size="lg" disabled={!ready} onClick={create}>
+            <Button variant="primary" size="lg" disabled={!ready || creating} onClick={() => void create()}>
               Crear película <ArrowRight />
             </Button>
           </div>

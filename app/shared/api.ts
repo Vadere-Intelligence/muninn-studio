@@ -66,6 +66,7 @@ export const RPC_METHODS = [
   'library.list',
   'library.preview',
   'library.use',
+  'music.suggest',
   'look.faces',
   'look.restoreInfo',
   'look.restorePreview',
