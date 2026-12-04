@@ -105,7 +105,6 @@ jobs:
     name: installer (windows)
     # The installer is big (it bundles ffmpeg, OpenBDAuth and its Python...): only on main and by hand.
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    needs: build
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
