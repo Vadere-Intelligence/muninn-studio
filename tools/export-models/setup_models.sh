@@ -49,6 +49,12 @@ if [[ ! -f "$MODELS/realesrgan_x4v3.onnx" ]]; then
   "$PY" "$HERE/export_realesrgan.py" "$MODELS" "$TOOLS/dl/realesr-general-x4v3.pth"
 fi
 
+# 4 bis 2. RIFE 4.25 lite (Practical-RIFE by hzwer, MIT) ONNX: AI frame interpolation ("IA (RIFE)" slow motion, "Suavizar movimiento" on export). Optional.
+# Not exported here: t9749/rife-4.25-lite-onnx on Hugging Face publishes the export (with its export script) of hzwer's own 4.25 lite weights; we pin its SHA256.
+if [[ ! -f "$MODELS/rife_v425lite.onnx" ]]; then
+  fetch "https://huggingface.co/t9749/rife-4.25-lite-onnx/resolve/main/rife_v425lite.onnx" rife_v425lite.onnx 702802d0862ab78f2d72133c6bc3768e7e89b81756f7cd51d1055a2fe3d06577
+fi
+
 # 4 ter. GFPGAN v1.4 (Apache-2.0) -> ONNX: face restoration ("Restaurar foto"). The network definition comes from the `gfpgan` pip package (no deps, only its archs/ files are read).
 if [[ ! -f "$MODELS/gfpgan_v14.onnx" ]]; then
   mkdir -p "$TOOLS/dl"

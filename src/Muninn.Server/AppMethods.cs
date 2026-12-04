@@ -50,7 +50,7 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <summary>Size of a file export before rendering (same settings as <c>render.start</c>; <c>Fps</c> null = the project's).</summary>
 public sealed record RenderEstimateParams(Project Project, string Resolution = "1080p", int Crf = 18, string Codec = "h264", double? Fps = null, string Format = "mp4");
 
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false);
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false, bool SmoothFps = false);
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -118,7 +118,7 @@ public sealed partial class AppMethods
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalMotionChecks()).ToList() };
     }
 
     /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>
@@ -582,6 +582,8 @@ public sealed partial class AppMethods
 
                 target = target with { Fps = Fps.Parse(wantedFps.ToString("0.###", CultureInfo.InvariantCulture)) };
             }
+
+            target = target with { SmoothFrames = p.SmoothFps };
 
             var project = p.Project;
             if (OutputReframer.NeedsReframe(project.Output, target))

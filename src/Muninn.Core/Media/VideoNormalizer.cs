@@ -14,7 +14,7 @@ public static class VideoNormalizer
 
     public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null)
     {
-        if (VideoFx.IsEdited(clip) || prep?.Interlaced == true)
+        if (VideoFx.IsEdited(clip) || prep?.Interlaced == true || prep?.StageFile is not null)
         {
             return VideoFx.BuildFilter(clip, output, prep);
         }
@@ -57,8 +57,9 @@ public static class VideoNormalizer
         var dir = System.IO.Path.Combine(cacheDir, "videos");
         Directory.CreateDirectory(dir);
         var prep = await VideoFx.PrepareAsync(clip, cacheDir, cancellationToken).ConfigureAwait(false);
+        prep = await MotionInterpolation.PrepareAsync(clip, output, frames, cacheDir, prep, cancellationToken).ConfigureAwait(false);
         var filter = BuildFilter(clip, output, prep);
-        var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}");
+        var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}|{prep.StageFile}");
         var file = System.IO.Path.Combine(dir, key + ".mp4");
         if (!File.Exists(file))
         {
@@ -74,7 +75,7 @@ public static class VideoNormalizer
                 try
                 {
                     var args = new List<string> { "-v", "error", "-y" };
-                    args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps));
+                    args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps, prep));
                     args.AddRange(new[]
                     {
                         "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),

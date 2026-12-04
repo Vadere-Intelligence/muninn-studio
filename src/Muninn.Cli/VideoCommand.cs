@@ -32,7 +32,7 @@ public static class VideoCommand
         var rotate = new Option<int>("--rotate") { Description = "0 | 90 | 180 | 270 degrees clockwise.", DefaultValueFactory = _ => 0 };
         var flip = new Option<string>("--flip") { Description = "none | h | v | hv.", DefaultValueFactory = _ => "none" };
         var denoise = new Option<string>("--denoise") { Description = "off | light | strong.", DefaultValueFactory = _ => "off" };
-        var slow = new Option<string>("--slow-quality") { Description = "blend (quick) | flow (smooth, slow).", DefaultValueFactory = _ => "blend" };
+        var slow = new Option<string>("--slow-quality") { Description = "auto (default: rife below 0.75x when the model is there) | blend (quick) | flow (smooth, slow) | rife (AI, needs the model).", DefaultValueFactory = _ => "auto" };
         var resolution = new Option<string>("--resolution") { Description = "720p | 1080p | WxH.", DefaultValueFactory = _ => "720p" };
         var fps = new Option<string>("--fps") { Description = "Frame rate.", DefaultValueFactory = _ => "25" };
         var cache = new Option<string>("--cache") { Description = "Cache folder (stabiliser analysis, normalised pictures).", DefaultValueFactory = _ => "cache" };

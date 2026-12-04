@@ -221,6 +221,9 @@ public sealed record OutputSettings
     public int Height { get; init; } = 1080;
     public Fps Fps { get; init; } = new(25, 1);
 
+    /// <summary>Export only: make the missing frames with RIFE when a clip has fewer frames per second than the output (24/30 fps footage into 60).</summary>
+    public bool SmoothFrames { get; init; }
+
     /// <summary>
     /// Picture size from a name: <c>720p</c>, <c>1080p</c>, <c>2160p</c> (also <c>4k</c> / <c>uhd</c>) or <c>WIDTHxHEIGHT</c> (even numbers).
     /// </summary>

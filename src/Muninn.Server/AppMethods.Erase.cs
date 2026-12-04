@@ -154,6 +154,13 @@ public sealed partial class AppMethods
         return new { before, after, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
 
+    /// <summary>The optional model of the smooth slow motion for the system check.</summary>
+    internal static IEnumerable<CheckItem> OptionalMotionChecks()
+    {
+        var ready = Muninn.Analysis.Runtime.ModelLocator.HasModel(Muninn.Analysis.Video.RifeInterpolator.ModelFile);
+        yield return new CheckItem("motion-rife", "Cámara lenta y fotogramas con IA (RIFE)", false, ready, ready ? "Listo" : "Falta el modelo: la cámara lenta usa la fusión de fotogramas.", ready ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga rife_v425lite.onnx) o copia el fichero a la carpeta de modelos.");
+    }
+
     /// <summary>The optional models of "Borrar objetos" for the system check.</summary>
     internal static IEnumerable<CheckItem> OptionalEraseChecks()
     {

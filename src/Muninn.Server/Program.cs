@@ -41,6 +41,8 @@ var rpc = new RpcDispatcher(line =>
         // the client has gone; the shutdown below cancels what is still running
     }
 });
+Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
+Muninn.Core.Media.MotionInterpolation.Progress += (clipId, fraction) => rpc.Notify("rife.progress", new { clipId, fraction });
 var methods = new AppMethods(cacheDir, libraryPath);
 methods.Register(rpc);
 

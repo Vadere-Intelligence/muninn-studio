@@ -17,6 +17,7 @@ public static class Program
         Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
         Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
         Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
+        Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
         var root = new RootCommand("Muninn: turn photos, videos and music into a film.");
         root.Subcommands.Add(AutoCommand.Build());
         foreach (var command in AnalysisCommands.Build())
