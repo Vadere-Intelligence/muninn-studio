@@ -45,7 +45,19 @@ public sealed class RobustnessTests : IDisposable
             Chmod(dir, "755");
         }
 
-        Directory.Delete(_dir, true);
+        // A background ffmpeg that was cancelled with the test can still hold a .part file for a moment; Windows will not delete an open file.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(_dir, true);
+                return;
+            }
+            catch (IOException) when (attempt < 40)
+            {
+                Thread.Sleep(250);
+            }
+        }
     }
 
     private static void Run(string tool, params string[] args)

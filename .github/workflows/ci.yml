@@ -100,3 +100,46 @@ jobs:
       - name: Build the app
         if: matrix.os == 'ubuntu-latest'
         run: npm run app:build
+
+  dist-windows:
+    name: installer (windows)
+    # The installer is big (it bundles ffmpeg, OpenBDAuth and its Python...): only on main and by hand.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install npm packages
+        # The real Electron binary this time: electron-builder packs it.
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+
+      - name: Build the installer
+        run: node scripts/dist.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muninn-windows-installer
+          path: out/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14

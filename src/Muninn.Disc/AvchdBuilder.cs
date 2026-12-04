@@ -106,7 +106,6 @@ public static class AvchdBuilder
             throw new InvalidOperationException($"tsMuxeR failed with code {mux.ExitCode}:\n{mux.StdOut}\n{mux.StdErr}");
         }
 
-        var iso = FindIsoTool() ?? throw new FileNotFoundException("Hace falta genisoimage o xorriso para crear la imagen (en Arch: sudo pacman -S cdrtools).");
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
         if (File.Exists(isoPath))
         {
@@ -115,15 +114,25 @@ public static class AvchdBuilder
 
         var volume = ObdaProject.SafeName(title).ToUpperInvariant();
         volume = volume.Length > 32 ? volume[..32] : volume;
-        var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal);
-        var limited = !isXorriso && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
-        if (isXorriso)
+        if (OperatingSystem.IsWindows() && FindIsoTool() is null)
         {
-            warnings.Add("La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.");
+            // Windows has no genisoimage: IMAPI2FS writes the UDF 2.50 image.
+            Muninn.Disc.Burning.WindowsIsoImage.Create(folder, volume, isoPath, ct);
+        }
+        else
+        {
+            var iso = FindIsoTool() ?? throw new FileNotFoundException("Hace falta genisoimage o xorriso para crear la imagen (en Arch: sudo pacman -S cdrtools).");
+            var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
+            var limited = !isXorriso && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
+            if (isXorriso)
+            {
+                warnings.Add("La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.");
+            }
+
+            var args = IsoArgs(iso, limited, volume, isoPath, folder);
+            await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
         }
 
-        var args = IsoArgs(iso, limited, volume, isoPath, folder);
-        await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
         var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         if (new FileInfo(isoPath).Length < folderBytes)
         {
@@ -188,7 +197,7 @@ public static class AvchdBuilder
     private static string? FindIsoTool()
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return new[] { "genisoimage", "mkisofs", "xorriso" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n))).FirstOrDefault(File.Exists);
+        return new[] { "genisoimage", "mkisofs", "xorriso" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n + Muninn.Core.Platforms.Platform.ExeSuffix))).FirstOrDefault(File.Exists);
     }
 
     /// <summary>ffprobe of the muxed stream: H.264 1080, AC-3, the length of the films, and an overall rate AVCHD allows (24 Mbit/s).</summary>

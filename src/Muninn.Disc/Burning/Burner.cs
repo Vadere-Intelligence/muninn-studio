@@ -11,11 +11,11 @@ namespace Muninn.Disc.Burning;
 public sealed record BurnCommand(string Tool, string FileName, IReadOnlyList<string> Arguments);
 
 /// <summary>Which burning programs are installed and how to get the missing ones (Arch package names).</summary>
-public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord)
+public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord, bool Imapi = false)
 {
     public const string InstallHint = "sudo pacman -S dvd+rw-tools";
 
-    public string? Preferred => Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : null;
+    public string? Preferred => Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : Imapi ? "imapi" : null;
 
     /// <summary>Looks for the programs in PATH (no program is run).</summary>
     public static BurnTools Detect(IEnumerable<string>? pathDirs = null)
@@ -45,6 +45,8 @@ public static class BurnCommands
             "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
             "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
+            // Windows: the built-in IMAPI2 burns inside the process (ImapiBurnRunner); the "command" only carries its parameters.
+            "imapi" => new BurnCommand(tool, "imapi2", new[] { "--device", device, "--speed", s, "--image", iso }),
             _ => throw new ArgumentException($"Unknown burning tool '{tool}'.", nameof(tool)),
         };
     }

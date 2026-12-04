@@ -55,7 +55,11 @@ describe('encoder arguments', () => {
     expect(x264).toContain('-framerate 25/1');
     expect(encoderArgs(plan, 'o.mp4', 'vaapi', 18).join(' ')).toContain('h264_vaapi');
     expect(encoderArgs(plan, 'o.mp4', 'nvenc', 18).join(' ')).toContain('h264_nvenc');
-    expect(() => encoderArgs(plan, 'o.mp4', 'qsv', 18)).toThrow();
+    const qsv = encoderArgs(plan, 'o.mp4', 'qsv', 18).join(' ');
+    expect(qsv).toContain('h264_qsv');
+    expect(qsv).toContain('-global_quality 20');
+    expect(encoderArgs(plan, 'o.mp4', 'amf', 18, 'hevc').join(' ')).toContain('hevc_amf');
+    expect(() => encoderArgs(plan, 'o.mp4', 'bogus', 18)).toThrow();
   });
 
   it('keeps the rational frame rate for Blu-ray', () => {
