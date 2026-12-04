@@ -25,7 +25,7 @@ module.exports = {
     { from: 'bin/${os}-${arch}', to: 'bin/${os}-${arch}', filter: ['**/*'] },
   ],
   linux: { artifactName: 'Muninn-${version}-x86_64.AppImage', target: [{ target: 'AppImage', arch: ['x64'] }], category: 'AudioVideo', maintainer: 'Pedro Manso', synopsis: 'Fotos, vídeos y música hechos película' },
-  win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Muninn-${version}-win-${arch}.${ext}', icon: path.join(__dirname, 'build', 'icon.png') },
+  win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Muninn-${version}-win-${arch}.${ext}', icon: path.join(__dirname, 'build', 'icons', 'icon.ico') },
   // Per-user install (no administrator rights), Spanish installer, shortcuts on the desktop and in the start menu.
   nsis: {
     oneClick: false,
