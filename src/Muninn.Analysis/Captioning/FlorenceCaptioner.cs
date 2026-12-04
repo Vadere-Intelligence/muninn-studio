@@ -29,20 +29,28 @@ public sealed class FlorenceCaptioner : IDisposable
     private static readonly float[] Mean = { 0.485f, 0.456f, 0.406f };
     private static readonly float[] Std = { 0.229f, 0.224f, 0.225f };
 
-    private readonly InferenceSession _vision;
-    private readonly InferenceSession _embed;
-    private readonly InferenceSession _encoder;
-    private readonly InferenceSession _decoder;
+    private InferenceSession _vision;
+    private InferenceSession _embed;
+    private InferenceSession _encoder;
+    private InferenceSession _decoder;
     private readonly ByteLevelBpe _tokenizer;
+    private bool _onCpu;
     private readonly object _gate = new();
 
     public FlorenceCaptioner(OnnxRuntimeFactory factory)
     {
-        _vision = factory.Create(ModelLocator.Model(Files[0]));
-        _embed = factory.Create(ModelLocator.Model(Files[1]), allowGpu: false, cpuThreads: 2);
-        _encoder = factory.Create(ModelLocator.Model(Files[2]));
-        _decoder = factory.Create(ModelLocator.Model(Files[3]));
+        (_vision, _embed, _encoder, _decoder) = Open(factory);
+        _onCpu = !factory.UsesGpu;
         _tokenizer = new ByteLevelBpe(ModelLocator.Model(Files[4]), ModelLocator.Model(Files[5]));
+    }
+
+    private static (InferenceSession Vision, InferenceSession Embed, InferenceSession Encoder, InferenceSession Decoder) Open(OnnxRuntimeFactory factory)
+    {
+        return (
+            factory.Create(ModelLocator.Model(Files[0])),
+            factory.Create(ModelLocator.Model(Files[1]), allowGpu: false, cpuThreads: 2),
+            factory.Create(ModelLocator.Model(Files[2])),
+            factory.Create(ModelLocator.Model(Files[3])));
     }
 
     public static bool Available => Files.All(ModelLocator.HasModel);
@@ -53,68 +61,83 @@ public sealed class FlorenceCaptioner : IDisposable
         return detailed ? "Describe with a paragraph what is shown in the image." : "What does the image describe?";
     }
 
-    /// <summary>English description of the photo, or an empty string when the model says nothing.</summary>
+    /// <summary>English description of the photo, or an empty string when the model says nothing. When the graphics card cannot take it (out of memory because other programs use it) the model moves to the processor and tries again.</summary>
     public string Caption(RgbImage image, bool detailed = false)
     {
         lock (_gate)
         {
-            var pixels = Preprocess(image);
-            using var run = new RunOptions();
-            float[] features;
-            int featureTokens;
-            using (var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, ImageSize, ImageSize }))
-            using (var outputs = _vision.Run(run, new[] { "pixel_values" }, new[] { input }, new[] { "image_features" }))
+            try
             {
-                features = outputs[0].GetTensorDataAsSpan<float>().ToArray();
-                featureTokens = features.Length / 768;
+                return Describe(image, detailed);
             }
-
-            var promptIds = _tokenizer.Encode(Prompt(detailed));
-            var promptEmbeds = Embed(promptIds, run);
-            var encoderInput = new float[features.Length + promptEmbeds.Length];
-            features.CopyTo(encoderInput, 0);
-            promptEmbeds.CopyTo(encoderInput, features.Length);
-            var encoderLength = featureTokens + promptIds.Length;
-            var mask = Enumerable.Repeat(1L, encoderLength).ToArray();
-
-            float[] hidden;
-            using (var embeds = OrtValue.CreateTensorValueFromMemory(encoderInput, new long[] { 1, encoderLength, 768 }))
-            using (var maskValue = OrtValue.CreateTensorValueFromMemory(mask, new long[] { 1, encoderLength }))
-            using (var outputs = _encoder.Run(run, new[] { "attention_mask", "inputs_embeds" }, new[] { maskValue, embeds }, new[] { "last_hidden_state" }))
+            catch (OnnxRuntimeException) when (!_onCpu)
             {
-                hidden = outputs[0].GetTensorDataAsSpan<float>().ToArray();
+                _onCpu = true;
+                Dispose();
+                (_vision, _embed, _encoder, _decoder) = Open(new OnnxRuntimeFactory(ComputeMode.Cpu));
+                return Describe(image, detailed);
             }
-
-            // Decoder starts with </s> then the forced <s>, like the reference implementation.
-            var tokens = new List<int> { 2, 0 };
-            for (var step = 0; step < MaxTokens; step++)
-            {
-                var embedded = Embed(tokens.ToArray(), run);
-                int next;
-                using (var hiddenValue = OrtValue.CreateTensorValueFromMemory(hidden, new long[] { 1, encoderLength, 768 }))
-                using (var maskValue = OrtValue.CreateTensorValueFromMemory(mask, new long[] { 1, encoderLength }))
-                using (var embedValue = OrtValue.CreateTensorValueFromMemory(embedded, new long[] { 1, tokens.Count, 768 }))
-                using (var outputs = _decoder.Run(
-                    run,
-                    new[] { "encoder_attention_mask", "encoder_hidden_states", "inputs_embeds" },
-                    new[] { maskValue, hiddenValue, embedValue },
-                    new[] { "logits" }))
-                {
-                    var logits = outputs[0].GetTensorDataAsSpan<float>();
-                    var vocab = logits.Length / tokens.Count;
-                    next = Pick(logits.Slice((tokens.Count - 1) * vocab, vocab), tokens);
-                }
-
-                if (next == 2)
-                {
-                    break;
-                }
-
-                tokens.Add(next);
-            }
-
-            return _tokenizer.Decode(tokens.Skip(2));
         }
+    }
+
+    private string Describe(RgbImage image, bool detailed)
+    {
+        var pixels = Preprocess(image);
+        using var run = new RunOptions();
+        float[] features;
+        int featureTokens;
+        using (var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, ImageSize, ImageSize }))
+        using (var outputs = _vision.Run(run, new[] { "pixel_values" }, new[] { input }, new[] { "image_features" }))
+        {
+            features = outputs[0].GetTensorDataAsSpan<float>().ToArray();
+            featureTokens = features.Length / 768;
+        }
+
+        var promptIds = _tokenizer.Encode(Prompt(detailed));
+        var promptEmbeds = Embed(promptIds, run);
+        var encoderInput = new float[features.Length + promptEmbeds.Length];
+        features.CopyTo(encoderInput, 0);
+        promptEmbeds.CopyTo(encoderInput, features.Length);
+        var encoderLength = featureTokens + promptIds.Length;
+        var mask = Enumerable.Repeat(1L, encoderLength).ToArray();
+
+        float[] hidden;
+        using (var embeds = OrtValue.CreateTensorValueFromMemory(encoderInput, new long[] { 1, encoderLength, 768 }))
+        using (var maskValue = OrtValue.CreateTensorValueFromMemory(mask, new long[] { 1, encoderLength }))
+        using (var outputs = _encoder.Run(run, new[] { "attention_mask", "inputs_embeds" }, new[] { maskValue, embeds }, new[] { "last_hidden_state" }))
+        {
+            hidden = outputs[0].GetTensorDataAsSpan<float>().ToArray();
+        }
+
+        // Decoder starts with </s> then the forced <s>, like the reference implementation.
+        var tokens = new List<int> { 2, 0 };
+        for (var step = 0; step < MaxTokens; step++)
+        {
+            var embedded = Embed(tokens.ToArray(), run);
+            int next;
+            using (var hiddenValue = OrtValue.CreateTensorValueFromMemory(hidden, new long[] { 1, encoderLength, 768 }))
+            using (var maskValue = OrtValue.CreateTensorValueFromMemory(mask, new long[] { 1, encoderLength }))
+            using (var embedValue = OrtValue.CreateTensorValueFromMemory(embedded, new long[] { 1, tokens.Count, 768 }))
+            using (var outputs = _decoder.Run(
+                run,
+                new[] { "encoder_attention_mask", "encoder_hidden_states", "inputs_embeds" },
+                new[] { maskValue, hiddenValue, embedValue },
+                new[] { "logits" }))
+            {
+                var logits = outputs[0].GetTensorDataAsSpan<float>();
+                var vocab = logits.Length / tokens.Count;
+                next = Pick(logits.Slice((tokens.Count - 1) * vocab, vocab), tokens);
+            }
+
+            if (next == 2)
+            {
+                break;
+            }
+
+            tokens.Add(next);
+        }
+
+        return _tokenizer.Decode(tokens.Skip(2));
     }
 
     /// <summary>Greedy pick that never closes a 3-gram already written.</summary>
