@@ -187,6 +187,15 @@ public sealed class GoogleTakeoutTests : IDisposable
         Assert.Equal(new DateTime(2020, 9, 13, 12, 26, 40), GoogleTakeout.ToWallClock(utc, TimeZoneInfo.Utc).DateTime);
     }
 
+    [Fact]
+    public void Zone_follows_the_place_and_ignores_unknown_coordinates()
+    {
+        var spain = new TakeoutSidecar(null, 43.5, -5.6, null, null, [], false, null);
+        var unknown = new TakeoutSidecar(null, 0, 0, null, null, [], false, null);
+        Assert.Equal("Europe/Madrid", GoogleTakeout.ZoneForPlace(spain)?.Id);
+        Assert.Null(GoogleTakeout.ZoneForPlace(unknown));
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-5")]

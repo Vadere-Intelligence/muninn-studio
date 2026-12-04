@@ -415,6 +415,37 @@ public static class GoogleTakeout
     }
 
     /// <summary>
+    /// A coarse offline time zone for the place of the photo (no lookup database ships with Muninn): the common regions only, null elsewhere
+    /// (then the clock of this machine is used). Coordinates are used locally and never leave the machine.
+    /// </summary>
+    public static TimeZoneInfo? ZoneForPlace(TakeoutSidecar sidecar)
+    {
+        if (sidecar.Lat is not { } lat || sidecar.Lon is not { } lon || (lat == 0 && lon == 0))
+        {
+            return null;
+        }
+
+        var id = (lat, lon) switch
+        {
+            ( > 27 and < 30, > -19 and < -13) => "Atlantic/Canary",
+            ( > 35.5 and < 44, > -9.7 and < 4.5) => "Europe/Madrid",
+            ( > 49.5 and < 61, > -8.5 and < 2) => "Europe/London",
+            ( > 41 and < 55, > 2 and < 15) => "Europe/Paris",
+            ( > 24 and < 50, > -125 and < -115) => "America/Los_Angeles",
+            ( > 24 and < 50, > -85 and < -66) => "America/New_York",
+            _ => null,
+        };
+        try
+        {
+            return id is null ? null : TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The capture time to use for a file: the sidecar's when the file has no date of its own, or when its date is just the day it was downloaded
     /// (within a day of the file time while the sidecar says it is more than a day away from that). Otherwise null (keep the file's).
     /// </summary>
@@ -425,7 +456,7 @@ public static class GoogleTakeout
             return null;
         }
 
-        var wall = ToWallClock(utc, zone);
+        var wall = ToWallClock(utc, zone ?? ZoneForPlace(sidecar));
         if (fileDate is not { } own || fileDateIsFromFileTime)
         {
             return wall;
