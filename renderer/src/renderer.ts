@@ -212,6 +212,9 @@ void main() {
     // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
     if (pt.x < uSplit) {
       pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
+      if (uMode != 0 && !(e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0)) {
+        pic = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
+      }
     }
     pic = mix(pic, vec3(1.0), 0.9 * (1.0 - smoothstep(0.0, 1.6, abs(pt.x - uSplit) * uOutHeight * uOutAspectReal)));
   }
@@ -1266,7 +1269,12 @@ export class FrameRenderer {
         }
         gl.activeTexture(gl.TEXTURE0 + 4);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+        // 3D uploads reject the flip / premultiply flags the 2D paths keep on.
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         this.emptyMasks = t;
@@ -1294,6 +1302,7 @@ export class FrameRenderer {
       gl.activeTexture(gl.TEXTURE0 + 4);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, width, height, brushes.length, 0, gl.RED, gl.UNSIGNED_BYTE, data);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);

@@ -333,7 +333,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   return (
     <div className="space-y-3" data-testid="look-editor">
       {showAspect ? (
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <h3 className="mr-auto text-sm font-medium">{part === 'aspect' ? 'Filtros y luz' : scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
         {video ? null : (
         <Tip label="Ajusta luz, color y contraste de un solo clic">

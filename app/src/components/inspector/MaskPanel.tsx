@@ -205,7 +205,7 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
               </>
             ) : null}
           </DevelopPicture>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant={showMask ? 'primary' : 'secondary'} className="h-9 px-3" aria-pressed={showMask} onClick={() => setShowMask((s) => !s)} data-testid="mask-overlay">
               {showMask ? <Eye /> : <EyeOff />} Ver máscara
             </Button>
