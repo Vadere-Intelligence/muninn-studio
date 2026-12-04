@@ -76,8 +76,13 @@ jobs:
         run: echo "MUNINN_FONT=/System/Library/Fonts/Supplemental/Arial.ttf" >> "$GITHUB_ENV"
 
       - uses: FedericoCarboni/setup-ffmpeg@v3
+        if: runner.os != 'macOS'
         with:
           github-token: ${{ github.token }}
+
+      - name: ffmpeg (macOS; setup-ffmpeg has no arm64 build)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
 
       - name: Install npm packages
         run: npm ci --no-audit --no-fund

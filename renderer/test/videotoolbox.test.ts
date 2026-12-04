@@ -13,9 +13,9 @@ describe('VideoToolbox encoder arguments', () => {
     expect(videotoolboxRate(plan(1920, 1080), 24, false, true)).toEqual(['-q:v', '47']);
     const intel = videotoolboxRate(plan(1920, 1080), 18, false, false);
     expect(intel[0]).toBe('-b:v');
-    expect(Number.parseInt(intel[1], 10)).toBeGreaterThan(10000);
+    expect(Number.parseInt(intel[1]!, 10)).toBeGreaterThan(10000);
     const hevc = videotoolboxRate(plan(1920, 1080), 18, true, false);
-    expect(Number.parseInt(hevc[1], 10)).toBeLessThan(Number.parseInt(intel[1], 10));
+    expect(Number.parseInt(hevc[1]!, 10)).toBeLessThan(Number.parseInt(intel[1]!, 10));
   });
 
   it('builds HEVC 10-bit for HDR10 with the hvc1 tag', () => {
