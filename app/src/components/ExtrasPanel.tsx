@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { fileName, loadThemes, type MenuTheme } from '@/lib/disc';
 import { settingsFor, DEFAULT_CUSTOM } from '@/lib/exportProfiles';
 import { clock } from '@/lib/format';
+import { useJobs } from '@/lib/jobs';
 import { friendlyError } from '@/lib/errors';
 import { errorMessage, fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
@@ -101,6 +102,7 @@ function NumberInput({ value, onChange, min, max, step = 1, label, suffix }: { v
 }
 
 export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; /** Where the editor's playhead is, in seconds: the GIF and the photo start there. */ playhead?: number }): React.JSX.Element {
+  const jobs = useJobs();
   const [view, setView] = useState<View>('home');
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
   const call = useRef<{ cancel: () => void } | null>(null);
@@ -331,6 +333,15 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
             </span>
           </button>
         ))}
+        <button type="button" role="listitem" onClick={() => { onClose(); jobs.setCleanOpen(true); }} className="flex items-start gap-3 rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-raised" data-testid="open-clean">
+          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-raised text-accent-text [&_svg]:size-4.5">
+            <Sparkles />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-medium">Limpiar un archivo</span>
+            <span className="block text-xs text-muted-foreground">Quita ruido, estabiliza o iguala el volumen de un audio o un vídeo, sin tocar la película.</span>
+          </span>
+        </button>
       </div>
       </PanelShell>
     );

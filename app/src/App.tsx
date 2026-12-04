@@ -5,9 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
+import { CleanDialog } from '@/components/CleanDialog';
+import { QueuePanel } from '@/components/QueuePanel';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { busyLabel } from '@/lib/busy';
+import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
 import { errorDetails, friendlyError } from '@/lib/errors';
@@ -341,6 +344,7 @@ export function App(): React.JSX.Element {
   const reopen = screen.name === 'editor' && editorPath.current ? editorPath.current : null;
   return (
     <TooltipProvider>
+      <JobsProvider>
       <ErrorBoundary
         resetKey={screen.name === 'loading' ? screen.job.id : screen.name === 'editor' ? `editor:${screen.loaded.path ?? ''}:${String(screen.loaded.project.seed)}` : screen.name}
         onHome={() => {
@@ -351,6 +355,9 @@ export function App(): React.JSX.Element {
       >
         {body}
       </ErrorBoundary>
+      <QueuePanel />
+      <CleanDialog />
+      </JobsProvider>
       <Toaster theme={theme} />
     </TooltipProvider>
   );

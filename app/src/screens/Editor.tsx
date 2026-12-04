@@ -8,6 +8,7 @@ import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { ExportDialog } from '@/components/ExportDialog';
+import { QueueButton } from '@/components/QueuePanel';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
@@ -1517,6 +1518,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               setAudioOpen(false);
             }}
           />
+          <QueueButton iconOnly={narrow} />
           <HeaderButton label="Exportar" tip="Crear el vídeo o el disco" shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
