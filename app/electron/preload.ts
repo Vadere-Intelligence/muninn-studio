@@ -35,6 +35,15 @@ const api: MuninnApi = {
   fileSize: (p) => ipcRenderer.invoke('fs:size', p),
   saveRecording: (bytes) => ipcRenderer.invoke('recording:save', bytes),
   pickSavePath: (defaultName, extension, title) => ipcRenderer.invoke('dialog:save-file', defaultName, extension, title),
+  power: {
+    request: (action) => ipcRenderer.invoke('power:request', action),
+    keepAwake: (reason, on) => ipcRenderer.invoke('power:keep-awake', reason, on),
+  },
+  store: {
+    read: (name) => ipcRenderer.invoke('store:read', name),
+    write: (name, value) => ipcRenderer.invoke('store:write', name, value),
+  },
+  pickMediaFile: () => ipcRenderer.invoke('dialog:media-file'),
   recent: {
     list: () => ipcRenderer.invoke('recent:list'),
     add: (entry) => ipcRenderer.invoke('recent:add', entry),

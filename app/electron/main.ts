@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, screen, shell, session } from 'electron';
-import { spawnSync } from 'node:child_process';
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, protocol, screen, shell, session } from 'electron';
+import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
@@ -10,6 +10,8 @@ import { RpcClient, type RpcError } from './rpcClient';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
+import { isStoreName, readStore, writeStore } from './jsonStore';
+import { isPowerAction, requestPower, type PowerCommand } from './power';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -62,6 +64,44 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+
+/** Who needs the computer awake right now (an export, the queue); the blocker lives while this is not empty. */
+const awakeReasons = new Set<string>();
+let awakeBlocker: number | null = null;
+
+function setAwake(reason: string, on: boolean): void {
+  if (on) {
+    awakeReasons.add(reason);
+  } else {
+    awakeReasons.delete(reason);
+  }
+  if (awakeReasons.size > 0 && awakeBlocker === null) {
+    awakeBlocker = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (awakeReasons.size === 0 && awakeBlocker !== null) {
+    powerSaveBlocker.stop(awakeBlocker);
+    awakeBlocker = null;
+  }
+}
+
+/** The queue of a previous run lists where its jobs write (`allow`): the user chose those places then, so «Reanudar» may use them again. */
+function allowQueuedOutputs(): void {
+  const saved = readStore(app.getPath('userData'), 'queue') as { jobs?: { allow?: unknown }[] } | null;
+  for (const job of saved?.jobs ?? []) {
+    for (const file of Array.isArray(job.allow) ? job.allow : []) {
+      if (typeof file === 'string' && path.isAbsolute(file)) {
+        outputs.allowFile(file);
+      }
+    }
+  }
+}
+
+function runPowerCommand(command: PowerCommand): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command.cmd, command.args, { stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command.cmd} exited with ${String(code)}`))));
+  });
+}
 
 function detectHardwareEncoder(): 'auto' | null {
   // The server tests every encoder with a one-frame encode and falls back to the CPU on its own.
@@ -340,6 +380,36 @@ function registerIpc(): void {
     const r = await dialog.showOpenDialog(mainWindow!, { title: kind === 'audio' ? 'Elige una canción' : kind === 'video' ? 'Elige un vídeo' : 'Elige una foto', properties: ['openFile'], filters });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
+  ipcMain.handle('dialog:media-file', async () => {
+    const r = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Elige un audio o un vídeo',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Audio y vídeo', extensions: [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) },
+        { name: 'Todos los archivos', extensions: ['*'] },
+      ],
+    });
+    return r.canceled ? null : chosenFile(r.filePaths[0]);
+  });
+  ipcMain.handle('store:read', (_event, name: unknown) => (isStoreName(name) ? readStore(app.getPath('userData'), name) : null));
+  ipcMain.handle('store:write', (_event, name: unknown, value: unknown) => {
+    if (isStoreName(name)) {
+      writeStore(app.getPath('userData'), name, value);
+    }
+  });
+  ipcMain.handle('power:request', async (_event, action: unknown) => {
+    if (!isPowerAction(action)) {
+      throw new Error('Unknown power action');
+    }
+    await requestPower(action, {
+      platform: process.platform,
+      runner: runPowerCommand,
+      fakeFile: process.env.MUNINN_FAKE_POWER === '1' ? (process.env.MUNINN_FAKE_POWER_FILE ?? path.join(app.getPath('userData'), 'fake-power.log')) : null,
+    });
+  });
+  ipcMain.handle('power:keep-awake', (_event, reason: string, on: boolean) => {
+    setAwake(String(reason), on === true);
+  });
   ipcMain.handle('recent:list', () => readRecent());
   ipcMain.handle('recent:add', (_event, entry: { path: string; name: string; cover?: string | null; seconds?: number | null }) => {
     const before = readRecent().find((r) => r.path === entry.path);
@@ -575,6 +645,7 @@ void app.whenReady().then(() => {
       return dir ? { MUNINN_MODELS: dir } : ({} as Record<string, string>);
     },
   );
+  allowQueuedOutputs();
   registerIpc();
   registerFileProtocol();
   createWindow();

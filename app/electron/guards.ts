@@ -13,6 +13,8 @@ const WRITES: Record<string, (params: Record<string, unknown>) => unknown[]> = {
   'subtitles.save': (p) => [p.path],
   'export.extra': (p) => [p.out],
   'export.frame': (p) => [p.out],
+  // Cleaning a file writes next to it: the file was picked in an open dialog, which allows its folder.
+  'media.clean': (p) => [p.output ?? p.path],
 };
 
 /**
