@@ -316,6 +316,12 @@ export class Player {
     this.forced = true;
   }
 
+  /** Editor helpers of the manual editing: red overlay over one local mask (by id) and the before / after divider (0..1 of the width, null = off). */
+  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+    this.renderer.setDevelopView(view);
+    this.forced = true;
+  }
+
   /** Redraws the current frame after the plan's texts were changed in place (live editing while dragging). */
   refreshTexts(): void {
     this.renderer.invalidateText();

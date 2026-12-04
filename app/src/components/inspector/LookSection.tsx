@@ -16,6 +16,8 @@ import type { Session } from '@/lib/session';
 export interface LiveLook {
   set: (overrides: { film?: Look | null; clips?: Record<string, Look | null> } | null) => void;
   compare: (on: boolean) => void;
+  /** Editor-only view helpers: mask overlay (mask id) and before / after divider (0..1, null off). */
+  view?: (v: { maskOverlay?: string | null; split?: number | null }) => void;
 }
 
 interface UpscaleInfo {
@@ -173,6 +175,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       onCommit={apply}
       onLive={onLive}
       onCompare={live.compare}
+      onView={live.view}
       onAuto={() => void auto()}
       onImportLut={() => void importLut()}
       source={singleSource}

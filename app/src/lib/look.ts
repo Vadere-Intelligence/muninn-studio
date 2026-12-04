@@ -1,4 +1,5 @@
 import type { Look } from 'muninn-renderer';
+import { cleanCurve, cleanGrading, cleanHsl, cleanMasks } from './develop';
 import { mapClip } from './edit';
 import type { Film, Project } from './types';
 
@@ -21,6 +22,8 @@ export const FINE_SLIDERS: LookSliderDef[] = [
   { key: 'vibrance', label: 'Viveza', min: -1, max: 1, step: 0.02 },
   { key: 'warmth', label: 'Calidez', min: -1, max: 1, step: 0.02 },
   { key: 'tint', label: 'Matiz', min: -1, max: 1, step: 0.02 },
+  { key: 'clarity', label: 'Claridad', min: -1, max: 1, step: 0.02 },
+  { key: 'texture', label: 'Textura', min: -1, max: 1, step: 0.02 },
   { key: 'sharpen', label: 'Nitidez', min: 0, max: 1, step: 0.02 },
   { key: 'dehaze', label: 'Quitar bruma', min: 0, max: 1, step: 0.02 },
   { key: 'denoise', label: 'Suavizar ruido', min: 0, max: 1, step: 0.02 },
@@ -46,6 +49,13 @@ export function tidyLook(look: Look | null | undefined): Look | null {
       continue;
     }
     if (NUMERIC_KEYS.includes(k as keyof Look) && v === 0) {
+      continue;
+    }
+    if (k === 'curve' || k === 'hsl' || k === 'grading' || k === 'masks') {
+      const cleaned = k === 'curve' ? cleanCurve(v as never) : k === 'hsl' ? cleanHsl(v as never) : k === 'grading' ? cleanGrading(v as never) : cleanMasks(v as never);
+      if (cleaned) {
+        out[k] = cleaned;
+      }
       continue;
     }
     if (k === 'rotate' && (v as number) % 360 === 0) {

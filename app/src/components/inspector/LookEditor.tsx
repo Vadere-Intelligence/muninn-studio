@@ -1,8 +1,12 @@
-import { Blend, ChevronDown, Eye, EyeOff, Frame, ImagePlus, Palette, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
+import { Blend, ChevronDown, Columns2, Eye, EyeOff, Frame, ImagePlus, Palette, RotateCcw, RotateCw, Sparkles, Wand2, X } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
 import { FRAMES, LEAKS, PRESETS, type Look, type LookFrameStyle, type PlanLut, type RedEyeSpot, type RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CurveEditor } from '@/components/inspector/CurveEditor';
+import { GradingPanel } from '@/components/inspector/GradingPanel';
+import { HslPanel } from '@/components/inspector/HslPanel';
+import { MaskPanel } from '@/components/inspector/MaskPanel';
 import { StylePanel } from '@/components/inspector/StylePanel';
 import { DEFAULT_STYLE_AMOUNT, chooseStyle, styleAmountPatch } from '@/lib/artStyle';
 import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
@@ -15,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
+import { developState } from '@/lib/develop';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
 import { LookPreviewer } from '@/lib/lookPreview';
 import type { Rect } from '@/lib/types';
@@ -38,6 +43,8 @@ export interface LookEditorProps {
   /** While a slider is being dragged. */
   onLive: (next: Look | null) => void;
   onCompare: (on: boolean) => void;
+  /** Editor-only view helpers: red overlay over a local mask (its id) and the before / after divider (0..1, null = off). */
+  onView?: (v: { maskOverlay?: string | null; split?: number | null }) => void;
   onAuto: () => void;
   onImportLut: () => void;
   /** Clip only: the photo is smaller than the film's frame needs. */
@@ -241,7 +248,7 @@ const MATTES: { label: string; color: string | null }[] = [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
@@ -250,6 +257,49 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const toggleFold = (k: string) => (o: boolean) => setFold((f) => ({ ...f, [k]: o }));
   const [marking, setMarking] = useState(false);
   const [allFilters, setAllFilters] = useState(false);
+  const [split, setSplit] = useState<number | null>(null);
+  const viewRef = useRef<{ maskOverlay?: string | null; split?: number | null }>({});
+  const setView = useCallback(
+    (patch: { maskOverlay?: string | null; split?: number | null }) => {
+      viewRef.current = { ...viewRef.current, ...patch };
+      onView?.(viewRef.current);
+    },
+    [onView],
+  );
+  const setOverlay = useCallback((id: string | null) => setView({ maskOverlay: id }), [setView]);
+  useEffect(() => {
+    setView({ split });
+  }, [split, setView]);
+  useEffect(
+    () => () => {
+      viewRef.current = {};
+      onView?.({});
+    },
+    [onView],
+  );
+  // Hold the backslash key to see the photo as it was (the same as holding "Antes").
+  useEffect(() => {
+    if (part !== 'aspect' && part !== 'all') {
+      return;
+    }
+    const isBackslash = (e: KeyboardEvent): boolean => e.key === '\\' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement);
+    const down = (e: KeyboardEvent): void => {
+      if (isBackslash(e) && !e.repeat) {
+        onCompare(false);
+      }
+    };
+    const up = (e: KeyboardEvent): void => {
+      if (isBackslash(e)) {
+        onCompare(true);
+      }
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [part, onCompare]);
   const showAspect = part === 'all' || part === 'aspect';
   const showCrop = part === 'all' || part === 'crop';
   const showMore = part === 'all' || part === 'more';
@@ -267,6 +317,8 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const num = (k: keyof Look): number => (typeof draft?.[k] === 'number' ? (draft[k] as number) : 0);
   const preset = draft?.preset && draft.preset !== 'none' ? draft.preset : null;
   const frame = draft?.frame ?? null;
+  const dev = developState(draft);
+  const pictureAspect = aspect > 0 ? aspect : 4 / 3;
   const fineChanged = FINE_SLIDERS.some((s) => num(s.key) !== 0);
   const effectsChanged = EFFECT_SLIDERS.some((s) => num(s.key) !== 0) || !!draft?.leak;
   const rotate = (draft?.rotate ?? 0) % 360;
@@ -282,7 +334,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   return (
     <div className="space-y-3" data-testid="look-editor">
       {showAspect ? (
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <h3 className="mr-auto text-sm font-medium">{part === 'aspect' ? 'Filtros y luz' : scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
         {video ? null : (
         <Tip label="Ajusta luz, color y contraste de un solo clic">
@@ -308,8 +360,14 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             <Eye /> Antes
           </Button>
         </Tip>
+        <Tip label="Compara con un divisor sobre la foto">
+          <Button variant={split === null ? 'secondary' : 'primary'} className="h-9 px-3" aria-pressed={split !== null} onClick={() => setSplit((s) => (s === null ? 0.5 : null))} data-testid="look-split">
+            <Columns2 /> Antes / después
+          </Button>
+        </Tip>
       </div>
       ) : null}
+      {showAspect && split !== null ? <Tweak def={{ key: 'intensity', label: 'Divisor', min: 0.02, max: 1, step: 0.01 }} value={split} onLive={setSplit} onCommit={setSplit} /> : null}
 
       {showAspect && onMatch && !video ? (
         <div className="flex items-center gap-3 rounded-lg bg-raised/60 p-2.5" data-testid="look-match-row">
@@ -371,6 +429,37 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
           Restablecer ajustes
         </Button>
       </Fold>
+
+      <Fold title="Curva" hint="Luces y sombras con precisión. Pulsa en la línea para añadir un punto; doble clic en un punto para quitarlo." open={fold.curve} onOpenChange={toggleFold('curve')} badge={dev.curve}>
+        <CurveEditor curve={draft?.curve} onLive={(c) => live({ curve: c })} onCommit={(c) => commit({ curve: c })} />
+        <Button variant="ghost" className="h-9" disabled={!dev.curve} onClick={() => commit({ curve: null })}>
+          Restablecer curva
+        </Button>
+      </Fold>
+
+      <Fold title="Color" hint="Cambia un color sin tocar los demás, o tiñe sombras, medios y luces." open={fold.color} onOpenChange={toggleFold('color')} badge={dev.color}>
+        <Section title="Mezclador de color">
+          <HslPanel hsl={draft?.hsl} onLive={(h) => live({ hsl: h })} onCommit={(h) => commit({ hsl: h })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} />
+          <Button variant="ghost" className="h-9" disabled={!draft?.hsl} onClick={() => commit({ hsl: null })}>
+            Restablecer mezclador
+          </Button>
+        </Section>
+        <Section title="Ruedas de color">
+          <GradingPanel grading={draft?.grading} onLive={(g) => live({ grading: g })} onCommit={(g) => commit({ grading: g })} />
+          <Button variant="ghost" className="h-9" disabled={!draft?.grading} onClick={() => commit({ grading: null })}>
+            Restablecer ruedas
+          </Button>
+        </Section>
+      </Fold>
+
+      {scope === 'clip' && !video && thumb ? (
+        <Fold title="Ajustes locales" hint="Cambia solo una zona: un degradado para el cielo, un círculo sobre una cara o un pincel." open={fold.local} onOpenChange={toggleFold('local')} badge={dev.masks}>
+          <MaskPanel masks={draft?.masks} onLive={(m) => live({ masks: m })} onCommit={(m) => commit({ masks: m })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} onOverlay={setOverlay} />
+          <Button variant="ghost" className="h-9" disabled={!dev.masks} onClick={() => commit({ masks: null })}>
+            Quitar todos los ajustes locales
+          </Button>
+        </Fold>
+      ) : null}
 
       <Fold title="Efectos" hint="Un toque de cine: viñeta, grano, brillo, desenfoque y destellos de luz." open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
         {EFFECT_SLIDERS.map((s) => (

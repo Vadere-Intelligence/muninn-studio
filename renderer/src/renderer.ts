@@ -15,6 +15,7 @@ import { PLANET_GLSL, planetView } from './planet.js';
 import { customEffectFor, fxGlsl } from './effects.js';
 import { registerCustomShaders, type CustomShader } from './customShaders.js';
 import { PARTICLE_BY_ID, PARTICLE_FS, PARTICLE_VS, particleCount, particleSpecOf } from './particles.js';
+import { brushMaskSize, rasterizeBrush, developIsNeutral, type BrushStroke } from './develop.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 
@@ -115,6 +116,17 @@ vec3 photo(vec2 suv) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
     c = clamp(c + uSharpen * 1.5 * (c - b), 0.0, 1.0);
   }
+  if (uClarity != 0.0 || uTexture != 0.0) {
+    float l0 = lkLuma(c);
+    float dl = 0.0;
+    if (uClarity != 0.0) {
+      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 4.2 + scale)), uClarity * 1.5, 1.0);
+    }
+    if (uTexture != 0.0) {
+      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 1.5 + scale)), uTexture * 1.2, 0.8);
+    }
+    c = clamp(c + dl, 0.0, 1.0);
+  }
   for (int i = 0; i < 16; i++) {
     if (i < uRedEyeCount) {
       vec3 e = uRedEye[i];
@@ -137,8 +149,14 @@ vec3 photo(vec2 suv) {
     vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6 + scale).rgb);
     g = mix(g, 1.0 - (1.0 - g) * (1.0 - wide), uGlow * 0.75);
   }
+  if (uMaskCount > 0) {
+    g = devLocal(g, suv, tc, scale, gLod);
+  }
   if (uFx != 0) {
     g = fxColor(g, tc);
+  }
+  if (uMaskOverlay > 0) {
+    g = mix(g, vec3(1.0, 0.12, 0.2), 0.55 * devOverlayWeight(suv));
   }
   return g;
 }
@@ -189,6 +207,16 @@ void main() {
   }
   if (uLookOn != 0) {
     pic = lookFinish(pic, ptIn, uOutAspect);
+  }
+  if (uSplit > 0.0 && uMode != 3) {
+    // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
+    if (pt.x < uSplit) {
+      pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
+      if (uMode != 0 && !(e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0)) {
+        pic = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
+      }
+    }
+    pic = mix(pic, vec3(1.0), 0.9 * (1.0 - smoothstep(0.0, 1.6, abs(pt.x - uSplit) * uOutHeight * uOutAspectReal)));
   }
   vec3 outc = pic;
   if (uFrameStyle == 1) {
@@ -367,6 +395,14 @@ export class FrameRenderer {
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
   private cameraHold: string | null = null;
   private looksOn = true;
+  private maskOverlayId: string | null = null;
+  private splitAt = 0;
+  private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
+  private readonly brushTextures = new Map<string, WebGLTexture>();
+  private readonly strokeIds = new WeakMap<BrushStroke[], number>();
+  private nextStrokeId = 1;
+  private emptyCurve: WebGLTexture | null = null;
+  private emptyMasks: WebGLTexture | null = null;
 
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
     this.gl = gl;
@@ -416,6 +452,12 @@ export class FrameRenderer {
   /** Live preview: this clip is shown whole (no camera move) while its camera path is being edited. Null goes back to the plan. */
   setCameraHold(clipId: string | null): void {
     this.cameraHold = clipId;
+  }
+
+  /** Editor view helpers (not part of the film): red overlay over one local mask (by id) and the before / after divider (0 = off, else 0..1 of the width). */
+  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+    this.maskOverlayId = view.maskOverlay ?? null;
+    this.splitAt = view.split && view.split > 0 ? Math.min(1, view.split) : 0;
   }
 
   /** Live preview: false draws every photo without any look (hold to compare with the original). */
@@ -514,7 +556,7 @@ export class FrameRenderer {
     const tex = await this.textureFor(clip, localFrame, media);
     const win = clip.id === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const look = this.lookFor(clip);
-    const lookOn = !isNeutral(look);
+    const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
     const outAspect = this.width / this.height;
     const srcAspect = lookOn ? effectiveAspect(tex.width, tex.height, look) : tex.width / tex.height;
     const rect = look.frame.rect;
@@ -1155,6 +1197,7 @@ export class FrameRenderer {
     f('uSharpen', look.sharpen);
     f('uDehaze', look.dehaze);
     f('uDenoise', look.denoise);
+    this.setDevelopUniforms(program, look, size);
     const p = look.preset;
     f('uPresetMix', p ? look.presetIntensity : 0);
     gl.uniform4f(this.loc(program, 'uPA'), p?.contrast ?? 0, p?.saturation ?? 0, p?.fade ?? 0, p?.mono ?? 0);
@@ -1176,6 +1219,151 @@ export class FrameRenderer {
     f('uTime', localFrame / fps);
     f('uFrameNo', localFrame);
     f('uOutAspectReal', outAspect);
+  }
+
+  // ---- manual editing (curve, HSL, grading, masks) ----
+
+  private curveTexture(data: Float32Array | null): WebGLTexture {
+    const gl = this.gl;
+    if (!data) {
+      this.emptyCurve ??= this.makeCurveTexture(null);
+      return this.emptyCurve;
+    }
+    let tex = this.curveTextures.get(data);
+    if (!tex) {
+      tex = this.makeCurveTexture(data);
+      this.curveTextures.set(data, tex);
+    }
+    void gl;
+    return tex;
+  }
+
+  private makeCurveTexture(data: Float32Array | null): WebGLTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    if (!tex) {
+      throw new Error('Cannot create a curve texture');
+    }
+    const rgba = data ?? Float32Array.from({ length: 1024 }, (_, i) => (i % 4 === 3 ? 1 : Math.floor(i / 4) / 255));
+    gl.activeTexture(gl.TEXTURE0 + 3);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, rgba);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  /** One R8 layer per brush mask, rasterised from the vector strokes at a size that follows the picture's aspect. Cached by the strokes' identity. */
+  private maskTexture(look: ResolvedLook, aspect: number): WebGLTexture {
+    const gl = this.gl;
+    const brushes = look.dev.masks.filter((m) => m.kind === 2);
+    if (brushes.length === 0) {
+      if (!this.emptyMasks) {
+        const t = gl.createTexture();
+        if (!t) {
+          throw new Error('Cannot create a mask texture');
+        }
+        gl.activeTexture(gl.TEXTURE0 + 4);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+        // 3D uploads reject the flip / premultiply flags the 2D paths keep on.
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        this.emptyMasks = t;
+      }
+      return this.emptyMasks;
+    }
+    const { width, height } = brushMaskSize(aspect);
+    const ids = brushes.map((m) => {
+      let id = this.strokeIds.get(m.strokes);
+      if (id === undefined) {
+        id = this.nextStrokeId++;
+        this.strokeIds.set(m.strokes, id);
+      }
+      return id;
+    });
+    const key = `${width}x${height}:${ids.join(',')}`;
+    let tex = this.brushTextures.get(key);
+    if (!tex) {
+      const t = gl.createTexture();
+      if (!t) {
+        throw new Error('Cannot create a mask texture');
+      }
+      const data = new Uint8Array(width * height * brushes.length);
+      brushes.forEach((m, i) => data.set(rasterizeBrush(m.strokes, width, height), i * width * height));
+      gl.activeTexture(gl.TEXTURE0 + 4);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, width, height, brushes.length, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.brushTextures.set(key, t);
+      if (this.brushTextures.size > 12) {
+        const oldest = this.brushTextures.keys().next().value as string;
+        gl.deleteTexture(this.brushTextures.get(oldest) ?? null);
+        this.brushTextures.delete(oldest);
+      }
+      tex = t;
+    }
+    return tex;
+  }
+
+  private setDevelopUniforms(program: WebGLProgram, look: ResolvedLook, size: { width: number; height: number }): void {
+    const gl = this.gl;
+    const d = look.dev;
+    const f = (name: string, v: number): void => gl.uniform1f(this.loc(program, name), v);
+    const i = (name: string, v: number): void => gl.uniform1i(this.loc(program, name), v);
+    gl.activeTexture(gl.TEXTURE0 + 3);
+    gl.bindTexture(gl.TEXTURE_2D, this.curveTexture(d.curve));
+    gl.activeTexture(gl.TEXTURE0 + 4);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.maskTexture(look, size.width / size.height));
+    i('uCurveTex', 3);
+    i('uMaskTex', 4);
+    i('uCurveOn', d.curve ? 1 : 0);
+    i('uHslOn', d.hsl.on ? 1 : 0);
+    gl.uniform3fv(this.loc(program, 'uHsl[0]'), d.hsl.bands);
+    i('uGradeOn', d.grading.on ? 1 : 0);
+    gl.uniform3fv(this.loc(program, 'uGradeTint[0]'), d.grading.tint);
+    gl.uniform4fv(this.loc(program, 'uGradeLum'), d.grading.lum);
+    gl.uniform2f(this.loc(program, 'uGradeZone'), d.grading.blend, d.grading.pivot);
+    f('uClarity', d.clarity);
+    f('uTexture', d.texture);
+    const n = d.masks.length;
+    i('uMaskCount', n);
+    const A = new Float32Array(32);
+    const B = new Float32Array(32);
+    const C = new Float32Array(32);
+    const G = new Float32Array(32);
+    const H = new Float32Array(32);
+    d.masks.forEach((m, k) => {
+      A.set(m.a, k * 4);
+      B.set(m.b, k * 4);
+      C.set([m.c[0], m.c[1], m.kind, m.invert ? 1 : 0], k * 4);
+      G.set(m.g, k * 4);
+      H.set([m.h[0], m.h[1], 0, 0], k * 4);
+    });
+    gl.uniform4fv(this.loc(program, 'uMaskA[0]'), A);
+    gl.uniform4fv(this.loc(program, 'uMaskB[0]'), B);
+    gl.uniform4fv(this.loc(program, 'uMaskC[0]'), C);
+    gl.uniform4fv(this.loc(program, 'uMaskG[0]'), G);
+    gl.uniform4fv(this.loc(program, 'uMaskH[0]'), H);
+    i('uMaskOverlay', this.maskOverlayId === null ? 0 : d.masks.findIndex((m) => m.id === this.maskOverlayId) + 1);
+    f('uSplit', this.splitAt);
+    i('uDither', developIsNeutral(d) ? 0 : 1);
   }
 
   // ---- textures ----
