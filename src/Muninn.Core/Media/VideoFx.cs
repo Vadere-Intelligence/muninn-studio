@@ -528,6 +528,11 @@ public static class VideoFx
                         cancellationToken: ct).ConfigureAwait(false);
                     File.Move(partial, trf, overwrite: true);
                 }
+                catch (ToolFailedException ex) when (ex.Message.Contains("Filter not found", StringComparison.OrdinalIgnoreCase))
+                {
+                    // An ffmpeg build without libvidstab (the macOS one): export without stabilisation instead of failing.
+                    trf = null;
+                }
                 finally
                 {
                     if (File.Exists(partial))
