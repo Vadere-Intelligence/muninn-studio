@@ -273,13 +273,13 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const hasSelection = (reply?.coverage ?? 0) > 0;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Borrar objetos" description="Haz clic en lo que quieras quitar." className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
+      <DialogContent title="Borrar objetos" description="Quita personas, coches u objetos que sobran de la foto." className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" data-testid="erase-hint">
             {mode === 'pick' ? 'Haz clic en lo que quieras quitar. Con Alt (o clic derecho) quitas algo de la selección; arrastra para dibujar un recuadro.' : mode === 'brush' ? 'Pinta encima de lo que quieras quitar.' : 'Pinta para quitar zonas de la selección.'}
           </p>
           {pair ? (
-            <div className="space-y-1.5">
+            <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(52vh, 500px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
               <BeforeAfter before={pair.before} after={pair.after} afterLabel="Sin el objeto" />
               <p className="text-xs text-muted-foreground" data-testid="erase-result">
                 Hecho{pair.seconds > 0 ? ` en ${secondsText(pair.seconds)}` : ''}. Se aplica igual al exportar.

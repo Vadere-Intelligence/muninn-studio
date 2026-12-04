@@ -1,5 +1,16 @@
 import { expect, test } from '@playwright/test';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { journey } from '../lib/app';
+
+/** With E2E_ERASE_SHOTS=<folder>, copies the light and dark screenshots there (review material). */
+const keep = (file: string, name: string): void => {
+  const dir = process.env.E2E_ERASE_SHOTS;
+  if (dir) {
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(file, path.join(dir, name));
+  }
+};
 
 /** "Borrar objetos": click an object, see the mask, remove it, compare before / after and keep it as a non-destructive removal. Skips without the models. */
 const j = journey({ name: '26-erase' }, async (m) => {
@@ -27,14 +38,24 @@ test.describe('erase objects', () => {
     const b = (await stage.boundingBox())!;
     await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.5);
     await expect(page.getByTestId('erase-overlay')).toBeVisible({ timeout: 120000 });
-    await m.shot('erase-selected', info);
+    await m.size(1280, 800);
+    for (const theme of ['light', 'dark'] as const) {
+      await m.theme(theme);
+      keep(await m.shot(`erase-selected-${theme}`, info), `erase-selected-${theme}.png`);
+    }
     await page.getByTestId('erase-run').click();
     await expect(page.getByTestId('erase-result')).toBeVisible({ timeout: 240000 });
-    await m.shot('erase-compare', info);
+    for (const theme of ['light', 'dark'] as const) {
+      await m.theme(theme);
+      keep(await m.shot(`erase-compare-${theme}`, info), `erase-compare-${theme}.png`);
+    }
     await page.getByTestId('erase-apply').click();
     await m.settle();
     await expect.poll(() => JSON.stringify(m.visualTrack()[scene].look ?? {})).toMatch(/"erase"/);
     await expect(page.getByTestId('erase-list')).toBeVisible();
-    await m.shot('erase-list', info);
+    for (const theme of ['light', 'dark'] as const) {
+      await m.theme(theme);
+      keep(await m.shot(`erase-list-${theme}`, info), `erase-list-${theme}.png`);
+    }
   });
 });
