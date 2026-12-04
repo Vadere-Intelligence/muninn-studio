@@ -4,6 +4,7 @@
 // what the tests check; the GL output is compared against it in the pixel test (look.pixels.test.ts).
 
 import { FX_BY_ID, FX_CUSTOM_INDEX, USER_FX_PREFIX } from './effects.js';
+import { DEVELOP_GLSL, applyCurveTexture, developIsNeutral, gradeWheels, hslMix, resolveDevelop, type ColorGrading, type HslMix, type LocalMask, type ResolvedDevelop, type ToneCurve } from './develop.js';
 import type { Rect } from './plan.js';
 
 export type LookFrameStyle = 'none' | 'thin' | 'white' | 'polaroid' | 'rounded' | 'shadow';
@@ -52,6 +53,19 @@ export interface Look {
   sharpen?: number | null;
   dehaze?: number | null;
   denoise?: number | null;
+
+  /** Tone curve (master + red, green, blue). Clip's own wins over the film's. */
+  curve?: ToneCurve | null;
+  /** Colour mixer: hue / saturation / luminance of 8 colour bands, each -1..1 (adds up with the film's). */
+  hsl?: HslMix | null;
+  /** Colour grading wheels for shadows, midtones, highlights and global. */
+  grading?: ColorGrading | null;
+  /** -1..1, local contrast over a wide radius. */
+  clarity?: number | null;
+  /** -1..1, local contrast over fine detail. */
+  texture?: number | null;
+  /** Clip only: up to 8 local adjustments (linear gradient, radial gradient, brush). */
+  masks?: LocalMask[] | null;
 
   vignette?: number | null;
   grain?: number | null;
@@ -199,6 +213,7 @@ export interface ResolvedLook {
   sharpen: number;
   dehaze: number;
   denoise: number;
+  dev: ResolvedDevelop;
   preset: PresetDef | null;
   presetIntensity: number;
   lut: string | null;
@@ -326,6 +341,7 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
     sharpen: sum(c.sharpen, f.sharpen, 0, 1),
     dehaze: sum(c.dehaze, f.dehaze, 0, 1),
     denoise: sum(c.denoise, f.denoise, 0, 1),
+    dev: resolveDevelop(c, f),
     preset,
     presetIntensity,
     lut: lutId ? lutId : null,
@@ -365,6 +381,7 @@ export function isNeutral(r: ResolvedLook): boolean {
     r.sharpen === 0 &&
     r.dehaze === 0 &&
     r.denoise === 0 &&
+    developIsNeutral(r.dev) &&
     !(r.preset && r.presetIntensity > 0) &&
     !(r.lut && r.lutIntensity > 0) &&
     r.vignette === 0 &&
@@ -419,6 +436,9 @@ export function gradeColor(input: RGB, r: ResolvedLook): RGB {
   const k = 1 + r.contrast * 0.8;
   c = [(c[0] - 0.5) * k + 0.5, (c[1] - 0.5) * k + 0.5, (c[2] - 0.5) * k + 0.5];
   c = [sat01(c[0]), sat01(c[1]), sat01(c[2])];
+  if (r.dev.curve) {
+    c = applyCurveTexture(r.dev.curve, c);
+  }
   // vibrance: lifts muted colours more than saturated ones
   const mx = Math.max(c[0], c[1], c[2]);
   const mn = Math.min(c[0], c[1], c[2]);
@@ -428,6 +448,12 @@ export function gradeColor(input: RGB, r: ResolvedLook): RGB {
   const ls = luma(c);
   const sat = 1 + r.saturation;
   c = [sat01(ls + (c[0] - ls) * sat), sat01(ls + (c[1] - ls) * sat), sat01(ls + (c[2] - ls) * sat)];
+  if (r.dev.hsl.on) {
+    c = hslMix(c, r.dev.hsl.bands);
+  }
+  if (r.dev.grading.on) {
+    c = gradeWheels(c, r.dev.grading);
+  }
 
   if (r.preset && r.presetIntensity > 0) {
     const p = r.preset;
@@ -500,6 +526,7 @@ uniform float uOutAspectReal;
 float lkLuma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
+${DEVELOP_GLSL}
 
 // Integer hash (PCG-style): no visible lattice, same result on every GPU.
 float lkHash(vec2 p) {
@@ -545,12 +572,21 @@ vec3 lookGrade(vec3 c) {
   c *= 1.0 + uShadows * 0.6 * shMask + uHighlights * 0.45 * hiMask;
   c = (c - 0.5) * (1.0 + uContrast * 0.8) + 0.5;
   c = clamp(c, 0.0, 1.0);
+  if (uCurveOn != 0) {
+    c = devCurve(c);
+  }
   float mx = max(c.r, max(c.g, c.b));
   float mn = min(c.r, min(c.g, c.b));
   float lv = lkLuma(c);
   c = lv + (c - lv) * (1.0 + uVibrance * (1.0 - (mx - mn)) * 1.2);
   float ls = lkLuma(c);
   c = clamp(ls + (c - ls) * (1.0 + uSaturation), 0.0, 1.0);
+  if (uHslOn != 0) {
+    c = devHsl(c);
+  }
+  if (uGradeOn != 0) {
+    c = devGrade(c);
+  }
   if (uPresetMix > 0.0) {
     vec3 q = c;
     q = mix(q, vec3(lkLuma(q)), uPA.w);
@@ -625,6 +661,12 @@ vec3 lookFinish(vec3 c, vec2 pt, float aspect) {
     float n = lkHash(cell + vec2(uFrameNo * 37.0, uFrameNo * 11.0)) + lkHash(cell.yx + vec2(91.0 + uFrameNo * 13.0, 5.0)) - 1.0;
     float l = lkLuma(c);
     c += n * uGrain * 0.1 * (0.35 + 0.65 * (1.0 - abs(l - 0.45) * 1.6));
+  }
+  if (uDither != 0) {
+    // Triangular dither of about one 8-bit step: smooth curves and gradients do not band. Fixed per pixel, so it does not flicker.
+    float n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float n2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 13.0), vec2(0.00583715, 0.06711056))));
+    c += (n1 + n2 - 1.0) / 255.0;
   }
   return clamp(c, 0.0, 1.0);
 }
