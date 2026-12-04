@@ -86,7 +86,8 @@ jobs:
         run: dotnet build Muninn.sln -c Release
 
       - name: Test (.NET)
-        run: dotnet test Muninn.sln -c Release --no-build
+        # Tests tagged Requires=Models need the local AI models, which the runners do not have.
+        run: dotnet test Muninn.sln -c Release --no-build --filter "Requires!=Models"
 
       - name: Test (renderer)
         run: npm test -w renderer

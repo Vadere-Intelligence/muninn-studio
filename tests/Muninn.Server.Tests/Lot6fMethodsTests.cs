@@ -147,7 +147,9 @@ public sealed class Lot6fMethodsTests : IDisposable
         Assert.Equal(-32602, unknown["error"]!["code"]!.GetValue<int>());
     }
 
+    // Needs the CLIP text model (tools/export-models/setup_models.sh): CI filters it out with --filter "Requires!=Models".
     [Fact]
+    [Trait("Requires", "Models")]
     public async Task SearchHandlesAnEmptyLibraryAndRejectsAnUnknownScope()
     {
         var project = FilmOf(PhotoClip("c1", Photo("a.jpg", "0x808080")));

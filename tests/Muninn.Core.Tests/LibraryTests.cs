@@ -45,9 +45,9 @@ public sealed class LibraryTests : IDisposable
         try
         {
             Environment.SetEnvironmentVariable(LibraryPaths.DatabaseEnv, "/tmp/y/lib.db");
-            Assert.Equal("/tmp/y/lib.db", LibraryPaths.DatabasePath());
+            Assert.Equal(Path.GetFullPath("/tmp/y/lib.db"), LibraryPaths.DatabasePath());
             Environment.SetEnvironmentVariable(LibraryPaths.DatabaseEnv, null);
-            Assert.EndsWith(Path.Combine("muninn", "library.db"), LibraryPaths.DatabasePath());
+            Assert.EndsWith(Path.Combine("muninn", "library.db"), LibraryPaths.DatabasePath(), StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
