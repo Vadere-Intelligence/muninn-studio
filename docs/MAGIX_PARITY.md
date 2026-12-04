@@ -126,6 +126,7 @@ Fecha: 01/12/2026. Investigado en la web de MAGIX y contrastado con el repo (`do
 | Superposición de datos GPS / ruta en vídeo | – | ✅ (lote 6c: carga de GPX, simplificado Douglas-Peucker a 400 puntos, el mapa sigue el recorrido real, las fotos sin GPS se colocan por su hora y minimapa en una esquina de cualquier foto o vídeo con el punto donde se hizo) | – | – |
 | Temas y plantillas de estilo completas | D | ✅ (lote 6c: 8 temas —Viaje, Familia, Boda, Cumpleaños, Navidad, Aventura, Elegante, Retro— con ritmo, familias de transiciones, rótulos, créditos, portada, filtro y mapa; se eligen en la pantalla de inicio con miniaturas animadas y en Ajustes; falta la plantilla de menú del disco) | – | – |
 | Fotos antiguas: ampliar y restaurar | – (MAGIX lo da por IA) | ✅ (lote 3b: ampliar con Real-ESRGAN, limpiar polvo y rayas, restaurar caras con GFPGAN; colorear, lote 3c; la vista previa del editor ya muestra la restauración y el color) | Real-ESRGAN + restauración de caras GFPGAN | L |
+| Borrar personas, coches u objetos de una foto | – (MAGIX no lo tiene; sí los editores de foto con IA) | ✅ (12/2026: clic en el objeto, SAM 2 saca la máscara, LaMa rellena en una ventana de contexto y pega solo lo borrado con borde suave y grano igualado; varios borrados por foto, no destructivo; sin vídeo todavía) | SAM 2 + LaMa (ONNX Runtime, GPU o CPU); la interfaz `IInpainter` deja sitio a un motor de difusión y al borrado en vídeo | L |
 
 ## 6. Títulos y texto
 

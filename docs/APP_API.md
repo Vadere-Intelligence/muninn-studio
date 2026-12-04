@@ -88,6 +88,9 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `look.stylePreview` | `{ source, style, side? }` | `{ style, path }` (a JPEG, long side `side` 96..768, default 256, of the photo painted in the style at full strength; made from the same cached painting the editor preview and the export use; errors: -32602 missing file or unknown style, -32000 model not installed) |
 | `look.colorInfo` | `{ source }` | `{ available, info: { kind: "color" \| "gray" \| "tinted", suggest, meanChroma } }` (is the photo black and white or toned, so "Colorear" is offered; cached per file version) |
 | `look.upscaleInfo` | `{ project }` | `{ available, items: [{ clipId, width, height, scale }] }` (photos too small for the frame) |
+| `erase.info` | `{}` | `{ fill, select, files[] }` (is LaMa installed, is SAM 2 installed, and the model file names) |
+| `erase.select` | `{ source, points?: [{ x, y, add? }], box?: { x, y, w, h }, strokes?: [{ points: [[x, y]...], radius, add? }] }` | `{ width, height, mask, coverage, overlay, seconds }` (coordinates 0..1 of the upright photo; `mask` is the run-length text stored in the look, `coverage` the share of the photo, `overlay` a tinted PNG data URL; without clicks or box only the brush is applied; -32000 when SAM 2 is missing and clicks are sent) |
+| `erase.preview` | `{ source, removals: EraseOp[] }` | `{ before, after, seconds }` (two JPEGs in the app cache made by the same normalisation and `EraseEngine` the export uses; cached by file and removals; -32000 without LaMa) |
 | `video.split` | `{ project, clipId, at, useAi? }` | `{ project, plan, newClipIds[] }`: cuts a video scene in two at `at` seconds after its visible start |
 | `video.freeze` | `{ project, clipId, at, seconds? (2.5), useAi? }` | `{ project, plan, newClipIds[], still }`: cuts there and puts a still photo of that frame between the pieces |
 | `video.still` | `{ project, clipId, at, out? }` | `{ path }`: saves the frame as a JPEG/PNG (default `~/Pictures/Muninn/`) |
@@ -347,3 +350,12 @@ A video scene carries every hand edit in `clips[].video` (absent = as filmed; th
   * `video.shake { path, in?, seconds? (12) }` -> `{ shake (0..1), shaky }`: the analysis' motion pass (global translation of a 96x54 copy at 10 fps) on a part of a video; `ShakeMeter.SuggestFrom` = 0.45. The app suggests stabilising when the analysis reasons say "shaky" or, for scenes it did not score, when this says so.
 * CLI: `muninn video <file> --speed 0.5 --reverse --stabilize normal --rotate 90 --denoise light --slow-quality flow --out x.mp4`, `muninn shake <file>`, `muninn still <file> --at 3.2 --out frame.jpg`.
 * Limit: object tracking (`track.start`) follows the unreversed, unrotated picture.
+
+
+## Borrar objetos (erase)
+
+* `look.erase` on a photo clip is a list of removals `{ id, enabled?, maskWidth, maskHeight, mask, grow?, points?, box?, strokes? }`. The run-length `mask` (alternating outside / inside counts, starting outside) is what the export fills; `points`, `box` and `strokes` only let the editor reopen the selection. `grow` is the dilation in pixels of a 1024 px long side (default 6).
+* It is the first step of the photo chain (`PhotoPipeline.EnhanceAsync`), before cleaning, enlarging, restoring, colour and style, so the export, the thumbnails and the editor's background job (`photos-preview`, whose key carries `ErasePolicy.Key`) all show the same picture. The result is cached in `<cache>/photos-erase/` by file version and the removals.
+* Engine (`Muninn.Analysis.Erase`): each connected hole gets a square window around it (hole long side x 2.5, never under 512 px, inside the photo), filled by an `IInpainter` at the model's size (LaMa 512), the answer is scaled back, its colour is shifted to meet the ring around the hole, grain measured outside the hole is added, and only the masked pixels are pasted into the full-size photo through a feathered edge. Long thin holes (poles, wires) are filled piece by piece. `IInpainter` is the seam for a future diffusion engine and for video; neither exists yet.
+* Models (`lama_fp32.onnx`, `sam2_small_encoder.onnx`, `sam2_small_decoder.onnx`, see `tools/export-models/MODELS.md`) are optional: `system.check` lists `erase-fill` and `erase-select`. Without LaMa the clip is used as it is; without SAM 2 the brush still works.
+* The editor warns when the mask covers more than 35 % of the photo («Es una zona grande; puede que no quede natural»). CLI: `muninn erase <photo> --click x,y --out file.png`.
