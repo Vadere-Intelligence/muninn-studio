@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TRANSITIONS_3D } from './transitions-3d.mjs';
+import { TRANSITIONS_X } from './transitions-xfade.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -73,6 +74,7 @@ const lib = kept.map((t) => ({
 }));
 
 lib.push(...TRANSITIONS_3D);
+lib.push(...TRANSITIONS_X);
 for (const m of lumaIndex.filter((e) => e.kind === 'mask')) {
   lib.push({
     name: m.name,

@@ -44,6 +44,23 @@ describe('transition library', () => {
     expect(src).toContain('transition(_uv)');
   });
 
+  it('ships the 24 own xfade-style X* transitions with unique names and labels and the wipe-like GLSL entry point', () => {
+    const lib = listTransitions();
+    const x = lib.filter((t) => /^X[A-Z]/.test(t.name));
+    expect(x).toHaveLength(24);
+    expect(lib).toHaveLength(196);
+    expect(new Set(lib.map((t) => t.name)).size).toBe(lib.length);
+    expect(new Set(lib.map((t) => t.labelEs)).size).toBe(lib.length);
+    for (const t of x) {
+      expect(t.author).toBe('Muninn');
+      expect(t.license).toBe('MIT');
+      expect(['Deslizamientos', 'Distorsión', 'Fundidos']).toContain(t.family);
+      expect(t.tags.length).toBeGreaterThan(0);
+      expect(t.glsl).toContain('vec4 transition(vec2 uv)');
+      expect(buildFragmentShader(t)).toContain('transition(_uv)');
+    }
+  });
+
   it('has valid defaults for every parameter', () => {
     for (const t of listTransitions()) {
       expect(() => paramUniforms(t)).not.toThrow();

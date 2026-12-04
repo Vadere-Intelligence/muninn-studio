@@ -686,5 +686,101 @@
  "displacement": {
   "label": "Desplazamiento con mapa",
   "family": "Distorsión"
+ },
+ "XDiagTL": {
+  "label": "Diagonal desde arriba a la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XDiagTR": {
+  "label": "Diagonal desde arriba a la derecha",
+  "family": "Deslizamientos"
+ },
+ "XDiagBL": {
+  "label": "Diagonal desde abajo a la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XDiagBR": {
+  "label": "Diagonal desde abajo a la derecha",
+  "family": "Deslizamientos"
+ },
+ "XSliceHL": {
+  "label": "Tiras verticales desde la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XSliceHR": {
+  "label": "Tiras verticales desde la derecha",
+  "family": "Deslizamientos"
+ },
+ "XSliceVU": {
+  "label": "Tiras horizontales desde abajo",
+  "family": "Deslizamientos"
+ },
+ "XSliceVD": {
+  "label": "Tiras horizontales desde arriba",
+  "family": "Deslizamientos"
+ },
+ "XCoverLeft": {
+  "label": "Tapar hacia la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XCoverRight": {
+  "label": "Tapar hacia la derecha",
+  "family": "Deslizamientos"
+ },
+ "XCoverUp": {
+  "label": "Tapar hacia arriba",
+  "family": "Deslizamientos"
+ },
+ "XCoverDown": {
+  "label": "Tapar hacia abajo",
+  "family": "Deslizamientos"
+ },
+ "XRevealLeft": {
+  "label": "Destapar hacia la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XRevealRight": {
+  "label": "Destapar hacia la derecha",
+  "family": "Deslizamientos"
+ },
+ "XRevealUp": {
+  "label": "Destapar hacia arriba",
+  "family": "Deslizamientos"
+ },
+ "XRevealDown": {
+  "label": "Destapar hacia abajo",
+  "family": "Deslizamientos"
+ },
+ "XSmoothLeft": {
+  "label": "Barrido difuminado hacia la izquierda",
+  "family": "Deslizamientos"
+ },
+ "XSmoothRight": {
+  "label": "Barrido difuminado hacia la derecha",
+  "family": "Deslizamientos"
+ },
+ "XSmoothUp": {
+  "label": "Barrido difuminado hacia arriba",
+  "family": "Deslizamientos"
+ },
+ "XSmoothDown": {
+  "label": "Barrido difuminado hacia abajo",
+  "family": "Deslizamientos"
+ },
+ "XSqueezeH": {
+  "label": "Encoger a lo ancho",
+  "family": "Distorsión"
+ },
+ "XSqueezeV": {
+  "label": "Encoger a lo alto",
+  "family": "Distorsión"
+ },
+ "XFadeFast": {
+  "label": "Fundido rápido",
+  "family": "Fundidos"
+ },
+ "XFadeSlow": {
+  "label": "Fundido lento",
+  "family": "Fundidos"
  }
 }

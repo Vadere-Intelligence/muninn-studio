@@ -2692,6 +2692,314 @@
    "params": {}
   },
   {
+   "name": "XDiagTL",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Diagonal desde arriba a la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "diagonal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XDiagTR",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Diagonal desde arriba a la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "diagonal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XDiagBL",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Diagonal desde abajo a la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "diagonal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XDiagBR",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Diagonal desde abajo a la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "diagonal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSliceHL",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tiras verticales desde la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "slices",
+    "stripes",
+    "wipe",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSliceHR",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tiras verticales desde la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "slices",
+    "stripes",
+    "wipe",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSliceVU",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tiras horizontales desde abajo",
+   "family": "Deslizamientos",
+   "tags": [
+    "slices",
+    "stripes",
+    "wipe",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSliceVD",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tiras horizontales desde arriba",
+   "family": "Deslizamientos",
+   "tags": [
+    "slices",
+    "stripes",
+    "wipe",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XCoverLeft",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tapar hacia la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "cover",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XCoverRight",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tapar hacia la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "cover",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XCoverUp",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tapar hacia arriba",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "cover",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XCoverDown",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Tapar hacia abajo",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "cover",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XRevealLeft",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Destapar hacia la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "reveal",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XRevealRight",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Destapar hacia la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "reveal",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XRevealUp",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Destapar hacia arriba",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "reveal",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XRevealDown",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Destapar hacia abajo",
+   "family": "Deslizamientos",
+   "tags": [
+    "slide",
+    "reveal",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSmoothLeft",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Barrido difuminado hacia la izquierda",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "blend",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSmoothRight",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Barrido difuminado hacia la derecha",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "blend",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSmoothUp",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Barrido difuminado hacia arriba",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "blend",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSmoothDown",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Barrido difuminado hacia abajo",
+   "family": "Deslizamientos",
+   "tags": [
+    "wipe",
+    "blend",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSqueezeH",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Encoger a lo ancho",
+   "family": "Distorsión",
+   "tags": [
+    "squeeze",
+    "horizontal"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XSqueezeV",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Encoger a lo alto",
+   "family": "Distorsión",
+   "tags": [
+    "squeeze",
+    "vertical"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XFadeFast",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Fundido rápido",
+   "family": "Fundidos",
+   "tags": [
+    "fade",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
+   "name": "XFadeSlow",
+   "license": "MIT",
+   "author": "Muninn",
+   "labelEs": "Fundido lento",
+   "family": "Fundidos",
+   "tags": [
+    "fade",
+    "blend"
+   ],
+   "params": {}
+  },
+  {
    "name": "LumaClock",
    "license": "CC0-1.0",
    "author": "Muninn",

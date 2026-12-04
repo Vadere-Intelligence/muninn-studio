@@ -45,6 +45,27 @@ public class Lot6gTests : IDisposable
         Assert.Contains(threeD, t => t.LabelEs == "Rizo de página");
     }
 
+    // ---- xfade-style X* transitions ----
+
+    [Fact]
+    public void TheCatalogueHasTheXfadeStyleTransitionsWithUniqueNamesAndLabels()
+    {
+        var all = TransitionCatalog.Default.All;
+        var x = all.Where(t => t.Name.Length > 1 && t.Name[0] == 'X' && char.IsUpper(t.Name[1])).ToList();
+        Assert.Equal(24, x.Count);
+        Assert.All(x, t =>
+        {
+            Assert.Equal("Muninn", t.Author);
+            Assert.Equal("MIT", t.License);
+            Assert.False(string.IsNullOrWhiteSpace(t.LabelEs));
+            Assert.Contains(t.Family, new[] { "Deslizamientos", "Distorsión", "Fundidos" });
+            Assert.NotEmpty(t.Tags);
+        });
+        Assert.Equal(all.Count, all.Select(t => t.Name).Distinct().Count());
+        Assert.Equal(all.Count, all.Select(t => t.LabelEs).Distinct().Count());
+        Assert.Equal(196, all.Count(t => !t.Name.StartsWith("user:")));
+    }
+
     [Fact]
     public void TheDirectorMayPickThreeDimensionalTransitionsInTheEnergeticStyle()
     {

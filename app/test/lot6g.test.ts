@@ -15,6 +15,13 @@ describe('lot 6g helpers', () => {
     expect(transitionLabel('user:sin-registrar')).toBe('Sin registrar');
   });
 
+  it('the xfade-style X* transitions have Spanish names and sit in the existing families', () => {
+    expect(transitionFamily('XCoverLeft')).toBe('Deslizamientos');
+    expect(transitionLabel('XCoverLeft')).toBe('Tapar hacia la izquierda');
+    expect(transitionFamily('XSqueezeH')).toBe('Distorsión');
+    expect(transitionFamily('XFadeSlow')).toBe('Fundidos');
+  });
+
   it('the Cortinillas have their own family, in the picker order before Efectos', () => {
     expect(TRANSITION_FAMILIES).toContain('Cortinillas');
     expect(TRANSITION_FAMILIES.indexOf('Cortinillas')).toBeLessThan(TRANSITION_FAMILIES.indexOf('Efectos'));

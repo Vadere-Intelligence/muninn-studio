@@ -2827,6 +2827,338 @@ export const TRANSITION_LIBRARY: TransitionDef[] = [
   "glsl": "\nconst float Z0 = 2.4;\n// Ray against a panel: centre c, unit axes r (right) and u (up), half sizes hr, hu. Returns the picture coordinate and whether it faces the camera.\nbool panelHit(vec3 O, vec3 D, vec3 c, vec3 r, vec3 u, float hr, float hu, bool twoSided, out vec2 q, out float t, out bool back) {\n  vec3 n = cross(r, u);\n  float dn = dot(D, n);\n  back = dn > 0.0;\n  if (!twoSided && back) {\n    return false;\n  }\n  if (abs(dn) < 1e-6) {\n    return false;\n  }\n  t = dot(c - O, n) / dn;\n  if (t <= 0.0) {\n    return false;\n  }\n  vec3 rel = O + t * D - c;\n  q = vec2(dot(rel, r) / hr, dot(rel, u) / hu) * 0.5 + 0.5;\n  return q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0;\n}\nvec3 rayDir(vec2 uv) {\n  vec2 p = (uv - 0.5) * 2.0;\n  return vec3(p.x * ratio, p.y, Z0);\n}\nvec3 rotY(vec3 v, float a) {\n  float c = cos(a);\n  float s = sin(a);\n  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);\n}\nvec3 backdrop(vec2 uv) {\n  vec2 d = uv - 0.5;\n  return vec3(0.03, 0.035, 0.05) * (1.0 - 0.6 * dot(d, d) * 4.0);\n}\nfloat easeIO(float x) {\n  return x * x * (3.0 - 2.0 * x);\n}\n\nvec4 transition(vec2 uv) {\n  float p = easeIO(progress);\n  float th = p * 1.5;\n  vec3 O = vec3(0.0, 0.0, -Z0);\n  vec3 D = rayDir(uv);\n  vec3 hinge = vec3(0.0, 1.0, 0.0);\n  vec3 up = vec3(0.0, -cos(th), sin(th));\n  vec3 r = vec3(-1.0, 0.0, 0.0);\n  vec3 C = hinge + up;\n  vec2 q;\n  float t;\n  bool back;\n  vec3 col = getToColor(uv).rgb * (0.45 + 0.55 * smoothstep(0.0, 0.6, p));\n  if (panelHit(O, D, C, r, -up, ratio, 1.0, false, q, t, back)) {\n    col = getFromColor(vec2(1.0 - q.x, q.y)).rgb * (1.0 - 0.5 * sin(th));\n  }\n  return vec4(col, 1.0);\n}"
  },
  {
+  "name": "XDiagTL",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Diagonal desde arriba a la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "diagonal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 corner = vec2(0.0, 1.0);\n  vec2 n = normalize(vec2(1.0, -1.0));\n  vec2 v = vec2((uv.x - corner.x) * ratio, uv.y - corner.y);\n  float total = (ratio + 1.0) * 0.70710678;\n  float c = dot(v, n) / total;\n  float e = 0.008;\n  float a = progress * (1.0 + 2.0 * e) - e;\n  float m = smoothstep(a - e, a + e, c);\n  return mix(getToColor(uv), getFromColor(uv), m);\n}"
+ },
+ {
+  "name": "XDiagTR",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Diagonal desde arriba a la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "diagonal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 corner = vec2(1.0, 1.0);\n  vec2 n = normalize(vec2(-1.0, -1.0));\n  vec2 v = vec2((uv.x - corner.x) * ratio, uv.y - corner.y);\n  float total = (ratio + 1.0) * 0.70710678;\n  float c = dot(v, n) / total;\n  float e = 0.008;\n  float a = progress * (1.0 + 2.0 * e) - e;\n  float m = smoothstep(a - e, a + e, c);\n  return mix(getToColor(uv), getFromColor(uv), m);\n}"
+ },
+ {
+  "name": "XDiagBL",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Diagonal desde abajo a la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "diagonal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 corner = vec2(0.0, 0.0);\n  vec2 n = normalize(vec2(1.0, 1.0));\n  vec2 v = vec2((uv.x - corner.x) * ratio, uv.y - corner.y);\n  float total = (ratio + 1.0) * 0.70710678;\n  float c = dot(v, n) / total;\n  float e = 0.008;\n  float a = progress * (1.0 + 2.0 * e) - e;\n  float m = smoothstep(a - e, a + e, c);\n  return mix(getToColor(uv), getFromColor(uv), m);\n}"
+ },
+ {
+  "name": "XDiagBR",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Diagonal desde abajo a la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "diagonal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 corner = vec2(1.0, 0.0);\n  vec2 n = normalize(vec2(-1.0, 1.0));\n  vec2 v = vec2((uv.x - corner.x) * ratio, uv.y - corner.y);\n  float total = (ratio + 1.0) * 0.70710678;\n  float c = dot(v, n) / total;\n  float e = 0.008;\n  float a = progress * (1.0 + 2.0 * e) - e;\n  float m = smoothstep(a - e, a + e, c);\n  return mix(getToColor(uv), getFromColor(uv), m);\n}"
+ },
+ {
+  "name": "XSliceHL",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tiras verticales desde la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "slices",
+   "stripes",
+   "wipe",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float n = 12.0;\n  float k = 0.9;\n  float cell = uv.x * n;\n  float i = floor(cell);\n  float t = (i + 0.5) / n;\n  float s = t;\n  float local = clamp(progress * (1.0 + k) - s * k, 0.0, 1.0);\n  local = local * local * (3.0 - 2.0 * local);\n  bool odd = mod(i, 2.0) > 0.5;\n  float along = uv.y;\n  if (odd) {\n    along = 1.0 - along;\n  }\n  bool isB = along >= 1.0 - local && local > 0.0;\n  return isB ? getToColor(uv) : getFromColor(uv);\n}"
+ },
+ {
+  "name": "XSliceHR",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tiras verticales desde la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "slices",
+   "stripes",
+   "wipe",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float n = 12.0;\n  float k = 0.9;\n  float cell = uv.x * n;\n  float i = floor(cell);\n  float t = (i + 0.5) / n;\n  float s = 1.0 - t;\n  float local = clamp(progress * (1.0 + k) - s * k, 0.0, 1.0);\n  local = local * local * (3.0 - 2.0 * local);\n  bool odd = mod(i, 2.0) > 0.5;\n  float along = uv.y;\n  if (odd) {\n    along = 1.0 - along;\n  }\n  bool isB = along >= 1.0 - local && local > 0.0;\n  return isB ? getToColor(uv) : getFromColor(uv);\n}"
+ },
+ {
+  "name": "XSliceVU",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tiras horizontales desde abajo",
+  "family": "Deslizamientos",
+  "tags": [
+   "slices",
+   "stripes",
+   "wipe",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float n = 7.0;\n  float k = 0.9;\n  float cell = uv.y * n;\n  float i = floor(cell);\n  float t = (i + 0.5) / n;\n  float s = t;\n  float local = clamp(progress * (1.0 + k) - s * k, 0.0, 1.0);\n  local = local * local * (3.0 - 2.0 * local);\n  bool odd = mod(i, 2.0) > 0.5;\n  float along = uv.x;\n  if (odd) {\n    along = 1.0 - along;\n  }\n  bool isB = along >= 1.0 - local && local > 0.0;\n  return isB ? getToColor(uv) : getFromColor(uv);\n}"
+ },
+ {
+  "name": "XSliceVD",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tiras horizontales desde arriba",
+  "family": "Deslizamientos",
+  "tags": [
+   "slices",
+   "stripes",
+   "wipe",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float n = 7.0;\n  float k = 0.9;\n  float cell = uv.y * n;\n  float i = floor(cell);\n  float t = (i + 0.5) / n;\n  float s = 1.0 - t;\n  float local = clamp(progress * (1.0 + k) - s * k, 0.0, 1.0);\n  local = local * local * (3.0 - 2.0 * local);\n  bool odd = mod(i, 2.0) > 0.5;\n  float along = uv.x;\n  if (odd) {\n    along = 1.0 - along;\n  }\n  bool isB = along >= 1.0 - local && local > 0.0;\n  return isB ? getToColor(uv) : getFromColor(uv);\n}"
+ },
+ {
+  "name": "XCoverLeft",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tapar hacia la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "cover",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(1.0, 0.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along >= e) {\n    return getToColor(clamp(uv - s * e, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, e - along));\n  return vec4(getFromColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XCoverRight",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tapar hacia la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "cover",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(-1.0, 0.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along >= e) {\n    return getToColor(clamp(uv - s * e, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, e - along));\n  return vec4(getFromColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XCoverUp",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tapar hacia arriba",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "cover",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, -1.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along >= e) {\n    return getToColor(clamp(uv - s * e, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, e - along));\n  return vec4(getFromColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XCoverDown",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Tapar hacia abajo",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "cover",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, 1.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along >= e) {\n    return getToColor(clamp(uv - s * e, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, e - along));\n  return vec4(getFromColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XRevealLeft",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Destapar hacia la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "reveal",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(1.0, 0.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along < e) {\n    return getFromColor(clamp(uv + s * progress, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, along - e));\n  return vec4(getToColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XRevealRight",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Destapar hacia la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "reveal",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(-1.0, 0.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along < e) {\n    return getFromColor(clamp(uv + s * progress, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, along - e));\n  return vec4(getToColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XRevealUp",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Destapar hacia arriba",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "reveal",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, -1.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along < e) {\n    return getFromColor(clamp(uv + s * progress, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, along - e));\n  return vec4(getToColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XRevealDown",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Destapar hacia abajo",
+  "family": "Deslizamientos",
+  "tags": [
+   "slide",
+   "reveal",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, 1.0);\n  float along = dot(uv - 0.5, s) + 0.5;\n  float e = 1.0 - progress;\n  float fade = smoothstep(0.0, 0.08, progress) * smoothstep(0.0, 0.08, 1.0 - progress);\n  if (along < e) {\n    return getFromColor(clamp(uv + s * progress, 0.0, 1.0));\n  }\n  float shade = 1.0 - 0.45 * fade * (1.0 - smoothstep(0.0, 0.14, along - e));\n  return vec4(getToColor(uv).rgb * shade, 1.0);\n}"
+ },
+ {
+  "name": "XSmoothLeft",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Barrido difuminado hacia la izquierda",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "blend",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(1.0, 0.0);\n  float c = 1.0 - (dot(uv - 0.5, s) + 0.5);\n  float w = 0.4;\n  float a = progress * (1.0 + w);\n  float m = clamp((a - c) / w, 0.0, 1.0);\n  m = m * m * (3.0 - 2.0 * m);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
+  "name": "XSmoothRight",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Barrido difuminado hacia la derecha",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "blend",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(-1.0, 0.0);\n  float c = 1.0 - (dot(uv - 0.5, s) + 0.5);\n  float w = 0.4;\n  float a = progress * (1.0 + w);\n  float m = clamp((a - c) / w, 0.0, 1.0);\n  m = m * m * (3.0 - 2.0 * m);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
+  "name": "XSmoothUp",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Barrido difuminado hacia arriba",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "blend",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, -1.0);\n  float c = 1.0 - (dot(uv - 0.5, s) + 0.5);\n  float w = 0.4;\n  float a = progress * (1.0 + w);\n  float m = clamp((a - c) / w, 0.0, 1.0);\n  m = m * m * (3.0 - 2.0 * m);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
+  "name": "XSmoothDown",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Barrido difuminado hacia abajo",
+  "family": "Deslizamientos",
+  "tags": [
+   "wipe",
+   "blend",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  vec2 s = vec2(0.0, 1.0);\n  float c = 1.0 - (dot(uv - 0.5, s) + 0.5);\n  float w = 0.4;\n  float a = progress * (1.0 + w);\n  float m = clamp((a - c) / w, 0.0, 1.0);\n  m = m * m * (3.0 - 2.0 * m);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
+  "name": "XSqueezeH",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Encoger a lo ancho",
+  "family": "Distorsión",
+  "tags": [
+   "squeeze",
+   "horizontal"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  if (progress >= 1.0) {\n    return getToColor(uv);\n  }\n  float p = progress * progress * (3.0 - 2.0 * progress);\n  float k = max(1.0 - p, 0.0001);\n  vec2 q = uv;\n  q.x = (uv.x - 0.5) / k + 0.5;\n  if (q.x >= 0.0 && q.x <= 1.0) {\n    return getFromColor(q);\n  }\n  float z = 1.0 + 0.12 * (1.0 - p);\n  return vec4(getToColor(clamp((uv - 0.5) / z + 0.5, 0.0, 1.0)).rgb, 1.0);\n}"
+ },
+ {
+  "name": "XSqueezeV",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Encoger a lo alto",
+  "family": "Distorsión",
+  "tags": [
+   "squeeze",
+   "vertical"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  if (progress >= 1.0) {\n    return getToColor(uv);\n  }\n  float p = progress * progress * (3.0 - 2.0 * progress);\n  float k = max(1.0 - p, 0.0001);\n  vec2 q = uv;\n  q.y = (uv.y - 0.5) / k + 0.5;\n  if (q.y >= 0.0 && q.y <= 1.0) {\n    return getFromColor(q);\n  }\n  float z = 1.0 + 0.12 * (1.0 - p);\n  return vec4(getToColor(clamp((uv - 0.5) / z + 0.5, 0.0, 1.0)).rgb, 1.0);\n}"
+ },
+ {
+  "name": "XFadeFast",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Fundido rápido",
+  "family": "Fundidos",
+  "tags": [
+   "fade",
+   "blend"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float m = 1.0 - pow(1.0 - progress, 3.0);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
+  "name": "XFadeSlow",
+  "license": "MIT",
+  "author": "Muninn",
+  "labelEs": "Fundido lento",
+  "family": "Fundidos",
+  "tags": [
+   "fade",
+   "blend"
+  ],
+  "params": {},
+  "glsl": "\nvec4 transition(vec2 uv) {\n  float m = smoothstep(0.15, 0.85, progress);\n  return mix(getFromColor(uv), getToColor(uv), m);\n}"
+ },
+ {
   "name": "LumaClock",
   "license": "CC0-1.0",
   "author": "Muninn",
