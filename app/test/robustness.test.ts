@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -142,7 +142,8 @@ describe('long work in progress (FE-17)', () => {
 });
 
 describe('main process guards (SE-1, SE-4)', () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-'));
+  // realpath: on macOS the temp folder sits behind the /var -> /private/var link
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-')));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it('the server only writes where the user chose', () => {

@@ -7,16 +7,11 @@ namespace Muninn.Disc.Tests;
 public class DiscPlatformTests
 {
     [Fact]
-    public void EveryOsHasADiscBurnerAndOnlyLinuxIsReady()
+    public void LinuxAndMacBurnersAreReady()
     {
+        // Windows is covered by WindowsBurnsThroughImapiOnlyOnWindows: its burner is only ready on a real Windows.
         Assert.True(DiscPlatform.Create(OsKind.Linux).Available);
-        foreach (var os in new[] { OsKind.MacOS })
-        {
-            var burner = DiscPlatform.Create(os);
-            Assert.False(burner.Available);
-            Assert.Empty(burner.Drives.List());
-            Assert.Throws<DiscBurningUnavailableException>(() => burner.CreateRunner());
-        }
+        Assert.True(DiscPlatform.Create(OsKind.MacOS).Available);
     }
 
     [Fact]

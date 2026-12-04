@@ -38,17 +38,23 @@ public sealed class OpenBdAuthTools
         }
 
         var repo = Pipeline.RepoRoot();
-        // The installer bundles OpenBDAuth, its Python and tsMuxeR in the bin folder the app passes as MUNINN_BIN (<resources>/bin/<os>-<arch>).
-        var bundled = Environment.GetEnvironmentVariable("MUNINN_BIN");
-        var bundledObda = bundled is { Length: > 0 } && File.Exists(Path.Combine(bundled, "openbdauth", "modules", "disc_export.py")) ? Path.Combine(bundled, "openbdauth") : null;
-        var bundledPython = bundled is { Length: > 0 } ? Path.Combine(bundled, "python", "python" + Muninn.Core.Platforms.Platform.ExeSuffix) : null;
-        var bundledMux = bundled is { Length: > 0 } && File.Exists(Path.Combine(bundled, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)) ? bundled : null;
-        // A virtual environment keeps python in bin/ on Unix and Scripts/ on Windows; the embeddable CPython has no sub-folder at all.
+        // Packaged app: the installer bundles OpenBDAuth, its Python (relocatable CPython with Pillow) and tsMuxeR in the bin folder the app passes as MUNINN_BIN (<resources>/bin/<os>-<arch>).
+        var bundled = Environment.GetEnvironmentVariable(Muninn.Core.Platforms.ToolLocator.BinEnv);
+        var bundledObda = string.IsNullOrEmpty(bundled) ? null : Path.Combine(bundled, "openbdauth");
+        if (bundledObda is not null && !File.Exists(Path.Combine(bundledObda, "modules", "disc_export.py")))
+        {
+            bundledObda = null;
+        }
+
+        // python/bin/python3 on macOS, python/python.exe in the Windows embeddable CPython.
+        var bundledPython = string.IsNullOrEmpty(bundled) ? null : new[] { Path.Combine(bundled, "python", "bin", "python3"), Path.Combine(bundled, "python", "python" + Muninn.Core.Platforms.Platform.ExeSuffix) }.FirstOrDefault(File.Exists);
+        var bundledMux = !string.IsNullOrEmpty(bundled) && File.Exists(Path.Combine(bundled, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)) ? bundled : null;
+        // A virtual environment keeps python in bin/ on Unix and Scripts/ on Windows.
         var venvPython = OperatingSystem.IsWindows() ? Path.Combine(root, "obda-venv-lite", "Scripts", "python.exe") : Path.Combine(root, "obda-venv-lite", "bin", "python");
         var tools = new OpenBdAuthTools
         {
             OpenBdAuthDir = Path.GetFullPath(openBdAuth ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA")) ?? bundledObda ?? Path.Combine(root, "OpenBDAuth")),
-            Python = python ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA_PYTHON") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA_PYTHON")) ?? (bundledPython is not null && File.Exists(bundledPython) ? bundledPython : venvPython),
+            Python = python ?? (Environment.GetEnvironmentVariable("MUNINN_OBDA_PYTHON") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_OBDA_PYTHON")) ?? bundledPython ?? venvPython,
             TsMuxerDir = Path.GetFullPath(tsMuxerDir ?? (Environment.GetEnvironmentVariable("MUNINN_TSMUXER_DIR") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TSMUXER_DIR")) ?? bundledMux ?? Path.Combine(root, "tsMuxer", "bin")),
             ScriptsDir = Path.Combine(repo, "bluray", "openbdauth"),
         };

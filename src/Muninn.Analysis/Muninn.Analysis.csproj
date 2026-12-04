@@ -12,7 +12,9 @@
     <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" />
+    <!-- The Gpu package has no macOS libraries: Macs use the CPU package (CoreML is not wired up). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" Condition="!$([MSBuild]::IsOSPlatform('OSX'))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <PackageReference Include="SkiaSharp" Version="3.119.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.0" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />

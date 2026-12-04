@@ -9,6 +9,7 @@ public static class HardwareEncoders
     public const string Vaapi = "vaapi";
     public const string Qsv = "qsv";
     public const string Amf = "amf";
+    public const string Videotoolbox = "videotoolbox";
 
     /// <summary>A failed probe is forgotten after a few minutes (a card that was busy or a driver that was still loading may work later); a success stays.</summary>
     internal static TimeSpan NegativeLifetime { get; set; } = TimeSpan.FromMinutes(3);
@@ -25,6 +26,7 @@ public static class HardwareEncoders
             Vaapi => hevc ? "hevc_vaapi" : "h264_vaapi",
             Qsv => hevc ? "hevc_qsv" : "h264_qsv",
             Amf => hevc ? "hevc_amf" : "h264_amf",
+            Videotoolbox => hevc ? "hevc_videotoolbox" : "h264_videotoolbox",
             _ => hevc ? "libx265" : "libx264",
         };
     }
@@ -51,7 +53,7 @@ public static class HardwareEncoders
         var candidates = r == "auto" ? platform.AutoCandidates : new[] { r };
         foreach (var candidate in candidates)
         {
-            if (candidate is Nvenc or Vaapi or Qsv or Amf && platform.Supports(candidate) && works(candidate, codec))
+            if (platform.Supports(candidate) && works(candidate, codec))
             {
                 return candidate;
             }

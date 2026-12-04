@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Standalone entry point: muninn-renderer --plan plan.json --out video.mp4 [--hw vaapi|nvenc]
+// Standalone entry point: muninn-renderer --plan plan.json --out video.mp4 [--hw vaapi|nvenc|videotoolbox]
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';

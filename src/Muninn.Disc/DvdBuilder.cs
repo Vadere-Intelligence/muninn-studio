@@ -38,7 +38,7 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
             return null;
         }
 
-        foreach (var (name, kind) in new[] { ("genisoimage", "genisoimage"), ("mkisofs", "genisoimage"), ("xorriso", "xorriso") })
+        foreach (var (name, kind) in new[] { ("genisoimage", "genisoimage"), ("mkisofs", "genisoimage"), ("xorriso", "xorriso"), (Burning.MacIso.Tool, "hdiutil") })
         {
             if (Find(name) is { } iso)
             {
@@ -61,6 +61,11 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
         if (volume.Length == 0)
         {
             volume = "MUNINN";
+        }
+
+        if (IsoKind == "hdiutil")
+        {
+            return Burning.MacIso.Args(folder, iso, volume, "1.02");
         }
 
         return IsoKind == "xorriso"
@@ -283,6 +288,7 @@ public static class DvdBuilder
 
         // AUDIO_TS must exist for the volume to be a DVD-Video; dvdauthor writes it.
         await ProcessRunner.RunCheckedAsync(tools.IsoTool, tools.IsoArgs(folder, isoPath, title), cancellationToken: ct).ConfigureAwait(false);
+        Burning.MacIso.Finish(isoPath);
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
 

@@ -285,7 +285,7 @@ async function main(): Promise<void> {
   }
   const planPath = arg('plan');
   if (!planPath) {
-    throw new Error('Usage: muninn-renderer --plan plan.json (--out video.mp4 [--hw vaapi|nvenc] [--crf 18] [--codec h264|hevc] [--hdr 1] | --frames 10,200 --frames-dir dir)');
+    throw new Error('Usage: muninn-renderer --plan plan.json (--out video.mp4 [--hw vaapi|nvenc|videotoolbox] [--crf 18] [--codec h264|hevc] [--hdr 1] | --frames 10,200 --frames-dir dir)');
   }
   const plan = JSON.parse(readFileSync(planPath, 'utf8')) as RenderPlan;
   if (plan.version !== 1) {
