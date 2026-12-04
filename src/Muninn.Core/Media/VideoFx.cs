@@ -302,20 +302,51 @@ public static class VideoFx
         };
     }
 
-    internal static string EscapeFilterPath(string path)
+    /// <summary>
+    /// A file path as an ffmpeg filter option value, safe on every OS: forward slashes on Windows, the whole value in single quotes
+    /// (so the filtergraph parser leaves the backslash of the escaped colon alone) and the colon escaped for the option parser: <c>'C\:/dir/a.trf'</c>.
+    /// </summary>
+    public static string EscapeFilterPath(string path)
     {
-        var sb = new StringBuilder();
-        foreach (var ch in path)
+        if (!OperatingSystem.IsWindows())
         {
-            if (ch is '\\' or ':' or '\'' or ',' or '[' or ']' or ';' or '=')
+            var plain = new StringBuilder();
+            foreach (var c in path)
             {
-                sb.Append('\\');
+                if (c is '\\' or ':' or '\'' or ',' or '[' or ']' or ';' or '=')
+                {
+                    plain.Append('\\');
+                }
+
+                plain.Append(c);
             }
 
-            sb.Append(ch);
+            return plain.ToString();
         }
 
-        return sb.ToString();
+        return QuoteFilterPath(path);
+    }
+
+    public static string QuoteFilterPath(string path)
+    {
+        var sb = new StringBuilder("'");
+        foreach (var ch in path.Replace('\\', '/'))
+        {
+            switch (ch)
+            {
+                case '\'':
+                    sb.Append("'\\''");
+                    break;
+                case ':':
+                    sb.Append("\\:");
+                    break;
+                default:
+                    sb.Append(ch);
+                    break;
+            }
+        }
+
+        return sb.Append('\'').ToString();
     }
 
     /// <summary>The whole ffmpeg <c>-vf</c> chain of an edited video clip (HDR to SDR, stabilise, clean up, turn, change speed, constant frame rate, scale, pad).</summary>

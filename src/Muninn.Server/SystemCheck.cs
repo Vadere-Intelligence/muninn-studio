@@ -32,6 +32,12 @@ public interface ISystemProbe
     string? HardwareEncoder();
 
     BurnTools BurnTools();
+
+    /// <summary>True when dvdauthor and friends are installed (optional everywhere; on Windows there is no build, so DVDs with menus are Linux and macOS only).</summary>
+    bool DvdToolsFound()
+    {
+        return Muninn.Disc.DvdTools.TryLocate() is not null;
+    }
 }
 
 public static class SystemCheck
@@ -76,8 +82,8 @@ public static class SystemCheck
 
         var disc = probe.DiscToolsProblem();
         items.Add(new CheckItem("disc-tools", "Crear discos Blu-ray", false, disc is null, disc ?? "Listo", disc is null ? null : "Opcional. Indica la carpeta de las herramientas con MUNINN_TOOLS (OpenBDAuth y tsMuxeR)."));
-        var dvd = Muninn.Disc.DvdTools.TryLocate();
-        items.Add(new CheckItem("dvd-tools", "Crear DVD con menús (dvdauthor)", false, dvd is not null, dvd is null ? "No está instalado." : "Listo", dvd is null ? "Opcional. " + Muninn.Disc.DvdTools.InstallHint : null));
+        var dvd = probe.DvdToolsFound();
+        items.Add(new CheckItem("dvd-tools", "Crear DVD con menús (dvdauthor)", false, dvd, dvd ? "Listo" : "No está instalado.", dvd ? null : "Opcional. " + Muninn.Disc.DvdTools.InstallHint));
         var burn = probe.BurnTools();
         items.Add(new CheckItem("burn", "Grabar discos desde Muninn", false, burn.Preferred is not null, burn.Preferred is null ? "No hay programa de grabación." : burn.Preferred, burn.Preferred is null ? $"Opcional. Instala uno con: {BurnTools.InstallHint}" : null));
         return items;

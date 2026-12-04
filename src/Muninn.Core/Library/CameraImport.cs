@@ -95,7 +95,10 @@ public static class CameraImport
                     continue;
                 }
 
-                mounts = Directory.EnumerateDirectories(root).ToList();
+                // A Windows drive letter is the mount itself (the card), not a folder of mounts.
+                mounts = Muninn.Core.Platforms.Platform.IsWindows && string.Equals(System.IO.Path.GetPathRoot(root), root, StringComparison.OrdinalIgnoreCase)
+                    ? new List<string> { root }
+                    : Directory.EnumerateDirectories(root).ToList();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -123,6 +126,11 @@ public static class CameraImport
         try
         {
             var name = System.IO.Path.GetFileName(mount);
+            if (name.Length == 0)
+            {
+                name = DriveName(mount);
+            }
+
             var gvfs = GvfsHost.Match(name);
             var candidates = new List<string> { mount };
             if (gvfs.Success)
@@ -149,6 +157,20 @@ public static class CameraImport
         }
 
         return null;
+    }
+
+    /// <summary>Volume label of a drive root ("EOS_DIGITAL"), or its letter when it has none.</summary>
+    private static string DriveName(string root)
+    {
+        try
+        {
+            var label = new DriveInfo(root).VolumeLabel;
+            return label.Length > 0 ? label : root.TrimEnd('\\', '/');
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return root.TrimEnd('\\', '/');
+        }
     }
 
     private static string KindOf(Match gvfs, string mount)

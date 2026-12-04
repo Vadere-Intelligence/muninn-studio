@@ -33,6 +33,8 @@ public class SystemCheckTests
         public string? HardwareEncoder() => Hardware;
 
         public BurnTools BurnTools() => Burn;
+
+        public bool DvdToolsFound() => true;
     }
 
     [Fact]

@@ -369,11 +369,17 @@ public class Lot6dTests
         Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(Video(), output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
         var shaky = Video() with { Stabilize = true };
         var filter = VideoNormalizer.BuildFilter(shaky, output, new VideoPrep(false, "/c/a b:c.trf"));
-        Assert.StartsWith("format=yuv420p,vidstabtransform=input=/c/a b\\:c.trf:smoothing=15", filter, StringComparison.Ordinal);
+        Assert.StartsWith($"format=yuv420p,vidstabtransform=input={VideoFx.EscapeFilterPath("/c/a b:c.trf")}:smoothing=15", filter, StringComparison.Ordinal);
         Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky, output), StringComparison.Ordinal);
         // HDR is tone-mapped first and then stabilised; a frozen picture has nothing to stabilise.
         Assert.Contains("vidstab", VideoNormalizer.BuildFilter(shaky with { Hdr = true }, output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
         Assert.DoesNotContain("vidstab", VideoNormalizer.BuildFilter(shaky with { Freeze = true }, output, new VideoPrep(false, "/c/a.trf")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WindowsFilterPathsUseForwardSlashesAndAQuotedEscapedColon()
+    {
+        Assert.Equal("'C\\:/Users/a b/it'\\''s.trf'", VideoFx.QuoteFilterPath("C:\\Users\\a b\\it's.trf"));
     }
 
     [Fact]

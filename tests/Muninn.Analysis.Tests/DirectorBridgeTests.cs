@@ -36,22 +36,22 @@ public class DirectorBridgeTests
         };
 
         var insights = DirectorBridge.ToInsights(doc);
-        var photo = insights.Photo("/m/a.jpg")!;
+        var photo = insights.Photo(Path.GetFullPath("/m/a.jpg"))!;
         Assert.Equal(new[] { "person2" }, photo.People);
         Assert.Equal(2, photo.FaceCount);
         Assert.Equal(2, photo.FaceBoxes!.Count);
         Assert.Equal(FocusBox.SourceFaces, photo.Focus!.Source);
         Assert.False(photo.HardReject);
 
-        var shot = insights.Photo("/m/b.jpg")!;
+        var shot = insights.Photo(Path.GetFullPath("/m/b.jpg"))!;
         Assert.False(shot.Include);
         Assert.True(shot.HardReject);
 
-        var video = insights.Video("/m/c.mp4")!;
+        var video = insights.Video(Path.GetFullPath("/m/c.mp4"))!;
         Assert.Equal(1.0, video.Segments[0].Start);
         Assert.Equal(2.0, video.Speech[0].Start);
 
-        Assert.Equal(new[] { "/m/a.jpg", "/m/c.mp4" }, insights.Chapters[0].Paths);
+        Assert.Equal(new[] { Path.GetFullPath("/m/a.jpg"), Path.GetFullPath("/m/c.mp4") }, insights.Chapters[0].Paths);
     }
 
     [Fact]
