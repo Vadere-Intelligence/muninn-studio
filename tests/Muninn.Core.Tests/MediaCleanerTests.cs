@@ -91,6 +91,8 @@ public class MediaCleanerTests
             Assert.Equal(Path.Combine(dir, "ruido (limpio).wav"), output);
             Assert.True(new FileInfo(output).Length > 1000);
             Assert.False(File.ReadAllBytes(source).SequenceEqual(File.ReadAllBytes(output)));
+            var rate = await ProcessRunner.RunCheckedAsync("ffprobe", new[] { "-v", "error", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", output });
+            Assert.Equal("44100", rate.StdOut.Trim());
             Assert.Empty(Directory.GetFiles(dir, "*.partial*"));
             Assert.Equal(1, fractions.Last());
         }

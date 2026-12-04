@@ -106,7 +106,7 @@ public static class MediaCleaner
     }
 
     /// <summary>The ffmpeg arguments of the single pass that writes the result (<paramref name="hevc"/> keeps an HEVC original HEVC).</summary>
-    public static List<string> BuildArguments(string source, string output, bool isAudio, bool hasAudio, bool hevc, string? videoFilter, string? audioFilter)
+    public static List<string> BuildArguments(string source, string output, bool isAudio, bool hasAudio, bool hevc, string? videoFilter, string? audioFilter, int sampleRate = 0)
     {
         var args = new List<string> { "-v", "error", "-y", "-nostats", "-progress", "pipe:1", "-i", source, "-map_metadata", "0" };
         if (isAudio)
@@ -115,6 +115,12 @@ public static class MediaCleaner
             if (audioFilter is not null)
             {
                 args.AddRange(new[] { "-af", audioFilter });
+            }
+
+            // loudnorm resamples to 192 kHz: the sound keeps the rate it had.
+            if (sampleRate > 0)
+            {
+                args.AddRange(new[] { "-ar", sampleRate.ToString(CultureInfo.InvariantCulture) });
             }
 
             args.AddRange(AudioTarget(source).Codec);
@@ -147,6 +153,11 @@ public static class MediaCleaner
                 if (audioFilter is not null)
                 {
                     args.AddRange(new[] { "-af", audioFilter });
+                }
+
+                if (sampleRate > 0)
+                {
+                    args.AddRange(new[] { "-ar", sampleRate.ToString(CultureInfo.InvariantCulture) });
                 }
 
                 args.AddRange(new[] { "-c:a", "aac", "-b:a", "192k" });
@@ -198,7 +209,7 @@ public static class MediaCleaner
                 await RunAsync(detect, duration, f => progress?.Report(("analysing", f / passes)), ct).ConfigureAwait(false);
             }
 
-            var main = BuildArguments(source, partial, isAudio, hasAudio, kinds.Video == "hevc", videoFilterNeeded ? VideoFilter(options, trf) : null, audioFilter);
+            var main = BuildArguments(source, partial, isAudio, hasAudio, kinds.Video == "hevc", videoFilterNeeded ? VideoFilter(options, trf) : null, audioFilter, kinds.SampleRate);
             await RunAsync(main, duration, f => progress?.Report(("cleaning", (passes - 1 + f) / passes)), ct).ConfigureAwait(false);
             File.Move(partial, target, overwrite: false);
             progress?.Report(("cleaning", 1));
@@ -234,11 +245,12 @@ public static class MediaCleaner
     }
 
     /// <summary>The codec of the first picture stream (null for a sound file) and whether the file has sound.</summary>
-    private static async Task<(string? Video, bool HasAudio)> StreamKindsAsync(string path, CancellationToken ct)
+    private static async Task<(string? Video, bool HasAudio, int SampleRate)> StreamKindsAsync(string path, CancellationToken ct)
     {
-        var result = await ProcessRunner.RunCheckedAsync("ffprobe", new[] { "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "csv=p=0:s=,", path }, cancellationToken: ct).ConfigureAwait(false);
+        var result = await ProcessRunner.RunCheckedAsync("ffprobe", new[] { "-v", "error", "-show_entries", "stream=codec_name,codec_type,sample_rate", "-of", "csv=p=0:s=,", path }, cancellationToken: ct).ConfigureAwait(false);
         string? video = null;
         var audio = false;
+        var rate = 0;
         foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Trim().Split(',');
@@ -250,9 +262,13 @@ public static class MediaCleaner
             if (parts.Length >= 2 && parts[1] == "audio")
             {
                 audio = true;
+                if (rate == 0 && parts.Length > 2 && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hz))
+                {
+                    rate = hz;
+                }
             }
         }
 
-        return (video, audio);
+        return (video, audio, rate);
     }
 }
