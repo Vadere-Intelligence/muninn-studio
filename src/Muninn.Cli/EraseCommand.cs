@@ -16,6 +16,7 @@ public static class EraseCommand
         var output = new Option<string>("--out") { Description = "Where to write the PNG without the objects.", Required = true };
         var clicks = new Option<string[]>("--click") { Description = "Point on the object as x,y (0..1 of the width and height). Repeat for several. Prefix with - for a point that is NOT the object (-0.3,0.4).", AllowMultipleArgumentsPerToken = false };
         var box = new Option<string?>("--box") { Description = "Box around the object as x,y,w,h (0..1)." };
+        var strokes = new Option<string[]>("--stroke") { Description = "Brush stroke as x,y;x,y;...@radius (0..1 of the long side, e.g. 0.004). Prefix with - to erase from the selection." };
         var grow = new Option<double>("--grow") { Description = "Pixels the mask is grown (of a 1024 px long side).", DefaultValueFactory = _ => ErasePolicy() };
         var size = new Option<int>("--size") { Description = "Long side of the photo the fill works on.", DefaultValueFactory = _ => 3840 };
         var context = new Option<double>("--context") { Description = "Window around the hole, times its long side.", DefaultValueFactory = _ => 2.5 };
@@ -25,7 +26,7 @@ public static class EraseCommand
         var noColour = new Option<bool>("--no-colour") { Description = "Do not match the colour." };
         var cmd = new Command("erase", "Remove objects from a photo: SAM 2 finds the object from your clicks, LaMa fills the hole.");
         cmd.Arguments.Add(photo);
-        foreach (Option o in new Option[] { output, clicks, box, grow, size, context, feather, maskOut, noGrain, noColour })
+        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour })
         {
             cmd.Options.Add(o);
         }
@@ -50,7 +51,17 @@ public static class EraseCommand
 
             var watch = Stopwatch.StartNew();
             var sam = new Sam2Segmenter();
-            var (mask, mw, mh) = sam.Select(path, points, rect, null);
+            var brush = new List<EraseStroke>();
+            foreach (var st in parse.GetValue(strokes) ?? Array.Empty<string>())
+            {
+                var add = !st.StartsWith('-');
+                var parts = st.TrimStart('-').Split('@');
+                var radius = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 0.004;
+                var pts = parts[0].Split(';').Select(q => q.Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList();
+                brush.Add(new EraseStroke(pts, radius, add));
+            }
+
+            var (mask, mw, mh) = sam.Select(path, points, rect, brush);
             Console.WriteLine($"selection: {MaskOps.Count(mask) * 100.0 / mask.Length:F1}% of the photo, {watch.ElapsedMilliseconds} ms (incl. model load)");
             var op = new EraseOp { Id = "cli", MaskWidth = mw, MaskHeight = mh, Mask = MaskOps.Encode(mask), Grow = parse.GetValue(grow) };
             var image = ImageLoader.Load(path, parse.GetValue(size));

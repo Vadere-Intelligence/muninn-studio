@@ -100,6 +100,7 @@ public sealed partial class AppMethods
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
         RegisterLooks(rpc);
+        RegisterErase(rpc);
         RegisterStyle(rpc);
         RegisterLot6f(rpc);
         RegisterGpx(rpc);
@@ -117,7 +118,7 @@ public sealed partial class AppMethods
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).ToList() };
     }
 
     /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>
