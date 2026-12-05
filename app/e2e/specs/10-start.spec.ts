@@ -99,17 +99,26 @@ test.describe('start screen: music, empty folder, recents', () => {
       await expect(m.page.getByRole('radio', { name: 'Música de Muninn' })).toBeChecked();
       await expect(m.page.getByRole('radio', { name: 'Mis canciones' })).toBeVisible();
       await expect(m.page.getByRole('radio', { name: 'Sin música' })).toBeVisible();
-      await expect(create).toBeDisabled();
+      // with nothing chosen Muninn picks the songs that fit the photos (see 28-music-match), so the film can already be made
+      await expect(create).toBeEnabled();
       await m.shot('music-muninn', info);
 
-      // the mood of a style is preselected and two songs are proposed
+      // the mood of a style is preselected; two songs are proposed, or, when the photos can be matched (CLIP models present), the suggestions step in
       await m.page.getByRole('radio', { name: 'Navidad' }).click();
       await expect(m.page.getByRole('button', { name: 'Alegre', pressed: true })).toBeVisible();
-      await expect(m.page.getByText(/Para «Navidad», estas 2/)).toBeVisible();
+      const proposal = m.page.getByText(/Para «Navidad», estas 2/);
+      await m.page.waitForTimeout(1500);
       await m.shot('music-proposal', info);
-      await m.page.getByRole('button', { name: 'Usarlas' }).click();
-      await expect(create).toBeEnabled({ timeout: 20000 });
-      await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / })).toHaveCount(2);
+      if (await proposal.isVisible()) {
+        await m.page.getByRole('button', { name: 'Usarlas' }).click();
+        await expect(create).toBeEnabled({ timeout: 20000 });
+        await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / })).toHaveCount(2);
+      } else {
+        // the suggestions replaced the fixed proposal: wait for them and let Muninn choose
+        await m.page.getByRole('button', { name: 'Elegir por mí' }).click({ timeout: 240000 });
+        await expect(create).toBeEnabled({ timeout: 20000 });
+        await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / }).first()).toBeVisible({ timeout: 20000 });
+      }
 
       // listening to one
       await m.page.getByRole('button', { name: /^Escuchar / }).first().click();
