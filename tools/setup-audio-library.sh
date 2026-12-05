@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
+# Supported systems: Linux, macOS and Windows (Git Bash) in principle (bash, curl, ffmpeg, ffprobe, python3); no per-file hashes: it builds a content library from live catalogues.
 # Muninn: builds the curated, legal audio library (music + effects + ambiences).
 #
 #   tools/setup-audio-library.sh
 #
 # Environment overrides:
-#   LIB_DIR   output library folder   (default: $HOME/projects/photostory-tools/library)
-#   DL_DIR    scratch download folder (default: $HOME/projects/photostory-tools/dl/lot4-lib;
+#   MUNINN_TOOLS  tools folder the app reads (default: $HOME/projects/photostory-tools)
+#   LIB_DIR   output library folder   (default: $MUNINN_TOOLS/library)
+#   DL_DIR    scratch download folder (default: $MUNINN_TOOLS/dl/lot4-lib;
 #                                      deleted at the end unless KEEP_DL=1)
 #
 # Idempotent: files already present in LIB_DIR are skipped; manifest.json,
@@ -24,8 +26,9 @@
 
 set -euo pipefail
 
-export LIB_DIR="${LIB_DIR:-$HOME/projects/photostory-tools/library}"
-export DL_DIR="${DL_DIR:-$HOME/projects/photostory-tools/dl/lot4-lib}"
+TOOLS_DIR="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}"
+export LIB_DIR="${LIB_DIR:-$TOOLS_DIR/library}"
+export DL_DIR="${DL_DIR:-$TOOLS_DIR/dl/lot4-lib}"
 
 for bin in curl ffmpeg ffprobe python3; do
   command -v "$bin" >/dev/null || { echo "missing dependency: $bin" >&2; exit 1; }
