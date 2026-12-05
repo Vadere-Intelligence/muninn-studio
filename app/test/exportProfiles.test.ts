@@ -38,3 +38,12 @@ describe('export profiles', () => {
     expect(PROFILES.every((p) => p.settings.format === 'mp4')).toBe(true);
   });
 });
+
+describe('smooth frame rate (RIFE)', () => {
+  it('only asks for it in the custom profile with another frame rate', () => {
+    expect(settingsFor('custom', { ...DEFAULT_CUSTOM, fps: '60', smooth: true }).smoothFps).toBe(true);
+    expect(settingsFor('custom', { ...DEFAULT_CUSTOM, fps: 'same', smooth: true }).smoothFps).toBeUndefined();
+    expect(settingsFor('custom', { ...DEFAULT_CUSTOM, fps: '60' }).smoothFps).toBeUndefined();
+    expect(settingsFor('hq', { ...DEFAULT_CUSTOM, fps: '60', smooth: true }).smoothFps).toBeUndefined();
+  });
+});

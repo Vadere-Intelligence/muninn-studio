@@ -10,7 +10,8 @@ namespace Muninn.Core.Media;
 /// <summary>What has to exist before a video clip can be normalised: whether the file is interlaced and the stabiliser's motion analysis.</summary>
 /// <param name="Interlaced">The source is flagged interlaced and the clip asks for it to be cleaned.</param>
 /// <param name="StabilizeFile">Motion analysis (vid.stab <c>.trf</c>) of the clip's part of the source, when it is stabilised.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile)
+/// <param name="StageFile">Picture of the clip up to the scale step, already retimed by RIFE (see <see cref="MotionInterpolation"/>); the rest of the chain starts from it.</param>
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, string? StageFile = null)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -375,10 +376,23 @@ public static class VideoFx
     }
 
     /// <summary>The whole ffmpeg <c>-vf</c> chain of an edited video clip (HDR to SDR, stabilise, clean up, turn, change speed, constant frame rate, scale, pad).</summary>
-    public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null)
+    public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null, bool stageOnly = false)
     {
         prep ??= VideoPrep.None;
         var edit = EditOf(clip);
+        if (prep.StageFile is not null && !stageOnly)
+        {
+            // The stage file already holds the retimed, scaled picture: only the tail of the chain is left.
+            var tail = new List<string>();
+            if (edit.Reverse && !edit.Freeze)
+            {
+                tail.Add("reverse");
+            }
+
+            tail.AddRange(new[] { "setsar=1", "format=yuv420p", "tpad=stop=-1:stop_mode=clone" });
+            return string.Join(',', tail);
+        }
+
         var filters = PrefixFilters(clip, prep.Interlaced);
         if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze && prep.StabilizeFile is { } trf)
         {
@@ -441,6 +455,7 @@ public static class VideoFx
         {
             // Preview sizes use the lighter motion search (about 2.5 times faster), the export the full one.
             var flow = output.Width <= 1280 ? "mi_mode=mci:mc_mode=obmc:me_mode=bilat:me=epzs:vsbmc=0" : "mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1";
+            // Rife / Auto reach this point only when the stage file could not be made: blend instead.
             return edit.SlowQuality == SlowMotionQuality.Flow ? $"minterpolate=fps={rate}:{flow}" : $"minterpolate=fps={rate}:mi_mode=blend";
         }
 
@@ -459,6 +474,11 @@ public static class VideoFx
             if (ramp.Min(k => k.Speed) < 0.95)
             {
                 Scale();
+                if (stageOnly)
+                {
+                    return string.Join(',', filters);
+                }
+
                 filters.Add(RampSetpts(ramp, clip.Duration));
                 filters.Add(Interpolate());
             }
@@ -473,6 +493,11 @@ public static class VideoFx
         {
             // Slow motion: scale first (cheaper), stretch time, then make the frames in between.
             Scale();
+            if (stageOnly)
+            {
+                return string.Join(',', filters);
+            }
+
             filters.Add($"setpts=PTS/{F(speed)}");
             filters.Add(Interpolate());
         }
@@ -485,6 +510,12 @@ public static class VideoFx
         }
         else
         {
+            if (stageOnly)
+            {
+                Scale();
+                return string.Join(',', filters);
+            }
+
             filters.Add($"fps={rate}");
             Scale();
         }
@@ -501,8 +532,14 @@ public static class VideoFx
     }
 
     /// <summary>ffmpeg input options for the part of the source a clip uses (plus how long to read when the clip is edited).</summary>
-    public static List<string> InputArgs(Clip clip, int frames, Fps fps)
+    public static List<string> InputArgs(Clip clip, int frames, Fps fps, VideoPrep? prep = null)
     {
+        if (prep?.StageFile is { } stage)
+        {
+            // The stage file is already cut to the clip's window.
+            return new List<string> { "-i", stage };
+        }
+
         var args = new List<string> { "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture) };
         if (IsEdited(clip))
         {

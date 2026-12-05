@@ -18,7 +18,7 @@ export function isDefaultEdit(edit: VideoEdit | null | undefined): boolean {
   return (
     (edit.speed ?? 1) === 1 &&
     !edit.reverse &&
-    (edit.slowQuality ?? 'blend') === 'blend' &&
+    (edit.slowQuality ?? 'auto') === 'auto' &&
     (edit.stabilize ?? 'off') === 'off' &&
     (edit.rotate ?? 0) === 0 &&
     !edit.flipHorizontal &&

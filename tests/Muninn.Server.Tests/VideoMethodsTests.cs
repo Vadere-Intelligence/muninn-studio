@@ -98,7 +98,7 @@ public sealed class VideoMethodsTests : IDisposable
     {
         var reply = await Call("server.info", new JsonObject());
         var methods = reply["result"]!["methods"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
-        foreach (var m in new[] { "video.still", "video.shake" })
+        foreach (var m in new[] { "video.still", "video.shake", "video.motion" })
         {
             Assert.Contains(m, methods);
         }

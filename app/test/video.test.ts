@@ -225,3 +225,12 @@ describe('speed ramps', () => {
     expect(rampOf(a!)![0]!.speed).toBeCloseTo(rampSpeedAt(centre, 0.6));
   });
 });
+
+describe('slow-motion quality (RIFE)', () => {
+  it('automatic is the default; any other quality is an edit', () => {
+    expect(isDefaultEdit({ slowQuality: 'auto' })).toBe(true);
+    expect(isDefaultEdit({ slowQuality: 'rife' })).toBe(false);
+    expect(isDefaultEdit({ slowQuality: 'blend' })).toBe(false);
+    expect(isDefaultEdit({ slowQuality: 'flow' })).toBe(false);
+  });
+});

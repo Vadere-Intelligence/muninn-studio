@@ -29,6 +29,7 @@ public sealed partial class AppMethods
     {
         rpc.Register("video.still", VideoStill);
         rpc.Register("video.shake", VideoShake);
+        rpc.Register("video.motion", _ => Task.FromResult<object?>(new { rife = MotionInterpolation.Available, gpu = new Muninn.Analysis.Runtime.OnnxRuntimeFactory().UsesGpu }));
     }
 
     private static Clip VideoClipOf(Project project, string clipId)

@@ -49,6 +49,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | Silero VAD | MIT |
 | beat_this | MIT |
 | Real-ESRGAN realesr-general-x4v3 | BSD-3-Clause |
+| RIFE 4.25 lite (hzwer/Practical-RIFE, MIT; ONNX export by t9749/rife-4.25-lite-onnx), AI slow motion | MIT |
 | GFPGAN v1.4 | Apache-2.0 |
 | Florence-2 base (Microsoft; ONNX export by onnx-community), photo descriptions behind the title suggestions | MIT |
 | LaMa big-lama inpainting (advimman/lama; ONNX export by Carve/LaMa-ONNX), "Borrar objetos" | Apache-2.0 |

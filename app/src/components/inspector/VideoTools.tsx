@@ -87,6 +87,67 @@ function Switchy({ label, hint, checked, onChange }: { label: string; hint?: str
   );
 }
 
+type SlowQuality = NonNullable<VideoEdit['slowQuality']>;
+
+const SLOW_QUALITY_HINT: Record<SlowQuality, string> = {
+  auto: 'Con la IA si la escena va por debajo de 0,75× y el modelo está instalado; si no, fusiona fotogramas.',
+  blend: 'La más rápida. Con movimiento rápido se nota un poco de doble imagen.',
+  flow: 'Más suave que la fusión, pero tarda varias veces más en prepararse.',
+  rife: 'La más nítida y suave. Se prepara en la tarjeta gráfica; sin ella tarda mucho más. Cuanto más lenta la escena, más se nota.',
+};
+
+/** Slow-motion quality of a clip: what is used for the frames in between, how long preparing them takes and, while the AI computes them, its progress. */
+function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: SlowQuality; onChange: (q: SlowQuality) => void }): React.JSX.Element {
+  const [model, setModel] = useState<boolean | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    rpc<{ rife: boolean }>('video.motion', {})
+      .promise.then((r) => alive && setModel(r.rife))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    setProgress(null);
+    return window.muninn.onEvent((event) => {
+      if (event.method !== 'rife.progress' || event.params.clipId !== clip.id) {
+        return;
+      }
+      const fraction = Number(event.params.fraction);
+      setProgress(fraction >= 1 ? null : fraction);
+    });
+  }, [clip.id]);
+  const needsModel = (quality === 'rife' || quality === 'auto') && model === false;
+  return (
+    <div className="space-y-1.5" data-testid="slow-quality">
+      <div className="text-sm font-medium">Calidad de la cámara lenta</div>
+      <Segmented<SlowQuality>
+        label="Calidad de la cámara lenta"
+        value={quality}
+        onChange={onChange}
+        fill
+        options={[
+          { value: 'auto', label: 'Automática' },
+          { value: 'blend', label: 'Fusión' },
+          { value: 'flow', label: 'Flujo' },
+          { value: 'rife', label: 'IA' },
+        ]}
+      />
+      <p className="text-xs text-muted-foreground">{needsModel ? 'Falta el modelo de IA (RIFE): se usa la fusión. Instálalo con tools/export-models/setup_models.sh.' : SLOW_QUALITY_HINT[quality]}</p>
+      {progress !== null ? (
+        <div role="progressbar" aria-label="Preparando la cámara lenta con IA" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} className="space-y-1" data-testid="rife-progress">
+          <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+            <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+          <p className="text-xs text-muted-foreground">Preparando la cámara lenta con IA… {Math.round(progress * 100)} %</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const STABILIZE_SUMMARY = { off: 'No', soft: 'Suave', normal: 'Normal', strong: 'Fuerte' } as const;
 const DENOISE_SUMMARY = { off: 'No', light: 'Poco', strong: 'Mucho' } as const;
 
@@ -230,7 +291,7 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
             </>
           ) : null}
         </div>
-        {shownSpeed < 0.95 ? <Switchy label="Cámara lenta fluida" hint="Calcula los fotogramas que faltan. Queda más suave, pero tarda más en prepararse." checked={video.slowQuality === 'flow'} onChange={(on) => change({ slowQuality: on ? 'flow' : 'blend' })} /> : null}
+        {shownSpeed < 0.95 || ramp ? <SlowQualityPicker clip={clip} quality={video.slowQuality ?? 'auto'} onChange={(q) => change({ slowQuality: q })} /> : null}
         <Switchy label="Reproducir al revés" checked={!!video.reverse} onChange={(on) => change({ reverse: on })} />
         <Switchy label="Congelar la imagen" hint="Se queda con la imagen del principio del recorte, sin sonido." checked={frozen} onChange={(on) => change({ freeze: on })} />
         {clip.hasAudio && (clip.volume ?? 1) > 0 && !frozen && soundDroppedFor(clip) ? <p className="rounded-lg bg-background/60 px-3 py-2 text-xs text-muted-foreground">Con esta velocidad o esta rampa el sonido del vídeo se quita para que no suene raro.</p> : null}

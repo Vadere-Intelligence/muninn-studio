@@ -120,13 +120,14 @@ export const RPC_METHODS = [
   'project.missing',
   'video.still',
   'video.shake',
+  'video.motion',
 ] as const;
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
 
 export interface RpcEvent {
   /** `engine.stopped`: the .NET server ended on its own (a crash); the next call starts it again. */
-  method: 'progress' | 'log' | 'engine.stopped';
+  method: 'progress' | 'log' | 'engine.stopped' | 'rife.progress';
   params: Record<string, unknown>;
 }
 

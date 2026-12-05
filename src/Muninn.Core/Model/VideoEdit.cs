@@ -17,6 +17,12 @@ public enum SlowMotionQuality
 
     /// <summary>Motion-compensated interpolation (optical flow): smooth, but several times slower to prepare.</summary>
     Flow,
+
+    /// <summary>Neural interpolation (RIFE): the sharpest and smoothest; needs the optional model and a GPU to be quick.</summary>
+    Rife,
+
+    /// <summary>RIFE for clips slowed below 0.75x when the model is present, blending otherwise.</summary>
+    Auto,
 }
 
 public enum DenoiseLevel
@@ -44,7 +50,7 @@ public sealed record VideoEdit
     /// <summary>Plays the chosen part of the source backwards.</summary>
     public bool Reverse { get; init; }
 
-    public SlowMotionQuality SlowQuality { get; init; } = SlowMotionQuality.Blend;
+    public SlowMotionQuality SlowQuality { get; init; } = SlowMotionQuality.Auto;
 
     public StabilizeLevel Stabilize { get; init; } = StabilizeLevel.Off;
 
