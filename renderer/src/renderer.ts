@@ -479,11 +479,6 @@ export class FrameRenderer {
       await ensureTextFonts([PALETTES[style]?.fontLabel ?? 'Plus Jakarta Sans', PALETTES[style]?.fontTitle ?? 'Plus Jakarta Sans']);
     }
     const gl = this.gl;
-    if (gl.isContextLost()) {
-      // The context went while the fonts were loading (the preview was closed, or the browser dropped its oldest context): every call below would be ignored.
-      return;
-    }
-
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);

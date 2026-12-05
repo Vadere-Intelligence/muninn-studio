@@ -83,8 +83,11 @@ export class Muninn {
       if (msg.type() === 'error' && !IGNORED_CONSOLE.some((re) => re.test(msg.text()))) {
         m.problems.push(`console.error: ${msg.text().slice(0, 300)}`);
       }
-      if (msg.type() === 'warning' && GL_PROBLEM.test(msg.text())) {
-        m.problems.push(`console.warning (GL): ${msg.text().slice(0, 300)}`);
+      // Closing a preview calls loseContext(); when the browser dropped that context a moment earlier (it keeps 16 and drops the oldest, and a busy GPU process does
+      // the same) Chrome logs this line. The context is gone either way and nothing leaks, so it is not a failure of the app.
+      if (msg.type() === 'warning' && GL_PROBLEM.test(msg.text()) && !/CONTEXT_LOST_WEBGL: loseContext: context lost/.test(msg.text())) {
+        const at = msg.location();
+        m.problems.push(`console.warning (GL): ${msg.text().slice(0, 300)} @ ${at.url.split('/').pop()}:${at.lineNumber}:${at.columnNumber}`);
       }
     });
     page.on('pageerror', (e) => m.problems.push(`pageerror: ${e.message.slice(0, 300)}`));
