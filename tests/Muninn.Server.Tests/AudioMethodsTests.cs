@@ -113,6 +113,17 @@ public sealed class AudioMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task MusicSuggestIsRegisteredAndNeedsAFolderOrAProject()
+    {
+        var info = await Call("server.info", null);
+        Assert.Contains("music.suggest", info["result"]!["methods"]!.AsArray().Select(n => n!.GetValue<string>()));
+        var bad = await Call("music.suggest", new JsonObject());
+        Assert.Equal(-32602, bad["error"]!["code"]!.GetValue<int>());
+        var missing = await Call("music.suggest", new JsonObject { ["folder"] = Path.Combine(Path.GetTempPath(), "muninn-no-such-folder-" + Guid.NewGuid().ToString("N")) });
+        Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task SpeakMakesAWavAndAnEmptyTextIsRefused()
     {
         var reply = await Call("tts.speak", new JsonObject { ["text"] = "Hola a todos", ["voice"] = "two" });

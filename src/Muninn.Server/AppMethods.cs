@@ -109,6 +109,7 @@ public sealed partial class AppMethods
         RegisterOutput(rpc);
         RegisterBurn(rpc);
         RegisterAudio(rpc);
+        RegisterMusicMatch(rpc);
         RegisterTracking(rpc);
         RegisterLibrary(rpc);
         RegisterFiles(rpc);
