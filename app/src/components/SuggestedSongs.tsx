@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { friendlyError } from '@/lib/errors';
 import { clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { freshSuggestions, moodLine, pace, type MatchSong, type MatchState } from '@/lib/musicMatch';
 import { fileUrl, rpc } from '@/lib/rpc';
 
@@ -22,6 +23,7 @@ interface Props {
 
 /** «Sugeridas para estas fotos»: the five songs that fit the photos best, each with the reason, a preview and an add button. */
 export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay, className }: Props): React.JSX.Element | null {
+  const { t } = useT();
   const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -39,9 +41,9 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
   }
   if (state.status === 'loading') {
     return (
-      <section aria-label="Sugeridas para estas fotos" aria-busy="true" className={className}>
+      <section aria-label={t('music.suggested.title')} aria-busy="true" className={className}>
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Sparkles className="size-4 animate-pulse text-accent-text" aria-hidden="true" /> Buscando música que le vaya a tus fotos…
+          <Sparkles className="size-4 animate-pulse text-accent-text" aria-hidden="true" /> {t('music.suggested.searching')}
         </p>
       </section>
     );
@@ -72,7 +74,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
       setPlaying(song.id);
     } catch (e) {
       setPlaying(null);
-      setProblem(`No se puede oír esa canción. ${friendlyError(e)}`);
+      setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
     }
   };
 
@@ -82,34 +84,34 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
     try {
       await action();
     } catch {
-      setProblem('No he podido añadir la música.');
+      setProblem(t('music.suggested.addFailed'));
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <section aria-label="Sugeridas para estas fotos" className={className}>
+    <section aria-label={t('music.suggested.title')} className={className}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> Sugeridas para estas fotos
+            <Sparkles className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> {t('music.suggested.title')}
           </h3>
           {line ? <p className="truncate text-xs text-muted-foreground">{line}</p> : null}
         </div>
         {onPickForMe ? (
           <Button variant="outline" className="h-8 shrink-0 px-3" disabled={busy !== null || list.length === 0} onClick={() => void run('pick', onPickForMe)}>
-            Elegir por mí
+            {t('music.suggested.pickForMe')}
           </Button>
         ) : null}
       </div>
-      <ul className="flex flex-col gap-1.5" aria-label="Canciones sugeridas">
+      <ul className="flex flex-col gap-1.5" aria-label={t('music.suggested.list')}>
         {reply.suggestions.map((s) => {
           const added = s.song.source === 'library' && taken.has(s.song.id);
           const rhythm = pace(s.song.bpm);
           return (
             <li key={s.song.id} className="flex min-h-12 items-center gap-2 rounded-lg bg-raised py-1 pl-1.5 pr-2">
-              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={`${playing === s.song.id ? 'Parar' : 'Escuchar'} ${s.song.title}`} onClick={() => void preview(s.song)}>
+              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t(playing === s.song.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title: s.song.title })} onClick={() => void preview(s.song)}>
                 {playing === s.song.id ? <Pause /> : <Play />}
               </Button>
               <span className="min-w-0 flex-1" title={s.reason}>
@@ -124,17 +126,17 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
                 variant={added ? 'secondary' : 'outline'}
                 className="h-8 shrink-0 px-3"
                 aria-pressed={added}
-                aria-label={added ? `${s.song.title} ya está añadida` : `Añadir ${s.song.title}`}
+                aria-label={added ? t('music.suggested.alreadyAdded', { title: s.song.title }) : t('music.panel.addTitle', { title: s.song.title })}
                 disabled={busy !== null || added}
                 onClick={() => void run(s.song.id, () => onAdd(s.song))}
               >
                 {added ? (
                   <>
-                    <Check /> Añadida
+                    <Check /> {t('music.panel.added')}
                   </>
                 ) : (
                   <>
-                    <Plus /> Añadir
+                    <Plus /> {t('music.panel.add')}
                   </>
                 )}
               </Button>

@@ -9,12 +9,13 @@ import { VoiceTab } from '@/components/audio/VoiceTab';
 import type { Transport } from '@/components/audio/shared';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 
 export type AudioTab = 'voice' | 'sounds' | 'subtitles' | 'mix';
 
-const TITLE: Record<AudioTab, string> = { voice: 'Voz', sounds: 'Sonidos', subtitles: 'Subtítulos', mix: 'Mezcla' };
+const TABS: AudioTab[] = ['voice', 'sounds', 'subtitles', 'mix'];
 
 /** Side panel for everything about sound: record or write a voice-over, library, subtitles, mix and music. */
 export function AudioPanel({
@@ -36,6 +37,7 @@ export function AudioPanel({
   onClip: (id: string | null) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const { t } = useT();
   const [replace, setReplace] = useState<AudioClip | null>(null);
   useEffect(() => {
     if (clipId) {
@@ -44,23 +46,23 @@ export function AudioPanel({
   }, [clipId]);
 
   return (
-    <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label="Sonido">
+    <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={t('audio.panel.title')}>
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
-        <h2 className="font-display text-lg font-semibold tracking-tight">Sonido</h2>
-        <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label="Cerrar el panel de sonido">
+        <h2 className="font-display text-lg font-semibold tracking-tight">{t('audio.panel.title')}</h2>
+        <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label={t('audio.panel.close')}>
           <X />
         </Button>
       </header>
       {clipId ? null : (
         <div className="shrink-0 px-5 pb-3">
           <Segmented<AudioTab>
-            label="Qué quieres hacer con el sonido"
+            label={t('audio.panel.tabsLabel')}
             value={tab}
             onChange={(v) => {
               setReplace(null);
               onTab(v);
             }}
-            options={(Object.keys(TITLE) as AudioTab[]).map((k) => ({ value: k, label: TITLE[k] }))}
+            options={TABS.map((k) => ({ value: k, label: t(`audio.panel.tab.${k}` as const) }))}
             className="w-full [&>button]:flex-1 [&>button]:px-1"
           />
         </div>

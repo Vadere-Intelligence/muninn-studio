@@ -1,8 +1,12 @@
+import { t } from './i18n';
 import type { AudioClip, AudioTrack, AudioTrackKind, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
 
 /** Pure edits of the soundtrack (tracks, clips, music, ducking, subtitles). Every function returns a new project. */
 
-export const TRACK_LABEL: Record<AudioTrackKind, string> = { music: 'Música', original: 'Vídeos', voice: 'Voz', effects: 'Sonidos' };
+/** The name of a track in the active language. */
+export function trackLabel(kind: AudioTrackKind): string {
+  return kind === 'music' ? t('audio.track.music') : kind === 'original' ? t('audio.track.original') : kind === 'voice' ? t('audio.track.voice') : t('audio.track.effects');
+}
 
 /** Lanes under the preview, top to bottom (the music lane has its own component). */
 export const LANE_KINDS: AudioTrackKind[] = ['voice', 'effects', 'original'];
@@ -15,10 +19,13 @@ export const DUCK_LEVELS = {
 
 export type DuckLevel = keyof typeof DUCK_LEVELS;
 
-export const PRESETS = [
-  { id: 'voice-clear', label: 'Voz clara' },
-  { id: 'warm', label: 'Voz cálida' },
-] as const;
+/** The voice enhancements, by id; the label is looked up when drawn. */
+export const PRESETS = [{ id: 'voice-clear' }, { id: 'warm' }] as const;
+
+/** The name of a voice enhancement in the active language. */
+export function presetLabel(id: 'voice-clear' | 'warm'): string {
+  return id === 'warm' ? t('audio.enhance.warmVoice') : t('audio.enhance.clear');
+}
 
 export function trackOf(film: Film, kind: AudioTrackKind): AudioTrack | undefined {
   return film.tracks.audio.find((t) => t.kind === kind);
@@ -159,7 +166,7 @@ export function addCue(project: Project, at: number): Project {
     while (s.cues.some((c) => c.id === `s${n}`)) {
       n++;
     }
-    const cue: SubtitleCue = { id: `s${n}`, start: Math.round(at * 10) / 10, end: Math.round((at + 2.5) * 10) / 10, text: 'Escribe aquí' };
+    const cue: SubtitleCue = { id: `s${n}`, start: Math.round(at * 10) / 10, end: Math.round((at + 2.5) * 10) / 10, text: t('text.panel.placeholder') };
     return { ...s, cues: [...s.cues, cue].sort((a, b) => a.start - b.start) };
   });
 }

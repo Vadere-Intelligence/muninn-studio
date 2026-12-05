@@ -12,7 +12,9 @@ import { addClip, nextClipId, trackOf } from '@/lib/audio';
 import { setSongs } from '@/lib/edit';
 import { clock } from '@/lib/format';
 import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
-import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
+import { toastError } from '@/lib/errors';
+import { tDynamic, useT } from '@/lib/i18n';
+import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -39,7 +41,12 @@ interface ListReply {
 
 const HIDDEN_CATEGORY = 'ui';
 
+/** Titles come in both languages from the library: the English one for English, the Spanish one (when there is one) otherwise. */
+const titleOf = (item: Item, locale: string): string => (locale === 'en' ? item.title : item.titleEs || item.title);
+const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
+
 export function SoundsTab({ session, transport, onSelect }: { session: Session; transport: Transport; onSelect: (id: string) => void }): React.JSX.Element {
+  const { t, locale } = useT();
   const tools = useAudioTools();
   const [kind, setKind] = useState<'sound' | 'music'>('sound');
   const [query, setQuery] = useState('');
@@ -85,7 +92,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       setPlaying(item.id);
     } catch (e) {
       setPlaying(null);
-      toast.error('No se puede oír este sonido', { description: errorMessage(e) });
+      toastError(t('audio.sounds.previewFailed'), e);
     }
   };
 
@@ -115,17 +122,17 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       if (used.song) {
         const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
         session.edit((p) => setSongs(p, [...current, used.song!]));
-        toast.success('Canción añadida al final de la música');
+        toast.success(t('audio.sounds.songAdded'));
       } else if (used.clip) {
         const film = session.project.films[0]!;
         const id = nextClipId(film, 'e');
         const clip = { ...used.clip, id, start: Math.round(transport.time() * 100) / 100 };
         session.edit((p) => addClip(p, 'effects', clip), { kind: 'none' });
         onSelect(id);
-        toast.success('Sonido puesto donde está la película');
+        toast.success(t('audio.sounds.soundPlaced'));
       }
     } catch (e) {
-      toast.error('No se ha podido añadir', { description: errorMessage(e) });
+      toastError(t('audio.sounds.addFailed'), e);
       throw e;
     }
   };
@@ -137,8 +144,8 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
   if (tools && !tools.library.installed) {
     return (
       <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
-        <p className="font-medium">La biblioteca no está instalada</p>
-        <p className="text-xs text-muted-foreground">Trae música y sonidos libres de derechos (aplausos, olas, risas, clics…). Ejecuta tools/setup-audio-library.sh y vuelve a abrir Muninn.</p>
+        <p className="font-medium">{t('audio.sounds.notInstalled')}</p>
+        <p className="text-xs text-muted-foreground">{t('audio.sounds.notInstalledHint')}</p>
       </div>
     );
   }
@@ -146,24 +153,24 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
   return (
     <div className="space-y-4">
       <Segmented
-        label="Qué buscas"
+        label={t('audio.sounds.whatLabel')}
         value={kind}
         onChange={(v) => {
           setKind(v);
           setCategory(null);
         }}
         options={[
-          { value: 'sound', label: 'Sonidos' },
-          { value: 'music', label: 'Música' },
+          { value: 'sound', label: t('audio.sounds.kindSounds') },
+          { value: 'music', label: t('audio.sounds.kindMusic') },
         ]}
       />
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Aplausos, olas, cumpleaños…" aria-label="Buscar" className="w-full pl-9" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />
       </div>
       {kind === 'music' ? <SuggestedSongs state={match} taken={takenIds} onAdd={addSuggested} onPickForMe={pickForMe} onBeforePlay={() => transport.pause()} /> : null}
       {data && categories.length > 1 ? (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categorías">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('audio.sounds.categories')}>
           {categories.map((c) => (
             <button
               key={c.id}
@@ -172,7 +179,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
               onClick={() => setCategory(category === c.id ? null : c.id)}
               className={cn('h-8 rounded-full border px-3 text-xs transition-colors', category === c.id ? 'border-accent bg-accent/15 text-accent-text' : 'border-border text-muted-foreground hover:text-foreground')}
             >
-              {c.labelEs}
+              {categoryOf(c.id, c.labelEs)}
             </button>
           ))}
         </div>
@@ -180,26 +187,28 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       <ul className="space-y-1.5">
         {items.map((item) => (
           <li key={item.id} className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 hover:bg-raised">
-            <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? `Parar ${item.titleEs}` : `Oír ${item.titleEs}`} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
+            <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? t('audio.sounds.stop', { title: titleOf(item, locale) }) : t('audio.sounds.play', { title: titleOf(item, locale) })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
               {playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
             </button>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{item.titleEs || item.title}</div>
+              <div className="truncate text-sm font-medium">{titleOf(item, locale)}</div>
               <div className="truncate text-xs text-muted-foreground">
-                {item.duration < 1 ? '<1 s' : clock(item.duration)} · {item.kind === 'music' ? item.author : item.categoryEs}
-                {item.credit ? ' · con crédito' : ''}
+                {t(item.credit ? 'audio.sounds.metaCredit' : 'audio.sounds.meta', {
+                  duration: item.duration < 1 ? t('audio.sounds.underOneSecond') : clock(item.duration),
+                  what: item.kind === 'music' ? item.author : categoryOf(item.category, item.categoryEs),
+                })}
               </div>
             </div>
-            <Tip label={item.kind === 'music' ? 'Añadir a la música' : 'Poner donde está la película'}>
-              <button type="button" onClick={() => void add(item).catch(() => undefined)} aria-label={`Añadir ${item.titleEs}`} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+            <Tip label={item.kind === 'music' ? t('audio.sounds.addToMusic') : t('audio.sounds.placeHere')}>
+              <button type="button" onClick={() => void add(item).catch(() => undefined)} aria-label={t('audio.sounds.addAria', { title: titleOf(item, locale) })} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
                 <Plus className="size-4" />
               </button>
             </Tip>
           </li>
         ))}
       </ul>
-      {data && items.length === 0 ? <p className="text-sm text-muted-foreground">No hay nada con ese nombre. Prueba con otra palabra.</p> : null}
-      <p className="text-xs text-muted-foreground">Todo es de uso libre. Si algo pide nombrar al autor, Muninn lo apunta en los créditos del final.</p>
+      {data && items.length === 0 ? <p className="text-sm text-muted-foreground">{t('audio.sounds.noResults')}</p> : null}
+      <p className="text-xs text-muted-foreground">{t('audio.sounds.licenceNote')}</p>
     </div>
   );
 }

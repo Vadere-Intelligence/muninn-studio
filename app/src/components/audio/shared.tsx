@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Slider } from '@/components/ui/slider';
+import { f, t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** What the audio panel needs from the player. */
@@ -55,5 +56,5 @@ export function CommitSlider({ label, value, min, max, step, onCommit, format }:
   );
 }
 
-export const percent = (v: number): string => `${Math.round(v * 100)} %`;
-export const secs = (v: number): string => `${v.toFixed(1).replace('.', ',')} s`;
+export const percent = (v: number): string => f.percent(v);
+export const secs = (v: number): string => t('common.seconds_short', { value: f.number(v, 1) });

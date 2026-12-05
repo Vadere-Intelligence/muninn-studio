@@ -8,8 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { addClip, nextClipId, updateClip } from '@/lib/audio';
 import { clock } from '@/lib/format';
+import { toastError } from '@/lib/errors';
+import { f, t, useT } from '@/lib/i18n';
 import { useRecorder } from '@/lib/recorder';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -33,13 +35,14 @@ function LevelMeter({ levelRef, active }: { levelRef: React.RefObject<number>; a
     return () => cancelAnimationFrame(raf);
   }, [active, levelRef]);
   return (
-    <div className="h-2.5 overflow-hidden rounded-full bg-background/70 ring-1 ring-border" role="meter" aria-label="Nivel del micrófono" aria-valuemin={0} aria-valuemax={100}>
+    <div className="h-2.5 overflow-hidden rounded-full bg-background/70 ring-1 ring-border" role="meter" aria-label={t('audio.voice.meterAria')} aria-valuemin={0} aria-valuemax={100}>
       <div ref={bar} className="h-full origin-left rounded-full" style={{ transform: 'scaleX(0)', background: 'linear-gradient(90deg, #7fd3a7 0%, #7fd3a7 55%, var(--accent) 80%, #ff6b5e 100%)', width: '100%' }} />
     </div>
   );
 }
 
 export function VoiceTab({ session, transport, replace, onDone, onSelect }: { session: Session; transport: Transport; replace: AudioClip | null; onDone: () => void; onSelect: (id: string) => void }): React.JSX.Element {
+  useT();
   const tools = useAudioTools();
   const [listen, setListen] = useState(true);
   const [text, setText] = useState('');
@@ -86,13 +89,13 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
           sessionRef.current.edit((p) => updateClip(p, target.id, { file: r.file, duration: r.duration, in: 0, start }), { kind: 'none' });
           onDone();
           onSelect(target.id);
-          toast.success('Grabación cambiada');
+          toast.success(t('audio.voice.replaced'));
         } else {
-          place(r.file, r.duration, { origin: 'recording', label: 'Mi voz' }, start);
-          toast.success(`Grabado ${clock(seconds)}. Ya está en la película.`);
+          place(r.file, r.duration, { origin: 'recording', label: t('audio.lanes.myVoice') }, start);
+          toast.success(t('audio.voice.recorded', { duration: clock(seconds) }));
         }
       } catch (e) {
-        toast.error('No se ha podido guardar la grabación', { description: errorMessage(e) });
+        toastError(t('audio.voice.saveFailed'), e);
       }
     },
   });
@@ -105,10 +108,10 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
     setSpeaking(true);
     try {
       const r = await rpc<{ file: string; duration: number; voice: string; credit?: string | null }>('tts.speak', { text, voice: voice || undefined, speed }).promise;
-      place(r.file, r.duration, { origin: 'speech', text, voice: r.voice, label: 'Voz en off', credit: r.credit ?? undefined }, transport.time());
-      toast.success('La voz ya está en la película');
+      place(r.file, r.duration, { origin: 'speech', text, voice: r.voice, label: t('audio.lanes.voiceOver'), credit: r.credit ?? undefined }, transport.time());
+      toast.success(t('audio.voice.voiceReady'));
     } catch (e) {
-      toast.error('No se ha podido crear la voz', { description: errorMessage(e) });
+      toastError(t('audio.clip.speakFailed'), e);
     } finally {
       setSpeaking(false);
     }
@@ -127,7 +130,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
         at += item.duration + 0.5;
       }
     } catch (e) {
-      toast.error('No se ha podido añadir el audio', { description: errorMessage(e) });
+      toastError(t('audio.voice.addFailed'), e);
     }
   };
 
@@ -135,15 +138,15 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
     <div className="space-y-6">
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-medium">{replace ? 'Grabar otra vez' : 'Grábate'}</h3>
-          <p className="text-xs text-muted-foreground">{replace ? 'La nueva grabación sustituye a la anterior, en el mismo sitio.' : 'Empieza donde está la película ahora. Mejor con auriculares.'}</p>
+          <h3 className="text-sm font-medium">{replace ? t('audio.voice.recordAgain') : t('audio.voice.recordTitle')}</h3>
+          <p className="text-xs text-muted-foreground">{replace ? t('audio.voice.replaceHint') : t('audio.voice.recordHint')}</p>
         </div>
         <div className="flex items-center gap-4 rounded-2xl bg-raised p-4">
           <button
             type="button"
             disabled={recorder.state === 'saving'}
             onClick={() => (recording ? recorder.stop() : counting ? recorder.cancel() : void recorder.start())}
-            aria-label={recording ? 'Parar la grabación' : counting ? 'Cancelar' : 'Empezar a grabar'}
+            aria-label={recording ? t('audio.voice.stopRecording') : counting ? t('common.cancel') : t('audio.voice.startRecording')}
             className={cn(
               'relative grid size-16 shrink-0 place-items-center rounded-full text-white transition-transform active:scale-95 disabled:opacity-50',
               recording ? 'bg-destructive' : 'bg-[#e5484d] hover:brightness-110',
@@ -154,7 +157,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
           </button>
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-baseline justify-between text-sm">
-              <span className="font-medium">{counting ? 'Prepárate…' : recording ? 'Grabando' : recorder.state === 'saving' ? 'Guardando…' : 'Pulsa para grabar'}</span>
+              <span className="font-medium">{counting ? t('audio.voice.getReady') : recording ? t('audio.voice.recording') : recorder.state === 'saving' ? t('audio.voice.saving') : t('audio.voice.pressToRecord')}</span>
               <span className="tabular text-muted-foreground" aria-live="off">
                 {recording ? clock(recorder.seconds) : ''}
               </span>
@@ -168,35 +171,35 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
           </p>
         ) : null}
         <label className="flex items-center justify-between gap-4">
-          <span className="text-sm">Ver la película mientras grabo</span>
-          <Switch checked={listen} onCheckedChange={setListen} aria-label="Ver la película mientras grabo" />
+          <span className="text-sm">{t('audio.voice.watchWhile')}</span>
+          <Switch checked={listen} onCheckedChange={setListen} aria-label={t('audio.voice.watchWhile')} />
         </label>
       </section>
 
       {replace ? (
         <Button variant="ghost" className="w-full" onClick={onDone}>
-          Dejar la grabación como estaba
+          {t('audio.voice.keepOld')}
         </Button>
       ) : (
         <>
           <section className="space-y-3">
             <div>
-              <h3 className="text-sm font-medium">O escríbelo y que lo diga una voz</h3>
-              <p className="text-xs text-muted-foreground">Sin conexión y sin límite de texto.</p>
+              <h3 className="text-sm font-medium">{t('audio.voice.typeIt')}</h3>
+              <p className="text-xs text-muted-foreground">{t('audio.voice.offline')}</p>
             </div>
             {tools && !tools.speech.available ? (
-              <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">Falta instalar las voces. Ejecuta tools/setup-audio.sh y vuelve a abrir Muninn.</p>
+              <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">{t('audio.voice.voicesMissing')}</p>
             ) : (
               <>
                 <textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   rows={4}
-                  aria-label="Texto para la voz"
-                  placeholder="Aquel verano empezó con una caminata hasta la playa…"
+                  aria-label={t('audio.voice.textAria')}
+                  placeholder={t('audio.voice.placeholder')}
                   className="w-full select-text resize-y rounded-lg border border-border bg-raised px-3 py-2 text-sm leading-relaxed placeholder:text-muted-foreground/70 focus-visible:border-accent focus-visible:outline-none"
                 />
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Voz">
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('audio.clip.voice')}>
                   {voices.map((v) => (
                     <button
                       key={v.id}
@@ -210,18 +213,18 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
                     </button>
                   ))}
                 </div>
-                <CommitSlider label="Velocidad" value={speed} min={0.7} max={1.4} step={0.05} onCommit={setSpeed} format={(v) => (v === 1 ? 'normal' : `${Math.round(v * 100)} %`)} />
+                <CommitSlider label={t('common.speed')} value={speed} min={0.7} max={1.4} step={0.05} onCommit={setSpeed} format={(v) => (v === 1 ? t('audio.voice.speedNormal') : f.percent(v))} />
                 <Button variant="primary" className="w-full" disabled={speaking || !text.trim() || voices.length === 0} onClick={() => void speak()}>
-                  {speaking ? <Loader2 className="animate-spin" /> : <Wand2 />} Crear la voz
+                  {speaking ? <Loader2 className="animate-spin" /> : <Wand2 />} {t('audio.voice.create')}
                 </Button>
               </>
             )}
           </section>
 
           <section className="space-y-2">
-            <Field label="¿Ya tienes el audio grabado?">
+            <Field label={t('audio.voice.haveAudio')}>
               <Button variant="outline" className="w-full" onClick={() => void importFiles()}>
-                <FileAudio /> Añadir un audio…
+                <FileAudio /> {t('audio.voice.addAudio')}
               </Button>
             </Field>
           </section>

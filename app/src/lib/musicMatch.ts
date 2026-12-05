@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { rpc } from '@/lib/rpc';
+import { f, t, tDynamic } from '@/lib/i18n';
 import type { Project, Style } from '@/lib/types';
 import type { LibrarySong } from '@/lib/startMusic';
 
@@ -88,7 +89,7 @@ export function moodLine(mood: MoodSummary | null): string | null {
   if (strong.length === 0) {
     return null;
   }
-  return `Tus fotos piden música ${strong.map((m) => m.labelEs).join(' y ')}.`;
+  return t('music.mood.line', { moods: f.list(strong.map((m) => tDynamic(`music.mood.adjective.${m.id}`, m.labelEs))) });
 }
 
 /** The beat as people say it: «lenta», «tranquila de ritmo», «animada»... or null when the tempo is unknown. */
@@ -96,7 +97,7 @@ export function pace(bpm: number): string | null {
   if (!(bpm > 0)) {
     return null;
   }
-  return bpm < 80 ? 'ritmo lento' : bpm < 115 ? 'ritmo medio' : 'ritmo vivo';
+  return bpm < 80 ? t('music.mood.paceSlow') : bpm < 115 ? t('music.mood.paceMedium') : t('music.mood.paceFast');
 }
 
 /**

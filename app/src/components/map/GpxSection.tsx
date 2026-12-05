@@ -6,7 +6,8 @@ import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { mapClip } from '@/lib/edit';
-import { friendlyError } from '@/lib/errors';
+import { toastError } from '@/lib/errors';
+import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, ProjectReply } from '@/lib/types';
@@ -16,10 +17,9 @@ interface GpxReply extends ProjectReply {
   summary: { name: string | null; points: number; km: number; hasTimes: boolean; placed: number; timed: number };
 }
 
-const km = (n: number): string => n.toLocaleString('es-ES', { maximumFractionDigits: 1 });
-
 /** Loads a GPX track: the map follows the real route and the photos without GPS are placed on it by the time they were taken. */
 export function GpxSection({ session }: { session: Session }): React.JSX.Element {
+  const { t, f } = useT();
   const { project, adopt, current } = session;
   const film = project.films[0]!;
   const track = film.map?.track ?? null;
@@ -36,10 +36,10 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
       const reply = await rpc<GpxReply>('gpx.import', { project: base, path }).promise;
       adopt(reply.project, base);
       const s = reply.summary;
-      const placed = s.placed > 0 ? ` Hemos colocado ${s.placed === 1 ? '1 foto' : `${s.placed} fotos`} sin GPS en el recorrido.` : '';
-      toast.success(`Recorrido cargado: ${km(s.km)} km.${placed}`, { description: s.hasTimes ? undefined : 'Este GPX no trae horas: las fotos sin GPS no se pueden colocar.' });
+      const loaded = t('music.map.gpx.loaded', { km: f.number(s.km, 1) });
+      toast.success(s.placed > 0 ? `${loaded} ${t('music.map.gpx.placed', { count: s.placed })}` : loaded, { description: s.hasTimes ? undefined : t('music.map.gpx.noTimes') });
     } catch (e) {
-      toast.error('No se ha podido leer el GPX', { description: friendlyError(e) });
+      toastError(t('music.map.gpx.readFailed'), e);
     } finally {
       setBusy(false);
     }
@@ -52,43 +52,44 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
       const reply = await rpc<ProjectReply>('gpx.clear', { project: base }).promise;
       adopt(reply.project, base);
     } catch (e) {
-      toast.error('No se ha podido quitar el recorrido', { description: friendlyError(e) });
+      toastError(t('music.map.gpx.clearFailed'), e);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Section title="Recorrido real (de tu reloj o del móvil)" hint="Dibuja por dónde fuisteis de verdad, en vez de líneas rectas, y coloca las fotos sin GPS por su hora.">
+    <Section title={t('music.map.gpx.title')} hint={t('music.map.gpx.hint')}>
       {track && track.length > 1 ? (
         <div className="flex items-center gap-2 rounded-lg bg-raised/60 py-1.5 pl-3 pr-1.5">
           <Route className="size-4 shrink-0 text-accent-text" />
-          <span className="min-w-0 flex-1 truncate text-sm">Recorrido cargado</span>
+          <span className="min-w-0 flex-1 truncate text-sm">{t('music.map.gpx.loadedRow')}</span>
           <Button variant="ghost" disabled={busy} onClick={() => void load()}>
-            Cambiar
+            {t('music.map.gpx.change')}
           </Button>
-          <Button variant="ghost" size="icon" className="size-8" disabled={busy} onClick={() => void clear()} aria-label="Quitar el recorrido">
+          <Button variant="ghost" size="icon" className="size-8" disabled={busy} onClick={() => void clear()} aria-label={t('music.map.gpx.clearAria')}>
             <Trash2 />
           </Button>
         </div>
       ) : (
         <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void load()}>
-          <Route /> {busy ? 'Leyendo el recorrido…' : 'Cargar un recorrido (GPX)…'}
+          <Route /> {busy ? t('music.map.gpx.reading') : t('music.map.gpx.load')}
         </Button>
       )}
     </Section>
   );
 }
 
-const CORNERS: { id: 'tl' | 'tr' | 'bl' | 'br'; label: string; at: string }[] = [
-  { id: 'tl', label: 'Arriba a la izquierda', at: 'left-1.5 top-1.5' },
-  { id: 'tr', label: 'Arriba a la derecha', at: 'right-1.5 top-1.5' },
-  { id: 'bl', label: 'Abajo a la izquierda', at: 'bottom-1.5 left-1.5' },
-  { id: 'br', label: 'Abajo a la derecha', at: 'bottom-1.5 right-1.5' },
+const CORNERS: { id: 'tl' | 'tr' | 'bl' | 'br'; at: string }[] = [
+  { id: 'tl', at: 'left-1.5 top-1.5' },
+  { id: 'tr', at: 'right-1.5 top-1.5' },
+  { id: 'bl', at: 'bottom-1.5 left-1.5' },
+  { id: 'br', at: 'bottom-1.5 right-1.5' },
 ];
 
 /** The small map in a corner of a photo or video that shows where on the track it was taken. Only offered when a GPX is loaded. */
 export function MiniMapSection({ session, clipId }: { session: Session; clipId: string }): React.JSX.Element | null {
+  const { t } = useT();
   const { project, edit } = session;
   const film = project.films[0]!;
   const clip = film.tracks.visual.find((c) => c.id === clipId);
@@ -103,29 +104,29 @@ export function MiniMapSection({ session, clipId }: { session: Session; clipId: 
     );
   const all = film.tracks.visual.filter((c) => c.kind !== 'map').map((c) => c.id);
   return (
-    <Section title="Mini-mapa del recorrido" hint="Un mapa pequeño en una esquina con el punto donde se hizo esta escena.">
+    <Section title={t('music.map.mini.title')} hint={t('music.map.mini.hint')}>
       <label className="flex items-center justify-between gap-4">
-        <span className="text-sm">Ponerlo en esta escena</span>
-        <Switch checked={corner !== null} onCheckedChange={(on) => set([clipId], on ? 'br' : null)} aria-label="Mini-mapa del recorrido" />
+        <span className="text-sm">{t('music.map.mini.putHere')}</span>
+        <Switch checked={corner !== null} onCheckedChange={(on) => set([clipId], on ? 'br' : null)} aria-label={t('music.map.mini.title')} />
       </label>
       {corner ? (
         <>
-          <div className="relative aspect-video w-full rounded-lg border border-border bg-raised" role="radiogroup" aria-label="Esquina del mini-mapa">
+          <div className="relative aspect-video w-full rounded-lg border border-border bg-raised" role="radiogroup" aria-label={t('music.map.mini.cornerAria')}>
             {CORNERS.map((c) => (
               <button
                 key={c.id}
                 type="button"
                 role="radio"
                 aria-checked={corner === c.id}
-                aria-label={c.label}
-                title={c.label}
+                aria-label={t(`music.map.corner.${c.id}` as const)}
+                title={t(`music.map.corner.${c.id}` as const)}
                 onClick={() => set([clipId], c.id)}
                 className={cn('absolute h-7 w-9 rounded-md border transition-colors', c.at, corner === c.id ? 'border-accent bg-accent' : 'border-border bg-surface hover:border-accent')}
               />
             ))}
           </div>
           <Button variant="ghost" className="w-full" onClick={() => set(all, corner)}>
-            Ponerlo en todas las escenas
+            {t('music.map.mini.putAll')}
           </Button>
         </>
       ) : null}

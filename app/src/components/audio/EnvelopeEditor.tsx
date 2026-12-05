@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useRef, useState } from 'react';
 import { addPoint, sortedPoints } from '@/lib/audio';
+import { useT } from '@/lib/i18n';
 import type { VolumePoint } from '@/lib/types';
 
 const W = 300;
@@ -12,6 +13,7 @@ const yOf = (g: number): number => H - (Math.min(MAX_GAIN, g) / MAX_GAIN) * H;
 
 /** Volume curve of a clip: click to add a point, drag to move it, double-click to remove it. */
 export function EnvelopeEditor({ points, length, onChange }: { points: VolumePoint[]; length: number; onChange: (points: VolumePoint[]) => void }): React.JSX.Element {
+  const { t: tr } = useT();
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ index: number; points: VolumePoint[] } | null>(null);
   const shown = drag ? drag.points : sortedPoints(points);
@@ -29,7 +31,7 @@ export function EnvelopeEditor({ points, length, onChange }: { points: VolumePoi
         ref={svg}
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label="Curva de volumen del clip. Pulsa para añadir un punto, arrastra para moverlo y haz doble clic para quitarlo."
+        aria-label={tr('audio.envelope.aria')}
         className="h-[84px] w-full touch-none select-none rounded-lg bg-raised"
         onPointerDown={(e) => {
           if ((e.target as Element).tagName === 'circle') {
@@ -75,10 +77,10 @@ export function EnvelopeEditor({ points, length, onChange }: { points: VolumePoi
         ))}
       </svg>
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{shown.length >= 2 ? 'Pulsa para añadir puntos' : 'Pulsa en la línea para subir o bajar el volumen'}</span>
+        <span>{shown.length >= 2 ? tr('audio.envelope.addPoints') : tr('audio.envelope.firstPoint')}</span>
         {points.length > 0 ? (
           <button type="button" className="rounded px-1.5 py-0.5 hover:bg-raised hover:text-foreground" onClick={() => onChange([])}>
-            Quitar curva
+            {tr('audio.envelope.clear')}
           </button>
         ) : null}
       </div>

@@ -11,13 +11,16 @@ import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { allClips, removeClip, updateClip } from '@/lib/audio';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { toastError } from '@/lib/errors';
+import { useT } from '@/lib/i18n';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 import { useVoices } from '@/components/audio/useVoices';
 
 /** Everything about one piece of sound: level, fades, curve, cleaning, and what made it. */
 export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: Session; clipId: string; onBack: () => void; onRerecord: (clip: AudioClip) => void }): React.JSX.Element {
+  const { t: tr } = useT();
   const film = session.project.films[0]!;
   const clip = allClips(film).find((c) => c.id === clipId);
   const voices = useVoices();
@@ -28,9 +31,9 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
     return (
       <div className="space-y-4">
         <Button variant="ghost" onClick={onBack}>
-          <ArrowLeft /> Volver
+          <ArrowLeft /> {tr('audio.clip.back')}
         </Button>
-        <p className="text-sm text-muted-foreground">Este sonido ya no está en la película.</p>
+        <p className="text-sm text-muted-foreground">{tr('audio.clip.gone')}</p>
       </div>
     );
   }
@@ -46,7 +49,7 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
       const r = await rpc<{ file: string; duration: number; voice: string }>('tts.speak', { text, voice: clip.voice ?? undefined }).promise;
       set({ file: r.file, duration: r.duration, text, voice: r.voice, in: 0 });
     } catch (e) {
-      toast.error('No se ha podido crear la voz', { description: errorMessage(e) });
+      toastError(tr('audio.clip.speakFailed'), e);
     } finally {
       setBusy(false);
     }
@@ -55,31 +58,31 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" className="size-9" onClick={onBack} aria-label="Volver al panel de sonido">
+        <Button variant="ghost" size="icon" className="size-9" onClick={onBack} aria-label={tr('audio.clip.backAria')}>
           <ArrowLeft />
         </Button>
         <Input
-          aria-label="Nombre del sonido"
+          aria-label={tr('audio.clip.nameAria')}
           defaultValue={clip.label ?? ''}
           key={clip.id}
-          placeholder="Sonido"
+          placeholder={tr('audio.clip.namePlaceholder')}
           onBlur={(e) => e.target.value.trim() !== (clip.label ?? '') && set({ label: e.target.value.trim() })}
           className="min-w-0 flex-1"
         />
       </div>
 
-      <CommitSlider label="Volumen" value={clip.volume ?? 1} min={0} max={2} step={0.05} onCommit={(v) => set({ volume: v })} format={percent} />
+      <CommitSlider label={tr('audio.clip.volume')} value={clip.volume ?? 1} min={0} max={2} step={0.05} onCommit={(v) => set({ volume: v })} format={percent} />
       <div className="grid grid-cols-2 gap-4">
-        <CommitSlider label="Entrada" value={clip.fadeIn ?? 0} min={0} max={Math.max(0.5, Math.min(5, clip.duration / 2))} step={0.1} onCommit={(v) => set({ fadeIn: v })} format={secs} />
-        <CommitSlider label="Salida" value={clip.fadeOut ?? 0} min={0} max={Math.max(0.5, Math.min(5, clip.duration / 2))} step={0.1} onCommit={(v) => set({ fadeOut: v })} format={secs} />
+        <CommitSlider label={tr('audio.clip.fadeIn')} value={clip.fadeIn ?? 0} min={0} max={Math.max(0.5, Math.min(5, clip.duration / 2))} step={0.1} onCommit={(v) => set({ fadeIn: v })} format={secs} />
+        <CommitSlider label={tr('audio.clip.fadeOut')} value={clip.fadeOut ?? 0} min={0} max={Math.max(0.5, Math.min(5, clip.duration / 2))} step={0.1} onCommit={(v) => set({ fadeOut: v })} format={secs} />
       </div>
 
-      <Field label="Empieza en" value={`dura ${secs(clip.duration)}`}>
+      <Field label={tr('audio.clip.startsAt')} value={tr('audio.clip.lasts', { value: secs(clip.duration) })}>
         <Input
           type="number"
           min={0}
           step={0.1}
-          aria-label="Segundo en que empieza"
+          aria-label={tr('audio.clip.startAria')}
           defaultValue={clip.start}
           key={`${clip.id}-${clip.start}`}
           onBlur={(e) => {
@@ -91,11 +94,11 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
         />
       </Field>
 
-      <Field label="Subir y bajar el volumen">
+      <Field label={tr('audio.clip.envelope')}>
         <EnvelopeEditor points={clip.envelope ?? []} length={Math.max(0.5, clip.duration)} onChange={(envelope) => set({ envelope })} />
       </Field>
 
-      <Field label="Ecualizador">
+      <Field label={tr('audio.clip.eq')}>
         <EqEditor eq={clip.eq} onChange={(eq) => set({ eq })} />
       </Field>
 
@@ -103,20 +106,20 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
         <div className="space-y-3">
           <label className="flex items-center justify-between gap-4">
             <span>
-              <span className="block text-sm font-medium">Quitar el ruido de fondo</span>
-              <span className="block text-xs text-muted-foreground">Ventilador, tráfico, zumbidos.</span>
+              <span className="block text-sm font-medium">{tr('audio.clip.denoise')}</span>
+              <span className="block text-xs text-muted-foreground">{tr('audio.clip.denoiseHint')}</span>
             </span>
-            <Switch checked={!!clip.denoise} onCheckedChange={(v) => set({ denoise: v })} aria-label="Quitar el ruido de fondo" />
+            <Switch checked={!!clip.denoise} onCheckedChange={(v) => set({ denoise: v })} aria-label={tr('audio.clip.denoise')} />
           </label>
-          <Field label="Mejorar la voz">
+          <Field label={tr('audio.clip.enhance')}>
             <Segmented
-              label="Mejorar la voz"
+              label={tr('audio.clip.enhance')}
               value={clip.enhance ?? 'none'}
               onChange={(v) => set({ enhance: v === 'none' ? null : v })}
               options={[
-                { value: 'none', label: 'No' },
-                { value: 'voice-clear', label: 'Voz clara' },
-                { value: 'warm', label: 'Cálida' },
+                { value: 'none', label: tr('common.no') },
+                { value: 'voice-clear', label: tr('audio.enhance.clear') },
+                { value: 'warm', label: tr('audio.enhance.warm') },
               ]}
             />
           </Field>
@@ -124,18 +127,18 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
       ) : null}
 
       {clip.origin === 'speech' ? (
-        <Field label="Lo que dice">
+        <Field label={tr('audio.clip.says')}>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={4}
-            aria-label="Texto de la voz"
+            aria-label={tr('audio.clip.speechAria')}
             className="w-full select-text resize-y rounded-lg border border-border bg-raised px-3 py-2 text-sm leading-relaxed focus-visible:border-accent focus-visible:outline-none"
           />
           <div className="flex items-center gap-2">
-            <Select<string> label="Voz" className="min-w-0 flex-1" value={clip.voice ?? voices[0]?.id ?? 'none'} onChange={(v) => set({ voice: v })} options={voices.map((v) => ({ value: v.id, label: `${v.name} (${v.gender})` }))} />
+            <Select<string> label={tr('audio.clip.voice')} className="min-w-0 flex-1" value={clip.voice ?? voices[0]?.id ?? 'none'} onChange={(v) => set({ voice: v })} options={voices.map((v) => ({ value: v.id, label: `${v.name} (${v.gender})` }))} />
             <Button variant="secondary" disabled={busy || !text.trim() || text === clip.text} onClick={() => void speakAgain()}>
-              {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} Decirlo otra vez
+              {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {tr('audio.clip.sayAgain')}
             </Button>
           </div>
         </Field>
@@ -143,11 +146,11 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
 
       {clip.origin === 'recording' ? (
         <Button variant="secondary" className="w-full" onClick={() => onRerecord(clip)}>
-          <Mic /> Grabar otra vez
+          <Mic /> {tr('audio.clip.rerecord')}
         </Button>
       ) : null}
 
-      {clip.credit ? <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">Crédito que saldrá al final: {clip.credit}</p> : null}
+      {clip.credit ? <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">{tr('audio.clip.credit', { credit: clip.credit })}</p> : null}
 
       <Button
         variant="danger"
@@ -155,10 +158,10 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
         onClick={() => {
           session.edit((p) => removeClip(p, clip.id), { kind: 'none' });
           onBack();
-          toast('Sonido quitado', { action: { label: 'Deshacer', onClick: session.undoAction() } });
+          toast(tr('audio.clip.removed'), { action: { label: tr('common.undo'), onClick: session.undoAction() } });
         }}
       >
-        <Trash2 /> Quitar este sonido
+        <Trash2 /> {tr('audio.clip.remove')}
       </Button>
     </div>
   );

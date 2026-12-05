@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { Style } from './types';
 
 /** Library moods, as the category ids of Muninn's own music. */
@@ -59,8 +60,8 @@ export function estimateFilmSeconds(opts: { photos: number; videos: number; styl
 /** «unos 2 minutos», «menos de un minuto»... for people, never a clock. */
 export function approximateLength(seconds: number): string {
   if (seconds < 45) {
-    return 'menos de un minuto';
+    return t('music.length.underMinute');
   }
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return minutes === 1 ? 'un minuto' : `unos ${minutes} minutos`;
+  return minutes === 1 ? t('music.length.oneMinute') : t('music.length.minutes', { count: minutes });
 }

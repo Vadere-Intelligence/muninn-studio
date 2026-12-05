@@ -5,6 +5,7 @@ import { useAudioTools } from '@/components/audio/useVoices';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { eqGainAt, eqIsFlat, EQ_RANGE_DB, freqToX, fullEq, moveEqHandle, setBandQ, xToFreq, type EqHandle } from '@/lib/eq';
+import { f as fmt, t, useT } from '@/lib/i18n';
 import type { AudioEq } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -18,12 +19,12 @@ const GRID_HZ = [100, 1000, 10000];
 const xOf = (freq: number): number => PAD_X + freqToX(freq) * (W - PAD_X * 2);
 const yOf = (db: number): number => PAD_Y + ((EQ_RANGE_DB - db) / (EQ_RANGE_DB * 2)) * (H - PAD_Y * 2);
 
-const HANDLES: { id: EqHandle; label: string }[] = [
-  { id: 'low', label: 'Graves' },
-  { id: 0, label: 'Banda 1' },
-  { id: 1, label: 'Banda 2' },
-  { id: 2, label: 'Banda 3' },
-  { id: 'high', label: 'Agudos' },
+const HANDLES: { id: EqHandle; name: 'audio.eq.low' | 'audio.eq.band1' | 'audio.eq.band2' | 'audio.eq.band3' | 'audio.eq.high' }[] = [
+  { id: 'low', name: 'audio.eq.low' },
+  { id: 0, name: 'audio.eq.band1' },
+  { id: 1, name: 'audio.eq.band2' },
+  { id: 2, name: 'audio.eq.band3' },
+  { id: 'high', name: 'audio.eq.high' },
 ];
 
 function handleValues(eq: AudioEq, id: EqHandle): { freq: number; gain: number } {
@@ -37,11 +38,12 @@ function handleValues(eq: AudioEq, id: EqHandle): { freq: number; gain: number }
   return { freq: b.freq, gain: b.gain };
 }
 
-const hz = (v: number): string => (v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')} kHz` : `${Math.round(v)} Hz`);
-const db = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')} dB`;
+const hz = (v: number): string => (v >= 1000 ? t('audio.eq.khz', { value: fmt.number(v / 1000, 1) }) : t('audio.eq.hz', { value: fmt.number(Math.round(v), 0) }));
+const db = (v: number): string => t('audio.eq.db', { value: `${v > 0 ? '+' : ''}${fmt.number(v, 1)}` });
 
 /** Free equaliser: a curve with five handles (low shelf, three bands, high shelf) and quick settings. Changes are committed when the handle is released. */
 export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onChange: (eq: AudioEq | null) => void }): React.JSX.Element {
+  const { t: tr } = useT();
   const tools = useAudioTools();
   const [draft, setDraft] = useState<AudioEq | null>(null);
   const [selected, setSelected] = useState<EqHandle>(1);
@@ -73,7 +75,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
     <div className="space-y-3" data-testid="eq-editor">
       <div className="flex items-center gap-2">
         <Select<string>
-          label="Ajuste rápido del sonido"
+          label={tr('audio.eq.presetLabel')}
           className="min-w-0 flex-1"
           value={NO_PRESET}
           onChange={(v) => {
@@ -82,14 +84,14 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
               commit(fullEq(preset.eq));
             }
           }}
-          options={[{ value: NO_PRESET, label: 'Ajuste rápido…' }, ...presets.map((p) => ({ value: p.id, label: p.label }))]}
+          options={[{ value: NO_PRESET, label: tr('audio.eq.presetNone') }, ...presets.map((p) => ({ value: p.id, label: p.label }))]}
         />
-        <Button variant="ghost" disabled={flat} onClick={() => onChange(null)} aria-label="Dejar el sonido como estaba">
-          <RotateCcw /> Quitar
+        <Button variant="ghost" disabled={flat} onClick={() => onChange(null)} aria-label={tr('audio.eq.resetAria')}>
+          <RotateCcw /> {tr('common.remove')}
         </Button>
       </div>
       <Button variant="ghost" aria-expanded={manual} onClick={() => setManual((m) => !m)} className="-ml-2">
-        <ChevronDown className={cn('transition-transform duration-200 motion-reduce:transition-none', manual ? 'rotate-180' : '')} /> Ajuste a mano
+        <ChevronDown className={cn('transition-transform duration-200 motion-reduce:transition-none', manual ? 'rotate-180' : '')} /> {tr('audio.eq.manual')}
       </Button>
       {manual ? (
         <div className="space-y-3">
@@ -97,7 +99,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
           ref={svg}
           viewBox={`0 0 ${W} ${H}`}
           role="group"
-          aria-label="Curva del ecualizador"
+          aria-label={tr('audio.eq.curveAria')}
           className="w-full touch-none select-none rounded-xl bg-raised"
           onPointerMove={(e) => {
             if (e.buttons === 1 && draft) {
@@ -141,7 +143,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
                 r={on ? 7 : 6}
                 role="slider"
                 tabIndex={0}
-                aria-label={`${h.label}: ${hz(v.freq)}, ${db(v.gain)}`}
+                aria-label={tr('audio.eq.handleAria', { name: tr(h.name), freq: hz(v.freq), gain: db(v.gain) })}
                 aria-valuemin={-EQ_RANGE_DB}
                 aria-valuemax={EQ_RANGE_DB}
                 aria-valuenow={v.gain}
@@ -166,37 +168,37 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
           })}
         </svg>
         <p className="text-xs font-medium" aria-live="polite">
-          {HANDLES.find((h) => h.id === selected)?.label} · {hz(selectedValues.freq)} · {db(selectedValues.gain)}
+          {tr(HANDLES.find((h) => h.id === selected)!.name)} · {hz(selectedValues.freq)} · {db(selectedValues.gain)}
         </p>
         <div className="grid grid-cols-3 gap-2 text-xs">
           <label className="space-y-1 text-muted-foreground">
-            <span className="block">Frecuencia (Hz)</span>
+            <span className="block">{tr('audio.eq.frequency')}</span>
             <input
               type="number"
               min={20}
               max={16000}
               step={10}
               value={Math.round(selectedValues.freq)}
-              aria-label="Frecuencia en hercios"
+              aria-label={tr('audio.eq.frequencyAria')}
               onChange={(e) => commit(moveEqHandle(full, selected, Number(e.target.value) || selectedValues.freq, selectedValues.gain))}
               className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
             />
           </label>
           <label className="space-y-1 text-muted-foreground">
-            <span className="block">Ganancia (dB)</span>
+            <span className="block">{tr('audio.eq.gain')}</span>
             <input
               type="number"
               min={-EQ_RANGE_DB}
               max={EQ_RANGE_DB}
               step={0.5}
               value={selectedValues.gain}
-              aria-label="Ganancia en decibelios"
+              aria-label={tr('audio.eq.gainAria')}
               onChange={(e) => commit(moveEqHandle(full, selected, selectedValues.freq, Number(e.target.value) || 0))}
               className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
             />
           </label>
           <label className={cn('space-y-1 text-muted-foreground', typeof selected !== 'number' && 'opacity-40')}>
-            <span className="block">Anchura (Q)</span>
+            <span className="block">{tr('audio.eq.width')}</span>
             <input
               type="number"
               min={0.3}
@@ -204,7 +206,7 @@ export function EqEditor({ eq, onChange }: { eq: AudioEq | null | undefined; onC
               step={0.1}
               disabled={typeof selected !== 'number'}
               value={typeof selected === 'number' ? full.bands[selected]!.q : 1}
-              aria-label="Anchura de la banda"
+              aria-label={tr('audio.eq.widthAria')}
               onChange={(e) => typeof selected === 'number' && commit(setBandQ(full, selected, Number(e.target.value) || 1))}
               className="h-10 w-full rounded-md border border-border bg-surface px-2 tabular text-foreground"
             />

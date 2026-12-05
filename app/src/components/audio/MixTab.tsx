@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { creditLines, DUCK_LEVELS, duckLevel, setDucking, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
 import { songTitle } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 
@@ -26,6 +27,7 @@ function Row({ title, hint, checked, onChange }: { title: string; hint?: string;
 }
 
 function SongTools({ session }: { session: Session }): React.JSX.Element | null {
+  const { t } = useT();
   const film = session.project.films[0]!;
   const songs = trackOf(film, 'music')?.songs ?? [];
   const [index, setIndex] = useState(0);
@@ -54,37 +56,37 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   return (
     <div className="space-y-4">
       {songs.length > 1 ? (
-        <Select<string> label="Canción" className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: s.title?.trim() || songTitle(s.file) }))} />
+        <Select<string> label={t('audio.mix.song')} className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: s.title?.trim() || songTitle(s.file) }))} />
       ) : (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Music2 className="size-4" /> {song.title?.trim() || songTitle(song.file)}
         </p>
       )}
-      <CommitSlider label="Volumen de esta canción" value={song.volume ?? 1} min={0} max={1.5} step={0.05} onCommit={(v) => edit({ volume: v }, false)} format={percent} />
+      <CommitSlider label={t('audio.mix.songVolume')} value={song.volume ?? 1} min={0} max={1.5} step={0.05} onCommit={(v) => edit({ volume: v }, false)} format={percent} />
       <div className="grid grid-cols-2 gap-4">
-        <CommitSlider label="Entrada" value={song.fadeIn ?? 0} min={0} max={8} step={0.5} onCommit={(v) => edit({ fadeIn: v }, false)} format={secs} />
-        <CommitSlider label="Salida" value={song.fadeOut ?? 0} min={0} max={10} step={0.5} onCommit={(v) => edit({ fadeOut: v }, false)} format={secs} />
+        <CommitSlider label={t('audio.clip.fadeIn')} value={song.fadeIn ?? 0} min={0} max={8} step={0.5} onCommit={(v) => edit({ fadeIn: v }, false)} format={secs} />
+        <CommitSlider label={t('audio.clip.fadeOut')} value={song.fadeOut ?? 0} min={0} max={10} step={0.5} onCommit={(v) => edit({ fadeOut: v }, false)} format={secs} />
       </div>
       <CommitSlider
-        label="Empieza en el segundo"
+        label={t('audio.mix.startsAtSecond')}
         value={start}
         min={0}
         max={Math.max(1, length - 5)}
         step={0.5}
         onCommit={(v) => edit({ in: v, duration: Math.max(1, Math.min(song.duration, length - v)), loop: loop && loop.start < v ? null : loop })}
-        format={(v) => `${v.toFixed(1).replace('.', ',')} s`}
+        format={secs}
       />
-      <CommitSlider label="Cuánto suena" value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v })} format={secs} />
+      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v })} format={secs} />
       <Row
-        title="Repetir un trozo"
-        hint="Para alargar una canción sin cortarla: el trozo elegido se repite."
+        title={t('audio.mix.loop')}
+        hint={t('audio.mix.loopHint')}
         checked={!!loop}
         onChange={(v) => edit(v ? { loop: { start: Math.round((start + song.duration * 0.25) * 10) / 10, end: Math.round((start + song.duration * 0.75) * 10) / 10 }, duration: Math.round(song.duration * 1.6 * 10) / 10 } : { loop: null })}
       />
       {loop ? (
         <div className="grid grid-cols-2 gap-4">
-          <CommitSlider label="Empieza a repetir" value={loop.start} min={start} max={Math.max(start + 1, loop.end - 1)} step={0.1} onCommit={(v) => edit({ loop: { start: v, end: loop.end } })} format={(v) => `${v.toFixed(1).replace('.', ',')} s`} />
-          <CommitSlider label="Vuelve atrás en" value={loop.end} min={loop.start + 1} max={Math.max(loop.start + 2, length)} step={0.1} onCommit={(v) => edit({ loop: { start: loop.start, end: v } })} format={(v) => `${v.toFixed(1).replace('.', ',')} s`} />
+          <CommitSlider label={t('audio.mix.loopStart')} value={loop.start} min={start} max={Math.max(start + 1, loop.end - 1)} step={0.1} onCommit={(v) => edit({ loop: { start: v, end: loop.end } })} format={secs} />
+          <CommitSlider label={t('audio.mix.loopEnd')} value={loop.end} min={loop.start + 1} max={Math.max(loop.start + 2, length)} step={0.1} onCommit={(v) => edit({ loop: { start: loop.start, end: v } })} format={secs} />
         </div>
       ) : null}
     </div>
@@ -92,6 +94,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
 }
 
 export function MixTab({ session }: { session: Session }): React.JSX.Element {
+  const { t } = useT();
   const film = session.project.films[0]!;
   const ducking = film.ducking ?? {};
   const original = trackOf(film, 'original');
@@ -101,24 +104,24 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
   return (
     <div className="space-y-7">
       <section className="space-y-3">
-        <h3 className="text-sm font-medium">La música baja sola cuando alguien habla</h3>
-        <Row title="Bajar la música" checked={ducking.enabled !== false} onChange={(v) => session.edit((p) => setDucking(p, { enabled: v }), { kind: 'none' })} />
+        <h3 className="text-sm font-medium">{t('audio.mix.duckingTitle')}</h3>
+        <Row title={t('audio.mix.duck')} checked={ducking.enabled !== false} onChange={(v) => session.edit((p) => setDucking(p, { enabled: v }), { kind: 'none' })} />
         {ducking.enabled !== false ? (
           <>
             <Segmented
-              label="Cuánto baja"
+              label={t('audio.mix.duckAmount')}
               value={level}
               onChange={(v: DuckLevel) => session.edit((p) => setDucking(p, { ratio: DUCK_LEVELS[v].ratio, threshold: DUCK_LEVELS[v].threshold }), { kind: 'none' })}
               options={[
-                { value: 'soft', label: 'Poco' },
-                { value: 'normal', label: 'Normal' },
-                { value: 'strong', label: 'Mucho' },
+                { value: 'soft', label: t('audio.mix.duckSoft') },
+                { value: 'normal', label: t('audio.mix.duckNormal') },
+                { value: 'strong', label: t('audio.mix.duckStrong') },
               ]}
             />
             <div className="space-y-2 pt-1">
-              <Row title="Cuando suena mi voz" checked={ducking.voice !== false} onChange={(v) => session.edit((p) => setDucking(p, { voice: v }), { kind: 'none' })} />
-              <Row title="Cuando hablan en los vídeos" checked={ducking.original !== false} onChange={(v) => session.edit((p) => setDucking(p, { original: v }), { kind: 'none' })} />
-              <Row title="Cuando suena un sonido" checked={!!ducking.effects} onChange={(v) => session.edit((p) => setDucking(p, { effects: v }), { kind: 'none' })} />
+              <Row title={t('audio.mix.duckVoice')} checked={ducking.voice !== false} onChange={(v) => session.edit((p) => setDucking(p, { voice: v }), { kind: 'none' })} />
+              <Row title={t('audio.mix.duckOriginal')} checked={ducking.original !== false} onChange={(v) => session.edit((p) => setDucking(p, { original: v }), { kind: 'none' })} />
+              <Row title={t('audio.mix.duckEffects')} checked={!!ducking.effects} onChange={(v) => session.edit((p) => setDucking(p, { effects: v }), { kind: 'none' })} />
             </div>
           </>
         ) : null}
@@ -126,32 +129,32 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
 
       {original ? (
         <section className="space-y-3">
-          <h3 className="text-sm font-medium">Sonido de tus vídeos</h3>
-          <CommitSlider label="Volumen" value={original.volume} min={0} max={2} step={0.05} onCommit={(v) => session.edit((p) => setTrack(p, 'original', { volume: v }), { kind: 'none' })} format={percent} />
-          <Row title="Quitar el ruido de fondo" hint="Viento, motores, zumbidos." checked={!!original.denoise} onChange={(v) => session.edit((p) => setTrack(p, 'original', { denoise: v }), { kind: 'none' })} />
-          <Field label="Mejorar las voces">
+          <h3 className="text-sm font-medium">{t('audio.mix.originalTitle')}</h3>
+          <CommitSlider label={t('audio.clip.volume')} value={original.volume} min={0} max={2} step={0.05} onCommit={(v) => session.edit((p) => setTrack(p, 'original', { volume: v }), { kind: 'none' })} format={percent} />
+          <Row title={t('audio.clip.denoise')} hint={t('audio.mix.originalDenoiseHint')} checked={!!original.denoise} onChange={(v) => session.edit((p) => setTrack(p, 'original', { denoise: v }), { kind: 'none' })} />
+          <Field label={t('audio.mix.enhanceVoices')}>
             <Segmented
-              label="Mejorar las voces"
+              label={t('audio.mix.enhanceVoices')}
               value={original.enhance ?? 'none'}
               onChange={(v) => session.edit((p) => setTrack(p, 'original', { enhance: v === 'none' ? null : v }), { kind: 'none' })}
               options={[
-                { value: 'none', label: 'No' },
-                { value: 'voice-clear', label: 'Voz clara' },
-                { value: 'warm', label: 'Cálida' },
+                { value: 'none', label: t('common.no') },
+                { value: 'voice-clear', label: t('audio.enhance.clear') },
+                { value: 'warm', label: t('audio.enhance.warm') },
               ]}
             />
           </Field>
-          <Field label="Ecualizador">
+          <Field label={t('audio.clip.eq')}>
             <EqEditor eq={original.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'original', { eq }), { kind: 'none' })} />
           </Field>
         </section>
       ) : null}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-medium">Música</h3>
+        <h3 className="text-sm font-medium">{t('audio.mix.musicTitle')}</h3>
         <SongTools session={session} />
         {trackOf(film, 'music') ? (
-          <Field label="Ecualizador de la música">
+          <Field label={t('audio.mix.musicEq')}>
             <EqEditor eq={trackOf(film, 'music')?.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'music', { eq }), { kind: 'none' })} />
           </Field>
         ) : null}
@@ -159,7 +162,7 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
 
       {credits.length > 0 ? (
         <section className="space-y-2">
-          <h3 className="text-sm font-medium">Créditos de música y sonidos</h3>
+          <h3 className="text-sm font-medium">{t('audio.mix.creditsTitle')}</h3>
           <ul className="space-y-1.5 rounded-xl bg-raised p-3 text-xs text-muted-foreground">
             {credits.map((c) => (
               <li key={c}>{c}</li>
@@ -168,10 +171,10 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
           <Button
             variant="ghost"
             onClick={() => {
-              void navigator.clipboard.writeText(credits.join('\n')).then(() => toast('Créditos copiados'));
+              void navigator.clipboard.writeText(credits.join('\n')).then(() => toast(t('audio.mix.creditsCopied')));
             }}
           >
-            <Copy /> Copiar
+            <Copy /> {t('common.copy')}
           </Button>
         </section>
       ) : null}

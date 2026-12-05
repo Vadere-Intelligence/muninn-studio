@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { TRACK_COLOR } from '@/components/audio/shared';
 import { waveform, type Wave } from '@/components/MusicLane';
 import { Tip } from '@/components/ui/tooltip';
-import { LANE_KINDS, moveClip, setTrack, trackAudible, trackOf, TRACK_LABEL, updateClip } from '@/lib/audio';
+import { LANE_KINDS, moveClip, setTrack, trackAudible, trackOf, trackLabel, updateClip } from '@/lib/audio';
+import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import type { AudioClip, AudioTrackKind, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -53,6 +54,7 @@ function MiniWave({ clip, width, color }: { clip: AudioClip; width: number; colo
 }
 
 function ClipBlock({ clip, kind, left, width, laneWidth, duration, selected, dimmed, onSelect, session, label }: { clip: AudioClip; kind: AudioTrackKind; left: number; width: number; laneWidth: number; duration: number; selected: boolean; dimmed: boolean; onSelect: () => void; session: Session; label: string }): React.JSX.Element {
+  const { t, f } = useT();
   const [dragX, setDragX] = useState<number | null>(null);
   const [gainDraft, setGainDraft] = useState<number | null>(null);
   const color = TRACK_COLOR[kind] ?? 'var(--accent)';
@@ -64,7 +66,7 @@ function ClipBlock({ clip, kind, left, width, laneWidth, duration, selected, dim
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${label}. Pulsa para editar, arrastra para moverlo.`}
+      aria-label={t('audio.lanes.clipAria', { label })}
       aria-pressed={selected}
       data-clip={clip.id}
       onKeyDown={(e) => {
@@ -131,8 +133,8 @@ function ClipBlock({ clip, kind, left, width, laneWidth, duration, selected, dim
       {/* Volume handle: drag up or down to change the level of this piece. */}
       <div
         data-handle="gain"
-        title={`Volumen ${Math.round(gain * 100)} %`}
-        aria-label={`Volumen de ${label}: ${Math.round(gain * 100)} %`}
+        title={t('audio.lanes.volumeTitle', { value: f.percent(gain) })}
+        aria-label={t('audio.lanes.volumeAria', { label, value: f.percent(gain) })}
         role="slider"
         aria-valuemin={0}
         aria-valuemax={200}
@@ -165,6 +167,8 @@ function ClipBlock({ clip, kind, left, width, laneWidth, duration, selected, dim
 }
 
 function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind; session: Session }): React.JSX.Element {
+  const { t, f } = useT();
+  const name = trackLabel(kind);
   const track = trackOf(film, kind);
   const audible = track ? trackAudible(film, track) : true;
   const vol = track?.volume ?? 1;
@@ -173,14 +177,14 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
     <div className="flex h-[36px] flex-col justify-center gap-0.5" style={{ opacity: audible ? 1 : 0.55 }}>
       <div className="flex items-center gap-1">
         <span className="size-2 shrink-0 rounded-full" style={{ background: TRACK_COLOR[kind] }} />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">{TRACK_LABEL[kind]}</span>
-        <Tip label={track?.muted ? 'Quitar el silencio' : 'Silenciar la pista'}>
-          <button type="button" aria-pressed={!!track?.muted} aria-label={`Silenciar ${TRACK_LABEL[kind]}`} onClick={() => flag({ muted: !track?.muted })} className={cn('grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground', track?.muted && 'bg-destructive/20 text-destructive')}>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium">{name}</span>
+        <Tip label={track?.muted ? t('audio.lanes.unmute') : t('audio.lanes.mute')}>
+          <button type="button" aria-pressed={!!track?.muted} aria-label={t('audio.lanes.muteAria', { track: name })} onClick={() => flag({ muted: !track?.muted })} className={cn('grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground', track?.muted && 'bg-destructive/20 text-destructive')}>
             {track?.muted ? <VolumeX className="size-3" /> : <Volume2 className="size-3" />}
           </button>
         </Tip>
-        <Tip label="Oír solo esta pista">
-          <button type="button" aria-pressed={!!track?.solo} aria-label={`Oír solo ${TRACK_LABEL[kind]}`} onClick={() => flag({ solo: !track?.solo })} className={cn('grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground', track?.solo && 'bg-accent text-accent-foreground')}>
+        <Tip label={t('audio.lanes.solo')}>
+          <button type="button" aria-pressed={!!track?.solo} aria-label={t('audio.lanes.soloAria', { track: name })} onClick={() => flag({ solo: !track?.solo })} className={cn('grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground', track?.solo && 'bg-accent text-accent-foreground')}>
             <Headphones className="size-3" />
           </button>
         </Tip>
@@ -190,13 +194,13 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
         min={0}
         max={2}
         step={0.05}
-        aria-label={`Volumen de la pista ${TRACK_LABEL[kind]}`}
+        aria-label={t('audio.lanes.trackVolumeAria', { track: name })}
         onPointerUp={(e) => {
           const v = Number((e.target as HTMLInputElement).value);
           session.edit((p) => setTrack(p, kind, { volume: v }), { kind: 'none' });
         }}
         onInput={(e) => {
-          (e.target as HTMLInputElement).title = `${Math.round(Number((e.target as HTMLInputElement).value) * 100)} %`;
+          (e.target as HTMLInputElement).title = f.percent(Number((e.target as HTMLInputElement).value));
         }}
         onKeyUp={(e) => {
           const v = Number((e.target as HTMLInputElement).value);
@@ -230,6 +234,7 @@ export function AudioLanes({
   selectedClip: string | null;
   onSelectClip: (id: string) => void;
 }): React.JSX.Element {
+  const { t } = useT();
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   useEffect(() => {
@@ -273,7 +278,7 @@ export function AudioLanes({
                             dimmed={!audible}
                             onSelect={() => onSelectClip(c.id)}
                             session={session}
-                            label={c.label?.trim() || (c.origin === 'speech' ? 'Voz en off' : kind === 'voice' ? 'Mi voz' : 'Sonido')}
+                            label={c.label?.trim() || (c.origin === 'speech' ? t('audio.lanes.voiceOver') : kind === 'voice' ? t('audio.lanes.myVoice') : t('audio.lanes.sound'))}
                           />
                         ))}
                     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent" style={{ left: `${Math.min(1, time / Math.max(1, duration)) * 100}%` }} />

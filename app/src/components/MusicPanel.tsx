@@ -6,7 +6,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Tip } from '@/components/ui/tooltip';
 import { friendlyError } from '@/lib/errors';
 import { fileUrl, rpc } from '@/lib/rpc';
-import { baseName, clock, plural, songTitle } from '@/lib/format';
+import { baseName, clock, songTitle } from '@/lib/format';
+import { tDynamic, useT } from '@/lib/i18n';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import type { MatchSong, MatchState } from '@/lib/musicMatch';
 import { moodForTheme, proposeSongs, type LibrarySong, type Mood } from '@/lib/startMusic';
@@ -75,25 +76,28 @@ interface Props {
   onPickForMe?: () => Promise<void>;
 }
 
-/** Short names for the chips, so all of them fit in the panel. */
-const CHIP_NAME: Record<string, string> = { 'music-happy': 'Alegre', 'music-calm': 'Tranquila', 'music-cinematic': 'Cine', 'music-nostalgic': 'Nostálgica' };
-
-/** «Música alegre» -> «Alegre». */
-function moodName(labelEs: string): string {
+/** «Música alegre» -> «Alegre»: the mood of a library category, in the active language. */
+function moodName(id: string, labelEs: string): string {
   const short = labelEs.replace(/^Música\s+/i, '');
-  return short.charAt(0).toUpperCase() + short.slice(1);
+  return tDynamic(`music.mood.long.${id}`, short.charAt(0).toUpperCase() + short.slice(1));
+}
+
+/** Short names for the chips, so all of them fit in the panel. */
+function chipName(id: string, labelEs: string): string {
+  return tDynamic(`music.mood.chip.${id}`, moodName(id, labelEs));
 }
 
 export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info, fromLibrary, onAddLibrary, themeId, themeName, musicSeconds, dropActive, onPickOwn, match, onAddMatch, onPickForMe }: Props): React.JSX.Element {
+  const { t } = useT();
   const hasLibrary = library?.installed === true && library.items.length > 0;
   const options: { value: MusicMode; label: string }[] = [
-    ...(hasLibrary ? [{ value: 'muninn' as const, label: 'Música de Muninn' }] : []),
-    { value: 'mine', label: 'Mis canciones' },
-    { value: 'none', label: 'Sin música' },
+    ...(hasLibrary ? [{ value: 'muninn' as const, label: t('music.panel.muninn') }] : []),
+    { value: 'mine', label: t('music.panel.mine') },
+    { value: 'none', label: t('music.panel.none') },
   ];
   return (
-    <section aria-label="Música" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
-      <Segmented label="De dónde sale la música" value={mode} onChange={onModeChange} options={options} fill />
+    <section aria-label={t('music.panel.aria')} className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
+      <Segmented label={t('music.panel.sourceLabel')} value={mode} onChange={onModeChange} options={options} fill />
       {mode === 'muninn' && library ? (
         <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
       ) : null}
@@ -104,8 +108,8 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
             <span className="grid size-10 place-items-center rounded-full bg-raised text-muted-foreground">
               <VolumeX className="size-5" />
             </span>
-            <span className="font-medium">La película saldrá sin música</span>
-            <span className="text-sm text-muted-foreground">Podrás añadirla más tarde desde el editor.</span>
+            <span className="font-medium">{t('music.panel.noneTitle')}</span>
+            <span className="text-sm text-muted-foreground">{t('music.panel.noneHint')}</span>
           </span>
         </div>
       ) : null}
@@ -114,15 +118,13 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
 }
 
 function Summary({ songs, musicSeconds, hint }: { songs: string[]; musicSeconds: number; hint?: string }): React.JSX.Element | null {
+  const { t } = useT();
   if (songs.length === 0) {
     return null;
   }
-  return (
-    <p className="text-xs text-muted-foreground">
-      {musicSeconds > 0 ? `${plural(songs.length, 'canción', 'canciones')} · ${clock(musicSeconds)} de música. ` : `${plural(songs.length, 'canción', 'canciones')}. `}
-      {hint ?? ''}
-    </p>
-  );
+  const count = t('common.songs', { count: songs.length });
+  const line = musicSeconds > 0 ? t('music.panel.summaryTimed', { songs: count, duration: clock(musicSeconds) }) : t('music.panel.summaryPlain', { songs: count });
+  return <p className="text-xs text-muted-foreground">{hint ? `${line} ${hint}` : line}</p>;
 }
 
 function LibraryList({
@@ -138,6 +140,7 @@ function LibraryList({
   onAddMatch,
   onPickForMe,
 }: Pick<Props, 'songs' | 'setSongs' | 'fromLibrary' | 'onAddLibrary' | 'themeId' | 'themeName' | 'musicSeconds' | 'match' | 'onAddMatch' | 'onPickForMe'> & { library: MusicLibrary }): React.JSX.Element {
+  const { t, locale } = useT();
   const suggested: Mood | null = moodForTheme(themeId);
   const [picked, setPicked] = useState<{ theme: string | null; mood: string | null } | null>(null);
   // The mood follows the style until the person picks one by hand.
@@ -175,7 +178,7 @@ function LibraryList({
       setPlaying(item.id);
     } catch (e) {
       setPlaying(null);
-      setProblem(`No se puede oír esa canción. ${friendlyError(e)}`);
+      setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
     }
   };
 
@@ -189,7 +192,7 @@ function LibraryList({
     try {
       await onAddLibrary([item]);
     } catch {
-      setProblem('No he podido añadir esa canción.');
+      setProblem(t('music.panel.addOneFailed'));
     } finally {
       setBusy(null);
     }
@@ -200,7 +203,7 @@ function LibraryList({
     try {
       await onAddLibrary(proposal.filter((p) => fileOf(p) === null));
     } catch {
-      setProblem('No he podido añadir las canciones.');
+      setProblem(t('music.panel.addManyFailed'));
     } finally {
       setBusy(null);
     }
@@ -210,11 +213,11 @@ function LibraryList({
   const showMatch = match !== undefined && match.status !== 'idle' && onAddMatch !== undefined;
   // With a match for the photos, the fixed proposal by style steps aside.
   const proposalPending = !showMatch && proposal.length > 0 && proposal.some((p) => fileOf(p) === null) && songs.length === 0;
-  const chips: { id: string | null; label: string }[] = [{ id: null, label: 'Todas' }, ...library.categories.map((c) => ({ id: c.id, label: CHIP_NAME[c.id] ?? moodName(c.labelEs) }))];
+  const chips: { id: string | null; label: string }[] = [{ id: null, label: t('music.panel.all') }, ...library.categories.map((c) => ({ id: c.id, label: chipName(c.id, c.labelEs) }))];
 
   return (
     <>
-      <div role="group" aria-label="Ambiente de la música" className="flex shrink-0 gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <div role="group" aria-label={t('music.panel.moodGroup')} className="flex shrink-0 gap-1.5 overflow-x-auto [scrollbar-width:none]">
         {chips.map((c) => (
           <button
             key={c.id ?? 'all'}
@@ -232,46 +235,46 @@ function LibraryList({
       </div>
       {proposalPending ? (
         <div className="flex shrink-0 items-center justify-between gap-3 text-sm">
-          <span className="min-w-0 truncate text-muted-foreground">{themeName ? `Para «${themeName}», ${proposal.length === 1 ? 'esta canción' : `estas ${proposal.length}`}.` : 'Te proponemos dos canciones.'}</span>
+          <span className="min-w-0 truncate text-muted-foreground">{themeName ? t('music.panel.proposalTheme', { theme: themeName, count: proposal.length }) : t('music.panel.proposalDefault')}</span>
           <Button variant="outline" className="h-8 shrink-0 px-3" disabled={busy !== null} onClick={() => void useProposal()}>
-            Usarlas
+            {t('music.panel.useProposal')}
           </Button>
         </div>
       ) : null}
       <div className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-3 overflow-y-auto pr-2">
         {showMatch ? <SuggestedSongs state={match} taken={takenIds} onAdd={onAddMatch} onPickForMe={onPickForMe} /> : null}
-        <ul className="flex flex-col gap-1.5" aria-label="Canciones de Muninn">
+        <ul className="flex flex-col gap-1.5" aria-label={t('music.panel.libraryList')}>
           {shown.map((item) => {
           const added = fileOf(item) !== null;
-          const title = item.titleEs || item.title;
+          const title = locale === 'en' ? item.title : item.titleEs || item.title;
           return (
             <li key={item.id} className="flex h-12 shrink-0 items-center gap-2 rounded-lg bg-raised pl-1.5 pr-2">
-              <Tip label={playing === item.id ? 'Parar' : 'Escuchar'}>
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`${playing === item.id ? 'Parar' : 'Escuchar'} ${title}`} onClick={() => void preview(item)}>
+              <Tip label={playing === item.id ? t('music.panel.stop') : t('music.panel.listen')}>
+                <Button variant="ghost" size="icon" className="size-8" aria-label={t(playing === item.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title })} onClick={() => void preview(item)}>
                   {playing === item.id ? <Pause /> : <Play />}
                 </Button>
               </Tip>
               <span className="min-w-0 flex-1" title={`${title} · ${item.author}`}>
                 <span className="block truncate text-sm font-medium">{title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {moodName(item.categoryEs)} · {clock(item.duration)}
+                  {moodName(item.category, item.categoryEs)} · {clock(item.duration)}
                 </span>
               </span>
               <Button
                 variant={added ? 'secondary' : 'outline'}
                 className="h-8 shrink-0 px-3"
                 aria-pressed={added}
-                aria-label={added ? `Quitar ${title}` : `Añadir ${title}`}
+                aria-label={added ? t('music.panel.removeTitle', { title }) : t('music.panel.addTitle', { title })}
                 disabled={busy !== null}
                 onClick={() => void toggle(item)}
               >
                 {added ? (
                   <>
-                    <Check /> Añadida
+                    <Check /> {t('music.panel.added')}
                   </>
                 ) : (
                   <>
-                    <Plus /> Añadir
+                    <Plus /> {t('music.panel.add')}
                   </>
                 )}
               </Button>
@@ -285,13 +288,14 @@ function LibraryList({
           {problem}
         </p>
       ) : null}
-      {songs.length === 0 && showMatch ? <p className="text-xs text-muted-foreground">Si no eliges ninguna, Muninn pondrá las que mejor le van a tus fotos.</p> : null}
-      <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? 'Suenan en el orden en que las añadiste.' : undefined} />
+      {songs.length === 0 && showMatch ? <p className="text-xs text-muted-foreground">{t('music.panel.noPick')}</p> : null}
+      <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? t('music.panel.orderHint') : undefined} />
     </>
   );
 }
 
 function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }: Pick<Props, 'songs' | 'setSongs' | 'info' | 'fromLibrary' | 'musicSeconds' | 'onPickOwn'>): React.JSX.Element {
+  const { t, locale } = useT();
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const moveSong = (from: number, to: number): void => {
@@ -316,18 +320,18 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
           <span className="grid size-10 place-items-center rounded-full bg-raised text-accent-text">
             <Music2 className="size-5" />
           </span>
-          <span className="font-medium">Arrastra tus canciones aquí</span>
-          <span className="text-sm text-muted-foreground">o pulsa para elegirlas. Sonarán en este orden.</span>
+          <span className="font-medium">{t('music.panel.dragHere')}</span>
+          <span className="text-sm text-muted-foreground">{t('music.panel.dragHint')}</span>
         </span>
       </button>
     );
   }
   return (
     <>
-      <ul className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-1.5 overflow-y-auto pr-2" aria-label="Canciones, en orden de reproducción">
+      <ul className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-1.5 overflow-y-auto pr-2" aria-label={t('music.panel.ownList')}>
         {songs.map((s, i) => {
           const known = fromLibrary[s];
-          const title = known ? known.titleEs || known.title : (info[s]?.title ?? songTitle(s));
+          const title = known ? (locale === 'en' ? known.title : known.titleEs || known.title) : (info[s]?.title ?? songTitle(s));
           const subtitle = known ? known.author : (info[s]?.artist ?? '');
           const length = info[s]?.duration ?? known?.duration;
           const problem = info[s]?.error ?? null;
@@ -378,8 +382,8 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
                   </span>
                 ) : null}
               </span>
-              <Tip label="Quitar">
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setSongs((p) => p.filter((x) => x !== s))} aria-label={`Quitar ${title}`}>
+              <Tip label={t('music.panel.remove')}>
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => setSongs((p) => p.filter((x) => x !== s))} aria-label={t('music.panel.removeTitle', { title })}>
                   <X />
                 </Button>
               </Tip>
@@ -388,9 +392,9 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
         })}
       </ul>
       <div className="flex shrink-0 items-center justify-between gap-3">
-        <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? 'Arrastra para cambiar el orden.' : undefined} />
+        <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? t('music.panel.reorderHint') : undefined} />
         <Button variant="ghost" className="h-8 shrink-0 px-3" onClick={onPickOwn}>
-          <Plus /> Añadir más
+          <Plus /> {t('music.panel.addMore')}
         </Button>
       </div>
     </>
