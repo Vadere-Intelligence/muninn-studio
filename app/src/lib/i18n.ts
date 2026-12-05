@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { en, es, type TKey } from '../locales';
 import { translate, type Catalog, type Locale, type Params } from '@shared/i18n';
 import * as fmt from '@shared/format';
+import { setRendererLocale } from 'muninn-renderer';
 
 const catalogs: Record<Locale, Catalog> = { en, es };
 
@@ -19,6 +20,7 @@ export function setLocale(locale: Locale): void {
     return;
   }
   current = locale;
+  setRendererLocale(locale);
   if (typeof document !== 'undefined') {
     document.documentElement.lang = locale;
   }

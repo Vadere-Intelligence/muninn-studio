@@ -7,7 +7,7 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { cacheFileFor, OutputGuard } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
-import { languageState, setMainLocale, type LanguageState } from './language';
+import { languageState, setMainLocale, tm, type LanguageState } from './language';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
@@ -201,7 +201,7 @@ function registerIpc(): void {
       throw new Error(`Method not allowed: ${method}`);
     }
     if (!rpc) {
-      throw new Error("Muninn's engine is not ready yet.");
+      throw new Error(tm('main.error.engineNotReady'));
     }
     const refused = outputs.check(method, params);
     if (refused) {
@@ -244,46 +244,46 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('dialog:folder', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la carpeta con tus fotos y vídeos', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.folder'), properties: ['openDirectory'] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:songs', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Elige la música',
+      title: tm('main.dialog.songs'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Música', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] }],
+      filters: [{ name: tm('main.filter.music'), extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] }],
     });
     return r.canceled ? [] : r.filePaths;
   });
   ipcMain.handle('dialog:photos', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Elige fotos o vídeos para añadir',
+      title: tm('main.dialog.photos'),
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Fotos y vídeos', extensions: [...PHOTO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }],
+      filters: [{ name: tm('main.filter.photosVideos'), extensions: [...PHOTO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }],
     });
     return r.canceled ? [] : r.filePaths;
   });
   ipcMain.handle('dialog:lut', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige un filtro de color (.cube)', properties: ['openFile'], filters: [{ name: 'Filtro de color 3D', extensions: ['cube'] }] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.lut'), properties: ['openFile'], filters: [{ name: tm('main.filter.lut'), extensions: ['cube'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:shader', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige una transición (.glsl) o una imagen para usarla de cortinilla', properties: ['openFile'], filters: [{ name: 'Shader o imagen', extensions: ['glsl', 'frag', 'txt', 'png', 'jpg', 'jpeg'] }] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.shader'), properties: ['openFile'], filters: [{ name: tm('main.filter.shader'), extensions: ['glsl', 'frag', 'txt', 'png', 'jpg', 'jpeg'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:gpx', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige el recorrido (.gpx)', properties: ['openFile'], filters: [{ name: 'Recorrido GPS', extensions: ['gpx'] }] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.gpx'), properties: ['openFile'], filters: [{ name: tm('main.filter.gpx'), extensions: ['gpx'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:open-iso', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la imagen del disco', properties: ['openFile'], filters: [{ name: 'Imagen de disco', extensions: ['iso'] }] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.isoOpen'), properties: ['openFile'], filters: [{ name: tm('main.filter.iso'), extensions: ['iso'] }] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:save-iso', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Guardar la imagen del disco',
+      title: tm('main.dialog.isoSave'),
       defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.iso`),
-      filters: [{ name: 'Imagen de disco', extensions: ['iso'] }],
+      filters: [{ name: tm('main.filter.iso'), extensions: ['iso'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
   });
@@ -300,26 +300,26 @@ function registerIpc(): void {
   });
   ipcMain.handle('dialog:project', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Abrir proyecto',
+      title: tm('main.dialog.projectOpen'),
       properties: ['openFile'],
-      filters: [{ name: 'Proyecto de Muninn', extensions: ['json'] }],
+      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
     });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:save-project', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Guardar proyecto',
+      title: tm('main.dialog.projectSave'),
       defaultPath: path.join(os.homedir(), `${safeFileName(defaultName)}.muninn.json`),
-      filters: [{ name: 'Proyecto de Muninn', extensions: ['json'] }],
+      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:save-export', async (_event, defaultName: string, extension?: string) => {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
     const r = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Guardar la película',
+      title: tm('main.dialog.exportSave'),
       defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`),
-      filters: [{ name: ext === 'mp4' ? 'Vídeo MP4' : `Vídeo ${ext.toUpperCase()}`, extensions: [ext] }],
+      filters: [{ name: ext === 'mp4' ? tm('main.filter.videoMp4') : tm('main.filter.videoOther', { ext: ext.toUpperCase() }), extensions: [ext] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
   });
@@ -334,7 +334,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('recording:save', (_event, bytes: ArrayBuffer): string => {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > MAX_RECORDING_BYTES) {
-      throw new Error('The recording is too long to keep.');
+      throw new Error(tm('main.error.recordingTooLong'));
     }
     const dir = path.join(cacheDir, 'recordings');
     mkdirSync(dir, { recursive: true });
@@ -377,11 +377,11 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: 'Guardar', defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    const r = await dialog.showSaveDialog(mainWindow!, { title: tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige dónde guardar', properties: ['openDirectory', 'createDirectory'] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.outFolder'), properties: ['openDirectory', 'createDirectory'] });
     const folder = r.canceled ? null : (r.filePaths[0] ?? null);
     if (folder) {
       outputs.allowFolder(folder);
@@ -391,20 +391,20 @@ function registerIpc(): void {
   ipcMain.handle('dialog:file', async (_event, kind: 'image' | 'video' | 'audio') => {
     const filters =
       kind === 'audio'
-        ? [{ name: 'Música', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] }]
+        ? [{ name: tm('main.filter.music'), extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac', 'opus'] }]
         : kind === 'video'
-          ? [{ name: 'Vídeos', extensions: [...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }]
-          : [{ name: 'Fotos', extensions: [...PHOTO_EXTENSIONS].map((e) => e.slice(1)) }];
-    const r = await dialog.showOpenDialog(mainWindow!, { title: kind === 'audio' ? 'Elige una canción' : kind === 'video' ? 'Elige un vídeo' : 'Elige una foto', properties: ['openFile'], filters });
+          ? [{ name: tm('main.filter.videos'), extensions: [...VIDEO_EXTENSIONS].map((e) => e.slice(1)) }]
+          : [{ name: tm('main.filter.photos'), extensions: [...PHOTO_EXTENSIONS].map((e) => e.slice(1)) }];
+    const r = await dialog.showOpenDialog(mainWindow!, { title: kind === 'audio' ? tm('main.dialog.song') : kind === 'video' ? tm('main.dialog.video') : tm('main.dialog.photo'), properties: ['openFile'], filters });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('dialog:media-file', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Elige un audio o un vídeo',
+      title: tm('main.dialog.media'),
       properties: ['openFile'],
       filters: [
-        { name: 'Audio y vídeo', extensions: [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) },
-        { name: 'Todos los archivos', extensions: ['*'] },
+        { name: tm('main.filter.audioVideo'), extensions: [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS].map((e) => e.slice(1)) },
+        { name: tm('main.filter.allFiles'), extensions: ['*'] },
       ],
     });
     return r.canceled ? null : chosenFile(r.filePaths[0]);
@@ -436,7 +436,7 @@ function registerIpc(): void {
     writeRecent([merged, ...readRecent().filter((r) => r.path !== entry.path)]);
   });
   ipcMain.handle('dialog:models-folder', async () => {
-    const r = await dialog.showOpenDialog(mainWindow!, { title: 'Elige la carpeta con los modelos de IA', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.modelsFolder'), properties: ['openDirectory'] });
     const dir = r.canceled ? null : (r.filePaths[0] ?? null);
     if (dir) {
       writeConfig({ modelsDir: dir });
@@ -551,11 +551,11 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
         type: 'warning',
         title: 'Muninn',
     icon: path.join(__dirname, '..', 'dist', 'icon.png'),
-        buttons: ['Seguir en Muninn', 'Cerrar igualmente'],
+        buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
-        message: reply.busy ? `${reply.busy}. Si cierras ahora, se perderá.` : 'Hay cambios que no se han podido guardar.',
-        detail: reply.busy ? '' : 'Si cierras ahora, se perderán.',
+        message: reply.busy ? tm('main.close.busy', { task: reply.busy }) : tm('main.close.unsaved'),
+        detail: reply.busy ? '' : tm('main.close.unsavedDetail'),
       });
       if (r.response !== 1) {
         return;

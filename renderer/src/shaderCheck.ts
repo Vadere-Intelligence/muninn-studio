@@ -1,4 +1,5 @@
 import { registerCustomShaders, type CustomShader } from './customShaders.js';
+import { rtext } from './locale.js';
 import { customEffectFor } from './effects.js';
 import { layerFs } from './renderer.js';
 import { getTransition } from './transitionLibrary.js';
@@ -26,7 +27,7 @@ export function shaderCompileError(shader: CustomShader): string | null {
     gl.shaderSource(s, source);
     gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-      message = (gl.getShaderInfoLog(s) ?? 'No compila.').split('\n').find((l) => l.includes('ERROR')) ?? 'No compila.';
+      message = (gl.getShaderInfoLog(s) ?? rtext('noCompile')).split('\n').find((l) => l.includes('ERROR')) ?? rtext('noCompile');
     }
     gl.deleteShader(s);
   }

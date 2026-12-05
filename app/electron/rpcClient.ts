@@ -2,6 +2,7 @@ import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { tm } from './language';
 import { bundledBinDir, serverExecutable } from './platformPaths';
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
@@ -43,13 +44,13 @@ export class RpcClient {
     if (resources && !process.env.MUNINN_SERVER_DLL) {
       const exe = serverExecutable(resources, process.platform);
       if (!existsSync(exe)) {
-        throw new Error(`The .NET server is missing from the app (${exe}).`);
+        throw new Error(tm('main.error.engineMissing', { path: exe }));
       }
       return { command: exe, args: ['--cache', this.cacheDir] };
     }
     const dll = process.env.MUNINN_SERVER_DLL ?? path.join(this.repoRoot, 'src/Muninn.Server/bin/Release/net10.0/muninn-server.dll');
     if (!existsSync(dll)) {
-      throw new Error(`The .NET server is not built (${dll}). Run: dotnet build src/Muninn.Server -c Release`);
+      throw new Error(tm('main.error.engineNotBuilt', { path: dll }));
     }
     return { command: process.env.MUNINN_DOTNET ?? 'dotnet', args: [dll, '--cache', this.cacheDir] };
   }
@@ -99,7 +100,7 @@ export class RpcClient {
         this.child = null;
       }
       process.stderr.write(`[server] could not start ${command}: ${e.message}\n`);
-      this.failAll(new Error(`Muninn's engine could not start (${command}): ${e.message}`));
+      this.failAll(new Error(tm('main.error.engineStart', { command, message: e.message })));
     });
     // Writing to a server that has just died: the exit (or error) handler reports it.
     child.stdin.on('error', () => undefined);
@@ -109,7 +110,7 @@ export class RpcClient {
       }
       this.child = null;
       this.buffer = '';
-      this.failAll(new Error(`The server stopped (code ${String(code ?? signal)}).`));
+      this.failAll(new Error(tm('main.error.engineStopped', { code: String(code ?? signal) })));
       if (!this.stopped.has(child)) {
         this.onNotification('engine.stopped', { code: code ?? null, signal: signal ?? null });
       }
@@ -168,7 +169,7 @@ export class RpcClient {
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: callId, method, params }) + '\n', (error) => {
         if (error && this.pending.get(callId)?.reject === reject) {
           this.pending.delete(callId);
-          reject(new Error(`Muninn's engine is not running: ${error.message}`));
+          reject(new Error(tm('main.error.engineNotRunning', { message: error.message })));
         }
       });
     });
@@ -185,7 +186,7 @@ export class RpcClient {
     const child = this.child;
     this.child = null;
     for (const [, p] of this.pending) {
-      p.reject(new Error('The server stopped (restarted).'));
+      p.reject(new Error(tm('main.error.engineRestarted')));
     }
     this.pending.clear();
     if (child) {

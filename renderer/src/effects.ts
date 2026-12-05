@@ -3,6 +3,8 @@
 // Some effects move the sampling coordinate (`fxWarp`: mirror, kaleidoscope, swirl, glitch...), the others recolour or filter the graded pixel
 // (`fxColor`: duotone, sketch, oil, halftone...). Everything is deterministic: the only inputs are the picture, the effect amount, the clip time and the frame number.
 
+import { rtext } from './locale.js';
+
 export type FxFamily = 'Color' | 'Dibujo' | 'Lente' | 'Espejo' | 'Retro';
 
 export interface FxDef {
@@ -416,18 +418,18 @@ export interface ShaderCheck {
 export function checkShaderSource(source: string, maxChars = 24000): ShaderCheck {
   const problems: string[] = [];
   if (source.length > maxChars) {
-    problems.push('El fichero es demasiado grande.');
+    problems.push(rtext('tooBig'));
   }
   const stripped = source.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const re of FX_FORBIDDEN) {
     if (re.test(stripped)) {
-      problems.push(`No se admite «${(re.exec(stripped) ?? [''])[0]}».`);
+      problems.push(rtext('notAllowed', { token: (re.exec(stripped) ?? [''])[0] }));
     }
   }
   const forLoops = stripped.match(/\bfor\s*\([^)]*\)/g) ?? [];
   for (const loop of forLoops) {
     if (!/[<>]=?\s*(\d+|[A-Z][A-Z0-9_]*)\s*;/.test(loop)) {
-      problems.push('Los bucles «for» necesitan un límite fijo.');
+      problems.push(rtext('forLimit'));
       break;
     }
   }
