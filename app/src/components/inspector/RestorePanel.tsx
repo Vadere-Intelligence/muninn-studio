@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
+import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 
 export interface RestorePair {
@@ -15,7 +16,8 @@ export interface RestorePair {
 }
 
 /** Two pictures of the same photo with a draggable divider: the left side shows the original, the right side the restored one. */
-export function BeforeAfter({ before, after, afterLabel = 'Restaurada' }: { before: string; after: string; afterLabel?: string }): React.JSX.Element {
+export function BeforeAfter({ before, after, afterLabel }: { before: string; after: string; afterLabel?: string }): React.JSX.Element {
+  const { t } = useT();
   const [split, setSplit] = useState(0.5);
   const box = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -30,7 +32,7 @@ export function BeforeAfter({ before, after, afterLabel = 'Restaurada' }: { befo
       ref={box}
       role="slider"
       tabIndex={0}
-      aria-label="Comparar antes y después"
+      aria-label={t('tools.restore.compare')}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(split * 100)}
@@ -51,13 +53,13 @@ export function BeforeAfter({ before, after, afterLabel = 'Restaurada' }: { befo
         }
       }}
     >
-      <img src={fileUrl(after)} alt={afterLabel} draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
-      <img src={fileUrl(before)} alt="Original" draggable={false} className="absolute inset-0 size-full object-contain" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }} />
+      <img src={fileUrl(after)} alt={afterLabel ?? t('tools.restore.afterDefault')} draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
+      <img src={fileUrl(before)} alt={t('tools.restore.original')} draggable={false} className="absolute inset-0 size-full object-contain" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }} />
       <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" style={{ left: `${split * 100}%` }} />
       <span className="pointer-events-none absolute top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white" style={{ left: 8 }}>
-        Antes
+        {t('tools.restore.before')}
       </span>
-      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white">Después</span>
+      <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white">{t('tools.restore.after')}</span>
     </div>
   );
 }
@@ -75,6 +77,7 @@ export interface RestorePanelProps {
 
 /** "Restaurar foto": off / faces / old photo, strength, and a before / after check done by the server as the export would do it. */
 export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, preview }: RestorePanelProps): React.JSX.Element {
+  const { t, f } = useT();
   const [pair, setPair] = useState<RestorePair | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,45 +93,44 @@ export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, previe
     try {
       setPair(await preview(mode === 'off' ? 'faces' : mode, amount));
     } catch (e) {
-      setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'No se ha podido restaurar la foto');
+      setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('tools.restore.failed'));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-3" data-testid="restore-panel">
-      {!faceModel ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el modelo de restauración de caras en este equipo.</p> : null}
+      {!faceModel ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.restore.noModel')}</p> : null}
       <Segmented<RestoreMode>
-        label="Restaurar foto"
+        label={t('tools.restore.label')}
         className="w-full [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1"
         value={mode}
         onChange={onMode}
         options={[
-          { value: 'off', label: 'No' },
-          { value: 'faces', label: 'Caras' },
-          { value: 'old', label: 'Foto antigua' },
+          { value: 'off', label: t('tools.restore.off') },
+          { value: 'faces', label: t('tools.restore.faces') },
+          { value: 'old', label: t('tools.restore.old') },
         ]}
       />
-      {mode === 'faces' ? <p className="text-xs text-muted-foreground">Aclara las caras borrosas o con poca definición. No toca el resto de la foto.</p> : null}
-      {mode === 'old' ? <p className="text-xs text-muted-foreground">Quita polvo y rayas, amplía la foto con IA y restaura las caras.</p> : null}
-      {mode !== 'off' && pair && pair.faces === 0 ? <p className="text-xs text-muted-foreground">No se ven caras en esta foto: solo se aplica la limpieza.</p> : null}
+      {mode === 'faces' ? <p className="text-xs text-muted-foreground">{t('tools.restore.facesHint')}</p> : null}
+      {mode === 'old' ? <p className="text-xs text-muted-foreground">{t('tools.restore.oldHint')}</p> : null}
+      {mode !== 'off' && pair && pair.faces === 0 ? <p className="text-xs text-muted-foreground">{t('tools.restore.noFaces')}</p> : null}
       {mode !== 'off' ? (
         <>
           <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2">
-            <span className="text-sm text-muted-foreground">Intensidad</span>
-            <Slider aria-label="Intensidad de la restauración" min={0} max={1} step={0.05} value={[live]} onValueChange={([v]) => v !== undefined && setLive(v)} onValueCommit={([v]) => v !== undefined && onAmount(v)} />
+            <span className="text-sm text-muted-foreground">{t('tools.restore.strength')}</span>
+            <Slider aria-label={t('tools.restore.strengthLabel')} min={0} max={1} step={0.05} value={[live]} onValueChange={([v]) => v !== undefined && setLive(v)} onValueCommit={([v]) => v !== undefined && onAmount(v)} />
             <span className="text-right text-xs tabular">{Math.round(live * 100)}</span>
           </div>
           <Button variant="secondary" className="h-9 w-full" disabled={busy || !faceModel} onClick={() => void run()} data-testid="restore-preview">
-            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {pair ? 'Volver a comparar' : 'Ver antes y después'}
+            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {pair ? t('tools.restore.compareAgain') : t('tools.restore.compareBtn')}
           </Button>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           {pair ? (
             <div className="space-y-1.5">
               <BeforeAfter before={pair.before} after={pair.after} />
               <p className="text-xs text-muted-foreground">
-                {pair.faces === 1 ? '1 cara restaurada' : `${pair.faces} caras restauradas`}
-                {pair.seconds > 0 ? ` en ${String(pair.seconds).replace('.', ',')} s` : ''}. Se aplica al exportar.
+                {t('tools.restore.summary', { faces: t('tools.restore.restoredFaces', { count: pair.faces }), time: pair.seconds > 0 ? t('tools.restore.summaryTime', { seconds: f.number(pair.seconds, 2) }) : '' })}
               </p>
             </div>
           ) : null}

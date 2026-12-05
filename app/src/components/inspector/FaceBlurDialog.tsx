@@ -6,6 +6,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { facesAtSecond, pickFace, toggleRemoved, type ShownFace } from '@/lib/faceBlur';
 import { seconds1 } from '@/lib/edit';
+import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { errorMessage, fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { sourceSecond } from '@/lib/track';
@@ -39,6 +40,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
  * to add it, and it is followed forwards and backwards from that moment.
  */
 export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visible, startAt, onChange }: FaceBlurDialogProps): React.JSX.Element {
+  const { t } = useT();
   const video = clip.kind === 'video';
   const [local, setLocal] = useState(0);
   const [frame, setFrame] = useState<string | null>(null);
@@ -163,11 +165,11 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
         onOpenChange(o);
       }}
     >
-      <DialogContent title="Corregir las caras" description="Pulsa una caja para dejar de difuminar esa cara o para volver a hacerlo. Arrastra sobre una cara que falte para añadirla." className="w-[min(720px,calc(100vw-48px))] p-6">
+      <DialogContent title={t('tools.faceBlur.dialogTitle')} description={t('tools.faceBlur.dialogDescription')} className="w-[min(720px,calc(100vw-48px))] p-6">
         <div className="space-y-4" data-testid="faceblur-dialog">
           <div className="mx-auto overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, width: `min(100%, calc(52vh * ${aspect}))` }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }} data-testid="faceblur-area">
-              {frame ? <img src={fileUrl(frame)} alt="Un momento de la escena" draggable={false} className="pointer-events-none absolute inset-0 size-full object-fill" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
+              {frame ? <img src={fileUrl(frame)} alt={t('tools.faceBlur.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-fill" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
               {shown.map((s) => (
                 <div
                   key={s.track.id}
@@ -184,26 +186,26 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
           </div>
           {video ? (
             <div className="flex items-center gap-3">
-              <span className="w-28 shrink-0 text-sm text-muted-foreground">Momento del vídeo</span>
-              <Slider aria-label="Momento del vídeo" min={0} max={length} step={0.05} value={[Math.min(local, length)]} disabled={busy} onValueChange={([v]) => setLocal(v ?? 0)} />
-              <span className="w-14 shrink-0 text-right text-sm tabular text-muted-foreground">{seconds1(local)} s</span>
+              <span className="w-28 shrink-0 text-sm text-muted-foreground">{t('tools.faceBlur.moment')}</span>
+              <Slider aria-label={t('tools.faceBlur.moment')} min={0} max={length} step={0.05} value={[Math.min(local, length)]} disabled={busy} onValueChange={([v]) => setLocal(v ?? 0)} />
+              <span className="w-14 shrink-0 text-right text-sm tabular text-muted-foreground">{t('common.seconds_short', { value: seconds1(local) })}</span>
             </div>
           ) : null}
           <p className="text-xs text-muted-foreground">
-            {shown.length === 0 ? 'En este momento no hay ninguna cara marcada.' : `${shown.filter((s) => s.hidden).length} de ${shown.length} ${shown.length === 1 ? 'cara difuminada' : 'caras difuminadas'} en este momento.`}
-            {video ? ' Una cara que añadas se sigue hacia delante y hacia atrás desde aquí.' : ''}
+            {shown.length === 0 ? t('tools.faceBlur.momentNone') : t('tools.faceBlur.momentCount', { hidden: shown.filter((s) => s.hidden).length, count: shown.length })}
+            {video ? ` ${t('tools.faceBlur.momentFollow')}` : ''}
           </p>
           {error ? (
             <p role="alert" className="text-sm text-destructive">
-              No se ha podido añadir la cara. {error}
+              {t('tools.faceBlur.addFailed', { message: error })}
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
-              Listo
+              {t('tools.redEye.done')}
             </Button>
             <Button variant="primary" disabled={!box || busy} onClick={() => void add()} data-testid="faceblur-add">
-              {busy ? <Loader2 className="animate-spin" /> : <Plus />} {busy ? 'Siguiendo…' : 'Añadir esta zona'}
+              {busy ? <Loader2 className="animate-spin" /> : <Plus />} {busy ? t('tools.faceBlur.following') : t('tools.faceBlur.addZone')}
             </Button>
           </div>
         </div>

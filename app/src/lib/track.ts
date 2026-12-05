@@ -1,6 +1,7 @@
 import { sourceRate } from './clipSpeed';
 import type { TrackKeyframe, TrackPoint, TrackSpec } from 'muninn-renderer';
 import type { Clip } from './types';
+import { f, t as tr } from './i18n';
 
 export type { TrackKeyframe, TrackPoint, TrackSpec };
 
@@ -89,6 +90,5 @@ function clamp01(v: number): number {
 export function describeTrack(track: TrackSpec): string {
   const last = track.keyframes[track.keyframes.length - 1];
   const seconds = last ? Math.round(last.t * 10) / 10 : 0;
-  const text = `Siguiendo ${String(seconds).replace('.', ',')} s de vídeo`;
-  return track.lostAt != null ? `${text}. Lo pierde hacia el segundo ${String(Math.round(track.lostAt * 10) / 10).replace('.', ',')}` : text;
+  return track.lostAt != null ? tr('tools.track.followingLost', { seconds: f.number(seconds, 1), lost: f.number(Math.round(track.lostAt * 10) / 10, 1) }) : tr('tools.track.following', { seconds: f.number(seconds, 1) });
 }

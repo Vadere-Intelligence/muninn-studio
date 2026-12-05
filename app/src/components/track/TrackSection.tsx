@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { visibleSeconds } from '@/lib/edit';
 import type { Session } from '@/lib/session';
 import { describeTrack, trackIsValid, withManualKeyframe, type TrackSpec } from '@/lib/track';
+import { useT } from '@/lib/i18n';
 import type { Clip } from '@/lib/types';
 
 /** What the section needs to know about the item it pins (a text or an overlay). */
@@ -33,6 +34,7 @@ export interface TrackSectionProps {
 
 /** "Pegar a un objeto": follow something that moves in a video so the text, the sticker or the picture stays on it. */
 export function TrackSection({ session, item, isText, clipStarts, time, onPatch }: TrackSectionProps): React.JSX.Element {
+  const { t } = useT();
   const film = session.project.films[0]!;
   const clips = film.tracks.visual;
   const videos = clips.filter((c) => c.kind === 'video');
@@ -47,9 +49,9 @@ export function TrackSection({ session, item, isText, clipStarts, time, onPatch 
 
   if (videos.length === 0) {
     return (
-      <Section title="Pegar a un objeto" hint="Hace falta un vídeo en la película para seguir algo que se mueve.">
+      <Section title={t('tools.track.title')} hint={t('tools.track.needVideoHint')}>
         <Button variant="secondary" className="w-full" disabled>
-          <Crosshair /> Pegar a un objeto en movimiento
+          <Crosshair /> {t('tools.track.attachMoving')}
         </Button>
       </Section>
     );
@@ -66,29 +68,29 @@ export function TrackSection({ session, item, isText, clipStarts, time, onPatch 
   };
 
   return (
-    <Section title="Pegar a un objeto" hint={track ? 'Se mueve con lo que has marcado en el vídeo. Arrástralo en la imagen para cambiar a qué distancia va.' : 'Marca algo que se mueve en un vídeo y se queda pegado a ello.'}>
+    <Section title={t('tools.track.title')} hint={track ? t('tools.track.hintTracked') : t('tools.track.hintNew')}>
       {track ? (
         <>
           <div className="flex items-start gap-3 rounded-lg bg-raised p-3 text-sm">
             <LocateFixed className="mt-0.5 size-4 shrink-0 text-accent-text" />
             <p className="min-w-0">{describeTrack(track)}.</p>
           </div>
-          <SliderRow label="Suavizado" value={track.smoothing} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} onCommit={(v) => onPatch({ track: { ...track, smoothing: v } })} />
+          <SliderRow label={t('tools.track.smoothing')} value={track.smoothing} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} onCommit={(v) => onPatch({ track: { ...track, smoothing: v } })} />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={() => setDialog('fix')} disabled={!trackedClip || (clipStarts.get(trackedClip.id) ?? 0) > time + 0.001}>
-              <Target /> Corregir aquí
+              <Target /> {t('tools.track.fixHere')}
             </Button>
             <Button variant="secondary" onClick={() => setDialog('draw')}>
-              <Crosshair /> Seguir otra vez
+              <Crosshair /> {t('tools.track.trackAgain')}
             </Button>
           </div>
           <Button variant="secondary" className="w-full" onClick={() => onPatch({ track: null })}>
-            <Unlink /> Soltar del objeto
+            <Unlink /> {t('tools.track.detach')}
           </Button>
         </>
       ) : (
         <Button variant="secondary" className="w-full" onClick={() => setDialog('draw')}>
-          <Crosshair /> Pegar a un objeto en movimiento
+          <Crosshair /> {t('tools.track.attachMoving')}
         </Button>
       )}
       <TrackDialog

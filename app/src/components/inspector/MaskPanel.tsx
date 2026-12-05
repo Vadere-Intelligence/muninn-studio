@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Tip } from '@/components/ui/tooltip';
 import { canAddMask, extendStroke, MASK_KINDS, MASK_SLIDERS, maskLabel, newMask, removeMask, setMaskAdjust, startStroke, undoStroke, updateMask } from '@/lib/develop';
+import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const ICONS: Record<MaskKind, React.JSX.Element> = { linear: <Minus />, radial: <Circle />, brush: <Brush /> };
@@ -68,6 +69,7 @@ function outline(m: LocalMask, a: number): string {
  * edited on the photo itself; they are stored in picture coordinates, so they follow crops and turns and do not depend on the output size.
  */
 export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, onOverlay }: { masks: LocalMask[] | null | undefined; onLive: (m: LocalMask[] | null) => void; onCommit: (m: LocalMask[] | null) => void; thumb: string | null; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number; onOverlay?: (id: string | null) => void }): React.JSX.Element {
+  const { t } = useT();
   const list = masks ?? [];
   const [selected, setSelected] = useState<string | null>(list[0]?.id ?? null);
   const [showMask, setShowMask] = useState(false);
@@ -162,9 +164,9 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
 
   return (
     <div className="space-y-3" data-testid="mask-panel">
-      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Añadir un ajuste local">
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('tools.mask.addGroup')}>
         {MASK_KINDS.map((k) => (
-          <Tip key={k.id} label={canAddMask(list) ? `Añadir ${k.label.toLowerCase()}` : 'Ya hay 8 ajustes locales'}>
+          <Tip key={k.id} label={canAddMask(list) ? t('tools.mask.add', { kind: k.label.toLowerCase() }) : t('tools.mask.full')}>
             <Button variant="secondary" className="h-14 flex-col gap-1 px-1 text-xs" disabled={!canAddMask(list)} onClick={() => add(k.id)} data-testid={`mask-add-${k.id}`}>
               {ICONS[k.id]}
               <span className="max-w-full truncate">{k.label}</span>
@@ -174,20 +176,20 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
       </div>
 
       {list.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Ajustes locales de la foto">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('tools.mask.listLabel')}>
           {list.map((m, i) => (
             <span key={m.id} className={cn('inline-flex h-8 items-center overflow-hidden rounded-full text-xs font-medium transition-colors', m.id === selected ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground')}>
               <button type="button" className="h-8 pl-3 pr-1.5 hover:opacity-80" aria-pressed={m.id === selected} onClick={() => setSelected(m.id)} data-testid={`mask-chip-${m.id}`}>
                 {maskLabel(m, i)}
               </button>
-              <button type="button" className="grid size-8 place-items-center hover:opacity-80" aria-label={`Quitar ${maskLabel(m, i)}`} onClick={() => onCommit(removeMask(list, m.id))}>
+              <button type="button" className="grid size-8 place-items-center hover:opacity-80" aria-label={t('tools.mask.removeItem', { name: maskLabel(m, i) })} onClick={() => onCommit(removeMask(list, m.id))}>
                 <X className="size-3.5" />
               </button>
             </span>
           ))}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">Cambia solo una parte de la foto: el cielo, una cara, una esquina oscura. Hasta 8 por foto.</p>
+        <p className="text-xs text-muted-foreground">{t('tools.mask.intro')}</p>
       )}
 
       {current && thumb ? (
@@ -207,38 +209,38 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
           </DevelopPicture>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant={showMask ? 'primary' : 'secondary'} className="h-9 px-3" aria-pressed={showMask} onClick={() => setShowMask((s) => !s)} data-testid="mask-overlay">
-              {showMask ? <Eye /> : <EyeOff />} Ver máscara
+              {showMask ? <Eye /> : <EyeOff />} {t('tools.mask.show')}
             </Button>
             {current.kind !== 'brush' ? (
               <Button variant={current.invert ? 'primary' : 'secondary'} className="h-9 px-3" aria-pressed={!!current.invert} onClick={() => commitCurrent({ invert: !current.invert })}>
-                Invertir
+                {t('tools.mask.invert')}
               </Button>
             ) : (
               <Button variant="secondary" className="h-9 px-3" disabled={(current.strokes?.length ?? 0) === 0} onClick={() => onCommit(undoStroke(list, current.id))}>
-                <Undo2 /> Deshacer trazo
+                <Undo2 /> {t('tools.mask.undoStroke')}
               </Button>
             )}
             <Button variant={current.enabled === false ? 'primary' : 'ghost'} className="ml-auto h-9 px-3" aria-pressed={current.enabled === false} onClick={() => commitCurrent({ enabled: current.enabled === false })}>
-              {current.enabled === false ? 'Activar' : 'Desactivar'}
+              {current.enabled === false ? t('tools.mask.enable') : t('tools.mask.disable')}
             </Button>
           </div>
 
           {current.kind === 'brush' ? (
             <div className="space-y-1">
-              <Segmented<'paint' | 'erase'> label="Herramienta del pincel" value={tool.erase ? 'erase' : 'paint'} onChange={(v) => setTool((t) => ({ ...t, erase: v === 'erase' }))} options={[{ value: 'paint', label: 'Pintar' }, { value: 'erase', label: 'Borrar' }]} fill />
-              <SliderRow label="Tamaño" value={tool.size} min={0.02} max={0.5} step={0.01} zero={0.12} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((t) => ({ ...t, size: v }))} onCommit={(v) => setTool((t) => ({ ...t, size: v }))} />
-              <SliderRow label="Suavizado" value={tool.feather} min={0} max={1} step={0.02} zero={0.6} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((t) => ({ ...t, feather: v }))} onCommit={(v) => setTool((t) => ({ ...t, feather: v }))} />
-              <SliderRow label="Flujo" value={tool.flow} min={0.05} max={1} step={0.05} zero={1} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((t) => ({ ...t, flow: v }))} onCommit={(v) => setTool((t) => ({ ...t, flow: v }))} />
+              <Segmented<'paint' | 'erase'> label={t('tools.mask.brushTool')} value={tool.erase ? 'erase' : 'paint'} onChange={(v) => setTool((o) => ({ ...o, erase: v === 'erase' }))} options={[{ value: 'paint', label: t('tools.mask.paint') }, { value: 'erase', label: t('tools.mask.erase') }]} fill />
+              <SliderRow label={t('tools.mask.size')} value={tool.size} min={0.02} max={0.5} step={0.01} zero={0.12} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((o) => ({ ...o, size: v }))} onCommit={(v) => setTool((o) => ({ ...o, size: v }))} />
+              <SliderRow label={t('tools.mask.feather')} value={tool.feather} min={0} max={1} step={0.02} zero={0.6} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((o) => ({ ...o, feather: v }))} onCommit={(v) => setTool((o) => ({ ...o, feather: v }))} />
+              <SliderRow label={t('tools.mask.flow')} value={tool.flow} min={0.05} max={1} step={0.05} zero={1} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => setTool((o) => ({ ...o, flow: v }))} onCommit={(v) => setTool((o) => ({ ...o, flow: v }))} />
             </div>
           ) : null}
           {current.kind === 'radial' ? (
             <div className="space-y-1">
-              <SliderRow label="Suavizado" value={current.feather ?? 0.5} min={0} max={1} step={0.02} zero={0.5} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => live(updateMask(work.current, current.id, { feather: v }))} onCommit={(v) => commitCurrent({ feather: v })} />
-              <SliderRow label="Giro" value={current.angle ?? 0} min={-90} max={90} step={1} format={(v) => `${Math.round(v)}°`} onLive={(v) => live(updateMask(work.current, current.id, { angle: v }))} onCommit={(v) => commitCurrent({ angle: v })} />
+              <SliderRow label={t('tools.mask.feather')} value={current.feather ?? 0.5} min={0} max={1} step={0.02} zero={0.5} format={(v) => `${Math.round(v * 100)}`} onLive={(v) => live(updateMask(work.current, current.id, { feather: v }))} onCommit={(v) => commitCurrent({ feather: v })} />
+              <SliderRow label={t('tools.mask.angle')} value={current.angle ?? 0} min={-90} max={90} step={1} format={(v) => `${Math.round(v)}°`} onLive={(v) => live(updateMask(work.current, current.id, { angle: v }))} onCommit={(v) => commitCurrent({ angle: v })} />
             </div>
           ) : null}
 
-          <div className="space-y-1 border-t border-border pt-3" aria-label={`Ajustes de ${maskLabel(current, index)}`}>
+          <div className="space-y-1 border-t border-border pt-3" aria-label={t('tools.mask.adjustmentsOf', { name: maskLabel(current, index) })}>
             {MASK_SLIDERS.map((s) => (
               <SliderRow key={s.key} label={s.label} value={current.adjust?.[s.key] ?? 0} min={s.min} max={s.max} step={s.step} format={(v) => `${v > 0 && s.min < 0 ? '+' : ''}${Math.round(s.key === 'exposure' ? v * 50 : v * 100)}`} onLive={(v) => live(setMaskAdjust(work.current, current.id, s.key, v))} onCommit={(v) => onCommit(setMaskAdjust(list, current.id, s.key, v))} />
             ))}

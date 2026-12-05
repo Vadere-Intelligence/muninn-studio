@@ -1,3 +1,4 @@
+import { t } from './i18n';
 // How long an export, a disc, a burn or a clean-up will take: a heuristic first, then what this computer measured on its own earlier jobs.
 
 export type JobKind = 'film' | 'disc' | 'burn' | 'clean';
@@ -154,7 +155,7 @@ export function addMeasurement(measurements: Measurement[], input: EstimateInput
 /** «25 min», «1 h 20 min», «menos de un minuto». */
 export function durationText(seconds: number): string {
   if (seconds < 45) {
-    return 'menos de un minuto';
+    return t('tools.estimate.underMinute');
   }
   let minutes = Math.round(seconds / 60);
   if (minutes >= 10) {
@@ -171,10 +172,10 @@ export function durationText(seconds: number): string {
 /** «Tardará aprox. 25 min» until this computer has measured a job like it, «Tardará unos 25 min» after. */
 export function timeText(e: TimeEstimate): string {
   const text = durationText(e.seconds);
-  if (text === 'menos de un minuto') {
-    return 'Tardará menos de un minuto';
+  if (e.seconds < 45) {
+    return t('tools.estimate.lessThanMinute');
   }
-  return `Tardará ${e.approx ? 'aprox.' : 'unos'} ${text}`;
+  return t(e.approx ? 'tools.estimate.approx' : 'tools.estimate.about', { time: text });
 }
 
 /** The sum of several estimates, «aprox.» when any of them is. */

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
+import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 
@@ -46,6 +47,7 @@ const MAX_ZOOM = 12;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; source: string; spots: RedEyeSpot[]; eyes: EyeCandidate[]; onDone: (spots: RedEyeSpot[]) => void }): React.JSX.Element {
+  const { t, f: fmt } = useT();
   const [url, setUrl] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1.5);
   const [past, setPast] = useState<RedEyeSpot[][]>([]);
@@ -197,11 +199,11 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
   };
 
   const suggested = useMemo(() => eyes.filter((e) => e.red).map((e) => ({ x: e.x, y: e.y, r: e.r })), [eyes]);
-  const sizeText = `${Math.round(radius * 1000) / 10}`.replace('.', ',');
+  const sizeText = fmt.number(Math.round(radius * 1000) / 10, 1);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Marcar ojos rojos" description="Haz clic en cada pupila roja. Con la rueda te acercas; arrastra para moverte." className="w-[min(960px,calc(100vw-48px))] p-6" data-testid="redeye-editor">
+      <DialogContent title={t('tools.redEye.title')} description={t('tools.redEye.description')} className="w-[min(960px,calc(100vw-48px))] p-6" data-testid="redeye-editor">
         <div className="flex flex-col gap-3">
           <div
             ref={stage}
@@ -215,7 +217,7 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
           >
             <div className="absolute inset-0 grid place-items-center">
               <div ref={picture} className="relative" style={{ width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
-                {url ? <img src={url} alt="La foto" draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : null}
+                {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : null}
                 {eyes.map((e, i) => (
                   <span
                     key={`eye${i}`}
@@ -233,47 +235,47 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
                 ))}
               </div>
             </div>
-            {!url ? <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Cargando la foto…</p> : null}
+            {!url ? <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.redEye.loading')}</p> : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Tip label="Acercar">
-              <Button variant="secondary" size="icon" className="size-9" aria-label="Acercar" onClick={() => zoomTo(zoom * 1.6)}>
+            <Tip label={t('tools.redEye.zoomIn')}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('tools.redEye.zoomIn')} onClick={() => zoomTo(zoom * 1.6)}>
                 <Plus />
               </Button>
             </Tip>
-            <Tip label="Alejar">
-              <Button variant="secondary" size="icon" className="size-9" aria-label="Alejar" onClick={() => zoomTo(zoom / 1.6)}>
+            <Tip label={t('tools.redEye.zoomOut')}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('tools.redEye.zoomOut')} onClick={() => zoomTo(zoom / 1.6)}>
                 <Minus />
               </Button>
             </Tip>
             <Button variant="ghost" className="h-9 px-3" onClick={() => zoomTo(1)} disabled={zoom === 1}>
-              Ver entera
+              {t('tools.redEye.fit')}
             </Button>
             <span className="w-12 text-xs tabular text-muted-foreground">{Math.round(zoom * 100)} %</span>
             <div className="ml-auto grid w-64 grid-cols-[3.5rem_1fr_2rem] items-center gap-2">
-              <span className="text-sm text-muted-foreground">Tamaño</span>
-              <Slider aria-label="Tamaño de la marca" min={0.004} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
+              <span className="text-sm text-muted-foreground">{t('tools.redEye.size')}</span>
+              <Slider aria-label={t('tools.redEye.sizeLabel')} min={0.004} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
               <span className="text-right text-xs tabular">{sizeText}</span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" className="h-9 px-3" onClick={undo} disabled={past.length === 0} data-testid="redeye-undo">
-              <Undo2 /> Deshacer
+              <Undo2 /> {t('common.undo')}
             </Button>
             <Button variant="secondary" className="h-9 px-3" onClick={redo} disabled={future.length === 0}>
-              <Redo2 /> Rehacer
+              <Redo2 /> {t('common.redo')}
             </Button>
             <Button variant="ghost" className="h-9 px-3" onClick={() => change(suggested.slice(0, MAX_SPOTS))} disabled={suggested.length === 0}>
-              <Scan /> Usar los detectados
+              <Scan /> {t('tools.redEye.useDetected')}
             </Button>
             <Button variant="ghost" className="h-9 px-3" onClick={() => change([])} disabled={marks.length === 0}>
-              Quitar todas
+              {t('tools.redEye.clearAll')}
             </Button>
-            <span className="ml-auto text-sm text-muted-foreground">{marks.length === 0 ? 'Sin marcas' : marks.length === 1 ? '1 marca' : `${marks.length} marcas`}</span>
+            <span className="ml-auto text-sm text-muted-foreground">{marks.length === 0 ? t('tools.redEye.noMarks') : t('tools.redEye.marks', { count: marks.length })}</span>
             <Button variant="secondary" className="h-9" onClick={() => onOpenChange(false)}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
             <Button
               className="h-9"
@@ -283,7 +285,7 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
               }}
               data-testid="redeye-done"
             >
-              Listo
+              {t('tools.redEye.done')}
             </Button>
           </div>
         </div>

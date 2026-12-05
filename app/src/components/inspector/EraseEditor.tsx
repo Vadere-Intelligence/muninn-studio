@@ -8,6 +8,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
+import { f, t, useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 
@@ -37,7 +38,7 @@ export function suggestHigh(coverage: number, high: boolean | undefined): boolea
 }
 
 /** "35 %" for a 0..1 fraction. */
-export const percentText = (f: number): string => `${Math.round(Math.min(1, Math.max(0, f)) * 100)} %`;
+export const percentText = (v: number): string => f.percent(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100, 0);
 
 interface Selection {
   points: ErasePoint[];
@@ -61,11 +62,11 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** Warning text for a selection, or null when its size is fine. */
 export function coverageWarning(coverage: number): string | null {
-  return coverage > BIG_MASK ? 'Es una zona grande; puede que no quede natural.' : null;
+  return coverage > BIG_MASK ? t('tools.erase.big') : null;
 }
 
 /** Seconds as the interface shows them: "3,4 s". */
-export const secondsText = (s: number): string => `${(Math.round(s * 10) / 10).toString().replace('.', ',')} s`;
+export const secondsText = (s: number): string => t('common.seconds_short', { value: f.number(Math.round(s * 10) / 10, 1) });
 
 export function newRemovalId(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -89,6 +90,7 @@ export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'heig
 
 /** "Borrar objetos": the list of removals of the photo and the editor that makes a new one (click, box or brush, then fill). */
 export function EraseEditor({ source, ops, onChange }: { source: string; ops: EraseOp[]; onChange: (ops: EraseOp[] | null) => void }): React.JSX.Element {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<EraseInfo | null>(null);
   useEffect(() => {
@@ -101,17 +103,17 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
   const set = (next: EraseOp[]): void => onChange(next.length > 0 ? next : null);
   return (
     <div className="space-y-3" data-testid="erase-panel">
-      {info && !info.fill ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el modelo para borrar objetos en este equipo. Está en Ajustes, en la comprobación del sistema.</p> : null}
-      {info?.fill && !info.select ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el modelo para elegir objetos con un clic: puedes marcarlos con el pincel.</p> : null}
+      {info && !info.fill ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.erase.noModel')}</p> : null}
+      {info?.fill && !info.select ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.erase.noSelectModel')}</p> : null}
       {ops.length > 0 ? (
         <ul className="space-y-1.5" data-testid="erase-list">
           {ops.map((o, i) => (
             <li key={o.id} className="flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5 text-sm">
               <label className="flex flex-1 items-center gap-2">
                 <input type="checkbox" checked={o.enabled !== false} onChange={(e) => set(ops.map((x) => (x.id === o.id ? { ...x, enabled: e.target.checked ? null : false } : x)))} />
-                <span>Objeto {i + 1}</span>
+                <span>{t('tools.erase.object', { n: i + 1 })}</span>
               </label>
-              <Button variant="ghost" size="icon" className="size-7" aria-label={`Quitar el borrado ${i + 1}`} onClick={() => set(ops.filter((x) => x.id !== o.id))}>
+              <Button variant="ghost" size="icon" className="size-7" aria-label={t('tools.erase.removeErase', { n: i + 1 })} onClick={() => set(ops.filter((x) => x.id !== o.id))}>
                 <Trash2 />
               </Button>
             </li>
@@ -119,7 +121,7 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
         </ul>
       ) : null}
       <Button variant="secondary" className="h-9 w-full" disabled={!info?.fill} onClick={() => setOpen(true)} data-testid="erase-open">
-        <Eraser /> {ops.length > 0 ? 'Borrar otro objeto' : 'Borrar objetos'}
+        <Eraser /> {ops.length > 0 ? t('tools.erase.eraseAnother') : t('tools.erase.eraseObjects')}
       </Button>
       {open ? <EraseDialog source={source} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(op) => set([...ops, op])} /> : null}
     </div>
@@ -127,6 +129,7 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
 }
 
 function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (op: EraseOp) => void }): React.JSX.Element {
+  const { t } = useT();
   const canPick = info?.select ?? false;
   const [url, setUrl] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -328,27 +331,27 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const hasSelectionNow = hasSelection;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Borrar objetos" description="Quita personas, coches u objetos que sobran de la foto." className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
+      <DialogContent title={t('tools.erase.eraseObjects')} description={t('tools.erase.description')} className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" data-testid="erase-hint">
-            {mode === 'pick' ? 'Haz clic en lo que quieras quitar. Con Alt (o clic derecho) quitas algo de la selección; arrastra para dibujar un recuadro.' : mode === 'brush' ? 'Pinta encima de lo que quieras quitar.' : 'Pinta para quitar zonas de la selección.'}
+            {mode === 'pick' ? t('tools.erase.hintPick') : mode === 'brush' ? t('tools.erase.hintBrush') : t('tools.erase.hintRub')}
           </p>
           {pair ? (
             <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(52vh, 500px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
-              <BeforeAfter before={pair.before} after={pair.after} afterLabel="Sin el objeto" />
+              <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
               <p className="text-xs text-muted-foreground" data-testid="erase-result">
-                Hecho{pair.seconds > 0 ? ` en ${secondsText(pair.seconds)}` : ''}. Se aplica igual al exportar.
+                {t('tools.erase.result', { time: pair.seconds > 0 ? t('tools.erase.resultTime', { time: secondsText(pair.seconds) }) : '' })}
               </p>
               {variants.length > 1 ? (
-                <div className="flex items-center gap-2" data-testid="erase-variants" role="radiogroup" aria-label="Variantes">
-                  <span className="text-xs text-muted-foreground">Elige la que mejor quede:</span>
+                <div className="flex items-center gap-2" data-testid="erase-variants" role="radiogroup" aria-label={t('tools.erase.variants')}>
+                  <span className="text-xs text-muted-foreground">{t('tools.erase.chooseVariant')}</span>
                   {variants.map((v, i) => (
                     <button
                       key={v.seed}
                       type="button"
                       role="radio"
                       aria-checked={v.seed === seed}
-                      aria-label={`Variante ${i + 1}`}
+                      aria-label={t('tools.erase.variant', { n: i + 1 })}
                       className={`h-14 overflow-hidden rounded-md ring-2 ${v.seed === seed ? 'ring-accent' : 'ring-border'}`}
                       onClick={() => pickVariant(v)}
                       data-testid={`erase-variant-${i}`}
@@ -372,7 +375,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 onContextMenu={(e) => e.preventDefault()}
                 data-testid="erase-stage"
               >
-                {url ? <img src={url} alt="La foto" draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Cargando la foto…</p>}
+                {url ? <img src={url} alt={t('tools.erase.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.erase.loading')}</p>}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
                 {sel.points.map((p, i) => (
                   <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
@@ -386,7 +389,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               </div>
               {busy ? (
                 <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-progress">
-                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? `Quitando el objeto en calidad alta… ${percentText(fraction)}` : 'Quitando el objeto…') : 'Buscando el objeto…'} {secondsText(elapsed)}
+                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? t('tools.erase.removingHigh', { percent: percentText(fraction) }) : t('tools.erase.removing')) : t('tools.erase.finding')} {secondsText(elapsed)}
                 </span>
               ) : null}
             </div>
@@ -402,37 +405,37 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
           {!pair ? (
             <div className="flex flex-wrap items-center gap-3">
               <Segmented<Mode>
-                label="Herramienta"
+                label={t('tools.erase.tool')}
                 value={mode}
                 onChange={setMode}
                 options={[
-                  ...(canPick ? [{ value: 'pick' as Mode, label: 'Elegir' }] : []),
-                  { value: 'brush', label: 'Pincel' },
-                  { value: 'rub', label: 'Goma' },
+                  ...(canPick ? [{ value: 'pick' as Mode, label: t('tools.erase.toolPick') }] : []),
+                  { value: 'brush', label: t('tools.erase.toolBrush') },
+                  { value: 'rub', label: t('tools.erase.toolRub') },
                 ]}
               />
               {mode !== 'pick' ? (
                 <div className="grid w-56 grid-cols-[3.5rem_1fr] items-center gap-2">
-                  <span className="text-sm text-muted-foreground">Tamaño</span>
-                  <Slider aria-label="Tamaño del pincel" min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
+                  <span className="text-sm text-muted-foreground">{t('tools.erase.size')}</span>
+                  <Slider aria-label={t('tools.erase.brushSize')} min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
                 </div>
               ) : null}
               <div className="ml-auto grid w-64 grid-cols-[4rem_1fr_2rem] items-center gap-2">
-                <span className="text-sm text-muted-foreground">Margen</span>
-                <Slider aria-label="Margen alrededor del objeto" min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
+                <span className="text-sm text-muted-foreground">{t('tools.erase.margin')}</span>
+                <Slider aria-label={t('tools.erase.marginLabel')} min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
                 <span className="text-right text-xs tabular">{grow}</span>
               </div>
               {info?.high && hasSelectionNow ? (
                 <Segmented<Quality>
-                  label="Calidad"
+                  label={t('tools.erase.quality')}
                   value={quality}
                   onChange={(q) => {
                     touchedQuality.current = true;
                     setQuality(q);
                   }}
                   options={[
-                    { value: 'standard', label: 'Estándar' },
-                    { value: 'high', label: 'Alta (más lento)' },
+                    { value: 'standard', label: t('tools.erase.qualityStandard') },
+                    { value: 'high', label: t('tools.erase.qualityHigh') },
                   ]}
                 />
               ) : null}
@@ -441,31 +444,31 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" className="h-9 px-3" onClick={undo} disabled={past.length === 0 || busy === 'fill'} data-testid="erase-undo">
-              <Undo2 /> Deshacer
+              <Undo2 /> {t('common.undo')}
             </Button>
             <Button variant="secondary" className="h-9 px-3" onClick={redo} disabled={future.length === 0 || busy === 'fill'}>
-              <Redo2 /> Rehacer
+              <Redo2 /> {t('common.redo')}
             </Button>
             <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!hasSelection && sel.strokes.length === 0}>
-              Empezar de nuevo
+              {t('tools.erase.startAgain')}
             </Button>
             {pair ? (
               <Button variant="ghost" className="h-9 px-3" onClick={() => setPair(null)}>
-                <MousePointerClick /> Volver a la selección
+                <MousePointerClick /> {t('tools.erase.backToSelection')}
               </Button>
             ) : null}
             <span className="ml-auto" />
             {busy === 'fill' ? (
               <Button variant="secondary" className="h-9" onClick={() => running.current?.cancel()} disabled={!running.current} data-testid="erase-cancel">
-                Parar
+                {t('tools.erase.stop')}
               </Button>
             ) : null}
             <Button variant="secondary" className="h-9" onClick={onClose}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
             {!pair ? (
               <Button className="h-9" onClick={() => void fill()} disabled={!hasSelection || busy !== null} data-testid="erase-run">
-                {busy === 'fill' ? <Loader2 className="animate-spin" /> : <Paintbrush />} Quitar
+                {busy === 'fill' ? <Loader2 className="animate-spin" /> : <Paintbrush />} {t('tools.erase.remove')}
               </Button>
             ) : (
               <Button
@@ -478,7 +481,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 }}
                 data-testid="erase-apply"
               >
-                Aplicar
+                {t('tools.erase.apply')}
               </Button>
             )}
           </div>

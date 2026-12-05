@@ -1,11 +1,32 @@
 import { sourceRate } from './clipSpeed';
+import { t } from './i18n';
 import type { Clip, FaceBlurScope, FaceBlurSpec, FaceBlurStyle, FaceKey, FaceTrackData, Project } from './types';
 
 export const DEFAULT_FACE_BLUR: FaceBlurSpec = { enabled: true, style: 'blur', strength: 0.8, margin: 0.3, scope: 'all', people: [], removed: [], manual: [], analysis: null };
 
-export const STYLE_LABELS: Record<FaceBlurStyle, string> = { blur: 'Desenfoque', pixelate: 'Pixelado', block: 'Bloque' };
+export const STYLE_LABELS: Record<FaceBlurStyle, string> = {
+  get blur() {
+    return t('tools.faceBlur.styleBlur');
+  },
+  get pixelate() {
+    return t('tools.faceBlur.stylePixelate');
+  },
+  get block() {
+    return t('tools.faceBlur.styleBlock');
+  },
+};
 
-export const SCOPE_LABELS: Record<FaceBlurScope, string> = { all: 'Todas', only: 'Solo estas', except: 'Todas menos estas' };
+export const SCOPE_LABELS: Record<FaceBlurScope, string> = {
+  get all() {
+    return t('tools.faceBlur.scopeAll');
+  },
+  get only() {
+    return t('tools.faceBlur.scopeOnly');
+  },
+  get except() {
+    return t('tools.faceBlur.scopeExcept');
+  },
+};
 
 /** The spec a scene has, or the defaults for a scene that has none yet. */
 export function specOf(clip: Pick<Clip, 'faceBlur'>): FaceBlurSpec {

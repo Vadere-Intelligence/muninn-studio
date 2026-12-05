@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Clip, Project, VideoEraseOp } from '../src/lib/types';
 import { isDefaultEdit, setVideoEdit } from '../src/lib/video';
-import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, LARGE_WARNING, removalLabel, trackWarning, withKey } from '../src/lib/videoErase';
+import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, removalLabel, trackWarning, withKey } from '../src/lib/videoErase';
 
 const key = (t: number, mask = '0,10,0') => ({ t, maskWidth: 10, maskHeight: 1, mask });
 const op = (over: Partial<VideoEraseOp> = {}): VideoEraseOp => ({ id: 'a', start: 2, end: 8, keys: [key(3)], ...over });
@@ -42,8 +42,7 @@ describe('video removal helpers', () => {
 
   it('warns when the object is large for most of the clip', () => {
     expect(trackWarning(0.2)).toBeNull();
-    expect(trackWarning(0.5)).toBe(LARGE_WARNING);
-    expect(LARGE_WARNING).toContain('No hay fondo que recuperar');
+    expect(trackWarning(0.5)).toBe('No hay fondo que recuperar; puede no quedar natural.');
   });
 
   it('labels removals by their range', () => {

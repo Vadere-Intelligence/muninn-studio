@@ -1,13 +1,12 @@
 import { editOf, speedOf } from './clipSpeed';
+import { t } from './i18n';
 import type { Clip, VideoEraseKey, VideoEraseOp } from './types';
 
 /** Share of the frame above which the object is "large" (same number as `VideoEraseSettings.LargeCoverage` on the server). */
 export const LARGE_COVERAGE = 0.3;
 /** The share of the frames that must be large for the warning (same rule as the server's `warning`). */
 export const LARGE_SHARE = 0.5;
-export const LARGE_WARNING = 'No hay fondo que recuperar; puede no quedar natural.';
-/** The licence line shown wherever the feature is offered. */
-export const LICENCE_NOTE = 'Uso no comercial';
+/** The licence line shown wherever the feature is offered: `t('tools.videoErase.licenceNote')`; the warning for a large object: `t('tools.videoErase.largeWarning')`. */
 
 /** The part of the source file a clip shows, in source seconds. */
 export function clipWindow(clip: Pick<Clip, 'in' | 'duration' | 'video' | 'speed' | 'freeze' | 'stabilize'>): { start: number; end: number } {
@@ -54,7 +53,7 @@ export function etaText(seconds: number | null | undefined): string {
   }
   const s = Math.max(0, Math.round(seconds));
   if (s < 5) {
-    return 'unos segundos';
+    return t('tools.videoErase.fewSeconds');
   }
   if (s < 60) {
     return `${s} s`;
@@ -65,13 +64,13 @@ export function etaText(seconds: number | null | undefined): string {
 
 /** Warning for the followed object: it covers a large part of the frame for most of the clip, so there is no background to recover. */
 export function trackWarning(largeShare: number): string | null {
-  return largeShare >= LARGE_SHARE ? LARGE_WARNING : null;
+  return largeShare >= LARGE_SHARE ? t('tools.videoErase.largeWarning') : null;
 }
 
 /** Short name of a removal for the list: "Objeto 2 · 0:03 a 0:07". */
 export function removalLabel(op: VideoEraseOp, index: number): string {
   const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-  return `Objeto ${index + 1} · ${clock(op.start)} a ${clock(op.end)}`;
+  return t('tools.videoErase.label', { n: index + 1, from: clock(op.start), to: clock(op.end) });
 }
 
 export function newVideoEraseId(): string {

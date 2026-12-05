@@ -6,6 +6,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { seconds1, visibleSeconds } from '@/lib/edit';
+import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { errorMessage, fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { sampleKeyframes, sourceOffset, sourceSecond, type TrackSpec } from '@/lib/track';
@@ -42,6 +43,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** A still of the video where the user draws a box around the object (or, to correct, clicks where it is). */
 export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, clipStarts, time, track, onTracked, onFixed }: TrackDialogProps): React.JSX.Element {
+  const { t } = useT();
   const videos = film.tracks.visual.filter((c) => c.kind === 'video');
   const [chosen, setChosen] = useState(clipId);
   const clip = videos.find((c) => c.id === chosen) ?? videos[0];
@@ -104,8 +106,8 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
   if (!clip) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent title="Seguir un objeto" description="Hace falta un vídeo en la película.">
-          <p className="text-sm text-muted-foreground">Para seguir un objeto tiene que haber un vídeo en la película.</p>
+        <DialogContent title={t('tools.track.dialogTitle')} description={t('tools.track.dialogNeedVideo')}>
+          <p className="text-sm text-muted-foreground">{t('tools.track.dialogNeedVideoBody')}</p>
         </DialogContent>
       </Dialog>
     );
@@ -180,8 +182,8 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
   };
 
   const aspect = clip.sourceWidth > 0 && clip.sourceHeight > 0 ? clip.sourceWidth / clip.sourceHeight : 16 / 9;
-  const title = mode === 'draw' ? 'Seguir un objeto' : 'Corregir el seguimiento';
-  const description = mode === 'draw' ? 'Dibuja un cuadro alrededor de lo que quieres seguir. Lo demás se queda pegado a ello.' : 'Pon la marca donde está el objeto en este momento.';
+  const title = mode === 'draw' ? t('tools.track.dialogTitle') : t('tools.track.fixTitle');
+  const description = mode === 'draw' ? t('tools.track.drawDescription') : t('tools.track.fixDescription');
 
   return (
     <Dialog
@@ -197,9 +199,9 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
         <div className="space-y-4">
           {videos.length > 1 && mode === 'draw' ? (
             <div className="flex items-center justify-between gap-3 text-sm">
-              <span>Vídeo</span>
+              <span>{t('tools.track.video')}</span>
               <Select<string>
-                label="Vídeo"
+                label={t('tools.track.video')}
                 value={clip.id}
                 disabled={busy}
                 onChange={(id) => {
@@ -208,31 +210,31 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
                   setBox(null);
                 }}
                 className="min-w-0 flex-1"
-                options={videos.map((v) => ({ value: v.id, label: `Escena ${film.tracks.visual.indexOf(v) + 1} · ${v.source.split('/').pop()}` }))}
+                options={videos.map((v) => ({ value: v.id, label: t('tools.track.sceneOption', { n: film.tracks.visual.indexOf(v) + 1, file: v.source.split('/').pop() ?? '' }) }))}
               />
             </div>
           ) : null}
           <div className="mx-auto w-full overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, maxHeight: '52vh' }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }}>
-              {frame ? <img src={fileUrl(frame)} alt="Un momento del vídeo" draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
+              {frame ? <img src={fileUrl(frame)} alt={t('tools.track.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
               {mode === 'draw' && box ? <div className={cn('pointer-events-none absolute rounded-md border-2 border-accent bg-accent/15', busy && 'animate-pulse')} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }} /> : null}
               {mode === 'fix' && point ? (
                 <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-accent drop-shadow" style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}>
                   <Crosshair className="size-9" strokeWidth={1.75} />
                 </div>
               ) : null}
-              {mode === 'draw' && !box ? <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-sm text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,.8)]">Arrastra sobre la imagen para dibujar el cuadro</p> : null}
+              {mode === 'draw' && !box ? <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-sm text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,.8)]">{t('tools.track.dragHint')}</p> : null}
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="w-28 shrink-0 text-sm text-muted-foreground">Momento del vídeo</span>
-            <Slider aria-label="Momento del vídeo" min={0} max={Math.max(0.2, length - 0.1)} step={0.05} value={[Math.min(local, Math.max(0.2, length - 0.1))]} disabled={busy} onValueChange={([v]) => setLocal(v ?? 0)} />
-            <span className="w-14 shrink-0 text-right text-sm tabular text-muted-foreground">{seconds1(local)} s</span>
+            <span className="w-28 shrink-0 text-sm text-muted-foreground">{t('tools.track.moment')}</span>
+            <Slider aria-label={t('tools.track.moment')} min={0} max={Math.max(0.2, length - 0.1)} step={0.05} value={[Math.min(local, Math.max(0.2, length - 0.1))]} disabled={busy} onValueChange={([v]) => setLocal(v ?? 0)} />
+            <span className="w-14 shrink-0 text-right text-sm tabular text-muted-foreground">{t('common.seconds_short', { value: seconds1(local) })}</span>
           </div>
-          <p className="text-xs text-muted-foreground">{mode === 'draw' ? 'Elige un momento en que se vea bien el objeto. Muninn lo sigue hacia delante y hacia atrás.' : 'Si el objeto se escapa, corrige un punto y Muninn lo vuelve a seguir desde ahí.'}</p>
+          <p className="text-xs text-muted-foreground">{mode === 'draw' ? t('tools.track.drawHelp') : t('tools.track.fixHelp')}</p>
           {error ? (
             <p role="alert" className="text-sm text-destructive">
-              No se ha podido seguir el objeto. {error}
+              {t('tools.track.failed', { message: error })}
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
@@ -243,15 +245,15 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
                 onOpenChange(false);
               }}
             >
-              Cancelar
+              {t('common.cancel')}
             </Button>
             {mode === 'draw' ? (
               <Button variant="primary" disabled={!box || busy} onClick={() => void run()}>
-                {busy ? <Loader2 className="animate-spin" /> : <Crosshair />} {busy ? 'Siguiendo…' : 'Seguir'}
+                {busy ? <Loader2 className="animate-spin" /> : <Crosshair />} {busy ? t('tools.track.tracking') : t('tools.track.track')}
               </Button>
             ) : (
               <Button variant="primary" disabled={!point} onClick={fix}>
-                Corregir aquí
+                {t('tools.track.fixHere')}
               </Button>
             )}
           </div>

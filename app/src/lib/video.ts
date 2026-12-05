@@ -1,5 +1,6 @@
 import { editOf, isFrozen, MAX_SPEED, MIN_SPEED, rampOf, speedOf, type SpeedKey } from './clipSpeed';
 import { mapClip, MIN_PIECE } from './edit';
+import { f, t } from './i18n';
 import type { Clip, Project, VideoEdit } from './types';
 
 export { editOf, isFrozen, MAX_SPEED, MIN_SPEED, rampOf, speedOf };
@@ -60,14 +61,14 @@ export interface SpeedName {
 }
 
 export function speedName(speed: number): SpeedName {
-  const factor = `${Number(speed.toFixed(2)).toString().replace('.', ',')}×`;
+  const factor = `${f.number(Number(speed.toFixed(2)), 2)}×`;
   if (speed < 0.995) {
-    return { name: 'Cámara lenta', factor };
+    return { name: t('tools.speed.slow'), factor };
   }
   if (speed <= 1.005) {
-    return { name: 'Velocidad normal', factor: '' };
+    return { name: t('tools.speed.normal'), factor: '' };
   }
-  return { name: speed >= 8 ? 'Time-lapse' : 'Rápida', factor };
+  return { name: speed >= 8 ? t('tools.speed.timelapse') : t('tools.speed.fast'), factor };
 }
 
 /** True when the sound of the clip is dropped at this speed. */
@@ -99,10 +100,15 @@ export function turned(current: number | undefined, quarters: 1 | -1): 0 | 90 | 
 // ---- speed ramps ----
 
 export const RAMP_PRESETS = [
-  { id: 'end', label: 'Acelerar al final', keys: [{ at: 0, speed: 1 }, { at: 0.6, speed: 1 }, { at: 1, speed: 4 }] },
-  { id: 'centre', label: 'Cámara lenta en el centro', keys: [{ at: 0, speed: 1 }, { at: 0.4, speed: 0.3 }, { at: 0.6, speed: 0.3 }, { at: 1, speed: 1 }] },
-  { id: 'smooth', label: 'Rampa suave', keys: [{ at: 0, speed: 0.5 }, { at: 0.5, speed: 1 }, { at: 1, speed: 2 }] },
-] as const satisfies readonly { id: string; label: string; keys: SpeedKey[] }[];
+  { id: 'end', keys: [{ at: 0, speed: 1 }, { at: 0.6, speed: 1 }, { at: 1, speed: 4 }] },
+  { id: 'centre', keys: [{ at: 0, speed: 1 }, { at: 0.4, speed: 0.3 }, { at: 0.6, speed: 0.3 }, { at: 1, speed: 1 }] },
+  { id: 'smooth', keys: [{ at: 0, speed: 0.5 }, { at: 0.5, speed: 1 }, { at: 1, speed: 2 }] },
+] as const satisfies readonly { id: string; keys: SpeedKey[] }[];
+
+/** The name of a ramp preset in the active language. */
+export function rampLabel(id: (typeof RAMP_PRESETS)[number]['id']): string {
+  return t(id === 'end' ? 'tools.ramp.end' : id === 'centre' ? 'tools.ramp.centre' : 'tools.ramp.smooth');
+}
 
 /** Which preset a ramp is (null for a hand-made one). */
 export function rampPresetOf(keys: SpeedKey[] | null | undefined): (typeof RAMP_PRESETS)[number]['id'] | null {

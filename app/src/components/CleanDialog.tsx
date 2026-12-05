@@ -15,6 +15,7 @@ import { useJobs, useKeepAwake } from '@/lib/jobs';
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
+import { useT } from '@/lib/i18n';
 import { PowerOption } from '@/components/PowerOption';
 
 type Stabilize = 'off' | 'soft' | 'normal' | 'strong';
@@ -64,6 +65,7 @@ function Row({ title, hint, children }: { title: string; hint: string; children:
 }
 
 function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked }): React.JSX.Element {
+  const { t } = useT();
   const jobs = useJobs();
   const [picked, setPicked] = useState<Picked | null>(initial ?? null);
   const [choice, setChoice] = useState<CleanChoice>(DEFAULT_CLEAN);
@@ -73,7 +75,7 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
   const running = phase.name === 'running';
   useKeepAwake('clean', running);
   useEffect(() => {
-    markBusy('clean', running ? 'Se está limpiando un archivo' : null);
+    markBusy('clean', running ? t('tools.clean.busy') : null);
     if (!running) {
       return;
     }
@@ -95,12 +97,12 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     try {
       const info = await rpc<{ kind: 'photo' | 'video' | 'audio'; duration: number }>('media.info', { path }).promise;
       if (info.kind === 'photo') {
-        toast.error('Eso es una foto', { description: 'Elige un archivo de audio o de vídeo.' });
+        toast.error(t('tools.clean.photoTitle'), { description: t('tools.clean.photoHint') });
         return;
       }
       setPicked({ path, video: info.kind === 'video', seconds: info.duration });
     } catch (e) {
-      toast.error('No se ha podido abrir ese archivo', { description: friendlyError(e) });
+      toast.error(t('tools.clean.openFailed'), { description: friendlyError(e) });
     }
   };
 
@@ -113,7 +115,7 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       return;
     }
     if (jobs.running) {
-      toast('La cola está trabajando', { description: 'Añade la limpieza a la cola y se hará después.' });
+      toast(t('tools.clean.queueBusy'), { description: t('tools.clean.queueBusyHint') });
       return;
     }
     const started = Date.now();
@@ -129,7 +131,7 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     } catch (e) {
       if (isCancelled(e)) {
         setPhase({ name: 'config' });
-        toast('Limpieza cancelada');
+        toast(t('tools.clean.cancelled'));
       } else {
         setPhase({ name: 'error', message: friendlyError(e) });
       }
@@ -140,8 +142,8 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     if (!params || !picked || !input) {
       return;
     }
-    jobs.enqueue({ kind: 'clean', title: `Limpiar ${baseName(picked.path)}`, detail: picked.video ? 'Vídeo · se guarda junto al original' : 'Audio · se guarda junto al original', method: 'media.clean', params, allow: [picked.path], input });
-    toast.success('Añadido a la cola', { action: { label: 'Ver la cola', onClick: () => jobs.setPanelOpen(true) } });
+    jobs.enqueue({ kind: 'clean', title: t('tools.clean.queueTitle', { name: baseName(picked.path) }), detail: picked.video ? t('tools.clean.queueDetailVideo') : t('tools.clean.queueDetailAudio'), method: 'media.clean', params, allow: [picked.path], input });
+    toast.success(t('tools.clean.queued'), { action: { label: t('tools.clean.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
 
@@ -151,19 +153,19 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       <PanelShell
         footer={
           <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            Cancelar
+            {t('common.cancel')}
           </Button>
         }
       >
         <div className="space-y-5">
           <div>
             <p className="font-medium" aria-live="polite">
-              {phase.stage === 'analysing' ? 'Mirando cómo se mueve la imagen…' : 'Limpiando el archivo…'}
+              {phase.stage === 'analysing' ? t('tools.clean.analysing') : t('tools.clean.cleaning')}
             </p>
             <p className="text-sm text-muted-foreground tabular">{Math.round(phase.fraction * 100)} %</p>
           </div>
-          <Progress value={phase.fraction} label="Progreso de la limpieza" />
-          <p className="text-xs text-muted-foreground tabular">{left ?? 'Calculando el tiempo que queda…'}</p>
+          <Progress value={phase.fraction} label={t('tools.clean.progressLabel')} />
+          <p className="text-xs text-muted-foreground tabular">{left ?? t('tools.clean.calculating')}</p>
         </div>
       </PanelShell>
     );
@@ -175,10 +177,10 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
         footer={
           <>
             <Button variant="secondary" onClick={() => window.muninn.showInFolder(phase.path)}>
-              <FolderOpen /> Mostrar en la carpeta
+              <FolderOpen /> {t('tools.clean.showInFolder')}
             </Button>
             <Button variant="primary" onClick={onClose}>
-              Cerrar
+              {t('common.close')}
             </Button>
           </>
         }
@@ -186,9 +188,9 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
         <div className="flex items-start gap-3" data-testid="clean-done">
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-accent-text" />
           <div className="min-w-0 text-sm">
-            <p className="font-medium">Archivo limpio</p>
+            <p className="font-medium">{t('tools.clean.doneTitle')}</p>
             <p className="select-text break-all text-muted-foreground">{baseName(phase.path)}</p>
-            <p className="text-muted-foreground">Ha tardado {clock(phase.seconds)}. El original sigue como estaba.</p>
+            <p className="text-muted-foreground">{t('tools.clean.doneBody', { time: clock(phase.seconds) })}</p>
           </div>
         </div>
       </PanelShell>
@@ -201,15 +203,15 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
         footer={
           <>
             <Button variant="ghost" onClick={onClose}>
-              Cerrar
+              {t('common.close')}
             </Button>
             <Button variant="secondary" onClick={() => setPhase({ name: 'config' })}>
-              Volver a intentarlo
+              {t('tools.clean.retry')}
             </Button>
           </>
         }
       >
-        <p className="select-text text-sm text-destructive">No se ha podido limpiar. {phase.message}</p>
+        <p className="select-text text-sm text-destructive">{t('tools.clean.failed', { message: phase.message })}</p>
       </PanelShell>
     );
   }
@@ -219,13 +221,13 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancelar
+            {t('common.cancel')}
           </Button>
           <Button variant="secondary" disabled={!ready} onClick={enqueue}>
-            Añadir a la cola
+            {t('tools.clean.addToQueue')}
           </Button>
           <Button variant="primary" disabled={!ready} onClick={() => void start()}>
-            Limpiar
+            {t('tools.clean.clean')}
           </Button>
         </>
       }
@@ -234,31 +236,31 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
         <button type="button" onClick={() => void pick()} className="flex w-full items-center gap-3 rounded-lg bg-raised px-3 py-3 text-left hover:bg-border" data-testid="clean-pick">
           {picked ? picked.video ? <FileVideo className="size-5 shrink-0 text-accent-text" /> : <FileAudio className="size-5 shrink-0 text-accent-text" /> : <Sparkles className="size-5 shrink-0 text-muted-foreground" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{picked ? baseName(picked.path) : 'Elegir un audio o un vídeo…'}</span>
-            <span className="block text-xs text-muted-foreground">{picked ? `${picked.video ? 'Vídeo' : 'Audio'} · ${clock(picked.seconds)} · pulsa para cambiarlo` : 'No hace falta tener una película hecha.'}</span>
+            <span className="block truncate text-sm font-medium">{picked ? baseName(picked.path) : t('tools.clean.pick')}</span>
+            <span className="block text-xs text-muted-foreground">{picked ? t('tools.clean.pickedHint', { kind: picked.video ? t('tools.clean.kindVideo') : t('tools.clean.kindAudio'), time: clock(picked.seconds) }) : t('tools.clean.noFilmNeeded')}</span>
           </span>
         </button>
         <div className="space-y-3">
-          <Row title="Quitar el ruido del audio" hint="Siseo, ventilador, zumbido de fondo.">
-            <Switch checked={choice.audioNoise} onCheckedChange={(v) => set('audioNoise', v)} aria-label="Quitar el ruido del audio" />
+          <Row title={t('tools.clean.audioNoise')} hint={t('tools.clean.audioNoiseHint')}>
+            <Switch checked={choice.audioNoise} onCheckedChange={(v) => set('audioNoise', v)} aria-label={t('tools.clean.audioNoise')} />
           </Row>
-          <Row title="Normalizar el volumen" hint="Deja el sonido a un volumen parejo y cómodo.">
-            <Switch checked={choice.normalize} onCheckedChange={(v) => set('normalize', v)} aria-label="Normalizar el volumen" />
+          <Row title={t('tools.clean.normalize')} hint={t('tools.clean.normalizeHint')}>
+            <Switch checked={choice.normalize} onCheckedChange={(v) => set('normalize', v)} aria-label={t('tools.clean.normalize')} />
           </Row>
           {picked?.video ? (
             <>
               <div className="space-y-1.5">
-                <div className="text-sm font-medium">Estabilizar la imagen</div>
-                <Segmented<Stabilize> label="Estabilizar la imagen" fill value={choice.stabilize} onChange={(v) => set('stabilize', v)} options={[{ value: 'off', label: 'No' }, { value: 'soft', label: 'Suave' }, { value: 'normal', label: 'Normal' }, { value: 'strong', label: 'Fuerte' }]} />
+                <div className="text-sm font-medium">{t('tools.clean.stabilize')}</div>
+                <Segmented<Stabilize> label={t('tools.clean.stabilize')} fill value={choice.stabilize} onChange={(v) => set('stabilize', v)} options={[{ value: 'off', label: t('tools.clean.no') }, { value: 'soft', label: t('tools.clean.soft') }, { value: 'normal', label: t('tools.clean.normal') }, { value: 'strong', label: t('tools.clean.strong') }]} />
               </div>
               <div className="space-y-1.5">
-                <div className="text-sm font-medium">Quitar el ruido de la imagen</div>
-                <Segmented<ImageNoise> label="Quitar el ruido de la imagen" fill value={choice.imageNoise} onChange={(v) => set('imageNoise', v)} options={[{ value: 'off', label: 'No' }, { value: 'light', label: 'Ligero' }, { value: 'strong', label: 'Fuerte' }]} />
+                <div className="text-sm font-medium">{t('tools.clean.imageNoise')}</div>
+                <Segmented<ImageNoise> label={t('tools.clean.imageNoise')} fill value={choice.imageNoise} onChange={(v) => set('imageNoise', v)} options={[{ value: 'off', label: t('tools.clean.no') }, { value: 'light', label: t('tools.clean.light') }, { value: 'strong', label: t('tools.clean.strong') }]} />
               </div>
             </>
           ) : null}
         </div>
-        {picked ? <p className="text-xs text-muted-foreground tabular">{input ? `${timeText(jobs.estimate(input))} · ` : ''}{picked.video ? 'sale un MP4 con el mismo tamaño y fotogramas' : 'sale con el mismo formato que el original'}, junto al original, como «{baseName(picked.path).replace(/(\.[^.]+)?$/, ' (limpio)$1')}».</p> : null}
+        {picked ? <p className="text-xs text-muted-foreground tabular">{t(picked.video ? 'tools.clean.outputVideo' : 'tools.clean.outputAudio', { estimate: input ? `${timeText(jobs.estimate(input))} · ` : '', name: baseName(picked.path).replace(/(\.[^.]+)?$/, `${t('tools.clean.cleanSuffix')}$1`) })}</p> : null}
         <PowerOption className="border-t border-border pt-4" />
       </div>
     </PanelShell>
@@ -267,10 +269,11 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
 
 /** «Limpiar un archivo»: audio or video, no film needed. */
 export function CleanDialog(): React.JSX.Element {
+  const { t } = useT();
   const { cleanOpen, setCleanOpen } = useJobs();
   return (
     <Dialog open={cleanOpen} onOpenChange={setCleanOpen}>
-      <DialogContent title="Limpiar un archivo" description="Quita ruido, estabiliza o iguala el volumen de un audio o un vídeo." bodyClassName="flex min-h-0 flex-1 flex-col" className="flex h-[min(640px,calc(100vh-48px))] w-[min(580px,calc(100vw-48px))] flex-col" data-testid="clean-dialog">
+      <DialogContent title={t('tools.clean.title')} description={t('tools.clean.description')} bodyClassName="flex min-h-0 flex-1 flex-col" className="flex h-[min(640px,calc(100vh-48px))] w-[min(580px,calc(100vw-48px))] flex-col" data-testid="clean-dialog">
         {cleanOpen ? <CleanBody onClose={() => setCleanOpen(false)} /> : null}
       </DialogContent>
     </Dialog>

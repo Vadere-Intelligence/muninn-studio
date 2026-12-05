@@ -12,6 +12,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { meanSpeed, type SpeedKey } from '@/lib/clipSpeed';
 import { freezeFrame, mapClip, seconds1, splitClip, type StillPhoto } from '@/lib/edit';
+import { useT } from '@/lib/i18n';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, VideoEdit } from '@/lib/types';
@@ -21,6 +22,7 @@ import {
   isFrozen,
   looksShaky,
   RAMP_PRESETS,
+  rampLabel,
   rampOf,
   rampPresetOf,
   setVideoEdit,
@@ -91,15 +93,16 @@ function Switchy({ label, hint, checked, onChange }: { label: string; hint?: str
 
 type SlowQuality = NonNullable<VideoEdit['slowQuality']>;
 
-const SLOW_QUALITY_HINT: Record<SlowQuality, string> = {
-  auto: 'Con la IA si la escena va por debajo de 0,75× y el modelo está instalado; si no, fusiona fotogramas.',
-  blend: 'La más rápida. Con movimiento rápido se nota un poco de doble imagen.',
-  flow: 'Más suave que la fusión, pero tarda varias veces más en prepararse.',
-  rife: 'La más nítida y suave. Se prepara en la tarjeta gráfica; sin ella tarda mucho más. Cuanto más lenta la escena, más se nota.',
-};
+const SLOW_QUALITY_HINT = {
+  auto: 'tools.video.hintAuto',
+  blend: 'tools.video.hintBlend',
+  flow: 'tools.video.hintFlow',
+  rife: 'tools.video.hintRife',
+} as const satisfies Record<SlowQuality, string>;
 
 /** Slow-motion quality of a clip: what is used for the frames in between, how long preparing them takes and, while the AI computes them, its progress. */
 function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: SlowQuality; onChange: (q: SlowQuality) => void }): React.JSX.Element {
+  const { t, f } = useT();
   const [model, setModel] = useState<boolean | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   useEffect(() => {
@@ -124,34 +127,34 @@ function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: S
   const needsModel = (quality === 'rife' || quality === 'auto') && model === false;
   return (
     <div className="space-y-1.5" data-testid="slow-quality">
-      <div className="text-sm font-medium">Calidad de la cámara lenta</div>
+      <div className="text-sm font-medium">{t('tools.video.slowQuality')}</div>
       <Segmented<SlowQuality>
-        label="Calidad de la cámara lenta"
+        label={t('tools.video.slowQuality')}
         value={quality}
         onChange={onChange}
         fill
         options={[
-          { value: 'auto', label: 'Automática' },
-          { value: 'blend', label: 'Fusión' },
-          { value: 'flow', label: 'Flujo' },
-          { value: 'rife', label: 'IA' },
+          { value: 'auto', label: t('tools.video.qualityAuto') },
+          { value: 'blend', label: t('tools.video.qualityBlend') },
+          { value: 'flow', label: t('tools.video.qualityFlow') },
+          { value: 'rife', label: t('tools.video.qualityAi') },
         ]}
       />
-      <p className="text-xs text-muted-foreground">{needsModel ? 'Falta el modelo de IA (RIFE): se usa la fusión. Instálalo con tools/export-models/setup_models.sh.' : SLOW_QUALITY_HINT[quality]}</p>
+      <p className="text-xs text-muted-foreground">{needsModel ? t('tools.video.noModel') : t(SLOW_QUALITY_HINT[quality])}</p>
       {progress !== null ? (
-        <div role="progressbar" aria-label="Preparando la cámara lenta con IA" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} className="space-y-1" data-testid="rife-progress">
+        <div role="progressbar" aria-label={t('tools.video.rifeProgressLabel')} aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} className="space-y-1" data-testid="rife-progress">
           <div className="h-1.5 overflow-hidden rounded-full bg-raised">
             <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">Preparando la cámara lenta con IA… {Math.round(progress * 100)} %</p>
+          <p className="text-xs text-muted-foreground">{t('tools.video.rifeProgress', { percent: f.percent(progress, 0) })}</p>
         </div>
       ) : null}
     </div>
   );
 }
 
-const STABILIZE_SUMMARY = { off: 'No', soft: 'Suave', normal: 'Normal', strong: 'Fuerte' } as const;
-const DENOISE_SUMMARY = { off: 'No', light: 'Poco', strong: 'Mucho' } as const;
+const STABILIZE_SUMMARY = { off: 'tools.video.stabOff', soft: 'tools.video.stabSoft', normal: 'tools.video.stabNormal', strong: 'tools.video.stabStrong' } as const;
+const DENOISE_SUMMARY = { off: 'tools.video.denoiseOff', light: 'tools.video.denoiseLight', strong: 'tools.video.denoiseStrong' } as const;
 
 export interface VideoToolsProps {
   session: Session;
@@ -166,6 +169,7 @@ export interface VideoToolsProps {
 
 /** The "Vídeo" group of the clip inspector: speed, freeze, stabilising, turning, clean-up and cutting (zoom and framing are the "Encuadre" section next to it). */
 export function VideoTools({ session, clip, visible, sourceDuration, playhead }: VideoToolsProps): React.JSX.Element {
+  const { t } = useT();
   const { edit } = session;
   const video: VideoEdit = editOf(clip);
   const frozen = isFrozen(clip);
@@ -221,21 +225,21 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
         const cut = splitClip(session.project, clip.id, playhead);
         if (cut) {
           edit(() => cut.project, { kind: 'update' });
-          toast.success('Vídeo dividido en dos');
+          toast.success(t('tools.video.splitDone'));
         }
       } else if (kind === 'freeze') {
         const still = await rpc<StillPhoto>('video.still', { project: session.project, clipId: clip.id, at: playhead, forFilm: true }).promise;
         const frozenFilm = freezeFrame(session.project, clip.id, playhead, still, 2.5);
         if (frozenFilm) {
           edit(() => frozenFilm.project, { kind: 'update', options: { durations: frozenFilm.durations } });
-          toast.success('Fotograma congelado');
+          toast.success(t('tools.video.frozenDone'));
         }
       } else {
         const r = await rpc<StillPhoto>('video.still', { project: session.project, clipId: clip.id, at: playhead }).promise;
-        toast.success('Foto guardada', { description: r.path });
+        toast.success(t('tools.video.stillSaved'), { description: r.path });
       }
     } catch (e) {
-      toast.error(kind === 'split' ? 'No se ha podido dividir' : kind === 'freeze' ? 'No se ha podido congelar' : 'No se ha podido guardar la foto', { description: errorMessage(e) });
+      toast.error(kind === 'split' ? t('tools.video.splitFailed') : kind === 'freeze' ? t('tools.video.freezeFailed') : t('tools.video.stillFailed'), { description: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -247,16 +251,16 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
 
   return (
     <div className="space-y-2.5" data-testid="video-tools">
-      <h3 className="text-sm font-medium">Herramientas de vídeo</h3>
+      <h3 className="text-sm font-medium">{t('tools.video.tools')}</h3>
 
-      <Tool icon={<Gauge />} title="Velocidad" summary={frozen ? 'Congelada' : ramp ? 'Rampa' : speedActive ? `${video.reverse ? 'Al revés · ' : ''}${speed === 1 ? 'normal' : speedName(speed).factor}` : 'Normal'} active={speedActive}>
+      <Tool icon={<Gauge />} title={t('tools.video.speed')} summary={frozen ? t('tools.video.summaryFrozen') : ramp ? t('tools.video.summaryRamp') : speedActive ? (video.reverse ? t('tools.video.summaryReverse', { speed: speed === 1 ? t('tools.video.summaryNormalLower') : speedName(speed).factor }) : speed === 1 ? t('tools.video.summaryNormalLower') : speedName(speed).factor) : t('tools.video.summaryNormal')} active={speedActive}>
         <div>
           <div className="mb-1 flex items-baseline justify-between">
-            <span className="text-sm font-medium">{ramp ? 'Rampa de velocidad' : name.name}</span>
-            <span className="text-sm tabular text-accent-text">{ramp ? `media ${speedName(speed).factor || '1×'}` : name.factor}</span>
+            <span className="text-sm font-medium">{ramp ? t('tools.video.rampTitle') : name.name}</span>
+            <span className="text-sm tabular text-accent-text">{ramp ? t('tools.video.rampMean', { factor: speedName(speed).factor || '1×' }) : name.factor}</span>
           </div>
           <Slider
-            aria-label="Velocidad"
+            aria-label={t('tools.video.speed')}
             disabled={!!ramp}
             min={0}
             max={SPEED_STOPS.length - 1}
@@ -266,21 +270,21 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
             onValueCommit={([v]) => v !== undefined && setSpeed(SPEED_STOPS[v] ?? 1)}
           />
           <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>Lenta</span>
-            <span>Normal</span>
-            <span>Rápida</span>
+            <span>{t('tools.video.slow')}</span>
+            <span>{t('tools.video.normal')}</span>
+            <span>{t('tools.video.fast')}</span>
           </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">Dura {seconds1(visible)} s en la película.</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{t('tools.video.lasts', { value: seconds1(visible) })}</p>
         </div>
         <div className="space-y-2.5" data-testid="ramp-block">
           <div>
-            <h4 className="text-sm font-medium">Rampa de velocidad</h4>
-            <p className="text-xs text-muted-foreground">La velocidad cambia durante la escena. El sonido de la escena se quita.</p>
+            <h4 className="text-sm font-medium">{t('tools.video.rampTitle')}</h4>
+            <p className="text-xs text-muted-foreground">{t('tools.video.rampHint')}</p>
           </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rampas de velocidad">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('tools.video.rampsGroup')}>
             {RAMP_PRESETS.map((r) => (
               <Button key={r.id} variant={rampPresetOf(ramp) === r.id ? 'primary' : 'secondary'} className="h-8 px-3" aria-pressed={rampPresetOf(ramp) === r.id} onClick={() => applyRamp(r.keys.map((k) => ({ ...k })))}>
-                {r.label}
+                {rampLabel(r.id)}
               </Button>
             ))}
           </div>
@@ -288,95 +292,95 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
             <>
               <RampEditor keys={ramp} onChange={applyRamp} />
               <Button variant="ghost" className="w-full" onClick={() => applyRamp(null)}>
-                Quitar la rampa
+                {t('tools.video.removeRamp')}
               </Button>
             </>
           ) : null}
         </div>
         {shownSpeed < 0.95 || ramp ? <SlowQualityPicker clip={clip} quality={video.slowQuality ?? 'auto'} onChange={(q) => change({ slowQuality: q })} /> : null}
-        <Switchy label="Reproducir al revés" checked={!!video.reverse} onChange={(on) => change({ reverse: on })} />
-        <Switchy label="Congelar la imagen" hint="Se queda con la imagen del principio del recorte, sin sonido." checked={frozen} onChange={(on) => change({ freeze: on })} />
-        {clip.hasAudio && (clip.volume ?? 1) > 0 && !frozen && soundDroppedFor(clip) ? <p className="rounded-lg bg-background/60 px-3 py-2 text-xs text-muted-foreground">Con esta velocidad o esta rampa el sonido del vídeo se quita para que no suene raro.</p> : null}
+        <Switchy label={t('tools.video.reverse')} checked={!!video.reverse} onChange={(on) => change({ reverse: on })} />
+        <Switchy label={t('tools.video.freeze')} hint={t('tools.video.freezeHint')} checked={frozen} onChange={(on) => change({ freeze: on })} />
+        {clip.hasAudio && (clip.volume ?? 1) > 0 && !frozen && soundDroppedFor(clip) ? <p className="rounded-lg bg-background/60 px-3 py-2 text-xs text-muted-foreground">{t('tools.video.soundDropped')}</p> : null}
       </Tool>
 
-      <Tool icon={<Vibrate />} title="Estabilizar" summary={STABILIZE_SUMMARY[stabilize]} active={stabilize !== 'off'} open={stabOpen} onOpenChange={setStabOpen}>
+      <Tool icon={<Vibrate />} title={t('tools.video.stabilize')} summary={t(STABILIZE_SUMMARY[stabilize])} active={stabilize !== 'off'} open={stabOpen} onOpenChange={setStabOpen}>
         {shaky && stabilize === 'off' ? (
           <div className="flex items-center gap-3 rounded-lg bg-accent/10 p-3 ring-1 ring-accent/30">
             <Sparkles className="size-4 shrink-0 text-accent-text" />
-            <p className="flex-1 text-xs">Este vídeo tiembla bastante. Estabilizarlo suele mejorarlo.</p>
+            <p className="flex-1 text-xs">{t('tools.video.shaky')}</p>
             <Button size="default" className="h-8 px-3" variant="primary" onClick={() => change({ stabilize: 'normal' })}>
-              Estabilizar
+              {t('tools.video.stabilize')}
             </Button>
           </div>
         ) : null}
         <Segmented
-          label="Estabilizar"
+          label={t('tools.video.stabilize')}
           className="w-full [&>button]:flex-1 [&>button]:px-1"
           value={stabilize}
           onChange={(v) => change({ stabilize: v })}
           options={[
-            { value: 'off', label: 'No' },
-            { value: 'soft', label: 'Suave' },
-            { value: 'normal', label: 'Normal' },
-            { value: 'strong', label: 'Fuerte' },
+            { value: 'off', label: t('tools.video.stabOff') },
+            { value: 'soft', label: t('tools.video.stabSoft') },
+            { value: 'normal', label: t('tools.video.stabNormal') },
+            { value: 'strong', label: t('tools.video.stabStrong') },
           ]}
         />
-        <p className="text-xs text-muted-foreground">Quita el temblor de la cámara. Recorta un poco los bordes; cuanto más fuerte, más recorta. La primera vez tarda unos segundos.</p>
+        <p className="text-xs text-muted-foreground">{t('tools.video.stabilizeHint')}</p>
       </Tool>
 
-      <Tool icon={<RotateCw />} title="Girar y voltear" summary={turnActive ? `${video.rotate ? `${video.rotate}°` : ''}${video.flipHorizontal ? ' ↔' : ''}${video.flipVertical ? ' ↕' : ''}`.trim() : 'No'} active={turnActive}>
+      <Tool icon={<RotateCw />} title={t('tools.video.turn')} summary={turnActive ? `${video.rotate ? `${video.rotate}°` : ''}${video.flipHorizontal ? ' ↔' : ''}${video.flipVertical ? ' ↕' : ''}`.trim() : t('tools.video.turnNone')} active={turnActive}>
         <div className="grid grid-cols-4 gap-2">
-          <Button variant="secondary" aria-label="Girar a la izquierda" onClick={() => change({ rotate: turned(video.rotate, -1) })}>
+          <Button variant="secondary" aria-label={t('tools.video.rotateLeft')} onClick={() => change({ rotate: turned(video.rotate, -1) })}>
             <RotateCcw />
           </Button>
-          <Button variant="secondary" aria-label="Girar a la derecha" onClick={() => change({ rotate: turned(video.rotate, 1) })}>
+          <Button variant="secondary" aria-label={t('tools.video.rotateRight')} onClick={() => change({ rotate: turned(video.rotate, 1) })}>
             <RotateCw />
           </Button>
-          <Button variant={video.flipHorizontal ? 'primary' : 'secondary'} aria-label="Voltear en horizontal" aria-pressed={!!video.flipHorizontal} onClick={() => change({ flipHorizontal: !video.flipHorizontal })}>
+          <Button variant={video.flipHorizontal ? 'primary' : 'secondary'} aria-label={t('tools.video.flipH')} aria-pressed={!!video.flipHorizontal} onClick={() => change({ flipHorizontal: !video.flipHorizontal })}>
             <FlipVertical2 />
           </Button>
-          <Button variant={video.flipVertical ? 'primary' : 'secondary'} aria-label="Voltear en vertical" aria-pressed={!!video.flipVertical} onClick={() => change({ flipVertical: !video.flipVertical })}>
+          <Button variant={video.flipVertical ? 'primary' : 'secondary'} aria-label={t('tools.video.flipV')} aria-pressed={!!video.flipVertical} onClick={() => change({ flipVertical: !video.flipVertical })}>
             <FlipHorizontal2 />
           </Button>
         </div>
         {turnActive ? (
           <Button variant="ghost" className="w-full" onClick={() => change({ rotate: 0, flipHorizontal: false, flipVertical: false })}>
-            Dejarlo como estaba
+            {t('tools.video.turnReset')}
           </Button>
         ) : (
-          <p className="text-xs text-muted-foreground">Gira un cuarto de vuelta o voltea la imagen, por ejemplo si el móvil grabó torcido.</p>
+          <p className="text-xs text-muted-foreground">{t('tools.video.turnHint')}</p>
         )}
       </Tool>
 
-      <Tool icon={<Waves />} title="Limpiar la imagen" summary={DENOISE_SUMMARY[video.denoise ?? 'off']} active={(video.denoise ?? 'off') !== 'off'}>
+      <Tool icon={<Waves />} title={t('tools.video.clean')} summary={t(DENOISE_SUMMARY[video.denoise ?? 'off'])} active={(video.denoise ?? 'off') !== 'off'}>
         <Segmented
-          label="Quitar ruido"
+          label={t('tools.video.denoise')}
           className="w-full [&>button]:flex-1 [&>button]:px-1"
           value={video.denoise ?? 'off'}
           onChange={(v) => change({ denoise: v })}
           options={[
-            { value: 'off', label: 'No' },
-            { value: 'light', label: 'Poco' },
-            { value: 'strong', label: 'Mucho' },
+            { value: 'off', label: t('tools.video.denoiseOff') },
+            { value: 'light', label: t('tools.video.denoiseLight') },
+            { value: 'strong', label: t('tools.video.denoiseStrong') },
           ]}
         />
-        <p className="text-xs text-muted-foreground">Quita el grano de los vídeos grabados con poca luz. Si el vídeo sale entrelazado, Muninn lo arregla solo.</p>
+        <p className="text-xs text-muted-foreground">{t('tools.video.denoiseHint')}</p>
       </Tool>
 
-      <Tool icon={<Eraser />} title="Borrar objetos del vídeo" summary={activeErases(erasesOf(clip)).length > 0 ? `${activeErases(erasesOf(clip)).length}` : 'No'} active={activeErases(erasesOf(clip)).length > 0}>
+      <Tool icon={<Eraser />} title={t('tools.video.erase')} summary={activeErases(erasesOf(clip)).length > 0 ? `${activeErases(erasesOf(clip)).length}` : t('tools.video.eraseNone')} active={activeErases(erasesOf(clip)).length > 0}>
         <VideoEraseTool clip={clip} onChange={(ops) => change({ erase: ops })} />
       </Tool>
 
-      <Section title="Cortar y fotogramas" hint={playhead === null ? 'Lleva el cursor de la película hasta el momento que quieras.' : `Cursor a ${seconds1(playhead)} s del inicio de esta escena.`}>
+      <Section title={t('tools.video.cutTitle')} hint={playhead === null ? t('tools.video.cutHintNone') : t('tools.video.cutHint', { value: seconds1(playhead) })}>
         <div className="grid grid-cols-1 gap-2">
-          <Button variant="secondary" disabled={!splitOk || busy !== null} onClick={() => void run('split')} title={splitOk ? undefined : 'Deja unos instantes a cada lado'}>
-            <Scissors /> Cortar aquí
+          <Button variant="secondary" disabled={!splitOk || busy !== null} onClick={() => void run('split')} title={splitOk ? undefined : t('tools.video.cutTip')}>
+            <Scissors /> {t('tools.video.cutHere')}
           </Button>
           <Button variant="secondary" disabled={playhead === null || busy !== null} onClick={() => void run('freeze')}>
-            <Snowflake /> Congelar este fotograma
+            <Snowflake /> {t('tools.video.freezeFrame')}
           </Button>
           <Button variant="ghost" disabled={playhead === null || busy !== null} onClick={() => void run('still')}>
-            <Camera /> Guardar fotograma como foto
+            <Camera /> {t('tools.video.saveFrame')}
           </Button>
         </div>
       </Section>

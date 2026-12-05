@@ -6,13 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
+import { f, useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
-import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, LICENCE_NOTE, newVideoEraseId, removalLabel, trackWarning, withKey } from '@/lib/videoErase';
+import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, newVideoEraseId, removalLabel, trackWarning, withKey } from '@/lib/videoErase';
 
 const DRAG_PIXELS = 8;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
-const clock = (s: number): string => `${Math.floor(s / 60)}:${(Math.floor(s) % 60).toString().padStart(2, '0')},${Math.floor((s % 1) * 10)}`;
+const clock = (s: number): string => `${Math.floor(s / 60)}:${(Math.floor(s) % 60).toString().padStart(2, '0')}${f.number(0.5, 1).charAt(1)}${Math.floor((s % 1) * 10)}`;
 
 export interface VideoEraseInfo {
   pack: boolean;
@@ -53,6 +54,7 @@ const EMPTY: Selection = { points: [], box: null };
 
 /** "Borrar objetos del vídeo" of the inspector: the list of removals of the clip, with switches, and the editor that makes a new one. */
 export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops: VideoEraseOp[] | null) => void }): React.JSX.Element {
+  const { t } = useT();
   const ops = erasesOf(clip);
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<VideoEraseInfo | null>(null);
@@ -61,7 +63,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
   const running = useRef<CallHandle<unknown> | null>(null);
   useEffect(() => {
     let alive = true;
-    void rpc<VideoEraseInfo>('videoErase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ pack: false, select: false, device: null, licence: LICENCE_NOTE }));
+    void rpc<VideoEraseInfo>('videoErase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ pack: false, select: false, device: null, licence: t('tools.videoErase.licenceNote') }));
     return () => {
       alive = false;
     };
@@ -71,7 +73,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
   const apply = async (next: VideoEraseOp[]): Promise<void> => {
     setError(null);
     if (activeErases(next).length > 0) {
-      setJob({ stage: 'Preparando', fraction: 0, eta: null });
+      setJob({ stage: t('tools.videoErase.preparing'), fraction: 0, eta: null });
       try {
         const call = rpc<unknown>('videoErase.run', { source: clip.source, removals: next }, (p) => setJob({ stage: p.stage, fraction: p.done / Math.max(1, p.total), eta: p.eta ?? null }));
         running.current = call;
@@ -93,11 +95,11 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
   return (
     <div className="space-y-3" data-testid="video-erase-panel">
       <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-licence">
-        <strong className="font-medium text-foreground">{LICENCE_NOTE}.</strong> Usa ProPainter, un paquete opcional que se instala aparte y solo puede usarse sin ánimo de lucro.
+        <strong className="font-medium text-foreground">{t('tools.videoErase.licenceNote')}.</strong> {t('tools.videoErase.licenceBody')}
       </p>
-      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">Falta el paquete de borrado de vídeo. Instálalo con tools/video-erase/setup.sh (se explica en Ajustes, en la comprobación del sistema).</p> : null}
-      {info?.pack && info.device === 'cpu' ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">No se ha encontrado una tarjeta gráfica compatible: funcionará, pero muy despacio.</p> : null}
-      {info?.pack && !info.select ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">Falta el modelo SAM 2, que sigue al objeto por el vídeo.</p> : null}
+      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noPack')}</p> : null}
+      {info?.pack && info.device === 'cpu' ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noGpu')}</p> : null}
+      {info?.pack && !info.select ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.noSam')}</p> : null}
       {ops.length > 0 ? (
         <ul className="space-y-1.5" data-testid="video-erase-list">
           {ops.map((o, i) => (
@@ -106,30 +108,30 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
                 <input type="checkbox" checked={o.enabled !== false} disabled={job !== null} onChange={(e) => void apply(ops.map((x) => (x.id === o.id ? { ...x, enabled: e.target.checked ? null : false } : x)))} />
                 <span>{removalLabel(o, i)}</span>
               </label>
-              <Button variant="ghost" size="icon" className="size-7" aria-label={`Quitar el borrado ${i + 1}`} disabled={job !== null} onClick={() => void apply(ops.filter((x) => x.id !== o.id))}>
+              <Button variant="ghost" size="icon" className="size-7" aria-label={t('tools.videoErase.removeErase', { n: i + 1 })} disabled={job !== null} onClick={() => void apply(ops.filter((x) => x.id !== o.id))}>
                 <Trash2 />
               </Button>
             </li>
           ))}
         </ul>
       ) : null}
-      {stale ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">Has cambiado el tramo de la escena y el borrado ya no la cubre entera. Borra el objeto otra vez para el tramo nuevo.</p> : null}
+      {stale ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.stale')}</p> : null}
       {job ? (
         <div className="space-y-1.5" data-testid="video-erase-job">
           <div className="h-2 overflow-hidden rounded-full bg-raised">
             <div className="h-full bg-accent transition-all" style={{ width: `${Math.round(job.fraction * 100)}%` }} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {job.stage} · {Math.round(job.fraction * 100)} %{job.eta ? ` · faltan ${etaText(job.eta)}` : ''}
+            {t('tools.videoErase.progress', { stage: job.stage, percent: f.percent(job.fraction, 0), eta: job.eta ? t('tools.videoErase.eta', { time: etaText(job.eta) }) : '' })}
           </p>
           <Button variant="secondary" className="h-8 w-full" onClick={() => running.current?.cancel()} data-testid="video-erase-cancel">
-            Parar
+            {t('tools.videoErase.stop')}
           </Button>
         </div>
       ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <Button variant="secondary" className="h-9 w-full" disabled={!info?.pack || !info.select || job !== null} onClick={() => setOpen(true)} data-testid="video-erase-open">
-        <Eraser /> {ops.length > 0 ? 'Borrar otro objeto' : 'Borrar objetos del vídeo'}
+        <Eraser /> {ops.length > 0 ? t('tools.videoErase.eraseAnother') : t('tools.videoErase.eraseObjects')}
       </Button>
       {open ? <VideoEraseDialog clip={clip} onClose={() => setOpen(false)} onDone={(op) => void apply([...ops, op])} /> : null}
     </div>
@@ -137,6 +139,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
 }
 
 function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEraseOp[]; onClose: () => void; onDone: (op: VideoEraseOp) => void }): React.JSX.Element {
+  const { t } = useT();
   const span = clipWindow(clip);
   const [time, setTime] = useState(span.start + Math.min(0.5, (span.end - span.start) / 4));
   const [range, setRange] = useState<[number, number]>([span.start, span.end]);
@@ -257,7 +260,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
   const follow = async (): Promise<void> => {
     setBusy('track');
     setError(null);
-    setJob({ stage: 'Preparando', fraction: 0, eta: null });
+    setJob({ stage: t('tools.videoErase.preparing'), fraction: 0, eta: null });
     try {
       const c = rpc<TrackReply>('videoErase.propagate', { source, op: draft(), samples: 6 }, (p) => setJob({ stage: p.stage, fraction: p.done / Math.max(1, p.total), eta: p.eta ?? null }));
       call.current = c;
@@ -284,10 +287,10 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Borrar objetos del vídeo" description="Marca lo que sobra en un fotograma; Muninn lo sigue y rellena el hueco con lo que hay detrás." className="max-h-[calc(100vh-24px)] w-[min(980px,calc(100vw-48px))] overflow-y-auto p-6" data-testid="video-erase-editor">
+      <DialogContent title={t('tools.videoErase.eraseObjects')} description={t('tools.videoErase.dialogDescription')} className="max-h-[calc(100vh-24px)] w-[min(980px,calc(100vw-48px))] overflow-y-auto p-6" data-testid="video-erase-editor">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" data-testid="video-erase-hint">
-            Elige el momento, haz clic en lo que quieras quitar (con Alt o clic derecho quitas algo de la selección; arrastra para dibujar un recuadro) y pulsa «Marcar este fotograma». Si el seguimiento se equivoca, marca también otro fotograma.
+            {t('tools.videoErase.hint')}
           </p>
           <div className="relative grid h-[min(34vh,380px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
             <div
@@ -301,7 +304,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
               onContextMenu={(e) => e.preventDefault()}
               data-testid="video-erase-stage"
             >
-              {frame ? <img src={frame} alt="Fotograma del vídeo" draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Cargando el fotograma…</p>}
+              {frame ? <img src={frame} alt={t('tools.videoErase.frameAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.videoErase.loadingFrame')}</p>}
               {overlay ? <img src={overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" data-testid="video-erase-overlay" /> : null}
               {sel.points.map((p, i) => (
                 <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
@@ -310,32 +313,32 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
             </div>
             {busy && busy !== 'track' ? (
               <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
-                <Loader2 className="size-3.5 animate-spin" /> {busy === 'select' ? 'Buscando el objeto…' : 'Cargando el fotograma…'}
+                <Loader2 className="size-3.5 animate-spin" /> {busy === 'select' ? t('tools.videoErase.finding') : t('tools.videoErase.loadingFrame')}
               </span>
             ) : null}
           </div>
 
           <div className="grid grid-cols-[5.5rem_1fr_3.5rem] items-center gap-2">
-            <span className="text-sm text-muted-foreground">Momento</span>
-            <Slider aria-label="Momento del vídeo" min={span.start} max={Math.max(span.start + 0.1, span.end - 0.04)} step={0.04} value={[time]} onValueChange={([v]) => v !== undefined && setTime(v)} disabled={job !== null} />
+            <span className="text-sm text-muted-foreground">{t('tools.videoErase.moment')}</span>
+            <Slider aria-label={t('tools.videoErase.momentLabel')} min={span.start} max={Math.max(span.start + 0.1, span.end - 0.04)} step={0.04} value={[time]} onValueChange={([v]) => v !== undefined && setTime(v)} disabled={job !== null} />
             <span className="text-right text-xs tabular">{clock(time)}</span>
-            <span className="text-sm text-muted-foreground">Tramo</span>
-            <Slider aria-label="Tramo que se rellena" min={span.start} max={span.end} step={0.04} minStepsBetweenThumbs={5} value={range} onValueChange={(v) => v.length === 2 && setRange([v[0] ?? span.start, v[1] ?? span.end])} disabled={job !== null} />
+            <span className="text-sm text-muted-foreground">{t('tools.videoErase.range')}</span>
+            <Slider aria-label={t('tools.videoErase.rangeLabel')} min={span.start} max={span.end} step={0.04} minStepsBetweenThumbs={5} value={range} onValueChange={(v) => v.length === 2 && setRange([v[0] ?? span.start, v[1] ?? span.end])} disabled={job !== null} />
             <span className="text-right text-xs tabular">{clock(range[1] - range[0])}</span>
           </div>
 
           {keys.length > 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="video-erase-keys">
-              Fotogramas marcados: {keys.map((k) => clock(k.t)).join(' · ')}
+              {t('tools.videoErase.marked', { list: keys.map((k) => clock(k.t)).join(' · ') })}
             </p>
           ) : null}
 
           {track ? (
             <div className="space-y-1.5" data-testid="video-erase-track">
-              <p className="text-xs text-muted-foreground">Así sigue Muninn al objeto (hecho en {Math.round(track.seconds)} s). Pulsa un fotograma para ir a él y corregirlo si hace falta.</p>
+              <p className="text-xs text-muted-foreground">{t('tools.videoErase.tracked', { seconds: Math.round(track.seconds) })}</p>
               <div className="flex gap-1.5 overflow-x-auto">
                 {track.samples.map((s) => (
-                  <button key={s.t} type="button" className="relative h-16 shrink-0 overflow-hidden rounded-md ring-1 ring-border" onClick={() => showSample(s)} aria-label={`Ir al momento ${clock(s.t)}`}>
+                  <button key={s.t} type="button" className="relative h-16 shrink-0 overflow-hidden rounded-md ring-1 ring-border" onClick={() => showSample(s)} aria-label={t('tools.videoErase.goTo', { time: clock(s.t) })}>
                     <img src={s.frame} alt="" draggable={false} className="h-full w-auto" />
                     <img src={s.overlay} alt="" draggable={false} className="absolute inset-0 size-full" />
                   </button>
@@ -354,7 +357,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
                 <div className="h-full bg-accent transition-all" style={{ width: `${Math.round(job.fraction * 100)}%` }} />
               </div>
               <p className="text-xs text-muted-foreground">
-                {job.stage} · {Math.round(job.fraction * 100)} %{job.eta ? ` · faltan ${etaText(job.eta)}` : ''}
+                {t('tools.videoErase.progress', { stage: job.stage, percent: f.percent(job.fraction, 0), eta: job.eta ? t('tools.videoErase.eta', { time: etaText(job.eta) }) : '' })}
               </p>
             </div>
           ) : null}
@@ -362,34 +365,34 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" className="h-9 px-3" onClick={undo} disabled={past.length === 0 || job !== null}>
-              <Undo2 /> Deshacer
+              <Undo2 /> {t('common.undo')}
             </Button>
             <Button variant="secondary" className="h-9 px-3" onClick={mark} disabled={!reply || job !== null} data-testid="video-erase-mark">
-              <MousePointerClick /> {marked ? 'Cambiar la marca de este fotograma' : 'Marcar este fotograma'}
+              <MousePointerClick /> {marked ? t('tools.videoErase.changeMark') : t('tools.videoErase.markFrame')}
             </Button>
             {keys.length > 0 ? (
               <Button variant="ghost" className="h-9 px-3" onClick={() => (setKeys([]), setTrack(null))} disabled={job !== null}>
-                Quitar las marcas
+                {t('tools.videoErase.clearMarks')}
               </Button>
             ) : null}
-            <span className="ml-auto text-xs text-muted-foreground">{LICENCE_NOTE}</span>
+            <span className="ml-auto text-xs text-muted-foreground">{t('tools.videoErase.licenceNote')}</span>
             {job ? (
               <Button variant="secondary" className="h-9" onClick={() => call.current?.cancel()} data-testid="video-erase-dialog-cancel">
-                Parar
+                {t('tools.videoErase.stop')}
               </Button>
             ) : (
               <Button variant="secondary" className="h-9" onClick={onClose}>
-                Cancelar
+                {t('common.cancel')}
               </Button>
             )}
             {!track ? (
               <Button className="h-9" onClick={() => void follow()} disabled={keys.length === 0 || busy !== null} data-testid="video-erase-follow">
-                {busy === 'track' ? <Loader2 className="animate-spin" /> : null} Seguir el objeto
+                {busy === 'track' ? <Loader2 className="animate-spin" /> : null} {t('tools.videoErase.follow')}
               </Button>
             ) : (
               <>
                 <Button variant="secondary" className="h-9" onClick={() => void follow()} disabled={busy !== null}>
-                  Volver a seguirlo
+                  {t('tools.videoErase.followAgain')}
                 </Button>
                 <Button
                   className="h-9"
@@ -400,7 +403,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
                   disabled={busy !== null}
                   data-testid="video-erase-apply"
                 >
-                  Borrar del vídeo
+                  {t('tools.videoErase.eraseFromVideo')}
                 </Button>
               </>
             )}

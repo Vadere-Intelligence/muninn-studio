@@ -47,8 +47,8 @@ describe('erase editor helpers', () => {
   });
 
   it('shows progress as a whole percentage', () => {
-    expect(percentText(0.347)).toBe('35 %');
-    expect(percentText(2)).toBe('100 %');
-    expect(percentText(-1)).toBe('0 %');
+    expect(percentText(0.347)).toBe('35\u00a0%');
+    expect(percentText(2)).toBe('100\u00a0%');
+    expect(percentText(-1)).toBe('0\u00a0%');
   });
 });
