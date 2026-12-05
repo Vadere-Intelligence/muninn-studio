@@ -139,6 +139,17 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Waveform_of_a_clipped_song_with_full_scale_negative_samples_works()
+    {
+        // a square wave driven far past full scale: the decoder gives runs of -32768
+        var clipped = Path.Combine(_dir, "clipped.wav");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=200:d=2", "-af", "volume=40", "-ac", "1", "-ar", "8000", "-c:a", "pcm_s16le", clipped });
+        var reply = await Call("media.waveform", new JsonObject { ["file"] = clipped, ["buckets"] = 20 });
+        Assert.Null(reply["error"]);
+        Assert.Equal(1.0, reply["result"]!["peaks"]!.AsArray().Max(n => n!.GetValue<double>()), 2);
+    }
+
+    [Fact]
     public async Task Waveform_of_an_unreadable_file_is_an_error_and_is_not_cached()
     {
         var bad = Path.Combine(_dir, "bad.wav");
