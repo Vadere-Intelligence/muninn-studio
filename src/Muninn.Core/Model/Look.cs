@@ -122,6 +122,12 @@ public sealed record Look
 
     /// <summary>Clip only: objects removed from the photo (see <see cref="EraseOp"/>), applied before every other step of the photo chain; null or empty = none.</summary>
     public List<EraseOp>? Erase { get; init; }
+
+    /// <summary>Clip only: spot healing and clone strokes («Retoque»), applied right after the removals, in order; null or empty = none.</summary>
+    public List<SpotOp>? Spots { get; init; }
+
+    /// <summary>Clip only: portrait retouching (skin, eyes, teeth) on the faces of the photo; null or not enabled = none.</summary>
+    public PortraitRetouch? Portrait { get; init; }
 }
 
 /// <summary>Plan-side 3D LUT: <c>Data</c> is base64 of Size^3 RGB uint16 triplets, little endian, red fastest.</summary>
