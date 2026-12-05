@@ -25,6 +25,8 @@ const TEXT_PROPERTIES = new Set(['label', 'title', 'description', 'hint', 'toolt
 const SAFE_CALLEES = new Set(['t', 'tm', 'tDynamic', 'hasMessage', 'require', 'import']);
 const SPANISH_CHARS = /[áéíóúñ¿¡Ñ]/;
 const SENTENCE = /^[A-ZÁÉÍÓÚÑ¿¡][\p{L}\d'’,.:;!?¿¡()\-–—… ]*\s+[\p{L}\d]/u;
+/** A capitalised word at the start of a template («Quitar ${name}»): a label with a value in it. */
+const LABEL_HEAD = /^[A-ZÁÉÍÓÚÑ][\p{L}]{2,}\s*[:,]?\s*$/u;
 const LETTERS = /\p{L}/u;
 
 export function listSources(root: string): string[] {
@@ -86,6 +88,8 @@ export function scanFile(file: string, appRoot: string, allow: AllowList): Viola
         report(init, init.text, `attribute ${node.name.getText(source)}`);
       } else if (ts.isJsxExpression(init) && init.expression && (ts.isStringLiteral(init.expression) || ts.isNoSubstitutionTemplateLiteral(init.expression))) {
         report(init.expression, init.expression.text, `attribute ${node.name.getText(source)}`);
+      } else if (ts.isJsxExpression(init) && init.expression && ts.isTemplateExpression(init.expression)) {
+        report(init.expression, init.expression.head.text, `attribute ${node.name.getText(source)} (template)`);
       }
     } else if (ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && TEXT_PROPERTIES.has(node.name.text) && (ts.isStringLiteral(node.initializer) || ts.isNoSubstitutionTemplateLiteral(node.initializer)) && !insideSafeCall(node)) {
       report(node.initializer, node.initializer.text, `property ${node.name.text}`);
@@ -97,7 +101,7 @@ export function scanFile(file: string, appRoot: string, allow: AllowList): Viola
         report(node, node.text, SPANISH_CHARS.test(node.text) ? 'Spanish text in a literal' : 'sentence-like literal');
       }
     } else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-      if (!insideSafeCall(node) && (SPANISH_CHARS.test(node.text) || SENTENCE.test(node.text))) {
+      if (!insideSafeCall(node) && (SPANISH_CHARS.test(node.text) || SENTENCE.test(node.text) || (ts.isTemplateHead(node) && LABEL_HEAD.test(node.text)))) {
         report(node, node.text, 'text in a template');
       }
     }

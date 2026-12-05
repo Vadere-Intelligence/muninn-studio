@@ -49,11 +49,11 @@ test.describe('the app in English', () => {
     await expectNoSpanish(m.page, 'the settings panel');
 
     // the language changes at once, with no restart, and back again
-    await m.choose('Idioma / Language', 'Español');
+    await m.choose('Idioma / Language', /^Español$/);
     await expect(m.page.locator('html')).toHaveAttribute('lang', 'es');
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled();
     await m.shot('settings-switched-es', info);
-    await m.choose('Idioma / Language', 'English');
+    await m.choose('Idioma / Language', /^English$/);
     await expect(m.page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(m.page.getByRole('button', { name: /Create film/ })).toBeEnabled();
     await m.page.keyboard.press('Escape');

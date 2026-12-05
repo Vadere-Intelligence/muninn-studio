@@ -25,13 +25,14 @@ describe('no visible text outside the catalogue', () => {
 export function A() {
   const x = { label: 'Cerrar', id: 'close' };
   const y = 'Se ha guardado';
+  const aria = <i aria-label={\`Quitar \${y}\`} />;
   const ok = t('common.close');
   return <div title="Hola"><b>Guardar</b>{x.label}{y}{ok}<input placeholder={'Nombre'} /></div>;
 }`,
     );
     try {
       const found = scanFile(file, dir, { texts: [], files: {} }).map((v) => v.text);
-      expect(found).toEqual(expect.arrayContaining(['Cerrar', 'Se ha guardado', 'Hola', 'Guardar', 'Nombre']));
+      expect(found).toEqual(expect.arrayContaining(['Cerrar', 'Se ha guardado', 'Hola', 'Guardar', 'Nombre', 'Quitar']));
       expect(found).not.toContain('common.close');
       expect(found).not.toContain('close');
     } finally {

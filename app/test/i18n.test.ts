@@ -52,8 +52,10 @@ describe('locale detection', () => {
     expect(resolveLanguage(undefined, 'de')).toBe('en');
   });
 
-  it('MUNINN_LANG beats the saved choice, and junk means automatic', () => {
-    expect(effectivePref('en', 'es')).toBe('es');
+  it('the saved choice beats MUNINN_LANG, which only stands in while nothing is chosen; junk means automatic', () => {
+    expect(effectivePref('en', 'es')).toBe('en');
+    expect(effectivePref('auto', 'es')).toBe('es');
+    expect(effectivePref(undefined, 'en')).toBe('en');
     expect(effectivePref('es', undefined)).toBe('es');
     expect(effectivePref('klingon', undefined)).toBe('auto');
     expect(languageState('auto', 'es-ES', undefined)).toEqual({ pref: 'auto', locale: 'es', system: 'es' });

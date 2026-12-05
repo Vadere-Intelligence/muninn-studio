@@ -1,5 +1,5 @@
 // The language of the main process (dialogs, notifications, window title) and the one handed to the UI and to the .NET server.
-// The person's choice lives in config.json next to the other app settings; MUNINN_LANG (en | es) overrides it (tests, support).
+// The person's choice lives in config.json next to the other app settings; MUNINN_LANG (en | es) is the default until they choose one (tests, support).
 import { isLanguagePref, resolveLanguage, translate, type LanguagePref, type Locale, type Params } from '../shared/i18n';
 import { en, es, type TKey } from '../src/locales';
 
@@ -12,13 +12,19 @@ export interface LanguageState {
   system: Locale;
 }
 
-/** The preference to use: the environment wins over the saved one, and anything unknown means «auto». */
+/**
+ * The preference to use: the one the person saved in Settings; while they have not chosen (or left it on «auto»), MUNINN_LANG (en | es)
+ * stands in for it (tests, support); anything unknown means «auto».
+ */
 export function effectivePref(saved: unknown, env: string | undefined = process.env.MUNINN_LANG): LanguagePref {
+  if (saved === 'en' || saved === 'es') {
+    return saved;
+  }
   const forced = (env ?? '').trim().toLowerCase();
   if (forced === 'en' || forced === 'es') {
     return forced;
   }
-  return isLanguagePref(saved) ? saved : 'auto';
+  return 'auto';
 }
 
 export function languageState(saved: unknown, systemTag: string, env?: string): LanguageState {

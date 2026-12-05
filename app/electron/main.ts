@@ -228,11 +228,11 @@ function registerIpc(): void {
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
-  ipcMain.handle('language:set', async (_event, pref: unknown): Promise<LanguageState> => {
+  ipcMain.handle('language:set', (_event, pref: unknown): LanguageState => {
     writeConfig({ language: pref === 'en' || pref === 'es' ? pref : 'auto' });
     const state = currentLanguage();
     // The server keeps its own copy of the language (messages, titles, disc menus); the UI switches by itself from the answer.
-    await rpc?.call('app.setLocale', { locale: state.locale }, 0).catch(() => undefined);
+    void rpc?.call('app.setLocale', { locale: state.locale }).catch(() => undefined);
     return state;
   });
   ipcMain.handle('fs:size', (_event, p: string): number => {

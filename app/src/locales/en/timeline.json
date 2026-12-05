@@ -34,5 +34,6 @@
   "timeline.zoomOut": "Zoom out",
   "timeline.zoomIn": "Zoom in",
   "timeline.fitTip": "Show the whole film",
-  "timeline.fit": "Fit"
+  "timeline.fit": "Fit",
+  "timeline.musicLane.remove": "Remove {name}"
 }

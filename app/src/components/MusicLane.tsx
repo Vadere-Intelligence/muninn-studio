@@ -27,6 +27,7 @@ export function waveform(file: string): Promise<Wave> {
 }
 
 function Block({ song, label, onRemove, canRemove, width }: { song: Song; label: string; onRemove: () => void; canRemove: boolean; width: number }): React.JSX.Element {
+  const { t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [wave, setWave] = useState<Wave | null>(null);
 
@@ -83,7 +84,7 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
           type="button"
           onClick={onRemove}
           onPointerDown={(e) => e.stopPropagation()}
-          aria-label={`Quitar ${label}`}
+          aria-label={t('timeline.musicLane.remove', { name: label })}
           className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded bg-background/80 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
         >
           <X className="size-3" />

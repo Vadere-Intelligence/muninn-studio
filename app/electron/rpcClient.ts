@@ -55,6 +55,12 @@ export class RpcClient {
     return { command: process.env.MUNINN_DOTNET ?? 'dotnet', args: [dll, '--cache', this.cacheDir] };
   }
 
+  /** The language the person has now wins over a MUNINN_LANG left in the environment (the environment only sets the starting one). */
+  private languageEnv(): Record<string, string> {
+    const lang = this.extraEnv().MUNINN_LANG;
+    return lang ? { MUNINN_LANG: lang } : {};
+  }
+
   /** What the server needs to find its sibling parts inside the AppImage. External tools (ffmpeg, models, OpenBDAuth...) still come from the machine. */
   private packagedEnvironment(): Record<string, string> {
     const resources = RpcClient.packagedRoot();
@@ -86,7 +92,7 @@ export class RpcClient {
       return this.child;
     }
     const { command, args } = this.serverCommand();
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment() } });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment(), ...this.languageEnv() } });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => this.onData(chunk));
     child.stderr.setEncoding('utf8');
