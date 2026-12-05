@@ -10,6 +10,7 @@ const api: MuninnApi = {
     return () => ipcRenderer.removeListener('rpc:event', handler);
   },
   appInfo: () => ipcRenderer.invoke('app:info'),
+  setLanguage: (pref) => ipcRenderer.invoke('language:set', pref),
   tile: (z, x, y) => ipcRenderer.invoke('map:tile', z, x, y),
   pickFolder: () => ipcRenderer.invoke('dialog:folder'),
   pickSongs: () => ipcRenderer.invoke('dialog:songs'),

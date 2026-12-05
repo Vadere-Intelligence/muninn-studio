@@ -2,6 +2,7 @@
 
 export const RPC_METHODS = [
   'server.info',
+  'app.setLocale',
   'project.new',
   'project.open',
   'project.save',
@@ -157,7 +158,17 @@ export interface PathInfo {
   kind: 'folder' | 'audio' | 'project' | 'photo' | 'video' | 'other';
 }
 
+export interface LanguageInfo {
+  /** What the person chose in Settings (`auto` follows the system). */
+  pref: 'auto' | 'en' | 'es';
+  /** The language in use. */
+  locale: 'en' | 'es';
+  /** The language of the system. */
+  system: 'en' | 'es';
+}
+
 export interface AppInfo {
+  language: LanguageInfo;
   version: string;
   /** `auto` lets the server pick NVENC or VAAPI when they really work (and fall back to the CPU); null forces the CPU. */
   hw: 'auto' | null;
@@ -176,6 +187,8 @@ export interface MuninnApi {
   cancel(callId: number): void;
   onEvent(listener: (event: RpcEvent) => void): () => void;
   appInfo(): Promise<AppInfo>;
+  /** Saves the language (`auto`, `en`, `es`), tells the engine and returns what is in use now. */
+  setLanguage(pref: 'auto' | 'en' | 'es'): Promise<LanguageInfo>;
   /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */
   tile(z: number, x: number, y: number): Promise<Uint8Array | null>;
   pickFolder(): Promise<string | null>;

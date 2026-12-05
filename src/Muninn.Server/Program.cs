@@ -6,6 +6,8 @@ var wire = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false
 Console.SetOut(Console.Error);
 var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
 
+// The language of the messages: the app sets MUNINN_LANG when it starts the engine and can change it with app.setLocale. Spanish when nothing says otherwise.
+Muninn.Core.Localization.Loc.Current = Environment.GetEnvironmentVariable("MUNINN_LANG") ?? "es";
 var cacheDir = Muninn.Core.Platforms.PlatformPaths.AppCache();
 for (var i = 0; i < args.Length - 1; i++)
 {

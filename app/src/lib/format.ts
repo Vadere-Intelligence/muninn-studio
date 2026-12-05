@@ -1,3 +1,5 @@
+import { f, t } from './i18n';
+
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
@@ -20,30 +22,28 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** «hace 5 minutos», «ayer», «hace 3 días»... for when something was last opened; a plain date (DD/MM/AAAA) after a month. */
+/** «5 minutes ago», «yesterday», «3 days ago»... for when something was last opened; a plain date (day first) after a month. */
 export function timeAgo(when: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - when) / 60000));
   if (minutes < 2) {
-    return 'hace un momento';
+    return t('common.timeAgo.now');
   }
   if (minutes < 60) {
-    return `hace ${minutes} minutos`;
+    return t('common.timeAgo.minutes', { count: minutes });
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return hours === 1 ? 'hace 1 hora' : `hace ${hours} horas`;
+    return t('common.timeAgo.hours', { count: hours });
   }
   const days = Math.floor(hours / 24);
   if (days === 1) {
-    return 'ayer';
+    return t('common.timeAgo.yesterday');
   }
   if (days < 7) {
-    return `hace ${days} días`;
+    return t('common.timeAgo.days', { count: days });
   }
   if (days < 30) {
-    const weeks = Math.floor(days / 7);
-    return weeks === 1 ? 'hace 1 semana' : `hace ${weeks} semanas`;
+    return t('common.timeAgo.weeks', { count: Math.floor(days / 7) });
   }
-  const d = new Date(when);
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  return f.date(when);
 }

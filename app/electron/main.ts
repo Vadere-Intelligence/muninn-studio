@@ -7,6 +7,8 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
 import { cacheFileFor, OutputGuard } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
+import { languageState, setMainLocale, type LanguageState } from './language';
+import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
@@ -132,6 +134,15 @@ interface WindowBounds {
 interface AppConfig {
   window?: WindowBounds;
   modelsDir?: string;
+  /** The language chosen in Settings: `auto` (the system's), `en` or `es`. */
+  language?: LanguagePref;
+}
+
+/** The language to use now: the saved choice (or MUNINN_LANG) resolved against the system's language. */
+function currentLanguage(): LanguageState {
+  const state = languageState(readConfig().language, app.getLocale());
+  setMainLocale(state.locale);
+  return state;
 }
 
 function configFile(): string {
@@ -215,8 +226,15 @@ function registerIpc(): void {
     const bytes = await fetchTileBytes(z, x, y);
     return bytes ? new Uint8Array(bytes) : null;
   });
-  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
+  ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
+  ipcMain.handle('language:set', async (_event, pref: unknown): Promise<LanguageState> => {
+    writeConfig({ language: pref === 'en' || pref === 'es' ? pref : 'auto' });
+    const state = currentLanguage();
+    // The server keeps its own copy of the language (messages, titles, disc menus); the UI switches by itself from the answer.
+    await rpc?.call('app.setLocale', { locale: state.locale }, 0).catch(() => undefined);
+    return state;
+  });
   ipcMain.handle('fs:size', (_event, p: string): number => {
     try {
       return statSync(p).size;
@@ -644,7 +662,7 @@ void app.whenReady().then(() => {
     () => {
       // The folder chosen on the check screen; a MUNINN_MODELS already set in the environment wins.
       const dir = readConfig().modelsDir;
-      return dir ? { MUNINN_MODELS: dir } : ({} as Record<string, string>);
+      return { MUNINN_LANG: currentLanguage().locale, ...(dir ? { MUNINN_MODELS: dir } : {}) };
     },
   );
   allowQueuedOutputs();

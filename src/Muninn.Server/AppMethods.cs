@@ -86,6 +86,12 @@ public sealed partial class AppMethods
     public void Register(RpcDispatcher rpc)
     {
         rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray() }));
+        rpc.Register("app.setLocale", ctx =>
+        {
+            // The app tells the engine which language the person reads; every message built from now on uses it.
+            Muninn.Core.Localization.Loc.Current = ctx.Params.TryGetProperty("locale", out var locale) ? locale.GetString() ?? "es" : "es";
+            return Task.FromResult<object?>(new { locale = Muninn.Core.Localization.Loc.Current });
+        });
         rpc.Register("project.new", NewProject);
         rpc.Register("project.open", OpenProject);
         rpc.Register("project.save", SaveProject);
