@@ -19,8 +19,9 @@ function normaliseArgs(raw: string[]): string[] {
 }
 const args = normaliseArgs(process.argv.slice(process.argv.indexOf(__filename) + 1));
 
-// GPU selection can be overridden for experiments: MUNINN_ANGLE=gl|vulkan|swiftshader|default
-const angle = (process.env.MUNINN_ANGLE ?? process.env.PHOTOSTORY_ANGLE) ?? 'gl';
+// GPU selection can be overridden for experiments: MUNINN_ANGLE=gl|vulkan|swiftshader|default. Without it only Linux forces ANGLE's OpenGL
+// backend; Windows keeps Chromium's D3D11 (with WARP behind it) and macOS its Metal backend, which work where a vendor OpenGL driver does not.
+const angle = (process.env.MUNINN_ANGLE ?? process.env.PHOTOSTORY_ANGLE) ?? (process.platform === 'linux' ? 'gl' : 'default');
 if (angle === 'swiftshader') {
   app.commandLine.appendSwitch('use-angle', 'swiftshader');
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');

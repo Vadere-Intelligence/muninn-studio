@@ -21,6 +21,8 @@ module.exports = {
     { from: path.join(stage, 'renderer', 'dist'), to: 'renderer/dist' },
     { from: path.join(stage, 'bluray'), to: 'bluray' },
     { from: path.join(stage, 'fonts'), to: 'fonts' },
+    // The panorama stitcher (tools/stitch/stitch.py): the server looks for it under MUNINN_ROOT; without it "Join as a panorama" is never offered.
+    { from: path.join(stage, 'tools'), to: 'tools' },
     // Binaries of each OS (ffmpeg, ffprobe, tsMuxeR...), found by the server through MUNINN_BIN. app/bin/<os>-<arch>/ is filled by the port of each system.
     { from: 'bin/${os}-${arch}', to: 'bin/${os}-${arch}', filter: ['**/*'] },
   ],

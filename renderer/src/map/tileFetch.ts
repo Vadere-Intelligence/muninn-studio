@@ -22,8 +22,21 @@ export function looksLikeTile(bytes: Buffer): boolean {
   return png || jpeg;
 }
 
-export function defaultTileCache(): string {
-  return process.env.MUNINN_TILE_CACHE ?? path.join(os.homedir(), '.cache', 'muninn', 'tiles');
+/**
+ * Where tiles are kept (`MUNINN_TILE_CACHE` wins): the platform's cache folder like every other cache (app/electron/platformPaths.ts):
+ * Linux `$XDG_CACHE_HOME/muninn/tiles` (default `~/.cache`), Windows `%LOCALAPPDATA%\Muninn\tiles`, macOS `~/Library/Caches/Muninn/tiles`.
+ */
+export function defaultTileCache(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env, home: string = os.homedir()): string {
+  if (env.MUNINN_TILE_CACHE) {
+    return env.MUNINN_TILE_CACHE;
+  }
+  if (platform === 'win32') {
+    return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), 'Muninn', 'tiles');
+  }
+  if (platform === 'darwin') {
+    return path.posix.join(home, 'Library', 'Caches', 'Muninn', 'tiles');
+  }
+  return path.posix.join(env.XDG_CACHE_HOME || path.posix.join(home, '.cache'), 'muninn', 'tiles');
 }
 
 export function tileUrl(z: number, x: number, y: number): string {

@@ -92,7 +92,8 @@ export class RpcClient {
       return this.child;
     }
     const { command, args } = this.serverCommand();
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment(), ...this.languageEnv() } });
+    // windowsHide: the server is a console program; without it Windows opens a console window next to the app for the whole session.
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment(), ...this.languageEnv() } });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => this.onData(chunk));
     child.stderr.setEncoding('utf8');

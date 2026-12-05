@@ -13,7 +13,10 @@ export interface GeoLayer {
   lods: [PolyLine[], PolyLine[]];
 }
 export interface GeoCountryLabel {
+  /** Spanish name. */
   name: string;
+  /** English name (absent in data built before both were kept). */
+  en?: string;
   lon: number;
   lat: number;
   rank: number;
@@ -88,7 +91,7 @@ export function decodeGeo(raw: unknown): GeoData {
     lakes: decodeLayer(r.lakes),
     borders: decodeLayer(r.borders),
     regions: decodeLayer(r.regions),
-    countries: r.labels.countries.map((c) => ({ name: c.name, lon: c.lon, lat: c.lat, rank: c.rank })),
+    countries: r.labels.countries.map((c) => ({ name: c.name, ...(c.en ? { en: c.en } : {}), lon: c.lon, lat: c.lat, rank: c.rank })),
     cities: r.labels.cities.map((c) => ({ name: c[0], lat: c[1], lon: c[2], pop: c[3] })),
   };
 }
@@ -118,4 +121,9 @@ export function loadGeo(): Promise<GeoData> {
     });
   }
   return cached;
+}
+
+/** The name of a country in the language of the film (the renderer's locale): English when asked and known, else Spanish. */
+export function countryName(c: GeoCountryLabel, locale: 'en' | 'es'): string {
+  return locale === 'en' ? (c.en ?? c.name) : c.name;
 }
