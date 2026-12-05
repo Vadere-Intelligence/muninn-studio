@@ -18,7 +18,7 @@ public sealed record WaveformParams(string File, int Buckets = 400);
 public sealed record InfoParams(string Path);
 
 /// <param name="Theme">A film theme id to apply first (see <c>theme.list</c>), or <c>none</c> to take the current one off. Null leaves the theme as it is.</param>
-public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null, bool IncludePlan = true);
+public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null, bool IncludePlan = true, bool FitNow = false);
 
 public sealed record ProjectOnlyParams(Project Project);
 
@@ -278,7 +278,7 @@ public sealed partial class AppMethods
         return project with { Films = films };
     }
 
-    private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct)
+    private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct, bool fitNow = false)
     {
         try
         {
@@ -297,7 +297,7 @@ public sealed partial class AppMethods
             throw ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? RpcException.Say(-32602, "server.film.noScenes") : new RpcException(-32602, ex.Message);
         }
 
-        project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct).ConfigureAwait(false);
+        project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct, fitNow).ConfigureAwait(false);
         return AutoText.Refresh(project);
     }
 
@@ -318,7 +318,7 @@ public sealed partial class AppMethods
             shuffle ??= ThemeShuffle(theme, start);
         }
 
-        var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
         return Reply(project, p.IncludePlan);
     }
 

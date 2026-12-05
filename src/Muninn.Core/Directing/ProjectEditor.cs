@@ -82,6 +82,11 @@ public static class ProjectEditor
 
         var intro = film.Intro;
         var introHalf = intro is { Active: true } ? (intro.Transition?.Duration ?? 0) / 2 : 0;
+
+        // Fit to the music is on: a time typed by hand becomes the scene's weight (what it would last at factor 1), so the fit keeps the proportion;
+        // unlocking drops the weight and the scene takes the usual one again.
+        var fitOn = film.Timing.FitToMusic;
+        var fitFactor = film.Timing.FitFactor is > 0 ? film.Timing.FitFactor.Value : 1.0;
         if (durations is not null)
         {
             for (var i = 0; i < clips.Count; i++)
@@ -93,13 +98,14 @@ public static class ProjectEditor
 
                 if (wanted is null)
                 {
-                    clips[i] = clips[i] with { DurationLocked = false };
+                    clips[i] = clips[i] with { DurationLocked = false, FitWeight = fitOn ? null : clips[i].FitWeight };
                     continue;
                 }
 
                 var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
                 var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
-                clips[i] = clips[i] with { Duration = Director.Round(Math.Max(0.5, wanted.Value) + before + after), DurationLocked = true };
+                var weight = fitOn && Muninn.Core.Directing.MusicFit.IsScalable(clips[i]) ? Director.Round(Math.Max(0.5, wanted.Value) / fitFactor) : clips[i].FitWeight;
+                clips[i] = clips[i] with { Duration = Director.Round(Math.Max(0.5, wanted.Value) + before + after), DurationLocked = true, FitWeight = weight };
             }
         }
 

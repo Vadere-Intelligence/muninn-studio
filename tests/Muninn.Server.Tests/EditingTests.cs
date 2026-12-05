@@ -231,6 +231,31 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Fit_to_the_music_works_once_through_retime_and_stays_on_through_update()
+    {
+        var song = Song("fit.wav", 40);
+        var project = Sample(song, 6);
+
+        // Once: the film becomes exactly as long as the 20 s of music asked for, the mode stays off.
+        var once = await Call("project.retime", new JsonObject { ["project"] = ProjectNode(project), ["useAi"] = false, ["fitNow"] = true, ["includePlan"] = false });
+        var onceFilm = FromReply(once).Films[0];
+        Assert.False(onceFilm.Timing.FitToMusic);
+        Assert.Equal(20, Muninn.Core.Timeline.TimelineResolver.TotalDuration(onceFilm), 1);
+        Assert.NotNull(onceFilm.Tracks.Visual[0].FitWeight);
+
+        // Persistent: every later edit keeps it fitted, a time typed by hand keeps its proportion.
+        var on = project with { Films = new List<Film> { project.Films[0] with { Timing = project.Films[0].Timing with { FitToMusic = true, FitScope = "photos" } } } };
+        var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(on), ["durations"] = new JsonObject { ["c002"] = 8.0 }, ["useAi"] = false });
+        var film = FromReply(reply).Films[0];
+        Assert.True(film.Timing.FitToMusic);
+        Assert.Equal("photos", film.Timing.FitScope);
+        Assert.Equal(20, Muninn.Core.Timeline.TimelineResolver.TotalDuration(film), 1);
+        var visible = Muninn.Core.Directing.ClipTimes.Visible(film);
+        Assert.True(visible[1] > visible[0] * 1.5);
+        Assert.Equal(20, reply["result"]!["plan"]!["duration"]!.GetValue<double>(), 1);
+    }
+
+    [Fact]
     public async Task Update_uses_the_whole_song_when_the_length_is_zero()
     {
         var song = Song("z.wav", 30);

@@ -288,7 +288,7 @@ public static class AutoMontage
     }
 
     /// <summary>Re-fits photo and transition times (the project's <c>films[].timing</c>, or <paramref name="timing"/>) to the music without running the director again.</summary>
-    public static async Task<Project> RetimeAsync(Project project, Timing? timing, double? targetDuration, bool useAi, string? aiCache, Action<string>? log, CancellationToken ct)
+    public static async Task<Project> RetimeAsync(Project project, Timing? timing, double? targetDuration, bool useAi, string? aiCache, Action<string>? log, CancellationToken ct, bool fitNow = false)
     {
         var files = project.Films
             .SelectMany(f => f.Tracks.Audio.Where(a => a.Kind == AudioTrackKind.Music).SelectMany(a => a.Songs.Select(s => s.File)))
@@ -301,7 +301,7 @@ public static class AutoMontage
             songs[file] = await LoadSongAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
         }
 
-        return Retimer.Retime(project, file => songs[file], timing, targetDuration);
+        return Retimer.Retime(project, file => songs[file], timing, targetDuration, fitNow);
     }
 
     /// <summary>

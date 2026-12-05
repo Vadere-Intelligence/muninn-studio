@@ -424,6 +424,12 @@ public sealed record Transition
     public Dictionary<string, JsonElement> Params { get; init; } = new();
 
     public bool Locked { get; init; }
+
+    /// <summary>
+    /// Base length of the fit to the music («Ajustar a la música»): the transition lasts this many seconds times the fit's transition factor.
+    /// Kept between edits so the proportions never drift; null when the fit is off.
+    /// </summary>
+    public double? FitWeight { get; init; }
 }
 
 public sealed record Clip
@@ -489,6 +495,12 @@ public sealed record Clip
     /// around it. Independent of <see cref="Locked"/> (which keeps the framing).
     /// </summary>
     public bool DurationLocked { get; init; }
+
+    /// <summary>
+    /// Fit to the music: base visible seconds of this scene (photos, maps and collages; never videos). The fit gives it <c>fitWeight</c> x factor seconds,
+    /// so a scene that was given twice the time of another keeps twice the time at any film length. Null when the fit is off.
+    /// </summary>
+    public double? FitWeight { get; init; }
 
     /// <summary>Photos only: how a panoramic photo is shown (<c>pan</c>, <c>sweep</c> for a 360° picture, <c>planet</c> / <c>unfold</c> for a 360° picture projected as a tiny planet, <c>off</c> to show it whole). Null = decided from its shape.</summary>
     public string? Panorama { get; init; }
