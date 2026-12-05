@@ -100,10 +100,10 @@ public static class ExportSizeEstimator
         return perFrame * RefFps * Math.Pow(Math.Max(fps, 1) / RefFps, 0.8);
     }
 
-    /// <summary>Size for people in Spanish, e.g. «1,2 GB» or «340 MB» (decimal units, as the disc sizes).</summary>
+    /// <summary>Size for people in the current language, e.g. «1,2 GB» or «340 MB» (decimal units, as the disc sizes).</summary>
     public static string Format(long bytes)
     {
-        var es = CultureInfo.GetCultureInfo("es-ES");
+        var es = Muninn.Core.Localization.Loc.Culture;
         return bytes >= 1_000_000_000 ? (bytes / 1e9).ToString("0.0", es) + " GB" : (bytes / 1e6).ToString("0", es) + " MB";
     }
 }

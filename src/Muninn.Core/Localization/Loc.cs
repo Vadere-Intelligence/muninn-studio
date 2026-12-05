@@ -35,7 +35,39 @@ public static class Loc
         return primary == Spanish ? Spanish : English;
     }
 
-    public static CultureInfo Culture => CultureInfo.GetCultureInfo(_current == English ? "en-GB" : "es-ES");
+    public static CultureInfo Culture => CultureFor(_current);
+
+    private static readonly Dictionary<string, CultureInfo> Cultures = new();
+
+    /// <summary>
+    /// The number formatting of a language. The server runs with invariant globalisation (no ICU), where <c>GetCultureInfo("es-ES")</c> throws,
+    /// so the invariant culture is cloned with the decimal and group separators of the language.
+    /// </summary>
+    public static CultureInfo CultureFor(string language)
+    {
+        var lang = Normalize(language);
+        lock (Cultures)
+        {
+            if (!Cultures.TryGetValue(lang, out var culture))
+            {
+                try
+                {
+                    culture = CultureInfo.ReadOnly(CultureInfo.GetCultureInfo(lang == English ? "en-GB" : "es-ES"));
+                }
+                catch (CultureNotFoundException)
+                {
+                    var clone = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+                    clone.NumberFormat.NumberDecimalSeparator = lang == English ? "." : ",";
+                    clone.NumberFormat.NumberGroupSeparator = lang == English ? "," : ".";
+                    culture = CultureInfo.ReadOnly(clone);
+                }
+
+                Cultures[lang] = culture;
+            }
+
+            return culture;
+        }
+    }
 
     /// <summary>The message for <paramref name="key"/> in the current language, with {name} placeholders filled from <paramref name="args"/>.</summary>
     public static string T(string key, params (string Name, object? Value)[] args) => For(_current, key, args);
@@ -78,7 +110,7 @@ public static class Loc
             return text;
         }
 
-        var culture = CultureInfo.GetCultureInfo(lang == English ? "en-GB" : "es-ES");
+        var culture = CultureFor(lang);
         return Regex.Replace(text, @"\{(\w+)\}", m =>
         {
             foreach (var (name, value) in args)
