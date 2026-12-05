@@ -236,7 +236,7 @@ public sealed class DiscBuilder
         await tools.ExportAsync(projectJson, isoDir, "iso", tempDir, m => log("  [obda] " + m.Trim()), ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
         var produced = Directory.GetFiles(isoDir, "*.iso").FirstOrDefault() ?? throw new InvalidOperationException("OpenBDAuth reported success but wrote no ISO.");
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
-        File.Move(produced, isoPath, true);
+        OutputFiles.PublishFrom(produced, isoPath);
         if (options.BdmvDirectory is { } bdmv)
         {
             var folderDir = Path.Combine(obdaDir, "folder");
@@ -299,21 +299,22 @@ public sealed class DiscBuilder
 
         var verifySeconds = watch.Elapsed.TotalSeconds;
 
-        if (Directory.Exists(tempDir))
-        {
-            Directory.Delete(tempDir, true);
-        }
-
-        if (options.CleanWork)
-        {
-            Directory.Delete(work, true);
-        }
-        else
-        {
-            Directory.Delete(obdaDir, true);
-        }
+        // The disc is finished: a work file that cannot be removed now (held by a scanner on Windows) is a warning in the log, not a failure.
+        CleanUp(options.CleanWork ? new[] { work } : new[] { tempDir, obdaDir }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
+    }
+
+    /// <summary>Best-effort removal of work folders: what is left is logged and swept later, never turned into a failed build.</summary>
+    internal static void CleanUp(IEnumerable<string> folders, Action<string> log)
+    {
+        foreach (var folder in folders)
+        {
+            if (!OutputFiles.TryDeleteDirectory(folder))
+            {
+                log($"[disc] warning: could not remove {folder}; it will be removed later");
+            }
+        }
     }
 
     /// <summary>Photos the user picked (HEIC, rotated JPEGs...) become upright JPEGs Skia can read; a missing file is dropped with no fuss.</summary>
@@ -530,8 +531,8 @@ public sealed class DiscBuilder
             encodeSeconds = watch.Elapsed.TotalSeconds;
             meta = new FilmMeta(plan.Duration, format.FrameRate, format.FakeInterlaced, format.Gop, format.Label, hasOriginal);
             File.WriteAllText(metaPath, JsonSerializer.Serialize(meta));
-            Directory.Delete(renderDir, true);
-            File.Delete(Path.Combine(dir, "film.mp4"));
+            CleanUp(new[] { renderDir }, log);
+            OutputFiles.TryDelete(Path.Combine(dir, "film.mp4"));
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 

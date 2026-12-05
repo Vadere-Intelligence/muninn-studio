@@ -282,14 +282,24 @@ public static class DvdBuilder
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
-        if (File.Exists(isoPath))
-        {
-            File.Delete(isoPath);
-        }
 
         // AUDIO_TS must exist for the volume to be a DVD-Video; dvdauthor writes it.
-        await ProcessRunner.RunCheckedAsync(tools.IsoTool, tools.IsoArgs(folder, isoPath, title), cancellationToken: ct).ConfigureAwait(false);
-        Burning.MacIso.Finish(isoPath);
+        // The image is written beside the target and renamed at the end: a cancel or a tool failure never leaves a truncated x.iso, nor
+        // deletes the earlier good one.
+        var partIso = OutputFiles.PartPath(isoPath);
+        try
+        {
+            await ProcessRunner.RunCheckedAsync(tools.IsoTool, tools.IsoArgs(folder, partIso, title), cancellationToken: ct).ConfigureAwait(false);
+            Burning.MacIso.Finish(partIso);
+            OutputFiles.Publish(partIso, isoPath);
+        }
+        catch (Exception ex) when (ex is not OutputKeptException)
+        {
+            OutputFiles.TryDelete(partIso);
+            OutputFiles.TryDelete(partIso + ".iso");
+            throw;
+        }
+
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
 
@@ -302,15 +312,7 @@ public static class DvdBuilder
         }
 
         var verifySeconds = watch.Elapsed.TotalSeconds;
-        if (options.CleanWork)
-        {
-            Directory.Delete(work, true);
-        }
-        else
-        {
-            Directory.Delete(folder, true);
-            Directory.Delete(menuDir, true);
-        }
+        DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder, menuDir }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painters, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Dvd, media, warnings);
     }
@@ -419,8 +421,8 @@ public static class DvdBuilder
             duration = plan.Duration;
             encodeSeconds = watch.Elapsed.TotalSeconds;
             File.WriteAllText(metaPath, string.Create(CultureInfo.InvariantCulture, $"{duration}|{(hasOriginal ? 1 : 0)}"));
-            Directory.Delete(renderDir, true);
-            File.Delete(Path.Combine(dir, "film.mp4"));
+            DiscBuilder.CleanUp(new[] { renderDir }, log);
+            OutputFiles.TryDelete(Path.Combine(dir, "film.mp4"));
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 

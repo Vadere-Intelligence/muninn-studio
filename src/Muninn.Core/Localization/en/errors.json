@@ -20,6 +20,8 @@
   "errors.no-songs": "None of the songs can be read. Choose others.",
   "errors.no-usable-media": "None of the photos or videos in that folder could be used: they are all damaged or unreadable.",
   "errors.out-of-memory": "Muninn has run out of memory. Close other programs and try again.",
+  "errors.output-in-use": "“{name}” is open in another program, so it can’t be replaced. Close it there or choose another name.",
+  "errors.output-kept": "The earlier file couldn’t be replaced: it may be open in another program. The new one has been saved next to it as “{name}”.",
   "errors.processing-failed": "Couldn’t process “{name}”. The file may be damaged.",
   "errors.project-invalid": "“{name}” isn’t a Muninn project, or it is damaged.",
   "errors.project-locked": "This project is already open in another Muninn window. Close it there to open it here.",

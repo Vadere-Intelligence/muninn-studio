@@ -315,16 +315,8 @@ public sealed partial class AppMethods
                 _disc = null;
             }
 
-            try
-            {
-                if (Directory.Exists(work))
-                {
-                    Directory.Delete(work, true);
-                }
-            }
-            catch (IOException)
-            {
-            }
+            // best effort: a leftover is swept at the next start, never the result of the build
+            DeleteQuietly(work);
         }
     }
 

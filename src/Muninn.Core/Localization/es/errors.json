@@ -19,6 +19,8 @@
   "errors.no-media": "En esa carpeta no hay fotos ni vídeos. Elige otra.",
   "errors.no-songs": "Ninguna de las canciones se puede leer. Elige otras.",
   "errors.no-usable-media": "No se ha podido usar ninguna foto ni vídeo de esa carpeta: todos están dañados o no se pueden leer.",
+  "errors.output-in-use": "«{name}» está abierto en otro programa y no se puede sustituir. Ciérralo allí o elige otro nombre.",
+  "errors.output-kept": "No se ha podido sustituir el archivo anterior: puede que esté abierto en otro programa. El nuevo se ha guardado al lado como «{name}».",
   "errors.out-of-memory": "Se ha acabado la memoria. Cierra otros programas y prueba otra vez.",
   "errors.processing-failed": "No he podido procesar «{name}». Puede que el archivo esté dañado.",
   "errors.project-invalid": "«{name}» no es un proyecto de Muninn o está dañado.",

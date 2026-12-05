@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
 using Muninn.Core.Localization;
 
@@ -108,40 +109,49 @@ public static class AvchdBuilder
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
-        if (File.Exists(isoPath))
-        {
-            File.Delete(isoPath);
-        }
-
         var volume = ObdaProject.SafeName(title).ToUpperInvariant();
         volume = volume.Length > 32 ? volume[..32] : volume;
-        if (OperatingSystem.IsWindows() && FindIsoTool() is null)
+
+        // Written beside the target and renamed at the end, as for the DVD: never a truncated x.iso, never the earlier one deleted first.
+        var partIso = OutputFiles.PartPath(isoPath);
+        try
         {
-            // Windows has no genisoimage: IMAPI2FS writes the UDF 2.50 image.
-            Muninn.Disc.Burning.WindowsIsoImage.Create(folder, volume, isoPath, ct);
-        }
-        else
-        {
-            var iso = FindIsoTool() ?? throw new FileNotFoundException(Loc.T("disc.avchd.isoToolMissing"));
-            var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
-            var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
-            var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
-            if (isXorriso)
+            if (OperatingSystem.IsWindows() && FindIsoTool() is null)
             {
-                warnings.Add(Loc.T("disc.avchd.xorrisoNoUdf"));
+                // Windows has no genisoimage: IMAPI2FS writes the UDF 2.50 image.
+                Muninn.Disc.Burning.WindowsIsoImage.Create(folder, volume, partIso, ct);
+            }
+            else
+            {
+                var iso = FindIsoTool() ?? throw new FileNotFoundException(Loc.T("disc.avchd.isoToolMissing"));
+                var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
+                var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
+                var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
+                if (isXorriso)
+                {
+                    warnings.Add(Loc.T("disc.avchd.xorrisoNoUdf"));
+                }
+
+                var args = IsoArgs(iso, limited, volume, partIso, folder);
+                await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
+                Burning.MacIso.Finish(partIso);
             }
 
-            var args = IsoArgs(iso, limited, volume, isoPath, folder);
-            await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
-            Burning.MacIso.Finish(isoPath);
+            var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+            if (new FileInfo(partIso).Length < folderBytes)
+            {
+                throw new InvalidOperationException(Loc.T("disc.image.tooSmall"));
+            }
+
+            OutputFiles.Publish(partIso, isoPath);
+        }
+        catch (Exception ex) when (ex is not OutputKeptException)
+        {
+            OutputFiles.TryDelete(partIso);
+            OutputFiles.TryDelete(partIso + ".iso");
+            throw;
         }
 
-        var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
-        if (new FileInfo(isoPath).Length < folderBytes)
-        {
-            File.Delete(isoPath);
-            throw new InvalidOperationException(Loc.T("disc.image.tooSmall"));
-        }
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
 
@@ -154,14 +164,7 @@ public static class AvchdBuilder
         var verifySeconds = watch.Elapsed.TotalSeconds;
         var estimate = new FileInfo(isoPath).Length;
         var media = DiscSizing.Choose(DiscFormat.Avchd, estimate) ?? DiscSizing.MediaFor(DiscFormat.Avchd)[^1];
-        if (options.CleanWork)
-        {
-            Directory.Delete(work, true);
-        }
-        else
-        {
-            Directory.Delete(folder, true);
-        }
+        DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings);
     }

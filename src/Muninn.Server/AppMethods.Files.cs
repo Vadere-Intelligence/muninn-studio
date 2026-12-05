@@ -212,13 +212,9 @@ public sealed partial class AppMethods
             return;
         }
 
-        try
+        if (!Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir))
         {
-            Directory.Delete(dir, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Console.Error.WriteLine($"could not remove {dir}: {ex.Message}");
+            Console.Error.WriteLine($"could not remove {dir}; it is removed at a later start");
         }
     }
 
@@ -254,6 +250,23 @@ public sealed partial class AppMethods
         catch (IOException ex) when (ex.Message.Contains("Read-only", StringComparison.OrdinalIgnoreCase))
         {
             throw ErrorCatalog.Error(ErrorCatalog.CannotWrite, dir, ex.Message);
+        }
+
+        // An earlier export with the same name that is open in a player (Windows locks it) cannot be replaced: say so now, not after the render.
+        if (File.Exists(full))
+        {
+            try
+            {
+                using var held = new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw ErrorCatalog.Error(ErrorCatalog.CannotWrite, full, ex.Message);
+            }
+            catch (IOException ex)
+            {
+                throw ErrorCatalog.Error(ErrorCatalog.OutputInUse, full, ex.Message);
+            }
         }
     }
 }
