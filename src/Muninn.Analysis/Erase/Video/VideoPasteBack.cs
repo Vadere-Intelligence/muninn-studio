@@ -138,6 +138,11 @@ public static class PlateFile
 
         stream.Write(region.Rgb);
         stream.Write(region.Status);
+        stream.Write(region.Share is not null);
+        if (region.Share is not null)
+        {
+            stream.Write(region.Share);
+        }
     }
 
     public static PlateRegion Read(string path)
@@ -150,6 +155,7 @@ public static class PlateFile
         var offset = new[] { stream.ReadDouble(), stream.ReadDouble(), stream.ReadDouble() };
         var rgb = stream.ReadBytes(w * h * 3);
         var status = stream.ReadBytes(w * h);
-        return new PlateRegion(x0, y0, w, h, rgb, status, offset);
+        var share = stream.BaseStream.Position < stream.BaseStream.Length && stream.ReadBoolean() ? stream.ReadBytes(w * h) : null;
+        return new PlateRegion(x0, y0, w, h, rgb, status, offset, share);
     }
 }

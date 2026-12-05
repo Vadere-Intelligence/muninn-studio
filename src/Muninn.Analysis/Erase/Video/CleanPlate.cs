@@ -2,8 +2,9 @@ namespace Muninn.Analysis.Erase.Video;
 
 /// <summary>The clean-plate fill of one frame, limited to the box around the hole.</summary>
 /// <param name="Status">Per pixel of the box: 3 outside the hole or kept as it is (the real picture), 0 nothing behind it was ever visible, 1 rebuilt from other frames, 2 rebuilt but unreliable or next to moving background (a fill that follows the motion does better).</param>
+/// <param name="Share">Per pixel of the box, the percentage of the frames that show the spot which agree on the rebuilt colour (null when unknown): real things are seen the same in nearly every frame, scraps of somebody who walked past are not.</param>
 /// <param name="Offset">Mean difference (actual minus prediction) per channel on the ring just outside the hole: how much the lighting changed against the frames the fill was taken from.</param>
-public sealed record PlateRegion(int X0, int Y0, int Width, int Height, byte[] Rgb, byte[] Status, double[] Offset);
+public sealed record PlateRegion(int X0, int Y0, int Width, int Height, byte[] Rgb, byte[] Status, double[] Offset, byte[]? Share = null);
 
 public sealed record PlateOptions
 {
@@ -51,6 +52,9 @@ public sealed record PlateOptions
     /// belong to somebody else and are kept (0 keeps nothing). It needs the cut-outs (the <c>core</c> argument of <see cref="CleanPlate"/>).
     /// </summary>
     public int KeepDistance { get; init; } = 24;
+
+    /// <summary>Whether every source frame is aligned again, tile by tile, against the reference frame (sub-pixel local shifts the camera model cannot give: parallax, rolling shutter, zoom error). Needs the reference frame of the camera model.</summary>
+    public bool RefineAlignment { get; init; } = true;
 
     /// <summary>Most memory the aligned samples of one frame may take, in bytes.</summary>
     public long MemoryBudget { get; init; } = 600_000_000;
@@ -208,6 +212,8 @@ public sealed class CleanPlate
     private readonly Func<int, byte[]> _mask;
     private readonly Func<int, byte[]>? _core;
     private readonly IFrameWarp _warp;
+    private readonly int _referenceFrame;
+    private readonly Dictionary<int, Refinement> _refinement = new();
     private readonly Func<int, byte[]>? _exclude;
     private readonly Func<int, byte[]?>? _others;
     private readonly int _targets;
@@ -232,8 +238,9 @@ public sealed class CleanPlate
     /// <param name="exclude">Per frame, pixels that are never a sample of the background (every person, still or moving; full size, 1 = leave out), or null.</param>
     /// <param name="others">Per target frame, the pixels of people other than the removed one (full size, 1 = a person to keep when she overlaps the hole), or null when unknown.</param>
     /// <param name="targets">How many of the first frames of <paramref name="frames"/> have a hole to fill (the rest only give background); default all.</param>
-    public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, IFrameWarp warp, PlateOptions? options = null, Func<int, byte[]>? core = null, Func<int, byte[]>? exclude = null, Func<int, byte[]?>? others = null, int? targets = null)
+    public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, IFrameWarp warp, PlateOptions? options = null, Func<int, byte[]>? core = null, Func<int, byte[]>? exclude = null, Func<int, byte[]?>? others = null, int? targets = null, int referenceFrame = -1)
     {
+        _referenceFrame = referenceFrame;
         _frames = frames;
         _mask = mask;
         _core = core;
@@ -432,6 +439,11 @@ public sealed class CleanPlate
         // Sources: every frame that is not entirely under the object or a person, chosen so that rare reveals are not lost (see ChooseSources).
         var usable = Enumerable.Range(0, frames).Where(f => _warp.Usable(f) && MaskOps.Count(SampleMask(f)) < _w * _h).ToList();
         var indices = ChooseSources(usable, near, gx0, gy0, gw, gh);
+        if (_options.RefineAlignment && _referenceFrame >= 0 && !_warp.IsIdentity)
+        {
+            BuildRefinement(indices, gx0, gy0, gw, gh, near);
+        }
+
         var n = indices.Count;
         if (n == 0)
         {
@@ -479,7 +491,7 @@ public sealed class CleanPlate
                             continue;
                         }
 
-                        var (fx, fy) = _warp.ToFrame(s, gx0 + rx, gy0 + by + ry);
+                        var (fx, fy) = Aligned(s, gx0 + rx, gy0 + by + ry);
                         if (Sample(frame, mask, fx, fy, out var r, out var g, out var b))
                         {
                             var k = ((long)q * n) + c;
@@ -822,6 +834,238 @@ public sealed class CleanPlate
         return chosen.OrderBy(u => u).Select(u => usable[u]).ToList();
     }
 
+    /// <summary>Local shifts of one source frame against the reference frame, on a grid of tiles over the plate's box, in pixels.</summary>
+    private sealed class Refinement
+    {
+        public int X0;
+        public int Y0;
+        public int Tile;
+        public int TilesX;
+        public int TilesY;
+        public float[] Dx = Array.Empty<float>();
+        public float[] Dy = Array.Empty<float>();
+
+        public (double X, double Y) At(double x, double y)
+        {
+            var fx = Math.Clamp(((x - X0) / Tile) - 0.5, 0, TilesX - 1);
+            var fy = Math.Clamp(((y - Y0) / Tile) - 0.5, 0, TilesY - 1);
+            var x0 = (int)fx;
+            var y0 = (int)fy;
+            var x1 = Math.Min(TilesX - 1, x0 + 1);
+            var y1 = Math.Min(TilesY - 1, y0 + 1);
+            var tx = fx - x0;
+            var ty = fy - y0;
+            double L(float[] a) => (((a[(y0 * TilesX) + x0] * (1 - tx)) + (a[(y0 * TilesX) + x1] * tx)) * (1 - ty)) + (((a[(y1 * TilesX) + x0] * (1 - tx)) + (a[(y1 * TilesX) + x1] * tx)) * ty);
+            return (L(Dx), L(Dy));
+        }
+    }
+
+    /// <summary>The position in frame <paramref name="frame"/> of the reference point <c>(x, y)</c>: the camera model plus the local shift found for that frame.</summary>
+    private (double X, double Y) Aligned(int frame, double x, double y)
+    {
+        var (fx, fy) = _warp.ToFrame(frame, x, y);
+        if (_refinement.Count > 0 && _refinement.TryGetValue(frame, out var r))
+        {
+            var (dx, dy) = r.At(x, y);
+            return (fx + dx, fy + dy);
+        }
+
+        return (fx, fy);
+    }
+
+    private (double X, double Y) ToReferenceAligned(int frame, double x, double y)
+    {
+        var (rx, ry) = _warp.ToReference(frame, x, y);
+        if (_refinement.Count > 0 && _refinement.TryGetValue(frame, out var r))
+        {
+            // The shift is small and smooth: take it out at the first guess of the reference position.
+            var (dx, dy) = r.At(rx, ry);
+            return _warp.ToReference(frame, x - dx, y - dy);
+        }
+
+        return (rx, ry);
+    }
+
+    private static int LumaAt(byte[] rgb, int p)
+    {
+        return ((rgb[p * 3] * 77) + (rgb[(p * 3) + 1] * 150) + (rgb[(p * 3) + 2] * 29)) >> 8;
+    }
+
+    private static double LumaBilinear(byte[] rgb, int w, int h, double x, double y)
+    {
+        var ix = (int)Math.Floor(x);
+        var iy = (int)Math.Floor(y);
+        if (ix < 0 || iy < 0 || ix >= w - 1 || iy >= h - 1)
+        {
+            return -1;
+        }
+
+        var tx = x - ix;
+        var ty = y - iy;
+        var p = (iy * w) + ix;
+        return (((LumaAt(rgb, p) * (1 - tx)) + (LumaAt(rgb, p + 1) * tx)) * (1 - ty)) + (((LumaAt(rgb, p + w) * (1 - tx)) + (LumaAt(rgb, p + w + 1) * tx)) * ty);
+    }
+
+    /// <summary>
+    /// A homography is one model for the whole picture; a tree trunk and the ground behind it, or a leaf-covered path, are off by fractions of a pixel to a few pixels,
+    /// enough to make the samples of a textured spot disagree and the plate give up. Every source frame is aligned again against the reference frame on tiles of
+    /// <c>96</c> px: the shift (searched in 1 px, then 0.5 and 0.25 px steps up to 3 px) that makes the two pictures agree best on the pixels both show, kept only when it
+    /// clearly beats no shift.
+    /// </summary>
+    private void BuildRefinement(List<int> sources, int gx0, int gy0, int gw, int gh, byte[] near)
+    {
+        _refineBox = (gx0, gy0, gw, gh);
+        var results = new Refinement?[sources.Count];
+        Parallel.For(0, sources.Count, i => results[i] = RefineOne(sources[i]));
+        for (var i = 0; i < sources.Count; i++)
+        {
+            _refineDone.Add(sources[i]);
+            if (results[i] is { } r)
+            {
+                _refinement[sources[i]] = r;
+            }
+        }
+    }
+
+    private (int X0, int Y0, int W, int H) _refineBox;
+    private readonly HashSet<int> _refineDone = new();
+
+    /// <summary>Aligns the target frame <paramref name="t"/> as well (its pixels are looked up in the plate), once.</summary>
+    private void EnsureRefinement(int t)
+    {
+        if (!_options.RefineAlignment || _referenceFrame < 0 || _refineBox.W == 0)
+        {
+            return;
+        }
+
+        lock (_plateGate)
+        {
+            if (!_refineDone.Add(t))
+            {
+                return;
+            }
+        }
+
+        var r = RefineOne(t);
+        if (r is not null)
+        {
+            lock (_plateGate)
+            {
+                _refinement[t] = r;
+            }
+        }
+    }
+
+    private Refinement? RefineOne(int s)
+    {
+        const int tile = 96;
+        var (gx0, gy0, gw, gh) = _refineBox;
+        if (s == _referenceFrame)
+        {
+            return null;
+        }
+
+        var reference = Frame(_referenceFrame);
+        var referenceMask = SampleMask(_referenceFrame);
+        var tilesX = Math.Max(1, (gw + tile - 1) / tile);
+        var tilesY = Math.Max(1, (gh + tile - 1) / tile);
+        {
+            var frame = Frame(s);
+            var mask = SampleMask(s);
+            var r = new Refinement { X0 = gx0, Y0 = gy0, Tile = tile, TilesX = tilesX, TilesY = tilesY, Dx = new float[tilesX * tilesY], Dy = new float[tilesX * tilesY] };
+            var any = false;
+            for (var ty = 0; ty < tilesY; ty++)
+            {
+                for (var tx = 0; tx < tilesX; tx++)
+                {
+                    var points = new List<(double X, double Y, int Ref)>();
+                    for (var y = gy0 + (ty * tile); y < Math.Min(gy0 + gh, gy0 + ((ty + 1) * tile)); y += 3)
+                    {
+                        for (var x = gx0 + (tx * tile); x < Math.Min(gx0 + gw, gx0 + ((tx + 1) * tile)); x += 3)
+                        {
+                            var p = (y * _w) + x;
+                            if (referenceMask[p] == 0)
+                            {
+                                points.Add((x, y, LumaAt(reference, p)));
+                            }
+                        }
+                    }
+
+                    if (points.Count < 200)
+                    {
+                        continue;
+                    }
+
+                    double Cost(double dx, double dy)
+                    {
+                        double sum = 0;
+                        var count = 0;
+                        foreach (var (px, py, rl) in points)
+                        {
+                            var (fx, fy) = _warp.ToFrame(s, px, py);
+                            fx += dx;
+                            fy += dy;
+                            var ix = (int)Math.Round(fx);
+                            var iy = (int)Math.Round(fy);
+                            if (ix < 1 || iy < 1 || ix >= _w - 1 || iy >= _h - 1 || mask[(iy * _w) + ix] != 0)
+                            {
+                                continue;
+                            }
+
+                            var l = LumaBilinear(frame, _w, _h, fx, fy);
+                            if (l < 0)
+                            {
+                                continue;
+                            }
+
+                            sum += Math.Abs(l - rl);
+                            count++;
+                        }
+
+                        return count < points.Count / 3 ? double.MaxValue : sum / count;
+                    }
+
+                    var zero = Cost(0, 0);
+                    if (zero == double.MaxValue)
+                    {
+                        continue;
+                    }
+
+                    double bx = 0, by = 0, best = zero;
+                    for (var step = 1.0; step >= 0.25; step /= 2)
+                    {
+                        var cx = bx;
+                        var cy = by;
+                        var range = step == 1.0 ? 3 : 1;
+                        for (var iy = -range; iy <= range; iy++)
+                        {
+                            for (var ix = -range; ix <= range; ix++)
+                            {
+                                var c = Cost(cx + (ix * step), cy + (iy * step));
+                                if (c < best)
+                                {
+                                    best = c;
+                                    bx = cx + (ix * step);
+                                    by = cy + (iy * step);
+                                }
+                            }
+                        }
+                    }
+
+                    // Only a clear gain counts: texture-less tiles agree with any shift.
+                    if (best < 0.9 * zero && (Math.Abs(bx) >= 0.4 || Math.Abs(by) >= 0.4) && zero > 3)
+                    {
+                        r.Dx[(ty * tilesX) + tx] = (float)bx;
+                        r.Dy[(ty * tilesX) + tx] = (float)by;
+                        any = true;
+                    }
+                }
+            }
+
+            return any ? r : null;
+        }
+    }
+
     /// <summary>The fill of frame <paramref name="t"/>, or null when it has no hole.</summary>
     public PlateRegion? Fill(int t, bool useSamples = true)
     {
@@ -854,6 +1098,11 @@ public sealed class CleanPlate
         }
 
         var plate = useSamples ? Plate() : new GlobalPlate { Empty = true };
+        if (useSamples)
+        {
+            EnsureRefinement(t);
+        }
+
         var moving = new bool[rw * rh];
         var ringSum = new double[3];
         var ringCount = 0L;
@@ -874,7 +1123,7 @@ public sealed class CleanPlate
                     }
 
                     // The reference position of this pixel: the picture of frame t moved back by the camera motion.
-                    var (refX, refY) = _warp.ToReference(t, x0 + rx, y0 + ry);
+                    var (refX, refY) = ToReferenceAligned(t, x0 + rx, y0 + ry);
                     var gx = refX - plate.X0;
                     var gy = refY - plate.Y0;
                     if (!PlateAt(plate, gx, gy, out var pr, out var pg, out var pb, out var st, out var sup, out var sh))
@@ -955,7 +1204,7 @@ public sealed class CleanPlate
         FlagMoving(status, moving, rw, rh);
         KeepOthers(t, rgb, status, background, support, hole, x0, y0, rw, rh, frameT);
         var offset = ringCount > 200 ? new[] { ringSum[0] / ringCount, ringSum[1] / ringCount, ringSum[2] / ringCount } : new double[3];
-        return new PlateRegion(x0, y0, rw, rh, rgb, status, offset);
+        return new PlateRegion(x0, y0, rw, rh, rgb, status, offset, share);
     }
 
     /// <summary>The plate at reference position <c>(gx, gy)</c> (inside the plate's own box): the colour (bilinear where the four neighbours are usable), the status and the support of the nearest pixel.</summary>
@@ -1168,6 +1417,17 @@ public sealed class CleanPlate
     {
         var core = _core!(t);
         var coreNear = MaskOps.Dilate(core, _w, _h, 3);
+        // The inside of another person (3 px away from his own edge) is his even when the tracker's cut-out of the removed object covers it: whoever is seen there is in front.
+        var notPerson = new byte[rw * rh];
+        for (var ry = 0; ry < rh; ry++)
+        {
+            for (var rx = 0; rx < rw; rx++)
+            {
+                notPerson[(ry * rw) + rx] = people[((y0 + ry) * _w) + x0 + rx] == 0 ? (byte)1 : (byte)0;
+            }
+        }
+
+        var edge = MaskOps.Dilate(notPerson, rw, rh, 3);
         var keep = new byte[rw * rh];
         for (var ry = 0; ry < rh; ry++)
         {
@@ -1175,17 +1435,43 @@ public sealed class CleanPlate
             {
                 var q = (ry * rw) + rx;
                 var p = ((y0 + ry) * _w) + x0 + rx;
-                if (hole[q] && people[p] != 0 && coreNear[p] == 0)
+                if (hole[q] && people[p] != 0 && (coreNear[p] == 0 || edge[q] == 0))
                 {
                     keep[q] = 1;
                 }
             }
         }
 
-        // Tiny scraps are detector noise, not a person.
-        var cleaned = MaskOps.Components(keep, rw, rh, 150);
+        // Tiny scraps are detector noise, not a person, and so is a piece that does not join the part of the same person that is visible outside the hole (what is kept must be
+        // the continuation of somebody who is really there: an isolated dark fleck in the hole is a scrap of the removed person's companion, not a bystander).
+        var outside = new byte[rw * rh];
+        for (var ry = 0; ry < rh; ry++)
+        {
+            for (var rx = 0; rx < rw; rx++)
+            {
+                var q = (ry * rw) + rx;
+                if (!hole[q] && people[((y0 + ry) * _w) + x0 + rx] != 0)
+                {
+                    outside[q] = 1;
+                }
+            }
+        }
+
+        var cleaned = MaskOps.Components(keep, rw, rh, 400);
         foreach (var component in cleaned)
         {
+            var near = MaskOps.Dilate(component, rw, rh, 3);
+            var joins = false;
+            for (var q = 0; q < near.Length && !joins; q++)
+            {
+                joins = near[q] != 0 && outside[q] != 0;
+            }
+
+            if (!joins)
+            {
+                continue;
+            }
+
             for (var q = 0; q < component.Length; q++)
             {
                 if (component[q] == 0)

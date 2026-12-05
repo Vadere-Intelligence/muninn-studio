@@ -62,7 +62,7 @@ public static class VideoFinish
     /// Blends the fill (<paramref name="region"/>, whose <c>Rgb</c> holds the final fill where <c>Status</c> is not 3) into <paramref name="frame"/> using the soft
     /// edge <paramref name="alpha"/> (working-size weights). Returns the grain added (standard deviation, 0 when none).
     /// </summary>
-    public static double Compose(byte[] frame, int fullWidth, int fullHeight, PlateRegion region, VideoPasteBack.Prepared alpha, int seed, bool correctLighting = true, bool addGrain = true, bool matchSeam = true)
+    public static double Compose(byte[] frame, int fullWidth, int fullHeight, PlateRegion region, VideoPasteBack.Prepared alpha, int seed, bool correctLighting = true, bool addGrain = true, bool matchSeam = true, byte[]? people = null)
     {
         var rw = region.Width;
         var rh = region.Height;
@@ -102,7 +102,7 @@ public static class VideoFinish
 
         if (matchSeam)
         {
-            MatchSeam(region, weight, real, rw, rh, region.Offset.Select(o => correctLighting ? Math.Clamp(o, -MaxOffset, MaxOffset) : 0).ToArray());
+            MatchSeam(region, weight, real, rw, rh, region.Offset.Select(o => correctLighting ? Math.Clamp(o, -MaxOffset, MaxOffset) : 0).ToArray(), people, fullWidth);
         }
 
         var sigmaRing = addGrain ? NoiseSigma(real, rw, rh, i => outside[i]) : 0;
@@ -143,13 +143,18 @@ public static class VideoFinish
     /// <summary>How far into the fill the correction reaches (decay length), in pixels.</summary>
     private const double SeamReach = 22;
 
+    /// <summary>The same for the pixels the engine invented (status 0 or 2): further and a little stronger.</summary>
+    private const double EngineReach = 60;
+
+    private const double EngineLimit = 32;
+
     /// <summary>
     /// Takes out the colour step between the fill and the real picture along the edge of the hole (the pale ring a generative fill leaves: it is made at a
     /// smaller size and does not know the exact tone of the surroundings). The step is measured on two thin bands, the fill just inside the edge and the real
     /// picture just outside it, smoothed over <see cref="SeamRadius"/>, and spread into the fill with a decay, so the texture of the fill stays and the far
-    /// part of the hole is untouched.
+    /// part of the hole is untouched. People next to the hole (<paramref name="people"/>, full size) are not part of the real picture it is matched to: a dark coat beside the hole must not tint the fill.
     /// </summary>
-    public static void MatchSeam(PlateRegion region, float[] weight, byte[] real, int rw, int rh, double[] offset)
+    public static void MatchSeam(PlateRegion region, float[] weight, byte[] real, int rw, int rh, double[] offset, byte[]? people = null, int fullW = 0)
     {
         var fill = new byte[rw * rh];
         var any = false;
@@ -181,7 +186,7 @@ public static class VideoFinish
                 inner[(i * 4) + 2] = region.Rgb[(i * 3) + 2] + offset[2];
                 inner[(i * 4) + 3] = 1;
             }
-            else if (fill[i] == 0 && outside[i] <= 3 && outside[i] > 0)
+            else if (fill[i] == 0 && outside[i] <= 3 && outside[i] > 0 && (people is null || people[((region.Y0 + (i / rw)) * fullW) + region.X0 + (i % rw)] == 0))
             {
                 outer[i * 4] = real[i * 3];
                 outer[(i * 4) + 1] = real[(i * 3) + 1];
@@ -206,11 +211,14 @@ public static class VideoFinish
                 continue;
             }
 
-            var decay = Math.Exp(-depth[i] / SeamReach);
+            // What the engine invented has no evidence of its own tone, so the correction reaches further into it than into what the plate rebuilt from real frames.
+            var engine = region.Status[i] is 0 or 2;
+            var decay = Math.Exp(-depth[i] / (engine ? EngineReach : SeamReach));
+            var limit = engine ? EngineLimit : SeamLimit;
             for (var c = 0; c < 3; c++)
             {
                 var step = (outerSum[(i * 4) + c] / no) - (innerSum[(i * 4) + c] / ni);
-                step = Math.Clamp(step, -SeamLimit, SeamLimit) * decay;
+                step = Math.Clamp(step, -limit, limit) * decay;
                 region.Rgb[(i * 3) + c] = (byte)Math.Clamp((int)Math.Round(region.Rgb[(i * 3) + c] + step), 0, 255);
             }
         }

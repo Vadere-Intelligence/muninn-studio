@@ -360,12 +360,12 @@ function VideoEraseDialog({ clip, pack, onClose, onDone }: { clip: Clip; pack: b
           ) : null}
           {track && confirmFlagged ? (
             <p className="rounded-lg bg-destructive/10 p-2.5 text-sm font-medium text-destructive" role="alert" data-testid="video-erase-flagged-confirm">
-              Quedan {track.flaggedFrames} fotogramas sin resolver y en ellos no se borrará nada. Si aun así quieres borrar, pulsa «Borrar igualmente».
+              Quedan {track.flaggedFrames} fotogramas sin resolver: en ellos se borrará la última posición conocida del objeto y puede no quedar bien. Si aun así quieres borrar, pulsa «Borrar igualmente».
             </p>
           ) : null}
           {track && (track.flaggedFrames ?? 0) > 0 ? (
             <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="video-erase-flagged">
-              Aquí puede haber cambiado de persona: revísalo. Desde {clock(track.flaggedFrom ?? 0)} Muninn ha dejado de seguir al objeto para no borrar a otra persona (son {track.flaggedFrames} fotogramas). Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale.
+              Aquí puede haber cambiado de persona: revísalo. Desde {clock(track.flaggedFrom ?? 0)} Muninn ha dejado de seguir al objeto para no borrar a otra persona (son {track.flaggedFrames} fotogramas) y en ellos borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale.
             </p>
           ) : null}
           {warning ? (

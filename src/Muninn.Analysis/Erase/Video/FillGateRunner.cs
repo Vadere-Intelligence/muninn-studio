@@ -15,6 +15,9 @@ public sealed class FrameSelection
     public bool Flagged { get; init; }
 
     public bool Changed { get; init; }
+
+    /// <summary>Specks (small isolated high-contrast blobs) found in the fill, in the pixels of the frame's region; they are painted over from their surroundings.</summary>
+    public byte[]? SpeckPixels { get; init; }
 }
 
 /// <summary>Inputs the gate needs from the run: the fills of every frame, the people to leave out of the palette, the camera model, and the second engine.</summary>
@@ -74,6 +77,23 @@ public static class FillGateRunner
         }
 
         var scoreCurrent = Score(source, current, cx, cy);
+        if (Environment.GetEnvironmentVariable("MUNINN_GATE_DEBUG") == "1")
+        {
+            for (var f = 0; f < frames; f += 10)
+            {
+                if (current[f] is { } st && source.Current(f) is { } rg)
+                {
+                    var hist = new int[4];
+                    foreach (var v in rg.Status)
+                    {
+                        hist[v]++;
+                    }
+
+                    Console.Error.WriteLine($"gate f{f}: status0={hist[0]} s1={hist[1]} s2={hist[2]} s3={hist[3]} specks={st.Specks.Sum()} bad={scoreCurrent[f]!.Count(x => x > FillQuality.BadScore)} cells={st.Count.Count(x => x >= FillQuality.MinCellPixels)} local>60={st.Local.Where((v, c) => st.Count[c] >= FillQuality.MinCellPixels).Count(v => v > 60)} >90={st.Local.Where((v, c) => st.Count[c] >= FillQuality.MinCellPixels).Count(v => v > 90)} >120={st.Local.Where((v, c) => st.Count[c] >= FillQuality.MinCellPixels).Count(v => v > 120)} out>0.3={Enumerable.Range(0, st.Count.Length).Count(c => st.Count[c] >= FillQuality.MinCellPixels && st.Outliers[c] > 0.3 * st.Count[c])}");
+                }
+            }
+        }
+
         var trigger = Enumerable.Range(0, frames).Where(f => current[f] is not null && BadShare(scoreCurrent[f]!, current[f]!) > TriggerShare).ToList();
         GridStats?[] alternate = new GridStats?[frames];
         double[]?[] scoreAlternate = new double[]?[frames];
@@ -94,8 +114,18 @@ public static class FillGateRunner
         var result = new FrameSelection?[frames];
         for (var f = 0; f < frames; f++)
         {
-            if (current[f] is not { } stats || scoreCurrent[f] is not { } scores || BadShare(scores, stats) <= 0)
+            if (current[f] is not { } stats || scoreCurrent[f] is not { } scores)
             {
+                continue;
+            }
+
+            if (BadShare(scores, stats) <= 0)
+            {
+                if (stats.SpeckPixels is not null)
+                {
+                    result[f] = new FrameSelection { Alternate = new float[cells], Soft = new float[cells], Changed = true, SpeckPixels = stats.SpeckPixels };
+                }
+
                 continue;
             }
 
@@ -144,13 +174,13 @@ public static class FillGateRunner
 
             if (changed)
             {
-                Spread(wAlt, cx, cy);
-                Spread(wSoft, cx, cy);
-                Spread(wSoft, cx, cy);
+                Spread(wAlt, cx, cy, 1f);
+                Spread(wSoft, cx, cy, 1f);
+                Spread(wSoft, cx, cy, 0.5f);
             }
 
             var share = scored == 0 ? 0 : bad / (double)scored;
-            result[f] = new FrameSelection { Alternate = wAlt, Soft = wSoft, BadShare = share, Flagged = share > FlagShare, Changed = changed };
+            result[f] = new FrameSelection { Alternate = wAlt, Soft = wSoft, BadShare = share, Flagged = share > FlagShare, Changed = changed || stats.SpeckPixels is not null, SpeckPixels = stats.SpeckPixels };
         }
 
         return result;
@@ -213,7 +243,7 @@ public static class FillGateRunner
                         }
                     }
 
-                    scores[c] = FillQuality.Score(now.Count[c], now.Outliers[c], flicker, now.Local[c]);
+                    scores[c] = FillQuality.Score(now.Count[c], now.Outliers[c], flicker, now.Local[c], now.Specks[c], now.Residue[c]);
                 }
             }
 
@@ -231,7 +261,7 @@ public static class FillGateRunner
     }
 
     /// <summary>A cell that switched fill also pulls its neighbours part of the way, so no cell edge shows.</summary>
-    private static void Spread(float[] w, int cx, int cy)
+    private static void Spread(float[] w, int cx, int cy, float factor)
     {
         var copy = (float[])w.Clone();
         for (var y = 0; y < cy; y++)
@@ -251,10 +281,45 @@ public static class FillGateRunner
                         var ny = y + dy;
                         if (nx >= 0 && ny >= 0 && nx < cx && ny < cy)
                         {
-                            w[(ny * cx) + nx] = Math.Max(w[(ny * cx) + nx], copy[(y * cx) + x] * 0.6f);
+                            w[(ny * cx) + nx] = Math.Max(w[(ny * cx) + nx], copy[(y * cx) + x] * factor);
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// <summary>Paints the specks of the fill over from what is around them (the pixels of the speck, grown by 2, take the colours of their neighbours, layer by layer).</summary>
+    public static void RemoveSpecks(PlateRegion region, byte[] specks)
+    {
+        var grown = MaskOps.Dilate(specks, region.Width, region.Height, 5);
+        var status = new byte[region.Status.Length];
+        var any = false;
+        for (var i = 0; i < status.Length; i++)
+        {
+            if (grown[i] != 0 && region.Status[i] != 3)
+            {
+                status[i] = 0;
+                any = true;
+            }
+            else
+            {
+                status[i] = 3;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        var scratch = new PlateRegion(region.X0, region.Y0, region.Width, region.Height, (byte[])region.Rgb.Clone(), status, region.Offset);
+        CleanPlate.Diffuse(scratch);
+        for (var i = 0; i < status.Length; i++)
+        {
+            if (status[i] == 0)
+            {
+                Buffer.BlockCopy(scratch.Rgb, i * 3, region.Rgb, i * 3, 3);
             }
         }
     }

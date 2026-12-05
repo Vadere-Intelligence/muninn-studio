@@ -260,7 +260,9 @@ public sealed class VideoEraser
                 // Whatever tracked it, never go on with a cut-out that looks like somebody else.
                 var sliceRef = slice;
                 var guard = IdentityGuard.Check(i => ReadRgb(sliceRef[i], w, h), tracked, w, h, keyFrames);
-                tracked = guard.Masks;
+                // The frames the check gave up are not left alone: the person must stay gone. The tracker's own cut-out is used where it is where the object was and about as big (the check
+                // distrusts a person who is half hidden because he no longer looks like himself), else the nearest accepted mask is carried over, grown.
+                tracked = IdentityGuard.Bridge(guard.Masks, guard.Flagged, w, h, tracked);
                 for (var i = 0; i < guard.Flagged.Length; i++)
                 {
                     flagged[first + i] |= guard.Flagged[i];
@@ -394,7 +396,8 @@ public sealed class VideoEraser
                     i => MaskOps.Resize(masks.Frames[i], w, h, probe.Width, probe.Height),
                     model is null ? null : model.Persons,
                     model is null ? null : (i => model.Others(i, MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height))),
-                    frames);
+                    frames,
+                    model is null ? -1 : frames / 2);
                 var plateDir = System.IO.Path.Combine(dir, "plate");
                 Directory.CreateDirectory(plateDir);
                 var unresolved = new byte[frames][];
@@ -546,10 +549,15 @@ public sealed class VideoEraser
                             var alt = sel.Alternate.Any(v => v > 0) && altOutputs.Length > 0 && VideoChunks.Weights(chunks, f).Any(p => altOutputs[p.Chunk] is not null) ? Region(f, altOutputs, altCache) : null;
                             var soft = sel.Soft.Any(v => v > 0) ? FillQuality.SoftFill(region, store.Width, model?.Persons(f)) : null;
                             FillGateRunner.Apply(region, alt, soft, sel, store.Width, store.Height);
+                            if (sel.SpeckPixels is { } specks)
+                            {
+                                FillGateRunner.RemoveSpecks(region, specks);
+                            }
                         }
 
                         return region;
                     },
+                    f => model?.Persons(f),
                     grown,
                     w,
                     h,
@@ -925,7 +933,7 @@ public sealed class VideoEraser
         }
     }
 
-    private static async Task PasteAndEncodeAsync(VideoProbe probe, string source, double start, int frames, IFrameStore store, Func<int, PlateRegion?> regionOf, byte[][] masks, int w, int h, double grow, string target, Action<double> progress, CancellationToken ct)
+    private static async Task PasteAndEncodeAsync(VideoProbe probe, string source, double start, int frames, IFrameStore store, Func<int, PlateRegion?> regionOf, Func<int, byte[]?> peopleOf, byte[][] masks, int w, int h, double grow, string target, Action<double> progress, CancellationToken ct)
     {
         var encoder = Start("ffmpeg", EncodeArguments(probe, source, start, frames / probe.Fps, probe.Width, probe.Height, target), redirectIn: true);
         var encoderErr = encoder.StandardError.ReadToEndAsync(ct);
@@ -940,7 +948,7 @@ public sealed class VideoEraser
                 var buffer = (byte[])store.Read(f).Clone();
                 if (MaskOps.Count(masks[f]) > 0 && VideoPasteBack.Prepare(masks[f], w, h, feather) is { } prepared && regionOf(f) is { } region)
                 {
-                    VideoFinish.Compose(buffer, store.Width, store.Height, region, prepared, f * 7919);
+                    VideoFinish.Compose(buffer, store.Width, store.Height, region, prepared, f * 7919, people: peopleOf(f));
                 }
 
                 await sink.WriteAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
