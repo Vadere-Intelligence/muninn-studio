@@ -427,5 +427,7 @@
   "inspector.look.retouchHint": "Smooth portraits and heal blemishes, dust or stray wires. The original is never touched.",
   "inspector.mask.kind.subject": "Subject",
   "inspector.mask.kind.sky": "Sky",
-  "inspector.mask.kind.background": "Background"
+  "inspector.mask.kind.background": "Background",
+  "inspector.look.histogram": "Histogram",
+  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost."
 }

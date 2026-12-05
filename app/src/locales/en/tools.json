@@ -392,5 +392,14 @@
   "tools.mask.smartHint": "Or let Muninn pick the subject, the sky or the background for you.",
   "tools.mask.selecting": "Selecting…",
   "tools.mask.nothingFound": "Nothing was found to select in this photo.",
-  "tools.mask.selectFailed": "Couldn’t make that selection. {message}"
+  "tools.mask.selectFailed": "Couldn’t make that selection. {message}",
+  "tools.histogram.plotLabel": "Histogram of the photo",
+  "tools.histogram.pictureLabel": "The photo, with clipping warnings when they are on",
+  "tools.histogram.channel": "Histogram type",
+  "tools.histogram.rgb": "RGB",
+  "tools.histogram.luma": "Luminance",
+  "tools.histogram.highlights": "Clipped highlights",
+  "tools.histogram.shadows": "Clipped shadows",
+  "tools.histogram.showClipping": "Show clipping on the photo",
+  "tools.histogram.legend": "Red: highlights with no detail left. Blue: shadows that went black."
 }

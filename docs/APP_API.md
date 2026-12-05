@@ -401,6 +401,10 @@ A video scene carries every hand edit in `clips[].video` (absent = as filmed; th
 * **Subject**: ISNet (Apache-2.0, `isnet-general-use.onnx`, optional, GPU when CUDA loads) on the photo squashed to 1024 x 1024; the saliency map is scaled and snapped to the photo's edges with a guided filter (hair and outlines are followed). **Sky**: classical, no model (`SkySegmenter`): pixels that are blue, bright and nearly colourless (haze, clouds) or smooth warm (sunset), grown from the top rows without crossing a real edge, holes filled, only when it covers at least 2 % of the photo. Dark storm clouds can stay outside. Without the ISNet model the Subject and Background buttons are hidden.
 * CLI: `muninn select photo.jpg --kind subject|sky|background --out tinted.png [--mask-out mask.png]`.
 
+### Histogram with clipping warnings (editor only)
+
+Inspector, tab «Aspecto», fold «Histograma»: RGB or luminance histogram of the photo as the renderer draws it with the current look (a 312 x 176 copy through the same `LookPreviewer`), the share of clipped highlights (any channel at 254 or more) and clipped shadows (luminance at 3 or less), and a switch that paints them on the picture (highlights red, shadows blue). It is a view: nothing is saved in the project and nothing changes in the export. Maths in `app/src/lib/histogram.ts`.
+
 ## Music that fits the photos (`music.suggest`)
 
 | Method | Params | Result |

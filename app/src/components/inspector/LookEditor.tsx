@@ -13,6 +13,7 @@ import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePa
 import { FxPicker } from '@/components/inspector/FxPicker';
 import { Section } from '@/components/inspector/parts';
 import { EraseEditor } from '@/components/inspector/EraseEditor';
+import { HistogramPanel } from '@/components/inspector/HistogramPanel';
 import { RetouchPanel } from '@/components/inspector/RetouchPanel';
 import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
@@ -428,6 +429,11 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
 
       {showAspect ? (
       <>
+      {scope === 'clip' && !video && thumb ? (
+        <Fold title={t('inspector.look.histogram')} hint={t('inspector.look.histogramHint')} open={fold.histogram} onOpenChange={toggleFold('histogram')}>
+          {fold.histogram ? <HistogramPanel thumb={thumb} luts={luts} look={draft} /> : null}
+        </Fold>
+      ) : null}
       <Fold title={t('inspector.look.fine')} hint={t('inspector.look.fineHint')} open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>
         {FINE_SLIDERS.map((s) => (
           <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />

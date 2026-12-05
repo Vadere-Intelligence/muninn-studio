@@ -392,5 +392,14 @@
   "tools.mask.smartHint": "O deja que Muninn elija por ti el sujeto, el cielo o el fondo.",
   "tools.mask.selecting": "Seleccionando…",
   "tools.mask.nothingFound": "No se ha encontrado nada que seleccionar en esta foto.",
-  "tools.mask.selectFailed": "No se ha podido hacer esa selección. {message}"
+  "tools.mask.selectFailed": "No se ha podido hacer esa selección. {message}",
+  "tools.histogram.plotLabel": "Histograma de la foto",
+  "tools.histogram.pictureLabel": "La foto, con los avisos de recorte cuando están activados",
+  "tools.histogram.channel": "Tipo de histograma",
+  "tools.histogram.rgb": "RGB",
+  "tools.histogram.luma": "Luminancia",
+  "tools.histogram.highlights": "Altas luces quemadas",
+  "tools.histogram.shadows": "Sombras tapadas",
+  "tools.histogram.showClipping": "Mostrar el recorte en la foto",
+  "tools.histogram.legend": "Rojo: altas luces sin detalle. Azul: sombras que se han ido a negro."
 }
