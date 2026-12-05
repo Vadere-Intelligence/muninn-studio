@@ -75,11 +75,51 @@ public static class MediaProbe
 
     public static IEnumerable<string> FindMedia(string directory)
     {
-        // Same rule as the analysis: skip hidden entries and the work/.git/node_modules folders, so both see the same library.
-        return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Where(f => !System.IO.Path.GetRelativePath(directory, f).Split(System.IO.Path.DirectorySeparatorChar).Any(seg => seg.StartsWith('.') || seg is "work" or "node_modules"))
+        return EnumerateFolder(directory)
             .Where(f => IsPhoto(f) || IsVideo(f))
             .OrderBy(f => f, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every file under <paramref name="directory"/>, walked the same way by the library, the analysis and "new film":
+    /// <list type="bullet">
+    /// <item>subfolders that cannot be read (<c>System Volume Information</c>, <c>lost+found</c>, a protected library) are skipped, not fatal;</item>
+    /// <item>hidden entries (names starting with a dot) and <c>node_modules</c> folders are left out, and pruned before they are walked;</item>
+    /// <item>folder links (symlinks, junctions) are not followed, so a link to <c>/</c> or a loop cannot make the walk endless.</item>
+    /// </list>
+    /// Only the root itself may throw (it does not exist or cannot be read).
+    /// </summary>
+    public static IEnumerable<string> EnumerateFolder(string directory)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            // No attribute filter: the default skips Hidden and System, which hides ordinary files on Windows. The rules are explicit below.
+            AttributesToSkip = 0,
+            ReturnSpecialDirectories = false,
+        };
+
+        // Fail on an unreadable root instead of returning nothing: the caller must not take "cannot read" for "empty".
+        using (var probe = Directory.EnumerateFileSystemEntries(directory).GetEnumerator())
+        {
+            probe.MoveNext();
+        }
+
+        return new System.IO.Enumeration.FileSystemEnumerable<string>(
+            directory,
+            (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
+            options)
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory && !IsSkippedName(entry.FileName),
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                !IsSkippedName(entry.FileName) && entry.FileName is not "node_modules" && (entry.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+    }
+
+    private static bool IsSkippedName(ReadOnlySpan<char> name)
+    {
+        return name.Length > 0 && name[0] == '.';
     }
 
     public static MediaItem ToMediaItem(ProbedMedia p)
