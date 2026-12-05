@@ -99,7 +99,7 @@
   "text.auto.placeDate": "Place and date on each chapter",
   "text.auto.captionStyle": "Title style",
   "text.auto.noPlaceNoDate": "The photos in the chapters have no place or date, so there is nothing to show.",
-  "text.auto.noPlace": "Your photos do not say where they were taken, so only the date will show.",
+  "text.auto.noPlace": "Your photos don’t say where they were taken, so only the date will show.",
   "text.auto.creditsAtEnd": "Credits at the end",
   "text.auto.closingWord": "Closing word",
   "text.auto.showMusic": "Include the music (with its details)",

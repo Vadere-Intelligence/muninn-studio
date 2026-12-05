@@ -44,6 +44,10 @@ npm test               # vitest (renderer) + xUnit (core)
 
 `npm run build -w renderer` also regenerates the transition library from `gl-transitions` (`renderer/src/transitions.generated.ts` and `src/Muninn.Core/Data/transitions.json`).
 
+## Languages
+
+Muninn speaks British English and Spanish (Spain): the app follows the system language on first run and Settings → «Idioma / Language» changes it at once. The engine writes its messages, disc menus and suggested titles in the same language (`MUNINN_LANG=en|es`, or the `app.setLocale` call). How the texts are organised, the glossary and how to add a language: [docs/I18N.md](docs/I18N.md).
+
 ## Desktop app
 
 ```bash
@@ -143,7 +147,7 @@ Every film of every project becomes a title. Steps: render the film (GPU rendere
 
 * **Video format** is chosen from the project frame rate: 23.976 -> 1080p23.976, 24 -> 1080p24, 25 -> 1080i50 (25 progressive frames flagged as 50 fields, x264 `fake-interlaced`), 29.97 / 30 -> 1080i59.94 (same trick); 50 and 60 are halved (1080p50/60 does not exist on a disc). Other sizes are scaled and padded to 1920x1080.
 * **Chapters** are those of the project (a chapter at 0 is always added).
-* **Menus** (Spanish): main menu "Reproducir todo" (with several films), one entry per film, "Capítulos", "Audio" (with a second audio track). The background is a clean frame of the film (never a transition) under a gentle dark overlay, with the title text; chapter pages show a thumbnail of every chapter start (5 per row, 2 rows per page, "Anterior"/"Siguiente" chain the pages); the audio page sets the audio track (PSR1) used by the next film played.
+* **Menus** (English or Spanish, as the app is set; shown here in Spanish): main menu "Reproducir todo" (with several films), one entry per film, "Capítulos", "Audio" (with a second audio track). The background is a clean frame of the film (never a transition) under a gentle dark overlay, with the title text; chapter pages show a thumbnail of every chapter start (5 per row, 2 rows per page, "Anterior"/"Siguiente" chain the pages); the audio page sets the audio track (PSR1) used by the next film played.
 * **"Reproducir todo"**: OpenBDAuth has no play-all that is separate from a title (a title's end can jump to one place only). Workaround: the first n-1 films are authored twice. The copy `<film>_all` jumps at its end to the next film's copy and the last element of the chain is the plain last film, which returns to the menu. "Reproducir todo" starts the first copy; the single-film buttons start the plain titles, which return to the menu. Cost: the streams of films 1..n-1 are on the disc twice (the command prints the size and picks BD-25 or BD-50, and refuses more than a BD-50). A single film has no "Reproducir todo". `bluray/simulate_chain.py` shows the chains: `btn1: pl3 > pl2 > menu`.
 ### Menu templates, DVD, AVCHD, labels (lot 5)
 
