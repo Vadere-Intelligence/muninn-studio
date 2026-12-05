@@ -1,0 +1,68 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please search the existing issues first. For security problems, do not use this form: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a folder with ...
+        2. Press ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Muninn version
+      description: Settings, About. For example 1.0.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: System version
+      description: For example Ubuntu 24.04, Windows 11 23H2, macOS 15.1.
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: For example NVIDIA RTX 4060, driver 560; Intel UHD; Apple M2; or none.
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it
+      options:
+        - Installer from the release page
+        - Built from source
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The server log is `logs/server.log` inside Muninn's cache folder: `~/.cache/muninn/app/logs/server.log` on Linux, `%LOCALAPPDATA%\Muninn\app\logs\server.log` on Windows, `~/Library/Caches/Muninn/app/logs/server.log` on macOS. Paste the relevant lines, and check them for names or paths you would rather not share.
+      render: text

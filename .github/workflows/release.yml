@@ -1,0 +1,125 @@
+name: Release
+
+# Runs only when a version tag (v1.0.0, v1.1.0-rc1...) is pushed: never on ordinary pushes or pull requests.
+# It builds the three installers (unsigned), writes SHA256SUMS and creates a DRAFT release; publishing it is a manual step.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  check:
+    name: check tag and notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      notes: ${{ steps.notes.outputs.file }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag matches the app version
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ] && [ "${GITHUB_REF_NAME#v${version}-}" = "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match app/package.json version ${version}"
+            exit 1
+          fi
+
+      - name: Release notes file
+        id: notes
+        run: |
+          file="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$file" ]; then
+            echo "file=$file" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$file does not exist: the release will use generated notes"
+            echo "file=" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    name: AppImage (linux)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-installer
+        with:
+          name: muninn-linux
+          retention-days: '7'
+
+  windows:
+    name: installer (windows)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-installer
+        with:
+          name: muninn-windows
+          python: '3.12'
+          retention-days: '7'
+
+  macos:
+    name: dmg (macOS)
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-installer
+        with:
+          name: muninn-macos
+          archs: arm64 x64
+          retention-days: '7'
+
+  release:
+    name: draft release
+    needs: [check, linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: muninn-*
+          path: installers
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: installers
+        run: |
+          ls -la
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.check.outputs.notes }}
+        run: |
+          args=(--draft --title "Muninn ${GITHUB_REF_NAME#v}" --verify-tag)
+          case "$GITHUB_REF_NAME" in
+            *-*) args+=(--prerelease) ;;
+          esac
+          if [ -n "$NOTES" ]; then
+            args+=(--notes-file "$NOTES")
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" installers/*
