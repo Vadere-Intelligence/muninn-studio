@@ -22,8 +22,14 @@ test.describe('video erase', () => {
     await tool.scrollIntoViewIfNeeded();
     await tool.click();
 
-    // The licence is always said, with or without the pack.
-    await expect(page.getByTestId('video-erase-licence')).toContainText('Uso no comercial');
+    // «Uso no comercial» is said exactly when ProPainter can be used (the pack is installed); without it the panel explains the clean-plate mode instead.
+    await page.waitForTimeout(1500);
+    if ((await page.getByTestId('video-erase-licence').count()) > 0) {
+      await expect(page.getByTestId('video-erase-licence')).toContainText('Uso no comercial');
+    } else {
+      await expect(page.getByTestId('video-erase-nopack')).toBeVisible();
+      await expect(page.getByTestId('video-erase-panel')).not.toContainText('Uso no comercial');
+    }
     const open = page.getByTestId('video-erase-open');
     await expect(open).toBeVisible();
     await page.waitForTimeout(1500);
@@ -41,6 +47,10 @@ test.describe('video erase', () => {
     await page.getByTestId('video-erase-follow').click();
     await expect(page.getByTestId('video-erase-track')).toBeVisible({ timeout: 300000 });
     await page.getByTestId('video-erase-apply').click();
+    // When the identity check flagged frames the first click only warns; the second one goes ahead.
+    if (await page.getByTestId('video-erase-flagged-confirm').isVisible()) {
+      await page.getByTestId('video-erase-apply').click();
+    }
 
     // The job runs in the panel (progress, cancel) and the removal joins the clip when it has finished.
     await expect(page.getByTestId('video-erase-job')).toBeVisible();

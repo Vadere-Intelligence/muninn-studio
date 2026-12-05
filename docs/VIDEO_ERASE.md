@@ -39,9 +39,9 @@ Without a GPU it works but is very slow (the panel says so; expect 20 to 60 time
 
 | Clip | Range | Total run | Per second of video | Notes |
 |---|---|---|---|---|
-| `static_crossing` (static camera) | 2.6 s / 65 frames | 141 s (first version, 2 chunks) | 54 s | tracking 12 s (SAM 2 video, cached), plate about 0.2 s per frame, the rest is ProPainter on what is left |
+| `static_crossing` (static camera) | 2.6 s / 65 frames | 131 s (2 chunks, final settings) | 50 s | tracking 12 s (SAM 2 video, cached), plate about 0.2 s per frame, the rest is ProPainter on what is left |
 | `static_crossing`, 1.2 s range | 30 frames | 40 s | 33 s | |
-| `pan_walker` (hand-held pan, 557 px of travel) | 2.8 s / 83 frames | 146 s | 52 s | plate off (pan), ProPainter does the hole |
+| `pan_walker` (hand-held pan, 557 px of travel) | 2.8 s / 83 frames | 146 s (222 s when the machine was busy with tests) | 52 s | plate off (pan), ProPainter does the hole |
 
 Tracking with the SAM 2 video predictor: about 11 s for 65 to 83 frames (tiny checkpoint, GPU), versus about 25 s per run for the v1 frame-by-frame tracker.
 
@@ -63,3 +63,5 @@ Still failing:
 * ProPainter still needs a few GB of free graphics memory; when other programs take the card it falls back to smaller pictures and takes longer.
 
 Demo: `~/projects/muninn-review/demo/muninn-borrar-video-v2.mp4` (original, v1, v2) and the 100 % crops in `~/projects/muninn-review/demo/erase-video-v2/`. Test clips: `~/projects/muninn-review/video-erase-test/` (Wikimedia Commons, CC0: "Video Codec Test pedestrian area 1080p25" and "People walking during a snowstorm in Quebec City", the first 25 MB of the latter).
+
+The e2e spec `32-video-erase` fails at the click on the first frame (`video-erase-overlay` never appears) **with and without these changes** in this environment (checked on the base branch); the other e2e specs it depends on pass.

@@ -57,11 +57,13 @@ public sealed class VideoEraser
     private readonly IVideoFillRunner? _runner;
     private readonly FrameSegmenter _segment;
     private readonly Action? _releaseSegmenter;
+    private readonly bool _videoTracker;
 
     /// <param name="runner">The fill that follows motion (ProPainter), or null: then static backgrounds are rebuilt from other frames only and what no frame shows is smoothed over.</param>
     /// <param name="releaseSegmenter">Called when the object has been followed and before the fill starts, to give the graphics memory back.</param>
-    public VideoEraser(IVideoFillRunner? runner, FrameSegmenter segment, Action? releaseSegmenter = null, int chunkLength = ChunkLength, int chunkOverlap = ChunkOverlap)
+    public VideoEraser(IVideoFillRunner? runner, FrameSegmenter segment, Action? releaseSegmenter = null, int chunkLength = ChunkLength, int chunkOverlap = ChunkOverlap, bool videoTracker = true)
     {
+        _videoTracker = videoTracker;
         _chunkLength = chunkLength;
         _chunkOverlap = chunkOverlap;
         _runner = runner;
@@ -229,7 +231,7 @@ public sealed class VideoEraser
                 var slice = paths.GetRange(first, last - first + 1);
                 var keyFrames = keys.Select(k => k.Frame).ToList();
                 byte[][] tracked;
-                if (Sam2VideoTracker.Available)
+                if (_videoTracker && Sam2VideoTracker.Available)
                 {
                     progress?.Invoke(new VideoEraseProgress("Siguiendo el objeto", o / (double)ops.Count, null));
                     tracked = await Sam2VideoTracker.TrackAsync(slice, w, h, keys, System.IO.Path.Combine(dir, "sam2-" + o.ToString(CultureInfo.InvariantCulture)), ct).ConfigureAwait(false);
