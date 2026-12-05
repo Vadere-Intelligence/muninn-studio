@@ -1,3 +1,4 @@
+import { useModelFeature } from '@/lib/modelFeatures';
 import { Check, Circle, Loader2, ScanFace, Square, SquareDashed, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
@@ -49,6 +50,7 @@ export interface BlurPanelProps {
 /** Hide a face or a patch of the picture: blur or mosaic over a shape that can follow an object or every face of a video scene. */
 export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSelect, onClose, onLive }: BlurPanelProps): React.JSX.Element {
   useT();
+  const facesReady = useModelFeature('faces') !== false;
   const film = session.project.films[0]!;
   const [busy, setBusy] = useState(false);
   const edit = (change: Partial<OverlayItem>): void => session.edit((p) => patchOverlay(p, item.id, change), { kind: 'none' });
@@ -155,9 +157,10 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
 
       {video ? (
         <Section title={t('overlay.blur.facesTitle')} hint={t('overlay.blur.facesHint')}>
-          <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void findFaces()}>
+          <Button variant="secondary" className="w-full" disabled={busy || !facesReady} onClick={() => void findFaces()}>
             {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {t('overlay.blur.blurFaces')}
           </Button>
+          {!facesReady ? <p className="text-xs text-muted-foreground">{t('models.hint.faces')}</p> : null}
         </Section>
       ) : null}
 

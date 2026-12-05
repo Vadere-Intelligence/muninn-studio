@@ -1,3 +1,4 @@
+import { useModelFeature } from '@/lib/modelFeatures';
 import { Loader2, ScanFace, User, Wand2, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ export interface FaceBlurSectionProps {
 export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSectionProps): React.JSX.Element {
   const { t, f } = useT();
   const pct = (v: number): string => f.percent(v, 0);
+  const facesReady = useModelFeature('faces') !== false;
   const video = clip.kind === 'video';
   const spec = clip.faceBlur ? specOf(clip) : null;
   const on = !!spec && spec.enabled;
@@ -125,9 +127,10 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
         </span>
         <span className="flex items-center gap-2">
           {busy !== null ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
-          <Switch checked={on} disabled={busy !== null} onCheckedChange={toggle} aria-label={t('tools.faceBlur.title')} data-testid="faceblur-toggle" />
+          <Switch checked={on} disabled={busy !== null || (!on && !facesReady)} onCheckedChange={toggle} aria-label={t('tools.faceBlur.title')} data-testid="faceblur-toggle" />
         </span>
       </label>
+      {!facesReady ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="faceblur-no-model">{t('models.hint.faces')}</p> : null}
       {busy !== null && video && busy > 0 ? <p className="text-xs text-muted-foreground">{t('tools.faceBlur.progress', { percent: f.percent(busy, 0) })}</p> : null}
 
       {on && spec ? (

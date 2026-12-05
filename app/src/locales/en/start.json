@@ -63,8 +63,6 @@
   "start.check.item.ffprobe.missing": "The program that reads photos and videos is missing.",
   "start.check.item.renderer.label": "Drawing the film",
   "start.check.item.renderer.missing": "A part of Muninn is missing. Install it again.",
-  "start.check.item.models.label": "AI models",
-  "start.check.item.models.missing": "The AI models are missing. Without them Muninn can’t pick the best photos.",
   "start.check.item.gpu-encode.label": "Graphics card for faster saving",
   "start.check.item.gpu-ai.label": "Graphics card for AI",
   "start.check.item.places.label": "Offline place names",

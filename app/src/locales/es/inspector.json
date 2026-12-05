@@ -403,7 +403,7 @@
   "inspector.look.marks_one": "{count} marca aplicada.",
   "inspector.look.marks_other": "{count} marcas aplicadas.",
   "inspector.look.redEyeDetected": "Se han detectado ojos rojos.",
-  "inspector.look.noFaceModel": "Falta el modelo de caras en este equipo: marca los ojos a mano.",
+  "inspector.look.noFaceModel": "Los modelos de caras no están instalados: marca los ojos a mano. Descárgalos en Ajustes, en Modelos de IA.",
   "inspector.look.noRedEyes": "No se ven ojos rojos.",
   "inspector.look.noFaces": "No se ven caras en esta foto.",
   "inspector.look.markByHand": "Marcar a mano…",
@@ -419,7 +419,7 @@
   "inspector.look.upscale": "Ampliar con IA",
   "inspector.look.upscaleHint": "Para fotos pequeñas: la IA del equipo las rehace con más detalle al exportar. Sin internet.",
   "inspector.look.smallPhotoAuto": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. Al exportar se amplía sola.",
-  "inspector.look.smallPhotoMissing": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. Falta el modelo de IA en este equipo.",
+  "inspector.look.smallPhotoMissing": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. El modelo para ampliar no está instalado y todavía no se puede descargar desde Muninn.",
   "inspector.look.always": "Siempre",
   "inspector.look.never": "Nunca",
   "inspector.look.removeAll": "Quitar todo el aspecto"

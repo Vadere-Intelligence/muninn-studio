@@ -19,7 +19,7 @@ describe('first-run check', () => {
   it('names things in plain words and says what can be made', () => {
     expect(plainLabel({ ...item('ffmpeg', true, true), label: 'Vídeo y sonido (ffmpeg)' })).toBe('Vídeo y sonido');
     expect(plainLabel({ ...item('unknown', false, true), label: 'Cosa rara (LibRaw)' })).toBe('Cosa rara');
-    expect(missingSentence(item('models', true, false))).toBe('Faltan los modelos de IA. Sin ellos Muninn no puede elegir las mejores fotos.');
+    expect(missingSentence(item('ffmpeg', true, false))).toBe('Falta el programa que lee y escribe vídeo y sonido.');
     expect(readyLine({ ok: true, items: [item('disc-tools', false, true), item('dvd-tools', false, true)] })).toBe('Muninn puede crear películas, discos Blu-ray y DVD.');
     expect(readyLine({ ok: true, items: [item('disc-tools', false, false)] })).toBe('Muninn puede crear películas.');
   });

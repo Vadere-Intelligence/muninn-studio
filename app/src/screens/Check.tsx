@@ -1,8 +1,9 @@
-import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, FolderOpen, Loader2, RefreshCw } from 'lucide-react';
+import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
 import * as React from 'react';
 import { Collapsible } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ModelsPrompt } from '@/components/ModelsPanel';
 import { missingSentence, plainLabel, readyLine, shouldShow, sortItems, summary, type CheckItem, type CheckReply } from '@/lib/check';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
@@ -67,12 +68,14 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
     }
   }, [reply]);
 
-  const chooseModels = async (): Promise<void> => {
-    const dir = await window.muninn.pickModelsFolder();
-    if (dir) {
-      void run(true);
+  // After a models download the list is read again in place, so the card with the progress and the outcome stays on screen.
+  const refreshItems = useCallback(async () => {
+    try {
+      setReply(await rpc<CheckReply>('system.check', {}).promise);
+    } catch {
+      // the list stays as it was
     }
-  };
+  }, []);
 
   if (quiet && !slow) {
     return null;
@@ -110,16 +113,13 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
                 </span>
                 <div className="min-w-0 flex-1 space-y-3">
                   <p className="text-sm font-medium">{missingSentence(item)}</p>
-                  {item.id === 'models' ? (
-                    <Button variant="primary" onClick={() => void chooseModels()}>
-                      <FolderOpen /> {t('start.check.chooseModels')}
-                    </Button>
-                  ) : null}
                 </div>
               </li>
             ))}
           </ul>
         ) : null}
+
+        {reply ? <ModelsPrompt onChanged={() => void refreshItems()} /> : null}
 
         {reply ? (
           <Collapsible.Root className="flex min-h-0 flex-col">

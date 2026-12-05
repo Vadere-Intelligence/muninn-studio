@@ -126,8 +126,8 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
       </Section>
 
       <Section icon={<Users />} title={t('library.sidebar.people')}>
-        {!status.aiAvailable ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleNoAi')}</p> : null}
-        {status.aiAvailable && facets.people.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleEmpty')}</p> : null}
+        {status.facesAvailable === false ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleNoAi')}</p> : null}
+        {status.facesAvailable !== false && facets.people.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleEmpty')}</p> : null}
         {people.map((p, i) => {
           const active = filter.people?.includes(p.id) ?? false;
           return (

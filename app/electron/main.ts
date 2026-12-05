@@ -4,7 +4,8 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, stat
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
+import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { ModelDownloadManager, packStates } from './modelDownloader';
 import { cacheFileFor, OutputGuard } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
@@ -371,6 +372,18 @@ function registerIpc(): void {
   ipcMain.on('shell:show', (_event, p: string) => shell.showItemInFolder(p));
   // Opens a finished film with the system's own player (shell.openPath resolves to an error text, empty when it worked).
   ipcMain.handle('shell:open-path', (_event, p: string): Promise<string> => shell.openPath(p));
+  // Muninn's licence and the third-party notices: the copies shipped in the resources folder (the repository root when not packaged).
+  // Resolves true when the file was opened; the page falls back to the web copy otherwise.
+  ipcMain.handle('legal:open', async (_event, name: unknown): Promise<boolean> => {
+    if (name !== 'LICENSE' && name !== 'THIRD_PARTY_NOTICES.md') {
+      return false;
+    }
+    const file = path.join(RpcClient.packagedRoot() ?? path.resolve(__dirname, '..', '..'), name);
+    if (!existsSync(file)) {
+      return false;
+    }
+    return (await shell.openPath(file)) === '';
+  });
   ipcMain.on('shell:open-url', (_event, url: string) => {
     if (/^https:\/\//.test(url)) {
       void shell.openExternal(url);
@@ -445,9 +458,30 @@ function registerIpc(): void {
     }
     return dir;
   });
+  ipcMain.handle('models:states', async (): Promise<ModelsSnapshot> => {
+    const dir = await modelsDirectory();
+    return { dir, packs: await packStates(dir), download: modelsManager.current() };
+  });
+  // Only pack ids of the bundled list are accepted: the page never chooses an address or a path.
+  ipcMain.handle('models:download', (_event, ids: unknown): Promise<ModelsDownloadResult> => modelsManager.start(ids));
+  ipcMain.on('models:cancel', () => {
+    modelsManager.cancel();
+  });
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
   });
+}
+
+/** The AI-model download (one at a time); it remembers what is running for a page that opens meanwhile. */
+const modelsManager = new ModelDownloadManager({ getDir: () => modelsDirectory(), send: (channel, payload) => mainWindow?.webContents.send(channel, payload) });
+
+/** The models folder the engine reads: asked of the engine so the downloader and the analysis always agree. */
+async function modelsDirectory(): Promise<string> {
+  const reply = (await rpc?.call('models.status', {})) as { dir?: unknown } | undefined;
+  if (typeof reply?.dir !== 'string' || reply.dir.length === 0) {
+    throw new Error('the engine did not say where the models folder is');
+  }
+  return reply.dir;
 }
 
 const MIME: Record<string, string> = {
@@ -673,6 +707,7 @@ void app.whenReady().then(() => {
 
 
 app.on('window-all-closed', () => {
+  modelsManager.cancel();
   rpc?.stop();
   app.quit();
 });

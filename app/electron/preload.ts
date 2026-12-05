@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { CloseReply, MuninnApi, RpcEvent } from '../shared/api';
+import type { CloseReply, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
   call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
@@ -32,7 +32,23 @@ const api: MuninnApi = {
   pickOutputFolder: () => ipcRenderer.invoke('dialog:out-folder'),
   pickFile: (kind) => ipcRenderer.invoke('dialog:file', kind),
   pickModelsFolder: () => ipcRenderer.invoke('dialog:models-folder'),
+  models: {
+    states: () => ipcRenderer.invoke('models:states'),
+    download: (ids) => ipcRenderer.invoke('models:download', ids),
+    cancel: () => ipcRenderer.send('models:cancel'),
+    onProgress: (listener) => {
+      const handler = (_event: unknown, payload: ModelsProgress): void => listener(payload);
+      ipcRenderer.on('models:progress', handler);
+      return () => ipcRenderer.removeListener('models:progress', handler);
+    },
+    onFinished: (listener) => {
+      const handler = (_event: unknown, payload: ModelsDownloadResult): void => listener(payload);
+      ipcRenderer.on('models:finished', handler);
+      return () => ipcRenderer.removeListener('models:finished', handler);
+    },
+  },
   openExternal: (url) => ipcRenderer.send('shell:open-url', url),
+  openLegal: (name) => ipcRenderer.invoke('legal:open', name),
   fileSize: (p) => ipcRenderer.invoke('fs:size', p),
   saveRecording: (bytes) => ipcRenderer.invoke('recording:save', bytes),
   pickSavePath: (defaultName, extension, title) => ipcRenderer.invoke('dialog:save-file', defaultName, extension, title),
