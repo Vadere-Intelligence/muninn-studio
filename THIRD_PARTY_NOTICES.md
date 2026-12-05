@@ -73,6 +73,8 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | dvdauthor, spumux | GPL-2.0 | |
 | xorriso / growisofs / cdrtools | GPL / CDDL | Linux disc burning |
 | OpenBDAuth | Apache-2.0 with the Commons Clause and an additional condition of its licensor | Blu-ray menu authoring. On Linux it is installed separately; the Windows and macOS installers bundle it in its own folder with its `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`. It always runs as a separate program and is never linked into Muninn. Its licence allows free redistribution but **forbids selling it, alone or bundled**: anyone who wants to sell a build of Muninn must remove OpenBDAuth from it. |
+| ProPainter (S-Lab, Nanyang Technological University; https://github.com/sczhou/ProPainter) | **S-Lab License 1.0: non-commercial use only** | "Borrar objetos del vídeo". **Optional pack the user installs with `tools/video-erase/setup.sh`; never bundled in the installers, never in this repository.** The script downloads the source at a pinned commit and its weights (checked by SHA256) into the tools folder and Muninn runs it as a separate Python process. The interface says «Uso no comercial» wherever the feature is offered. See `docs/VIDEO_ERASE.md`. |
+| PyTorch / torchvision (downloaded by the same script, inside its own virtual environment) | BSD-3-Clause | |
 
 ## Online services (opt-in only)
 

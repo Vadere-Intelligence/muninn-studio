@@ -10,8 +10,9 @@ namespace Muninn.Core.Media;
 /// <summary>What has to exist before a video clip can be normalised: whether the file is interlaced and the stabiliser's motion analysis.</summary>
 /// <param name="Interlaced">The source is flagged interlaced and the clip asks for it to be cleaned.</param>
 /// <param name="StabilizeFile">Motion analysis (vid.stab <c>.trf</c>) of the clip's part of the source, when it is stabilised.</param>
+/// <param name="Erased">The copy of the source without the removed objects, when the clip has removals that were run.</param>
 /// <param name="StageFile">Picture of the clip up to the scale step, already retimed by RIFE (see <see cref="MotionInterpolation"/>); the rest of the chain starts from it.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, string? StageFile = null)
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -540,7 +541,8 @@ public static class VideoFx
             return new List<string> { "-i", stage };
         }
 
-        var args = new List<string> { "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture) };
+        var erased = prep?.Erased;
+        var args = new List<string> { "-ss", (erased is null ? clip.In : erased.Offset).ToString("F3", CultureInfo.InvariantCulture) };
         if (IsEdited(clip))
         {
             args.Add("-t");
@@ -548,7 +550,7 @@ public static class VideoFx
         }
 
         args.Add("-i");
-        args.Add(clip.Source);
+        args.Add(erased?.File ?? clip.Source);
         return args;
     }
 
@@ -636,6 +638,6 @@ public static class VideoFx
             }
         }
 
-        return new VideoPrep(interlaced, trf);
+        return new VideoPrep(interlaced, trf, VideoEraseResult.Find(clip, cacheDir));
     }
 }

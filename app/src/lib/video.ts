@@ -26,7 +26,8 @@ export function isDefaultEdit(edit: VideoEdit | null | undefined): boolean {
     (edit.deinterlace ?? true) &&
     (edit.denoise ?? 'off') === 'off' &&
     !edit.freeze &&
-    !(edit.ramp && edit.ramp.length >= 2)
+    !(edit.ramp && edit.ramp.length >= 2) &&
+    !(edit.erase && edit.erase.length > 0)
   );
 }
 

@@ -241,7 +241,7 @@ public static class PreviewBuilder
         // The key does not hold the length: a clip that gets shorter or longer after an edit reuses a proxy that already has enough frames.
         // A reversed clip is the exception: its picture starts at the end of its window, so the length is part of what it shows.
         var reversed = VideoFx.IsEdited(clip) && VideoFx.EditOf(clip) is { Reverse: true, Freeze: false };
-        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}|{prep.StageFile}{(reversed ? "|r" + frames : string.Empty)}");
+        var key = PhotoNormalizer.CacheKey(clip.Source, $"{ProxyVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{filter}|{prep.StageFile}{(prep.Erased is { } erasedSource ? "|" + erasedSource.Key : string.Empty)}{(reversed ? "|r" + frames : string.Empty)}");
         var file = ExistingProxy(dir, key, frames);
         if (file is null)
         {

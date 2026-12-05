@@ -35,6 +35,12 @@ public sealed class RifeInterpolator : IMotionInterpolator
 
     public async Task<string?> RenderStageAsync(Clip clip, OutputSettings output, int frames, VideoPrep prep, string cacheDir, CancellationToken ct)
     {
+        if (prep.Erased is { } erased)
+        {
+            // Retime the copy without the removed objects, not the original: the window is read from the same place the plain chain would read it.
+            clip = clip with { Source = erased.File, In = erased.Offset };
+        }
+
         var sourceFps = await MotionInterpolation.SourceFpsAsync(clip.Source, ct).ConfigureAwait(false);
         if (!MotionInterpolation.NeedsStage(clip, output, sourceFps, Available))
         {

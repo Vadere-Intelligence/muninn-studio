@@ -257,4 +257,17 @@ public sealed class Sam2Segmenter
             MaskOps.Stroke(mask, width, height, pts, s.Radius * longSide, s.Add ? (byte)1 : (byte)0);
         }
     }
+
+    /// <summary>Frees the models and the cached embeddings (and their graphics memory); the next use loads them again. For jobs that need the card for something else, like the video fill.</summary>
+    public void Release()
+    {
+        lock (_gate)
+        {
+            _encoder?.Dispose();
+            _decoder?.Dispose();
+            _encoder = null;
+            _decoder = null;
+            _cache.Clear();
+        }
+    }
 }

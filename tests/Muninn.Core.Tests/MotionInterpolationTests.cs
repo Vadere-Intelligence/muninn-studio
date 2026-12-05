@@ -107,7 +107,7 @@ public sealed class MotionInterpolationTests
     public void ChainWithAStageFileOnlyHasTheTail()
     {
         var clip = VideoClip(new VideoEdit { Speed = 0.25, Reverse = true });
-        var prep = new VideoPrep(false, null, "/cache/rife/x.mp4");
+        var prep = new VideoPrep(false, null, StageFile: "/cache/rife/x.mp4");
         var filter = VideoFx.BuildFilter(clip, Out30, prep);
         Assert.Equal("reverse,setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone", filter);
         var stage = VideoFx.BuildFilter(clip, Out30, null, stageOnly: true);
