@@ -34,6 +34,7 @@ public static partial class ErrorCatalog
     public const string DiscBurningUnavailable = "disc-burning-unavailable";
     public const string ProcessingFailed = "processing-failed";
     public const string OutOfMemory = "out-of-memory";
+    public const string ModelMissing = "model-missing";
     public const string InvalidParams = "invalid-params";
     public const string Failed = "failed";
     public const string Internal = "internal";
@@ -41,7 +42,7 @@ public static partial class ErrorCatalog
     private static readonly string[] Codes =
     {
         Cancelled, UnreadableFile, MissingFile, MissingFiles, MissingFolder, MissingSong, UnreadableSong, NoMedia, NoUsableMedia, NoSongs, CannotWrite, DiskFull, NameTooLong,
-        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, InvalidParams, Failed, Internal,
+        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, ModelMissing, InvalidParams, Failed, Internal,
     };
 
     /// <summary>Every code with its message template in the current language (for the docs and the tests).</summary>
@@ -107,6 +108,10 @@ public static partial class ErrorCatalog
             case ToolFailedException t:
                 code = ProcessingFailed;
                 file = t.Input;
+                break;
+            case Muninn.Analysis.Runtime.ModelMissingException model:
+                code = ModelMissing;
+                file = model.ModelFile;
                 break;
             case FileNotFoundException f:
                 code = MissingFile;

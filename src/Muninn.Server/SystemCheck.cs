@@ -43,7 +43,8 @@ public interface ISystemProbe
 
 public static class SystemCheck
 {
-    public static readonly string[] RequiredModels =
+    /// <summary>The eight models of the core analysis. None is required: see <see cref="Run"/>.</summary>
+    public static readonly string[] CoreModels =
     {
         "clip_vit_l14_image.onnx", "aesthetic_l14.onnx", "clip_tags.json", "yunet.onnx", "sface.onnx", "silero_vad.onnx", "beat_this.onnx", "beat_this_melfb_513x128.f32",
     };
@@ -64,14 +65,11 @@ public static class SystemCheck
         var rendererProblem = probe.RendererProblem();
         items.Add(new CheckItem("renderer", T("renderer.label"), true, rendererProblem is null, rendererProblem ?? T("renderer.ready"), rendererProblem is null ? null : T("renderer.hint")));
 
-        var missing = RequiredModels.Where(m => !probe.HasModel(m)).ToList();
-        items.Add(new CheckItem(
-            "models",
-            T("models.label"),
-            true,
-            missing.Count == 0,
-            missing.Count == 0 ? probe.ModelsDirectory : T("models.missing", ("missing", missing.Count), ("total", RequiredModels.Length), ("dir", probe.ModelsDirectory), ("names", string.Join(", ", missing))),
-            missing.Count == 0 ? null : T("models.hint")));
+        // The AI models are optional: without one the film is made without that help. Each line says what is lost; the app downloads what it can.
+        items.Add(ModelItem("models-photos", "modelsPhotos", new[] { "clip_vit_l14_image.onnx", "aesthetic_l14.onnx", "clip_tags.json" }, probe));
+        items.Add(ModelItem("models-faces", "modelsFaces", new[] { "yunet.onnx", "sface.onnx" }, probe));
+        items.Add(ModelItem("models-speech", "modelsSpeech", new[] { "silero_vad.onnx" }, probe));
+        items.Add(ModelItem("models-beats", "modelsBeats", new[] { "beat_this.onnx", "beat_this_melfb_513x128.f32" }, probe));
 
         var hardware = encoder.GetAwaiter().GetResult();
         items.Add(new CheckItem("gpu-encode", T("gpuEncode.label"), false, hardware is not null, hardware is null ? T("gpuEncode.none") : hardware switch { "nvenc" => "NVIDIA (NVENC)", "qsv" => "Intel (Quick Sync)", "amf" => "AMD (AMF)", "videotoolbox" => "Apple (VideoToolbox)", _ => "Intel / AMD (VAAPI)" }, hardware is null ? T("gpuEncode.hint") : null));
@@ -93,6 +91,18 @@ public static class SystemCheck
     public static bool AllRequiredOk(IEnumerable<CheckItem> items)
     {
         return items.Where(i => i.Required).All(i => i.Ok);
+    }
+
+    private static CheckItem ModelItem(string id, string key, string[] files, ISystemProbe probe)
+    {
+        var missing = files.Where(m => !probe.HasModel(m)).ToList();
+        return new CheckItem(
+            id,
+            T(key + ".label"),
+            false,
+            missing.Count == 0,
+            missing.Count == 0 ? T("ready") : T(key + ".none"),
+            missing.Count == 0 ? null : T(key + ".hint", ("dir", probe.ModelsDirectory), ("names", string.Join(", ", missing))));
     }
 
     private static string T(string key, params (string Name, object? Value)[] args)

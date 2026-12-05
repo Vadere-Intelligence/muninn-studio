@@ -8,7 +8,7 @@ public class SystemCheckTests
     private sealed class Probe : ISystemProbe
     {
         public HashSet<string> Commands { get; init; } = new() { "ffmpeg", "ffprobe", "heif-convert" };
-        public HashSet<string> Models { get; init; } = new(SystemCheck.RequiredModels);
+        public HashSet<string> Models { get; init; } = new(SystemCheck.CoreModels);
         public bool Cuda { get; init; } = true;
         public bool Geo { get; init; } = true;
         public string? Renderer { get; init; }
@@ -56,9 +56,35 @@ public class SystemCheckTests
         Assert.False(ffmpeg.Ok);
         Assert.True(ffmpeg.Required);
         Assert.Contains("sudo pacman -S ffmpeg", ffmpeg.Hint);
-        var models = items.Single(i => i.Id == "models");
-        Assert.Contains("Faltan 7 de 8", models.Detail);
-        Assert.Contains("MUNINN_MODELS", models.Hint);
+    }
+
+    [Fact]
+    public void WithoutAnyModelTheAppStillStarts()
+    {
+        var items = SystemCheck.Run(new Probe { Models = new() });
+        Assert.True(SystemCheck.AllRequiredOk(items));
+        var models = items.Where(i => i.Id.StartsWith("models-", StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, models.Count);
+        Assert.All(models, m =>
+        {
+            Assert.False(m.Required, m.Id);
+            Assert.False(m.Ok, m.Id);
+            Assert.False(string.IsNullOrWhiteSpace(m.Detail), m.Id);
+            Assert.False(string.IsNullOrWhiteSpace(m.Hint), m.Id);
+        });
+        Assert.DoesNotContain(items, i => i.Required && i.Id.StartsWith("models", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EachModelLineSaysOnlyWhatItsOwnFilesCover()
+    {
+        // only the face models are there: that line is fine, the other three still say what is lost
+        var items = SystemCheck.Run(new Probe { Models = new() { "yunet.onnx", "sface.onnx" } });
+        Assert.True(items.Single(i => i.Id == "models-faces").Ok);
+        Assert.False(items.Single(i => i.Id == "models-photos").Ok);
+        Assert.False(items.Single(i => i.Id == "models-speech").Ok);
+        Assert.False(items.Single(i => i.Id == "models-beats").Ok);
+        Assert.Contains("clip_tags.json", items.Single(i => i.Id == "models-photos").Hint);
     }
 
     [Fact]
@@ -77,5 +103,27 @@ public class SystemCheckTests
     {
         var items = SystemCheck.Run(new Probe { Renderer = "no está" });
         Assert.False(SystemCheck.AllRequiredOk(items));
+    }
+
+    [Fact]
+    public void AMissingModelIsExplainedWithAPointerToTheDownloader()
+    {
+        var e = ErrorCatalog.Translate(new Muninn.Analysis.Runtime.ModelMissingException("lama_fp32.onnx", "/models", "/models/lama_fp32.onnx"));
+        var data = Assert.IsType<ErrorData>(e.Data);
+        Assert.Equal("model-missing", data.Code);
+        Assert.Contains("lama_fp32.onnx", e.Message, StringComparison.Ordinal);
+        Assert.Contains("lama_fp32.onnx", data.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("not found", e.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ModelsStatusListsEveryFeatureWithItsMissingFiles()
+    {
+        var json = System.Text.Json.JsonSerializer.SerializeToNode(AppMethods.ModelsStatus())!;
+        Assert.False(string.IsNullOrWhiteSpace(json["dir"]!.GetValue<string>()));
+        var features = json["features"]!.AsArray();
+        Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "faces");
+        Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "erase-high");
+        Assert.All(features, f => Assert.Equal(f!["available"]!.GetValue<bool>(), f["missing"]!.AsArray().Count == 0));
     }
 }

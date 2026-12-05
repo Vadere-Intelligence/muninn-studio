@@ -16,13 +16,14 @@ public sealed class VideoAnalyzer : IDisposable
     public const int SampleWidth = 640;
 
     private readonly PhotoAnalyzer _photos;
-    private readonly SileroVad _vad;
-    private readonly TagClassifier _tagger = new();
+    private readonly SileroVad? _vad;
+    private readonly TagClassifier? _tagger = ModelLocator.HasModel("clip_tags.json") ? new TagClassifier() : null;
 
     public VideoAnalyzer(PhotoAnalyzer photos, OnnxRuntimeFactory factory)
     {
         _photos = photos;
-        _vad = new SileroVad(factory);
+        // The speech model is optional (the in-app downloader fetches it): without it no speech is marked.
+        _vad = ModelLocator.HasModel("silero_vad.onnx") ? new SileroVad(factory) : null;
     }
 
     /// <summary>Where the per-pass timings of each video go (optional).</summary>
@@ -69,7 +70,7 @@ public sealed class VideoAnalyzer : IDisposable
             {
                 var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate);
                 var energy = RmsPerHalfSecond(audio, SileroVad.SampleRate);
-                var speech = _vad.Speech(audio);
+                var speech = _vad?.Speech(audio) ?? new List<TimeRange>();
                 swAudio.Stop();
                 return (energy, speech);
             })
@@ -280,7 +281,7 @@ public sealed class VideoAnalyzer : IDisposable
                 {
                     var r = prep.Raw;
                     samples.Add(new Sample(t, r.Sharpness, r.ExposureScore, r.Aesthetic, r.Faces.Count,
-                        r.Faces.Any(f => f.Score >= 0.8f && !f.CutOff), _tagger.Classify(r.Embedding, 1, 0).FirstOrDefault()?.Label ?? string.Empty));
+                        r.Faces.Any(f => f.Score >= 0.8f && !f.CutOff), _tagger?.Classify(r.Embedding, 1, 0).FirstOrDefault()?.Label ?? string.Empty));
                 }
             }
         }
@@ -453,5 +454,5 @@ public sealed class VideoAnalyzer : IDisposable
         return segments.OrderByDescending(s => s.Score).ToList();
     }
 
-    public void Dispose() => _vad.Dispose();
+    public void Dispose() => _vad?.Dispose();
 }

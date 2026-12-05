@@ -43,6 +43,9 @@ public sealed class FaceService : IDisposable
         38.2946f, 51.6963f, 73.5318f, 51.5014f, 56.0252f, 71.7366f, 41.5493f, 92.3655f, 70.7299f, 92.2041f,
     };
 
+    /// <summary>True when YuNet and SFace are installed (they are optional: without them nothing sees faces).</summary>
+    public static bool ModelsInstalled => ModelLocator.HasModel("yunet.onnx") && ModelLocator.HasModel("sface.onnx");
+
     private readonly InferenceSession _detector;
     private readonly InferenceSession _recognizer;
 

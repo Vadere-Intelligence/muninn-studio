@@ -78,13 +78,19 @@ public sealed class ReverseGeocoder
 
     public int Count => _grid.Values.Sum(l => l.Count);
 
-    /// <summary>Folder with the GeoNames files: <c>MUNINN_GEONAMES</c>, or <c>~/projects/photostory-tools/geonames</c>.</summary>
+    /// <summary>Folder with the GeoNames files: <c>MUNINN_GEONAMES</c>, <c>$MUNINN_TOOLS/geonames</c>, or <c>~/projects/photostory-tools/geonames</c>.</summary>
     public static string DataDirectory()
     {
         var env = (Environment.GetEnvironmentVariable(DirectoryEnv) ?? Environment.GetEnvironmentVariable(DirectoryEnv.Replace("MUNINN_", "PHOTOSTORY_")));
         if (!string.IsNullOrWhiteSpace(env))
         {
             return env;
+        }
+
+        var tools = Environment.GetEnvironmentVariable("MUNINN_TOOLS");
+        if (!string.IsNullOrWhiteSpace(tools))
+        {
+            return Path.Combine(tools, "geonames");
         }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

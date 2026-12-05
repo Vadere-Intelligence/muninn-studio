@@ -127,6 +127,7 @@ public sealed partial class AppMethods
             counts = store?.Counts() ?? new LibraryCounts(0, 0, 0, 0, 0, 0, 0, 0, 0),
             scan = new { running, stage = running ? state.Stage : "idle", done = state.Done, total = state.Total },
             aiAvailable = LibraryIndexer.AiAvailable,
+            facesAvailable = LibraryIndexer.AiAvailable && Muninn.Analysis.Faces.FaceService.ModelsInstalled,
             textModel = Searching.TextModel,
             importDestination = ImportRoot(store),
         });

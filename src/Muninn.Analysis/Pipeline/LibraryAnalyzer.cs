@@ -201,7 +201,8 @@ public sealed class LibraryAnalyzer : IDisposable
         doc.Stats.PhotosPerSecond = todo.Count > 0 ? Math.Round(todo.Count / swPhotos.Elapsed.TotalSeconds, 2) : 0;
 
         // 3. build entries (tags are recomputed from the cached embedding so label edits never need re-analysis)
-        var tagger = new TagClassifier();
+        // clip_tags.json is optional: without it photos are analysed and chosen as usual, just with no tags.
+        var tagger = ModelLocator.HasModel("clip_tags.json") ? new TagClassifier() : null;
         var usedIds = new HashSet<string>();
         var rawById = new Dictionary<string, PhotoRaw>();
         foreach (var f in photoFiles.Where(raws.ContainsKey))
@@ -234,7 +235,7 @@ public sealed class LibraryAnalyzer : IDisposable
                 Noise = r.Noise,
                 Aesthetic = r.Aesthetic,
                 Quality = Selection.Composite(r.Sharpness, r.Aesthetic, r.ExposureScore, r.Noise),
-                Tags = tagger.Classify(r.Embedding),
+                Tags = tagger?.Classify(r.Embedding) ?? new List<TagScore>(),
                 FocusRegion = r.Focus,
                 Faces = r.Faces.Select(fc => new FaceDto
                 {

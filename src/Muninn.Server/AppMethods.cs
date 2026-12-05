@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Analysis.Faces;
 using Muninn.Analysis.Integration;
+using Muninn.Analysis.Runtime;
 using Muninn.Core.Directing;
 using Muninn.Core.Looks;
 using Muninn.Core.Media;
@@ -123,13 +124,14 @@ public sealed partial class AppMethods
         RegisterFaceBlur(rpc);
         RegisterLibrary(rpc);
         RegisterFiles(rpc);
+        RegisterModels(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }
 
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), modelsDir = ModelLocator.ModelsDirectory(), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).Concat(OptionalEnhanceChecks()).ToList() };
     }
 
     /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>

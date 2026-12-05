@@ -15,6 +15,7 @@
   "errors.missing-files": "Some of the film’s files are missing. Find them with “Find files”.",
   "errors.missing-files-many": "{total} of the film’s files are missing (for example “{name}”). Find them with “Find files”.",
   "errors.missing-song": "Can’t find the song “{name}”. It may have been moved or deleted.",
+  "errors.model-missing": "The AI model “{name}” isn’t installed. Download it in Settings, under AI models.",
   "errors.name-too-long": "The file name is too long. Choose a shorter one.",
   "errors.no-media": "There are no photos or videos in that folder. Choose another one.",
   "errors.no-songs": "None of the songs can be read. Choose others.",
