@@ -204,8 +204,8 @@ public static class AutoMontage
         project = await ApplyAutoTextAsync(project, request.UseAi, request.AiCache, log, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.Name))
         {
-            // The film is named after what it opens with ("Maracaibo · 2006–2026"), never after the folder.
-            var title = IntroText.Title(project.Films[0].Intro);
+            // The film is named after where and when it happened ("Verano en Asturias · 2019"), never after the folder; the opening slide text is the fallback.
+            var title = Muninn.Core.Directing.Suggest.AutoTitle.ForFilm(project.Films[0]) ?? IntroText.Title(project.Films[0].Intro);
             if (title is not null)
             {
                 project = project with { Name = title, Films = project.Films.Select((f, i) => i == 0 ? f with { Name = title } : f).ToList() };

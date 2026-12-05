@@ -39,6 +39,7 @@ public sealed partial class AppMethods
         rpc.Register("project.excluded", Excluded);
         rpc.Register("project.addMedia", AddMedia);
         RegisterText(rpc);
+        RegisterSuggest(rpc);
         RegisterOverlay(rpc);
         RegisterShaders(rpc);
         RegisterVideo(rpc);

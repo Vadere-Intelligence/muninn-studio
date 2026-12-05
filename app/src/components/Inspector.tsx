@@ -8,6 +8,8 @@ import { CollagePanel, CollagePicker } from '@/components/overlay/CollagePanel';
 import { OverlayPanel, type OverlayPanelProps } from '@/components/overlay/OverlayPanel';
 import { ThemePicker } from '@/components/ThemePicker';
 import { AutoTextSettings, autoTextSummary, MapStartSettings, mapSummary } from '@/components/text/AutoTextSettings';
+import { SuggestBox } from '@/components/text/SuggestBox';
+import { suggest } from '@/lib/suggest';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { CanvasSection, canvasOf } from '@/components/inspector/CanvasSection';
 import { JoinPanorama } from '@/components/inspector/JoinPanorama';
@@ -398,6 +400,21 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
           aria-label="Lugar"
+        />
+      </Section>
+      <Section title="Ideas para el título" hint="Salen del lugar, las fechas y lo que se ve en tus fotos, sin salir de tu equipo.">
+        <SuggestBox
+          label="Sugerir un título"
+          load={async (seed, exclude) => {
+            const reply = await suggest(session.project, { kind: 'film', seed, exclude });
+            return { options: reply.options ?? [], modelMissing: reply.modelMissing };
+          }}
+          onPick={(text) => {
+            window.clearTimeout(timer.current);
+            setPlace(text);
+            latest.current = { ...latest.current, place: text };
+            session.edit((p) => setIntro(p, { place: text }), { kind: 'update' });
+          }}
         />
       </Section>
       <Section title="Fecha" hint="La línea pequeña de debajo.">

@@ -11,6 +11,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { seconds1 } from '@/lib/edit';
+import { SuggestBox } from '@/components/text/SuggestBox';
+import { chapterOfClip, suggest } from '@/lib/suggest';
 import type { Session } from '@/lib/session';
 import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText, restyle, templateById, textItems } from '@/lib/text';
 import { Select } from '@/components/ui/select';
@@ -261,6 +263,29 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
         />
         {item.auto ? <p className="text-xs text-muted-foreground">Lo ha puesto Muninn. Si lo cambias, ya no lo toca al actualizar.</p> : null}
       </Section>
+
+      {item.clipId && item.auto !== 'credits' ? (
+        <Section title="Ideas" hint={item.auto === 'chapter-caption' ? 'Nombres para este capítulo.' : 'Pies de foto para esta escena.'}>
+          <SuggestBox
+            label="Sugerir"
+            load={async (seed, exclude) => {
+              const clipId = item.clipId as string;
+              if (item.auto === 'chapter-caption') {
+                const reply = await suggest(session.project, { kind: 'chapter', seed, exclude });
+                return { options: chapterOfClip(reply, clipId)?.options ?? [], modelMissing: reply.modelMissing };
+              }
+              const reply = await suggest(session.project, { kind: 'photo', clipIds: [clipId], seed, exclude });
+              return { options: reply.photos?.[0]?.options ?? [], modelMissing: reply.modelMissing };
+            }}
+            onPick={(text) => {
+              window.clearTimeout(timer.current);
+              setDraft(text);
+              latest.current = text;
+              edit({ text });
+            }}
+          />
+        </Section>
+      ) : null}
 
       <Section title="Estilo">
         <Button variant="secondary" className="w-full justify-between" onClick={() => setChangingStyle((v) => !v)} aria-expanded={changingStyle}>
