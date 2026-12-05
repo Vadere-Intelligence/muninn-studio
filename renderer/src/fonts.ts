@@ -12,7 +12,7 @@ export interface FontInfo {
   italic: boolean;
 }
 
-/** The fonts bundled in renderer/fonts (all SIL OFL 1.1, see renderer/fonts/LICENSES.md). */
+/** The fonts bundled in renderer/fonts (SIL OFL 1.1, except Special Elite: Apache-2.0; see renderer/fonts/LICENSES.md). */
 export const FONT_CATALOG: FontInfo[] = [
   { family: 'Plus Jakarta Sans', label: 'Moderna', category: 'moderna', weights: [300, 400, 500, 600, 700, 800], italic: false },
   { family: 'Playfair Display', label: 'Elegante', category: 'serif', weights: [400, 500, 600, 700, 800], italic: true },
