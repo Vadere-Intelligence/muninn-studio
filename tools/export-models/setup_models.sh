@@ -10,6 +10,7 @@ CUDA_LIBS="$TOOLS/cuda13-libs"
 mkdir -p "$MODELS"
 
 fetch() { # url file sha256
+  mkdir -p "$(dirname "$MODELS/$2")"
   if [[ ! -f "$MODELS/$2" ]]; then curl -sSL -o "$MODELS/$2" "$1"; fi
   echo "$3  $MODELS/$2" | sha256sum -c - >/dev/null || { echo "SHA256 mismatch for $2" >&2; exit 1; }
   echo "ok $2"
@@ -92,6 +93,16 @@ style_model pointilism style_pointilism.onnx 5ee2b8d4d6bc60a777f54e0fe96a1b71736
 if [[ ! -d "$CUDA_LIBS/nvidia" ]]; then
   uv pip install --python "$PY" --target "$CUDA_LIBS" nvidia-cudnn-cu13 nvidia-curand nvidia-cublas nvidia-cuda-runtime nvidia-cufft
 fi
+# 5b. "Borrar objetos" in high quality (optional, 2.1 GB, only with MUNINN_ERASE_HQ=1): Stable Diffusion 1.5 inpainting as fp16 ONNX (RanaLLC's conversion of the
+# stable-diffusion-v1-5 inpainting weights; CreativeML OpenRAIL-M, personal and commercial use allowed with the use restrictions of the licence). Needs the CLIP tokeniser files of the search feature.
+if [[ "${MUNINN_ERASE_HQ:-0}" == "1" ]]; then
+  SD="https://huggingface.co/RanaLLC/stable-diffusion-v1-5-inpainting-onnx-fp16/resolve/main"
+  fetch "$SD/unet/model.onnx" sd15-inpaint/unet/model.onnx a3726e1944ec2fbc9596096cd001520aea789367f329360ee34eb520c751de16
+  fetch "$SD/text_encoder/model.onnx" sd15-inpaint/text_encoder/model.onnx 8af516fb184866f8caed192ca3bf0636ef9d40d4f7799c05600cae431d18d8d1
+  fetch "$SD/vae_encoder/model.onnx" sd15-inpaint/vae_encoder/model.onnx f0da9070d007def0d6a4e7c10a21462bb6172e460ef2587c3fe91191397b4cea
+  fetch "$SD/vae_decoder/model.onnx" sd15-inpaint/vae_decoder/model.onnx ce0ffca3fcfd0a2729a88d8d90dabf35c66d237404997e0461d52e46ac7a91bc
+fi
+
 # 6. GeoNames (CC-BY 4.0, https://www.geonames.org): offline reverse geocoding for the intro slide. Photo coordinates never leave the machine.
 GEO="$TOOLS/geonames"
 mkdir -p "$GEO"

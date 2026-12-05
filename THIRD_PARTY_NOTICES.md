@@ -52,6 +52,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | GFPGAN v1.4 | Apache-2.0 |
 | Florence-2 base (Microsoft; ONNX export by onnx-community), photo descriptions behind the title suggestions | MIT |
 | LaMa big-lama inpainting (advimman/lama; ONNX export by Carve/LaMa-ONNX), "Borrar objetos" | Apache-2.0 |
+| Stable Diffusion 1.5 inpainting (runwayml / CompVis / Stability AI weights; fp16 ONNX conversion by RanaLLC), "Borrar objetos" in high quality, optional download | CreativeML OpenRAIL-M (https://huggingface.co/spaces/CompVis/stable-diffusion-license): free use including commercial, with the use-based restrictions of the licence passed on to users; not bundled |
 | SAM 2 Hiera-small (Meta; ONNX export by vietanhdev/segment-anything-2-onnx-models), "Borrar objetos" | Apache-2.0 |
 | DDColor tiny | Apache-2.0 (trained on ImageNet, research data) |
 | Fast neural style (ONNX model zoo) | BSD-3-Clause |

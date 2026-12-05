@@ -58,4 +58,37 @@ test.describe('erase objects', () => {
       keep(await m.shot(`erase-list-${theme}`, info), `erase-list-${theme}.png`);
     }
   });
+
+  test('high quality: three variants to pick from, progress and apply', async ({}, info) => {
+    test.setTimeout(600000);
+    const m = j.m();
+    const page = m.page;
+    const scene = m.visualTrack().findIndex((c: any) => String(c.source ?? '').includes('colour-1'));
+    await m.tiles().nth(scene).click();
+    await page.waitForTimeout(800);
+    await m.inspectorTab('Más');
+    const open = page.getByTestId('erase-open');
+    await expect(open).toBeVisible();
+    await page.waitForTimeout(1500);
+    test.skip(await open.isDisabled(), 'the inpainting model is not installed here');
+    await open.click();
+    const stage = page.getByTestId('erase-stage');
+    await expect(stage).toBeVisible();
+    const b = (await stage.boundingBox())!;
+    await page.mouse.click(b.x + b.width * 0.3, b.y + b.height * 0.5);
+    await expect(page.getByTestId('erase-overlay')).toBeVisible({ timeout: 120000 });
+    const quality = page.getByTestId('erase-editor').getByRole('radio', { name: /^Alta/ });
+    test.skip((await quality.count()) === 0, 'the high quality model is not installed here');
+    await quality.click();
+    await page.getByTestId('erase-run').click();
+    await expect(page.getByTestId('erase-progress')).toContainText('calidad alta');
+    await expect(page.getByTestId('erase-variants')).toBeVisible({ timeout: 480000 });
+    await expect(page.getByTestId('erase-variants').getByRole('radio')).toHaveCount(3);
+    await page.getByTestId('erase-variant-1').click();
+    await expect(page.getByTestId('erase-variant-1')).toHaveAttribute('aria-checked', 'true');
+    keep(await m.shot('erase-variants-light', info), 'erase-variants-light.png');
+    await page.getByTestId('erase-apply').click();
+    await m.settle();
+    await expect.poll(() => JSON.stringify(m.visualTrack()[scene].look ?? {})).toMatch(/"quality":"high"/);
+  });
 });

@@ -74,6 +74,7 @@ export const RPC_METHODS = [
   'erase.info',
   'erase.select',
   'erase.preview',
+  'erase.variants',
   'overlay.stickers',
   'overlay.create',
   'collage.templates',

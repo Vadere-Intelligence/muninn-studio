@@ -53,7 +53,7 @@ public sealed class OnnxRuntimeFactory
     public string DeviceDescription => UsesGpu ? "CUDA (ONNX Runtime GPU)" : "CPU";
 
     /// <summary>Create a session. <paramref name="allowGpu"/> false forces CPU for small models where GPU transfer costs more.</summary>
-    public InferenceSession Create(string modelFile, bool allowGpu = true, int cpuThreads = 0)
+    public InferenceSession Create(string modelFile, bool allowGpu = true, int cpuThreads = 0, bool frugal = false)
     {
         var options = new SessionOptions
         {
@@ -67,7 +67,23 @@ public sealed class OnnxRuntimeFactory
 
         if (allowGpu && UsesGpu)
         {
-            options.AppendExecutionProvider_CUDA(0);
+            if (frugal)
+            {
+                // Big models on a small card: grow the memory pool by what is asked, not by doubling, and do not hunt for the fastest convolution with huge workspaces.
+                using var cuda = new OrtCUDAProviderOptions();
+                cuda.UpdateOptions(new Dictionary<string, string>
+                {
+                    ["device_id"] = "0",
+                    ["arena_extend_strategy"] = "kSameAsRequested",
+                    ["cudnn_conv_algo_search"] = "HEURISTIC",
+                    ["cudnn_conv_use_max_workspace"] = "0",
+                });
+                options.AppendExecutionProvider_CUDA(cuda);
+            }
+            else
+            {
+                options.AppendExecutionProvider_CUDA(0);
+            }
         }
 
         return new InferenceSession(modelFile, options);

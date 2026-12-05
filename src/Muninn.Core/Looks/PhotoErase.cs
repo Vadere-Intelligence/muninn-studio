@@ -12,7 +12,10 @@ public interface IPhotoEraser
     bool Available { get; }
 
     /// <summary>The photo with every removal filled in, at the same size. Cached by the implementation.</summary>
-    Task<NormalizedAsset> EraseAsync(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir, CancellationToken ct);
+    Task<NormalizedAsset> EraseAsync(NormalizedAsset source, IReadOnlyList<EraseOp> removals, string cacheDir, CancellationToken ct, Action<double>? progress = null);
+
+    /// <summary>True when the diffusion engine of "Calidad alta" is installed.</summary>
+    bool HighQualityAvailable => false;
 }
 
 /// <summary>Which removals of a clip count, and the key that says "same removals".</summary>
@@ -21,10 +24,19 @@ public static class ErasePolicy
     /// <summary>Default growth of the mask (pixels of a 1024 px long side): covers the fringe and soft shadow edge of the object.</summary>
     public const double DefaultGrow = 6;
 
+    /// <summary>Smallest automatic growth (pixels of a 1024 px long side): enough to take the anti-aliased fringe of the object.</summary>
+    public const double MinGrow = 3;
+
+    /// <summary>
+    /// Growth of the mask when the user did not choose one: 5% of the object's long side (in pixels of a 1024 px long side), between <see cref="MinGrow"/> and
+    /// <see cref="DefaultGrow"/>. A big mask makes the fill worse, so a small object is not grown by as much as a big one.
+    /// </summary>
+    public static double AutoGrow(double objectLongSide) => Math.Clamp(0.05 * objectLongSide, MinGrow, DefaultGrow);
+
     /// <summary>Mask area (fraction of the photo) above which the result rarely looks natural.</summary>
     public const double BigMask = 0.35;
 
-    private const string Version = "er1";
+    private const string Version = "er3";
 
     public static IReadOnlyList<EraseOp> Active(Clip clip)
     {
@@ -35,6 +47,9 @@ public static class ErasePolicy
 
         return ops.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.MaskHeight > 0 && o.Mask.Length > 0).ToList();
     }
+
+    /// <summary>True when the removal asks for the diffusion engine ("Calidad alta").</summary>
+    public static bool IsHigh(EraseOp op) => string.Equals(op.Quality, "high", StringComparison.OrdinalIgnoreCase);
 
     public static bool Wants(Clip clip) => Active(clip).Count > 0;
 
@@ -50,6 +65,10 @@ public static class ErasePolicy
         foreach (var o in removals)
         {
             text.Append('|').Append(o.MaskWidth).Append('x').Append(o.MaskHeight).Append(':').Append(o.Mask).Append(':').Append((o.Grow ?? DefaultGrow).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            if (IsHigh(o))
+            {
+                text.Append(":hq").Append(o.Seed ?? 0);
+            }
         }
 
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];
