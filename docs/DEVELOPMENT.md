@@ -1,10 +1,9 @@
-# Muninn
+# Muninn: developer guide
 
-Muninn is named after one of Odin's two ravens, the one of memory: it keeps your photos, videos and music and turns them into a film.
+The long-form reference for building, running and driving Muninn from the command line. For an overview and downloads, see the [README](../README.md).
 
-Personal app to turn photos, videos and music into a film — with random transitions, beat-synced cuts, AI-assisted editing, multiple audio tracks and Blu-ray discs with menus.
+Muninn is named after one of Odin's two ravens, the one of memory.
 
-Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus); phase 2 started (desktop app: create, preview in real time, export MP4). See [docs/PLAN.md](docs/PLAN.md) (Spanish).
 
 ## Layout
 
@@ -14,7 +13,7 @@ Status: phase 0/3 done (CLI with local AI montage and Blu-ray discs with menus);
 | `src/Muninn.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
 | `src/Muninn.Disc` | Blu-ray, DVD and AVCHD: compliant encodes, 8 menu templates and moving menu backgrounds (Skia), OpenBDAuth project writer and headless export, dvdauthor/spumux, simulator and libdvdnav checks, printable disc labels and covers |
 | `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
-| `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](docs/APP_API.md) |
+| `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](APP_API.md) |
 | `app/` | Desktop app: Electron + Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui. Live preview with the same WebGL2 renderer as the export (imports `renderer/`) |
 | `tests/*` | xUnit tests (Core, Analysis, Disc, Server) and vitest (renderer, app) |
 | `renderer/` | TypeScript (npm workspace): WebGL2 renderer + headless Electron exporter. Consumes the render plan JSON, contains no montage logic. Also the text layer (`src/text.ts`, 24 templates in `src/text-templates.json`, 9 bundled OFL fonts in `fonts/`) and the offline travel map (`src/map/`, data in `geo/`) |
@@ -46,7 +45,7 @@ npm test               # vitest (renderer) + xUnit (core)
 
 ## Languages
 
-Muninn speaks British English and Spanish (Spain): the app follows the system language on first run and Settings → «Idioma / Language» changes it at once. The engine writes its messages, disc menus and suggested titles in the same language (`MUNINN_LANG=en|es`, or the `app.setLocale` call). How the texts are organised, the glossary and how to add a language: [docs/I18N.md](docs/I18N.md).
+Muninn speaks British English and Spanish (Spain): the app follows the system language on first run and Settings → «Idioma / Language» changes it at once. The engine writes its messages, disc menus and suggested titles in the same language (`MUNINN_LANG=en|es`, or the `app.setLocale` call). How the texts are organised, the glossary and how to add a language: [docs/I18N.md](I18N.md).
 
 ## Desktop app
 
@@ -222,7 +221,7 @@ Details and limits (HDR sources are tone mapped to SDR before the HDR10 containe
 
 ## Performance
 
-Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (Spanish) for the numbers, the benchmark scripts (`scripts/make-scale-fixtures.py`, `scripts/perf-*.sh|mjs`, `app/scripts/perf-scale.mjs`) and the remaining limits.
+Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFORMANCE.md](PERFORMANCE.md) (Spanish) for the numbers, the benchmark scripts (`scripts/make-scale-fixtures.py`, `scripts/perf-*.sh|mjs`, `app/scripts/perf-scale.mjs`) and the remaining limits.
 
 ## Naming note
 
@@ -230,8 +229,8 @@ The project was called Photostory before. The old `PHOTOSTORY_*` environment var
 
 ## Licence
 
-Muninn is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version** (`GPL-3.0-or-later`). It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for details.
+Muninn is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version** (`GPL-3.0-or-later`). It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; see [LICENSE](../LICENSE) for details.
 
 Copyright (C) 2026 Pedro Manso.
 
-Third-party components (transitions, fonts, map data, AI models and the external programs Muninn runs, such as FFmpeg) keep their own licences: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party components (transitions, fonts, map data, AI models and the external programs Muninn runs, such as FFmpeg) keep their own licences: see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,179 @@
+<p align="center">
+  <img src="docs/brand/svg/horizontal-oscuro.svg" alt="Muninn" width="420">
+</p>
+
+<p align="center"><strong>Convierte fotos, vídeos y música en una película terminada o en un Blu-ray con menús. Gratis, local, sin cuenta.</strong></p>
+
+<p align="center">
+  <a href="../../releases/latest"><strong>Descargar</strong></a> ·
+  <a href="#instalación">Instalación</a> ·
+  <a href="docs/DEVELOPMENT.md">Guía para desarrolladores</a> ·
+  <a href="CONTRIBUTING.md">Contribuir</a> ·
+  <a href="README.md">English</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/hero.gif" alt="Fragmento de una película hecha con Muninn: fundidos, una cortinilla en forma de corazón y un movimiento lento de cámara sobre un paisaje" width="560">
+</p>
+
+Muninn toma una carpeta de fotos y vídeos y unas cuantas canciones, y monta una película: cortes al ritmo de la música, movimientos Ken Burns que apuntan a las caras, transiciones elegidas según el ritmo y una diapositiva de apertura con el lugar y la fecha. Después puedes retocar cada escena o exportar tal cual: un MP4, o un disco Blu-ray, UHD Blu-ray, DVD o AVCHD con menús de verdad. El análisis se hace en tu ordenador. No se sube nada.
+
+Funciona en Linux, Windows y macOS, y se publica bajo la GPL-3.0-or-later.
+
+El nombre viene del cuervo de la memoria de Odín.
+
+## Qué hace
+
+**Películas**
+
+- Montaje con un clic a partir de una carpeta y música: cortes al pulso, transiciones según el tempo (más de 120 de la colección `gl-transitions` y estilos 3D y de fundido propios), una semilla para volver a sortear el resultado y fijar las escenas que te gustan.
+- Las fotos borrosas, mal expuestas, las capturas de pantalla y los casi duplicados se dejan fuera, y Muninn explica el motivo de cada una. «¿Por qué esta foto?» funciona con las que se quedan.
+- Movimientos Ken Burns que mantienen las caras en cuadro; admite panorámicas, fotos de 360°, RAW y HEIC.
+- Guion gráfico y línea de tiempo multipista, vista previa idéntica a la exportación, deshacer y rehacer, proyectos guardados en JSON legible.
+- Capa de texto con 24 plantillas, rótulos, créditos, un mapa animado del viaje sin conexión y subtítulos a partir de la voz.
+- Cuatro pistas de audio (música, sonido original, voz, efectos) con atenuación automática, grabadora de locución, voces sin conexión, reducción de ruido y sonoridad EBU R128.
+- Formatos 16:9, 9:16, 1:1, 4:5, 4:3 y 21:9; exportación hasta 8K y HDR10; perfiles HEVC, YouTube y GIF.
+
+**Discos**
+
+- Blu-ray 1080, **UHD Blu-ray 4K**, DVD y AVCHD, varias películas por disco, capítulos y dos pistas de audio.
+- Ocho plantillas de menú con vista previa, fondos en movimiento y música de menú, y un simulador de mando a distancia.
+- Etiqueta del disco y carátula de la caja para imprimir; grabación desde la aplicación (Linux, Windows y macOS), con comprobación del resultado.
+
+**Edición de fotos e IA**
+
+- Color y tono, 46 efectos de un clic, marcos, pegatinas, recorte, ojos rojos, igualar tonos entre fotos.
+- Modelos en el propio equipo: ampliar, restaurar caras, colorear fotos antiguas, estilos artísticos, borrar objetos (LaMa, con un motor opcional de Stable Diffusion), búsqueda por contenido y agrupación de caras con los nombres que les pongas.
+- Una biblioteca de las carpetas que vigilas, con estrellas, etiquetas, álbumes y álbumes inteligentes.
+
+**Herramientas de vídeo**
+
+- Velocidad de 0,25x a 16x, cámara lenta con IA, marcha atrás, estabilización, reducción de ruido, croma, máscaras y seguimiento de objetos.
+- Borrar una persona u objeto de un clip, con un paquete opcional (véase [Descargas opcionales](#descargas-opcionales)).
+
+**Privacidad**
+
+- Todo se analiza y se renderiza en tu equipo. Sin cuenta, sin telemetría, sin comprobar actualizaciones por su cuenta, sin créditos de nube.
+- El único uso de red es opcional: las teselas de mapa detallado de OpenStreetMap, si las activas en una película.
+
+## Descarga
+
+Elige el instalador de tu sistema en la [última versión](../../releases/latest):
+
+| Sistema | Archivo |
+|---|---|
+| Linux (x86-64) | `Muninn-<versión>-x86_64.AppImage` |
+| Windows 10 u 11 (x64) | `Muninn-<versión>-win-x64.exe` |
+| macOS, Apple Silicon | `Muninn-<versión>-mac-arm64.dmg` |
+| macOS, Intel | `Muninn-<versión>-mac-x64.dmg` |
+
+Cada versión incluye las sumas SHA-256 en `SHA256SUMS`. Los instaladores **no están firmados** todavía, así que tu sistema avisará la primera vez (más abajo).
+
+## Instalación
+
+### Linux
+
+```bash
+chmod +x Muninn-*.AppImage
+./Muninn-*.AppImage
+```
+
+Si el AppImage no arranca, instala FUSE 2 (`libfuse2` en Debian y Ubuntu, `fuse2` en Arch) o ejecútalo con `--appimage-extract-and-run`. La versión de Linux no incluye ffmpeg: instala `ffmpeg` (con libx264, libx265 y vid.stab) desde tu distribución. Para fotos HEIC necesitas `libheif` (`heif-convert`); para DVD, `dvdauthor` y `xorriso` o `genisoimage`; para grabar, `growisofs` o `xorriso`. La pantalla del primer arranque indica qué falta y el comando que lo arregla.
+
+### Windows
+
+Ejecuta el instalador. SmartScreen dirá que ha protegido tu equipo porque el archivo no está firmado: pulsa **Más información** y después **Ejecutar de todas formas**. Se instala para tu usuario y no pide permisos de administrador. ffmpeg, tsMuxeR, Piper, whisper.cpp y las herramientas de Blu-ray vienen dentro del instalador.
+
+### macOS
+
+Abre el DMG y arrastra Muninn a Aplicaciones. La aplicación no está firmada ni notarizada, así que la primera vez usa **clic derecho, Abrir, Abrir**, o quita la marca de cuarentena:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Muninn.app
+```
+
+ffmpeg y el resto de programas auxiliares vienen dentro del DMG.
+
+## Requisitos del sistema
+
+- Linux, Windows 10/11 o un macOS actual de 64 bits (Intel o Apple Silicon). Los instaladores pesan unos 400 MB.
+- 8 GB de RAM son suficientes; 16 GB para bibliotecas grandes o 4K. Unos 10 GB libres en disco para cachés, más los modelos de IA si los instalas (unos pocos GB).
+- La GPU es opcional. Sin ella todo funciona, solo que más despacio.
+  - Codificación de vídeo: NVIDIA NVENC y VAAPI (Intel, AMD) en Linux; NVENC, Intel QSV y AMD AMF en Windows; VideoToolbox en macOS. Muninn prueba cada codificador y vuelve a la CPU si falla. Los discos usan siempre los codificadores de CPU (x264, x265), que respetan las reglas del disco.
+  - Modelos de IA: se ejecutan en la CPU por defecto. En Linux con una NVIDIA pueden usar CUDA (`MUNINN_CUDA_LIBS`). La versión de macOS usa el paquete de ONNX Runtime para CPU.
+- Una grabadora de Blu-ray o DVD solo si quieres grabar discos. Siempre puedes crear una imagen ISO.
+
+## Descargas opcionales
+
+Nada de esto va dentro de los instaladores. La aplicación indica lo que falta en su pantalla del primer arranque.
+
+**Modelos de IA** (unos pocos GB, licencias MIT, Apache-2.0 y BSD, listados en [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md)). Sin ellos Muninn sigue haciendo películas, pero sin encuadre según las caras, análisis de ritmo con el modelo, búsqueda por contenido, ampliación y el resto de funciones de IA. Hacen falta `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/):
+
+```bash
+git clone <este repositorio> && cd <carpeta>
+tools/export-models/setup_models.sh ~/muninn-tools
+export MUNINN_TOOLS=~/muninn-tools
+```
+
+En Windows ejecútalo desde Git Bash o WSL y apunta `MUNINN_TOOLS` a esa carpeta.
+
+**Sonido y voz**: `tools/setup-audio.sh` (voces Piper, whisper.cpp, RNNoise) y `tools/setup-audio-library.sh` (unos 120 sonidos y canciones CC0 y CC BY, con créditos).
+
+**Paquetes con licencia propia**
+
+| Paquete | Para qué | Licencia | Léelo |
+|---|---|---|---|
+| ProPainter (`tools/video-erase/setup.sh`) | Borrar objetos del vídeo | S-Lab License 1.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
+| MiniMax-Remover (motor opcional del mismo paquete) | Borrar objetos del vídeo, relleno generativo | Pesos CC BY-NC 4.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
+| Stable Diffusion 1.5 inpainting (`setup_models.sh`, modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+
+Nunca se incluyen en los instaladores ni se descargan solos, y Muninn los ejecuta como programas aparte. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.
+
+## Limitaciones conocidas
+
+Muninn está en su primera versión. Lee [las notas de la versión](docs/releases/v1.0.0.md) para ver la lista completa y sincera. En resumen: los instaladores no están firmados, los discos se han comprobado con reproductores de software y simuladores pero no en muchos reproductores y grabadoras reales, y borrar objetos del vídeo funciona mejor con cámara fija.
+
+## Compilar desde el código
+
+Necesitas el SDK de .NET 10 y Node.js 24 o posterior con npm.
+
+```bash
+npm install
+npm run build          # paquete del renderizador + dotnet build -c Release
+npm test               # vitest (renderizador, app) + xUnit
+npm run app:dev        # la aplicación con recarga en caliente
+npm run app:dist       # instalador del sistema en el que estés, en out/dist/
+```
+
+Más en la [guía para desarrolladores](docs/DEVELOPMENT.md) (en inglés) y en [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Comparación
+
+Una mirada neutral a Muninn junto al programa comercial de presentaciones de fotos típico. «Típico» significa lo que suelen ofrecer estos productos; cada uno es distinto, así que comprueba el que uses.
+
+| | Muninn | Software comercial típico de presentaciones |
+|---|---|---|
+| Precio y licencia | Gratis, GPL-3.0-or-later | Licencia de pago o suscripción |
+| Plataformas | Linux, Windows, macOS | A menudo solo Windows |
+| Cuenta o internet | No hacen falta | A menudo una cuenta; algunas funciones de IA usan la nube |
+| Funciones de IA | En tu equipo, sin créditos ni límites | En el equipo o en la nube, a veces con créditos |
+| Montaje automático | Al ritmo de la música, explica lo que deja fuera | Suele ser un asistente con menos explicaciones |
+| Discos | Blu-ray, UHD Blu-ray 4K, DVD, AVCHD, con menús | Blu-ray 1080 y DVD son habituales |
+| Archivos de proyecto | JSON legible | Propietarios |
+| Código fuente | Abierto | Cerrado |
+| Contenido incluido, plantillas, soporte | Poco (bibliotecas CC0 y CC BY que te descargas) | A menudo mucho, con soporte oficial |
+| Madurez | Nuevo, primera versión | Años de versiones y pulido |
+
+## Idiomas
+
+La aplicación y los menús de disco están en inglés británico y en español de España, y siguen el idioma del sistema. En [docs/I18N.md](docs/I18N.md) se explica cómo añadir otro.
+
+## Licencia
+
+Copyright (C) 2026 Pedro Manso. Muninn es software libre bajo la **Licencia Pública General de GNU, versión 3 o (a tu elección) cualquier versión posterior**: véase [LICENSE](LICENSE). No tiene garantía.
+
+Los componentes de terceros conservan sus licencias, que se listan con sus condiciones en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). El mismo aviso se abre desde la aplicación, en Ajustes, Acerca de.
+
+## Créditos
+
+Escrito por Pedro Manso, de Vadere. Muninn se apoya en el trabajo de muchos proyectos: FFmpeg, ONNX Runtime, Electron, SkiaSharp, gl-transitions, OpenBDAuth, tsMuxeR, whisper.cpp, Piper, LibRaw y los autores de los modelos y las fuentes que figuran en los avisos. El cuervo y la marca están en [`docs/brand`](docs/brand).
