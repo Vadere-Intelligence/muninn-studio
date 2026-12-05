@@ -34,6 +34,17 @@ public static class GlobalMotion
             shift[i] = (shift[i - 1].X + dx, shift[i - 1].Y + dy);
         }
 
+        // Chaining pair by pair adds the small error of every step up, so far-apart frames end up misaligned by pixels. Each frame is measured again directly against
+        // frame 0, starting from the chained value, and the direct measurement wins when it agrees with it to within a few pixels.
+        for (var i = 1; i < n; i++)
+        {
+            var (rx, ry) = Pair(pyramid[0], pyramid[i], shift[i].X, shift[i].Y);
+            if (Math.Abs(rx - shift[i].X) <= 4 && Math.Abs(ry - shift[i].Y) <= 4)
+            {
+                shift[i] = (rx, ry);
+            }
+        }
+
         var biggest = shift.Max(s => Math.Max(Math.Abs(s.X), Math.Abs(s.Y)));
         if (biggest < StaticLimit * Math.Max(1, Math.Sqrt(n) / 4))
         {

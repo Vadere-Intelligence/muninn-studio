@@ -29,7 +29,7 @@ public sealed record PlateOptions
     public int MovingTolerance { get; init; } = 32;
 
     /// <summary>How far from a moving ring pixel the hole is handed to the motion-following fill, in pixels.</summary>
-    public int MovingRadius { get; init; } = 64;
+    public int MovingRadius { get; init; } = 20;
 
     /// <summary>Side of the patches that pick which frames they take their background from (the choice is per patch, never per pixel, so no speckles).</summary>
     public int PatchSize { get; init; } = 16;
@@ -652,7 +652,7 @@ public sealed class CleanPlate
             });
         }
 
-        Despeckle(plate.Rgb, plate.Status, gw, gh);
+        Despeckle(plate.Rgb, plate.Status, gw, gh, plate.Share);
         return plate;
     }
 
@@ -842,7 +842,7 @@ public sealed class CleanPlate
     /// A rebuilt pixel whose brightness is far from the median of its rebuilt neighbours is a speck (a few frames' worth of somebody's clothes that agreed by
     /// chance): it is given up (status 0) and the learned fill takes it, instead of leaving a dot in the picture.
     /// </summary>
-    public static void Despeckle(byte[] rgb, byte[] status, int rw, int rh, int radius = 3, int tolerance = 28, int minNeighbours = 12)
+    public static void Despeckle(byte[] rgb, byte[] status, int rw, int rh, byte[]? share = null, int radius = 3, int tolerance = 28, int minNeighbours = 12)
     {
         var luma = new byte[rw * rh];
         for (var i = 0; i < luma.Length; i++)
@@ -857,7 +857,8 @@ public sealed class CleanPlate
             for (var x = radius; x < rw - radius; x++)
             {
                 var q = (y * rw) + x;
-                if (status[q] != 1 && status[q] != 2)
+                // Only a pixel the frames did not all agree on can be a speck: real texture (an eye, a line) is seen the same in nearly every frame.
+                if ((status[q] != 1 && status[q] != 2) || (share is not null && share[q] >= 85))
                 {
                     continue;
                 }
@@ -1024,7 +1025,7 @@ public sealed class CleanPlate
         var any = false;
         for (var i = 0; i < hot.Length; i++)
         {
-            hot[i] = count[i] >= 4;
+            hot[i] = count[i] >= 16;
             any |= hot[i];
         }
 
