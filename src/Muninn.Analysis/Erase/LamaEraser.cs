@@ -38,6 +38,23 @@ public sealed class LamaEraser : IPhotoEraser
         return Path.Combine(cacheDir, "photos-erase", key + ".png");
     }
 
+    /// <summary>The growth of one removal in pixels of a 1024 px long side: its own, or (when none was chosen) proportional to the size of the object.</summary>
+    public static double GrowFor(EraseOp op, byte[] grid)
+    {
+        if (op.Grow is { } own)
+        {
+            return Math.Max(0, own);
+        }
+
+        if (MaskOps.Bounds(grid, op.MaskWidth, op.MaskHeight) is not { } box)
+        {
+            return ErasePolicy.DefaultGrow;
+        }
+
+        var longSide = Math.Max(box.X1 - box.X0 + 1, box.Y1 - box.Y0 + 1);
+        return ErasePolicy.AutoGrow(longSide * 1024.0 / Math.Max(op.MaskWidth, op.MaskHeight));
+    }
+
     /// <summary>The union of the removals as one mask at the photo's size, every removal grown by its own amount (pixels of a 1024 px long side, scaled).</summary>
     public static byte[] BuildMask(IReadOnlyList<EraseOp> removals, int width, int height)
     {
@@ -47,7 +64,7 @@ public sealed class LamaEraser : IPhotoEraser
         {
             var grid = MaskOps.Decode(op.Mask, op.MaskWidth, op.MaskHeight);
             var sized = MaskOps.Resize(grid, op.MaskWidth, op.MaskHeight, width, height);
-            var grown = MaskOps.Dilate(sized, width, height, Math.Max(0, op.Grow ?? ErasePolicy.DefaultGrow) * scale);
+            var grown = MaskOps.Dilate(sized, width, height, GrowFor(op, grid) * scale);
             for (var i = 0; i < mask.Length; i++)
             {
                 mask[i] |= grown[i];
@@ -79,7 +96,7 @@ public sealed class LamaEraser : IPhotoEraser
                 {
                     var image = ImageLoader.Load(source.Path, 16384);
                     var mask = BuildMask(removals, image.Width, image.Height);
-                    var grow = removals.Average(r => r.Grow ?? ErasePolicy.DefaultGrow) * Math.Max(image.Width, image.Height) / 1024.0;
+                    var grow = removals.Average(r => GrowFor(r, MaskOps.Decode(r.Mask, r.MaskWidth, r.MaskHeight))) * Math.Max(image.Width, image.Height) / 1024.0;
                     var high = removals.FirstOrDefault(ErasePolicy.IsHigh);
                     IInpainter engine = _inpainter;
                     int index = 0, count = 1;

@@ -24,6 +24,15 @@ public static class ErasePolicy
     /// <summary>Default growth of the mask (pixels of a 1024 px long side): covers the fringe and soft shadow edge of the object.</summary>
     public const double DefaultGrow = 6;
 
+    /// <summary>Smallest automatic growth (pixels of a 1024 px long side): enough to take the anti-aliased fringe of the object.</summary>
+    public const double MinGrow = 3;
+
+    /// <summary>
+    /// Growth of the mask when the user did not choose one: 5% of the object's long side (in pixels of a 1024 px long side), between <see cref="MinGrow"/> and
+    /// <see cref="DefaultGrow"/>. A big mask makes the fill worse, so a small object is not grown by as much as a big one.
+    /// </summary>
+    public static double AutoGrow(double objectLongSide) => Math.Clamp(0.05 * objectLongSide, MinGrow, DefaultGrow);
+
     /// <summary>Mask area (fraction of the photo) above which the result rarely looks natural.</summary>
     public const double BigMask = 0.35;
 

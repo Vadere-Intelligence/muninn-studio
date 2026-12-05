@@ -17,7 +17,7 @@ public static class EraseCommand
         var clicks = new Option<string[]>("--click") { Description = "Point on the object as x,y (0..1 of the width and height). Repeat for several. Prefix with - for a point that is NOT the object (-0.3,0.4).", AllowMultipleArgumentsPerToken = false };
         var box = new Option<string?>("--box") { Description = "Box around the object as x,y,w,h (0..1)." };
         var strokes = new Option<string[]>("--stroke") { Description = "Brush stroke as x,y;x,y;...@radius (0..1 of the long side, e.g. 0.004). Prefix with - to erase from the selection." };
-        var grow = new Option<double>("--grow") { Description = "Pixels the mask is grown (of a 1024 px long side).", DefaultValueFactory = _ => ErasePolicy() };
+        var grow = new Option<double?>("--grow") { Description = "Pixels the mask is grown (of a 1024 px long side); by default 5% of the object's size, between 3 and 6." };
         var size = new Option<int>("--size") { Description = "Long side of the photo the fill works on.", DefaultValueFactory = _ => 3840 };
         var context = new Option<double>("--context") { Description = "Window around the hole, times its long side.", DefaultValueFactory = _ => 2.5 };
         var feather = new Option<double>("--feather") { Description = "Soft edge in pixels (0 = automatic).", DefaultValueFactory = _ => 0 };
@@ -57,6 +57,7 @@ public static class EraseCommand
             var watch = Stopwatch.StartNew();
             var image = ImageLoader.Load(path, parse.GetValue(size));
             byte[] full;
+            double growUsed;
             if (parse.GetValue(maskIn) is { } mi)
             {
                 var drawn = ImageLoader.Load(mi, 16384);
@@ -67,7 +68,9 @@ public static class EraseCommand
                 }
 
                 var sized = MaskOps.Resize(raw, drawn.Width, drawn.Height, image.Width, image.Height);
-                full = MaskOps.Dilate(sized, image.Width, image.Height, parse.GetValue(grow) * Math.Max(image.Width, image.Height) / 1024.0);
+                var longSide = MaskOps.Bounds(sized, image.Width, image.Height) is { } b0 ? Math.Max(b0.X1 - b0.X0 + 1, b0.Y1 - b0.Y0 + 1) * 1024.0 / Math.Max(image.Width, image.Height) : 0;
+                growUsed = parse.GetValue(grow) ?? Muninn.Core.Looks.ErasePolicy.AutoGrow(longSide);
+                full = MaskOps.Dilate(sized, image.Width, image.Height, growUsed * Math.Max(image.Width, image.Height) / 1024.0);
             }
             else
             {
@@ -86,6 +89,7 @@ public static class EraseCommand
                 Console.WriteLine($"selection: {MaskOps.Count(mask) * 100.0 / mask.Length:F1}% of the photo, {watch.ElapsedMilliseconds} ms (incl. model load)");
                 var op = new EraseOp { Id = "cli", MaskWidth = mw, MaskHeight = mh, Mask = MaskOps.Encode(mask), Grow = parse.GetValue(grow) };
                 full = LamaEraser.BuildMask(new[] { op }, image.Width, image.Height);
+                growUsed = LamaEraser.GrowFor(op, mask);
             }
 
             if (parse.GetValue(maskOut) is { } mo)
@@ -106,7 +110,7 @@ public static class EraseCommand
             {
                 Context = parse.GetValue(context),
                 Feather = parse.GetValue(feather),
-                GrowPixels = parse.GetValue(grow) * Math.Max(image.Width, image.Height) / 1024.0,
+                GrowPixels = growUsed * Math.Max(image.Width, image.Height) / 1024.0,
                 MatchGrain = !parse.GetValue(noGrain),
                 MatchColour = !parse.GetValue(noColour),
                 TransferTexture = !parse.GetValue(noTexture),

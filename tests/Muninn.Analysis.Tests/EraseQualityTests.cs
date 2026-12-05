@@ -327,6 +327,28 @@ public sealed class EraseQualityTests
     }
 
     [Fact]
+    public void AutomaticGrowthFollowsTheSizeOfTheObjectBetweenItsLimits()
+    {
+        Assert.Equal(ErasePolicy.MinGrow, ErasePolicy.AutoGrow(10));
+        Assert.Equal(ErasePolicy.DefaultGrow, ErasePolicy.AutoGrow(900));
+        Assert.Equal(4, ErasePolicy.AutoGrow(80), 3);
+
+        // A removal without its own growth is grown by its size; one with a growth keeps it.
+        var grid = new byte[100 * 100];
+        for (var y = 40; y < 60; y++)
+        {
+            for (var x = 40; x < 60; x++)
+            {
+                grid[(y * 100) + x] = 1;
+            }
+        }
+
+        var auto = new EraseOp { Id = "a", MaskWidth = 100, MaskHeight = 100, Mask = MaskOps.Encode(grid) };
+        Assert.Equal(ErasePolicy.AutoGrow(20 * 1024.0 / 100), LamaEraser.GrowFor(auto, grid), 3);
+        Assert.Equal(9, LamaEraser.GrowFor(auto with { Grow = 9 }, grid), 3);
+    }
+
+    [Fact]
     public void SourceCellsStayClearOfTheHoleAndTheBorder()
     {
         const int g = 40;
