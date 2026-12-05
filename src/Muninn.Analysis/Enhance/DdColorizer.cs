@@ -117,7 +117,7 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
         var ab = Infer(ChromaTransfer.ModelInput(lightness, image.Width, image.Height, ModelSize, ModelSize));
         var raw = new byte[ab.Length * sizeof(float)];
         Buffer.BlockCopy(ab, 0, raw, 0, raw.Length);
-        var partial = path + ".part";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(path);
         File.WriteAllBytes(partial, raw);
         File.Move(partial, path, overwrite: true);
         return ab;

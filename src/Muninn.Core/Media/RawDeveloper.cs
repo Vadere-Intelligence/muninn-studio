@@ -77,7 +77,7 @@ public static class RawDeveloper
             }
 
             var tool = Tool() ?? throw new InvalidOperationException(Loc.T("core.raw.noTool", ("name", info.Name)));
-            var partial = output + ".part.jpg";
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
             var ok = tool switch
             {
                 "dcraw_emu" => DevelopWithLibRaw(source, partial),

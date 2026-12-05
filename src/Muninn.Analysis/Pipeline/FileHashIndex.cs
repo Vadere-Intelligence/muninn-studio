@@ -54,7 +54,7 @@ public sealed class FileHashIndex
             return;
         }
 
-        var tmp = _file + "." + Environment.ProcessId + ".tmp";
+        var tmp = Muninn.Core.Processing.CacheFile.TempPath(_file);
         using (var w = new StreamWriter(tmp, false, new System.Text.UTF8Encoding(false)))
         {
             foreach (var (key, hash) in _map)

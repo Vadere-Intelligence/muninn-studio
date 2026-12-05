@@ -29,7 +29,7 @@ public static class LumaMasks
         }
 
         Directory.CreateDirectory(Folder);
-        var temp = target + "." + Environment.ProcessId + ".tmp";
+        var temp = Muninn.Core.Processing.CacheFile.TempPath(target);
         using (var file = File.Create(temp))
         {
             stream.CopyTo(file);

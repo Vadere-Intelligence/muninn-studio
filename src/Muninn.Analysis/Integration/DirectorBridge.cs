@@ -119,7 +119,7 @@ public sealed class CachedMusicAnalysis : IDisposable
         _analyzer ??= new MusicAnalyzer(_factory);
         Log?.Invoke($"beat analysis of {Path.GetFileName(file)} on {_factory.DeviceDescription}");
         var result = _analyzer.Analyze(file);
-        var tmp = cached + ".tmp";
+        var tmp = Muninn.Core.Processing.CacheFile.TempPath(cached);
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(result, AnalysisJson.Compact));
         File.Move(tmp, cached, true);
         return result;

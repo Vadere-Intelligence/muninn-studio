@@ -88,7 +88,7 @@ public sealed class LamaEraser : IPhotoEraser
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        var partial = output + ".part.png";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
         try
         {
             await Task.Run(
