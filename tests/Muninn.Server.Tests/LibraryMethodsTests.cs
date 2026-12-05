@@ -150,12 +150,17 @@ public sealed class LibraryMethodsTests : IDisposable
         Assert.Equal(2, staged["count"]!.GetValue<int>());
         Assert.Equal("Viaje - a Lisboa", Path.GetFileName(staging));
         Assert.Equal(new[] { "a.jpg", "c.jpg" }, Directory.GetFiles(staging).Select(Path.GetFileName).OrderBy(x => x));
-        Assert.All(Directory.GetFiles(staging), f => Assert.NotNull(new FileInfo(f).LinkTarget));
+        if (!OperatingSystem.IsWindows())
+        {
+            // Windows runners may fall back to hard links or copies (no symlink right without Developer Mode)
+            Assert.All(Directory.GetFiles(staging), f => Assert.NotNull(new FileInfo(f).LinkTarget));
+        }
 
-        // staging again with the same name rebuilds the same folder (it only held links)
+        // a second film with the same name gets its own folder: the first film's links stay as they were
         var again = Ok(await Call("library.stage", new JsonObject { ["ids"] = new JsonArray(items[1]!["id"]!.GetValue<long>()), ["name"] = "Viaje / a Lisboa" }));
-        Assert.Equal(staging, again["folder"]!.GetValue<string>());
-        Assert.Single(Directory.GetFiles(staging));
+        Assert.Equal(staging + " (2)", again["folder"]!.GetValue<string>());
+        Assert.Equal(new[] { "b.jpg" }, Directory.GetFiles(again["folder"]!.GetValue<string>()).Select(Path.GetFileName));
+        Assert.Equal(new[] { "a.jpg", "c.jpg" }, Directory.GetFiles(staging).Select(Path.GetFileName).OrderBy(x => x));
 
         var albumId = Ok(await Call("library.albumCreate", new JsonObject { ["name"] = "Mi álbum", ["ids"] = ids.DeepClone() }))["id"]!.GetValue<long>();
         var fromAlbum = Ok(await Call("library.stage", new JsonObject { ["albumId"] = albumId }));

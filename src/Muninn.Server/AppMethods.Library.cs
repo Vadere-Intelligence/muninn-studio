@@ -394,8 +394,7 @@ public sealed partial class AppMethods
         }
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
-        var folder = Path.Combine(root, Slug(name));
-        RebuildStaging(folder, rows);
+        var folder = Stage(Path.Combine(root, Slug(name)), rows);
         return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name });
     }
 
@@ -411,23 +410,17 @@ public sealed partial class AppMethods
         return slug.Length == 0 ? Loc.T("server.library.selection") : slug.Length > 60 ? slug[..60].TrimEnd() : slug;
     }
 
-    private static void RebuildStaging(string folder, IReadOnlyList<LibraryRow> rows)
+    /// <summary>
+    /// Makes a new folder for this film and links the chosen files into it. A staging folder is never emptied or reused: the project of an
+    /// earlier film keeps pointing at its own links. Symbolic links need administrator rights or Developer Mode on Windows, so a hard link
+    /// (same disk) and then a copy are the fall-backs.
+    /// </summary>
+    internal static string Stage(string wanted, IReadOnlyList<LibraryRow> rows)
     {
-        if (Directory.Exists(folder))
+        var folder = wanted;
+        for (var i = 2; Directory.Exists(folder) || File.Exists(folder); i++)
         {
-            // only a folder made by an earlier staging (links only) is emptied; anything else is somebody's folder
-            var entries = new DirectoryInfo(folder).GetFileSystemInfos();
-            if (entries.Any(e => e.LinkTarget is null))
-            {
-                folder += "-" + DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                foreach (var e in entries)
-                {
-                    e.Delete();
-                }
-            }
+            folder = $"{wanted} ({i})";
         }
 
         Directory.CreateDirectory(folder);
@@ -438,9 +431,36 @@ public sealed partial class AppMethods
             var file = Path.GetFileName(row.Path);
             var linkName = used.Add(file) ? file : $"{++n:D3}-{file}";
             used.Add(linkName);
-            File.CreateSymbolicLink(Path.Combine(folder, linkName), row.Path);
+            LinkOrCopy(row.Path, Path.Combine(folder, linkName));
         }
+
+        return folder;
     }
+
+    internal static void LinkOrCopy(string source, string link)
+    {
+        try
+        {
+            File.CreateSymbolicLink(link, source);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // no right to make symbolic links (Windows without Developer Mode), or a file system without them
+        }
+
+        if (OperatingSystem.IsWindows() && CreateHardLinkW(link, source, IntPtr.Zero))
+        {
+            return;
+        }
+
+        File.Copy(source, link);
+        File.SetLastWriteTimeUtc(link, File.GetLastWriteTimeUtc(source));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CreateHardLinkW(string fileName, string existingFileName, IntPtr securityAttributes);
 
     // ---------- import from camera, phone, card and scanner ----------
 
