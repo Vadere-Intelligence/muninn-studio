@@ -1,4 +1,6 @@
 import labelsEs from 'muninn-renderer/transition-labels';
+import { dataLabel } from './dataLabels';
+import { f, t } from './i18n';
 import { editOf, rampIntegral, rampOf, sliceRamp, sourceRate } from './clipSpeed';
 import type { Clip, Film, KenBurns, OverlayItem, Project, Rect, Song, TextItem, Transition } from './types';
 
@@ -20,6 +22,9 @@ export function hasIntroText(film: Film): boolean {
   const intro = film.intro;
   return !!intro && intro.enabled !== false && (!!intro.place?.trim() || !!intro.date?.trim());
 }
+
+/** The default film name in every language: a film still carrying one of them has an automatic name. */
+const DEFAULT_NAMES = ['Mi película', 'My film'];
 
 export const REMOVED_BY_USER = 'removed by you';
 
@@ -89,12 +94,12 @@ export function setIntro(project: Project, change: Partial<NonNullable<Film['int
   const before = introTitle(film?.intro);
   const next = withFilm(project, (f) => ({ ...f, intro: { ...(f.intro ?? { enabled: true }), ...change, locked: true } }));
   const after = introTitle(next.films[0]?.intro);
-  const automatic = project.name === before || project.name === 'Mi película' || !project.name;
+  const automatic = project.name === before || DEFAULT_NAMES.includes(project.name) || !project.name;
   return automatic && after && after !== project.name ? setName(next, after) : next;
 }
 
 export function setName(project: Project, name: string): Project {
-  const clean = name.trim() || 'Mi película';
+  const clean = name.trim() || t('misc.app.defaultFilmName');
   return { ...withFilm(project, (film) => ({ ...film, name: clean })), name: clean };
 }
 
@@ -158,63 +163,70 @@ export function redoHistory<T>(h: History<T>): History<T> {
   return { past: [...h.past, h.present], present: next, future: h.future.slice(1) };
 }
 
-// ---- plain-Spanish wording ----
+// ---- plain wording ----
 
-/** The director writes its reasons in English; this turns them into short Spanish sentences for people. */
+/** The director writes its reasons in English; this turns them into short sentences for people, in the active language. */
 export function friendlyWhy(why: string[], kind: 'photo' | 'video'): string[] {
   const out: string[] = [];
-  const push = (t: string): void => {
-    if (!out.includes(t)) {
-      out.push(t);
+  const push = (text: string): void => {
+    if (!out.includes(text)) {
+      out.push(text);
     }
   };
   for (const raw of why) {
     const w = raw.toLowerCase();
     let m: RegExpMatchArray | null;
     if (w.startsWith('ken burns') && w.includes('faces fill the frame')) {
-      push('Las caras llenan el plano, así que se queda quieta.');
+      push(t('editor.why.facesFill'));
     } else if (w.startsWith('ken burns') && w.includes('faces')) {
-      push(w.includes('zooms out') ? 'Se aleja desde las caras para que no se corte a nadie.' : w.includes('zooms in') ? 'Se acerca despacio a las caras.' : 'Se mueve hacia las caras sin cortar a nadie.');
+      push(w.includes('zooms out') ? t('editor.why.facesOut') : w.includes('zooms in') ? t('editor.why.facesIn') : t('editor.why.facesPan'));
     } else if (w.startsWith('ken burns') && w.includes('subject')) {
-      push(w.includes('zooms out') ? 'Se aleja desde lo más importante de la foto.' : w.includes('zooms in') ? 'Se acerca a lo más importante de la foto.' : 'Se mueve hacia lo más importante de la foto.');
+      push(w.includes('zooms out') ? t('editor.why.subjectOut') : w.includes('zooms in') ? t('editor.why.subjectIn') : t('editor.why.subjectPan'));
     } else if (w.startsWith('ken burns')) {
-      push('Lleva un pequeño movimiento para darle vida.');
+      push(t('editor.why.motion'));
     } else if ((m = w.match(/best of (\d+) similar/))) {
-      push(`Era la mejor de ${m[1]} fotos muy parecidas.`);
+      push(t('editor.why.bestOf', { count: Number(m[1]) }));
     } else if ((m = w.match(/best segment ([\d.]+)-([\d.]+) s/))) {
-      push(`Es el mejor momento del vídeo (de ${m[1]} a ${m[2]} s).`);
+      push(t('editor.why.bestSegment', { from: m[1] ?? '', to: m[2] ?? '' }));
       if (w.includes('faces')) {
-        push('Se ve gente en la imagen.');
+        push(t('editor.why.people'));
       }
       if (w.includes('sharp')) {
-        push('Se ve nítido y estable.');
+        push(t('editor.why.sharp'));
       }
     } else if (w.includes('widened to whole spoken')) {
-      push('Se ha ampliado para no cortar a nadie a media frase.');
+      push(t('editor.why.widened'));
     } else if (w.includes('original sound kept')) {
-      push('Mantiene su sonido original porque hay voces; la música baja mientras habla.');
+      push(t('editor.why.soundKept'));
     } else if (w.includes('original sound muted')) {
-      push('Sin sonido original, porque no hay nadie hablando.');
+      push(t('editor.why.soundMuted'));
     } else if (w.includes('added by')) {
-      push('La añadiste tú.');
+      push(t('editor.why.addedByYou'));
     } else if (w.includes('person')) {
-      push('Sale gente importante de tu película.');
+      push(t('editor.why.importantPeople'));
     } else {
       push(raw.charAt(0).toUpperCase() + raw.slice(1) + (raw.endsWith('.') ? '' : '.'));
     }
   }
   if (out.length === 0) {
-    out.push(kind === 'photo' ? 'Muninn la ha elegido por su calidad y por cómo encaja en la historia.' : 'Muninn ha elegido este vídeo por cómo encaja en la historia.');
+    out.push(kind === 'photo' ? t('editor.why.chosenPhoto') : t('editor.why.chosenVideo'));
   }
   return out;
 }
 
-/** Spanish display name of a transition ("FilmBurn" -> "Quemado de película"); unknown names fall back to a tidied version. */
+/** Display name of a transition in the active language ("FilmBurn" -> "Quemado de película"); unknown names fall back to a tidied version. */
 export function transitionLabel(name: string): string {
-  return LABELS[name]?.label ?? USER_LABELS.get(name) ?? humanize(name.replace(/^user:/, ''));
+  const label = LABELS[name]?.label;
+  return label ? dataLabel('transition', name, label) : (USER_LABELS.get(name) ?? humanize(name.replace(/^user:/, '')));
 }
 
+/** The family ids are Spanish words stored in the preferences; show them with `transitionFamilyLabel`. */
 export const TRANSITION_FAMILIES = ['3D', 'Fundidos', 'Deslizamientos', 'Zoom', 'Formas', 'Distorsión', 'Cortinillas', 'Efectos', 'Mis efectos'] as const;
+
+/** The name of a transition family in the active language. */
+export function transitionFamilyLabel(family: string): string {
+  return dataLabel('transitionFamily', family, family);
+}
 
 export function transitionFamily(name: string): string {
   return name.startsWith('user:') ? 'Mis efectos' : (LABELS[name]?.family ?? 'Efectos');
@@ -240,15 +252,14 @@ export function humanize(name: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+/** One decimal always ("5,0" / "5.0"), with the separator of the active language. */
 export function seconds1(n: number): string {
-  return n.toFixed(1).replace('.', ',');
+  const text = f.number(n, 1);
+  return /\D/.test(text.replace(/^-/, '')) ? text : `${text}${f.number(1.5, 1).charAt(1)}0`;
 }
 
 export function fileSize(bytes: number): string {
-  if (bytes >= 1e9) {
-    return `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  return f.bytes(bytes);
 }
 
 export function setTiming(project: Project, timing: Film['timing']): Project {
@@ -400,7 +411,7 @@ export function freezeFrame(project: Project, clipId: string, offset: number, st
     fit: clip.fit,
     locked: true,
     volume: 0,
-    why: ['Fotograma congelado por ti'],
+    why: [t('editor.why.frozenByYou')],
     takenAt: clip.takenAt,
     place: clip.place,
     transition,

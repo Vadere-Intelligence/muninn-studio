@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { dragRect, zoomRect } from '@/lib/camera';
+import { useT } from '@/lib/i18n';
 import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -24,6 +25,7 @@ const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${
  * stretch from its corners or zoom with the wheel; the other points are dashed frames you can click, and a line joins them in order.
  */
 export function CameraLayer({ rects, selected, onSelect, onLive, onCommit }: Props): React.JSX.Element | null {
+  const { t } = useT();
   const wrap = useRef<HTMLDivElement>(null);
   const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
   const [draft, setDraft] = useState<Rect | null>(null);
@@ -114,7 +116,7 @@ export function CameraLayer({ rects, selected, onSelect, onLive, onCommit }: Pro
           <button
             key={i}
             type="button"
-            aria-label={`Ir al punto ${i + 1}`}
+            aria-label={t('editor.camera.goToPoint', { n: i + 1 })}
             onClick={() => onSelect(i)}
             className="pointer-events-auto absolute rounded-sm border border-dashed border-white/80 bg-transparent transition-colors hover:border-accent hover:bg-white/10"
             style={pct(r)}

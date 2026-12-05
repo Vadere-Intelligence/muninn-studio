@@ -36,6 +36,7 @@ import { patchText, setMapSettings } from '@/lib/text';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
+import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
@@ -84,16 +85,17 @@ function useFit(aspect: number): { ref: React.RefObject<HTMLDivElement | null>; 
 }
 
 function SaveBadge({ state, audioUpdating, photosProcessing }: { state: SaveState; audioUpdating: boolean; photosProcessing: number }): React.JSX.Element {
+  const { t } = useT();
   const info =
     state === 'saved' && photosProcessing > 0
-      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: 'Procesando…', tone: 'text-muted-foreground' }
+      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: t('editor.saveBadge.processing'), tone: 'text-muted-foreground' }
       : state === 'saved' && audioUpdating
-      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: 'Actualizando música…', tone: 'text-muted-foreground' }
+      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: t('editor.saveBadge.updatingMusic'), tone: 'text-muted-foreground' }
       : state === 'saved'
-      ? { icon: <Check className="size-3.5" />, text: 'Guardado', tone: 'text-muted-foreground' }
+      ? { icon: <Check className="size-3.5" />, text: t('editor.saveBadge.saved'), tone: 'text-muted-foreground' }
       : state === 'error'
-        ? { icon: <AlertCircle className="size-3.5" />, text: 'Sin guardar', tone: 'text-destructive' }
-        : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? 'Guardando…' : 'Actualizando…', tone: 'text-muted-foreground' };
+        ? { icon: <AlertCircle className="size-3.5" />, text: t('editor.saveBadge.unsaved'), tone: 'text-destructive' }
+        : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? t('editor.saveBadge.saving') : t('editor.saveBadge.updating'), tone: 'text-muted-foreground' };
   return (
     <span role="status" aria-live="polite" className={cn('flex w-[150px] shrink-0 items-center gap-1.5 whitespace-nowrap text-xs transition-colors', info.tone)}>
       {info.icon}
@@ -103,6 +105,7 @@ function SaveBadge({ state, audioUpdating, photosProcessing }: { state: SaveStat
 }
 
 function TitleEditor({ name, onRename }: { name: string; onRename: (name: string) => void }): React.JSX.Element {
+  const { t } = useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   useEffect(() => setDraft(name), [name]);
@@ -119,7 +122,7 @@ function TitleEditor({ name, onRename }: { name: string; onRename: (name: string
       <input
         autoFocus
         value={draft}
-        aria-label="Nombre de la película"
+        aria-label={t('editor.title.label')}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={finish}
         onFocus={(e) => e.currentTarget.select()}
@@ -136,8 +139,8 @@ function TitleEditor({ name, onRename }: { name: string; onRename: (name: string
     );
   }
   return (
-    <Tip label={`${name} · cambiar el nombre`}>
-      <button type="button" onClick={() => setEditing(true)} className="h-10 min-w-0 max-w-[min(480px,38vw)] truncate rounded-lg px-3 text-left font-display text-xl font-semibold tracking-tight transition-colors hover:bg-raised" aria-label={`Nombre de la película: ${name}. Pulsa para cambiarlo`}>
+    <Tip label={t('editor.title.rename', { name })}>
+      <button type="button" onClick={() => setEditing(true)} className="h-10 min-w-0 max-w-[min(480px,38vw)] truncate rounded-lg px-3 text-left font-display text-xl font-semibold tracking-tight transition-colors hover:bg-raised" aria-label={t('editor.title.aria', { name })}>
         {name}
       </button>
     </Tip>
@@ -163,9 +166,10 @@ function writePref(key: string, value: string): void {
 }
 
 function MuteButton({ muted, onClick }: { muted: boolean; onClick: () => void }): React.JSX.Element {
+  const { t } = useT();
   return (
-    <Tip label={muted ? 'Activar el sonido de la vista previa' : 'Silenciar la vista previa'}>
-      <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={onClick} aria-pressed={muted} aria-label={muted ? 'Activar el sonido' : 'Silenciar'}>
+    <Tip label={muted ? t('editor.preview.unmute') : t('editor.preview.mute')}>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={onClick} aria-pressed={muted} aria-label={muted ? t('editor.fullOverlay.unmute') : t('editor.fullOverlay.mute')}>
         {muted ? <VolumeX /> : <Volume2 />}
       </Button>
     </Tip>
@@ -174,15 +178,16 @@ function MuteButton({ muted, onClick }: { muted: boolean; onClick: () => void })
 
 /** Switch between the storyboard (the simple default) and the multitrack timeline. */
 function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode) => void }): React.JSX.Element {
+  const { t } = useT();
   const item = (value: EditMode, label: string): React.JSX.Element => (
     <button type="button" role="tab" aria-selected={mode === value} onClick={() => onChange(value)} className={cn('h-7 rounded-md px-2.5 text-xs font-medium transition-colors', mode === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
       {label}
     </button>
   );
   return (
-    <div role="tablist" aria-label="Forma de ver la película" className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg bg-raised p-0.5">
-      {item('board', 'Guion gráfico')}
-      {item('timeline', 'Línea de tiempo')}
+    <div role="tablist" aria-label={t('editor.mode.label')} className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg bg-raised p-0.5">
+      {item('board', t('editor.mode.board'))}
+      {item('timeline', t('editor.mode.timeline'))}
     </div>
   );
 }
@@ -216,6 +221,7 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
 }
 
 export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
+  useT();
   const session = useSession(loaded, onSaved);
   const { project, preview } = session;
   const film = project.films[0]!;
@@ -663,7 +669,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const item = await createOverlay(session.project, `sticker:${stickerId}`, null, whereNow());
         insertOverlay(item);
       } catch (e) {
-        toast.error('No se ha podido poner la pegatina', { description: friendlyError(e) });
+        toast.error(t('editor.overlay.stickerFailed'), { description: friendlyError(e) });
       }
     },
     [session.project, whereNow, insertOverlay],
@@ -674,7 +680,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const item = await createOverlay(session.project, 'blur:soft', 'blur', whereNow());
       insertOverlay(item);
     } catch (e) {
-      toast.error('No se ha podido poner el difuminado', { description: friendlyError(e) });
+      toast.error(t('editor.overlay.blurFailed'), { description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -683,7 +689,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const item = await createOverlay(session.project, 'particles:snow', 'particles', whereNow());
       insertOverlay(item);
     } catch (e) {
-      toast.error('No se han podido poner las partículas', { description: friendlyError(e) });
+      toast.error(t('editor.overlay.particlesFailed'), { description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -693,13 +699,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     if (!first) {
       return;
     }
-    const t = toast.loading('Poniéndola encima…');
+    const toastId = toast.loading(t('editor.overlay.placing'));
     try {
       const item = await createOverlay(session.project, first, null, whereNow());
       insertOverlay(item);
-      toast.success('Hecho. Arrástrala para colocarla', { id: t });
+      toast.success(t('editor.overlay.placed'), { id: toastId });
     } catch (e) {
-      toast.error('No se ha podido poner encima', { id: t, description: friendlyError(e) });
+      toast.error(t('editor.overlay.placeFailed'), { id: toastId, description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -811,7 +817,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const undo = session.undoAction();
       const id = toast(message, {
         action: {
-          label: 'Deshacer',
+          label: t('common.undo'),
           onClick: () => {
             undoToast.current = null;
             undo();
@@ -845,7 +851,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       } else if (clip && plan.clips.some((c) => c.id === clip.id)) {
         pendingMap.current = null;
         select({ type: 'clips', ids: [clip.id] }, { clipId: clip.id });
-        undoableToast('Mapa añadido al principio', true);
+        undoableToast(t('editor.toast.mapAdded'), true);
       }
     }
     const made = pendingCollage.current;
@@ -857,7 +863,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         pendingCollage.current = null;
         select({ type: 'clips', ids: [clip.id] }, { clipId: clip.id });
         const n = clip.collage?.cells.length ?? 0;
-        undoableToast(n > 0 ? `Collage creado con ${n} fotos` : 'Collage creado', true);
+        undoableToast(n > 0 ? t('editor.toast.collageMade', { count: n }) : t('editor.toast.collageMadeEmpty'), true);
       }
     }
   }, [plan, film.tracks.visual, select, undoableToast]);
@@ -865,7 +871,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const remove = useCallback(
     (ids: string[]) => {
       if (ids.length >= film.tracks.visual.length) {
-        toast('La película necesita al menos una escena');
+        toast(t('editor.toast.needScene'));
         return;
       }
       const spans = ids
@@ -886,7 +892,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         return next;
       });
       setSelection(null);
-      undoableToast(ids.length === 1 ? 'Escena quitada' : `${ids.length} escenas quitadas`);
+      undoableToast(t('editor.toast.sceneRemoved', { count: ids.length }));
     },
     [session, film, plan.clips, fps, rippleOn, undoableToast],
   );
@@ -917,23 +923,23 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   }, [selection, film.tracks.visual, currentId]);
 
   const splitHere = useCallback(() => {
-    const t = playerRef.current?.currentTime ?? timeRef.current;
-    const hit = plan.clips.find((c) => c.id !== 'intro' && c.startFrame / fps <= t + 0.001 && t < (c.startFrame + c.frames) / fps);
+    const at = playerRef.current?.currentTime ?? timeRef.current;
+    const hit = plan.clips.find((c) => c.id !== 'intro' && c.startFrame / fps <= at + 0.001 && at < (c.startFrame + c.frames) / fps);
     const clip = film.tracks.visual.find((c) => c.id === hit?.id);
     if (!hit || !canSplit(clip)) {
-      toast('Aquí no se puede dividir', { description: 'Pon el cursor sobre una foto o un vídeo.' });
+      toast(t('editor.toast.cannotSplit'), { description: t('editor.toast.cannotSplitHint') });
       return;
     }
-    const done = splitClip(session.current(), hit.id, t - hit.startFrame / fps);
+    const done = splitClip(session.current(), hit.id, at - hit.startFrame / fps);
     if (!done) {
-      toast('Queda un trozo demasiado corto', { description: 'Mueve el cursor un poco más hacia el centro.' });
+      toast(t('editor.toast.tooShort'), { description: t('editor.toast.tooShortHint') });
       return;
     }
     const f = done.project.films[0]!;
     const durations = Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(f, f.tracks.visual.findIndex((c) => c.id === id))]));
     session.edit(() => done.project, { kind: 'update', options: { durations } });
     setSelection({ type: 'clips', ids: [done.ids[1]] });
-    undoableToast('Escena dividida');
+    undoableToast(t('editor.toast.sceneSplit'));
   }, [plan.clips, fps, film.tracks.visual, session, undoableToast]);
 
   const copyScenes = useCallback(() => {
@@ -941,13 +947,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     sceneClipboard.current = film.tracks.visual.filter((c) => ids.includes(c.id));
     sceneClipboardItems.current = sceneItems(film, ids);
     if (sceneClipboard.current.length > 0) {
-      toast(ids.length === 1 ? 'Escena copiada' : `${ids.length} escenas copiadas`);
+      toast(t('editor.toast.sceneCopied', { count: ids.length }));
     }
   }, [targetScenes, film.tracks.visual]);
 
   const pasteScenes = useCallback(() => {
     if (sceneClipboard.current.length === 0) {
-      toast('No hay nada copiado', { description: 'Elige una escena y pulsa Ctrl+C.' });
+      toast(t('editor.toast.nothingCopied'), { description: t('editor.toast.nothingCopiedHint') });
       return;
     }
     const ids = targetScenes();
@@ -964,7 +970,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     const done = duplicateClips(session.current(), ids);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
-    undoableToast(ids.length === 1 ? 'Escena duplicada' : `${ids.length} escenas duplicadas`);
+    undoableToast(t('editor.toast.sceneDuplicated', { count: ids.length }));
   }, [targetScenes, session, undoableToast]);
 
   const addFiles = useCallback(
@@ -972,14 +978,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (sources.length === 0) {
         return;
       }
-      const t = toast.loading('Añadiendo a la película…');
+      const toastId = toast.loading(t('editor.toast.adding'));
       try {
         const base = session.current();
         const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
         session.adopt(reply.project, base);
-        toast.success(sources.length === 1 ? 'Añadida a la película' : `${sources.length} añadidas a la película`, { id: t });
+        toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
       } catch (e) {
-        toast.error('No se ha podido añadir', { id: t, description: friendlyError(e) });
+        toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
       }
     },
     [session],
@@ -997,7 +1003,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
       session.edit((p) => setSongs(p, [...current, ...added]));
     } catch (e) {
-      toast.error('No se ha podido añadir la música', { description: friendlyError(e) });
+      toast.error(t('editor.toast.addMusicFailed'), { description: friendlyError(e) });
     }
   }, [project, session]);
 
@@ -1038,12 +1044,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       session.adopt(reply.project, base);
       setMissing(reply.missing ?? []);
       const found = reply.relinked ?? 0;
-      toast(found > 0 ? (found === 1 ? '1 archivo encontrado' : `${found} archivos encontrados`) : 'No se ha encontrado ninguno en esa carpeta');
+      toast(found > 0 ? t('editor.toast.filesFound', { count: found }) : t('editor.toast.noneFound'));
     } catch (e) {
       if (/method not found|-32601/i.test(`${(e as { code?: unknown }).code ?? ''} ${e instanceof Error ? e.message : ''}`)) {
         setCanRelink(false);
       }
-      toast.error('No se han podido buscar los archivos', { description: friendlyError(e) });
+      toast.error(t('editor.toast.relinkFailed'), { description: friendlyError(e) });
     } finally {
       setRelinkBusy(false);
     }
@@ -1052,7 +1058,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // The project was put back from its last saved copy: say so once, calmly.
   useEffect(() => {
     if (loaded.notice || loaded.recoveredFrom) {
-      toast(loaded.notice || 'Se ha recuperado tu última copia guardada', { duration: 12000, action: { label: 'Vale', onClick: () => undefined } });
+      toast(loaded.notice || t('editor.toast.recovered'), { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1065,7 +1071,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const addMap = useCallback(() => {
     if (film.tracks.visual.some((c) => c.kind === 'map')) {
-      toast('La película ya tiene un mapa');
+      toast(t('editor.toast.alreadyMap'));
       return;
     }
     pendingMap.current = Date.now();
@@ -1318,8 +1324,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     const scenes = film.tracks.visual.filter((c) => c.kind === 'photo' || c.kind === 'video').length;
     const say = (titles: string[]): void => {
-      const names = titles.map((t) => `«${t}»`).join(' y ');
-      toast(`Con ${scenes} fotos y vídeos la película dura ${clock(duration)}. ${names} ${missing.length === 1 ? 'no ha entrado' : 'no han entrado'}.`, { duration: 30000, action: { label: 'Vale', onClick: () => undefined } });
+      const names = f.list(titles.map((title) => `«${title}»`));
+      toast(t('editor.toast.songsLeftOut', { count: missing.length, scenes, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
@@ -1331,15 +1337,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const suggestions = useMemo(() => {
     const list: { id: 'map' | 'pano'; icon: React.ReactNode; text: string; action: string; run: () => void; dismiss: () => void }[] = [];
     if (mapOffer && !offerDismissed && !hasMap) {
-      list.push({ id: 'map', icon: <MapPin />, text: 'Tus fotos vienen de sitios lejanos. ¿Un mapa del viaje?', action: 'Añadir el mapa', run: addMap, dismiss: () => setOfferDismissed(true) });
+      list.push({ id: 'map', icon: <MapPin />, text: t('editor.suggest.mapText'), action: t('editor.suggest.mapAction'), run: addMap, dismiss: () => setOfferDismissed(true) });
     }
     if (panoOffer) {
       const ids = panoOffer;
       list.push({
         id: 'pano',
         icon: <GalleryHorizontal />,
-        text: `${ids.length} fotos seguidas parecen una sola vista. ¿Las unimos?`,
-        action: 'Unir en panorámica',
+        text: t('editor.suggest.panoText', { count: ids.length }),
+        action: t('editor.suggest.panoAction'),
         run: () => {
           setPanoOffer(null);
           void joinPanorama(session, ids);
@@ -1372,7 +1378,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     const info = await window.muninn.classify(paths);
     const media = info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path);
     if (media.length === 0) {
-      toast('Aquí solo se pueden soltar fotos y vídeos', { description: info.some((i) => i.kind === 'folder') ? 'Para una carpeta entera, crea una película nueva desde el inicio.' : 'Para la música, usa el panel de sonido.' });
+      toast(t('editor.toast.dropOnly'), { description: info.some((i) => i.kind === 'folder') ? t('editor.toast.dropFolder') : t('editor.toast.dropMusic') });
       return;
     }
     await addFiles(media);
@@ -1396,14 +1402,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const inlineOffer = inlineSuggestion ? (
     <div role="status" data-testid={inlineSuggestion.id === 'map' ? 'map-offer' : 'pano-offer'} className="flex min-w-0 flex-1 items-center gap-2 text-xs [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
       {inlineSuggestion.icon}
-      <span className="truncate" title={mapOffer && inlineSuggestion.id === 'map' ? `Lugares: ${mapOffer.places.join(', ')}` : undefined}>
+      <span className="truncate" title={mapOffer && inlineSuggestion.id === 'map' ? t('editor.suggest.places', { places: f.list(mapOffer.places) }) : undefined}>
         {inlineSuggestion.text}
       </span>
       <Button variant="primary" className="h-7 shrink-0 px-3 text-xs" data-testid={inlineSuggestion.id === 'pano' ? 'pano-offer-join' : undefined} onClick={inlineSuggestion.run}>
         {inlineSuggestion.action}
       </Button>
       <Button variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setInlineSeen((prev) => [...prev, inlineSuggestion.id])}>
-        Luego
+        {t('editor.suggest.later')}
       </Button>
     </div>
   ) : null;
@@ -1434,20 +1440,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     >
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <Tip label="Volver al inicio">
-            <Button variant="ghost" size="icon" onClick={goHome} aria-label="Volver al inicio">
+          <Tip label={t('editor.header.home')}>
+            <Button variant="ghost" size="icon" onClick={goHome} aria-label={t('editor.header.home')}>
               <ArrowLeft />
             </Button>
           </Tip>
           <TitleEditor name={project.name} onRename={rename} />
           <div className="ml-1 flex shrink-0 items-center">
-            <Tip label="Deshacer" shortcut="Ctrl+Z">
-              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.undo(); }} disabled={!session.canUndo} aria-label="Deshacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
+            <Tip label={t('common.undo')} shortcut="Ctrl+Z">
+              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.undo(); }} disabled={!session.canUndo} aria-label={t('common.undo')} className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Undo2 />
               </Button>
             </Tip>
-            <Tip label="Rehacer" shortcut="Ctrl+Mayús+Z">
-              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.redo(); }} disabled={!session.canRedo} aria-label="Rehacer" className="disabled:opacity-100 disabled:text-muted-foreground/60">
+            <Tip label={t('common.redo')} shortcut={t('editor.header.redoKeys')}>
+              <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.redo(); }} disabled={!session.canRedo} aria-label={t('common.redo')} className="disabled:opacity-100 disabled:text-muted-foreground/60">
                 <Redo2 />
               </Button>
             </Tip>
@@ -1457,8 +1463,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
           <HeaderButton
-            label="Fotos"
-            tip={excludedCount > 0 ? `Buscar tus fotos · ${excludedCount === 1 ? '1 está fuera de la película' : `${excludedCount} están fuera de la película`}` : 'Buscar tus fotos'}
+            label={t('editor.header.photos')}
+            tip={excludedCount > 0 ? t('editor.header.photosTipOut', { count: excludedCount }) : t('editor.header.photosTip')}
             icon={<Search />}
             narrow={narrow}
             badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', narrow ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
@@ -1466,15 +1472,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           />
           {suggestions.length > 0 ? (
             <Popover>
-              <Tip label="Sugerencias de Muninn">
+              <Tip label={t('editor.header.suggestions')}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" size={narrow ? 'icon' : 'default'} aria-label={`Sugerencias (${suggestions.length})`} className="relative">
+                  <Button variant="outline" size={narrow ? 'icon' : 'default'} aria-label={t('editor.header.suggestionsCount', { count: suggestions.length })} className="relative">
                     <Sparkles />
-                    {narrow ? <span aria-hidden="true" className="absolute right-1 top-1 size-2.5 rounded-full bg-accent" /> : <>Sugerencias <span className="rounded-full bg-accent px-1.5 py-1 text-[11px] font-semibold leading-none text-accent-foreground tabular">{suggestions.length}</span></>}
+                    {narrow ? <span aria-hidden="true" className="absolute right-1 top-1 size-2.5 rounded-full bg-accent" /> : <>{t('editor.header.suggestionsShort')} <span className="rounded-full bg-accent px-1.5 py-1 text-[11px] font-semibold leading-none text-accent-foreground tabular">{suggestions.length}</span></>}
                   </Button>
                 </PopoverTrigger>
               </Tip>
-              <PopoverContent align="end" className="w-[360px] space-y-3 p-4" aria-label="Sugerencias de Muninn">
+              <PopoverContent align="end" className="w-[360px] space-y-3 p-4" aria-label={t('editor.header.suggestions')}>
                 {suggestions.map((x) => (
                   <div key={x.id} className="space-y-2">
                     <p className="flex items-start gap-2 text-sm [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
@@ -1486,7 +1492,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                         {x.action}
                       </Button>
                       <Button variant="ghost" onClick={x.dismiss}>
-                        No, gracias
+                        {t('editor.suggest.noThanks')}
                       </Button>
                     </div>
                   </div>
@@ -1495,8 +1501,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Popover>
           ) : null}
           <HeaderButton
-            label="Sonido"
-            tip="Voz, sonidos y subtítulos"
+            label={t('editor.header.sound')}
+            tip={t('editor.header.soundTip')}
             icon={<AudioLines />}
             narrow={narrow}
             pressed={audioOpen}
@@ -1509,8 +1515,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             }}
           />
           <HeaderButton
-            label="Ajustes"
-            tip="Estilo, ritmo y portada"
+            label={t('editor.header.settings')}
+            tip={t('editor.header.settingsTip')}
             icon={<SlidersHorizontal />}
             narrow={narrow}
             pressed={settingsOpen}
@@ -1521,7 +1527,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             }}
           />
           <QueueButton iconOnly={narrow} />
-          <HeaderButton label="Exportar" tip="Crear el vídeo o el disco" shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
+          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
@@ -1534,17 +1540,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             <div ref={fit.ref} className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black')}>
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
-                <canvas key={`${version}-${glEpoch}`} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label="Vista previa de la película" className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                <canvas key={`${version}-${glEpoch}`} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label={t('editor.preview.label')} className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
                 {view === 'normal' ? (
-                  <Tip label="Pantalla completa" shortcut="F">
-                    <button type="button" onClick={toggleFull} aria-label="Pantalla completa" className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">
+                  <Tip label={t('editor.preview.fullscreen')} shortcut="F">
+                    <button type="button" onClick={toggleFull} aria-label={t('editor.preview.fullscreen')} className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">
                       <Maximize2 className="size-4" />
                     </button>
                   </Tip>
                 ) : null}
                 {session.photosProcessing > 0 ? (
                   <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
-                    <Loader2 className="size-3 animate-spin" /> Procesando…
+                    <Loader2 className="size-3 animate-spin" /> {t('editor.saveBadge.processing')}
                   </span>
                 ) : null}
                 {cameraShown && cameraKb && cameraTarget ? (
@@ -1589,7 +1595,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   <button
                     type="button"
                     onClick={toggle}
-                    aria-label="Reproducir"
+                    aria-label={t('common.play')}
                     className={`absolute left-1/2 grid size-14 -translate-x-1/2 place-items-center ${view === 'normal' ? 'bottom-6' : 'top-1/2 -translate-y-1/2'} rounded-full bg-black/55 text-white backdrop-blur-md transition-[transform,opacity] hover:scale-105 focus-visible:opacity-100 ${hasPlayed ? 'opacity-0 group-hover:opacity-100' : 'pop-in'}`}
                   >
                     <Play className="ml-0.5 size-6 fill-current" />
@@ -1600,15 +1606,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <div className="max-w-[440px] space-y-3">
                       {glLost === 'recovering' ? (
                         <p className="flex items-center justify-center gap-2 text-white">
-                          <Loader2 className="size-4 animate-spin" /> La tarjeta gráfica se ha reiniciado. Recuperando la vista previa…
+                          <Loader2 className="size-4 animate-spin" /> {t('editor.preview.gpuRestarted')}
                         </p>
                       ) : (
                         <>
                           <p className="text-destructive">
-                            {glLost === 'failed' ? 'La vista previa se ha detenido: la tarjeta gráfica ha dejado de dibujar dos veces seguidas.' : `No se puede mostrar la vista previa. ${error ?? ''}`}
+                            {glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}
                           </p>
                           <Button variant="secondary" onClick={retryPreview}>
-                            Reintentar
+                            {t('common.retry')}
                           </Button>
                         </>
                       )}
@@ -1641,15 +1647,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             {mode === 'timeline' ? (
               <div className="mt-2 flex max-h-[clamp(250px,54vh,460px)] w-full shrink-0 flex-col">
                 <div className="flex h-10 shrink-0 items-center gap-2">
-                  <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
-                    <Button variant="secondary" size="icon" className="size-8" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
+                  <Tip label={playing ? t('common.pause') : t('common.play')} shortcut={t('editor.shortcuts.playKeys')}>
+                    <Button variant="secondary" size="icon" className="size-8" onClick={toggle} aria-label={playing ? t('common.pause') : t('common.play')}>
                       {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                     </Button>
                   </Tip>
                   <span className="shrink-0 text-sm tabular text-muted-foreground">
                     <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
                   </span>
-                  {inlineSuggestion ? inlineOffer : <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">{chapter ? `Capítulo: ${chapter}` : ''}</p>}
+                  {inlineSuggestion ? inlineOffer : <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">{chapter ? t('editor.scrubber.chapter', { title: chapter }) : ''}</p>}
                   <MuteButton muted={muted} onClick={toggleMuted} />
                   <ModeToggle mode={mode} onChange={setMode} />
                 </div>
@@ -1685,12 +1691,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             <div className="mt-2 grid w-full max-w-[1100px] shrink-0 grid-cols-[196px_minmax(0,1fr)] gap-x-4 gap-y-1">
               <div />
               <div className="flex h-8 items-center justify-between gap-3">
-                {inlineSuggestion ? inlineOffer : <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">{chapter ? `Capítulo: ${chapter}` : ''}</p>}
+                {inlineSuggestion ? inlineOffer : <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">{chapter ? t('editor.scrubber.chapter', { title: chapter }) : ''}</p>}
                 <ModeToggle mode={mode} onChange={setMode} />
               </div>
               <div className="flex h-10 items-center gap-2">
-                <Tip label={playing ? 'Pausa' : 'Reproducir'} shortcut="Espacio">
-                  <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? 'Pausa' : 'Reproducir'}>
+                <Tip label={playing ? t('common.pause') : t('common.play')} shortcut={t('editor.shortcuts.playKeys')}>
+                  <Button variant="secondary" size="icon" onClick={toggle} aria-label={playing ? t('common.pause') : t('common.play')}>
                     {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                   </Button>
                 </Tip>
@@ -1706,10 +1712,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <>
                   <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
                     <Layers className="size-3.5" />
-                    Textos y capas
+                    {t('editor.lanes.textsAndLayers')}
                     {voiceClips.length + effectClips.length > 0 ? (
-                      <Tip label={lanesOpen ? 'Ocultar las pistas de voz y sonidos' : 'Ver las pistas de voz y sonidos'}>
-                        <button type="button" aria-label="Voz y sonidos" aria-expanded={lanesOpen} onClick={() => setLanesOpen((o) => !o)} className="ml-auto grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:text-foreground">
+                      <Tip label={lanesOpen ? t('editor.lanes.hide') : t('editor.lanes.show')}>
+                        <button type="button" aria-label={t('editor.lanes.voiceAndSounds')} aria-expanded={lanesOpen} onClick={() => setLanesOpen((o) => !o)} className="ml-auto grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:text-foreground">
                           <ChevronDown className={cn('size-4 transition-transform', !lanesOpen && '-rotate-90')} />
                         </button>
                       </Tip>
@@ -1816,7 +1822,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
       {dropping ? (
         <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-background/70 backdrop-blur-sm">
-          <p className="font-display text-2xl font-semibold">Suelta las fotos para añadirlas a la película</p>
+          <p className="font-display text-2xl font-semibold">{t('editor.drop.hint')}</p>
         </div>
       ) : null}
 
@@ -1828,7 +1834,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         project={project}
         onAdded={(p, n, base) => {
           session.adopt(p, base);
-          toast.success(n === 1 ? 'Añadida a la película, en su sitio' : `${n} añadidas a la película`);
+          toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
         }}
         onAddFiles={() => {
           setExcludedOpen(false);

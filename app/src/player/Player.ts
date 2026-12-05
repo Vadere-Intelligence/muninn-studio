@@ -1,4 +1,5 @@
 import { FrameRenderer, describeFrame, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { t } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 
 export interface PlayerStats {
@@ -69,7 +70,7 @@ class PreviewMedia implements MediaProvider {
       el.preload = 'auto';
       el.src = fileUrl(clip.asset);
       const ready = new Promise<void>((resolve, reject) => {
-        const timer = window.setTimeout(() => reject(new Error(`The video did not load in time: ${clip.asset}`)), VIDEO_READY_TIMEOUT_MS);
+        const timer = window.setTimeout(() => reject(new Error(t('editor.player.videoTimeout', { file: clip.asset }))), VIDEO_READY_TIMEOUT_MS);
         el.addEventListener(
           'loadeddata',
           () => {
@@ -82,7 +83,7 @@ class PreviewMedia implements MediaProvider {
           'error',
           () => {
             window.clearTimeout(timer);
-            reject(new Error(`Cannot play ${clip.asset}`));
+            reject(new Error(t('editor.player.cannotPlay', { file: clip.asset })));
           },
           { once: true },
         );
@@ -235,7 +236,7 @@ export class Player {
     canvas.height = plan.height;
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     if (!gl) {
-      throw new Error('WebGL2 is not available');
+      throw new Error(t('editor.player.noWebgl'));
     }
     this.gl = gl;
     canvas.addEventListener('webglcontextlost', this.onContextLost);

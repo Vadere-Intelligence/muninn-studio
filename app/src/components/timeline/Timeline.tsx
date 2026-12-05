@@ -10,6 +10,8 @@ import { Tip } from '@/components/ui/tooltip';
 import { TRACK_COLOR } from '@/components/audio/shared';
 import { mapClip, orderClips, seconds1, visibleSeconds } from '@/lib/edit';
 import { mediaInfo } from '@/lib/hooks';
+import { dataLabel } from '@/lib/dataLabels';
+import { t, useT } from '@/lib/i18n';
 import { fileName, overlayLabel, patchOverlay, startAt, type OverlayItem } from '@/lib/overlay';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -197,7 +199,8 @@ interface Bar {
 
 function nameOfOverlay(o: PlanOverlay): string {
   if (o.item.kind === 'particles') {
-    return PARTICLE_STYLES.find((s) => `particles:${s.id}` === o.item.source)?.label ?? 'Partículas';
+    const style = PARTICLE_STYLES.find((s) => `particles:${s.id}` === o.item.source);
+    return style ? dataLabel('particle', style.id, style.label) : t('timeline.particles');
   }
   if (o.item.kind === 'blur') {
     return overlayLabel(o.item);
@@ -227,6 +230,7 @@ const SceneBlock = memo(function SceneBlock({
   onTransition: (span: SceneSpan) => void;
   transitionSelected: boolean;
 }): React.JSX.Element {
+  const { t } = useT();
   const width = Math.max(6, (span.end - span.start) * pps);
   const clip = span.clip;
   const wide = width > 34;
@@ -237,7 +241,7 @@ const SceneBlock = memo(function SceneBlock({
         role="button"
         tabIndex={0}
         aria-pressed={selected}
-        aria-label={`Escena ${span.index + 1}, ${seconds1(span.visible)} segundos${clip?.kind === 'video' ? ', vídeo' : ''}`}
+        aria-label={t(clip?.kind === 'video' ? 'timeline.sceneVideo' : 'timeline.scene', { n: span.index + 1, seconds: seconds1(span.visible) })}
         data-scene={span.id}
         onPointerDown={(e) => onDown(e, span)}
         className={cn(
@@ -252,8 +256,8 @@ const SceneBlock = memo(function SceneBlock({
         {wide ? (
           <span className={cn('pointer-events-none absolute bottom-1 flex ', span.index > 0 || !clip ? 'left-4' : 'left-1.5')} data-label="scene"><span className="flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10.5px] leading-[18px] tabular text-white">
             {clip?.kind === 'video' ? <FilmIcon className="size-3" /> : null}
-            {clip ? span.index + 1 : full ? 'Portada' : ''}
-            {full ? <span className="text-white/70">{seconds1(span.visible)} s</span> : null}
+            {clip ? span.index + 1 : full ? t('timeline.cover') : ''}
+            {full ? <span className="text-white/70">{t('common.seconds_short', { value: seconds1(span.visible) })}</span> : null}
             {full && clip?.durationLocked ? <Lock className="size-2.5 text-white/70" /> : null}
           </span></span>
         ) : null}
@@ -264,7 +268,7 @@ const SceneBlock = memo(function SceneBlock({
             data-edge="end"
             data-scene-edge={span.id}
             role="slider"
-            aria-label="Recortar el final"
+            aria-label={t('timeline.trimEnd')}
             aria-valuenow={Math.round(span.visible)}
             tabIndex={-1}
             onPointerDown={(e) => onEdge(e, span, 'end')}
@@ -275,7 +279,7 @@ const SceneBlock = memo(function SceneBlock({
             data-edge="start"
             data-scene-edge={span.id}
             role="slider"
-            aria-label="Recortar el principio"
+            aria-label={t('timeline.trimStart')}
             aria-valuenow={Math.round(span.visible)}
             tabIndex={-1}
             onPointerDown={(e) => onEdge(e, span, 'start')}
@@ -288,7 +292,7 @@ const SceneBlock = memo(function SceneBlock({
         <button
           type="button"
           data-transition={span.id}
-          aria-label="Cambiar la transición"
+          aria-label={t('timeline.changeTransition')}
           aria-pressed={transitionSelected}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onTransition(span)}
@@ -330,6 +334,7 @@ function BarBlock({ bar, pps, row, selected, multi, color, onDown, onResize, gho
 }
 
 function Label({ icon, children, height, muted, onMute, color }: { icon: React.ReactNode; children: React.ReactNode; height: number; muted?: boolean; onMute?: () => void; color?: string }): React.JSX.Element {
+  const { t } = useT();
   return (
     <div className="sticky left-0 z-[20] flex shrink-0 items-center gap-1.5 bg-surface pl-1 pr-1.5 text-xs text-muted-foreground" style={{ width: LABEL, height }}>
       <span className="grid size-5 shrink-0 place-items-center" style={color ? { color } : undefined}>
@@ -337,8 +342,8 @@ function Label({ icon, children, height, muted, onMute, color }: { icon: React.R
       </span>
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {onMute ? (
-        <Tip label={muted ? 'Quitar el silencio' : 'Silenciar la pista'}>
-          <button type="button" onClick={onMute} aria-pressed={!!muted} aria-label="Silenciar la pista" className={cn('grid size-5 shrink-0 place-items-center rounded transition-colors hover:text-foreground', muted && 'bg-destructive/20 text-destructive')}>
+        <Tip label={muted ? t('timeline.unmuteTrack') : t('timeline.muteTrack')}>
+          <button type="button" onClick={onMute} aria-pressed={!!muted} aria-label={t('timeline.muteTrack')} className={cn('grid size-5 shrink-0 place-items-center rounded transition-colors hover:text-foreground', muted && 'bg-destructive/20 text-destructive')}>
             {muted ? <VolumeX className="size-3" /> : <Volume2 className="size-3" />}
           </button>
         </Tip>
@@ -350,6 +355,7 @@ function Label({ icon, children, height, muted, onMute, color }: { icon: React.R
 const songLabel = (s: Song): string => (s.title && s.title.trim() ? s.title : (s.file.split('/').pop() ?? s.file).replace(/\.[^.]+$/, ''));
 
 const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref) {
+  const { t } = useT();
   const { edit, clock: clockStore, film, plan, thumbnails, fps, duration, playing, selection, clipStarts } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
@@ -959,7 +965,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const rowGap = { gap: GAP };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-label="Línea de tiempo">
+    <div className="flex min-h-0 flex-1 flex-col" aria-label={t('timeline.label')}>
       <Toolbar {...props} pps={pps} zoomTo={zoomTo} fit={fit} snapOn={snapOn} onSnap={setSnapOn} hint={hint} />
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto rounded-xl bg-surface ring-1 ring-border" data-timeline="scroller" style={{ scrollbarGutter: 'stable' }}>
         <div className="relative flex flex-col pb-2" style={{ width: LABEL + contentWidth, ...rowGap }}>
@@ -974,7 +980,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           {/* scenes */}
           <div className="flex shrink-0">
             <Label icon={<FilmIcon className="size-3.5" />} height={SCENES}>
-              Escenas <span className="tabular">{film.tracks.visual.length}</span>
+              {t('timeline.scenes')} <span className="tabular">{film.tracks.visual.length}</span>
             </Label>
             <div className="relative shrink-0" style={{ width: contentWidth, height: SCENES }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)} data-timeline="scenes">
               {visibleScenes.map((s) => (
@@ -998,13 +1004,13 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           {/* layers and texts */}
           <div className="flex shrink-0">
             <Label icon={<Layers className="size-3.5" />} height={overlayRowCount * ROW + 4}>
-              Capas <span className="tabular">{overlayBars.length || ''}</span>
+              {t('timeline.layers')} <span className="tabular">{overlayBars.length || ''}</span>
             </Label>
-            {barLane(overlayRows, overlayRowCount, selectedOverlay, '#34d399', <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">Aquí van las fotos, vídeos y pegatinas que pongas encima</span>)}
+            {barLane(overlayRows, overlayRowCount, selectedOverlay, '#34d399', <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">{t('timeline.layersEmpty')}</span>)}
           </div>
           <div className="flex shrink-0">
             <Label icon={<Type className="size-3.5" />} height={textRowCount * ROW + 4}>
-              Textos <span className="tabular">{textBars.length || ''}</span>
+              {t('timeline.texts')} <span className="tabular">{textBars.length || ''}</span>
             </Label>
             {barLane(
               textRows,
@@ -1012,9 +1018,9 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
               selectedText,
               'var(--accent)',
               <span className="absolute inset-y-0 left-3 flex items-center text-[11px] text-muted-foreground/80">
-                Aún no hay textos.
+                {t('timeline.textsEmpty')}
                 <button type="button" onClick={props.onAddText} className="ml-1 rounded px-1 text-accent-text underline-offset-2 hover:underline">
-                  Añadir uno
+                  {t('timeline.addOne')}
                 </button>
               </span>,
             )}
@@ -1023,7 +1029,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           {/* music */}
           <div className="flex shrink-0">
             <Label icon={<Music2 className="size-3.5" />} height={38} muted={music?.muted} onMute={muteFlag('music')} color={TRACK_COLOR.music}>
-              Música
+              {t('timeline.music')}
             </Label>
             <div className="relative shrink-0 rounded-md bg-raised/50" style={{ width: contentWidth, height: 38 }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
               <WaveCanvas items={musicWaves} pps={pps} scroller={scroller} height={38} viewWidth={width} />
@@ -1034,7 +1040,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                     key={`${i}|${s.file}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Canción: ${songLabel(s)}`}
+                    aria-label={t('timeline.song', { title: songLabel(s) })}
                     onPointerDown={(e) => songDown(e, i)}
                     className={cn('absolute inset-y-[2px] z-[1] cursor-grab touch-none overflow-hidden rounded-md border border-border px-1.5 text-[10.5px] leading-4 transition-colors hover:border-muted-foreground active:cursor-grabbing', music?.muted && 'opacity-50')}
                     style={{ left: start * pps, width: Math.max(8, (end - start) * pps), background: 'color-mix(in srgb, var(--accent) 10%, transparent)' }}
@@ -1049,7 +1055,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           {hasOriginal ? (
             <div className="flex shrink-0">
               <Label icon={<AudioLines className="size-3.5" />} height={28} muted={originalTrack?.muted} onMute={muteFlag('original')} color={TRACK_COLOR.original}>
-                Vídeos
+                {t('timeline.videos')}
               </Label>
               <div className="relative shrink-0 rounded-md bg-raised/50" style={{ width: contentWidth, height: 28 }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
                 <WaveCanvas items={originalWaves} pps={pps} scroller={scroller} height={28} viewWidth={width} />
@@ -1069,13 +1075,13 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             return (
               <div key={kind} className="flex shrink-0">
                 <Label icon={kind === 'voice' ? <Mic className="size-3.5" /> : <Volume2 className="size-3.5" />} height={28} muted={tr?.muted} onMute={muteFlag(kind)} color={TRACK_COLOR[kind]}>
-                  {kind === 'voice' ? 'Voz' : 'Sonidos'}
+                  {kind === 'voice' ? t('timeline.voice') : t('timeline.sounds')}
                 </Label>
                 <div className="relative shrink-0 rounded-md bg-raised/50" style={{ width: contentWidth, height: 28 }} onPointerDown={(e) => e.target === e.currentTarget && scrub(e)}>
                   <WaveCanvas items={kind === 'voice' ? voiceWaves : effectWaves} pps={pps} scroller={scroller} height={28} viewWidth={width} />
                   {clips.length === 0 ? (
                     <button type="button" onClick={() => props.onAudio(kind === 'voice' ? 'voice' : 'sounds', null)} className="sticky z-[2] flex h-full items-center gap-1.5 px-3 text-[11px] text-muted-foreground/80 transition-colors hover:text-accent-text" style={{ left: LABEL }}>
-                      <Plus className="size-3" /> {kind === 'voice' ? 'Grabar o escribir una voz' : 'Añadir sonidos'}
+                      <Plus className="size-3" /> {kind === 'voice' ? t('timeline.addVoice') : t('timeline.addSounds')}
                     </button>
                   ) : null}
                   {audioBlocks(clips, kind, 28)}
@@ -1140,7 +1146,7 @@ function TrimShade({ spans, trim, pps }: { spans: SceneSpan[]; trim: { id: strin
       <div className="pointer-events-none absolute inset-y-[-2px] z-[9] w-[3px] -translate-x-1/2 rounded-full bg-accent" style={{ left: (trim.edge === 'end' ? x : s.start + trim.delta) * pps }} />
       <span className="pointer-events-none absolute -top-5 z-[9] -translate-x-1/2 rounded bg-accent px-1.5 text-[10.5px] font-medium leading-4 tabular text-accent-foreground" style={{ left: (trim.edge === 'end' ? x : s.start + trim.delta) * pps }}>
         {trim.delta >= 0 ? '+' : '−'}
-        {seconds1(Math.abs(trim.delta))} s
+        {t('common.seconds_short', { value: seconds1(Math.abs(trim.delta)) })}
       </span>
     </>
   );
@@ -1158,45 +1164,46 @@ const Playhead = memo(function Playhead({ clock: store, pps }: { clock: ClockSto
 });
 
 function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; fit: () => void; snapOn: boolean; onSnap: (b: boolean) => void; hint: boolean }): React.JSX.Element {
+  const { t } = useT();
   const btn = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 pb-1.5">
-      <Tip label="Dividir la escena en el cursor" shortcut="S">
+      <Tip label={t('timeline.splitTip')} shortcut="S">
         <button type="button" className={btn} disabled={!props.canSplit} onClick={props.onSplit}>
-          <Scissors className="size-3.5" /> Dividir
+          <Scissors className="size-3.5" /> {t('timeline.split')}
         </button>
       </Tip>
-      <Tip label="Duplicar las escenas elegidas" shortcut="Ctrl+D">
+      <Tip label={t('timeline.duplicateTip')} shortcut="Ctrl+D">
         <button type="button" className={btn} disabled={!props.canDuplicate} onClick={props.onDuplicate}>
-          <Copy className="size-3.5" /> Duplicar
+          <Copy className="size-3.5" /> {t('timeline.duplicate')}
         </button>
       </Tip>
       <span className="mx-1 h-4 w-px bg-border" />
-      <Tip label="Al soltar, lo que arrastras se pega a los cortes, al cursor y a los bordes (con Alt no se pega)">
+      <Tip label={t('timeline.snapTip')}>
         <button type="button" aria-pressed={props.snapOn} onClick={() => props.onSnap(!props.snapOn)} className={cn(btn, props.snapOn && 'bg-raised text-accent-text')}>
-          <Magnet className="size-3.5" /> Ajustar al soltar
+          <Magnet className="size-3.5" /> {t('timeline.snap')}
         </button>
       </Tip>
-      <Tip label="Al alargar o quitar una escena, lo que está después (textos, capas, voz) se desplaza con ella">
+      <Tip label={t('timeline.rippleTip')}>
         <button type="button" aria-pressed={props.ripple} onClick={() => props.onRipple(!props.ripple)} className={cn(btn, props.ripple && 'bg-raised text-accent-text')}>
-          <ChevronsRight className="size-3.5" /> Empujar lo que viene después
+          <ChevronsRight className="size-3.5" /> {t('timeline.ripple')}
         </button>
       </Tip>
       <div className="ml-auto flex items-center gap-1">
-        {props.hint ? <span className="mr-2 hidden text-xs text-muted-foreground lg:inline">Ctrl + rueda para acercar</span> : null}
-        <Tip label="Alejar" shortcut="−">
-          <button type="button" className={cn(btn, 'px-2')} onClick={() => props.zoomTo(1 / 1.5)} aria-label="Alejar">
+        {props.hint ? <span className="mr-2 hidden text-xs text-muted-foreground lg:inline">{t('timeline.zoomHint')}</span> : null}
+        <Tip label={t('timeline.zoomOut')} shortcut="−">
+          <button type="button" className={cn(btn, 'px-2')} onClick={() => props.zoomTo(1 / 1.5)} aria-label={t('timeline.zoomOut')}>
             <ZoomOut className="size-4" />
           </button>
         </Tip>
-        <Tip label="Acercar" shortcut="+">
-          <button type="button" className={cn(btn, 'px-2')} onClick={() => props.zoomTo(1.5)} aria-label="Acercar">
+        <Tip label={t('timeline.zoomIn')} shortcut="+">
+          <button type="button" className={cn(btn, 'px-2')} onClick={() => props.zoomTo(1.5)} aria-label={t('timeline.zoomIn')}>
             <ZoomIn className="size-4" />
           </button>
         </Tip>
-        <Tip label="Ver toda la película" shortcut="\\">
+        <Tip label={t('timeline.fitTip')} shortcut="\\">
           <button type="button" className={btn} onClick={props.fit}>
-            <Maximize2 className="size-3.5" /> Ajustar
+            <Maximize2 className="size-3.5" /> {t('timeline.fit')}
           </button>
         </Tip>
       </div>

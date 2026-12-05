@@ -2,6 +2,8 @@ import { AudioLines, Mic, PictureInPicture2, ScanFace, Snowflake, Sticker, Type 
 import * as React from 'react';
 import { PARTICLE_STYLES, type PlanOverlay, type PlanText } from 'muninn-renderer';
 import { Tip } from '@/components/ui/tooltip';
+import { dataLabel } from '@/lib/dataLabels';
+import { t, useT } from '@/lib/i18n';
 import { fileName, overlayLabel } from '@/lib/overlay';
 import type { AudioClip } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -21,7 +23,8 @@ interface Entry {
 /** What an overlay is called on screen: its Spanish kind and the name of the file or sticker. */
 function overlayName(o: PlanOverlay): string {
   if (o.item.kind === 'particles') {
-    return `Partículas: ${PARTICLE_STYLES.find((x) => `particles:${x.id}` === o.item.source)?.label ?? ''}`.replace(/: $/, '');
+    const style = PARTICLE_STYLES.find((x) => `particles:${x.id}` === o.item.source);
+    return style ? t('editor.combinedLane.particlesNamed', { name: dataLabel('particle', style.id, style.label) }) : t('editor.combinedLane.particles');
   }
   const kind = overlayLabel(o.item);
   if (o.item.kind === 'blur') {
@@ -66,19 +69,20 @@ export function CombinedLane({
   onOverlay: (id: string) => void;
   onAudio: (kind: 'voice' | 'sounds', id: string) => void;
 }): React.JSX.Element | null {
+  const { t } = useT();
   const entries: Entry[] = [
-    ...texts.map<Entry>((t) => {
-      const label = t.item.text.replace(/^# /, '').split('\n')[0] ?? '';
+    ...texts.map<Entry>((tx) => {
+      const label = tx.item.text.replace(/^# /, '').split('\n')[0] ?? '';
       return {
-        key: `t-${t.id}`,
-        start: t.startFrame / fps,
-        end: (t.startFrame + t.frames) / fps,
+        key: `t-${tx.id}`,
+        start: tx.startFrame / fps,
+        end: (tx.startFrame + tx.frames) / fps,
         name: label,
-        tip: `Texto: ${label}`,
+        tip: t('editor.combinedLane.textTip', { label }),
         icon: <Type />,
-        tone: t.item.auto ? 'bg-muted-foreground/35 hover:bg-muted-foreground/55' : 'bg-accent/45 hover:bg-accent/70',
-        selected: selectedText === t.id,
-        onClick: () => onText(t.id),
+        tone: tx.item.auto ? 'bg-muted-foreground/35 hover:bg-muted-foreground/55' : 'bg-accent/45 hover:bg-accent/70',
+        selected: selectedText === tx.id,
+        onClick: () => onText(tx.id),
       };
     }),
     ...overlays.map<Entry>((o) => ({
@@ -96,8 +100,8 @@ export function CombinedLane({
       key: `v-${c.id}`,
       start: c.start,
       end: c.start + c.duration,
-      name: c.label?.trim() || 'Voz',
-      tip: `Voz: ${c.label?.trim() || 'sin nombre'}`,
+      name: c.label?.trim() || t('editor.combinedLane.voice'),
+      tip: t('editor.combinedLane.voiceTip', { label: c.label?.trim() || t('editor.combinedLane.unnamed') }),
       icon: <Mic />,
       tone: 'bg-violet-500/45 hover:bg-violet-500/70',
       selected: selectedAudio === c.id,
@@ -107,8 +111,8 @@ export function CombinedLane({
       key: `e-${c.id}`,
       start: c.start,
       end: c.start + c.duration,
-      name: c.label?.trim() || 'Sonido',
-      tip: `Sonido: ${c.label?.trim() || 'sin nombre'}`,
+      name: c.label?.trim() || t('editor.combinedLane.sound'),
+      tip: t('editor.combinedLane.soundTip', { label: c.label?.trim() || t('editor.combinedLane.unnamed') }),
       icon: <AudioLines />,
       tone: 'bg-[#f2b63d]/45 hover:bg-[#f2b63d]/70',
       selected: selectedAudio === c.id,
@@ -129,7 +133,7 @@ export function CombinedLane({
   const total = Math.max(1, duration);
 
   return (
-    <div className="relative rounded-md bg-raised/60" style={{ height: rowCount * 20 + 4 }} aria-label="Textos, capas y sonidos de la película" data-testid="combined-lane">
+    <div className="relative rounded-md bg-raised/60" style={{ height: rowCount * 20 + 4 }} aria-label={t('editor.combinedLane.label')} data-testid="combined-lane">
       {rows.map((row, ri) =>
         row.map((e) => {
           const left = (e.start / total) * 100;

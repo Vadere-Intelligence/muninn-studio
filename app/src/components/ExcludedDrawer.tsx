@@ -9,18 +9,20 @@ import { baseName } from '@/lib/format';
 import { thumbnail } from '@/lib/media';
 import { cityOf, formatPlace } from '@/lib/places';
 import { friendlyError } from '@/lib/errors';
+import { getLocale, useT } from '@/lib/i18n';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { ExcludedItem, Project } from '@/lib/types';
+import type { TKey } from '@/locales';
 
-const GROUPS: { id: string; title: string; test: (codes: string[]) => boolean }[] = [
-  { id: 'removed', title: 'Las que quitaste tú', test: (c) => c.includes('removed') },
-  { id: 'stitched', title: 'Unidas en una panorámica', test: (c) => c.includes('stitched') },
-  { id: 'dup', title: 'Muy parecidas a otra', test: (c) => c.includes('duplicate') || c.includes('burst') },
-  { id: 'damaged', title: 'Dañadas o incompletas', test: (c) => c.includes('damaged') },
-  { id: 'blur', title: 'Movidas o desenfocadas', test: (c) => c.includes('blurry') },
-  { id: 'shot', title: 'Capturas y documentos', test: (c) => c.includes('screenshot') || c.includes('document') || c.includes('meme') },
-  { id: 'light', title: 'Muy oscuras, muy claras o vacías', test: (c) => c.includes('dark') || c.includes('bright') || c.includes('exposure') || c.includes('blank') },
-  { id: 'other', title: 'Otras', test: () => true },
+const GROUPS: { id: string; key: TKey; test: (codes: string[]) => boolean }[] = [
+  { id: 'removed', key: 'editor.drawer.groupRemoved', test: (c) => c.includes('removed') },
+  { id: 'stitched', key: 'editor.drawer.groupStitched', test: (c) => c.includes('stitched') },
+  { id: 'dup', key: 'editor.drawer.groupDup', test: (c) => c.includes('duplicate') || c.includes('burst') },
+  { id: 'damaged', key: 'editor.drawer.groupDamaged', test: (c) => c.includes('damaged') },
+  { id: 'blur', key: 'editor.drawer.groupBlur', test: (c) => c.includes('blurry') },
+  { id: 'shot', key: 'editor.drawer.groupShot', test: (c) => c.includes('screenshot') || c.includes('document') || c.includes('meme') },
+  { id: 'light', key: 'editor.drawer.groupLight', test: (c) => c.includes('dark') || c.includes('bright') || c.includes('exposure') || c.includes('blank') },
+  { id: 'other', key: 'editor.drawer.groupOther', test: () => true },
 ];
 
 /** True once the element has come near the viewport (and stays true): thumbnails of a list of thousands load only for the rows that were seen. */
@@ -68,6 +70,7 @@ interface SearchReply {
 
 type Scope = 'all' | 'film' | 'excluded';
 
+/** Search ideas are queries for the engine's Spanish parser, so the month names stay in Spanish. */
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 function dateText(iso: string | null | undefined): string | null {
@@ -75,7 +78,7 @@ function dateText(iso: string | null | undefined): string | null {
     return null;
   }
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '');
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(getLocale() === 'en' ? 'en-GB' : 'es-ES', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '');
 }
 
 /** «13 ago 2026 · Madrid», or the file name when the photo has neither date nor place. */
@@ -138,6 +141,7 @@ function Row({ source, title, detail, children }: { source: string; title: strin
 }
 
 function PersonChip({ person, onPick }: { person: { number: number; photos: number; sample: string }; onPick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -149,26 +153,27 @@ function PersonChip({ person, onPick }: { person: { number: number; photos: numb
     };
   }, [person.sample]);
   return (
-    <button type="button" onClick={onPick} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-raised pl-1 pr-3 text-xs hover:bg-border" aria-label={`Persona ${person.number}, en ${person.photos} fotos`} data-testid={`person-${person.number}`}>
+    <button type="button" onClick={onPick} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-raised pl-1 pr-3 text-xs hover:bg-border" aria-label={t('editor.drawer.personAria', { n: person.number, count: person.photos })} data-testid={`person-${person.number}`}>
       <span className="size-6 overflow-hidden rounded-full bg-border">{src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}</span>
-      Persona {person.number}
+      {t('editor.drawer.person', { n: person.number })}
       <span className="text-muted-foreground">{person.photos}</span>
     </button>
   );
 }
 
 function HitList({ hits, busy, onAdd, onShow }: { hits: SearchHit[]; busy: boolean; onAdd: (source: string) => void; onShow: (clipId: string) => void }): React.JSX.Element {
+  const { t } = useT();
   return (
     <ul>
       {hits.map((h) => (
-        <Row key={h.source} source={h.source} title={titleOf(h.source, h.takenAt, h.place)} detail={h.excluded ? 'No está en la película' : 'En la película'}>
+        <Row key={h.source} source={h.source} title={titleOf(h.source, h.takenAt, h.place)} detail={h.excluded ? t('editor.drawer.notInFilm') : t('editor.drawer.inFilm')}>
           {h.excluded ? (
-            <Button variant="secondary" className="h-8 px-3" disabled={busy} onClick={() => onAdd(h.source)} aria-label={`Añadir ${baseName(h.source)}`}>
-              <Plus /> Añadir
+            <Button variant="secondary" className="h-8 px-3" disabled={busy} onClick={() => onAdd(h.source)} aria-label={t('editor.drawer.addNamed', { name: baseName(h.source) })}>
+              <Plus /> {t('common.add')}
             </Button>
           ) : (
-            <Button variant="ghost" className="h-8 px-3" onClick={() => h.clipId && onShow(h.clipId)} aria-label={`Ver ${baseName(h.source)} en la película`}>
-              Ver
+            <Button variant="ghost" className="h-8 px-3" onClick={() => h.clipId && onShow(h.clipId)} aria-label={t('editor.drawer.showNamed', { name: baseName(h.source) })}>
+              {t('editor.drawer.show')}
             </Button>
           )}
         </Row>
@@ -178,24 +183,25 @@ function HitList({ hits, busy, onAdd, onShow }: { hits: SearchHit[]; busy: boole
 }
 
 function SearchResults({ found, searching, busy, error, onAdd, onShow }: { found: SearchReply | null; searching: boolean; busy: boolean; error: string | null; onAdd: (source: string) => void; onShow: (clipId: string) => void }): React.JSX.Element {
+  const { t } = useT();
   if (error) {
     return <p className="text-sm text-destructive select-text">{error}</p>;
   }
   if (!found) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">Buscando…</p>;
+    return <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.searching')}</p>;
   }
   const note =
     found.contentSearch && !found.textModel && found.english
-      ? 'Solo se entienden palabras sueltas muy comunes: falta el modelo de lenguaje de las fotos.'
+      ? t('editor.drawer.noTextModel')
       : found.filters.length > 0
-        ? `Con: ${found.filters.join(', ')}`
+        ? t('editor.drawer.withFilters', { filters: found.filters.join(', ') })
         : null;
   return (
     <div className={searching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
       <p className="mb-2 text-xs text-muted-foreground" aria-live="polite">
-        {found.hits.length === 0 ? 'No hay ninguna foto así.' : found.hits.length === 1 ? '1 foto' : `${found.hits.length} fotos`} {note ? `· ${note}` : ''}
+        {found.hits.length === 0 ? t('editor.drawer.noMatch') : t('common.photos', { count: found.hits.length })} {note ? `· ${note}` : ''}
       </p>
-      {found.hits.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Prueba con otra palabra, un sitio o un mes.</p> : null}
+      {found.hits.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t('editor.drawer.tryAnother')}</p> : null}
       <HitList hits={found.hits} busy={busy} onAdd={onAdd} onShow={onShow} />
     </div>
   );
@@ -203,6 +209,7 @@ function SearchResults({ found, searching, busy, error, onAdd, onShow }: { found
 
 /** All the photos: search by what is in them, the place, the date or the person, and bring back the ones Muninn left out. */
 export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFiles, onShowClip }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; onAdded: (project: Project, count: number, base: Project) => void; onAddFiles: () => void; onShowClip?: (clipId: string) => void }): React.JSX.Element {
+  const { t } = useT();
   const [items, setItems] = useState<ExcludedItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -335,10 +342,10 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
         <D.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(460px,100vw)] flex-col border-l border-border bg-surface shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-right-8 data-[state=open]:fade-in-0 motion-reduce:animate-none">
           <header className="flex shrink-0 items-start justify-between gap-3 px-6 pb-3 pt-6">
             <div>
-              <D.Title className="font-display text-2xl font-semibold tracking-tight">Tus fotos</D.Title>
-              <D.Description className="mt-1 text-sm text-muted-foreground">Busca por lo que se ve, el sitio o la fecha. Las que añadas se colocan según su fecha.</D.Description>
+              <D.Title className="font-display text-2xl font-semibold tracking-tight">{t('editor.drawer.title')}</D.Title>
+              <D.Description className="mt-1 text-sm text-muted-foreground">{t('editor.drawer.description')}</D.Description>
             </div>
-            <D.Close className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground" aria-label="Cerrar">
+            <D.Close className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground" aria-label={t('common.close')}>
               <X className="size-4" />
             </D.Close>
           </header>
@@ -349,31 +356,31 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Busca por lo que se ve, el sitio o la fecha…"
-                aria-label="Buscar fotos"
+                placeholder={t('editor.drawer.searchPlaceholder')}
+                aria-label={t('editor.drawer.searchLabel')}
                 data-testid="media-search"
                 className="h-10 w-full pl-9 pr-9"
               />
               {query ? (
-                <button type="button" aria-label="Borrar búsqueda" onClick={() => setQuery('')} className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:text-foreground">
+                <button type="button" aria-label={t('editor.drawer.clearSearch')} onClick={() => setQuery('')} className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:text-foreground">
                   <X className="size-4" />
                 </button>
               ) : null}
             </div>
             <Segmented<Scope>
-              label="Qué fotos ver"
+              label={t('editor.drawer.scopeLabel')}
               value={scope}
               onChange={setScope}
               className="w-full [&>button]:flex-1 [&>button]:px-2"
               options={[
-                { value: 'all', label: 'Todas' },
-                { value: 'film', label: 'En la película' },
-                { value: 'excluded', label: excludedCount > 0 ? `Fuera (${excludedCount})` : 'Fuera' },
+                { value: 'all', label: t('editor.drawer.scopeAll') },
+                { value: 'film', label: t('editor.drawer.inFilm') },
+                { value: 'excluded', label: excludedCount > 0 ? t('editor.drawer.scopeOutCount', { count: excludedCount }) : t('editor.drawer.scopeOut') },
               ]}
             />
             {text === '' && ideas.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">Prueba:</span>
+                <span className="text-xs text-muted-foreground">{t('editor.drawer.try')}</span>
                 {ideas.map((e) => (
                   <button key={e} type="button" onClick={() => setQuery(e)} className="h-8 rounded-full bg-raised px-3 text-xs text-foreground hover:bg-border">
                     {e}
@@ -382,7 +389,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
               </div>
             ) : null}
             {people.length > 0 ? (
-              <div className="flex items-center gap-2 overflow-x-auto pb-0.5" aria-label="Personas">
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5" aria-label={t('editor.drawer.people')}>
                 {people.slice(0, 8).map((p) => (
                   <PersonChip key={p.number} person={p} onPick={() => setQuery((q) => (q.includes(`persona ${p.number}`) ? q : `${q.trim()} persona ${p.number}`.trim()))} />
                 ))}
@@ -393,29 +400,29 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
             {text !== '' ? <SearchResults found={found} searching={searching} busy={busy} error={error} onAdd={(s) => void add([s])} onShow={show} /> : null}
             {text === '' && scope !== 'excluded' ? (
               library === null ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">Un momento…</p>
+                <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.moment')}</p>
               ) : listed.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">Aún no hay fotos.</p>
+                <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.noPhotos')}</p>
               ) : (
                 <div>
-                  <p className="mb-2 text-xs text-muted-foreground">{listed.length === 1 ? '1 foto' : `${listed.length} fotos`}</p>
+                  <p className="mb-2 text-xs text-muted-foreground">{t('common.photos', { count: listed.length })}</p>
                   <HitList hits={listed} busy={busy} onAdd={(s) => void add([s])} onShow={show} />
                 </div>
               )
             ) : null}
-            {text === '' && scope === 'excluded' && items === null && !error ? <p className="py-8 text-center text-sm text-muted-foreground">Un momento…</p> : null}
+            {text === '' && scope === 'excluded' && items === null && !error ? <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.moment')}</p> : null}
             {text === '' && scope === 'excluded' && error ? <p className="text-sm text-destructive select-text">{error}</p> : null}
-            {text === '' && scope === 'excluded' && items?.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Muninn ha usado todas tus fotos.</p> : null}
+            {text === '' && scope === 'excluded' && items?.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.usedAll')}</p> : null}
             {(text === '' && scope === 'excluded' ? groups : []).map((g) => (
               <section key={g.id} className="space-y-1.5">
                 <h3 className="text-sm font-medium">
-                  {g.title} <span className="font-normal text-muted-foreground">· {g.list.length}</span>
+                  {t(g.key)} <span className="font-normal text-muted-foreground">· {g.list.length}</span>
                 </h3>
                 <ul>
                   {g.list.map((item) => (
-                    <Row key={item.source} source={item.source} title={titleOf(item.source, item.capturedAt, null)} detail={item.reasons[0] ?? 'Muninn la ha dejado fuera.'}>
-                      <Button variant="secondary" className="h-8 px-3" disabled={busy} onClick={() => void add([item.source])} aria-label={`Añadir ${baseName(item.source)}`}>
-                        <Plus /> Añadir
+                    <Row key={item.source} source={item.source} title={titleOf(item.source, item.capturedAt, null)} detail={item.reasons[0] ?? t('editor.drawer.leftOut')}>
+                      <Button variant="secondary" className="h-8 px-3" disabled={busy} onClick={() => void add([item.source])} aria-label={t('editor.drawer.addNamed', { name: baseName(item.source) })}>
+                        <Plus /> {t('common.add')}
                       </Button>
                     </Row>
                   ))}
@@ -425,7 +432,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
           </div>
           <footer className="shrink-0 border-t border-border px-6 py-4">
             <Button variant="secondary" className="w-full" onClick={onAddFiles}>
-              <ImagePlus /> Añadir fotos desde otra carpeta…
+              <ImagePlus /> {t('editor.drawer.addFromFolder')}
             </Button>
           </footer>
         </D.Content>

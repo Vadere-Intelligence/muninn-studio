@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
 import { errorCode } from './errors';
+import { t } from './i18n';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
@@ -55,27 +56,27 @@ export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
   return hasOptions(options) ? { kind: 'update', options } : { kind: 'update' };
 }
 
-/** Plain-Spanish reason for a failed save (the server speaks English). */
+/** Plain reason for a failed save (the server speaks English). */
 export function saveErrorText(error: unknown): string {
   const code = errorCode(error);
   if (code === 'cannot-write') {
-    return 'No hay permiso para escribir en esa carpeta.';
+    return t('editor.save.noPermission');
   }
   if (code === 'folder-missing') {
-    return 'La carpeta del proyecto ya no existe.';
+    return t('editor.save.folderMissing');
   }
   if (code === 'disk-full') {
-    return 'El disco está lleno.';
+    return t('editor.save.diskFull');
   }
   const text = errorMessage(error);
   if (/access to the path .* is denied|permission denied|unauthorized|read-only/i.test(text)) {
-    return 'No hay permiso para escribir en esa carpeta.';
+    return t('editor.save.noPermission');
   }
   if (/could not find (a part of )?the path|no such file or directory|directory.*not found/i.test(text)) {
-    return 'La carpeta del proyecto ya no existe.';
+    return t('editor.save.folderMissing');
   }
   if (/no space left|disk full|not enough space/i.test(text)) {
-    return 'El disco está lleno.';
+    return t('editor.save.diskFull');
   }
   return text;
 }
@@ -184,7 +185,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         setVersion((v) => v + 1);
         setPhotosProcessing(0);
         if (result.failed > 0) {
-          toast.error(result.failed === 1 ? 'No se ha podido procesar una foto' : `No se han podido procesar ${result.failed} fotos`, { description: 'Se muestran como son. Al exportar se vuelve a intentar.' });
+          toast.error(t('editor.session.processFailed', { count: result.failed }), { description: t('editor.session.processFailedHint') });
         }
       })
       .catch((e: unknown) => {
@@ -215,7 +216,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       .then(async () => {
         let target = pathRef.current;
         if (!target) {
-          target = await window.muninn.defaultProjectPath(project.name || 'Mi película');
+          target = await window.muninn.defaultProjectPath(project.name || t('misc.app.defaultFilmName'));
           pathRef.current = target;
           setPath(target);
         }
@@ -223,7 +224,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         if (project === historyRef.current.present) {
           dirty.current = false;
         }
-        onSavedRef.current(target, project.name || 'Mi película');
+        onSavedRef.current(target, project.name || t('misc.app.defaultFilmName'));
       });
     saveChain.current = run;
     return run.then(() => {
@@ -237,13 +238,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const saveFailed = useCallback(
     (e: unknown) => {
       setSaveState('error');
-      toast.error('No se ha podido guardar', {
+      toast.error(t('editor.session.saveFailed'), {
         description: saveErrorText(e),
         action: {
-          label: 'Guardar en otro sitio',
+          label: t('editor.session.saveElsewhere'),
           onClick: () => {
             const project = historyRef.current.present;
-            void window.muninn.pickProjectSavePath(project.name || 'Mi película').then((target) => {
+            void window.muninn.pickProjectSavePath(project.name || t('misc.app.defaultFilmName')).then((target) => {
               if (!target) {
                 return;
               }
@@ -251,7 +252,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
               setPath(target);
               persist(historyRef.current.present).catch((err: unknown) => {
                 setSaveState('error');
-                toast.error('No se ha podido guardar', { description: saveErrorText(err) });
+                toast.error(t('editor.session.saveFailed'), { description: saveErrorText(err) });
               });
             });
           },
@@ -291,7 +292,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         if (myAudio === audioSequence.current) {
           setAudioUpdating(false);
           if (!isCancelled(e)) {
-            toast.error('No se ha podido actualizar la música', { description: errorMessage(e) });
+            toast.error(t('editor.session.musicFailed'), { description: errorMessage(e) });
           }
         }
       });
@@ -370,7 +371,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         setPresentHistory(back);
       }
       setSaveState('error');
-      toast.error('No se ha podido aplicar el cambio', { description: errorMessage(e) });
+      toast.error(t('editor.session.changeFailed'), { description: errorMessage(e) });
     } finally {
       if (activeSettle.current === mine) {
         activeSettle.current = 0;
@@ -461,7 +462,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       if (revision.current === at) {
         undo();
       } else {
-        toast('Ya has hecho otros cambios', { description: 'Usa Deshacer (Ctrl+Z) para ir paso a paso.' });
+        toast(t('editor.session.otherChanges'), { description: t('editor.session.otherChangesHint') });
       }
     };
   }, [undo]);

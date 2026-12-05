@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
 import { clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Film, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -94,6 +95,7 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
 
 /** The soundtrack under the scrub bar: one block per song (drag to reorder), its wave and the bars of its tempo. */
 export function MusicLane({ film, duration, time, onChange, onAdd, compact = false }: { film: Film; duration: number; time: number; onChange: (songs: Song[]) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
+  const { t } = useT();
   const music = film.tracks.audio.find((t) => t.kind === 'music');
   const songs = useMemo(() => music?.songs ?? [], [music]);
   const crossfade = music?.crossfade ?? 0;
@@ -133,7 +135,7 @@ export function MusicLane({ film, duration, time, onChange, onAdd, compact = fal
           setOrder(next);
         }}
         className="relative flex min-w-0 flex-1 gap-[3px]"
-        aria-label="Canciones"
+        aria-label={t('editor.musicLane.songs')}
       >
         {order.map((key) => {
           const i = keys.indexOf(key);
@@ -168,12 +170,12 @@ export function MusicLane({ film, duration, time, onChange, onAdd, compact = fal
       </Reorder.Group>
       {songs.length === 0 ? (
         <button type="button" onClick={onAdd} className="flex flex-1 items-center rounded-md border border-dashed border-border px-3 text-xs text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
-          Sin música. Añadir canciones
+          {t('editor.musicLane.emptyAdd')}
         </button>
       ) : null}
       {compact ? null : (
-        <Tip label="Añadir canciones">
-          <button type="button" onClick={onAdd} aria-label="Añadir canciones" className="grid w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
+        <Tip label={t('editor.musicLane.add')}>
+          <button type="button" onClick={onAdd} aria-label={t('editor.musicLane.add')} className="grid w-9 shrink-0 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text">
             <Plus className="size-4" />
           </button>
         </Tip>
@@ -184,9 +186,10 @@ export function MusicLane({ film, duration, time, onChange, onAdd, compact = fal
 }
 
 export function MusicLabel({ count }: { count: number }): React.JSX.Element {
+  const { t } = useT();
   return (
     <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
-      <Music2 className="size-3.5" /> {count === 0 ? 'Sin música' : count === 1 ? '1 canción' : `${count} canciones`}
+      <Music2 className="size-3.5" /> {count === 0 ? t('editor.musicLane.none') : t('common.songs', { count })}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from './i18n';
 
 export type RecorderState = 'idle' | 'counting' | 'recording' | 'saving';
 
@@ -42,15 +43,15 @@ function freeLive(l: Live): void {
 export function micErrorText(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return 'Muninn no puede usar el micrófono. Permítelo en los ajustes de sonido del sistema.';
+    return t('editor.recorder.micDenied');
   }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-    return 'No encuentro ningún micrófono. Conecta uno y vuelve a probar.';
+    return t('editor.recorder.micMissing');
   }
   if (name === 'NotReadableError') {
-    return 'Otra aplicación está usando el micrófono.';
+    return t('editor.recorder.micBusy');
   }
-  return 'No se ha podido empezar a grabar.';
+  return t('editor.recorder.startFailed');
 }
 
 /** Microphone recording with a countdown and a live level (0..1). The level is read from `levelRef` to avoid re-rendering at 60 fps. */
@@ -185,14 +186,14 @@ export function useRecorder(options: RecorderOptions): {
           .arrayBuffer()
           .then((bytes) => window.muninn.saveRecording(bytes))
           .then((file) => opts.current.onSaved(file, filmStart, seconds))
-          .catch(() => setError('No se ha podido guardar la grabación.'))
+          .catch(() => setError(t('editor.recorder.saveFailed')))
           .finally(() => setState('idle'));
       };
       recorder.onerror = () => {
         l.cancelled = true;
         release();
         setState('idle');
-        setError('La grabación se ha cortado. Vuelve a probar.');
+        setError(t('editor.recorder.interrupted'));
       };
       l.startedAt = performance.now();
       l.filmStart = opts.current.onStart();

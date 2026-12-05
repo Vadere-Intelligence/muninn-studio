@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useRef, useState } from 'react';
 import { clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 
 interface Props {
   duration: number;
@@ -12,6 +13,7 @@ interface Props {
 
 /** Timeline bar: click or drag to seek; accent marks are chapters, thin lines are cuts between clips. */
 export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props): React.JSX.Element {
+  const { t } = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const dragging = useRef(false);
@@ -39,11 +41,11 @@ export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props
       ref={ref}
       role="slider"
       tabIndex={0}
-      aria-label="Posición en la película"
+      aria-label={t('editor.scrubber.position')}
       aria-valuemin={0}
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(time)}
-      aria-valuetext={`${clock(time)} de ${clock(duration)}`}
+      aria-valuetext={t('editor.scrubber.valueText', { time: clock(time), total: clock(duration) })}
       className="relative h-10 w-full cursor-pointer touch-none"
       onPointerDown={(e) => {
         dragging.current = true;
@@ -75,7 +77,7 @@ export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props
         <span key={i} aria-hidden="true" className="absolute top-1/2 h-1.5 w-px -translate-y-1/2 bg-background/70" style={{ left: pct(s) }} />
       ))}
       {chapters.map((c) => (
-        <span key={c.time + c.title} title={`Capítulo: ${c.title}`} className="absolute top-[3px] flex h-[18px] w-3 -translate-x-1/2 justify-center" style={{ left: pct(c.time) }}>
+        <span key={c.time + c.title} title={t('editor.scrubber.chapter', { title: c.title })} className="absolute top-[3px] flex h-[18px] w-3 -translate-x-1/2 justify-center" style={{ left: pct(c.time) }}>
           <span aria-hidden="true" className="mt-1 h-2.5 w-0.5 rounded-full bg-accent-text" />
         </span>
       ))}
@@ -83,7 +85,7 @@ export function Scrubber({ duration, time, chapters, clipStarts, onSeek }: Props
       {hover !== null ? (
         <div className="pointer-events-none absolute -top-9 -translate-x-1/2 whitespace-nowrap rounded-lg border border-border bg-raised px-2.5 py-1 text-xs shadow-lg" style={{ left: pct(hover) }}>
           <span className="tabular">{clock(hover)}</span>
-          {chapterAt(hover) ? <span className="ml-2 text-muted-foreground">Capítulo: {chapterAt(hover)}</span> : null}
+          {chapterAt(hover) ? <span className="ml-2 text-muted-foreground">{t('editor.scrubber.chapter', { title: chapterAt(hover) ?? '' })}</span> : null}
         </div>
       ) : null}
     </div>

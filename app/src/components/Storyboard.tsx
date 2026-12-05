@@ -6,9 +6,11 @@ import * as React from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
 import { transitionLabel, seconds1 } from '@/lib/edit';
+import { f, useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { mergeWindowOrder, sameRange, scrollLeftFor, visibleRange, type Range } from '@/lib/virtual';
 import type { Clip, Film } from '@/lib/types';
+import type { TKey } from '@/locales';
 import { cn } from '@/lib/utils';
 
 export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'overlay'; id: string | null; mode?: 'sticker' | 'collage'; clipIds?: string[] } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
@@ -31,20 +33,19 @@ interface Props {
 
 export type SceneAction = 'text' | 'duplicate' | 'copy' | 'paste' | 'before' | 'after' | 'remove';
 
-const MENU: { action: SceneAction; label: string; danger?: boolean }[] = [
-  { action: 'text', label: 'Añadir un texto aquí' },
-  { action: 'duplicate', label: 'Duplicar' },
-  { action: 'copy', label: 'Copiar' },
-  { action: 'paste', label: 'Pegar después' },
-  { action: 'before', label: 'Mover antes' },
-  { action: 'after', label: 'Mover después' },
-  { action: 'remove', label: 'Quitar de la película', danger: true },
+const MENU: { action: SceneAction; labelKey: TKey; danger?: boolean }[] = [
+  { action: 'text', labelKey: 'editor.storyboard.menuText' },
+  { action: 'duplicate', labelKey: 'editor.storyboard.menuDuplicate' },
+  { action: 'copy', labelKey: 'common.copy' },
+  { action: 'paste', labelKey: 'editor.storyboard.menuPaste' },
+  { action: 'before', labelKey: 'editor.storyboard.menuBefore' },
+  { action: 'after', labelKey: 'editor.storyboard.menuAfter' },
+  { action: 'remove', labelKey: 'editor.storyboard.menuRemove', danger: true },
 ];
 
-/** «5 s» when whole, «5,5 s» otherwise. */
+/** «5» when whole, «5,5» otherwise. */
 function shortSeconds(n: number): string {
-  const r = Math.round(n * 10) / 10;
-  return Number.isInteger(r) ? String(r) : seconds1(r);
+  return f.number(Math.round(n * 10) / 10, 1);
 }
 
 /** Two overlapping squares: one picture giving way to the next. */
@@ -62,8 +63,9 @@ const TILE = 'h-[68px] w-[108px]';
 const ITEM_WIDTH = 144;
 
 function Chip({ name, selected, onClick, label, stop, tabIndex, onFocusStop }: { name: string; selected: boolean; onClick: () => void; label: string; stop: string; tabIndex: number; onFocusStop: React.FocusEventHandler<HTMLButtonElement> }): React.JSX.Element {
+  const { t } = useT();
   return (
-    <Tip label={`${transitionLabel(name)} · cambiar`}>
+    <Tip label={t('editor.storyboard.changeTransitionTip', { name: transitionLabel(name) })}>
       <button
         type="button"
         data-stop={stop}
@@ -74,7 +76,7 @@ function Chip({ name, selected, onClick, label, stop, tabIndex, onFocusStop }: {
           onClick();
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        aria-label={`${label}: ${transitionLabel(name)}. Cambiar`}
+        aria-label={t('editor.storyboard.changeTransition', { label, name: transitionLabel(name) })}
         aria-pressed={selected}
         className={cn(
           'grid size-6 place-items-center rounded-full border text-muted-foreground transition-[background,color,border-color,transform] duration-150 hover:scale-110 hover:border-accent hover:text-accent-text',
@@ -110,6 +112,7 @@ const Thumb = memo(function Thumb({
   onFocusStop: React.FocusEventHandler<HTMLButtonElement>;
   absent: boolean;
 }): React.JSX.Element {
+  const { t } = useT();
   return (
     <button
       type="button"
@@ -118,7 +121,7 @@ const Thumb = memo(function Thumb({
       onFocus={onFocusStop}
       onClick={onClick}
       aria-pressed={selected}
-      aria-label={`Escena ${index + 1}, ${seconds1(seconds)} segundos${clip.kind === 'video' ? ', vídeo' : clip.kind === 'map' ? ', mapa del viaje' : clip.kind === 'collage' ? ', collage' : ''}`}
+      aria-label={t(clip.kind === 'video' ? 'editor.storyboard.sceneVideo' : clip.kind === 'map' ? 'editor.storyboard.sceneMap' : clip.kind === 'collage' ? 'editor.storyboard.sceneCollage' : 'editor.storyboard.scene', { n: index + 1, seconds: seconds1(seconds) })}
       className={cn(
         'group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-[box-shadow,opacity,transform] duration-150',
         TILE,
@@ -128,7 +131,7 @@ const Thumb = memo(function Thumb({
       {absent ? (
         <span className="absolute inset-0 grid place-items-center gap-0.5 bg-raised px-2 text-center text-[11px] font-medium leading-tight text-foreground">
           <FileWarning className="size-4 text-accent-text" />
-          Falta el archivo
+          {t('editor.storyboard.fileMissing')}
         </span>
       ) : null}
       {clip.kind === 'map' && clip.map ? <MapThumb spec={clip.map} className="size-full object-cover" /> : null}
@@ -154,13 +157,14 @@ const Thumb = memo(function Thumb({
         </span>
       ) : null}
       {current ? <span className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
-      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] leading-5 tabular text-white">{shortSeconds(seconds)} s</span>
+      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] leading-5 tabular text-white">{t('common.seconds_short', { value: shortSeconds(seconds) })}</span>
     </button>
   );
 });
 
 /** The film as cards: drag to reorder, click to select (Ctrl or Shift for several), the chips between cards change the transition. */
 export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing }: Props): React.JSX.Element {
+  const { t } = useT();
   const clips = film.tracks.visual;
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
   const orderRef = useRef(order);
@@ -269,7 +273,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
   };
 
   return (
-    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label="Escenas de la película" role="list" onKeyDown={onKeyDown}>
+    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label={t('editor.storyboard.scenes')} role="list" onKeyDown={onKeyDown}>
       {hasIntro ? (
         <div className="flex shrink-0 items-center" role="listitem">
           <button
@@ -279,7 +283,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
             onFocus={onFocusStop}
             onClick={() => onSelect({ type: 'intro' }, { clipId: 'intro' })}
             aria-pressed={selection?.type === 'intro'}
-            aria-label="Portada con el lugar y la fecha"
+            aria-label={t('editor.storyboard.cover')}
             className={cn(
               'relative block overflow-hidden rounded-lg bg-raised transition-[box-shadow,opacity] duration-150',
               TILE,
@@ -288,11 +292,11 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
           >
             {firstThumb ? <img src={fileUrl(firstThumb)} alt="" className="size-full object-cover blur-[3px] brightness-50" draggable={false} /> : null}
             <span className={cn('absolute inset-0 grid place-items-center px-2 text-center text-xs font-medium leading-tight', firstThumb ? 'text-white' : 'text-foreground')}>
-              {film.intro?.place?.trim() || 'Portada'}
+              {film.intro?.place?.trim() || t('editor.storyboard.coverShort')}
             </span>
           </button>
           <div className="grid w-9 place-items-center">
-            {film.intro?.transition ? <Chip name={film.intro.transition.name} selected={selection?.type === 'introTransition'} onClick={() => onSelect({ type: 'introTransition' }, null)} label="Paso a la primera escena" stop="chip:intro" tabIndex={stopOf('chip:intro')} onFocusStop={onFocusStop} /> : null}
+            {film.intro?.transition ? <Chip name={film.intro.transition.name} selected={selection?.type === 'introTransition'} onClick={() => onSelect({ type: 'introTransition' }, null)} label={t('editor.storyboard.toFirst')} stop="chip:intro" tabIndex={stopOf('chip:intro')} onFocusStop={onFocusStop} /> : null}
           </div>
         </div>
       ) : null}
@@ -373,33 +377,33 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                         onSelect={() => onAction?.(m.action, id)}
                         className={cn('flex cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised', m.danger && 'text-destructive')}
                       >
-                        {m.label}
+                        {t(m.labelKey)}
                       </C.Item>
                     ))}
                   </C.Content>
                 </C.Portal>
               </C.Root>
               <div className="grid w-9 place-items-center">
-                {!isLast && clip.transition ? <Chip name={clip.transition.name} selected={selection?.type === 'transition' && selection.clipId === id} onClick={() => onSelect({ type: 'transition', clipId: id }, null)} label="Transición" stop={`chip:${id}`} tabIndex={stopOf(`chip:${id}`)} onFocusStop={onFocusStop} /> : null}
+                {!isLast && clip.transition ? <Chip name={clip.transition.name} selected={selection?.type === 'transition' && selection.clipId === id} onClick={() => onSelect({ type: 'transition', clipId: id }, null)} label={t('editor.storyboard.transition')} stop={`chip:${id}`} tabIndex={stopOf(`chip:${id}`)} onFocusStop={onFocusStop} /> : null}
               </div>
             </Reorder.Item>
           );
         })}
       </Reorder.Group>
       <div className="shrink-0" style={{ width: Math.max(0, order.length - end) * ITEM_WIDTH }} aria-hidden />
-      <Tip label="Añadir fotos o vídeos">
+      <Tip label={t('editor.storyboard.addMedia')}>
         <button
           type="button"
           data-stop="add"
           tabIndex={stopOf('add')}
           onFocus={onFocusStop}
           onClick={onAdd}
-          aria-label="Añadir fotos o vídeos"
+          aria-label={t('editor.storyboard.addMedia')}
           className={cn('mx-2 grid shrink-0 place-items-center rounded-lg border border-dashed border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent-text', TILE)}
         >
           <span className="flex flex-col items-center gap-1 text-xs">
             <ImagePlus className="size-5" />
-            Añadir
+            {t('common.add')}
           </span>
         </button>
       </Tip>
