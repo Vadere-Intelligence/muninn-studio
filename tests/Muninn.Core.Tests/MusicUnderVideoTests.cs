@@ -189,4 +189,129 @@ public class MusicUnderVideoTests
         Assert.Equal(1, clean.MusicUnderVideo);
         Assert.Equal(0, clean.Tracks.Visual[1].MusicUnderVideo);
     }
+
+    [Fact]
+    public void TheFilterIsFlatAndShortForHundredsOfVideos()
+    {
+        var film = BigFilm();
+        var filter = MusicUnderVideo.Filter(film, Plan(film))!;
+        Assert.DoesNotContain("if(", filter);
+        Assert.True(filter.Length < 40000, $"filter is {filter.Length} characters");
+        var depth = 0;
+        var max = 0;
+        foreach (var c in filter)
+        {
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            max = Math.Max(max, depth);
+        }
+
+        Assert.True(max <= 8, $"bracket depth {max}");
+    }
+
+    [Fact]
+    public void FourHundredVideosMatchTheCurveInRealFfmpeg()
+    {
+        if (!FfmpegAvailable())
+        {
+            return;
+        }
+
+        var film = BigFilm();
+        var plan = Plan(film);
+        var curve = MusicUnderVideo.Curve(film, plan)!;
+        var filter = MusicUnderVideo.Filter(film, plan)!;
+        var seconds = plan.TotalFrames / 25.0;
+        const int rate = 8000;
+        var pcm = RunFfmpeg($"-v error -f lavfi -i sine=f=440:r={rate}:samples_per_frame=80:d={seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} -af \"{filter}\" -f s16le -ac 1 -");
+        var samples = new short[pcm.Length / 2];
+        Buffer.BlockCopy(pcm, 0, samples, 0, samples.Length * 2);
+        Assert.True(samples.Length >= (int)(seconds * rate) - 10, "ffmpeg produced the whole length");
+
+        double Rms(double centre)
+        {
+            var from = Math.Max(0, (int)((centre - 0.025) * rate));
+            var to = Math.Min(samples.Length, (int)((centre + 0.025) * rate));
+            double sum = 0;
+            for (var k = from; k < to; k++)
+            {
+                sum += (double)samples[k] * samples[k];
+            }
+
+            return Math.Sqrt(sum / Math.Max(1, to - from));
+        }
+
+        var unity = Enumerable.Range(0, (int)seconds).Select(t => t + 0.5).First(t => AudioFx.GainAt(curve, t) > 0.9999);
+        var full = Rms(unity);
+        Assert.True(full > 100, "the tone is audible");
+        var random = new Random(7);
+        var checkedLowered = 0;
+        for (var n = 0; n < 400; n++)
+        {
+            var t = 0.05 + random.NextDouble() * (seconds - 0.1);
+            var expected = AudioFx.GainAt(curve, t);
+            if (expected < 0.999)
+            {
+                checkedLowered++;
+            }
+
+            Assert.True(Math.Abs(expected - Rms(t) / full) < 0.03, $"at {t:F2}s expected {expected:F3}, got {Rms(t) / full:F3}");
+        }
+
+        Assert.True(checkedLowered > 40, "the sample covers lowered stretches");
+    }
+
+    /// <summary>400 scenes: photos, single videos and runs of back-to-back videos, with a few own levels, some after a transition.</summary>
+    private static Film BigFilm()
+    {
+        var random = new Random(11);
+        var clips = new List<Clip>();
+        var videos = 0;
+        while (videos < 400)
+        {
+            var transition = random.Next(4) == 0 ? new Transition { Name = "fade", Duration = 0.8 } : null;
+            if (random.Next(3) == 0)
+            {
+                clips.Add(Photo($"p{clips.Count}", 2 + random.Next(3), transition));
+                continue;
+            }
+
+            var run = 1 + random.Next(4);
+            for (var k = 0; k < run && videos < 400; k++, videos++)
+            {
+                double? own = random.Next(5) == 0 ? new[] { 0.0, 0.25, 1.0 }[random.Next(3)] : null;
+                clips.Add(Video($"v{clips.Count}", 2 + random.Next(5), own, transition: k == run - 1 ? transition : null));
+            }
+        }
+
+        clips.Add(Photo("end", 3));
+        return FilmOf(0.4, clips.ToArray());
+    }
+
+    private static bool FfmpegAvailable()
+    {
+        try
+        {
+            RunFfmpeg("-version");
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] RunFfmpeg(string arguments)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ffmpeg", arguments) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        var error = process.StandardError.ReadToEndAsync();
+        using var output = new MemoryStream();
+        process.StandardOutput.BaseStream.CopyTo(output);
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(error.Result);
+        }
+
+        return output.ToArray();
+    }
 }

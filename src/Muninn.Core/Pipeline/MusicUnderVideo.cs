@@ -120,9 +120,56 @@ public static class MusicUnderVideo
         return points;
     }
 
-    /// <summary>The <c>volume</c> filter of the curve for the mixer, or null when no video lowers the music.</summary>
+    /// <summary>
+    /// The <c>volume</c> filter of the curve for the mixer, or null when no video lowers the music. The curve is written flat, as the sum of one
+    /// clamped ramp per change of level (<c>g0 + d1*clip((t-t1)/s1,0,1) + d2*clip(...) + ...</c>), never as nested <c>if()</c>s, so a film with hundreds
+    /// of videos neither runs into the expression parser's depth nor grows as fast; the terms are grouped in small brackets to keep the tree shallow.
+    /// </summary>
     public static string? Filter(Film film, RenderPlan plan)
     {
-        return AudioFx.Envelope(Curve(film, plan));
+        return Filter(Curve(film, plan));
+    }
+
+    internal static string? Filter(IReadOnlyList<VolumePoint>? points)
+    {
+        if (points is null || points.Count == 0)
+        {
+            return null;
+        }
+
+        static string N(double v)
+        {
+            return v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var gains = points.Select(p => Math.Round(p.Gain, 4)).ToList();
+        var terms = new List<string>();
+        for (var i = 0; i + 1 < points.Count; i++)
+        {
+            var delta = Math.Round(gains[i + 1] - gains[i], 4);
+            if (delta == 0)
+            {
+                continue;
+            }
+
+            var from = points[i].Time;
+            var span = Math.Max(0.001, points[i + 1].Time - from);
+            var ramp = Math.Abs(span - RampSeconds) < 0.0005 ? $"clip(2*(t-{N(from)}),0,1)" : $"clip((t-{N(from)})/{N(span)},0,1)";
+            terms.Add($"{N(delta)}*{ramp}");
+        }
+
+        if (terms.Count == 0 && Math.Abs(gains[0] - 1) < 0.0005)
+        {
+            return null;
+        }
+
+        // Group the terms 16 at a time, then the groups, until one is left: a tree a few levels deep instead of one chain.
+        while (terms.Count > 16)
+        {
+            terms = terms.Chunk(16).Select(c => "(" + string.Join('+', c).Replace("+-", "-", StringComparison.Ordinal) + ")").ToList();
+        }
+
+        var expression = string.Join('+', new[] { N(gains[0]) }.Concat(terms)).Replace("+-", "-", StringComparison.Ordinal);
+        return $"volume=volume='{expression}':eval=frame";
     }
 }
