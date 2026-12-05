@@ -14,6 +14,9 @@ public static class ImapiMapping
     /// <summary>Sectors per second of a 1x Blu-ray (4.5 MB/s): IMAPI2 takes the write speed in sectors per second.</summary>
     public const int BluRaySectorsPerSecondAt1x = 2197;
 
+    /// <summary>Sectors per second of a 1x DVD (1.385 MB/s).</summary>
+    public const int DvdSectorsPerSecondAt1x = 676;
+
     // IMAPI_MEDIA_PHYSICAL_TYPE
     private static readonly Dictionary<int, string> Kinds = new()
     {
@@ -76,10 +79,16 @@ public static class ImapiMapping
         return supportedProfiles.Any(p => BluRayWriteProfiles.Contains(p));
     }
 
-    /// <summary>The write speed IMAPI2 wants (sectors per second) for a Blu-ray speed factor; -1 = let the drive choose.</summary>
-    public static int WriteSpeed(int factor)
+    /// <summary>The write speed IMAPI2 wants (sectors per second) for a speed factor of the disc in the drive; -1 = let the drive choose.</summary>
+    public static int WriteSpeed(int factor, int physicalMediaType = 18)
     {
-        return factor > 0 ? factor * BluRaySectorsPerSecondAt1x : -1;
+        return factor > 0 ? factor * (IsDvdType(physicalMediaType) ? DvdSectorsPerSecondAt1x : BluRaySectorsPerSecondAt1x) : -1;
+    }
+
+    /// <summary>True for the IMAPI_MEDIA_PHYSICAL_TYPE values of DVDs (DVD-ROM to DVD+RW dual layer).</summary>
+    public static bool IsDvdType(int physicalMediaType)
+    {
+        return physicalMediaType is >= 4 and <= 13;
     }
 
     /// <summary>Drive letter as the app addresses it ("E:") from a volume path name ("E:\").</summary>
