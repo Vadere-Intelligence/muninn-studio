@@ -37,13 +37,28 @@ public static class ChapterTitles
             return null;
         }
 
-        var names = new List<string> { Capitalize(ordered[0].Key) };
+        var names = new List<string> { Capitalize(TagName(ordered[0].Key)) };
         if (ordered.Count > 1 && ordered[1].Value >= ordered[0].Value * 0.6)
         {
-            names.Add(ordered[1].Key.ToLowerInvariant());
+            names.Add(TagName(ordered[1].Key).ToLowerInvariant());
         }
 
         return names.Count == 1 ? names[0] : Loc.T("core.list.and", ("a", names[0]), ("b", names[1]));
+    }
+
+    /// <summary>The photo tags are stored with their Spanish names; an English film names its chapters with the English ones.</summary>
+    private static readonly Dictionary<string, string> EnglishTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["playa"] = "beach", ["montaña"] = "mountain", ["ciudad"] = "city", ["comida"] = "food", ["fiesta"] = "party", ["nieve"] = "snow", ["niños"] = "kids",
+        ["mascota"] = "pets", ["atardecer"] = "sunset", ["naturaleza"] = "nature", ["paisaje"] = "landscape", ["retrato"] = "portrait", ["grupo de personas"] = "group",
+        ["familia"] = "family", ["boda"] = "wedding", ["arquitectura"] = "architecture", ["museo"] = "museum", ["vehículo"] = "vehicle", ["deporte"] = "sport",
+        ["noche"] = "night", ["agua"] = "water", ["flores"] = "flowers", ["selfi"] = "selfie", ["interior"] = "indoors", ["captura de pantalla"] = "screenshot",
+        ["documento"] = "document",
+    };
+
+    internal static string TagName(string spanish)
+    {
+        return Loc.IsEnglish && EnglishTags.TryGetValue(spanish, out var english) ? english : spanish;
     }
 
     internal static string? DateRange(IReadOnlyList<DateTime> days)

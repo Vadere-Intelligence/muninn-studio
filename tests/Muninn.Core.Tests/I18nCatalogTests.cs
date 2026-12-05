@@ -158,6 +158,25 @@ public class I18nCatalogTests
     public class WithTheCurrentLanguage
     {
         [Fact]
+        public void ChapterTitlesNameTheTagsInTheCurrentLanguage()
+        {
+            var before = Loc.Current;
+            try
+            {
+                Muninn.Core.Directing.ChapterMeta M(int day, params string[] tags) => new("/m/" + day + ".jpg", new DateTimeOffset(2026, 7, day, 12, 0, 0, TimeSpan.Zero), tags);
+                Loc.Current = "en";
+                Assert.Equal("Mountain · 12–14/07/2026", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña"), M(14, "montaña") }));
+                Assert.StartsWith("City and food · ", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(3, "ciudad", "comida"), M(3, "comida", "ciudad") }));
+                Loc.Current = "es";
+                Assert.StartsWith("Montaña · ", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña") }));
+            }
+            finally
+            {
+                Loc.Current = before;
+            }
+        }
+
+        [Fact]
         public void CurrentSwitchesTheTextsAtOnce()
         {
             var before = Loc.Current;

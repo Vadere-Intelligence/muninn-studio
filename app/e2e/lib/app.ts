@@ -220,7 +220,7 @@ export class Muninn {
 
   /** Goes through the first-run check screen if it is showing. */
   async passCheck(): Promise<void> {
-    const start = this.page.getByRole('button', { name: 'Empezar' });
+    const start = this.page.getByRole('button', { name: /^(Empezar|Get started)$/ });
     await start.click({ timeout: 8000 }).catch(() => undefined);
   }
 
@@ -257,6 +257,23 @@ export class Muninn {
     const board = this.page.getByRole('tab', { name: 'Guion gráfico' });
     if ((await board.count()) > 0 && (await board.getAttribute('aria-selected')) !== 'true') {
       await board.click();
+    }
+  }
+
+  /** `waitEditor` for a run in another language: the names of the preview, the premiere's «Skip» button and the storyboard tab are passed in. */
+  async waitEditorLang(preview: string, skip: string, board: string): Promise<void> {
+    await this.page.getByLabel(preview).waitFor({ timeout: 900000 });
+    await this.page.waitForTimeout(1200);
+    const skipButton = this.page.getByRole('button', { name: skip, exact: true });
+    if ((await skipButton.count()) > 0) {
+      await skipButton.click();
+      await this.page.waitForTimeout(400);
+    }
+    const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
+    await this.size(w, h);
+    const tab = this.page.getByRole('tab', { name: board });
+    if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') {
+      await tab.click();
     }
   }
 
@@ -309,9 +326,9 @@ export class Muninn {
   // ---------- editor helpers ----------
 
   /** Waits for the "Guardado" badge: every edit has been applied and written to the project file. */
-  async settle(timeout = 240000): Promise<void> {
+  async settle(timeout = 240000, saved = 'Guardado'): Promise<void> {
     await this.page.waitForTimeout(400);
-    await this.page.getByRole('status').filter({ hasText: 'Guardado' }).waitFor({ timeout });
+    await this.page.getByRole('status').filter({ hasText: saved }).waitFor({ timeout });
     await this.page.waitForTimeout(400);
   }
 

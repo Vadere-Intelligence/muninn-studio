@@ -44,6 +44,8 @@ import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Project, Style, TimeSetting } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { LanguageSelect } from '@/components/LanguageSelect';
+import { useLanguage } from '@/lib/language';
 import { t, useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 
@@ -476,6 +478,7 @@ const paceLabel = (style: Style): string => (style === 'soft' ? t('inspector.set
 
 function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previousVersion, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; projectName?: string; previousVersion?: { name: string; onOpen: () => void } | null; live: LiveLook }): React.JSX.Element {
   const { t, f } = useT();
+  const language = useLanguage();
   const seconds = (v: TimeSetting): string => (v === 'auto' ? t('inspector.settings.automatic') : t('common.seconds_short', { value: f.number(v, 1) }));
   const { project, edit } = session;
   const film = project.films[0]!;
@@ -556,6 +559,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.wholeLook')} summary={preset ?? (film.look && hasLook(film.look) ? t('inspector.settings.withAdjustments') : t('inspector.settings.noFilter'))} testId="fold-look">
           <LookSection session={session} ids={null} live={live} />
+        </SummaryFold>
+        <SummaryFold title={t('settings.language.label')} summary={language.pref === 'auto' ? t('settings.language.auto', { language: language.system === 'en' ? t('settings.language.english') : t('settings.language.spanish') }) : language.pref === 'en' ? t('settings.language.english') : t('settings.language.spanish')} testId="fold-language">
+          <LanguageSelect />
         </SummaryFold>
       </div>
       <div className="space-y-2">

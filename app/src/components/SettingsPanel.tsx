@@ -6,7 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { TRANSITION_FAMILIES, transitionLabel } from '@/lib/edit';
 import { t, useT } from '@/lib/i18n';
-import { changeLanguage, useLanguage } from '@/lib/language';
+import { LanguageSelect } from '@/components/LanguageSelect';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
 import type { Style, TimeSetting } from '@/lib/types';
 import { X } from 'lucide-react';
@@ -125,8 +125,6 @@ export function TransitionPrefsSection(): React.JSX.Element {
 
 export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
   const { t } = useT();
-  const language = useLanguage();
-  const languageName = (code: 'en' | 'es'): string => (code === 'en' ? t('settings.language.english') : t('settings.language.spanish'));
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-5">
@@ -157,17 +155,7 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
       </label>
       <div className="space-y-2">
         <div className="text-sm font-medium">{t('settings.language.label')}</div>
-        <Select<'auto' | 'en' | 'es'>
-          label={t('settings.language.label')}
-          className="w-full"
-          value={language.pref}
-          onChange={(pref) => void changeLanguage(pref)}
-          options={[
-            { value: 'auto', label: t('settings.language.auto', { language: languageName(language.system) }) },
-            { value: 'en', label: t('settings.language.english') },
-            { value: 'es', label: t('settings.language.spanish') },
-          ]}
-        />
+        <LanguageSelect />
       </div>
     </div>
   );

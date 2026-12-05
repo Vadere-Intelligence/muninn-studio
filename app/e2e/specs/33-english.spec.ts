@@ -76,6 +76,13 @@ test.describe('the app in English', () => {
     await expect(m.page.getByRole('button', { name: 'Export' })).toBeVisible();
     await expectNoSpanish(m.page, 'the editor');
 
+    // the film settings carry the language selector too
+    await m.page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(m.page.getByTestId('fold-language')).toBeVisible();
+    await m.shot('film-settings-en', info);
+    await expectNoSpanish(m.page, 'the film settings');
+    await m.page.keyboard.press('Escape');
+
     await m.page.getByRole('button', { name: 'Export' }).click();
     await expect(m.page.getByRole('radio', { name: /High quality/ })).toBeVisible();
     await expect(m.page.getByRole('button', { name: 'Save film…' })).toBeVisible();
