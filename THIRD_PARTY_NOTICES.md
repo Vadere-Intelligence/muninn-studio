@@ -36,6 +36,10 @@ detailed, authoritative list for that folder.
 
 Development-only tools (TypeScript, Vite, Vitest, Playwright, xUnit, esbuild…) are not distributed.
 
+## Images in the documentation
+
+`docs/media/hero.gif` and `docs/media/social-preview.png` are adaptations of Wikimedia Commons photographs (CC BY-SA 2.0, 3.0 and 4.0, and public domain) and are licensed CC BY-SA 4.0. Authors, source links and the compatibility note: `docs/media/CREDITS.md`.
+
 ## AI models (downloaded or exported by `tools/export-models/`, not stored in the repository)
 
 Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.

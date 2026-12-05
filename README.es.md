@@ -16,6 +16,8 @@
   <img src="docs/media/hero.gif" alt="Fragmento de una película hecha con Muninn: fundidos, una cortinilla en forma de corazón y un movimiento lento de cámara sobre un paisaje" width="560">
 </p>
 
+<p align="center"><sub>Fotos de colaboradores de Wikimedia Commons; el fragmento tiene licencia CC BY-SA 4.0. <a href="docs/media/CREDITS.md">Créditos de las imágenes</a>.</sub></p>
+
 Muninn toma una carpeta de fotos y vídeos y unas cuantas canciones, y monta una película: cortes al ritmo de la música, movimientos Ken Burns que apuntan a las caras, transiciones elegidas según el ritmo y una diapositiva de apertura con el lugar y la fecha. Después puedes retocar cada escena o exportar tal cual: un MP4, o un disco Blu-ray, UHD Blu-ray, DVD o AVCHD con menús de verdad. El análisis se hace en tu ordenador. No se sube nada.
 
 Funciona en Linux, Windows y macOS, y se publica bajo la GPL-3.0-or-later.
@@ -124,7 +126,6 @@ En Windows ejecútalo desde Git Bash o WSL y apunta `MUNINN_TOOLS` a esa carpeta
 | Paquete | Para qué | Licencia | Léelo |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Borrar objetos del vídeo | S-Lab License 1.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| MiniMax-Remover (motor opcional del mismo paquete) | Borrar objetos del vídeo, relleno generativo | Pesos CC BY-NC 4.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
 | Stable Diffusion 1.5 inpainting (`setup_models.sh`, modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 Nunca se incluyen en los instaladores ni se descargan solos, y Muninn los ejecuta como programas aparte. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.

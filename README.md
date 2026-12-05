@@ -16,6 +16,8 @@
   <img src="docs/media/hero.gif" alt="Short clip of a film made by Muninn: crossfades, a heart-shaped wipe and a slow camera move over a landscape" width="560">
 </p>
 
+<p align="center"><sub>Photos by Wikimedia Commons contributors; the clip is licensed CC BY-SA 4.0. <a href="docs/media/CREDITS.md">Image credits</a>.</sub></p>
+
 Muninn takes a folder of photos and videos plus a few songs and builds a film: cuts on the beat, Ken Burns moves that aim at faces, transitions chosen to suit the pace, an opening slide with the place and date. You can then edit every scene, or export as it is: an MP4, or a Blu-ray, UHD Blu-ray, DVD or AVCHD disc with real menus. The analysis runs on your computer. Nothing is uploaded.
 
 It runs on Linux, Windows and macOS, and is released under the GPL-3.0-or-later.
@@ -124,7 +126,6 @@ On Windows run it from Git Bash or WSL and point `MUNINN_TOOLS` at the folder.
 | Pack | What for | Licence | Read this |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Removing objects from video | S-Lab License 1.0: **non-commercial use only** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| MiniMax-Remover (optional engine of the same pack) | Removing objects from video, generative fill | Weights CC BY-NC 4.0: **non-commercial use only** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
 | Stable Diffusion 1.5 inpainting (`setup_models.sh`, high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 They are never bundled, never downloaded for you, and Muninn runs them as separate programs. The interface marks the non-commercial ones. If you need commercial use, do not install them; the rest of Muninn does not depend on them.
