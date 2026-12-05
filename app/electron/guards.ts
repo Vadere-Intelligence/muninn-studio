@@ -1,7 +1,11 @@
 // Checks the main process applies to what the UI asks for. Kept free of Electron imports so the unit tests can load it.
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { tm } from './language';
 import { pathFromUrlPathname } from './platformPaths';
+
+/** A place the server falls back to on its own when the call names none (a fixed folder, never one the page picks): nothing to check. */
+const optional = (value: unknown): unknown[] => (value === undefined || value === null ? [] : [value]);
 
 /** Server methods that write files, and where each one writes (a file, or a folder it fills). */
 const WRITES: Record<string, (params: Record<string, unknown>) => unknown[]> = {
@@ -15,7 +19,21 @@ const WRITES: Record<string, (params: Record<string, unknown>) => unknown[]> = {
   'export.frame': (p) => [p.out],
   // Cleaning a file writes next to it: the file was picked in an open dialog, which allows its folder.
   'media.clean': (p) => [p.output ?? p.path],
+  // A still of a video: without `out` it goes to the app's stills (or the Pictures folder of the user), the only places the UI uses.
+  'video.still': (p) => optional(p.out),
+  // Camera import and scanning copy into the import folder; a folder named by the call must have been chosen in a dialog.
+  'import.start': (p) => optional(p.destination),
+  'import.destination': (p) => optional(p.path),
+  'scan.start': (p) => optional(p.destination),
 };
+
+/** What the system may open with its own program: films, pictures, sound, subtitles and logs. Never a program or a script, whatever folder it is in. */
+const OPENABLE = new Set([
+  '.mp4', '.m4v', '.mkv', '.mov', '.webm', '.avi', '.mpg', '.mpeg', '.m2ts', '.mts', '.ts', '.iso',
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.tif', '.tiff',
+  '.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus',
+  '.srt', '.vtt', '.txt', '.log', '.pdf',
+]);
 
 /**
  * The UI may only make the server write where the user said so: a path chosen in a save dialog (or a file next to it, e.g. the disc
@@ -60,7 +78,7 @@ export class OutputGuard {
     return false;
   }
 
-  /** Null when the call may go on; otherwise the reason it is refused. */
+  /** Null when the call may go on; otherwise the reason it is refused (shown to the person). */
   check(method: string, params: unknown): string | null {
     const targets = WRITES[method];
     if (!targets) {
@@ -69,14 +87,45 @@ export class OutputGuard {
     const p = (typeof params === 'object' && params !== null ? params : {}) as Record<string, unknown>;
     for (const t of targets(p)) {
       if (!this.allows(t)) {
-        return `${method} may not write to ${typeof t === 'string' ? t : 'that place'}: choose where to save it first.`;
+        return typeof t === 'string' && t.length > 0 ? tm('main.guard.notThere', { path: t }) : tm('main.guard.noPlace');
       }
     }
     if (method === 'project.save' && typeof p.path === 'string' && !p.path.toLowerCase().endsWith('.json')) {
-      return 'project.save only writes project files (.json).';
+      return tm('main.guard.projectOnly');
     }
     return null;
   }
+
+  /** A file the UI may show in the file manager: one the app may write (a saved film, a file of its cache). */
+  mayReveal(file: unknown): boolean {
+    return this.allows(file);
+  }
+
+  /** A file the UI may open with the system's program: one the app may write, and of a kind that cannot run (no programs or scripts). */
+  mayOpen(file: unknown): boolean {
+    return this.allows(file) && OPENABLE.has(path.extname(file as string).toLowerCase());
+  }
+}
+
+/** The places a saved queue lists (`allow`) that the main process itself let the user choose before: the page writes the queue, so it is not trusted alone. */
+export function trustedQueueOutputs(saved: unknown, chosen: { files: string[]; folders: string[] }): string[] {
+  const known = new OutputGuard();
+  for (const f of chosen.files) {
+    known.allowFile(f);
+  }
+  for (const d of chosen.folders) {
+    known.allowFolder(d);
+  }
+  const jobs = typeof saved === 'object' && saved !== null && Array.isArray((saved as { jobs?: unknown }).jobs) ? (saved as { jobs: { allow?: unknown }[] }).jobs : [];
+  const out: string[] = [];
+  for (const job of jobs) {
+    for (const file of Array.isArray(job?.allow) ? job.allow : []) {
+      if (typeof file === 'string' && path.isAbsolute(file) && known.allows(file)) {
+        out.push(file);
+      }
+    }
+  }
+  return out;
 }
 
 /**

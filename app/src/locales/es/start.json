@@ -152,5 +152,7 @@
   "start.import.scanner.ready": "{name}. Pon la foto en el cristal y pulsa Escanear.",
   "start.import.scanner.none": "SANE está instalado pero no encuentro ningún escáner. Enciéndelo, conéctalo y pulsa «Buscar de nuevo».",
   "start.import.scanner.scanning": "Escaneando…",
-  "start.import.scanner.scan": "Escanear una página"
+  "start.import.scanner.scan": "Escanear una página",
+  "start.import.busy": "Se están importando fotos de {name}",
+  "start.import.cancel": "Detener la importación"
 }

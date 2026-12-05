@@ -152,5 +152,7 @@
   "start.import.scanner.ready": "{name}. Put the photo on the glass and press Scan.",
   "start.import.scanner.none": "SANE is installed but I can’t find a scanner. Switch it on, connect it and press “Look again”.",
   "start.import.scanner.scanning": "Scanning…",
-  "start.import.scanner.scan": "Scan a page"
+  "start.import.scanner.scan": "Scan a page",
+  "start.import.busy": "Photos are being imported from {name}",
+  "start.import.cancel": "Stop importing"
 }

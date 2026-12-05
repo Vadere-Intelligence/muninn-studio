@@ -131,8 +131,8 @@ export const RPC_METHODS = [
 export type RpcMethod = (typeof RPC_METHODS)[number];
 
 export interface RpcEvent {
-  /** `engine.stopped`: the .NET server ended on its own (a crash); the next call starts it again. */
-  method: 'progress' | 'log' | 'engine.stopped' | 'rife.progress';
+  /** `engine.stopped`: the .NET server ended on its own (a crash); the next call starts it again. `engine.restarted`: it was stopped on purpose (a new models folder). */
+  method: 'progress' | 'log' | 'engine.stopped' | 'engine.restarted' | 'rife.progress';
   params: Record<string, unknown>;
 }
 

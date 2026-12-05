@@ -5,12 +5,14 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('sonner', () => ({ toast: Object.assign(() => undefined, { error: () => undefined }) }));
 
-import { cacheFileFor, OutputGuard } from '../electron/guards';
+import { closeQuestion } from '../electron/closing';
+import { cacheFileFor, OutputGuard, trustedQueueOutputs } from '../electron/guards';
+import { setMainLocale } from '../electron/language';
 import { busyLabel, markBusy } from '../src/lib/busy';
 import { mediaFolderOf } from '../src/lib/folders';
 import { isTyping, ownsKey, type KeyTarget } from '../src/lib/keys';
 import { deepEqual, merge3 } from '../src/lib/merge';
-import { hasOptions, mergeSteps, saveErrorText } from '../src/lib/session';
+import { flushPresent, hasOptions, mergeSteps, saveErrorText } from '../src/lib/session';
 
 describe('quick edits one after the other (FE-01)', () => {
   it('an update wins over nothing and over a retime, and keeps every option', () => {
@@ -147,21 +149,78 @@ describe('main process guards (SE-1, SE-4)', () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it('the server only writes where the user chose', () => {
+    setMainLocale('en');
     const g = new OutputGuard();
-    expect(g.check('project.save', { path: '/home/ana/.bashrc.json' })).toMatch(/may not write/);
+    expect(g.check('project.save', { path: '/home/ana/.bashrc.json' })).toMatch(/can’t save to/);
     expect(g.check('project.open', { path: '/anything.json' })).toBeNull();
     g.allowFile('/home/ana/Vídeos/peli.mp4');
     expect(g.check('render.start', { out: '/home/ana/Vídeos/peli.mp4' })).toBeNull();
     expect(g.check('disc.artwork', { outDir: '/home/ana/Vídeos' }), 'next to a chosen file').toBeNull();
-    expect(g.check('render.start', { out: '/home/ana/.config/autostart/x.desktop' })).toMatch(/may not write/);
-    expect(g.check('render.start', { out: 'relative.mp4' })).toMatch(/may not write/);
-    expect(g.check('render.start', { out: '/home/ana/Vídeos/../.ssh/x' })).toMatch(/may not write/);
+    expect(g.check('render.start', { out: '/home/ana/.config/autostart/x.desktop' })).toMatch(/can’t save to/);
+    expect(g.check('render.start', { out: 'relative.mp4' })).toMatch(/can’t save to/);
+    expect(g.check('render.start', { out: '/home/ana/Vídeos/../.ssh/x' })).toMatch(/can’t save to/);
     g.allowFolder('/home/ana/Muninn');
     expect(g.check('project.save', { path: '/home/ana/Muninn/Roma.muninn.json' })).toBeNull();
     expect(g.check('project.save', { path: '/home/ana/Muninn/evil.sh' }), 'project files only').toMatch(/\.json/);
     g.allowExact('/data/old/viaje.muninn.json');
     expect(g.check('project.save', { path: '/data/old/viaje.muninn.json' })).toBeNull();
-    expect(g.check('export.frame', { out: '/data/old/other.png' }), 'an opened project does not open its folder').toMatch(/may not write/);
+    expect(g.check('export.frame', { out: '/data/old/other.png' }), 'an opened project does not open its folder').toMatch(/can’t save to/);
+  });
+
+  it('every method that writes where the call says is checked (video stills, camera import, scanning)', () => {
+    setMainLocale('en');
+    const g = new OutputGuard();
+    const project = { films: [] };
+    expect(g.check('video.still', { project, clipId: 'c1', at: 1, out: '/home/u/.bashrc' })).toMatch(/can’t save/);
+    expect(g.check('import.start', { deviceId: 'd', destination: '/home/u/.config/autostart' })).toMatch(/can’t save/);
+    expect(g.check('import.destination', { path: '/home/u/.ssh' })).toMatch(/can’t save/);
+    expect(g.check('scan.start', { destination: '/etc' })).toMatch(/can’t save/);
+    // Without a place the server uses its own folders, which the page cannot pick.
+    expect(g.check('video.still', { project, clipId: 'c1', at: 1 })).toBeNull();
+    expect(g.check('video.still', { project, clipId: 'c1', at: 1, forFilm: true })).toBeNull();
+    expect(g.check('import.start', { deviceId: 'd' })).toBeNull();
+    expect(g.check('scan.start', {})).toBeNull();
+    g.allowFolder('/home/u/Pictures/Imports');
+    expect(g.check('import.destination', { path: '/home/u/Pictures/Imports' })).toBeNull();
+    expect(g.check('import.start', { deviceId: 'd', destination: '/home/u/Pictures/Imports' })).toBeNull();
+    expect(g.check('render.start', { out: '' })).toMatch(/doesn’t know where/);
+    setMainLocale('es');
+    expect(g.check('scan.start', { destination: '/etc' })).toMatch(/no puede guardar en \/etc/);
+  });
+
+  it('only films, pictures, sound and logs the app wrote or the user chose are opened; nothing that runs', () => {
+    const g = new OutputGuard();
+    g.allowFolder('/cache');
+    g.allowFile('/home/u/Videos/film.mp4');
+    expect(g.mayOpen('/home/u/Videos/film.mp4')).toBe(true);
+    expect(g.mayOpen('/cache/logs/server.log')).toBe(true);
+    // A text file of any extension can be written into the cache (subtitles.save): it must never be started.
+    expect(g.mayOpen('/cache/evil.bat')).toBe(false);
+    expect(g.mayOpen('/cache/evil.cmd')).toBe(false);
+    expect(g.mayOpen('/home/u/Videos/film.exe')).toBe(false);
+    expect(g.mayOpen('/home/u/Documents/letter.pdf')).toBe(false);
+    expect(g.mayOpen('relative.mp4')).toBe(false);
+    expect(g.mayOpen(42)).toBe(false);
+    expect(g.mayReveal('/home/u/Videos/film.mp4')).toBe(true);
+    expect(g.mayReveal('/home/u/.ssh/id_ed25519')).toBe(false);
+  });
+
+  it('a saved queue only opens places the main process itself saw chosen', () => {
+    const queue = { jobs: [{ allow: ['/home/u/Videos/film.mp4', '/home/u/Videos/film.chapters.json', '/home/u/.bashrc', 7, 'relative.mp4'] }, { allow: ['/media/disc/out/x.iso'] }, { nothing: true }] };
+    expect(trustedQueueOutputs(queue, { files: ['/home/u/Videos/film.mp4'], folders: ['/media/disc/out'] })).toEqual(['/home/u/Videos/film.mp4', '/home/u/Videos/film.chapters.json', '/media/disc/out/x.iso']);
+    expect(trustedQueueOutputs(queue, { files: [], folders: [] })).toEqual([]);
+    expect(trustedQueueOutputs('garbage', { files: ['/x'], folders: [] })).toEqual([]);
+  });
+
+  it('closing asks when the page saves too slowly or work is running, and never closes silently over them', () => {
+    setMainLocale('en');
+    expect(closeQuestion('late')?.message).toMatch(/still saving/);
+    expect(closeQuestion({ unsaved: false, busy: 'Exporting the film' })?.message).toMatch(/^Exporting the film\./);
+    expect(closeQuestion({ unsaved: true, busy: null })?.message).toMatch(/couldn’t be saved/);
+    expect(closeQuestion({ unsaved: false, busy: null })).toBeNull();
+    expect(closeQuestion('crashed')).toBeNull();
+    setMainLocale('es');
+    expect(closeQuestion('late')?.message).toMatch(/todavía está guardando/);
   });
 
   it('muninn-file:// serves files of the cache only: no links out of it, no folders, no malformed addresses', () => {
@@ -182,5 +241,31 @@ describe('main process guards (SE-1, SE-4)', () => {
     expect(cacheFileFor(`${encodeURI(cache)}/%2e%2e/secret.txt`, cache)).toBeNull();
     expect(cacheFileFor('%E0%A4%A', cache)).toBeNull();
     expect(cacheFileFor(encodeURI(path.join(cache, 'missing.jpg')), cache)).toBeNull();
+  });
+});
+
+describe('closing the window saves the edits at once (review #3)', () => {
+  it('writes the present without waiting, and writes again when it changed meanwhile', async () => {
+    const dirty = { current: true };
+    const saves: number[] = [];
+    let n = 0;
+    // The first save lands while the server's fitted copy replaced the present: still dirty, so it is written again.
+    const ok = await flushPresent(dirty, async () => {
+      saves.push(++n);
+      dirty.current = n < 2;
+    }, () => undefined);
+    expect(ok).toBe(true);
+    expect(saves).toEqual([1, 2]);
+  });
+
+  it('does nothing when everything is on disk, and reports a failed save', async () => {
+    let called = false;
+    expect(await flushPresent({ current: false }, async () => {
+      called = true;
+    }, () => undefined)).toBe(true);
+    expect(called).toBe(false);
+    const failures: unknown[] = [];
+    expect(await flushPresent({ current: true }, () => Promise.reject(new Error('disk full')), (e) => failures.push(e))).toBe(false);
+    expect(failures).toHaveLength(1);
   });
 });

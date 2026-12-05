@@ -69,10 +69,10 @@ export function App(): React.JSX.Element {
   }, []);
   useEffect(refreshRecent, [refreshRecent]);
   useEffect(() => {
-    // the server forgets the transition preferences when it restarts: send them at start-up and after a crash
+    // the server forgets the transition preferences when it restarts: send them at start-up, after a crash and after a restart on purpose
     syncTransitionPrefs();
     return window.muninn.onEvent((e) => {
-      if (e.method === 'engine.stopped') {
+      if (e.method === 'engine.stopped' || e.method === 'engine.restarted') {
         syncTransitionPrefs();
       }
     });

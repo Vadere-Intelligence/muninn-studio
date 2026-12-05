@@ -1,11 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, protocol, screen, shell, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type PathInfo, type RecentProject } from '../shared/api';
-import { cacheFileFor, OutputGuard } from './guards';
+import { closeQuestion } from './closing';
+import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
 import type { LanguagePref } from '../shared/i18n';
@@ -31,7 +32,11 @@ if (process.env.MUNINN_USER_DATA) {
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 }
-app.commandLine.appendSwitch('use-angle', process.env.MUNINN_ANGLE ?? 'gl');
+// ANGLE's OpenGL backend only on Linux (MUNINN_ANGLE overrides it everywhere): Windows keeps D3D11 and macOS Metal, which also work without a vendor OpenGL driver.
+const angle = process.env.MUNINN_ANGLE ?? (process.platform === 'linux' ? 'gl' : 'default');
+if (angle !== 'default') {
+  app.commandLine.appendSwitch('use-angle', angle);
+}
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -85,15 +90,48 @@ function setAwake(reason: string, on: boolean): void {
   }
 }
 
-/** The queue of a previous run lists where its jobs write (`allow`): the user chose those places then, so «Reanudar» may use them again. */
+/** Places the user chose in a save or folder dialog, kept by the main process alone (the page cannot write this file). */
+interface ChosenOutputs {
+  files: string[];
+  folders: string[];
+}
+/** Only the newest choices are kept: enough for every job a queue can hold. */
+const MAX_CHOSEN = 400;
+
+function chosenOutputsFile(): string {
+  return path.join(app.getPath('userData'), 'outputs.json');
+}
+
+function readChosenOutputs(): ChosenOutputs {
+  try {
+    const raw = JSON.parse(readFileSync(chosenOutputsFile(), 'utf8')) as Partial<ChosenOutputs>;
+    const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    return { files: strings(raw.files), folders: strings(raw.folders) };
+  } catch {
+    return { files: [], folders: [] };
+  }
+}
+
+function rememberChosen(kind: keyof ChosenOutputs, place: string): void {
+  try {
+    const saved = readChosenOutputs();
+    saved[kind] = [place, ...saved[kind].filter((p) => p !== place)].slice(0, MAX_CHOSEN);
+    mkdirSync(path.dirname(chosenOutputsFile()), { recursive: true });
+    const temp = `${chosenOutputsFile()}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify(saved));
+    renameSync(temp, chosenOutputsFile());
+  } catch {
+    // not remembered: a job of the queue that writes there needs the place chosen again after a restart
+  }
+}
+
+/**
+ * The queue of a previous run lists where its jobs write (`allow`): the places the user chose then may be used again by «Reanudar». The page
+ * writes the queue, so only the places the main process itself saw chosen in a dialog count.
+ */
 function allowQueuedOutputs(): void {
-  const saved = readStore(app.getPath('userData'), 'queue') as { jobs?: { allow?: unknown }[] } | null;
-  for (const job of saved?.jobs ?? []) {
-    for (const file of Array.isArray(job.allow) ? job.allow : []) {
-      if (typeof file === 'string' && path.isAbsolute(file)) {
-        outputs.allowFile(file);
-      }
-    }
+  for (const file of trustedQueueOutputs(readStore(app.getPath('userData'), 'queue'), readChosenOutputs())) {
+    outputs.allowFile(file);
   }
 }
 
@@ -166,10 +204,17 @@ function writeConfig(patch: Partial<AppConfig>): void {
   }
 }
 
+/** The smallest window the editor is laid out for, shrunk to the screen when the screen is smaller (a 1366 x 768 laptop at 125 %). */
+function minimumWindowSize(): { width: number; height: number } {
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  return { width: Math.min(1100, area.width), height: Math.min(640, area.height) };
+}
+
 /** The saved window place, only when it still lands on a screen that is connected (a removed monitor must not hide the window). */
 function savedBounds(): WindowBounds | null {
   const w = readConfig().window;
-  if (!w || ![w.x, w.y, w.width, w.height].every((n) => Number.isFinite(n)) || w.width < 1100 || w.height < 640) {
+  const min = minimumWindowSize();
+  if (!w || ![w.x, w.y, w.width, w.height].every((n) => Number.isFinite(n)) || w.width < min.width || w.height < min.height) {
     return null;
   }
   const visible = screen.getAllDisplays().some((d) => {
@@ -191,6 +236,7 @@ function writeRecent(list: RecentProject[]): void {
 function chosenFile(file: string | null | undefined): string | null {
   if (file) {
     outputs.allowFile(file);
+    rememberChosen('files', path.resolve(file));
   }
   return file ?? null;
 }
@@ -207,12 +253,13 @@ function registerIpc(): void {
     if (refused) {
       throw new Error(refused);
     }
-    if (method === 'project.open' && typeof params === 'object' && params !== null && typeof (params as { path?: unknown }).path === 'string') {
-      // A project that is opened is saved back to its own file.
-      outputs.allowExact((params as { path: string }).path);
-    }
     try {
-      return await rpc.call(method, params, callId);
+      const result = await rpc.call(method, params, callId);
+      if (method === 'project.open' && typeof params === 'object' && params !== null && typeof (params as { path?: unknown }).path === 'string') {
+        // A project that opened is saved back to its own file (only once it opened: a failed open must not make any file writable).
+        outputs.allowExact((params as { path: string }).path);
+      }
+      return result;
     } catch (e) {
       // Electron keeps only the message of an error: pack the code and data in it (unpacked by MuninnError in the page).
       const err = e as RpcError;
@@ -231,6 +278,7 @@ function registerIpc(): void {
   ipcMain.handle('language:set', (_event, pref: unknown): LanguageState => {
     writeConfig({ language: pref === 'en' || pref === 'es' ? pref : 'auto' });
     const state = currentLanguage();
+    setApplicationMenu();
     // The server keeps its own copy of the language (messages, titles, disc menus); the UI switches by itself from the answer.
     void rpc?.call('app.setLocale', { locale: state.locale }).catch(() => undefined);
     return state;
@@ -368,9 +416,14 @@ function registerIpc(): void {
       return { path: p, kind: 'other' as const };
     }),
   );
-  ipcMain.on('shell:show', (_event, p: string) => shell.showItemInFolder(p));
-  // Opens a finished film with the system's own player (shell.openPath resolves to an error text, empty when it worked).
-  ipcMain.handle('shell:open-path', (_event, p: string): Promise<string> => shell.openPath(p));
+  // Only what the app wrote or the user chose (a saved film, a log of the app): the page cannot reveal or start any other file.
+  ipcMain.on('shell:show', (_event, p: unknown) => {
+    if (outputs.mayReveal(p)) {
+      shell.showItemInFolder(p as string);
+    }
+  });
+  // Opens a finished film (or a log) with the system's own program (shell.openPath resolves to an error text, empty when it worked).
+  ipcMain.handle('shell:open-path', (_event, p: unknown): Promise<string> => (outputs.mayOpen(p) ? shell.openPath(p as string) : Promise.resolve(tm('main.error.cannotOpen'))));
   ipcMain.on('shell:open-url', (_event, url: string) => {
     if (/^https:\/\//.test(url)) {
       void shell.openExternal(url);
@@ -385,6 +438,7 @@ function registerIpc(): void {
     const folder = r.canceled ? null : (r.filePaths[0] ?? null);
     if (folder) {
       outputs.allowFolder(folder);
+      rememberChosen('folders', path.resolve(folder));
     }
     return folder;
   });
@@ -440,8 +494,10 @@ function registerIpc(): void {
     const dir = r.canceled ? null : (r.filePaths[0] ?? null);
     if (dir) {
       writeConfig({ modelsDir: dir });
-      // The server reads MUNINN_MODELS when it starts: the next call starts a new one with the chosen folder.
+      // The server reads MUNINN_MODELS when it starts: the next call starts a new one with the chosen folder. The UI is told, so it sends again
+      // what the server keeps only in memory (the transition preferences).
       rpc?.stop();
+      mainWindow?.webContents.send('rpc:event', { method: 'engine.restarted', params: {} });
     }
     return dir;
   });
@@ -510,11 +566,11 @@ interface CloseReply {
   busy: string | null;
 }
 
-/** Asks the UI to finish saving before the window closes; null when it does not answer in time (crashed, hung). */
-function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply | null> {
+/** Asks the UI to finish saving before the window closes: its answer, `crashed` when the page is gone, `late` when it did not answer in time. */
+function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply | 'crashed' | 'late'> {
   return new Promise((resolve) => {
     if (win.webContents.isCrashed()) {
-      resolve(null);
+      resolve('crashed');
       return;
     }
     const token = Math.random().toString(36).slice(2);
@@ -528,7 +584,7 @@ function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply
     };
     const timer = setTimeout(() => {
       ipcMain.removeListener('app:flushed', onReply);
-      resolve(null);
+      resolve(win.webContents.isCrashed() ? 'crashed' : 'late');
     }, timeoutMs);
     ipcMain.on('app:flushed', onReply);
     win.webContents.send('app:flush', token);
@@ -538,24 +594,24 @@ function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply
 let closeAllowed = false;
 let closeAsked = false;
 
-/** Closing the window: the last edits are saved first, and a running export (or unsaved work) asks before it is thrown away. */
+/** Closing the window: the last edits are saved first, and a running export (or unsaved work, or a save that takes long) asks before it is thrown away. */
 async function closeWhenSafe(win: BrowserWindow): Promise<void> {
   if (closeAsked) {
     return;
   }
   closeAsked = true;
   try {
-    const reply = await askUiToFlush(win, 10000);
-    if (reply && (reply.busy || reply.unsaved)) {
+    const question = closeQuestion(await askUiToFlush(win, 10000));
+    if (question && !win.isDestroyed()) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
-    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
+        icon: path.join(__dirname, '..', 'dist', 'icon.png'),
         buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
-        message: reply.busy ? tm('main.close.busy', { task: reply.busy }) : tm('main.close.unsaved'),
-        detail: reply.busy ? '' : tm('main.close.unsavedDetail'),
+        message: question.message,
+        detail: question.detail,
       });
       if (r.response !== 1) {
         return;
@@ -570,14 +626,72 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
   }
 }
 
+/**
+ * The application menu. macOS always shows one (Electron's default has Reload and the developer tools): the standard app, Edit and Window
+ * menus instead, translated; Edit also makes copy and paste work in text fields. The other systems have no menu bar. Reload and the
+ * developer tools only when running from the repository.
+ */
+function setApplicationMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  const name = app.name;
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: name,
+      submenu: [
+        { role: 'about', label: tm('main.menu.about', { name }) },
+        { type: 'separator' },
+        { role: 'services', label: tm('main.menu.services') },
+        { type: 'separator' },
+        { role: 'hide', label: tm('main.menu.hide', { name }) },
+        { role: 'hideOthers', label: tm('main.menu.hideOthers') },
+        { role: 'unhide', label: tm('main.menu.showAll') },
+        { type: 'separator' },
+        { role: 'quit', label: tm('main.menu.quit', { name }) },
+      ],
+    },
+    {
+      label: tm('main.menu.edit'),
+      submenu: [
+        { role: 'undo', label: tm('main.menu.undo') },
+        { role: 'redo', label: tm('main.menu.redo') },
+        { type: 'separator' },
+        { role: 'cut', label: tm('main.menu.cut') },
+        { role: 'copy', label: tm('main.menu.copy') },
+        { role: 'paste', label: tm('main.menu.paste') },
+        { role: 'delete', label: tm('main.menu.delete') },
+        { role: 'selectAll', label: tm('main.menu.selectAll') },
+      ],
+    },
+    {
+      label: tm('main.menu.window'),
+      role: 'window',
+      submenu: [
+        { role: 'minimize', label: tm('main.menu.minimise') },
+        { role: 'zoom', label: tm('main.menu.zoom') },
+        { type: 'separator' },
+        { role: 'front', label: tm('main.menu.front') },
+      ],
+    },
+  ];
+  if (!app.isPackaged) {
+    template.push({ role: 'viewMenu' });
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow(): void {
   const saved = savedBounds();
+  const min = minimumWindowSize();
+  const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: saved?.width ?? 1440,
-    height: saved?.height ?? 900,
+    width: saved?.width ?? Math.min(1440, area.width),
+    height: saved?.height ?? Math.min(900, area.height),
     ...(saved ? { x: saved.x, y: saved.y } : {}),
-    minWidth: 1100,
-    minHeight: 640,
+    minWidth: min.width,
+    minHeight: min.height,
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
@@ -593,7 +707,6 @@ function createWindow(): void {
       additionalArguments: debugHooks ? ['--muninn-debug-hooks'] : [],
     },
   });
-  mainWindow.removeMenu();
   if (saved?.maximized) {
     mainWindow.maximize();
   }
@@ -630,6 +743,33 @@ function createWindow(): void {
     if (mainWindow === win) {
       mainWindow = null;
     }
+  });
+  // The page died (out of memory on a huge project, a GPU crash): offer to load it again instead of leaving a blank window.
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) {
+      return;
+    }
+    void dialog
+      .showMessageBox(win, {
+        type: 'error',
+        title: 'Muninn',
+        buttons: [tm('main.crash.reload'), tm('main.crash.quit')],
+        defaultId: 0,
+        cancelId: 1,
+        message: tm('main.crash.message'),
+        detail: tm('main.crash.detail'),
+      })
+      .then((r) => {
+        if (win.isDestroyed()) {
+          return;
+        }
+        if (r.response === 0) {
+          win.webContents.reload();
+        } else {
+          closeAllowed = true;
+          win.close();
+        }
+      });
   });
   // Nothing outside the app is ever loaded or opened in a window of its own.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -668,6 +808,8 @@ void app.whenReady().then(() => {
   allowQueuedOutputs();
   registerIpc();
   registerFileProtocol();
+  currentLanguage();
+  setApplicationMenu();
   createWindow();
 });
 
