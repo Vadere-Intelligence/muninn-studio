@@ -190,7 +190,7 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
             </div>
           ) : null}
           <p className="text-xs text-muted-foreground">
-            {shown.length === 0 ? 'En este momento no hay ninguna cara marcada.' : `${shown.filter((s) => s.hidden).length} de ${shown.length} caras difuminadas en este momento.`}
+            {shown.length === 0 ? 'En este momento no hay ninguna cara marcada.' : `${shown.filter((s) => s.hidden).length} de ${shown.length} ${shown.length === 1 ? 'cara difuminada' : 'caras difuminadas'} en este momento.`}
             {video ? ' Una cara que añadas se sigue hacia delante y hacia atrás desde aquí.' : ''}
           </p>
           {error ? (
