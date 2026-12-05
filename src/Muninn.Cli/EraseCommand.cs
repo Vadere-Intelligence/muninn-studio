@@ -27,10 +27,11 @@ public static class EraseCommand
         var noTexture = new Option<bool>("--no-texture") { Description = "Do not copy the surroundings' fine texture into the fill." };
         var maskIn = new Option<string?>("--mask-in") { Description = "Use this mask (white = remove, any size) instead of the SAM 2 selection." };
         var hq = new Option<bool>("--hq") { Description = "High quality: Stable Diffusion inpainting instead of LaMa (slower, needs the optional models)." };
+        var warm = new Option<bool>("--time-warm") { Description = "Run the LaMa fill a second time to time it warm." };
         var seed = new Option<int>("--seed") { Description = "Variant of the high quality fill.", DefaultValueFactory = _ => 0 };
         var cmd = new Command("erase", "Remove objects from a photo: SAM 2 finds the object from your clicks, LaMa fills the hole.");
         cmd.Arguments.Add(photo);
-        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour, noTexture, maskIn, hq, seed })
+        foreach (Option o in new Option[] { output, clicks, strokes, box, grow, size, context, feather, maskOut, noGrain, noColour, noTexture, maskIn, hq, seed, warm })
         {
             cmd.Options.Add(o);
         }
@@ -113,7 +114,7 @@ public static class EraseCommand
             watch.Restart();
             var result = EraseEngine.Fill(image, full, engine, settings, ct);
             Console.WriteLine($"fill: {watch.ElapsedMilliseconds} ms on {lama.Device}");
-            if (sd is null)
+            if (sd is null && parse.GetValue(warm))
             {
                 watch.Restart();
                 result = EraseEngine.Fill(image, full, engine, settings, ct);

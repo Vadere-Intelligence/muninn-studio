@@ -141,7 +141,7 @@ public static class EraseEngine
         var outsideDistance = MaskOps.Distance(hole, side, side, true);
         if (settings.MatchColour)
         {
-            MatchColour(original, fill, hole, insideDistance, outsideDistance, side);
+            SeamBlend.Apply(original, fill, hole, side);
         }
 
         if (settings.TransferTexture)
@@ -182,107 +182,6 @@ public static class EraseEngine
                 pending[((window.Y + y) * w) + window.X + x] = 0;
             }
         }
-    }
-
-    /// <summary>
-    /// Compares the filled colours just inside the hole with the photo's colours just outside it and removes the difference, spread over the
-    /// hole smoothly (local near the edge, wider towards the middle), so the fill meets its surroundings without a step.
-    /// </summary>
-    private static void MatchColour(float[] original, float[] fill, byte[] hole, float[] insideDistance, float[] outsideDistance, int side)
-    {
-        var g = Math.Min(side, 96);
-        var scale = (double)side / g;
-        var origLow = Resize(original, side, side, g, g);
-        var fillLow = Resize(fill, side, side, g, g);
-        var holeLow = MaskOps.Resize(hole, side, side, g, g);
-        var inLow = MaskOps.Distance(holeLow, g, g, false);
-        var outLow = MaskOps.Distance(holeLow, g, g, true);
-        var band = 1.5f;
-        var outerValue = new float[g * g * 3];
-        var outerWeight = new float[g * g];
-        var innerValue = new float[g * g * 3];
-        var innerWeight = new float[g * g];
-        for (var i = 0; i < g * g; i++)
-        {
-            if (holeLow[i] == 0 && outLow[i] <= band)
-            {
-                outerWeight[i] = 1;
-                for (var c = 0; c < 3; c++)
-                {
-                    outerValue[(i * 3) + c] = origLow[(i * 3) + c];
-                }
-            }
-            else if (holeLow[i] != 0 && inLow[i] <= band + 1)
-            {
-                innerWeight[i] = 1;
-                for (var c = 0; c < 3; c++)
-                {
-                    innerValue[(i * 3) + c] = fillLow[(i * 3) + c];
-                }
-            }
-        }
-
-        var sigmas = new[] { 3f, 10f, 40f };
-        var outer = Spread(outerValue, outerWeight, g, sigmas);
-        var inner = Spread(innerValue, innerWeight, g, sigmas);
-        var shift = new float[g * g * 3];
-        for (var i = 0; i < shift.Length; i++)
-        {
-            shift[i] = outer[i] - inner[i];
-        }
-
-        var shiftFull = Resize(shift, g, g, side, side);
-        _ = scale;
-        for (var i = 0; i < side * side; i++)
-        {
-            if (hole[i] == 0)
-            {
-                continue;
-            }
-
-            for (var c = 0; c < 3; c++)
-            {
-                fill[(i * 3) + c] = Math.Clamp(fill[(i * 3) + c] + shiftFull[(i * 3) + c], 0f, 255f);
-            }
-        }
-    }
-
-    /// <summary>Smooth field through the weighted samples: the finest blur where there are samples nearby, wider ones further away.</summary>
-    private static float[] Spread(float[] values, float[] weights, int g, float[] sigmas)
-    {
-        float[]? result = null;
-        for (var k = sigmas.Length - 1; k >= 0; k--)
-        {
-            var blurredWeight = Blur(weights, g, g, 1, sigmas[k]);
-            var blurredValue = Blur(values, g, g, 3, sigmas[k]);
-            var level = new float[g * g * 3];
-            var confidence = new float[g * g];
-            for (var i = 0; i < g * g; i++)
-            {
-                var wt = blurredWeight[i];
-                confidence[i] = Math.Clamp(wt / 0.08f, 0f, 1f);
-                for (var c = 0; c < 3; c++)
-                {
-                    level[(i * 3) + c] = wt > 1e-6f ? blurredValue[(i * 3) + c] / wt : 0f;
-                }
-            }
-
-            if (result is null)
-            {
-                result = level;
-                continue;
-            }
-
-            for (var i = 0; i < g * g; i++)
-            {
-                for (var c = 0; c < 3; c++)
-                {
-                    result[(i * 3) + c] = (result[(i * 3) + c] * (1 - confidence[i])) + (level[(i * 3) + c] * confidence[i]);
-                }
-            }
-        }
-
-        return result!;
     }
 
     /// <summary>

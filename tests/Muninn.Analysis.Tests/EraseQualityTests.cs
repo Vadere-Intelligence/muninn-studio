@@ -123,6 +123,210 @@ public sealed class EraseQualityTests
     }
 
     [Fact]
+    public void HarmonicSolveReproducesALinearGradientFromItsBoundary()
+    {
+        // The Laplace equation has the plane as its solution: a hole whose rim carries a plane must come out as that plane.
+        const int w = 60;
+        const int h = 50;
+        var domain = new byte[w * h];
+        var isBoundary = new bool[w * h];
+        var boundary = new float[w * h * 3];
+        float Plane(int x, int y, int c) => 10f + (0.5f * x) - (0.3f * y) + (c * 5f);
+        for (var y = 10; y < 40; y++)
+        {
+            for (var x = 15; x < 45; x++)
+            {
+                domain[(y * w) + x] = 1;
+            }
+        }
+
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w) + x;
+                var touches = domain[i] == 0 && ((x > 0 && domain[i - 1] != 0) || (x < w - 1 && domain[i + 1] != 0) || (y > 0 && domain[i - w] != 0) || (y < h - 1 && domain[i + w] != 0));
+                if (touches)
+                {
+                    isBoundary[i] = true;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        boundary[(i * 3) + c] = Plane(x, y, c);
+                    }
+                }
+            }
+        }
+
+        var solved = SeamBlend.Harmonic(domain, isBoundary, boundary, w, h, 5000, 0.0005f);
+        var worst = 0f;
+        for (var y = 10; y < 40; y++)
+        {
+            for (var x = 15; x < 45; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    worst = Math.Max(worst, Math.Abs(solved[((((y * w) + x) * 3)) + c] - Plane(x, y, c)));
+                }
+            }
+        }
+
+        Assert.True(worst < 0.5f, $"worst error {worst}");
+    }
+
+    [Fact]
+    public void SeamBlendRemovesAColourStepAtTheRimAndTouchesNothingOutsideTheHole()
+    {
+        const int side = 128;
+        var original = new float[side * side * 3];
+        for (var i = 0; i < side * side; i++)
+        {
+            var x = i % side;
+            for (var c = 0; c < 3; c++)
+            {
+                original[(i * 3) + c] = 90f + (x * 0.4f) + (c * 6f);
+            }
+        }
+
+        var hole = Block(side, 40, 40, 90, 90);
+        // A fill that is a clean copy of the photo's trend but 35 grey levels too pale: the pale blob.
+        var fill = (float[])original.Clone();
+        for (var i = 0; i < hole.Length; i++)
+        {
+            if (hole[i] != 0)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    fill[(i * 3) + c] += 35f;
+                }
+            }
+        }
+
+        var before = (float[])fill.Clone();
+        SeamBlend.Apply(original, fill, hole, side);
+        var worst = 0f;
+        for (var i = 0; i < hole.Length; i++)
+        {
+            if (hole[i] == 0)
+            {
+                Assert.Equal(before[i * 3], fill[i * 3]);
+            }
+            else if (i % side == 40 || i % side == 90 || (i / side) == 40 || (i / side) == 90)
+            {
+                worst = Math.Max(worst, Math.Abs(fill[i * 3] - original[i * 3]));
+            }
+        }
+
+        Assert.True(worst < 4f, $"the rim of the fill is still {worst:F1} levels off");
+    }
+
+    [Fact]
+    public void SeamBlendIgnoresAThinBrightObjectTouchingTheRim()
+    {
+        const int side = 128;
+        var original = new float[side * side * 3];
+        Array.Fill(original, 80f);
+        // A bright rail running along the left side of the hole, two pixels from it.
+        for (var y = 0; y < side; y++)
+        {
+            for (var x = 36; x < 38; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    original[(((y * side) + x) * 3) + c] = 240f;
+                }
+            }
+        }
+
+        var hole = Block(side, 40, 40, 90, 90);
+        var fill = (float[])original.Clone();
+        for (var i = 0; i < hole.Length; i++)
+        {
+            if (hole[i] != 0)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    fill[(i * 3) + c] = 80f;
+                }
+            }
+        }
+
+        SeamBlend.Apply(original, fill, hole, side);
+        for (var y = 41; y < 90; y++)
+        {
+            Assert.InRange(fill[(((y * side) + 42) * 3)], 70f, 100f);
+        }
+    }
+
+    [Fact]
+    public void SourcesWithAHardEdgeInTheirPatchAreRejected()
+    {
+        const int side = 160;
+        var original = Stripes(side);
+        // A tall bright bar at x = 20..25, far from the hole: copying a patch of it would draw a stray line in the fill.
+        for (var y = 0; y < side; y++)
+        {
+            for (var x = 20; x < 26; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    original[(((y * side) + x) * 3) + c] = 250f;
+                }
+            }
+        }
+
+        var hole = Block(side, 90, 60, 130, 100);
+        var smooth = EraseEngine.Blur(original, side, side, 3, 2f);
+        var detail = new float[original.Length];
+        for (var i = 0; i < detail.Length; i++)
+        {
+            detail[i] = original[i] - smooth[i];
+        }
+
+        // Fill the hole smoothly, as the model does.
+        var composite = (float[])smooth.Clone();
+        var holeCell = (byte[])hole.Clone();
+        var valid = TextureTransfer.ValidSources(holeCell, side);
+        Assert.True(valid[(80 * side) + 22], "the bar is a source before the edge test");
+        var limit = TextureTransfer.RejectBusySources(valid, holeCell, composite, detail, side, side, 1.0, 28f);
+        Assert.False(valid[(80 * side) + 22], $"edge limit {limit}");
+        Assert.False(valid[(80 * side) + 25]);
+        Assert.True(valid[(80 * side) + 60], "plain stripes stay available");
+    }
+
+    [Fact]
+    public void MatchedOffsetsComeInCoherentRunsNotConfetti()
+    {
+        const int g = 96;
+        var original = Stripes(g);
+        var holeCell = Block(g, 40, 30, 60, 70);
+        var grid = EraseEngine.Blur(original, g, g, 3, 1.5f);
+        var valid = TextureTransfer.ValidSources(holeCell, g);
+        var field = TextureTransfer.Match(grid, holeCell, valid, g, 3, CancellationToken.None, out _);
+        var same = 0;
+        var pairs = 0;
+        for (var y = 30; y <= 70; y++)
+        {
+            for (var x = 40; x < 60; x++)
+            {
+                var a = field[(y * g) + x];
+                var b = field[(y * g) + x + 1];
+                if (a < 0 || b < 0)
+                {
+                    continue;
+                }
+
+                pairs++;
+                if (b - a == 1)
+                {
+                    same++;
+                }
+            }
+        }
+
+        Assert.True(pairs > 0 && same > pairs * 0.7, $"{same} of {pairs} neighbouring cells copy from neighbouring places");
+    }
+
+    [Fact]
     public void SourceCellsStayClearOfTheHoleAndTheBorder()
     {
         const int g = 40;

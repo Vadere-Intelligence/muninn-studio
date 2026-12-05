@@ -27,7 +27,7 @@ public static class ErasePolicy
     /// <summary>Mask area (fraction of the photo) above which the result rarely looks natural.</summary>
     public const double BigMask = 0.35;
 
-    private const string Version = "er2";
+    private const string Version = "er3";
 
     public static IReadOnlyList<EraseOp> Active(Clip clip)
     {
