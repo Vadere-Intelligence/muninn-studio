@@ -153,10 +153,17 @@ public sealed class LibraryIndexer : IDisposable
         var done = 0;
         var failed = 0;
         progress?.Invoke(new IndexProgress("analysis", 0, total, null));
+        if (total > 0)
+        {
+            // Built once, here, before the parallel loop: a model that cannot load stops the run instead of marking every photo as failed.
+            _ = Analyzer;
+        }
+
+        var retryLater = new HashSet<long>();
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var batch = _store.PendingAi(32);
+            var batch = _store.PendingAi(32, retryLater);
             if (batch.Count == 0)
             {
                 break;
@@ -164,6 +171,8 @@ public sealed class LibraryIndexer : IDisposable
 
             var raws = new PhotoRaw?[batch.Count];
             var hashOf = new string?[batch.Count];
+            var passing = new bool[batch.Count];
+            Exception? modelFailure = null;
             var prepared = new List<PhotoAnalyzer.Prepared>();
             var gate = new object();
             Parallel.For(0, batch.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 4), CancellationToken = ct }, i =>
@@ -188,8 +197,22 @@ public sealed class LibraryIndexer : IDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Console.Error.WriteLine($"library: {Path.GetFileName(batch[i].Path)}: {ex.Message}");
+                    if (IsModelFailure(ex))
+                    {
+                        modelFailure ??= ex;
+                    }
+                    else
+                    {
+                        passing[i] = IsPassing(batch[i].Path, ex);
+                    }
                 }
             });
+
+            if (modelFailure is not null)
+            {
+                // the models, not the photos: stop, and leave the photos pending for the next run
+                throw new InvalidOperationException($"The analysis models failed: {modelFailure.Message}", modelFailure);
+            }
 
             if (prepared.Count > 0)
             {
@@ -208,8 +231,16 @@ public sealed class LibraryIndexer : IDisposable
             for (var i = 0; i < batch.Count; i++)
             {
                 var raw = raws[i];
+                if (raw is null && passing[i])
+                {
+                    // the disk went away, the file is gone or locked: not the photo's fault, it stays pending
+                    retryLater.Add(batch[i].Id);
+                    continue;
+                }
+
                 if (raw is null)
                 {
+                    // a file that is still there and cannot be decoded: marked so it is not tried again until it changes
                     failed++;
                     _store.SetAnalysis(batch[i].Id, hashOf[i], null, Array.Empty<FaceInput>(), 2);
                     continue;
@@ -226,6 +257,11 @@ public sealed class LibraryIndexer : IDisposable
             PeopleMatcher.MatchKnown(_store);
             done += batch.Count;
             progress?.Invoke(new IndexProgress("analysis", done, Math.Max(total, done), batch[^1].Path));
+            if (retryLater.Count > MaxRetryLater)
+            {
+                // so many passing failures mean the folder or the disk is gone: stop here, the rest is done next time
+                break;
+            }
         }
 
         if (done > 0)
@@ -236,6 +272,34 @@ public sealed class LibraryIndexer : IDisposable
         }
 
         return (done - failed, failed);
+    }
+
+    /// <summary>How many photos may fail for a passing reason in one run before the run stops (a disk unplugged mid-way).</summary>
+    internal const int MaxRetryLater = 256;
+
+    /// <summary>A failure of the models (memory, ONNX Runtime, a native library), not of one photo.</summary>
+    internal static bool IsModelFailure(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is Microsoft.ML.OnnxRuntime.OnnxRuntimeException or DllNotFoundException or EntryPointNotFoundException or TypeInitializationException)
+            {
+                return true;
+            }
+        }
+
+        return Muninn.Core.Processing.Failures.IsOutOfMemory(ex);
+    }
+
+    /// <summary>A failure that says nothing about the photo: the file is gone (the disk went away) or cannot be opened right now.</summary>
+    internal static bool IsPassing(string path, Exception ex)
+    {
+        if (!File.Exists(path))
+        {
+            return true;
+        }
+
+        return ex is UnauthorizedAccessException || (ex is IOException and not EndOfStreamException);
     }
 
     public void Dispose()

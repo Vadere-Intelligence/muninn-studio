@@ -481,6 +481,20 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void PendingAnalysisCanLeaveOutPhotosToRetryLater()
+    {
+        Photo("a", "one.jpg");
+        Photo("a", "two.jpg");
+        Folder("a");
+        var pending = _store.PendingMetadata(10);
+        _store.SetMetadata(pending.Select(p => new LibraryStore.Metadata(p.Id, 1_700_000_000, "exif", 100, 80, 0, null, null, null, null)));
+        var ai = _store.PendingAi(10);
+        Assert.Equal(2, ai.Count);
+        var left = _store.PendingAi(10, new[] { ai[0].Id });
+        Assert.Equal(ai[1].Id, Assert.Single(left).Id);
+    }
+
+    [Fact]
     public void FoldRemovesAccents()
     {
         Assert.Equal("a coruna", TextFold.Fold("A Coruña"));

@@ -364,9 +364,16 @@ public sealed class LibraryStore : IDisposable
     }
 
     /// <summary>Photos that still need their CLIP embedding and faces (<c>ai=0</c>).</summary>
-    public IReadOnlyList<PendingItem> PendingAi(int limit)
+    /// <param name="skip">Items to leave out (those that failed for a passing reason earlier in this run; they stay pending for the next one).</param>
+    public IReadOnlyList<PendingItem> PendingAi(int limit, IReadOnlyCollection<long>? skip = null)
     {
-        return Pending("meta=1 AND ai=0 AND kind='photo'", limit);
+        var where = "meta=1 AND ai=0 AND kind='photo'";
+        if (skip is { Count: > 0 })
+        {
+            where += " AND id NOT IN (" + string.Join(',', skip.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))) + ")";
+        }
+
+        return Pending(where, limit);
     }
 
     private IReadOnlyList<PendingItem> Pending(string where, int limit)
