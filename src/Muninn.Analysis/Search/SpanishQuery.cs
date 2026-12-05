@@ -45,6 +45,17 @@ public static class SpanishQuery
         return MonthNames[Math.Clamp(month, 1, 12) - 1];
     }
 
+    // The search also understands the English words for dates, as the app can be used in English (the content words already pass through to CLIP unchanged).
+    private static readonly string[] EnglishMonthNames = { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december" };
+
+    private static readonly Dictionary<string, int[]> EnglishSeasons = new(StringComparer.Ordinal)
+    {
+        ["summer"] = new[] { 6, 7, 8 },
+        ["winter"] = new[] { 12, 1, 2 },
+        ["spring"] = new[] { 3, 4, 5 },
+        ["autumn"] = new[] { 9, 10, 11 },
+    };
+
     private static readonly Dictionary<string, int[]> Seasons = new(StringComparer.Ordinal)
     {
         ["verano"] = new[] { 6, 7, 8 },
@@ -106,7 +117,7 @@ public static class SpanishQuery
         for (var i = 0; i < tokens.Length; i++)
         {
             var t = tokens[i];
-            if (t is "persona" or "personas" && i + 1 < tokens.Length && int.TryParse(tokens[i + 1], out var n) && n is > 0 and < 1000)
+            if (t is "persona" or "personas" or "person" && i + 1 < tokens.Length && int.TryParse(tokens[i + 1], out var n) && n is > 0 and < 1000)
             {
                 people.Add(n);
                 i++;
@@ -120,13 +131,18 @@ public static class SpanishQuery
             }
 
             var month = Array.IndexOf(MonthNames, t);
+            if (month < 0)
+            {
+                month = Array.IndexOf(EnglishMonthNames, t);
+            }
+
             if (month >= 0)
             {
                 months.Add(month + 1);
                 continue;
             }
 
-            if (Seasons.TryGetValue(t, out var seasonMonths))
+            if (Seasons.TryGetValue(t, out var seasonMonths) || EnglishSeasons.TryGetValue(t, out seasonMonths))
             {
                 months.AddRange(seasonMonths);
                 continue;

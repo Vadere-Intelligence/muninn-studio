@@ -186,7 +186,7 @@ public sealed partial class AppMethods
             top = Moods.Top(mood.Vector, 3).Select(i => new { id = Moods.Ids[i], labelEs = Moods.AdjectiveEs[i], weight = Math.Round(mood.Vector[i], 3) }).ToList(),
             energy = Math.Round(mood.Energy, 3),
             year = mood.MedianYear,
-            phrase = mood.Phrase,
+            phrase = Muninn.Analysis.Music.Reasons.PhraseText(mood.Phrase),
             photos = mood.Photos,
         };
     }

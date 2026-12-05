@@ -11,7 +11,7 @@ import { addCue, editCueText, removeCue, setSubtitles, updateCue } from '@/lib/a
 import { clock } from '@/lib/format';
 import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import { toastError } from '@/lib/errors';
-import { useT } from '@/lib/i18n';
+import { getLocale, useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { SubtitleCue, SubtitlePreset } from '@/lib/types';
@@ -79,7 +79,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
   const generate = async (): Promise<void> => {
     setBusy(true);
     try {
-      const { cues: made } = await rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language: 'es', model }).promise;
+      const { cues: made } = await rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language: getLocale(), model }).promise;
       if (made.length === 0) {
         toast(t('audio.subtitles.nobody'), { description: t('audio.subtitles.nobodyHint') });
       } else {
