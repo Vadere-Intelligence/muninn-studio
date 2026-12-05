@@ -13,6 +13,8 @@ import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, LICEN
 const DRAG_PIXELS = 8;
 /** Same as VideoEraseSettings.DefaultGrow on the server. */
 const DEFAULT_GROW = 18;
+/** Height of the picture area; the picture is as tall as this and as wide as its shape needs (never wider than the dialog), so every pixel of it can be clicked. */
+const STAGE_HEIGHT = 'min(34vh, 380px)';
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const clock = (s: number): string => `${Math.floor(s / 60)}:${(Math.floor(s) % 60).toString().padStart(2, '0')},${Math.floor((s % 1) * 10)}`;
 
@@ -301,11 +303,11 @@ function VideoEraseDialog({ clip, pack, onClose, onDone }: { clip: Clip; pack: b
           <p className="text-sm text-muted-foreground" data-testid="video-erase-hint">
             Elige el momento, haz clic en lo que quieras quitar (con Alt o clic derecho quitas algo de la selección; arrastra para dibujar un recuadro) y pulsa «Marcar este fotograma». Si el seguimiento se equivoca, marca también otro fotograma.
           </p>
-          <div className="relative grid h-[min(34vh,380px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
+          <div style={{ height: STAGE_HEIGHT }} className="relative grid place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
             <div
               ref={picture}
               className="relative touch-none select-none"
-              style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: 'crosshair' }}
+              style={{ aspectRatio: String(aspect), width: `min(100%, calc(${STAGE_HEIGHT} * ${aspect}))`, cursor: 'crosshair' }}
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
