@@ -38,34 +38,35 @@ public static class TextSuggester
         {
             Add("{route}", 1.0, "route");
             Add("{route}{ys}", 0.9, "route-year");
-            Add("Rumbo a {end}", 0.6, "route-end");
-            Add("Viaje a {end}", 0.55, "route-end");
+            Add(PhraseBook.Tpl("route.end"), 0.6, "route-end");
+            Add(PhraseBook.Tpl("route.trip"), 0.55, "route-end");
             if (s.Season is not null && s.Holiday is null)
             {
-                Add("Un {season} {route_}", 0.85, "route-season");
+                Add(PhraseBook.Tpl("route.season"), 0.85, "route-season");
             }
 
             var days = s.SpanDays;
             if (s.First is not null)
             {
-                Add(days <= 5 ? "{N} días {route_}" : days <= 9 ? "Una semana {route_}" : days <= 16 ? "Dos semanas {route_}" : "{Mes} {route_}", 0.8, "route-duration");
+                Add(PhraseBook.Tpl(days <= 5 ? "route.days" : days <= 9 ? "route.week" : days <= 16 ? "route.weeks" : "route.month"), 0.8, "route-duration");
             }
         }
 
         if (s.Holiday is { } holiday)
         {
-            Add(holiday + "{in}{ys}", 1.0, "holiday");
-            Add(holiday + "{ys}", 0.9, "holiday-year");
+            var holidayName = PhraseBook.Holiday(holiday);
+            Add(holidayName + "{in}{ys}", 1.0, "holiday");
+            Add(holidayName + "{ys}", 0.9, "holiday-year");
             if (holiday != "Semana Santa" && (s.AverageFaces >= 1.5 || s.Has("family", 0.2) || s.Has("kids", 0.3) || s.Has("group", 0.3)))
             {
-                Add(holiday + " en familia", 1.05, "holiday-family");
+                Add(PhraseBook.Tpl("holiday.family").Replace("{holiday}", holidayName, StringComparison.Ordinal), 1.05, "holiday-family");
             }
         }
         else if (s.Season is not null)
         {
             Add("{Season}{in}{ys}", 1.0, "season");
             Add("{Season}{in}", 0.85, "season");
-            Add("{Season} de {year}", 0.5, "season");
+            Add(PhraseBook.Tpl("season.year"), 0.5, "season");
         }
 
         if (s.First is not null && !s.IsRoute)
@@ -73,31 +74,31 @@ public static class TextSuggester
             var days = s.SpanDays;
             if (days == 1)
             {
-                Add("Un {wd}{in}", 0.85, "duration");
-                Add("Un día{in}", 0.7, "duration");
+                Add(PhraseBook.Tpl("day.weekday"), 0.85, "duration");
+                Add(PhraseBook.Tpl("day.one"), 0.7, "duration");
             }
             else if (days <= 3)
             {
-                Add(s.HasWeekend ? "Fin de semana{in}" : "Unos días{in}", s.HasWeekend ? 1.0 : 0.6, "duration");
-                Add("{N} días{in}", 0.8, "duration-n");
+                Add(PhraseBook.Tpl(s.HasWeekend ? "weekend" : "fewDays"), s.HasWeekend ? 1.0 : 0.6, "duration");
+                Add(PhraseBook.Tpl("days"), 0.8, "duration-n");
             }
             else if (days <= 5)
             {
-                Add("{N} días{in}", 0.9, "duration");
+                Add(PhraseBook.Tpl("days"), 0.9, "duration");
             }
             else if (days <= 9)
             {
-                Add("Una semana{in}", 0.95, "duration");
+                Add(PhraseBook.Tpl("week"), 0.95, "duration");
             }
             else if (days <= 16)
             {
-                Add("Dos semanas{in}", 0.9, "duration");
+                Add(PhraseBook.Tpl("weeks"), 0.9, "duration");
             }
 
             if (days <= 45)
             {
                 Add("{Mes}{in}", 0.8, "month");
-                Add("{P} · {mes} de {year}", 0.6, "month-place");
+                Add(PhraseBook.Tpl("month.place"), 0.6, "month-place");
             }
 
             Add("{P} · {year}", 0.65, "place-year");
@@ -126,7 +127,7 @@ public static class TextSuggester
         }
 
         Add("{P}, {year}", 0.35, "place-year");
-        Add("Fotos de {year}", 0.2, "year");
+        Add(PhraseBook.Tpl("photos.year"), 0.2, "year");
         return Pick(cands, count, seed, exclude);
     }
 
@@ -162,7 +163,7 @@ public static class TextSuggester
         var cands = new List<Cand>();
         void Add(string template, double weight, string family)
         {
-            var text = Fill(template, s, place, place is null ? string.Empty : " en " + place);
+            var text = Fill(template, s, place, place is null ? string.Empty : PhraseBook.Tpl("in") + place);
             if (text is not null)
             {
                 cands.Add(new Cand(text, weight, family));
@@ -191,7 +192,7 @@ public static class TextSuggester
 
         if (s.Holiday is { } holiday)
         {
-            Add(holiday + "{in}", 0.95, "holiday");
+            Add(PhraseBook.Holiday(holiday) + "{in}", 0.95, "holiday");
         }
 
         return Pick(cands, count, seed, exclude);
@@ -208,7 +209,7 @@ public static class TextSuggester
             var n = 0;
             foreach (var template in templates)
             {
-                var text = Fill(template, s, place, place is null ? string.Empty : " en " + place);
+                var text = Fill(template, s, place, place is null ? string.Empty : PhraseBook.Tpl("in") + place);
                 if (text is not null)
                 {
                     cands.Add(new Cand(text, weight - (0.02 * n++), family));
@@ -236,12 +237,12 @@ public static class TextSuggester
         var posed = Regex.IsMatch(caption, @"\b(posing|standing|sitting|gathered|together|smiling|picture|photo)\b");
         if (photo.Faces >= 3 || (s.Has("group", 0.5) && (posed || caption.Length == 0)))
         {
-            AddAll(place is null ? new[] { "Todos juntos", "Foto de grupo" } : new[] { "Todos juntos en {P}", "Foto de grupo" }, 0.7, "group");
+            AddAll(place is null ? new[] { PhraseBook.Tpl("group.alone"), PhraseBook.Tpl("group.photo") } : new[] { PhraseBook.Tpl("group.place"), PhraseBook.Tpl("group.photo") }, 0.7, "group");
         }
 
         if (s.Has("selfie", 0.5))
         {
-            AddAll(place is null ? new[] { "Un selfi" } : new[] { "Un selfi en {P}" }, 0.65, "selfie");
+            AddAll(place is null ? new[] { PhraseBook.Tpl("selfie.alone") } : new[] { PhraseBook.Tpl("selfie.place") }, 0.65, "selfie");
         }
 
         foreach (var (topic, weight) in Signals.PhotoTopics(photo).OrderByDescending(t => t.Weight))
@@ -272,10 +273,10 @@ public static class TextSuggester
         if (s.IsPair)
         {
             var parts = s.PlaceText.Split(" · ");
-            return $" entre {parts[0]} y {parts[1]}";
+            return PhraseBook.Tpl("between").Replace("{a}", parts[0], StringComparison.Ordinal).Replace("{b}", parts[1], StringComparison.Ordinal);
         }
 
-        return " en " + s.PlaceText;
+        return PhraseBook.Tpl("in") + s.PlaceText;
     }
 
     private static string? Fill(string template, Signals s, string? place, string inPhrase)
@@ -290,16 +291,16 @@ public static class TextSuggester
                 "in" => inPhrase,
                 "ys" => s.YearText is { } y ? " · " + y : string.Empty,
                 "year" => s.YearText,
-                "Part" or "part" => s.Part switch { DayPart.Morning => "mañana", DayPart.Afternoon => "tarde", DayPart.Night => "noche", _ => null },
+                "Part" or "part" => s.Part switch { DayPart.Morning => PhraseBook.Current.Morning, DayPart.Afternoon => PhraseBook.Current.Afternoon, DayPart.Night => PhraseBook.Current.Night, _ => null },
                 "Wd" or "wd" => s.Weekday is { } w ? PhraseBook.Weekdays[(int)w] : null,
                 "Mes" or "mes" => s.First is { } f ? PhraseBook.Months[f.Month - 1] : null,
                 "d" => s.First?.Day.ToString(CultureInfo.InvariantCulture),
                 "N" => s.SpanDays is >= 2 and <= 10 ? PhraseBook.Numbers[s.SpanDays] : null,
-                "Season" or "season" => s.Season,
+                "Season" or "season" => s.Season is null ? null : PhraseBook.Season(s.Season),
                 "end" => s.RouteEnd,
                 "route" => s.IsRoute ? s.PlaceText : null,
                 "route_" => s.IsRoute ? char.ToLowerInvariant(s.PlaceText![0]) + s.PlaceText[1..] : null,
-                "pair" => s.IsPair ? s.PlaceText!.Replace(" · ", " y ", StringComparison.Ordinal) : null,
+                "pair" => s.IsPair ? s.PlaceText!.Replace(" · ", PhraseBook.Tpl("and"), StringComparison.Ordinal) : null,
                 _ => null,
             };
             if (value is null)

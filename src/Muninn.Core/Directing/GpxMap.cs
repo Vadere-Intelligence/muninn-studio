@@ -1,5 +1,6 @@
 using Muninn.Core.Media;
 using Muninn.Core.Model;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -36,7 +37,7 @@ public static class GpxMap
                 }
 
                 placed++;
-                var place = nameOf?.Invoke(at.Lat, at.Lon) ?? new ClipPlace("En ruta", null, null);
+                var place = nameOf?.Invoke(at.Lat, at.Lon) ?? new ClipPlace(Loc.T("core.map.onTheRoad"), null, null);
                 return clip with { Place = place with { Lat = Math.Round(at.Lat, 5), Lon = Math.Round(at.Lon, 5) } };
             }
 

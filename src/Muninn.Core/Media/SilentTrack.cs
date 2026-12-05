@@ -1,3 +1,5 @@
+using Muninn.Core.Localization;
+
 namespace Muninn.Core.Media;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace Muninn.Core.Media;
 /// </summary>
 public static class SilentTrack
 {
-    public const string Title = "Sin música";
+    public static string Title => Loc.T("core.silent.title");
     private const string Prefix = "muninn-silence-";
 
     public static string PathFor(int seconds, string cacheDir)

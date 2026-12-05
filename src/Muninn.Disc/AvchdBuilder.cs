@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -84,8 +85,8 @@ public static class AvchdBuilder
         var problems = new List<string>();
         var warnings = new List<string>
         {
-            "AVCHD no tiene menús: el reproductor enseña su propia lista de películas y los capítulos se saltan con el mando.",
-            "Solo lleva la pista «Con música». No se ha probado en un reproductor AVCHD real.",
+            Loc.T("disc.avchd.noMenus"),
+            Loc.T("disc.avchd.musicTrackOnly"),
         };
         if (plan.Warning is not null)
         {
@@ -121,13 +122,13 @@ public static class AvchdBuilder
         }
         else
         {
-            var iso = FindIsoTool() ?? throw new FileNotFoundException("Hace falta genisoimage o xorriso para crear la imagen (en Arch: sudo pacman -S cdrtools).");
+            var iso = FindIsoTool() ?? throw new FileNotFoundException(Loc.T("disc.avchd.isoToolMissing"));
             var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
             var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
             var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
             if (isXorriso)
             {
-                warnings.Add("La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.");
+                warnings.Add(Loc.T("disc.avchd.xorrisoNoUdf"));
             }
 
             var args = IsoArgs(iso, limited, volume, isoPath, folder);
@@ -139,7 +140,7 @@ public static class AvchdBuilder
         if (new FileInfo(isoPath).Length < folderBytes)
         {
             File.Delete(isoPath);
-            throw new InvalidOperationException("La imagen del disco ha salido más pequeña que sus archivos: la herramienta ha dejado fuera alguno (por ejemplo, un vídeo de más de 4 GB). No se ha guardado.");
+            throw new InvalidOperationException(Loc.T("disc.image.tooSmall"));
         }
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");

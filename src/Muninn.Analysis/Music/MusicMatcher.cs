@@ -1,4 +1,5 @@
 using Muninn.Core.Audio;
+using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Music;
 
@@ -296,7 +297,38 @@ public static class MusicMatcher
 /// <summary>The one short Spanish line that says why a song goes with the photos.</summary>
 public static class Reasons
 {
-    /// <summary>«Tranquila y nostálgica, como tus fotos de 1998».</summary>
+    private static readonly Dictionary<string, string> PhraseSlugs = new(StringComparer.Ordinal)
+    {
+        ["de paisajes tranquilos"] = "calmLandscapes",
+        ["de naturaleza"] = "nature",
+        ["de nieve"] = "snow",
+        ["de playa y verano"] = "beach",
+        ["de familia"] = "family",
+        ["de comidas"] = "meals",
+        ["antiguas"] = "old",
+        ["antiguas de familia"] = "oldFamily",
+        ["de paisajes"] = "landscapes",
+        ["de aventura"] = "adventure",
+        ["de viaje"] = "travel",
+        ["de ciudad"] = "city",
+        ["de deporte"] = "sport",
+        ["de boda"] = "wedding",
+        ["de pareja"] = "couple",
+        ["de niños"] = "children",
+        ["de bebés"] = "babies",
+        ["de mascotas"] = "pets",
+        ["de cumpleaños"] = "birthday",
+        ["de fiesta"] = "party",
+        ["de Navidad"] = "christmas",
+    };
+
+    /// <summary>The mood phrase (kept as a Spanish key such as «de playa y verano») in the current language ("beach and summer" in English).</summary>
+    public static string PhraseText(string phrase)
+    {
+        return PhraseSlugs.TryGetValue(phrase, out var slug) ? Loc.T("analysis.mood.phrase." + slug) : phrase;
+    }
+
+    /// <summary>«Tranquila y nostálgica, como tus fotos de 1998» / "Calm and nostalgic, like your photos from 1998".</summary>
     public static string Explain(MoodProfile film, SongProfile song, int? currentYear = null)
     {
         var shared = Enumerable.Range(0, Moods.Count)
@@ -309,21 +341,22 @@ public static class Reasons
             shared.Add(Moods.Top(song.Mood, 1)[0]);
         }
 
-        var words = string.Join(" y ", shared.Select(m => Moods.AdjectiveEs[m]));
+        var adjectives = shared.Select(m => Loc.T("analysis.mood.adjective." + Moods.Ids[m])).ToList();
+        var words = adjectives.Count == 1 ? adjectives[0] : Loc.T("core.list.and", ("a", adjectives[0]), ("b", adjectives[1]));
         var head = char.ToUpperInvariant(words[0]) + words[1..];
         var year = currentYear ?? DateTime.Now.Year;
         string tail;
         if (film.MedianYear is { } y && year - y >= 12 && film.Vector[Moods.Index("nostalgic")] >= 0.2 && shared.Contains(Moods.Index("nostalgic")))
         {
-            tail = $"como tus fotos de {y}";
+            tail = Loc.T("analysis.mood.tailYear", ("year", y));
         }
         else if (film.Phrase is { } phrase)
         {
-            tail = $"como tus fotos {phrase}";
+            tail = Loc.T("analysis.mood.tailPhrase", ("phrase", PhraseText(phrase)));
         }
         else
         {
-            tail = "como tus fotos";
+            tail = Loc.T("analysis.mood.tail");
         }
 
         return $"{head}, {tail}";

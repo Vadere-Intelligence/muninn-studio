@@ -5,7 +5,7 @@ namespace Muninn.Disc.Burning;
 /// <summary>Burning on this system is not implemented (yet). Muninn.Server turns it into the catalogue error <c>disc-burning-unavailable</c>.</summary>
 public sealed class DiscBurningUnavailableException : NotSupportedException
 {
-    public const string DefaultMessage = "La grabación de discos aún no está disponible en este sistema. Puedes crear la imagen del disco y grabarla con otro programa.";
+    public static string DefaultMessage => Muninn.Core.Localization.Loc.T("disc.burn.unavailable");
 
     public DiscBurningUnavailableException(string? message = null)
         : base(message ?? DefaultMessage)

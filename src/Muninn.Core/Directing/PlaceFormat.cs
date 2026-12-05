@@ -1,3 +1,5 @@
+using Muninn.Core.Localization;
+
 namespace Muninn.Core.Directing;
 
 /// <summary>
@@ -22,13 +24,28 @@ public static class PlaceFormat
         ["Central Macedonia"] = "Macedonia Central", ["Attica"] = "Ática", ["South Holland"] = "Holanda Meridional", ["North Holland"] = "Holanda Septentrional",
         ["Lisbon"] = "Lisboa", ["Algarve"] = "Algarve", ["Bohemia"] = "Bohemia", ["Mexico City"] = "Ciudad de México", ["Federal District"] = "Distrito Federal",
         ["State of New York"] = "Nueva York", ["New York"] = "Nueva York", ["California"] = "California", ["Florida"] = "Florida", ["Texas"] = "Texas",
-        ["Zulia"] = "Zulia", ["Andalucia"] = "Andalucía", ["Catalunya"] = "Cataluña", ["Euskadi"] = "País Vasco", ["Illes Balears"] = "Islas Baleares",
+        ["Zulia"] = "Zulia", ["Andalucia"] = "Andalucía", ["Catalunya"] = "Cataluña", ["Euskadi"] = "País Vasco", ["Illes Balears"] = "Balearic Islands",
     };
 
-    /// <summary>Region in Spanish (the given name when there is no translation).</summary>
+    /// <summary>The English form of region names the geocoder (or a person) gives in another spelling.</summary>
+    private static readonly Dictionary<string, string> EnglishRegions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Catalunya"] = "Catalonia", ["Cataluña"] = "Catalonia", ["Euskadi"] = "Basque Country", ["País Vasco"] = "Basque Country", ["Illes Balears"] = "Balearic Islands",
+        ["Andalucia"] = "Andalusia", ["Andalucía"] = "Andalusia", ["Principality of Asturias"] = "Asturias", ["State of New York"] = "New York",
+        ["Community of Madrid"] = "Madrid", ["Region of Murcia"] = "Murcia", ["Castille and León"] = "Castile and León", ["Valencian Community"] = "Valencia",
+        ["Federal District"] = "Federal District", ["Île-de-France"] = "Île-de-France",
+    };
+
+    /// <summary>Region in the current language: Spanish names for Spanish, the geocoder's English name for English (the given name when there is no translation).</summary>
     public static string Region(string region)
     {
-        return Regions.TryGetValue(region.Trim(), out var spanish) ? spanish : region.Trim();
+        var name = region.Trim();
+        if (Loc.IsEnglish)
+        {
+            return EnglishRegions.TryGetValue(name, out var english) ? english : name;
+        }
+
+        return Regions.TryGetValue(name, out var spanish) ? spanish : name;
     }
 
     /// <summary>

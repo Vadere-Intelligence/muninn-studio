@@ -82,7 +82,7 @@ public static class AudioCommands
                 Text = parse.GetValue(text),
                 Voice = spoken.Voice,
                 Enhance = parse.GetValue(effects) ? AudioFx.VoiceClear : null,
-                Label = "Voz en off",
+                Label = Muninn.Core.Localization.Loc.T("core.voiceover.label"),
             };
             var audio = film.Tracks.Audio.Where(t => t.Id != track.Id).Append(track with { Clips = track.Clips.Append(clip).ToList() }).ToList();
             var result = loaded with { Films = loaded.Films.Select((f, i) => i == 0 ? f with { Tracks = f.Tracks with { Audio = audio } } : f).ToList() };

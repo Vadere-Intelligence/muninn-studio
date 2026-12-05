@@ -1,6 +1,7 @@
 using Muninn.Core.Beats;
 using Muninn.Core.Model;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -329,7 +330,7 @@ public static class Retimer
             // A title already used by an earlier chapter becomes "Parte N", unless nothing moved (the chapter keeps its own place and title).
             if (title is null || (!used.Add(title) && winner != k))
             {
-                title = $"Parte {k + 1}";
+                title = Loc.T("core.chapter.part", ("n", k + 1));
                 used.Add(title);
             }
 

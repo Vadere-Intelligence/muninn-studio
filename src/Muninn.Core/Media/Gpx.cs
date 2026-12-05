@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Media;
 
@@ -60,13 +61,13 @@ public static class Gpx
         }
         catch (System.Xml.XmlException ex)
         {
-            throw new InvalidDataException("Este archivo no es un GPX válido: " + ex.Message, ex);
+            throw new InvalidDataException(Loc.T("core.gpx.invalid", ("detail", ex.Message)), ex);
         }
 
         var root = doc.Root;
         if (root is null || !string.Equals(root.Name.LocalName, "gpx", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Este archivo no es un GPX.");
+            throw new InvalidDataException(Loc.T("core.gpx.notGpx"));
         }
 
         var name = root.Descendants().FirstOrDefault(e => e.Name.LocalName == "trk")?.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value.Trim();
@@ -98,7 +99,7 @@ public static class Gpx
 
         if (points.Count < 2)
         {
-            throw new InvalidDataException("El GPX no tiene un recorrido (necesita al menos dos puntos).");
+            throw new InvalidDataException(Loc.T("core.gpx.noRoute"));
         }
 
         return new GpxTrack(string.IsNullOrWhiteSpace(name) ? null : name, points);

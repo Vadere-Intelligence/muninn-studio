@@ -5,6 +5,7 @@ using Muninn.Core.Directing;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using CoreBeats = Muninn.Core.Beats;
+using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Integration;
 
@@ -171,7 +172,7 @@ public static class AutoMontage
         }
 
         progress?.Invoke(new MontageProgress("directing", 0, 1, null));
-        var name = string.IsNullOrWhiteSpace(request.Name) ? "Mi película" : request.Name!;
+        var name = string.IsNullOrWhiteSpace(request.Name) ? Loc.T("analysis.project.defaultName") : request.Name!;
         var options = new DirectorOptions
         {
             Timing = request.Timing ?? new Timing(),

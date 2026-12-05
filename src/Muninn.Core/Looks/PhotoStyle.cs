@@ -1,6 +1,7 @@
 using System.Globalization;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Looks;
 
@@ -10,13 +11,13 @@ public sealed record ArtStyle(string Id, string Label, string Hint, string Model
 /// <summary>The styles Muninn can paint (fast neural style transfer, ONNX model zoo, BSD-3-Clause).</summary>
 public static class ArtStyles
 {
-    public static readonly IReadOnlyList<ArtStyle> All = new[]
+    public static IReadOnlyList<ArtStyle> All => new[]
     {
-        new ArtStyle("mosaic", "Mosaico", "Teselas de colores, como un vitral", "style_mosaic.onnx"),
-        new ArtStyle("candy", "Caramelo", "Colores vivos y dulces", "style_candy.onnx"),
-        new ArtStyle("udnie", "Abstracto", "Trazos y formas pintadas", "style_udnie.onnx"),
-        new ArtStyle("rain-princess", "Princesa de la lluvia", "Óleo suave de tonos azules", "style_rain_princess.onnx"),
-        new ArtStyle("pointilism", "Puntillismo", "Miles de puntitos de color", "style_pointilism.onnx"),
+        new ArtStyle("mosaic", Loc.T("core.style.mosaic.label"), Loc.T("core.style.mosaic.hint"), "style_mosaic.onnx"),
+        new ArtStyle("candy", Loc.T("core.style.candy.label"), Loc.T("core.style.candy.hint"), "style_candy.onnx"),
+        new ArtStyle("udnie", Loc.T("core.style.udnie.label"), Loc.T("core.style.udnie.hint"), "style_udnie.onnx"),
+        new ArtStyle("rain-princess", Loc.T("core.style.rainPrincess.label"), Loc.T("core.style.rainPrincess.hint"), "style_rain_princess.onnx"),
+        new ArtStyle("pointilism", Loc.T("core.style.pointilism.label"), Loc.T("core.style.pointilism.hint"), "style_pointilism.onnx"),
     };
 
     public static ArtStyle? Find(string? id)

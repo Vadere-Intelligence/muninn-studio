@@ -2,6 +2,7 @@ using System.Text.Json;
 using Muninn.Core.Audio;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Media;
 
@@ -66,7 +67,7 @@ public static class PanoramaStitcher
     {
         if (!Available)
         {
-            return new StitchResult(false, 0, 0, "Falta OpenCV (stitch-env).");
+            return new StitchResult(false, 0, 0, Loc.T("core.panorama.noOpenCv"));
         }
 
         var args = new List<string> { Script()!, "stitch" };
@@ -83,6 +84,6 @@ public static class PanoramaStitcher
         var root = json.RootElement;
         return root.GetProperty("ok").GetBoolean()
             ? new StitchResult(true, root.GetProperty("width").GetInt32(), root.GetProperty("height").GetInt32(), null)
-            : new StitchResult(false, 0, 0, root.TryGetProperty("error", out var e) ? e.GetString() : "No se han podido unir.");
+            : new StitchResult(false, 0, 0, root.TryGetProperty("error", out var e) ? e.GetString() : Loc.T("core.panorama.failed"));
     }
 }

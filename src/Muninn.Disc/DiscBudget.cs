@@ -1,4 +1,5 @@
 using System.Globalization;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -154,14 +155,14 @@ public static class DiscBudget
         {
             var mbps = Math.Round(budget / 1000.0).ToString("0", CultureInfo.InvariantCulture);
             warning = fits
-                ? $"Para que quepa en un {media.Name} de {media.UsableBytes / 1_000_000_000:F0} GB se baja un poco la calidad (media {mbps} Mb/s)."
-                : $"No cabe en un {media.Name} de {media.UsableBytes / 1_000_000_000:F0} GB: la calidad quedaría demasiado baja (media {mbps} Mb/s).";
+                ? Loc.T("disc.budget.reduced", ("media", media.Name), ("size", (media.UsableBytes / 1_000_000_000).ToString("F0", CultureInfo.InvariantCulture)), ("mbps", mbps))
+                : Loc.T("disc.budget.tooBig", ("media", media.Name), ("size", (media.UsableBytes / 1_000_000_000).ToString("F0", CultureInfo.InvariantCulture)), ("mbps", mbps));
             if (budget < StrongReductionKbps(format) || !fits)
             {
                 suggestion = all.Where(m => m.UsableBytes > media.UsableBytes).FirstOrDefault(m => BudgetKbps(format, m, films) > budget);
                 if (suggestion is not null)
                 {
-                    warning += $" Con un {suggestion.Name} se vería mejor.";
+                    warning += Loc.T("disc.budget.suggest", ("media", suggestion.Name));
                 }
             }
         }
@@ -194,7 +195,6 @@ public sealed class DiscDoesNotFitException : Exception
     public DiscMedia Media { get; }
 
     /// <summary>The sentence for people.</summary>
-    public string PersonMessage => string.Create(Spanish, $"Las películas ocupan unos {Bytes / 1_000_000_000.0:F1} GB y en un {Media.Name} caben unos {Media.UsableBytes / 1_000_000_000.0:F0} GB. Elige un disco más grande o quita alguna película.");
+    public string PersonMessage => Loc.T("disc.budget.person", ("size", (Bytes / 1_000_000_000.0).ToString("F1", Loc.Culture)), ("media", Media.Name), ("capacity", (Media.UsableBytes / 1_000_000_000.0).ToString("F0", Loc.Culture)));
 
-    private static readonly CultureInfo Spanish = new("es-ES");
 }

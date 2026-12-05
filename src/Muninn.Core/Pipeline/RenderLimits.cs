@@ -1,6 +1,7 @@
 using System.Globalization;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Pipeline;
 
@@ -45,50 +46,50 @@ public static class RenderLimits
         var big = Math.Max(width, height) > H264MaxWidth;
         if (big && !hevc)
         {
-            problems.Add("El 8K necesita HEVC: H.264 no llega a tanta resolución.");
+            problems.Add(Loc.T("core.limits.8kNeedsHevc"));
         }
 
         if (hdr && !hevc)
         {
-            problems.Add("El HDR10 necesita HEVC.");
+            problems.Add(Loc.T("core.limits.hdrNeedsHevc"));
         }
 
         if (hdr && !HdrFormat(format))
         {
-            problems.Add("El HDR10 se guarda en MP4, MKV o MOV.");
+            problems.Add(Loc.T("core.limits.hdrContainer"));
         }
 
         var needs = Needs(width, height, hdr);
         var ram = freeRamGb ?? FreeRamGb();
         if (big && ram < needs.Ram)
         {
-            problems.Add(string.Format(CultureInfo.InvariantCulture, "Para este tamaño hacen falta unos {0:0.#} GB de memoria libres y ahora hay {1:0.#} GB. Cierra otros programas o baja el tamaño.", needs.Ram, ram));
+            problems.Add(Loc.T("core.limits.ram", ("need", needs.Ram.ToString("0.#", CultureInfo.InvariantCulture)), ("have", ram.ToString("0.#", CultureInfo.InvariantCulture))));
         }
 
         double? gpu = freeGpuGb ?? FreeGpuGb();
         if (big && hardware is not null && gpu is { } g && g < needs.Gpu)
         {
-            problems.Add(string.Format(CultureInfo.InvariantCulture, "La tarjeta gráfica necesita unos {0:0.#} GB libres para este tamaño y ahora tiene {1:0.#} GB.", needs.Gpu, g));
+            problems.Add(Loc.T("core.limits.gpuMemory", ("need", needs.Gpu.ToString("0.#", CultureInfo.InvariantCulture)), ("have", g.ToString("0.#", CultureInfo.InvariantCulture))));
         }
 
         if (big && hardware is null && hevc)
         {
-            warnings.Add("Sin tarjeta gráfica compatible el 8K se codifica con el procesador y tarda mucho.");
+            warnings.Add(Loc.T("core.limits.8kSoftware"));
         }
 
         if (hdr && hardware is not null)
         {
-            warnings.Add("Con la tarjeta gráfica el vídeo queda marcado como HDR10 (BT.2020 y PQ) pero sin los datos de brillo del máster; con el procesador los lleva.");
+            warnings.Add(Loc.T("core.limits.hdrHardware"));
         }
 
         if (hdr)
         {
-            warnings.Add("Las fotos y vídeos se han ajustado en SDR: el HDR10 los coloca bien en el brillo del televisor, pero no añade más luz que la que ya tenían.");
+            warnings.Add(Loc.T("core.limits.hdrSdrSource"));
         }
 
         if (big && hardware is not null && encoderAccepts is not null && problems.Count == 0 && !encoderAccepts(hardware, codec, width, height))
         {
-            warnings.Add("La tarjeta gráfica no admite este tamaño: se usará el procesador.");
+            warnings.Add(Loc.T("core.limits.gpuSize"));
             hardware = null;
         }
 

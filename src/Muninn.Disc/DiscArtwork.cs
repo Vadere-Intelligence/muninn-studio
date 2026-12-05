@@ -1,4 +1,5 @@
 using SkiaSharp;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -358,7 +359,7 @@ public static class DiscArtwork
                 y += 5.2f;
             }
 
-            canvas.DrawText("Hecho con Muninn", 15, (float)back.Bottom - 8, SKTextAlign.Left, line, number);
+            canvas.DrawText(Loc.T("disc.artwork.madeWith"), 15, (float)back.Bottom - 8, SKTextAlign.Left, line, number);
         }
 
         // Fold marks.

@@ -1,4 +1,5 @@
 using Muninn.Core.Model;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -130,7 +131,7 @@ public static class ProjectEditor
         var outputRatio = (double)output.Width / output.Height;
         var panorama = isVideo ? PanoramaModes.Off : Panoramas.Detect(media.Path, media.Width, media.Height);
         var fit = isVideo ? (Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur) : Panoramas.FitFor(media.Width, media.Height, output, panorama);
-        var why = new List<string> { "Añadida por ti" };
+        var why = new List<string> { Loc.T("core.editor.addedByYou") };
         var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why, panorama);
         if (isVideo && media.HasAudio)
         {
@@ -218,74 +219,74 @@ public static class ExcludedReasons
         var r = reason.Trim();
         if (r == RemovedByUser)
         {
-            return new Described("removed", "La quitaste tú", null);
+            return new Described("removed", Loc.T("core.reason.removed"), null);
         }
 
         if (r == Stitched)
         {
-            return new Described("stitched", "Unida en una panorámica", null);
+            return new Described("stitched", Loc.T("core.reason.stitched"), null);
         }
 
         // files that could not be used at all (see UnusableMediaException and AutoMontage)
         switch (r)
         {
             case "unreadable":
-                return new Described("damaged", "No se puede leer: está dañado o no es una foto ni un vídeo", null);
+                return new Described("damaged", Loc.T("core.reason.unreadable"), null);
             case "empty-file":
-                return new Described("damaged", "El archivo está vacío", null);
+                return new Described("damaged", Loc.T("core.reason.emptyFile"), null);
             case "audio-only":
-                return new Described("audio-only", "Solo tiene sonido: puedes añadirlo como canción", null);
+                return new Described("audio-only", Loc.T("core.reason.audioOnly"), null);
             case "too-short":
-                return new Described("short", "Dura demasiado poco", null);
+                return new Described("short", Loc.T("core.reason.tooShort"), null);
             case "missing":
-                return new Described("missing", "Ya no está en la carpeta", null);
+                return new Described("missing", Loc.T("core.reason.missing"), null);
             case LivePhoto:
-                return new Described("live-photo", "Es el vídeo de una Live Photo: se usa la foto", null);
+                return new Described("live-photo", Loc.T("core.reason.livePhoto"), null);
         }
 
         if (r.StartsWith("excluded: looks like", StringComparison.Ordinal))
         {
             if (r.Contains("screenshot", StringComparison.Ordinal))
             {
-                return new Described("screenshot", "Es una captura de pantalla", null);
+                return new Described("screenshot", Loc.T("core.reason.screenshot"), null);
             }
 
             if (r.Contains("document", StringComparison.Ordinal))
             {
-                return new Described("document", "Parece un documento", null);
+                return new Described("document", Loc.T("core.reason.document"), null);
             }
 
             if (r.Contains("meme", StringComparison.Ordinal))
             {
-                return new Described("meme", "Parece un meme", null);
+                return new Described("meme", Loc.T("core.reason.meme"), null);
             }
 
-            return new Described("blank", "Está casi en blanco", null);
+            return new Described("blank", Loc.T("core.reason.blank"), null);
         }
 
         if (r.StartsWith("excluded: damaged", StringComparison.Ordinal))
         {
-            return new Described("damaged", "Está dañada o incompleta", null);
+            return new Described("damaged", Loc.T("core.reason.damaged"), null);
         }
 
         if (r.StartsWith("excluded: blurry", StringComparison.Ordinal))
         {
-            return new Described("blurry", "Está desenfocada", null);
+            return new Described("blurry", Loc.T("core.reason.blurry"), null);
         }
 
         if (r.StartsWith("excluded: too dark", StringComparison.Ordinal))
         {
-            return new Described("dark", "Está demasiado oscura", null);
+            return new Described("dark", Loc.T("core.reason.dark"), null);
         }
 
         if (r.StartsWith("excluded: blown highlights", StringComparison.Ordinal))
         {
-            return new Described("bright", "Tiene zonas quemadas por la luz", null);
+            return new Described("bright", Loc.T("core.reason.bright"), null);
         }
 
         if (r.StartsWith("excluded: poor exposure", StringComparison.Ordinal))
         {
-            return new Described("exposure", "Tiene mala exposición", null);
+            return new Described("exposure", Loc.T("core.reason.exposure"), null);
         }
 
         if (r.StartsWith("excluded: ", StringComparison.Ordinal) && r.Contains(" of ", StringComparison.Ordinal))
@@ -294,15 +295,15 @@ public static class ExcludedReasons
             var after = r[(r.IndexOf(" of ", StringComparison.Ordinal) + 4)..];
             var name = after.Contains(" (", StringComparison.Ordinal) ? after[..after.IndexOf(" (", StringComparison.Ordinal)] : after;
             return kind == "burst"
-                ? new Described("burst", "Es de una ráfaga y hay otra mejor", name)
-                : new Described("duplicate", "Es casi igual que otra foto que sí está", name);
+                ? new Described("burst", Loc.T("core.reason.burst"), name)
+                : new Described("duplicate", Loc.T("core.reason.duplicate"), name);
         }
 
         if (r.StartsWith("dropped to fit", StringComparison.Ordinal))
         {
-            return new Described("low-score", "Era de las menos buenas y no cabía en la música", null);
+            return new Described("low-score", Loc.T("core.reason.lowScore"), null);
         }
 
-        return new Described("other", "Muninn la ha descartado por su calidad", null);
+        return new Described("other", Loc.T("core.reason.other"), null);
     }
 }

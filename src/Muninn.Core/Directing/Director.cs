@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Muninn.Core.Beats;
 using Muninn.Core.Model;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -384,7 +385,7 @@ public static partial class Director
 
             var songPaths = slots.Where(sl => sl.Song == i).Select(sl => sl.Media.Path).Distinct(StringComparer.Ordinal).ToList();
             var described = ChapterTitles.Describe(songPaths.Select(path => insights?.Meta(path)).OfType<ChapterMeta>().ToList());
-            chapters.Add(new Chapter(described ?? $"Parte {i + 1}", Round(starts[i]), songList[i].File));
+            chapters.Add(new Chapter(described ?? Loc.T("core.chapter.part", ("n", i + 1)), Round(starts[i]), songList[i].File));
         }
 
         // Chapter rule: several songs = one chapter per song; a single song = the analysis' suggested chapters

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Audio;
 
@@ -28,11 +29,11 @@ public interface ISpeechSynthesizer
 public sealed class PiperSynthesizer : ISpeechSynthesizer
 {
     /// <summary>Catalogue of the voices Muninn knows. A voice shows up only when its model file is installed.</summary>
-    public static readonly VoiceInfo[] Catalogue =
+    public static VoiceInfo[] Catalogue => new VoiceInfo[]
     {
         new("davefx", "Mateo", "hombre", "es_ES-davefx-medium.onnx", null, "CC0", null),
-        new("sharvard-0", "Daniel", "hombre", "es_ES-sharvard-medium.onnx", 0, "CC BY 3.0", "Voz «Sharvard» (Universidad de Edimburgo), licencia CC BY 3.0"),
-        new("sharvard-1", "Lucía", "mujer", "es_ES-sharvard-medium.onnx", 1, "CC BY 3.0", "Voz «Sharvard» (Universidad de Edimburgo), licencia CC BY 3.0"),
+        new("sharvard-0", "Daniel", "hombre", "es_ES-sharvard-medium.onnx", 0, "CC BY 3.0", Loc.T("core.speech.sharvard")),
+        new("sharvard-1", "Lucía", "mujer", "es_ES-sharvard-medium.onnx", 1, "CC BY 3.0", Loc.T("core.speech.sharvard")),
     };
 
     private readonly string? _executable;

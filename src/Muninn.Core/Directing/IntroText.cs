@@ -1,16 +1,25 @@
 using Muninn.Core.Model;
 using System.Globalization;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
 /// <summary>Spanish text of the opening slide: the town (most frequent place of the film) and the date (real capture dates only).</summary>
 public static class IntroText
 {
-    private static readonly string[] Months =
+    private static readonly string[] MonthsEs =
     {
         "enero", "febrero", "marzo", "abril", "mayo", "junio",
         "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
     };
+
+    private static readonly string[] MonthsEn =
+    {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    };
+
+    private static string[] Months => Loc.IsEnglish ? MonthsEn : MonthsEs;
 
     /// <summary>
     /// Place line from the places of the selected media, in film order. The most frequent town wins when it has half or more
@@ -58,7 +67,17 @@ public static class IntroText
     /// <summary>The places of the film are further apart than this: it is a trip with a route, not a stay.</summary>
     public const double RouteKm = 150;
 
-    private static readonly Dictionary<string, string> Countries = new(StringComparer.OrdinalIgnoreCase)
+    private static Dictionary<string, string> Countries => Loc.IsEnglish ? CountriesEn : CountriesEs;
+
+    private static readonly Dictionary<string, string> CountriesEn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ES"] = "Spain", ["PT"] = "Portugal", ["FR"] = "France", ["IT"] = "Italy", ["DE"] = "Germany", ["GB"] = "United Kingdom", ["UK"] = "United Kingdom",
+        ["US"] = "United States", ["MX"] = "Mexico", ["AR"] = "Argentina", ["CO"] = "Colombia", ["VE"] = "Venezuela", ["CL"] = "Chile", ["PE"] = "Peru",
+        ["NL"] = "Netherlands", ["BE"] = "Belgium", ["CH"] = "Switzerland", ["AT"] = "Austria", ["GR"] = "Greece", ["MA"] = "Morocco", ["JP"] = "Japan",
+        ["IE"] = "Ireland", ["CZ"] = "Czechia", ["PL"] = "Poland", ["HR"] = "Croatia", ["TR"] = "Turkey", ["BR"] = "Brazil", ["CU"] = "Cuba",
+    };
+
+    private static readonly Dictionary<string, string> CountriesEs = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ES"] = "España", ["PT"] = "Portugal", ["FR"] = "Francia", ["IT"] = "Italia", ["DE"] = "Alemania", ["GB"] = "Reino Unido", ["UK"] = "Reino Unido",
         ["US"] = "Estados Unidos", ["MX"] = "México", ["AR"] = "Argentina", ["CO"] = "Colombia", ["VE"] = "Venezuela", ["CL"] = "Chile", ["PE"] = "Perú",
@@ -66,7 +85,7 @@ public static class IntroText
         ["IE"] = "Irlanda", ["CZ"] = "Chequia", ["PL"] = "Polonia", ["HR"] = "Croacia", ["TR"] = "Turquía", ["BR"] = "Brasil", ["CU"] = "Cuba",
     };
 
-    /// <summary>Spanish name of a country from its ISO code, or null when it is not in the short list.</summary>
+    /// <summary>Name of a country (in the current language) from its ISO code, or null when it is not in the short list.</summary>
     public static string? CountryName(string code)
     {
         return Countries.TryGetValue(code, out var name) ? name : null;
@@ -106,7 +125,7 @@ public static class IntroText
         var apart = MapPlanner.DistanceKm(first.Lat!.Value, first.Lon!.Value, last.Lat!.Value, last.Lon!.Value);
         if (apart > spread * 0.35 && !string.Equals(first.Place.Name, last.Place.Name, StringComparison.OrdinalIgnoreCase))
         {
-            return $"De {first.Place.Name} a {last.Place.Name}";
+            return Loc.T("core.intro.route", ("from", first.Place.Name), ("to", last.Place.Name));
         }
 
         // A loop: say the region when most places are in it, else the country when they all share it.
@@ -173,12 +192,12 @@ public static class IntroText
 
         if (first.Year == last.Year && first.Month == last.Month)
         {
-            return $"{first.Day.ToString(inv)}–{last.Day.ToString(inv)} de {Months[first.Month - 1]} de {first.Year.ToString(inv)}";
+            return Loc.T("core.date.sameMonth", ("from", first.Day.ToString(inv)), ("to", last.Day.ToString(inv)), ("month", Months[first.Month - 1]), ("year", first.Year.ToString(inv)));
         }
 
         if (first.Year == last.Year)
         {
-            return $"{first.Day.ToString(inv)} de {Months[first.Month - 1]} – {Full(last)}";
+            return Loc.T("core.date.sameYear", ("day", first.Day.ToString(inv)), ("month", Months[first.Month - 1]), ("end", Full(last)));
         }
 
         if ((last - first).TotalDays <= 45)
@@ -189,14 +208,41 @@ public static class IntroText
         var months = ((last.Year - first.Year) * 12) + last.Month - first.Month;
         if (months <= 24)
         {
-            return $"{Months[first.Month - 1]} de {first.Year.ToString(inv)} – {Months[last.Month - 1]} de {last.Year.ToString(inv)}";
+            return MonthYear(first) + " – " + MonthYear(last);
         }
 
         return $"{first.Year.ToString(inv)}–{last.Year.ToString(inv)}";
     }
 
+    private static string MonthYear(DateTime d)
+    {
+        return Loc.T("core.date.monthYear", ("month", Months[d.Month - 1]), ("year", d.Year.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The destination of a route line ("Sonoma" in "De Aveiro a Sonoma" / "From Aveiro to Sonoma"), or null when the text is not one.</summary>
+    public static string? RouteEnd(string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        var probe = Loc.T("core.intro.route", ("from", "\u0001"), ("to", "\u0002"));
+        var from = probe.IndexOf('\u0001', StringComparison.Ordinal);
+        var to = probe.IndexOf('\u0002', StringComparison.Ordinal);
+        var prefix = probe[..from];
+        var middle = probe[(from + 1)..to];
+        if (!text.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var at = text.LastIndexOf(middle, StringComparison.Ordinal);
+        return at < prefix.Length ? null : text[(at + middle.Length)..];
+    }
+
     private static string Full(DateTime d)
     {
-        return $"{d.Day.ToString(CultureInfo.InvariantCulture)} de {Months[d.Month - 1]} de {d.Year.ToString(CultureInfo.InvariantCulture)}";
+        return Loc.T("core.date.full", ("day", d.Day.ToString(CultureInfo.InvariantCulture)), ("month", Months[d.Month - 1]), ("year", d.Year.ToString(CultureInfo.InvariantCulture)));
     }
 }

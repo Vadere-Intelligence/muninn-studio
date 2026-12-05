@@ -23,6 +23,7 @@ public static class BannedWords
     {
         "inolvidable", "mágic", "magia", "momentos únicos", "momento único", "especial", "increíble", "maravillos", "ensueño", "paraíso",
         "para siempre", "huella", "recuerdos", "aventura", "experiencia", "descubre", "disfruta", "rincón de ensueño", "eterno", "sueño",
+        "unforgettable", "magic", "amazing", "incredible", "paradise", "special moments", "forever", "memories", "adventure", "experience", "discover", "enjoy", "dream", "eternal",
     };
 
     public static bool Contains(string text)

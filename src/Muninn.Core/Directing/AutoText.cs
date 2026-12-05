@@ -1,6 +1,7 @@
 using System.Globalization;
 using Muninn.Core.Model;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -98,7 +99,7 @@ public static class AutoText
         var template = templates.Find(film.AutoText.CaptionTemplate) ?? templates.Find("lower-third-classic");
         var twoLines = template is not null && template.Item.ContainsKey("secondary");
         var starts = TimelineResolver.ClipStarts(film);
-        var chapters = film.Chapters.Count > 0 ? film.Chapters.OrderBy(c => c.Time).ToList() : new List<Chapter> { new("Inicio", 0) };
+        var chapters = film.Chapters.Count > 0 ? film.Chapters.OrderBy(c => c.Time).ToList() : new List<Chapter> { new(Loc.T("core.chapter.start"), 0) };
         var intro = film.Intro is { Active: true } i ? i : null;
         for (var c = 0; c < chapters.Count; c++)
         {
@@ -193,7 +194,7 @@ public static class AutoText
             if (songs.Count > 0)
             {
                 lines.Add(string.Empty);
-                lines.Add("# Música");
+                lines.Add(Loc.T("core.credits.music"));
                 lines.AddRange(songs.Select(s => string.IsNullOrWhiteSpace(s.Artist) ? s.Title! : $"{s.Title} · {s.Artist}"));
             }
         }
@@ -203,7 +204,7 @@ public static class AutoText
         if (attributions.Count > 0)
         {
             lines.Add(string.Empty);
-            lines.Add("# Música y sonidos con licencia");
+            lines.Add(Loc.T("core.credits.licensed"));
             lines.AddRange(attributions);
         }
 

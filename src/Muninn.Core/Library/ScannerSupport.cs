@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Library;
 
@@ -55,7 +56,7 @@ public static class ScannerSupport
         var fake = Environment.GetEnvironmentVariable(FakeScannerEnv);
         if (!string.IsNullOrWhiteSpace(fake))
         {
-            return new[] { new ScannerDevice("fake:0", "Escáner de prueba") };
+            return new[] { new ScannerDevice("fake:0", Loc.T("core.scanner.test")) };
         }
 
         if (!Available)
@@ -85,7 +86,7 @@ public static class ScannerSupport
         if (code != 0 || !File.Exists(tiff) || new FileInfo(tiff).Length == 0)
         {
             TryDelete(tiff);
-            throw new IOException("El escáner no ha devuelto nada. Comprueba que está encendido y que no lo usa otro programa.");
+            throw new IOException(Loc.T("core.scanner.nothing"));
         }
 
         if (FindTool("ffmpeg") is not null)
@@ -121,7 +122,7 @@ public static class ScannerSupport
             psi.ArgumentList.Add(a);
         }
 
-        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new IOException($"{tool} no se ha podido iniciar.");
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new IOException(Loc.T("core.scanner.start", ("tool", tool)));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);

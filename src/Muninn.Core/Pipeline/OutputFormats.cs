@@ -1,4 +1,5 @@
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Pipeline;
 
@@ -17,18 +18,18 @@ public static class OutputFormats
 {
     public const string Mp4 = "mp4";
 
-    public static IReadOnlyList<OutputFormat> All { get; } = new[]
+    public static IReadOnlyList<OutputFormat> All => new[]
     {
-        new OutputFormat(Mp4, "MP4", ".mp4", "El más compatible.", "mp4", string.Empty),
-        new OutputFormat("mkv", "MKV", ".mkv", "Contenedor abierto; guarda subtítulos y capítulos.", "matroska", string.Empty),
-        new OutputFormat("mov", "MOV", ".mov", "El de Apple, con el mismo vídeo H.264 o HEVC.", "mov", string.Empty),
-        new OutputFormat("prores", "MOV ProRes 422 HQ", ".mov", "Para editar en otro programa: pesa mucho.", "mov", "prores_ks"),
-        new OutputFormat("webm", "WebM (VP9)", ".webm", "Para páginas web.", "webm", "libvpx-vp9"),
-        new OutputFormat("webm-av1", "WebM (AV1)", ".webm", "Más pequeño que VP9, tarda más.", "webm", "libsvtav1"),
-        new OutputFormat("mpeg2", "MPEG-2 (.mpg)", ".mpg", "Para reproductores y aparatos antiguos.", "mpeg", "mpeg2video"),
-        new OutputFormat("avi", "AVI (Xvid)", ".avi", "Para aparatos antiguos.", "avi", "libxvid"),
-        new OutputFormat("avi-mjpeg", "AVI (MJPEG)", ".avi", "Cada imagen suelta; fácil de editar.", "avi", "mjpeg"),
-        new OutputFormat("wmv", "WMV (.wmv)", ".wmv", "Para programas y aparatos de Windows antiguos.", "asf", "wmv2"),
+        new OutputFormat(Mp4, "MP4", ".mp4", Loc.T("core.format.mp4.hint"), "mp4", string.Empty),
+        new OutputFormat("mkv", "MKV", ".mkv", Loc.T("core.format.mkv.hint"), "matroska", string.Empty),
+        new OutputFormat("mov", "MOV", ".mov", Loc.T("core.format.mov.hint"), "mov", string.Empty),
+        new OutputFormat("prores", "MOV ProRes 422 HQ", ".mov", Loc.T("core.format.prores.hint"), "mov", "prores_ks"),
+        new OutputFormat("webm", "WebM (VP9)", ".webm", Loc.T("core.format.webm.hint"), "webm", "libvpx-vp9"),
+        new OutputFormat("webm-av1", "WebM (AV1)", ".webm", Loc.T("core.format.webmAv1.hint"), "webm", "libsvtav1"),
+        new OutputFormat("mpeg2", "MPEG-2 (.mpg)", ".mpg", Loc.T("core.format.mpeg2.hint"), "mpeg", "mpeg2video"),
+        new OutputFormat("avi", "AVI (Xvid)", ".avi", Loc.T("core.format.avi.hint"), "avi", "libxvid"),
+        new OutputFormat("avi-mjpeg", "AVI (MJPEG)", ".avi", Loc.T("core.format.aviMjpeg.hint"), "avi", "mjpeg"),
+        new OutputFormat("wmv", "WMV (.wmv)", ".wmv", Loc.T("core.format.wmv.hint"), "asf", "wmv2"),
     };
 
     /// <summary>Replaceable by tests: the names of the video encoders ffmpeg has.</summary>

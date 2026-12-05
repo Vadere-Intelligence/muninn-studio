@@ -2,6 +2,7 @@ using System.Globalization;
 using Muninn.Core.Audio;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Erase.Video;
 
@@ -12,7 +13,7 @@ namespace Muninn.Analysis.Erase.Video;
 public static class VideoErasePack
 {
     /// <summary>The licence line the interface shows next to the feature.</summary>
-    public const string LicenceNote = "Uso no comercial";
+    public static string LicenceNote => Loc.T("analysis.erase.licence");
 
     private static string? _device;
 
@@ -101,7 +102,7 @@ public sealed class ProPainterRunner : IVideoFillRunner
 {
     public async Task<IReadOnlyList<string>> FillAsync(string framesDir, string masksDir, string outputDir, int frameCount, double fps, CancellationToken ct)
     {
-        var python = VideoErasePack.Python() ?? throw new InvalidOperationException("El paquete de borrado de vídeo no está instalado.");
+        var python = VideoErasePack.Python() ?? throw new InvalidOperationException(Loc.T("analysis.erase.packMissing"));
         Directory.CreateDirectory(outputDir);
         var env = new Dictionary<string, string> { ["PYTHONUNBUFFERED"] = "1", ["PYTHONNOUSERSITE"] = "1", ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True" };
         string? failure = null;
@@ -136,7 +137,7 @@ public sealed class ProPainterRunner : IVideoFillRunner
         }
 
         var frames = Directory.GetDirectories(outputDir).Select(d => System.IO.Path.Combine(d, "frames")).FirstOrDefault(Directory.Exists)
-            ?? throw new InvalidOperationException("ProPainter no ha dejado fotogramas.");
+            ?? throw new InvalidOperationException(Loc.T("analysis.erase.noFrames"));
         return Directory.GetFiles(frames, "*.png").OrderBy(f => f, StringComparer.Ordinal).ToList();
     }
 }

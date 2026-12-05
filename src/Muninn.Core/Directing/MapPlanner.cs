@@ -1,5 +1,6 @@
 using Muninn.Core.Model;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -298,7 +299,7 @@ public static class MapPlanner
             DurationLocked = true,
             Fit = FitMode.Cover,
             Map = spec,
-            Why = new List<string> { "Mapa del viaje" },
+            Why = new List<string> { Loc.T("core.map.tripMap") },
         };
     }
 

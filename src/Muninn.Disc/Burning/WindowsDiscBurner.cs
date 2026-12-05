@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.CSharp.RuntimeBinder;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc.Burning;
 
@@ -12,7 +13,7 @@ public sealed class WindowsDiscBurner : IDiscBurner
 {
     public bool Available => OperatingSystem.IsWindows() && Imapi.IsAvailable();
 
-    public string InstallHint => "Windows graba los discos con su propio servicio (IMAPI). Si no aparece ninguna grabadora, comprueba que el servicio «Servicio COM de grabación de discos IMAPI» no está desactivado.";
+    public string InstallHint => Loc.T("disc.burn.win.installHint");
 
     public IDriveProbe Drives { get; } = new WindowsDriveProbe();
 

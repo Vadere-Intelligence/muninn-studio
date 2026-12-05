@@ -1,5 +1,6 @@
 using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc.Burning;
 
@@ -12,7 +13,7 @@ public sealed class MacDiscBurner : IDiscBurner
 {
     public bool Available => true;
 
-    public string InstallHint => "macOS trae drutil de serie; si no lo encuentra, revisa que /usr/bin esté en el PATH.";
+    public string InstallHint => Loc.T("disc.burn.mac.installHint");
 
     public IDriveProbe Drives { get; } = new MacDriveProbe();
 
@@ -42,7 +43,7 @@ public sealed class MacDiscBurner : IDiscBurner
         var bsd = MacDriveProbe.Run("-drive", drive.Path, "status") is { } status ? DrutilParser.BsdName(status) : null;
         if (bsd is null)
         {
-            throw new IOException("El disco todavía no está listo.");
+            throw new IOException(Loc.T("disc.burn.mac.notReady"));
         }
 
         // The raw node ("/dev/rdisk4") reads faster than the buffered one.

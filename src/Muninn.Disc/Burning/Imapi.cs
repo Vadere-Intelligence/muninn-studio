@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.Versioning;
 using Microsoft.CSharp.RuntimeBinder;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc.Burning;
 
@@ -27,7 +28,7 @@ internal static class Imapi
 
     public static dynamic Create(string progId)
     {
-        var type = Type.GetTypeFromProgID(progId) ?? throw new InvalidOperationException("Este Windows no tiene el servicio de grabación de discos (IMAPI).");
+        var type = Type.GetTypeFromProgID(progId) ?? throw new InvalidOperationException(Loc.T("disc.burn.win.noImapi"));
         return Activator.CreateInstance(type)!;
     }
 
@@ -202,7 +203,7 @@ public sealed class ImapiBurnRunner : IBurnRunner
 
     private static void Burn(string device, string image, int speed, Action<double> progress, CancellationToken ct)
     {
-        dynamic? recorder = Imapi.OpenRecorder(device) ?? throw new InvalidOperationException("No encuentro esa grabadora.");
+        dynamic? recorder = Imapi.OpenRecorder(device) ?? throw new InvalidOperationException(Loc.T("disc.burn.win.noRecorder"));
         dynamic? format = null;
         IStream? stream = null;
         IConnectionPoint? point = null;
@@ -333,7 +334,7 @@ public static class WindowsIsoImage
         }
         catch (COMException ex)
         {
-            throw new InvalidOperationException("Windows no ha podido crear la imagen del disco: " + ex.Message, ex);
+            throw new InvalidOperationException(Loc.T("disc.burn.win.imageFailed", ("detail", ex.Message)), ex);
         }
         finally
         {

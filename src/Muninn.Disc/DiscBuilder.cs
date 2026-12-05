@@ -7,6 +7,7 @@ using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -357,19 +358,19 @@ public sealed class DiscBuilder
         var target = Path.GetFullPath(folder);
         if (File.Exists(target))
         {
-            throw new InvalidOperationException($"«{target}» es un fichero, no una carpeta.");
+            throw new InvalidOperationException(Loc.T("disc.target.isFile", ("target", target)));
         }
 
         if (target == Path.GetPathRoot(target))
         {
-            throw new InvalidOperationException("No se puede usar la raíz del disco como carpeta de destino.");
+            throw new InvalidOperationException(Loc.T("disc.target.isRoot"));
         }
 
         if (Directory.Exists(target)
             && !Directory.Exists(Path.Combine(target, "BDMV"))
             && Directory.EnumerateFileSystemEntries(target).Any())
         {
-            throw new InvalidOperationException($"La carpeta «{target}» ya tiene archivos que no son de un disco Blu-ray. Elige una carpeta vacía o una nueva.");
+            throw new InvalidOperationException(Loc.T("disc.target.notEmpty", ("target", target)));
         }
     }
 
@@ -446,7 +447,7 @@ public sealed class DiscBuilder
         var chapters = film.Chapters.OrderBy(c => c.Time).Select(c => new DiscChapter(c.Title, c.Time)).ToList();
         if (chapters.Count == 0 || chapters[0].Time > 0.001)
         {
-            chapters.Insert(0, new DiscChapter(chapters.Count == 0 ? film.Name : "Inicio", 0));
+            chapters.Insert(0, new DiscChapter(chapters.Count == 0 ? film.Name : Loc.T("disc.chapter.start"), 0));
         }
 
         return chapters;
@@ -534,10 +535,10 @@ public sealed class DiscBuilder
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", Path.Combine(dir, id + "_a1.ac3"), "spa", meta.HasOriginal ? "Con música" : "Música") };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", Path.Combine(dir, id + "_a1.ac3"), "spa", meta.HasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (meta.HasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", Path.Combine(dir, id + "_a2.ac3"), "spa", "Solo sonido original"));
+            audio.Add(new DiscAudioTrack($"{id}_a2", Path.Combine(dir, id + "_a2.ac3"), "spa", Loc.T("disc.audio.original")));
         }
 
         var discFilm = new DiscFilm

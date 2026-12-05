@@ -24,12 +24,12 @@ public sealed class Signals
 
     public IReadOnlyList<string> Towns { get; private init; } = Array.Empty<string>();
 
-    public bool IsRoute => PlaceText is not null && PlaceText.StartsWith("De ", StringComparison.Ordinal);
+    public bool IsRoute => IntroText.RouteEnd(PlaceText) is not null;
 
     public bool IsPair => PlaceText is not null && !IsRoute && PlaceText.Contains(" · ", StringComparison.Ordinal);
 
     /// <summary>Destination of a route ("Sonoma" in "De Aveiro a Sonoma").</summary>
-    public string? RouteEnd => IsRoute ? PlaceText![(PlaceText.LastIndexOf(" a ", StringComparison.Ordinal) + 3)..] : null;
+    public string? RouteEnd => IntroText.RouteEnd(PlaceText);
 
     public DateTime? First { get; private init; }
 

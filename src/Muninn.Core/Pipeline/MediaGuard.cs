@@ -2,6 +2,7 @@ using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
 using SkiaSharp;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Pipeline;
 
@@ -189,7 +190,7 @@ public static class MediaGuard
     {
         var dir = Path.Combine(cacheDir, "placeholders");
         Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, $"missing-{PlaceholderVersion}.png");
+        var file = Path.Combine(dir, $"missing-{PlaceholderVersion}-{Loc.Current}.png");
         if (File.Exists(file))
         {
             return Task.FromResult(file);
@@ -203,7 +204,7 @@ public static class MediaGuard
         canvas.DrawRoundRect(new SKRect(40, 40, PlaceholderWidth - 40, PlaceholderHeight - 40), 24, 24, border);
         using var font = new SKFont(SKTypeface.Default, 64);
         using var text = new SKPaint { Color = new SKColor(0xee, 0xee, 0xf2), IsAntialias = true };
-        const string label = "Falta el archivo";
+        var label = Loc.T("core.media.missingFile");
         var width = font.MeasureText(label);
         canvas.DrawText(label, (PlaceholderWidth - width) / 2, PlaceholderHeight / 2f + 22, font, text);
         using var image = surface.Snapshot();

@@ -1,3 +1,5 @@
+using Muninn.Core.Localization;
+
 namespace Muninn.Disc.Burning;
 
 /// <summary>
@@ -111,18 +113,18 @@ public static class ImapiMapping
         var code = unchecked((uint)hresult);
         return code switch
         {
-            RequestCancelled => "La grabación se ha cancelado.",
-            NoMedia => "No hay ningún disco en la grabadora.",
-            MediaIncompatible => "La grabadora no puede grabar este tipo de disco.",
-            MediaUpsideDown => "El disco está al revés. Dale la vuelta y vuelve a intentarlo.",
-            MediaBecomingReady => "La grabadora aún está preparando el disco. Espera unos segundos y vuelve a intentarlo.",
-            FormatInProgress => "La grabadora está formateando el disco. Espera a que termine.",
-            MediaBusy => "La grabadora está ocupada con otra tarea. Cierra otros programas de grabación y vuelve a intentarlo.",
-            RecorderLocked => "Otro programa está usando la grabadora. Ciérralo y vuelve a intentarlo.",
-            WriteProtected => "El disco está protegido contra escritura.",
-            CommandTimeout => "La grabadora no ha respondido a tiempo. Prueba con otro disco o con menos velocidad.",
-            SpeedMismatch => "El disco no admite la velocidad elegida. Prueba con otra velocidad.",
-            _ => $"Windows no ha podido grabar el disco (código 0x{code:X8}).",
+            RequestCancelled => Loc.T("disc.imapi.cancelled"),
+            NoMedia => Loc.T("disc.imapi.noMedia"),
+            MediaIncompatible => Loc.T("disc.imapi.incompatible"),
+            MediaUpsideDown => Loc.T("disc.imapi.upsideDown"),
+            MediaBecomingReady => Loc.T("disc.imapi.becomingReady"),
+            FormatInProgress => Loc.T("disc.imapi.formatting"),
+            MediaBusy => Loc.T("disc.imapi.busy"),
+            RecorderLocked => Loc.T("disc.imapi.locked"),
+            WriteProtected => Loc.T("disc.imapi.writeProtected"),
+            CommandTimeout => Loc.T("disc.imapi.timeout"),
+            SpeedMismatch => Loc.T("disc.imapi.speed"),
+            _ => Loc.T("disc.imapi.other", ("code", code.ToString("X8", System.Globalization.CultureInfo.InvariantCulture))),
         };
     }
 

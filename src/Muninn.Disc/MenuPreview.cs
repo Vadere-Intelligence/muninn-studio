@@ -5,6 +5,7 @@ using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -100,10 +101,10 @@ public static class MenuPreview
         })).ConfigureAwait(false);
 
         var hasOriginal = AudioMixer.HasOriginalSound(film);
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", string.Empty, "spa", hasOriginal ? "Con música" : "Música") };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", string.Empty, "spa", hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (hasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", string.Empty, "spa", "Solo sonido original"));
+            audio.Add(new DiscAudioTrack($"{id}_a2", string.Empty, "spa", Loc.T("disc.audio.original")));
         }
 
         return new DiscFilm

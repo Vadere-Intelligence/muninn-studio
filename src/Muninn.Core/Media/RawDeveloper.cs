@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using SkiaSharp;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Media;
 
@@ -75,7 +76,7 @@ public static class RawDeveloper
                 return output;
             }
 
-            var tool = Tool() ?? throw new InvalidOperationException($"No puedo abrir {info.Name}: falta LibRaw (dcraw_emu), RawTherapee o darktable.");
+            var tool = Tool() ?? throw new InvalidOperationException(Loc.T("core.raw.noTool", ("name", info.Name)));
             var partial = output + ".part.jpg";
             var ok = tool switch
             {
@@ -86,7 +87,7 @@ public static class RawDeveloper
             if (!ok)
             {
                 TryDelete(partial);
-                throw new InvalidDataException($"No he podido revelar {info.Name}.");
+                throw new InvalidDataException(Loc.T("core.raw.failed", ("name", info.Name)));
             }
 
             File.Move(partial, output, overwrite: true);

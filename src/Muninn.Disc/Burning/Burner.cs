@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc.Burning;
 
@@ -110,7 +111,7 @@ public sealed class ProcessBurnRunner : IBurnRunner
         if (result.ExitCode != 0)
         {
             var tail = string.Join('\n', result.StdErr.Split('\n').Where(l => l.Trim().Length > 0).TakeLast(4));
-            throw new InvalidOperationException($"{command.Tool} ha terminado con error ({result.ExitCode}). {tail}");
+            throw new InvalidOperationException(Loc.T("disc.burn.toolFailed", ("tool", command.Tool), ("code", result.ExitCode), ("tail", tail)));
         }
     }
 }
@@ -172,33 +173,33 @@ public sealed class DiscBurner
     {
         if (!drive.WritesBluRay)
         {
-            return "Esta grabadora no graba Blu-ray.";
+            return Loc.T("disc.burn.noBluRay");
         }
 
         var media = drive.Media;
         if (media is null)
         {
-            return "No hay ningún disco en la grabadora.";
+            return Loc.T("disc.burn.noDisc");
         }
 
         if (!media.IsBluRay)
         {
-            return $"El disco que hay ({media.Kind ?? "desconocido"}) no es un Blu-ray grabable. Pon un BD-R o un BD-RE.";
+            return Loc.T("disc.burn.notBluRay", ("kind", media.Kind ?? Loc.T("disc.burn.unknownKind")));
         }
 
         if (media.Kind == "BD-ROM")
         {
-            return "Ese Blu-ray ya viene grabado de fábrica. Pon uno virgen (BD-R o BD-RE).";
+            return Loc.T("disc.burn.bdRom");
         }
 
         if (!media.IsBlank && !media.IsRewritable)
         {
-            return "Ese disco ya tiene datos y no se puede borrar. Pon un BD-R virgen o un BD-RE.";
+            return Loc.T("disc.burn.hasData");
         }
 
         if (!media.CapacityIsNominal && media.CapacityBytes is { } capacity && isoBytes > capacity)
         {
-            return $"La imagen ocupa {isoBytes / 1_000_000_000.0:F1} GB y al disco le caben {capacity / 1_000_000_000.0:F1} GB.";
+            return Loc.T("disc.burn.tooBig", ("size", (isoBytes / 1_000_000_000.0).ToString("F1", CultureInfo.InvariantCulture)), ("capacity", (capacity / 1_000_000_000.0).ToString("F1", CultureInfo.InvariantCulture)));
         }
 
         return null;
@@ -209,7 +210,7 @@ public sealed class DiscBurner
     {
         if (drive.Media is { CapacityIsNominal: true, CapacityBytes: { } capacity } && isoBytes > capacity)
         {
-            return $"La imagen ocupa {isoBytes / 1_000_000_000.0:F1} GB y no he podido leer la capacidad real del disco (de una capa caben {capacity / 1_000_000_000.0:F1} GB). Si el disco no es de doble capa o más, la grabación fallará.";
+            return Loc.T("disc.burn.capacityUnknown", ("size", (isoBytes / 1_000_000_000.0).ToString("F1", CultureInfo.InvariantCulture)), ("capacity", (capacity / 1_000_000_000.0).ToString("F1", CultureInfo.InvariantCulture)));
         }
 
         return null;
@@ -220,7 +221,7 @@ public sealed class DiscBurner
         var iso = new FileInfo(request.Iso);
         if (!iso.Exists)
         {
-            throw new FileNotFoundException("No encuentro la imagen del disco.", request.Iso);
+            throw new FileNotFoundException(Loc.T("disc.burn.noImage"), request.Iso);
         }
 
         if (CheckMedia(request.Drive, iso.Length) is { } problem)
@@ -234,7 +235,7 @@ public sealed class DiscBurner
             warnings.Add(caution);
         }
 
-        var tool = _tools.Preferred ?? (DryRun ? "growisofs" : throw new InvalidOperationException($"No hay ningún programa para grabar. Instala uno con: {BurnTools.InstallHint}"));
+        var tool = _tools.Preferred ?? (DryRun ? "growisofs" : throw new InvalidOperationException(Loc.T("disc.burn.noTool", ("hint", BurnTools.InstallHint))));
         var command = BurnCommands.Build(tool, request.Drive.Path, iso.FullName, request.Speed);
         var watch = Stopwatch.StartNew();
         progress("burning", 0);
@@ -247,7 +248,7 @@ public sealed class DiscBurner
             verified = await VerifyAsync(request.Drive, iso, p => progress("verifying", p), ct).ConfigureAwait(false);
             if (!verified)
             {
-                throw new InvalidOperationException("El disco se ha grabado, pero al leerlo no coincide con la imagen. Prueba con otro disco o con menos velocidad.");
+                throw new InvalidOperationException(Loc.T("disc.burn.verifyFailed"));
             }
         }
 
@@ -260,7 +261,7 @@ public sealed class DiscBurner
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                warnings.Add("El disco está grabado, pero no he podido abrir la bandeja. Sácalo con el botón de la grabadora.");
+                warnings.Add(Loc.T("disc.burn.ejectFailed"));
             }
         }
 
@@ -314,7 +315,7 @@ public sealed class DiscBurner
             {
                 if (attempt >= Math.Max(1, OpenAttempts))
                 {
-                    throw new InvalidOperationException("El disco se ha grabado, pero la grabadora no lo ha vuelto a dar por listo para comprobarlo. Cierra la bandeja si está abierta y vuelve a intentarlo, o desactiva la comprobación.", ex);
+                    throw new InvalidOperationException(Loc.T("disc.burn.notReadyToVerify"), ex);
                 }
 
                 await Task.Delay(OpenRetryDelay, ct).ConfigureAwait(false);

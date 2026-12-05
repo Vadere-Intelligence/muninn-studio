@@ -5,13 +5,14 @@ using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
 using SkiaSharp;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
 /// <summary>The programs that author a DVD-Video: dvdauthor and spumux (package <c>dvdauthor</c>) and one that writes the ISO.</summary>
 public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, string IsoKind)
 {
-    public const string InstallHint = "Instala dvdauthor (en Arch: sudo pacman -S dvdauthor cdrtools) o pon su carpeta en MUNINN_DVDAUTHOR_DIR.";
+    public static string InstallHint => Loc.T("disc.dvd.installHint");
 
     /// <summary>PATH, then $MUNINN_DVDAUTHOR_DIR, then the unpacked package next to the other tools (<c>photostory-tools/dl/dvdauthor/usr/bin</c>).</summary>
     public static DvdTools? TryLocate()
@@ -215,7 +216,7 @@ public static class DvdBuilder
         var warnings = new List<string>();
         if (custom.Animated)
         {
-            warnings.Add("El fondo en movimiento solo está disponible en Blu-ray: el menú del DVD es fijo.");
+            warnings.Add(Loc.T("disc.dvd.staticMenu"));
         }
 
         var menus = MenuLayout.Build(spec, films.ToDictionary(f => f.Id, f => f.Id), films.Count > 1 ? films[0].Id + "_all" : null, theme, custom);
@@ -423,10 +424,10 @@ public static class DvdBuilder
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, "spa", hasOriginal ? "Con música" : "Música") };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, "spa", hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (hasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, "spa", "Solo sonido original"));
+            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, "spa", Loc.T("disc.audio.original")));
         }
 
         var discFilm = new DiscFilm

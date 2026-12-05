@@ -168,7 +168,7 @@ public sealed record CreditsSettings
     public string Template { get; init; } = "credits-end";
 
     /// <summary>Closing word, e.g. "Fin". Empty = none.</summary>
-    public string Closing { get; init; } = "Fin";
+    public string Closing { get; init; } = Muninn.Core.Localization.Loc.T("core.credits.closing");
 
     /// <summary>Add "Música" with the songs of the film.</summary>
     public bool ShowMusic { get; init; } = true;

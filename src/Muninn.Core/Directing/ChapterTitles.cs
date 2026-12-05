@@ -1,4 +1,5 @@
 using System.Globalization;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -42,7 +43,7 @@ public static class ChapterTitles
             names.Add(ordered[1].Key.ToLowerInvariant());
         }
 
-        return string.Join(" y ", names);
+        return names.Count == 1 ? names[0] : Loc.T("core.list.and", ("a", names[0]), ("b", names[1]));
     }
 
     internal static string? DateRange(IReadOnlyList<DateTime> days)

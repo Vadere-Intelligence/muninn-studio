@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Core.Timeline;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
@@ -39,19 +40,19 @@ public static class UserShaders
         var problems = new List<string>();
         if (kind is not ("transition" or "effect"))
         {
-            problems.Add("Tipo desconocido.");
+            problems.Add(Loc.T("core.shader.unknownKind"));
             return problems;
         }
 
         if (string.IsNullOrWhiteSpace(glsl))
         {
-            problems.Add("El fichero está vacío.");
+            problems.Add(Loc.T("core.shader.empty"));
             return problems;
         }
 
         if (glsl.Length > MaxChars)
         {
-            problems.Add("El fichero es demasiado grande.");
+            problems.Add(Loc.T("core.shader.tooBig"));
         }
 
         var stripped = Regex.Replace(Regex.Replace(glsl, @"//[^\n]*", string.Empty), @"/\*[\s\S]*?\*/", string.Empty);
@@ -59,7 +60,7 @@ public static class UserShaders
         {
             if (re.Match(stripped) is { Success: true } m)
             {
-                problems.Add($"No se admite «{m.Value}».");
+                problems.Add(Loc.T("core.shader.notAllowed", ("token", m.Value)));
             }
         }
 
@@ -67,7 +68,7 @@ public static class UserShaders
         {
             if (!Regex.IsMatch(loop.Value, @"[<>]=?\s*(\d+|[A-Z][A-Z0-9_]*)\s*;"))
             {
-                problems.Add("Los bucles «for» necesitan un límite fijo.");
+                problems.Add(Loc.T("core.shader.loops"));
                 break;
             }
         }
@@ -75,7 +76,7 @@ public static class UserShaders
         var entry = kind == "transition" ? @"vec4\s+transition\s*\(\s*vec2\s+\w+\s*\)" : @"vec4\s+effect\s*\(\s*vec2\s+\w+\s*\)";
         if (!Regex.IsMatch(stripped, entry))
         {
-            problems.Add(kind == "transition" ? "Falta la función «vec4 transition(vec2 uv)»." : "Falta la función «vec4 effect(vec2 uv)».");
+            problems.Add(Loc.T(kind == "transition" ? "core.shader.missingTransition" : "core.shader.missingEffect"));
         }
 
         return problems;
@@ -101,7 +102,7 @@ public static class UserShaders
         }
 
         var name = Regex.Replace(Path.GetFileNameWithoutExtension(fileName), @"[-_]+", " ").Trim();
-        return name.Length == 0 ? "Mi efecto" : char.ToUpperInvariant(name[0]) + name[1..];
+        return name.Length == 0 ? Loc.T("core.shader.defaultName") : char.ToUpperInvariant(name[0]) + name[1..];
     }
 
     public static string Slug(string label)
@@ -223,20 +224,20 @@ public static class UserShaders
     {
         if (new FileInfo(path).Length > 40_000_000)
         {
-            throw new ArgumentException("La imagen es demasiado grande.");
+            throw new ArgumentException(Loc.T("core.shader.image.tooBig"));
         }
 
-        using var source = SkiaSharp.SKBitmap.Decode(path) ?? throw new ArgumentException("No se puede leer la imagen. Usa un PNG o un JPG.");
+        using var source = SkiaSharp.SKBitmap.Decode(path) ?? throw new ArgumentException(Loc.T("core.shader.image.unreadableHint"));
         if (source.Width < 2 || source.Height < 2)
         {
-            throw new ArgumentException("La imagen es demasiado pequeña.");
+            throw new ArgumentException(Loc.T("core.shader.image.tooSmall"));
         }
 
         var scale = Math.Min(1.0, Math.Min((double)MaxMaskWidth / source.Width, (double)MaxMaskHeight / source.Height));
         var width = Math.Max(2, (int)Math.Round(source.Width * scale));
         var height = Math.Max(2, (int)Math.Round(source.Height * scale));
         using var rgba = source.Resize(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul), new SkiaSharp.SKSamplingOptions(SkiaSharp.SKFilterMode.Linear, SkiaSharp.SKMipmapMode.Linear))
-            ?? throw new ArgumentException("No se puede leer la imagen.");
+            ?? throw new ArgumentException(Loc.T("core.shader.image.unreadable"));
         var pixels = rgba.GetPixelSpan();
         var gray = new byte[width * height];
         byte lo = 255;
@@ -253,7 +254,7 @@ public static class UserShaders
 
         if (hi - lo < 8)
         {
-            throw new ArgumentException("La imagen es casi de un solo tono: no sirve de cortinilla.");
+            throw new ArgumentException(Loc.T("core.shader.image.flat"));
         }
 
         for (var i = 0; i < gray.Length; i++)

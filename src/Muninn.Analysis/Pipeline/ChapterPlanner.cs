@@ -1,6 +1,7 @@
 using System.Globalization;
 using Muninn.Analysis.Contract;
 using Muninn.Analysis.Grouping;
+using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Pipeline;
 
@@ -62,7 +63,7 @@ public static class ChapterPlanner
                 foreach (var t in it.Tags.Where(t => !Selection.IsExcludeTag(t.Label)).Take(2))
                 {
                     tagTotals.TryGetValue(t.Label, out var cur);
-                    tagTotals[t.Label] = (t.LabelEs ?? t.Label, cur.score + t.Score);
+                    tagTotals[t.Label] = (Loc.IsEnglish ? t.Label.Replace('_', ' ').Replace('-', ' ') : t.LabelEs ?? t.Label, cur.score + t.Score);
                 }
             }
 
@@ -75,7 +76,7 @@ public static class ChapterPlanner
             var date = firstReal?.Time!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
             var title = top.Count > 0
                 ? (date != null ? $"{Capitalize(top[0].Value.es)} · {date}" : Capitalize(top[0].Value.es))
-                : (date ?? $"Capítulo {result.Count + 1}");
+                : (date ?? Loc.T("analysis.chapter.number", ("n", result.Count + 1)));
             // The geocoded town names the chapter; without a name the title stays as it is (never "(lugar N)").
             var town = c.Select(i => i.PlaceName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
             if (town != null && !title.Contains(town, StringComparison.OrdinalIgnoreCase))

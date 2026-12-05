@@ -1,5 +1,6 @@
 using System.Globalization;
 using Muninn.Core.Model;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Pipeline;
 
@@ -15,15 +16,15 @@ public static class AudioFx
     public const string Bright = "bright";
 
     /// <summary>Known voice presets (id, Spanish label).</summary>
-    public static IReadOnlyList<(string Id, string Label)> Presets { get; } = new[]
+    public static IReadOnlyList<(string Id, string Label)> Presets => new[]
     {
-        (VoiceClear, "Voz clara"),
-        (Warm, "Voz cálida"),
-        (BassUp, "Más graves"),
-        (BassDown, "Menos graves"),
-        (Radio, "Radio"),
-        (Phone, "Teléfono"),
-        (Bright, "Brillo"),
+        (VoiceClear, Loc.T("core.audio.preset.voiceClear")),
+        (Warm, Loc.T("core.audio.preset.warm")),
+        (BassUp, Loc.T("core.audio.preset.bassUp")),
+        (BassDown, Loc.T("core.audio.preset.bassDown")),
+        (Radio, Loc.T("core.audio.preset.radio")),
+        (Phone, Loc.T("core.audio.preset.phone")),
+        (Bright, Loc.T("core.audio.preset.bright")),
     };
 
     /// <summary>Finds the RNNoise model for <c>arnndn</c>. Replaceable by tests; null = not installed (the filter falls back to <c>afftdn</c>).</summary>

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Muninn.Core.Media;
+using Muninn.Core.Localization;
 
 namespace Muninn.Core.Library;
 
@@ -81,7 +82,7 @@ public static class CameraImport
         fake ??= Environment.GetEnvironmentVariable(FakeCameraEnv);
         if (!string.IsNullOrWhiteSpace(fake))
         {
-            devices.Add(new CameraDevice("fake", "Cámara de prueba", "camera", Path.GetFullPath(fake)));
+            devices.Add(new CameraDevice("fake", Loc.T("core.camera.test"), "camera", Path.GetFullPath(fake)));
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);

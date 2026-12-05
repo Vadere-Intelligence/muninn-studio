@@ -1,3 +1,5 @@
+using Muninn.Core.Localization;
+
 namespace Muninn.Disc;
 
 /// <summary>How the main menu is arranged.</summary>
@@ -102,23 +104,23 @@ public sealed record MenuTheme(
 /// <summary>The catalogue of menu themes (Spanish names).</summary>
 public static class MenuThemes
 {
-    public static readonly IReadOnlyList<MenuTheme> All = new[]
+    public static IReadOnlyList<MenuTheme> All => new[]
     {
-        new MenuTheme("cine", "Cine", "Negro y dorado, como una sala de cine.", MenuLayoutKind.Left, MenuFont.Sans, MenuBackdrop.Frame, MenuDecor.Cinema, MenuThumbStyle.Film, MenuButtonShape.TriangleRight,
+        new MenuTheme("cine", Loc.T("disc.theme.cine.name"), Loc.T("disc.theme.cine.description"), MenuLayoutKind.Left, MenuFont.Sans, MenuBackdrop.Frame, MenuDecor.Cinema, MenuThumbStyle.Film, MenuButtonShape.TriangleRight,
             "#FFFFFF", "#CFCFCF", "#E8B33C", "#E8B33C", "#0B0B0D", "#1B1A14", 0.42, UpperCaseTitle: true, Tracking: 6),
-        new MenuTheme("viaje", "Viaje", "Un collage de tus fotos con aire de pasaporte.", MenuLayoutKind.Cards, MenuFont.Sans, MenuBackdrop.Collage, MenuDecor.Passport, MenuThumbStyle.Plain, MenuButtonShape.Line,
+        new MenuTheme("viaje", Loc.T("disc.theme.viaje.name"), Loc.T("disc.theme.viaje.description"), MenuLayoutKind.Cards, MenuFont.Sans, MenuBackdrop.Collage, MenuDecor.Passport, MenuThumbStyle.Plain, MenuButtonShape.Line,
             "#FFFFFF", "#E1E6EA", "#3DD6C6", "#FF9F43", "#0E2A33", "#07141A", 0.55),
-        new MenuTheme("familia", "Familia", "Cálido y cercano, con fotos tipo Polaroid.", MenuLayoutKind.Center, MenuFont.Sans, MenuBackdrop.Blur, MenuDecor.Bokeh, MenuThumbStyle.Polaroid, MenuButtonShape.TriangleRight,
+        new MenuTheme("familia", Loc.T("disc.theme.familia.name"), Loc.T("disc.theme.familia.description"), MenuLayoutKind.Center, MenuFont.Sans, MenuBackdrop.Blur, MenuDecor.Bokeh, MenuThumbStyle.Polaroid, MenuButtonShape.TriangleRight,
             "#FFF8F0", "#F1DCCB", "#FF7A59", "#FFB199", "#3A1F1A", "#190D0B", 0.40),
-        new MenuTheme("boda", "Boda", "Claro y delicado, con letra de revista.", MenuLayoutKind.Center, MenuFont.Serif, MenuBackdrop.Blur, MenuDecor.Frame, MenuThumbStyle.Polaroid, MenuButtonShape.Line,
+        new MenuTheme("boda", Loc.T("disc.theme.boda.name"), Loc.T("disc.theme.boda.description"), MenuLayoutKind.Center, MenuFont.Serif, MenuBackdrop.Blur, MenuDecor.Frame, MenuThumbStyle.Polaroid, MenuButtonShape.Line,
             "#5B4630", "#8D7A64", "#B98F4F", "#B98F4F", "#FBF6EE", "#EADFCB", 0.55, Light: true),
-        new MenuTheme("navidad", "Navidad", "Verde y rojo con nieve cayendo.", MenuLayoutKind.Center, MenuFont.Serif, MenuBackdrop.Gradient, MenuDecor.Snow, MenuThumbStyle.Polaroid, MenuButtonShape.TriangleRight,
+        new MenuTheme("navidad", Loc.T("disc.theme.navidad.name"), Loc.T("disc.theme.navidad.description"), MenuLayoutKind.Center, MenuFont.Serif, MenuBackdrop.Gradient, MenuDecor.Snow, MenuThumbStyle.Polaroid, MenuButtonShape.TriangleRight,
             "#FFFFFF", "#E9D9D9", "#E5484D", "#FFD36B", "#1A5A3C", "#0B2A1C", 0.20),
-        new MenuTheme("minimal", "Minimal", "Solo lo justo: fondo liso y letra fina.", MenuLayoutKind.Left, MenuFont.Sans, MenuBackdrop.Gradient, MenuDecor.None, MenuThumbStyle.Plain, MenuButtonShape.Line,
+        new MenuTheme("minimal", Loc.T("disc.theme.minimal.name"), Loc.T("disc.theme.minimal.description"), MenuLayoutKind.Left, MenuFont.Sans, MenuBackdrop.Gradient, MenuDecor.None, MenuThumbStyle.Plain, MenuButtonShape.Line,
             "#F2F2F2", "#9A9AA2", "#FFFFFF", "#FFFFFF", "#17181C", "#0C0C0F", 0.0),
-        new MenuTheme("elegante", "Elegante", "Azul noche, serif y filetes dorados.", MenuLayoutKind.Right, MenuFont.Serif, MenuBackdrop.Frame, MenuDecor.Frame, MenuThumbStyle.Plain, MenuButtonShape.TriangleRight,
+        new MenuTheme("elegante", Loc.T("disc.theme.elegante.name"), Loc.T("disc.theme.elegante.description"), MenuLayoutKind.Right, MenuFont.Serif, MenuBackdrop.Frame, MenuDecor.Frame, MenuThumbStyle.Plain, MenuButtonShape.TriangleRight,
             "#F6F1E7", "#B9B4A8", "#C9A862", "#C9A862", "#0C1730", "#050A18", 0.58, Tracking: 2),
-        new MenuTheme("verano", "Verano", "Atardecer de playa en tonos cálidos.", MenuLayoutKind.Center, MenuFont.Sans, MenuBackdrop.Gradient, MenuDecor.Sunset, MenuThumbStyle.Plain, MenuButtonShape.TriangleRight,
+        new MenuTheme("verano", Loc.T("disc.theme.verano.name"), Loc.T("disc.theme.verano.description"), MenuLayoutKind.Center, MenuFont.Sans, MenuBackdrop.Gradient, MenuDecor.Sunset, MenuThumbStyle.Plain, MenuButtonShape.TriangleRight,
             "#FFFFFF", "#FFE7D1", "#FFC857", "#FFFFFF", "#E8573F", "#6A1F4A", 0.18),
     };
 

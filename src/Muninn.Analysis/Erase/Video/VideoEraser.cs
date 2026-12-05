@@ -7,6 +7,7 @@ using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
 using SkiaSharp;
+using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Erase.Video;
 
@@ -207,7 +208,7 @@ public sealed class VideoEraser
         var dir = Work(cacheDir, key);
         try
         {
-            progress?.Invoke(new VideoEraseProgress("Preparando los fotogramas", 0, null));
+            progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.preparing"), 0, null));
             var framesDir = await ExtractWorkFramesAsync(source, probe, range.Start, frames, w, h, dir, ct).ConfigureAwait(false);
             var paths = Enumerable.Range(0, frames).Select(i => System.IO.Path.Combine(framesDir, i.ToString("D5", CultureInfo.InvariantCulture) + ".jpg")).ToList();
             var union = new byte[frames][];
@@ -225,7 +226,7 @@ public sealed class VideoEraser
                     h,
                     keys,
                     _segment,
-                    (done, total) => progress?.Invoke(new VideoEraseProgress("Siguiendo el objeto", (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
+                    (done, total) => progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.tracking"), (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
                     ct);
                 for (var i = 0; i < tracked.Length; i++)
                 {
@@ -306,13 +307,13 @@ public sealed class VideoEraser
                         continue;
                     }
 
-                    progress?.Invoke(new VideoEraseProgress($"Rellenando el hueco ({worked + 1}/{toDo})", 0.2 + (0.65 * worked / Math.Max(1, toDo)), Eta(fill, worked / (double)Math.Max(1, toDo)) is { } eta ? eta + 20 : null));
+                    progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.filling", ("done", worked + 1), ("total", toDo)), 0.2 + (0.65 * worked / Math.Max(1, toDo)), Eta(fill, worked / (double)Math.Max(1, toDo)) is { } eta ? eta + 20 : null));
                     outputs[c] = await FillChunkAsync(dir, framesDir, chunks[c], c, grown, w, h, probe.Fps, token).ConfigureAwait(false);
                     worked++;
                 }
 
-                progress?.Invoke(new VideoEraseProgress("Pegando el resultado y codificando", 0.86, null));
-                await PasteAndEncodeAsync(source, probe, range.Start, frames, chunks, outputs, grown, w, h, grow, partial, f => progress?.Invoke(new VideoEraseProgress("Pegando el resultado y codificando", 0.86 + (0.14 * f), null)), token).ConfigureAwait(false);
+                progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.pasting"), 0.86, null));
+                await PasteAndEncodeAsync(source, probe, range.Start, frames, chunks, outputs, grown, w, h, grow, partial, f => progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.pasting"), 0.86 + (0.14 * f), null)), token).ConfigureAwait(false);
                 File.Move(partial, output, overwrite: true);
                 var coverage = masks.Coverage();
                 progress?.Invoke(new VideoEraseProgress("Listo", 1, 0));

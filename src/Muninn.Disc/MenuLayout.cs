@@ -1,11 +1,12 @@
 using System.Globalization;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
-/// <summary>
+/// Pure geometry and the texts of the disc menus in the current language (1920x1080, inside the 90 % title-safe area), shaped by a <see cref="MenuTheme"/> and a <see cref="MenuCustomization"/>.
 /// Pure geometry and Spanish texts of the disc menus (1920x1080, inside the 90 % title-safe area), shaped by a <see cref="MenuTheme"/> and a <see cref="MenuCustomization"/>.
-/// Main menu: "Reproducir todo", one entry per film, "Capítulos", "Audio". Chapter pages: thumbnails of the chapter starts, two film rows per page,
-/// "Anterior"/"Siguiente" when there are several pages. Audio page: one row per audio track.
+/// Main menu: "Play all", one entry per film, "Chapters", "Audio". Chapter pages: thumbnails of the chapter starts, two film rows per page,
+/// "Previous"/"Next" when there are several pages. Audio page: one row per audio track.
 /// </summary>
 public static class MenuLayout
 {
@@ -80,7 +81,7 @@ public static class MenuLayout
         return text.Length <= fit ? text : Truncate(text, Math.Max(8, fit));
     }
 
-    /// <param name="playAllTarget">Film id the "Reproducir todo" button starts (the first copy of the play-all chain); null with a single film.</param>
+    /// <param name="playAllTarget">Film id the "Play all" button starts (the first copy of the play-all chain); null with a single film.</param>
     public static MenuSet Build(DiscSpec disc, IReadOnlyDictionary<string, string> playTargets, string? playAllTarget, MenuTheme? theme = null, MenuCustomization? custom = null)
     {
         theme ??= MenuThemes.FindOrDefault(custom?.Template);
@@ -165,7 +166,7 @@ public static class MenuLayout
         var entries = new List<Entry>();
         if (playAllTarget is not null)
         {
-            entries.Add(new Entry("btn_play_all", Truncate(custom.Label("play_all", "Reproducir todo"), 26), playAllTarget, totalDuration, false));
+            entries.Add(new Entry("btn_play_all", Truncate(custom.Label("play_all", Loc.T("disc.menu.playAll")), 26), playAllTarget, totalDuration, false));
         }
 
         for (var i = 0; i < disc.Films.Count; i++)
@@ -176,12 +177,12 @@ public static class MenuLayout
 
         if (hasChapters)
         {
-            entries.Add(new Entry("btn_chapters", Truncate(custom.Label("chapters", "Capítulos"), 26), ChapterPageId(0), null, true));
+            entries.Add(new Entry("btn_chapters", Truncate(custom.Label("chapters", Loc.T("disc.menu.chapters")), 26), ChapterPageId(0), null, true));
         }
 
         if (hasAudio)
         {
-            entries.Add(new Entry("btn_audio", Truncate(custom.Label("audio", "Audio"), 26), AudioId, null, true));
+            entries.Add(new Entry("btn_audio", Truncate(custom.Label("audio", Loc.T("disc.menu.audio")), 26), AudioId, null, true));
         }
 
         if (layout == MenuLayoutKind.Cards)
@@ -193,7 +194,7 @@ public static class MenuLayout
             BuildColumn(entries, layout, theme, title, subtitle, draws, buttons);
         }
 
-        return new MenuPageDef(MainId, "Menú principal", Background(disc, custom), theme.Veil, layout == MenuLayoutKind.Cards ? MenuButtonShape.Line : theme.Shape, draws, buttons)
+        return new MenuPageDef(MainId, Loc.T("disc.menu.mainMenu"), Background(disc, custom), theme.Veil, layout == MenuLayoutKind.Cards ? MenuButtonShape.Line : theme.Shape, draws, buttons)
         {
             Theme = theme,
             Collage = collage,
@@ -316,7 +317,7 @@ public static class MenuLayout
     {
         var n = disc.Films.Count;
         var total = FormatDuration(disc.Films.Sum(f => f.Duration));
-        return n == 1 ? $"1 película · {total}" : $"{n} películas · {total}";
+        return Loc.T("disc.menu.summary", ("count", n), ("total", total));
     }
 
     private sealed record Row(DiscFilm Film, int First, int Count, bool Continued);
@@ -352,7 +353,7 @@ public static class MenuLayout
         var pad = theme.Thumbs switch { MenuThumbStyle.Polaroid => 24, MenuThumbStyle.Film => 16, _ => 0 };
         for (var p = 0; p < plan.Count; p++)
         {
-            var heading = Truncate(custom.Label("chapters_title", custom.Label("chapters", "Capítulos")), 26);
+            var heading = Truncate(custom.Label("chapters_title", custom.Label("chapters", Loc.T("disc.menu.chapters"))), 26);
             var draws = new List<MenuDraw> { new MenuText(heading, centre ? Width / 2 : MarginX, 130, 64, theme.Text, bold, centre ? MenuTextAlign.Center : MenuTextAlign.Left, font, theme.Tracking) };
             var buttons = new List<MenuButtonDef>();
             for (var r = 0; r < plan[p].Count; r++)
@@ -362,7 +363,7 @@ public static class MenuLayout
                 var thumbY = labelY + 24 + (pad > 0 ? 8 : 0);
                 var rowWidth = (count * ThumbWidth) + ((count - 1) * ThumbGap);
                 var x0 = centre ? (Width - rowWidth) / 2 : MarginX;
-                var filmTitle = Truncate(custom.Label(film.Id, film.Title), 50) + (first > 0 ? " (continuación)" : string.Empty);
+                var filmTitle = Truncate(custom.Label(film.Id, film.Title), 50) + (first > 0 ? Loc.T("disc.menu.continued") : string.Empty);
                 draws.Add(new MenuText(filmTitle, centre ? Width / 2 : MarginX, labelY, 34, theme.Muted, false, centre ? MenuTextAlign.Center : MenuTextAlign.Left, font));
                 for (var c = 0; c < count; c++)
                 {
@@ -388,11 +389,11 @@ public static class MenuLayout
             }
 
             const int footerY = 990;
-            var back = Truncate(custom.Label("back", "Menú principal"), 22);
+            var back = Truncate(custom.Label("back", Loc.T("disc.menu.mainMenu")), 22);
             draws.Add(new MenuText(back, MarginX, footerY, 32, theme.Text, false, MenuTextAlign.Left, font));
             buttons.Add(new MenuButtonDef("btn_back_main", MenuButtonRole.Navigate, back, new MenuRect(MarginX, footerY + 12, TextWidth(back, 32), 8), MainId));
-            var previous = Truncate(custom.Label("previous", "Anterior"), 14);
-            var next = Truncate(custom.Label("next", "Siguiente"), 14);
+            var previous = Truncate(custom.Label("previous", Loc.T("disc.menu.previous")), 14);
+            var next = Truncate(custom.Label("next", Loc.T("disc.menu.next")), 14);
             if (p > 0)
             {
                 draws.Add(new MenuText(previous, 1430, footerY, 32, theme.Text, false, MenuTextAlign.Left, font));
@@ -405,7 +406,7 @@ public static class MenuLayout
                 buttons.Add(new MenuButtonDef("btn_next", MenuButtonRole.Navigate, next, new MenuRect(1650, footerY + 12, Math.Min(TextWidth(next, 32), SafeRight - 1650), 8), ChapterPageId(p + 1)));
             }
 
-            pages.Add(new MenuPageDef(ChapterPageId(p), $"Capítulos {p + 1}", Background(disc, custom), Math.Max(0.72, theme.Veil), MenuButtonShape.Line, draws, buttons) { Theme = theme, Collage = collage });
+            pages.Add(new MenuPageDef(ChapterPageId(p), Loc.T("disc.menu.chaptersPage", ("n", p + 1)), Background(disc, custom), Math.Max(0.72, theme.Veil), MenuButtonShape.Line, draws, buttons) { Theme = theme, Collage = collage });
         }
 
         return pages;
@@ -422,8 +423,8 @@ public static class MenuLayout
         var bold = font == MenuFont.Sans && theme.Id != "minimal";
         var line = theme.Shape == MenuButtonShape.Line;
         // The chosen track number (PSR1) applies to whichever film is played next, so the page is one list of options, not one per film.
-        var draws = new List<MenuDraw> { new MenuText(Truncate(custom.Label("audio_title", custom.Label("audio", "Audio")), 26), MarginX, 130, 64, theme.Text, bold, MenuTextAlign.Left, font, theme.Tracking) };
-        draws.Add(new MenuText("La pista que elijas se usa al reproducir cualquier película.", MarginX + 2, 185, 28, theme.Muted, false, MenuTextAlign.Left, font));
+        var draws = new List<MenuDraw> { new MenuText(Truncate(custom.Label("audio_title", custom.Label("audio", Loc.T("disc.menu.audio"))), 26), MarginX, 130, 64, theme.Text, bold, MenuTextAlign.Left, font, theme.Tracking) };
+        draws.Add(new MenuText(Loc.T("disc.menu.audioHint"), MarginX + 2, 185, 28, theme.Muted, false, MenuTextAlign.Left, font));
         var buttons = new List<MenuButtonDef>();
         var maxTracks = disc.Films.Max(f => f.Audio.Count);
         for (var t = 0; t < maxTracks; t++)
@@ -437,10 +438,10 @@ public static class MenuLayout
         }
 
         const int footerY = 990;
-        var back = Truncate(custom.Label("back", "Menú principal"), 22);
+        var back = Truncate(custom.Label("back", Loc.T("disc.menu.mainMenu")), 22);
         var backLeft = MarginX + (line ? 0 : 58);
         draws.Add(new MenuText(back, backLeft, footerY, 36, theme.Text, false, MenuTextAlign.Left, font));
         buttons.Add(new MenuButtonDef("btn_back_main", MenuButtonRole.Navigate, back, ClampSafe(ItemRect(theme.Shape, backLeft, TextWidth(back, 36), footerY, 36)), MainId));
-        return new MenuPageDef(AudioId, "Audio", Background(disc, custom), Math.Max(0.72, theme.Veil), theme.Shape, draws, buttons) { Theme = theme, Collage = collage };
+        return new MenuPageDef(AudioId, Loc.T("disc.menu.audio"), Background(disc, custom), Math.Max(0.72, theme.Veil), theme.Shape, draws, buttons) { Theme = theme, Collage = collage };
     }
 }
