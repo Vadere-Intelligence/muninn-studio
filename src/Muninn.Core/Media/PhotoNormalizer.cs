@@ -201,10 +201,10 @@ public static class PhotoNormalizer
         return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..20];
     }
 
+    /// <summary>Whether a tool is there, found like ffmpeg (<c>MUNINN_&lt;NAME&gt;</c>, <c>MUNINN_BIN</c>, the tools folder, <c>PATH</c>; <c>.exe</c> on Windows).</summary>
     internal static bool HasTool(string name)
     {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        return path.Split(System.IO.Path.PathSeparator).Any(p => File.Exists(System.IO.Path.Combine(p, name)));
+        return Muninn.Core.Platforms.ToolLocator.Find(name) is not null;
     }
 
     public static NormalizedAsset ReadPngSize(string path)

@@ -46,6 +46,7 @@
   "core.media.missingFile": "Falta el archivo",
   "core.panorama.failed": "No se han podido unir.",
   "core.panorama.noOpenCv": "Falta OpenCV (stitch-env).",
+  "core.heif.failed": "No he podido abrir la foto {name}.",
   "core.raw.failed": "No he podido revelar {name}.",
   "core.raw.noTool": "No puedo abrir {name}: falta LibRaw (dcraw_emu), RawTherapee o darktable.",
   "core.reason.audioOnly": "Solo tiene sonido: puedes añadirlo como canción",

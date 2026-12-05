@@ -46,6 +46,7 @@
   "core.media.missingFile": "File missing",
   "core.panorama.failed": "They couldn't be joined.",
   "core.panorama.noOpenCv": "OpenCV (stitch-env) is missing.",
+  "core.heif.failed": "I couldn't open the photo {name}.",
   "core.raw.failed": "I couldn't develop {name}.",
   "core.raw.noTool": "I can't open {name}: LibRaw (dcraw_emu), RawTherapee or darktable is missing.",
   "core.reason.audioOnly": "It only has sound: you can add it as a song",
