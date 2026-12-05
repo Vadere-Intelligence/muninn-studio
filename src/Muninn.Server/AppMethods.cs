@@ -61,7 +61,7 @@ public sealed record RenderReply(string VideoPath, string? ChaptersPath, double 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
 public sealed partial class AppMethods
 {
-    public const string Version = "0.2.0";
+    public const string Version = "1.0.0";
 
     private readonly string _cacheDir;
     private readonly string _aiCache;

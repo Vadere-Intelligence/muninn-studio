@@ -10,6 +10,7 @@ import { LanguageSelect } from '@/components/LanguageSelect';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
 import type { Style, TimeSetting } from '@/lib/types';
 import { X } from 'lucide-react';
+import { LICENCE_URL, NOTICES_URL } from '@/lib/about';
 
 export interface Settings {
   style: Style;
@@ -123,6 +124,35 @@ export function TransitionPrefsSection(): React.JSX.Element {
   );
 }
 
+/** Version, licence and the link to the third-party notices. */
+function AboutSection(): React.JSX.Element {
+  const { t } = useT();
+  const [version, setVersion] = React.useState('');
+  React.useEffect(() => {
+    let alive = true;
+    void window.muninn.appInfo().then((info) => alive && setVersion(info.version)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const link = (url: string, label: string): React.JSX.Element => (
+    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => window.muninn.openExternal(url)}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="space-y-1 border-t border-border pt-4 text-xs text-muted-foreground" data-testid="about">
+      <div className="text-sm font-medium text-foreground">{t('settings.about.title')}</div>
+      <p>{t('settings.about.version', { version: version || '1.0.0' })}</p>
+      <p>{t('settings.about.licence')}</p>
+      <p className="flex flex-wrap gap-x-3">
+        {link(LICENCE_URL, t('settings.about.licenceLink'))}
+        {link(NOTICES_URL, t('settings.about.noticesLink'))}
+      </p>
+    </div>
+  );
+}
+
 export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
   const { t } = useT();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
@@ -157,6 +187,7 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
         <div className="text-sm font-medium">{t('settings.language.label')}</div>
         <LanguageSelect />
       </div>
+      <AboutSection />
     </div>
   );
 }

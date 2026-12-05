@@ -36,5 +36,10 @@
   "settings.language.label": "Idioma / Language",
   "settings.language.auto": "Automatic ({language})",
   "settings.language.english": "English",
-  "settings.language.spanish": "Español"
+  "settings.language.spanish": "Español",
+  "settings.about.title": "About Muninn",
+  "settings.about.version": "Version {version}",
+  "settings.about.licence": "Free software under the GNU General Public License, version 3 or later. No warranty.",
+  "settings.about.licenceLink": "Licence",
+  "settings.about.noticesLink": "Third-party notices"
 }
