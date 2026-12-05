@@ -1,44 +1,35 @@
 {
-  "_comment": "Programs bundled into the macOS DMGs by scripts/dist.mjs (downloaded at dist time into app/bin/mac-<arch>/, never committed). Every download is checked against its SHA-256. Keys are the build arch: x64 | arm64.",
+  "_comment": "Programs bundled into the macOS DMG by scripts/dist.mjs (downloaded at dist time into app/bin/mac-arm64/, never committed). Every download is checked against its SHA-256. Apple Silicon only: ONNX Runtime 1.30 has no macOS x86_64 library, so there is no Intel build. The disc-menu fonts and the licence texts shared by every OS are in scripts/shared-deps.json.",
   "ffmpeg": {
-    "_source": "https://ffmpeg.martin-riedl.de (static release builds, FFmpeg 9.1; GPL build, ffmpeg and ffprobe are separate programs)",
-    "x64": {
-      "ffmpeg": { "url": "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip", "sha256": "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e" },
-      "ffprobe": { "url": "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip", "sha256": "41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad" }
-    },
-    "arm64": {
-      "ffmpeg": { "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1" },
-      "ffprobe": { "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip", "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd" }
-    }
+    "_source": "https://ffmpeg.martin-riedl.de (static release build of FFmpeg 9.1; --enable-gpl --enable-version3, so GPL-3.0; ffmpeg and ffprobe are separate programs). FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz; build scripts: https://git.martin-riedl.de/ffmpeg/build-script; configuration and library versions: versions.txt, shipped as licenses/ffmpeg-versions.txt.",
+    "ffmpeg": { "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1" },
+    "ffprobe": { "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip", "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd" },
+    "versions": { "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/versions.txt", "sha256": "664350204259c7df6a832d64aa731afd58da527f3d7f985c9678509e756e940b" },
+    "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "buildScripts": "https://git.martin-riedl.de/ffmpeg/build-script"
   },
   "tsmuxer": {
-    "_source": "upstream tsMuxer 2.7.0 macOS build (x86_64; runs on Apple Silicon through Rosetta 2). OpenBDAuth's --demux patch is applied at run time either way.",
-    "x64": { "url": "https://github.com/justdan96/tsMuxer/releases/download/2.7.0/tsMuxer-2.7.0-mac.zip", "sha256": "bf90b608321f491b955fd9432000a8370c048e9c306e3a5833dfd75e5fa530e1" },
-    "arm64": { "url": "https://github.com/justdan96/tsMuxer/releases/download/2.7.0/tsMuxer-2.7.0-mac.zip", "sha256": "bf90b608321f491b955fd9432000a8370c048e9c306e3a5833dfd75e5fa530e1" }
-  },
-  "piper": {
-    "_source": "rhasspy/piper 2023.11.14-2. WARNING: the two macOS tarballs have almost the same size; check on hardware that the arm64 one is really arm64.",
-    "x64": { "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_macos_x64.tar.gz", "sha256": "ced85c0a3df13945b1e623b878a48fdc2854d5c485b4b67f62857cf551deaf8b" },
-    "arm64": { "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_macos_aarch64.tar.gz", "sha256": "6b1eb03b3735946cb35216e063e7eebcc33a6bbf5dd96ec0217959bf1cdcb0cc" }
+    "_source": "tsMuxeR 4.0.0, the fork Muninn pins on every system (it accepts the menu clips without --demux), macOS arm64 build. Apache-2.0; LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt and licenses/ are shipped. Only the command-line tsMuxeR is bundled (not the GUI app).",
+    "url": "https://github.com/teaching-droid/tsMuxer/releases/download/v4.0.0/tsMuxeR-4.0.0-macos-arm64.zip",
+    "sha256": "a095e35ba40bf4ebbea6d52acbb1ad37df0200612284cbfae91723738c494523"
   },
   "whisper": {
-    "_source": "whisper.cpp has no macOS binaries: the source of this tag is built with cmake (static, Metal on arm64) into whisper-cli.",
+    "_source": "whisper.cpp has no macOS binaries: the source of this tag is built with cmake (static, Metal) into whisper-cli, for the minimum macOS of the app (deploymentTarget). MIT: its LICENSE is shipped.",
     "url": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz",
     "sha256": "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445"
   },
+  "deploymentTarget": "14.0",
   "openbdauth": {
-    "_source": "ZClassified/OpenBDAuth 1.40.1 (Apache-2.0 + Commons Clause + licensor condition: free redistribution allowed, never sold). Shipped as a separate program in openbdauth/ with LICENSE, THIRD_PARTY_LICENSES.md and licenses/ untouched; Muninn runs it as an external Python process.",
+    "_source": "ZClassified/OpenBDAuth 1.40.1 (Apache-2.0 + Commons Clause + licensor condition: free redistribution allowed, never sold). Shipped as a separate program in openbdauth/ with its LICENSE, THIRD_PARTY_LICENSES.md and licenses/ (upstream has no NOTICE file). One line of modules/menu_author.py is changed at build time (--demux removed); the file says so and MUNINN-CHANGES.txt describes the change. Muninn runs it as an external Python process.",
     "url": "https://github.com/ZClassified/OpenBDAuth/archive/refs/tags/v1.40.1.tar.gz",
     "sha256": "bd8b7be4bcc5e99beaa74a5351183ae492a8f6430756e875a1f7a141d7b4576f"
   },
   "python": {
-    "_source": "astral-sh/python-build-standalone 20261201, CPython 3.12.16 install_only (relocatable). Pillow is added from its wheels with the host pip (--platform), nothing of the target runs.",
-    "x64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-x86_64-apple-darwin-install_only.tar.gz", "sha256": "5f511089f588c511ed3c26bbbc1de5047dcbead229d2a715160f4dd159c0180e" },
-    "arm64": { "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-apple-darwin-install_only.tar.gz", "sha256": "0e261d16dc690890b864c7e4895dd353b2b90d53177822ad3c16c5949e1417c2" },
+    "_source": "astral-sh/python-build-standalone 20261201, CPython 3.12.16 install_only (relocatable). Copied with symlinks resolved. Pillow is added from its wheel with the host pip (--platform, --require-hashes), nothing of the target runs.",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-apple-darwin-install_only.tar.gz",
+    "sha256": "0e261d16dc690890b864c7e4895dd353b2b90d53177822ad3c16c5949e1417c2",
     "pillow": "11.3.0",
-    "pillowPlatforms": {
-      "x64": ["macosx_10_13_x86_64", "macosx_10_10_x86_64", "macosx_11_0_x86_64"],
-      "arm64": ["macosx_11_0_arm64", "macosx_12_0_arm64", "macosx_14_0_arm64"]
-    }
+    "pillowPlatform": "macosx_11_0_arm64",
+    "pillowSha256": ["921bd305b10e82b4d1f5e802b6850677f965d8394203d182f078873851dada69"]
   }
 }
