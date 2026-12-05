@@ -1,4 +1,5 @@
 import { TEXT_TEMPLATES, type TextItem } from 'muninn-renderer';
+import { t } from './i18n';
 import type { Clip, Film, Project } from './types';
 
 export interface TextTemplate {
@@ -129,7 +130,7 @@ export function anchorAt(film: Film, clipStarts: Map<string, number>, time: numb
 export function setAutoText(project: Project, change: Partial<NonNullable<Film['autoText']>>): Project {
   return withFilm(project, (f) => ({
     ...f,
-    autoText: { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: 'Fin', showMusic: true, lines: [], duration: 0 }, ...f.autoText, ...change },
+    autoText: { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: t('text.auto.closingDefault'), showMusic: true, lines: [], duration: 0 }, ...f.autoText, ...change },
   }));
 }
 

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useMemo, useRef, useState } from 'react';
 import { withTrackedPosition, type PlanOverlay } from 'muninn-renderer';
+import { useT } from '@/lib/i18n';
 import { boxFractions, overlayLabel, snapCentre, type OverlayItem } from '@/lib/overlay';
 import { offsetFor, shiftPath } from '@/lib/track';
 import { cn } from '@/lib/utils';
@@ -45,6 +46,7 @@ function writeFields(item: OverlayItem, end: boolean, values: { x?: number; y?: 
  * thirds and the safe area), stretch from the corner (size) and turn from the knob on top (rotation).
  */
 export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEnd, onSelect, onLive, onCommit }: Props): React.JSX.Element | null {
+  const { t } = useT();
   const frameNow = Math.floor(time * fps);
   const active = useMemo(() => overlays.filter((o) => o.item.kind !== 'particles' && frameNow >= o.startFrame && frameNow < o.startFrame + o.frames), [overlays, frameNow]);
   const wrap = useRef<HTMLDivElement>(null);
@@ -132,7 +134,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
   };
 
   return (
-    <div ref={wrap} className="pointer-events-none absolute inset-0" aria-label="Fotos, vídeos y pegatinas de la imagen">
+    <div ref={wrap} className="pointer-events-none absolute inset-0" aria-label={t('overlay.layer.label')}>
       {guide?.x !== undefined ? <div className="absolute inset-y-0 w-px bg-accent/70" style={{ left: `${guide.x * 100}%` }} /> : null}
       {guide?.y !== undefined ? <div className="absolute inset-x-0 h-px bg-accent/70" style={{ top: `${guide.y * 100}%` }} /> : null}
       {active.map((o) => {
@@ -145,7 +147,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
             key={o.id}
             role="button"
             tabIndex={0}
-            aria-label={`${overlayLabel(o.item)}${selected ? ' seleccionada' : ''}`}
+            aria-label={selected ? t('overlay.layer.selected', { name: overlayLabel(o.item) }) : overlayLabel(o.item)}
             className={cn(
               'pointer-events-auto absolute touch-none transition-[box-shadow] duration-100',
               selected ? 'cursor-move shadow-[0_0_0_1.5px_var(--accent)]' : 'cursor-pointer hover:shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_70%,transparent)]',
@@ -166,7 +168,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
               <>
                 <span
                   role="slider"
-                  aria-label="Cambiar el tamaño"
+                  aria-label={t('overlay.layer.resize')}
                   aria-valuenow={Math.round(o.item.width * 100)}
                   onPointerDown={(e) => begin(e, o, 'resize')}
                   onPointerMove={move}
@@ -176,7 +178,7 @@ export function OverlayLayer({ overlays, frame, fps, time, selectedId, editingEn
                 <span aria-hidden="true" className={cn('absolute left-1/2 h-6 w-px -translate-x-1/2 bg-accent/70', knobBelow ? '-bottom-6' : '-top-6')} />
                 <span
                   role="slider"
-                  aria-label="Girar"
+                  aria-label={t('overlay.layer.rotate')}
                   aria-valuenow={Math.round(o.item.rotation)}
                   onPointerDown={(e) => begin(e, o, 'rotate')}
                   onPointerMove={move}

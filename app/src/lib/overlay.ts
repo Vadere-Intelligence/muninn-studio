@@ -1,4 +1,5 @@
 import { overlayBox, safeRect, type OverlayItem } from 'muninn-renderer';
+import { f, t } from './i18n';
 import type { Clip, Film, Project } from './types';
 
 export type { OverlayItem };
@@ -49,18 +50,18 @@ export function patchMotion(item: OverlayItem, change: Partial<NonNullable<Overl
 /** What kind of thing an overlay is, for names and icons. */
 export function overlayLabel(item: OverlayItem): string {
   if (item.kind === 'sticker') {
-    return 'Pegatina';
+    return t('overlay.label.sticker');
   }
   if (item.kind === 'particles') {
-    return 'Partículas';
+    return t('overlay.label.particles');
   }
   if (item.kind === 'blur') {
-    return item.source === 'blur:mosaic' ? 'Mosaico' : 'Difuminado';
+    return item.source === 'blur:mosaic' ? t('overlay.label.mosaic') : t('overlay.label.blur');
   }
   if (item.role === 'logo') {
-    return 'Logotipo';
+    return t('overlay.label.logo');
   }
-  return item.kind === 'video' ? 'Vídeo encima' : 'Foto encima';
+  return item.kind === 'video' ? t('overlay.label.video') : t('overlay.label.photo');
 }
 
 /** What a layer shows under its name: where and when its picture was taken when the film has that picture, never a file name like «Pizza_12.jpg». */
@@ -73,7 +74,7 @@ export function overlayDescription(item: OverlayItem, film: Film): string {
   }
   const clip = film.tracks.visual.find((c) => c.source === item.source);
   const date = clip?.takenAt ? new Date(clip.takenAt) : null;
-  const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('es-ES') : null;
+  const when = date && !Number.isNaN(date.getTime()) ? f.date(date) : null;
   const parts = [clip?.place?.name, when].filter((x): x is string => !!x);
   return parts.join(' · ');
 }
@@ -191,13 +192,15 @@ export function collageSources(film: Film, picked: string[], currentId: string |
 
 export type SplitSlot = 'full' | 'left' | 'right' | 'top' | 'bottom';
 
-export const SPLIT_SLOTS: { value: SplitSlot; label: string }[] = [
-  { value: 'left', label: 'Mitad izquierda' },
-  { value: 'right', label: 'Mitad derecha' },
-  { value: 'top', label: 'Mitad de arriba' },
-  { value: 'bottom', label: 'Mitad de abajo' },
-  { value: 'full', label: 'Toda la imagen' },
-];
+export function splitSlots(): { value: SplitSlot; label: string }[] {
+  return [
+    { value: 'left', label: t('overlay.split.left') },
+    { value: 'right', label: t('overlay.split.right') },
+    { value: 'top', label: t('overlay.split.top') },
+    { value: 'bottom', label: t('overlay.split.bottom') },
+    { value: 'full', label: t('overlay.split.full') },
+  ];
+}
 
 /** The placement that makes an overlay fill a half (or all) of the frame: split screen with the scene under it, or two overlays side by side. */
 export function splitPlacement(slot: SplitSlot, frame: { width: number; height: number }): Partial<OverlayItem> {
@@ -220,7 +223,7 @@ export function splitPlacement(slot: SplitSlot, frame: { width: number; height: 
 
 /** Which slot an overlay currently fills (to light up its button), or null. */
 export function splitSlotOf(item: Pick<OverlayItem, 'x' | 'y' | 'width' | 'aspect'>, frame: { width: number; height: number }): SplitSlot | null {
-  for (const s of SPLIT_SLOTS) {
+  for (const s of splitSlots()) {
     const p = splitPlacement(s.value, frame);
     if (Math.abs((p.x ?? 0) - item.x) < 0.01 && Math.abs((p.y ?? 0) - item.y) < 0.01 && Math.abs((p.width ?? 0) - item.width) < 0.01 && Math.abs((p.aspect ?? 0) - item.aspect) < 0.02) {
       return s.value;

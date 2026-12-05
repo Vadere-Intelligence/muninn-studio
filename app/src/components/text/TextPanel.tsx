@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { seconds1 } from '@/lib/edit';
+import { dataLabel } from '@/lib/dataLabels';
+import { f as fmt, t, useT } from '@/lib/i18n';
 import { SuggestBox } from '@/components/text/SuggestBox';
 import { chapterOfClip, suggest } from '@/lib/suggest';
 import type { Session } from '@/lib/session';
@@ -18,41 +19,44 @@ import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText,
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
-export const ENTRANCES: [string, string][] = [
-  ['none', 'Sin efecto'],
-  ['fade', 'Aparecer'],
-  ['slide-up', 'Subir'],
-  ['slide-down', 'Bajar'],
-  ['slide-left', 'Desde la derecha'],
-  ['slide-right', 'Desde la izquierda'],
-  ['typewriter', 'Máquina de escribir'],
-  ['pop', 'Rebote'],
-  ['blur-in', 'Desenfoque'],
-  ['letters', 'Letra a letra'],
-  ['words', 'Palabra a palabra'],
-  ['zoom', 'Zoom suave'],
+const pct = (v: number): string => fmt.percent(v);
+const secs = (v: number): string => t('common.seconds_short', { value: fmt.number(v, 1) });
+
+export const entrances = (): [string, string][] => [
+  ['none', t('text.panel.noEffect')],
+  ['fade', t('text.panel.fadeIn')],
+  ['slide-up', t('text.panel.slideUp')],
+  ['slide-down', t('text.panel.slideDown')],
+  ['slide-left', t('text.panel.fromRight')],
+  ['slide-right', t('text.panel.fromLeft')],
+  ['typewriter', t('text.panel.typewriter')],
+  ['pop', t('text.panel.pop')],
+  ['blur-in', t('text.panel.blurIn')],
+  ['letters', t('text.panel.letters')],
+  ['words', t('text.panel.words')],
+  ['zoom', t('text.panel.zoom')],
 ];
-export const EXITS: [string, string][] = [
-  ['none', 'Sin efecto'],
-  ['fade', 'Desvanecer'],
-  ['slide-up', 'Subir'],
-  ['slide-down', 'Bajar'],
-  ['slide-left', 'Hacia la izquierda'],
-  ['slide-right', 'Hacia la derecha'],
-  ['pop', 'Encoger'],
-  ['blur-out', 'Desenfocar'],
+export const exits = (): [string, string][] => [
+  ['none', t('text.panel.noEffect')],
+  ['fade', t('text.panel.fadeOut')],
+  ['slide-up', t('text.panel.slideUp')],
+  ['slide-down', t('text.panel.slideDown')],
+  ['slide-left', t('text.panel.toLeft')],
+  ['slide-right', t('text.panel.toRight')],
+  ['pop', t('text.panel.shrink')],
+  ['blur-out', t('text.panel.blurOut')],
 ];
-const EMPHASIS: [string, string][] = [
-  ['none', 'Ninguno'],
-  ['slow-zoom', 'Zoom lento'],
-  ['float', 'Flotar'],
+const emphasis = (): [string, string][] => [
+  ['none', t('common.none')],
+  ['slow-zoom', t('text.panel.slowZoom')],
+  ['float', t('text.panel.float')],
 ];
-const EASINGS: [string, string][] = [
-  ['ease-out', 'Suave al final'],
-  ['ease-out-cubic', 'Rápida y suave'],
-  ['ease-out-back', 'Con rebote'],
-  ['ease-in-out', 'Suave'],
-  ['linear', 'Constante'],
+const easings = (): [string, string][] => [
+  ['ease-out', t('text.panel.easeOut')],
+  ['ease-out-cubic', t('text.panel.easeOutCubic')],
+  ['ease-out-back', t('text.panel.easeOutBack')],
+  ['ease-in-out', t('text.panel.easeInOut')],
+  ['linear', t('text.panel.linear')],
 ];
 const SWATCHES = ['#ffffff', '#f4b24b', '#ffd166', '#ff5d8f', '#7bd3ea', '#a5e887', '#1a1a1a'];
 
@@ -75,7 +79,7 @@ export function SliderRow({ label, value, min, max, step, format, onLive, onComm
     <div className="space-y-0.5">
       <div className="flex items-center justify-between text-sm">
         <span>{label}</span>
-        <span className="tabular text-muted-foreground">{format ? format(shown) : shown.toFixed(2)}</span>
+        <span className="tabular text-muted-foreground">{format ? format(shown) : fmt.number(shown, 2)}</span>
       </div>
       <Slider
         aria-label={label}
@@ -101,6 +105,7 @@ export function SliderRow({ label, value, min, max, step, format, onLive, onComm
 }
 
 function ColorRow({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }): React.JSX.Element {
+  useT();
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-sm">{label}</span>
@@ -116,7 +121,7 @@ function ColorRow({ label, value, onChange }: { label: string; value: string; on
             style={{ background: c }}
           />
         ))}
-        <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onChange(e.target.value)} aria-label={`${label}: otro color`} className="size-7 cursor-pointer rounded-md border border-border bg-transparent p-0" />
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onChange(e.target.value)} aria-label={t('text.panel.otherColour', { label })} className="size-7 cursor-pointer rounded-md border border-border bg-transparent p-0" />
       </div>
     </div>
   );
@@ -124,6 +129,7 @@ function ColorRow({ label, value, onChange }: { label: string; value: string; on
 
 /** Nine slots of the safe area; the one the text sits closest to is lit. */
 function PositionGrid({ item, width, height, onPick }: { item: TextItem; width: number; height: number; onPick: (slot: number) => void }): React.JSX.Element {
+  useT();
   let nearest = 4;
   let best = Infinity;
   for (let s = 0; s < 9; s++) {
@@ -135,12 +141,12 @@ function PositionGrid({ item, width, height, onPick }: { item: TextItem; width: 
     }
   }
   return (
-    <div role="group" aria-label="Posición" className="grid aspect-video w-full max-w-[200px] grid-cols-3 gap-1 rounded-xl bg-raised p-1.5">
+    <div role="group" aria-label={t('text.panel.position')} className="grid aspect-video w-full max-w-[200px] grid-cols-3 gap-1 rounded-xl bg-raised p-1.5">
       {Array.from({ length: 9 }, (_, s) => (
         <button
           key={s}
           type="button"
-          aria-label={['Arriba a la izquierda', 'Arriba en el centro', 'Arriba a la derecha', 'En el centro a la izquierda', 'En el centro', 'En el centro a la derecha', 'Abajo a la izquierda', 'Abajo en el centro', 'Abajo a la derecha'][s]}
+          aria-label={[t('text.panel.posTopLeft'), t('text.panel.posTopCentre'), t('text.panel.posTopRight'), t('text.panel.posMiddleLeft'), t('text.panel.posCentre'), t('text.panel.posMiddleRight'), t('text.panel.posBottomLeft'), t('text.panel.posBottomCentre'), t('text.panel.posBottomRight')][s]}
           aria-pressed={nearest === s}
           onClick={() => onPick(s)}
           className="grid place-items-center rounded-md transition-colors hover:bg-border"
@@ -171,6 +177,7 @@ export interface TextPanelProps {
 }
 
 export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, backdropSrc, onSelect, onClose, onLive, onReveal }: TextPanelProps): React.JSX.Element {
+  useT();
   const film = session.project.films[0]!;
   const items = textItems(film);
   const item = id ? items.find((t) => t.id === id) : undefined;
@@ -209,16 +216,16 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
 
   if (!item) {
     return (
-      <Shell title="Añadir texto" subtitle="Elige uno y escríbelo en la imagen" onClose={onClose}>
+      <Shell title={t('text.panel.addTitle')} subtitle={t('text.panel.addSubtitle')} onClose={onClose}>
         <TemplatePicker onPick={create} backdropSrc={backdropSrc} />
         {items.length > 0 ? (
-          <Section title="Textos de la película">
+          <Section title={t('text.panel.filmTexts')}>
             <ul className="space-y-1">
-              {items.map((t) => (
-                <li key={t.id}>
-                  <button type="button" onClick={() => onSelect(t.id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-raised">
-                    <span className="truncate">{t.text.replace(/\n/g, ' · ').replace(/^# /, '')}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{t.auto === 'chapter-caption' ? 'Capítulo' : t.auto === 'credits' ? 'Créditos' : ''}</span>
+              {items.map((ti) => (
+                <li key={ti.id}>
+                  <button type="button" onClick={() => onSelect(ti.id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-raised">
+                    <span className="truncate">{ti.text.replace(/\n/g, ' · ').replace(/^# /, '')}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{ti.auto === 'chapter-caption' ? t('text.panel.chapter') : ti.auto === 'credits' ? t('text.panel.credits') : ''}</span>
                   </button>
                 </li>
               ))}
@@ -233,8 +240,8 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
   const slider = (label: string, key: keyof TextItem, min: number, max: number, step: number, format?: (v: number) => string): React.JSX.Element => (
     <SliderRow label={label} value={item[key] as number} min={min} max={max} step={step} format={format} onLive={(v) => live({ [key]: v })} onCommit={(v) => edit({ [key]: v })} />
   );
-  const sizeFormat = (v: number): string => `${Math.round(v * 100)}`;
-  const font = FONT_CATALOG.find((f) => f.family === item.font);
+  const sizeFormat = (v: number): string => fmt.number(v * 100, 0);
+  const font = FONT_CATALOG.find((fc) => fc.family === item.font);
   const onClip = item.anchor === 'clip';
   const template = templateById(item.template);
   const commitText = (): void => {
@@ -245,12 +252,12 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
   };
 
   return (
-    <Shell title={item.auto === 'credits' ? 'Créditos finales' : item.auto === 'chapter-caption' ? 'Rótulo del capítulo' : 'Texto'} subtitle={template ? template.name : undefined} scrollKey={item.id} onClose={onClose}>
-      <Section title="Qué dice" hint="También puedes hacer clic en el texto de la imagen y escribir ahí.">
+    <Shell title={item.auto === 'credits' ? t('text.panel.endCredits') : item.auto === 'chapter-caption' ? t('text.panel.chapterCaption') : t('text.panel.text')} subtitle={template ? dataLabel('textTemplate', template.id, template.name) : undefined} scrollKey={item.id} onClose={onClose}>
+      <Section title={t('text.panel.whatItSays')} hint={t('text.panel.whatItSaysHint')}>
         <textarea
           value={draft}
           rows={3}
-          aria-label="Texto"
+          aria-label={t('text.panel.text')}
           onChange={(e) => {
             setDraft(e.target.value);
             live({ text: e.target.value });
@@ -259,15 +266,15 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
           }}
           onBlur={commitText}
           className="w-full resize-y select-text rounded-lg border border-border bg-raised px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
-          placeholder="Escribe aquí"
+          placeholder={t('text.panel.placeholder')}
         />
-        {item.auto ? <p className="text-xs text-muted-foreground">Lo ha puesto Muninn. Si lo cambias, ya no lo toca al actualizar.</p> : null}
+        {item.auto ? <p className="text-xs text-muted-foreground">{t('text.panel.autoNote')}</p> : null}
       </Section>
 
       {item.clipId && item.auto !== 'credits' ? (
-        <Section title="Ideas" hint={item.auto === 'chapter-caption' ? 'Nombres para este capítulo.' : 'Pies de foto para esta escena.'}>
+        <Section title={t('text.panel.ideas')} hint={item.auto === 'chapter-caption' ? t('text.panel.ideasChapter') : t('text.panel.ideasScene')}>
           <SuggestBox
-            label="Sugerir"
+            label={t('text.suggest.label')}
             load={async (seed, exclude) => {
               const clipId = item.clipId as string;
               if (item.auto === 'chapter-caption') {
@@ -287,9 +294,9 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
         </Section>
       ) : null}
 
-      <Section title="Estilo">
+      <Section title={t('text.panel.style')}>
         <Button variant="secondary" className="w-full justify-between" onClick={() => setChangingStyle((v) => !v)} aria-expanded={changingStyle}>
-          {changingStyle ? 'Ocultar los estilos' : 'Cambiar el estilo'}
+          {changingStyle ? t('text.panel.hideStyles') : t('text.panel.changeStyle')}
           <ChevronDown className={cn('transition-transform', changingStyle && 'rotate-180')} />
         </Button>
         {changingStyle ? (
@@ -304,7 +311,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
         ) : null}
       </Section>
 
-      <Section title="Letra">
+      <Section title={t('text.panel.font')}>
         <div className="grid grid-cols-2 gap-1.5">
           {FONT_CATALOG.map((f) => (
             <button
@@ -314,83 +321,83 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
               onClick={() => edit({ font: f.family, weight: f.weights.includes(item.weight) ? item.weight : (f.weights.includes(700) ? 700 : (f.weights[f.weights.length - 1] as number)) })}
               className={cn('h-11 truncate rounded-lg px-2.5 text-left text-[17px] leading-none', choiceClass(item.font === f.family))}
               style={{ fontFamily: `"${f.family}"` }}
-              title={f.label}
+              title={dataLabel('font', f.family, f.label)}
             >
-              {f.label}
+              {dataLabel('font', f.family, f.label)}
             </button>
           ))}
         </div>
-        {slider('Tamaño', 'size', 0.02, 0.26, 0.005, sizeFormat)}
-        <ColorRow label="Color" value={item.color} onChange={(c) => edit({ color: c })} />
+        {slider(t('common.size'), 'size', 0.02, 0.26, 0.005, sizeFormat)}
+        <ColorRow label={t('overlay.particles.colour')} value={item.color} onChange={(c) => edit({ color: c })} />
       </Section>
 
       {item.track?.keyframes.length ? null : (
-        <Section title="Dónde" hint="Arrastra el texto en la imagen, o elige un sitio.">
+        <Section title={t('text.panel.where')} hint={t('text.panel.whereHint')}>
           <PositionGrid item={item} width={frame.width} height={frame.height} onPick={(slot) => edit(slotPosition(slot, frame.width, frame.height))} />
         </Section>
       )}
 
       <TrackSection session={session} item={item} isText clipStarts={clipStarts} time={time} onPatch={(change) => edit(change as Partial<TextItem>)} />
 
-      <Section title="Cómo entra y sale">
-        <SelectRow label="Entrada" value={item.animation.in} options={ENTRANCES} onChange={(v) => edit({ animation: { ...item.animation, in: v } })} />
-        <SelectRow label="Salida" value={item.animation.out} options={EXITS} onChange={(v) => edit({ animation: { ...item.animation, out: v } })} />
-        <SliderRow label="Cuánto dura" value={item.duration} min={1} max={20} step={0.5} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ duration: v })} />
+      <Section title={t('overlay.panel.inOut')}>
+        <SelectRow label={t('overlay.panel.entrance')} value={item.animation.in} options={entrances()} onChange={(v) => edit({ animation: { ...item.animation, in: v } })} />
+        <SelectRow label={t('overlay.panel.exit')} value={item.animation.out} options={exits()} onChange={(v) => edit({ animation: { ...item.animation, out: v } })} />
+        <SliderRow label={t('overlay.when.length')} value={item.duration} min={1} max={20} step={0.5} format={secs} onCommit={(v) => edit({ duration: v })} />
       </Section>
 
       <Collapsible.Root>
         <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 rounded-lg px-1 text-sm font-medium hover:text-accent-text">
-          Más opciones
+          {t('overlay.collage.moreOptions')}
           <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
         </Collapsible.Trigger>
         <Collapsible.Content className="space-y-4 pb-2 pt-2">
-          <SelectRow label="Movimiento continuo" value={item.animation.emphasis} options={EMPHASIS} onChange={(v) => edit({ animation: { ...item.animation, emphasis: v } })} />
-          <SelectRow label="Curva" value={item.animation.easing} options={EASINGS} onChange={(v) => edit({ animation: { ...item.animation, easing: v as TextItem['animation']['easing'] } })} />
-          <SliderRow label="Duración de la entrada" value={item.animation.inSeconds} min={0.1} max={3} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ animation: { ...item.animation, inSeconds: v } })} />
-          <SliderRow label="Duración de la salida" value={item.animation.outSeconds} min={0.1} max={3} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ animation: { ...item.animation, outSeconds: v } })} />
-          {onClip ? <SliderRow label="Empieza tras" value={item.start} min={0} max={12} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : null}
+          <SelectRow label={t('text.panel.emphasis')} value={item.animation.emphasis} options={emphasis()} onChange={(v) => edit({ animation: { ...item.animation, emphasis: v } })} />
+          <SelectRow label={t('text.panel.easing')} value={item.animation.easing} options={easings()} onChange={(v) => edit({ animation: { ...item.animation, easing: v as TextItem['animation']['easing'] } })} />
+          <SliderRow label={t('overlay.panel.inLength')} value={item.animation.inSeconds} min={0.1} max={3} step={0.1} format={secs} onCommit={(v) => edit({ animation: { ...item.animation, inSeconds: v } })} />
+          <SliderRow label={t('overlay.panel.outLength')} value={item.animation.outSeconds} min={0.1} max={3} step={0.1} format={secs} onCommit={(v) => edit({ animation: { ...item.animation, outSeconds: v } })} />
+          {onClip ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={12} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : null}
           <Segmented
-            label="Alineación"
+            label={t('text.panel.align')}
             className="w-full [&>button]:flex-1"
             value={item.align}
             onChange={(v) => edit({ align: v })}
             options={[
-              { value: 'left', label: 'Izquierda' },
-              { value: 'center', label: 'Centro' },
-              { value: 'right', label: 'Derecha' },
+              { value: 'left', label: t('text.panel.alignLeft') },
+              { value: 'center', label: t('text.panel.alignCentre') },
+              { value: 'right', label: t('text.panel.alignRight') },
             ]}
           />
           <label className="flex items-center justify-between gap-4">
-            <span className="text-sm">Todo en mayúsculas</span>
-            <Switch checked={item.uppercase} onCheckedChange={(on) => edit({ uppercase: on })} aria-label="Todo en mayúsculas" />
+            <span className="text-sm">{t('text.panel.uppercase')}</span>
+            <Switch checked={item.uppercase} onCheckedChange={(on) => edit({ uppercase: on })} aria-label={t('text.panel.uppercase')} />
           </label>
           <label className="flex items-center justify-between gap-4">
-            <span className="text-sm">Cursiva</span>
-            <Switch checked={item.italic && !!font?.italic} disabled={!font?.italic} onCheckedChange={(on) => edit({ italic: on })} aria-label="Cursiva" />
+            <span className="text-sm">{t('text.panel.italic')}</span>
+            <Switch checked={item.italic && !!font?.italic} disabled={!font?.italic} onCheckedChange={(on) => edit({ italic: on })} aria-label={t('text.panel.italic')} />
           </label>
-          {font && font.weights.length > 1 ? slider('Grosor', 'weight', font.weights[0] as number, font.weights[font.weights.length - 1] as number, 100, (v) => String(Math.round(v))) : null}
-          {slider('Contorno', 'outline', 0, 0.12, 0.005, (v) => `${Math.round(v * 100)}`)}
-          {slider('Sombra', 'shadow', 0, 1, 0.05, (v) => `${Math.round(v * 100)} %`)}
+          {font && font.weights.length > 1 ? slider(t('text.panel.weight'), 'weight', font.weights[0] as number, font.weights[font.weights.length - 1] as number, 100, (v) => fmt.number(v, 0)) : null}
+          {slider(t('text.panel.outline'), 'outline', 0, 0.12, 0.005, sizeFormat)}
+          {slider(t('overlay.panel.shadow'), 'shadow', 0, 1, 0.05, pct)}
           <label className="flex items-center justify-between gap-4">
-            <span className="text-sm">Fondo detrás del texto</span>
-            <Switch checked={!!item.boxColor} onCheckedChange={(on) => edit({ boxColor: on ? '#000000' : null })} aria-label="Fondo detrás del texto" />
+            <span className="text-sm">{t('text.panel.box')}</span>
+            <Switch checked={!!item.boxColor} onCheckedChange={(on) => edit({ boxColor: on ? '#000000' : null })} aria-label={t('text.panel.box')} />
           </label>
-          {item.boxColor ? slider('Opacidad del fondo', 'boxOpacity', 0.1, 1, 0.05, (v) => `${Math.round(v * 100)} %`) : null}
+          {item.boxColor ? slider(t('text.panel.boxOpacity'), 'boxOpacity', 0.1, 1, 0.05, pct) : null}
           <label className="flex items-center justify-between gap-4">
-            <span className="text-sm">Barra de color a un lado</span>
-            <Switch checked={!!item.barColor} onCheckedChange={(on) => edit({ barColor: on ? '#f4b24b' : null })} aria-label="Barra de color a un lado" />
+            <span className="text-sm">{t('text.panel.bar')}</span>
+            <Switch checked={!!item.barColor} onCheckedChange={(on) => edit({ barColor: on ? '#f4b24b' : null })} aria-label={t('text.panel.bar')} />
           </label>
-          {slider('Oscurecer la imagen', 'scrim', 0, 0.9, 0.05, (v) => `${Math.round(v * 100)} %`)}
-          {slider('Ancho máximo', 'maxWidth', 0.3, 1, 0.05, (v) => `${Math.round(v * 100)} %`)}
-          {slider('Espacio entre líneas', 'lineHeight', 0.9, 2, 0.05)}
-          {slider('Espacio entre letras', 'tracking', -0.05, 0.5, 0.01)}
-          {slider('Opacidad', 'opacity', 0.1, 1, 0.05, (v) => `${Math.round(v * 100)} %`)}
+          {slider(t('text.panel.scrim'), 'scrim', 0, 0.9, 0.05, pct)}
+          {slider(t('text.panel.maxWidth'), 'maxWidth', 0.3, 1, 0.05, pct)}
+          {slider(t('text.panel.lineSpacing'), 'lineHeight', 0.9, 2, 0.05, (v) => fmt.number(v, 2))}
+          {slider(t('text.panel.letterSpacing'), 'tracking', -0.05, 0.5, 0.01, (v) => fmt.number(v, 2))}
+          {slider(t('common.opacity'), 'opacity', 0.1, 1, 0.05, pct)}
         </Collapsible.Content>
       </Collapsible.Root>
 
       <div className="space-y-2 border-t border-border pt-5">
         <Button variant="secondary" className="w-full" onClick={() => onSelect(null)}>
-          Añadir otro texto
+          {t('text.panel.addAnother')}
         </Button>
         <Button
           variant="danger"
@@ -400,7 +407,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
             onSelect(null);
           }}
         >
-          <Trash2 /> Quitar este texto
+          <Trash2 /> {t('text.panel.removeThis')}
         </Button>
       </div>
     </Shell>

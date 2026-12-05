@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { measureItem, safeRect, withTrackedPosition, type PlanText, type TextItem } from 'muninn-renderer';
+import { useT } from '@/lib/i18n';
 import { offsetFor, shiftPath } from '@/lib/track';
 import { cn } from '@/lib/utils';
 
@@ -52,6 +53,7 @@ function snap(x: number, y: number, frame: Props['frame']): { x: number; y: numb
  * area) and stretch from the corner (size). A second click, a double click or Enter writes in place.
  */
 export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, revision, onSelect, onLive, onCommit }: Props): React.JSX.Element | null {
+  const { t: tr } = useT();
   const frameNow = Math.floor(time * fps);
   // Rolling credits move on their own: they are edited from the panel, not in the picture.
   const active = useMemo(() => texts.filter((t) => frameNow >= t.startFrame && frameNow < t.startFrame + t.frames && t.item.animation.in !== 'roll'), [texts, frameNow]);
@@ -171,7 +173,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
 
   void revision;
   return (
-    <div ref={wrap} className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl" aria-label="Textos de la imagen">
+    <div ref={wrap} className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl" aria-label={tr('text.overlay.label')}>
       {guide?.x !== undefined ? <div className="absolute inset-y-0 w-px bg-accent/70" style={{ left: `${guide.x * 100}%` }} /> : null}
       {guide?.y !== undefined ? <div className="absolute inset-x-0 h-px bg-accent/70" style={{ top: `${guide.y * 100}%` }} /> : null}
       {active.map((t) => {
@@ -183,7 +185,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
             key={t.id}
             role="button"
             tabIndex={0}
-            aria-label={`Texto: ${t.item.text.split('\n')[0]}`}
+            aria-label={tr('text.overlay.item', { text: t.item.text.split('\n')[0] ?? '' })}
             className={cn(
               'pointer-events-auto absolute touch-none rounded-md outline-offset-2 transition-[box-shadow] duration-100',
               selected ? 'cursor-move shadow-[0_0_0_1.5px_var(--accent)]' : 'cursor-pointer hover:shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_70%,transparent)]',
@@ -210,7 +212,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
               <textarea
                 autoFocus
                 defaultValue={original.current}
-                aria-label="Escribe el texto"
+                aria-label={tr('text.overlay.type')}
                 onFocus={(e) => e.currentTarget.select()}
                 onBlur={() => {
                   setEditing(null);
@@ -243,7 +245,7 @@ export function TextOverlay({ texts, frame, fps, time, shownWidth, selectedId, r
               <span
                 role="slider"
                 tabIndex={0}
-                aria-label="Cambiar el tamaño del texto"
+                aria-label={tr('text.overlay.resize')}
                 aria-valuemin={2}
                 aria-valuemax={30}
                 aria-valuenow={Math.round(t.item.size * 100)}

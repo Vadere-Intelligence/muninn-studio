@@ -12,8 +12,9 @@ import { ParticlePanel } from '@/components/overlay/ParticlePanel';
 import { BlurPanel } from '@/components/overlay/BlurPanel';
 import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
-import { seconds1 } from '@/lib/edit';
-import { overlayDescription, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, SPLIT_SLOTS, splitPlacement, splitSlotOf } from '@/lib/overlay';
+import { dataLabel } from '@/lib/dataLabels';
+import { f, t, useT } from '@/lib/i18n';
+import { overlayDescription, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, splitSlots, splitPlacement, splitSlotOf } from '@/lib/overlay';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -39,56 +40,56 @@ export interface OverlayPanelProps {
   onAddSticker: (stickerId: string) => void;
 }
 
-const SHAPES: { value: string; label: string; icon: React.ReactNode }[] = [
-  { value: 'none', label: 'Recta', icon: <Square /> },
-  { value: 'rounded', label: 'Redondeada', icon: <SquareDashed /> },
-  { value: 'circle', label: 'Círculo', icon: <Circle /> },
-  { value: 'heart', label: 'Corazón', icon: <Heart /> },
-  { value: 'star', label: 'Estrella', icon: <Star /> },
-  { value: 'soft', label: 'Borde suave', icon: <Cloud /> },
+const shapes = (): { value: string; label: string; icon: React.ReactNode }[] => [
+  { value: 'none', label: t('overlay.panel.shapeNone'), icon: <Square /> },
+  { value: 'rounded', label: t('overlay.panel.shapeRounded'), icon: <SquareDashed /> },
+  { value: 'circle', label: t('overlay.panel.shapeCircle'), icon: <Circle /> },
+  { value: 'heart', label: t('overlay.panel.shapeHeart'), icon: <Heart /> },
+  { value: 'star', label: t('overlay.panel.shapeStar'), icon: <Star /> },
+  { value: 'soft', label: t('overlay.panel.shapeSoft'), icon: <Cloud /> },
 ];
 
-const ENTRANCES: [string, string][] = [
-  ['none', 'Sin efecto'],
-  ['fade', 'Aparecer'],
-  ['pop', 'Rebote'],
-  ['zoom', 'Zoom suave'],
-  ['spin', 'Girando'],
-  ['slide-right', 'Desde la izquierda'],
-  ['slide-left', 'Desde la derecha'],
-  ['slide-up', 'Desde abajo'],
-  ['slide-down', 'Desde arriba'],
+const entrances = (): [string, string][] => [
+  ['none', t('overlay.panel.noEffect')],
+  ['fade', t('overlay.panel.fadeIn')],
+  ['pop', t('overlay.panel.pop')],
+  ['zoom', t('overlay.panel.zoom')],
+  ['spin', t('overlay.panel.spinIn')],
+  ['slide-right', t('overlay.panel.fromLeft')],
+  ['slide-left', t('overlay.panel.fromRight')],
+  ['slide-up', t('overlay.panel.fromBottom')],
+  ['slide-down', t('overlay.panel.fromTop')],
 ];
-const EXITS: [string, string][] = [
-  ['none', 'Sin efecto'],
-  ['fade', 'Desvanecer'],
-  ['pop', 'Encoger'],
-  ['zoom', 'Zoom suave'],
-  ['slide-right', 'Hacia la derecha'],
-  ['slide-left', 'Hacia la izquierda'],
-  ['slide-up', 'Hacia arriba'],
-  ['slide-down', 'Hacia abajo'],
+const exits = (): [string, string][] => [
+  ['none', t('overlay.panel.noEffect')],
+  ['fade', t('overlay.panel.fadeOut')],
+  ['pop', t('overlay.panel.shrink')],
+  ['zoom', t('overlay.panel.zoom')],
+  ['slide-right', t('overlay.panel.toRight')],
+  ['slide-left', t('overlay.panel.toLeft')],
+  ['slide-up', t('overlay.panel.toTop')],
+  ['slide-down', t('overlay.panel.toBottom')],
 ];
-const IDLE: { value: string; label: string }[] = [
-  { value: 'none', label: 'Quieta' },
-  { value: 'bounce', label: 'Botar' },
-  { value: 'float', label: 'Flotar' },
-  { value: 'spin', label: 'Girar' },
-  { value: 'pulse', label: 'Latir' },
-  { value: 'sway', label: 'Balancear' },
+const idle = (): { value: string; label: string }[] => [
+  { value: 'none', label: t('overlay.panel.idleNone') },
+  { value: 'bounce', label: t('overlay.panel.idleBounce') },
+  { value: 'float', label: t('overlay.panel.idleFloat') },
+  { value: 'spin', label: t('overlay.panel.idleSpin') },
+  { value: 'pulse', label: t('overlay.panel.idlePulse') },
+  { value: 'sway', label: t('overlay.panel.idleSway') },
 ];
-const BLENDS: [string, string][] = [
-  ['normal', 'Normal'],
-  ['multiply', 'Multiplicar (oscurece)'],
-  ['screen', 'Pantalla (aclara)'],
-  ['overlay', 'Superponer (más contraste)'],
+const blends = (): [string, string][] => [
+  ['normal', t('overlay.panel.blendNormal')],
+  ['multiply', t('overlay.panel.blendMultiply')],
+  ['screen', t('overlay.panel.blendScreen')],
+  ['overlay', t('overlay.panel.blendOverlay')],
 ];
-const KEYS: [string, string][] = [
-  ['none', 'Ninguno'],
-  ['green', 'Pantalla verde'],
-  ['blue', 'Pantalla azul'],
-  ['dark', 'Quitar lo oscuro'],
-  ['light', 'Quitar lo claro'],
+const keys = (): [string, string][] => [
+  ['none', t('common.none')],
+  ['green', t('overlay.panel.keyGreen')],
+  ['blue', t('overlay.panel.keyBlue')],
+  ['dark', t('overlay.panel.keyDark')],
+  ['light', t('overlay.panel.keyLight')],
 ];
 
 function keyChoice(item: OverlayItem): string {
@@ -118,15 +119,17 @@ function keyFor(choice: string, item: OverlayItem): OverlayItem['key'] {
   }
 }
 
-const pct = (v: number): string => `${Math.round(v * 100)} %`;
+const pct = (v: number): string => f.percent(v);
+const secs = (v: number): string => t('common.seconds_short', { value: f.number(v, 1) });
 
 /** Split screen: the picture or video fills one half of the frame (or all of it). */
 function Layout({ item, frame, onChange }: { item: OverlayItem; frame: { width: number; height: number }; onChange: (change: Partial<OverlayItem>) => void }): React.JSX.Element {
+  useT();
   const current = splitSlotOf(item, frame);
   return (
-    <Section title="Pantalla dividida" hint="Que ocupe una mitad de la imagen, con la escena en la otra.">
-      <div role="group" aria-label="Pantalla dividida" className="grid grid-cols-5 gap-1.5">
-        {SPLIT_SLOTS.map((s) => (
+    <Section title={t('overlay.panel.splitTitle')} hint={t('overlay.panel.splitHint')}>
+      <div role="group" aria-label={t('overlay.panel.splitTitle')} className="grid grid-cols-5 gap-1.5">
+        {splitSlots().map((s) => (
           <button
             key={s.value}
             type="button"
@@ -148,23 +151,25 @@ function Layout({ item, frame, onChange }: { item: OverlayItem; frame: { width: 
 
 /** One sticker as a tile: the same SVG the renderer draws. */
 function StickerTile({ id, name, onPick }: { id: string; name: string; onPick: () => void }): React.JSX.Element {
+  useT();
   const entry = STICKER_CATALOG.find((s) => s.id === id);
   const src = entry ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(entry.svg)}` : '';
   return (
-    <button type="button" onClick={onPick} aria-label={`Pegatina ${name}`} title={name} className="group grid aspect-square place-items-center rounded-xl bg-[#e4e8f0] p-2 ring-1 ring-border transition-[transform,box-shadow] duration-150 hover:scale-[1.04] hover:ring-accent focus-visible:scale-[1.04] focus-visible:ring-accent">
+    <button type="button" onClick={onPick} aria-label={t('overlay.panel.stickerNamed', { name })} title={name} className="group grid aspect-square place-items-center rounded-xl bg-[#e4e8f0] p-2 ring-1 ring-border transition-[transform,box-shadow] duration-150 hover:scale-[1.04] hover:ring-accent focus-visible:scale-[1.04] focus-visible:ring-accent">
       <img src={src} alt="" draggable={false} className="size-full object-contain transition-transform duration-200 group-hover:-rotate-3" />
     </button>
   );
 }
 
 export function StickerPicker({ onPick }: { onPick: (id: string) => void }): React.JSX.Element {
+  useT();
   return (
     <>
       {STICKER_GROUPS.map((group) => (
-        <Section key={group} title={group}>
+        <Section key={group} title={dataLabel('stickerGroup', group, group)}>
           <div className="grid grid-cols-4 gap-2">
             {STICKER_CATALOG.filter((s) => s.group === group).map((s) => (
-              <StickerTile key={s.id} id={s.id} name={s.name} onPick={() => onPick(s.id)} />
+              <StickerTile key={s.id} id={s.id} name={dataLabel('sticker', s.id, s.name)} onPick={() => onPick(s.id)} />
             ))}
           </div>
         </Section>
@@ -173,23 +178,29 @@ export function StickerPicker({ onPick }: { onPick: (id: string) => void }): Rea
   );
 }
 
+function stickerName(source: string): string {
+  const entry = STICKER_CATALOG.find((s) => `sticker:${s.id}` === source);
+  return entry ? dataLabel('sticker', entry.id, entry.name) : '';
+}
+
 export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editingEnd, onEditingEnd, onSelect, onClose, onLive, onReveal, onAddSticker }: OverlayPanelProps): React.JSX.Element {
+  useT();
   const film = session.project.films[0]!;
   const list = overlays(film);
   const item = id ? list.find((o) => o.id === id) : undefined;
 
   if (!item) {
     return (
-      <Shell title="Poner una pegatina" subtitle="Elige una y colócala en la imagen" onClose={onClose}>
+      <Shell title={t('overlay.panel.stickerTitle')} subtitle={t('overlay.panel.stickerSubtitle')} onClose={onClose}>
         <StickerPicker onPick={onAddSticker} />
         {list.length > 0 ? (
-          <Section title="Lo que hay encima de la película">
+          <Section title={t('overlay.panel.onTop')}>
             <ul className="space-y-1">
               {list.map((o) => (
                 <li key={o.id}>
                   <button type="button" onClick={() => onSelect(o.id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-raised">
                     <span className="truncate">{overlayLabel(o)}</span>
-                    <span className="shrink-0 truncate text-xs text-muted-foreground">{o.kind === 'sticker' ? (STICKER_CATALOG.find((st) => `sticker:${st.id}` === o.source)?.name ?? '') : overlayDescription(o, film)}</span>
+                    <span className="shrink-0 truncate text-xs text-muted-foreground">{o.kind === 'sticker' ? stickerName(o.source) : overlayDescription(o, film)}</span>
                   </button>
                 </li>
               ))}
@@ -218,26 +229,26 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
   const onClip = item.anchor === 'clip';
   const gradient = item.mask.gradient;
   const choice = keyChoice(item);
-  const subtitle = isSticker ? (STICKER_CATALOG.find((s) => `sticker:${s.id}` === item.source)?.name ?? '') : overlayDescription(item, film);
+  const subtitle = isSticker ? stickerName(item.source) : overlayDescription(item, film);
 
   return (
     <Shell title={overlayLabel(item)} subtitle={subtitle || undefined} scrollKey={item.id} onClose={onClose}>
-      <p className="text-xs text-muted-foreground">Arrástrala en la imagen. La esquina cambia el tamaño y el círculo de arriba la gira.</p>
+      <p className="text-xs text-muted-foreground">{t('overlay.panel.dragHint')}</p>
 
-      <Section title="Cuándo se ve">
-        {onClip ? <SliderRow label="Empieza tras" value={item.start} min={0} max={20} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : <SliderRow label="Empieza en" value={item.start} min={0} max={600} step={0.5} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} />}
-        <SliderRow label="Cuánto dura" value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={(v) => `${seconds1(v)} s`} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
+      <Section title={t('overlay.when.title')}>
+        {onClip ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={20} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : <SliderRow label={t('overlay.when.startsAt')} value={item.start} min={0} max={600} step={0.5} format={secs} onCommit={(v) => edit({ start: v })} />}
+        <SliderRow label={t('overlay.when.length')} value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={secs} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
         <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
-          <Clapperboard /> Que se vea en toda la película
+          <Clapperboard /> {t('overlay.when.wholeFilm')}
         </Button>
       </Section>
 
       {item.kind === 'video' ? <OverlaySound item={item} hasEffects={film.tracks.audio.some((t) => t.kind === 'effects')} onChange={edit} /> : null}
 
-      <Section title="Tamaño y posición">
-        {slider('Tamaño', 'width', 0.03, 1, 0.01, (v) => pct(v))}
-        {slider('Giro', 'rotation', -180, 180, 1, (v) => `${Math.round(v)}°`)}
-        {slider('Opacidad', 'opacity', 0.1, 1, 0.05, (v) => pct(v))}
+      <Section title={t('overlay.panel.sizePosition')}>
+        {slider(t('common.size'), 'width', 0.03, 1, 0.01, (v) => pct(v))}
+        {slider(t('overlay.panel.rotation'), 'rotation', -180, 180, 1, (v) => `${f.number(v, 0)}°`)}
+        {slider(t('common.opacity'), 'opacity', 0.1, 1, 0.05, (v) => pct(v))}
       </Section>
 
       {isSticker ? null : <Layout item={item} frame={session.project.output} onChange={edit} />}
@@ -245,9 +256,9 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
       <TrackSection session={session} item={item} isText={false} clipStarts={clipStarts} time={time} onPatch={(change) => edit(change as Partial<OverlayItem>)} />
 
       {isSticker ? (
-        <Section title="Cómo se mueve">
-          <div role="group" aria-label="Movimiento" className="grid grid-cols-3 gap-1.5">
-            {IDLE.map((m) => (
+        <Section title={t('overlay.panel.idleTitle')}>
+          <div role="group" aria-label={t('overlay.panel.idleLabel')} className="grid grid-cols-3 gap-1.5">
+            {idle().map((m) => (
               <button key={m.value} type="button" aria-pressed={item.animation.emphasis === m.value} onClick={() => edit({ animation: { ...item.animation, emphasis: m.value } })} className={cn('h-10 rounded-lg border text-sm transition-colors', item.animation.emphasis === m.value ? 'border-accent bg-accent/10 text-accent-text' : 'border-border hover:bg-raised')}>
                 {m.label}
               </button>
@@ -255,9 +266,9 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
           </div>
         </Section>
       ) : (
-        <Section title="Forma" hint="Recorta la foto o el vídeo con una forma.">
-          <div role="group" aria-label="Forma" className="grid grid-cols-3 gap-1.5">
-            {SHAPES.map((s) => (
+        <Section title={t('overlay.blur.shape')} hint={t('overlay.panel.shapeHint')}>
+          <div role="group" aria-label={t('overlay.blur.shape')} className="grid grid-cols-3 gap-1.5">
+            {shapes().map((s) => (
               <button
                 key={s.value}
                 type="button"
@@ -271,25 +282,25 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
             ))}
           </div>
           <label className="flex items-center justify-between gap-4 pt-1">
-            <span className="text-sm">Borde blanco</span>
-            <Switch checked={item.border > 0} onCheckedChange={(on) => edit({ border: on ? 0.005 : 0 })} aria-label="Borde blanco" />
+            <span className="text-sm">{t('overlay.panel.whiteBorder')}</span>
+            <Switch checked={item.border > 0} onCheckedChange={(on) => edit({ border: on ? 0.005 : 0 })} aria-label={t('overlay.panel.whiteBorder')} />
           </label>
           <label className="flex items-center justify-between gap-4">
-            <span className="text-sm">Sombra</span>
-            <Switch checked={item.shadow > 0} onCheckedChange={(on) => edit({ shadow: on ? 0.6 : 0 })} aria-label="Sombra" />
+            <span className="text-sm">{t('overlay.panel.shadow')}</span>
+            <Switch checked={item.shadow > 0} onCheckedChange={(on) => edit({ shadow: on ? 0.6 : 0 })} aria-label={t('overlay.panel.shadow')} />
           </label>
-          {item.mask.shape === 'none' ? slider('Esquinas redondeadas', 'radius', 0, 0.5, 0.01, (v) => pct(v * 2)) : null}
+          {item.mask.shape === 'none' ? slider(t('overlay.collage.corners'), 'radius', 0, 0.5, 0.01, (v) => pct(v * 2)) : null}
         </Section>
       )}
 
-      <Section title="Cómo entra y sale">
-        <SelectRow label="Entrada" value={item.animation.in} options={ENTRANCES} onChange={(v) => edit({ animation: { ...item.animation, in: v } })} />
-        <SelectRow label="Salida" value={item.animation.out} options={EXITS} onChange={(v) => edit({ animation: { ...item.animation, out: v } })} />
+      <Section title={t('overlay.panel.inOut')}>
+        <SelectRow label={t('overlay.panel.entrance')} value={item.animation.in} options={entrances()} onChange={(v) => edit({ animation: { ...item.animation, in: v } })} />
+        <SelectRow label={t('overlay.panel.exit')} value={item.animation.out} options={exits()} onChange={(v) => edit({ animation: { ...item.animation, out: v } })} />
       </Section>
 
-      <Section title="Recorrido" hint="Que se vaya moviendo por la imagen mientras se ve.">
+      <Section title={t('overlay.panel.pathTitle')} hint={t('overlay.panel.pathHint')}>
         <label className="flex items-center justify-between gap-4">
-          <span className="text-sm">Ir a otro sitio</span>
+          <span className="text-sm">{t('overlay.panel.goElsewhere')}</span>
           <Switch
             checked={hasMotion}
             onCheckedChange={(on) => {
@@ -303,13 +314,13 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
                 edit({ motion: null });
               }
             }}
-            aria-label="Ir a otro sitio"
+            aria-label={t('overlay.panel.goElsewhere')}
           />
         </label>
         {hasMotion ? (
           <>
             <Segmented
-              label="Qué punto del recorrido editas"
+              label={t('overlay.panel.whichPoint')}
               className="w-full [&>button]:flex-1"
               value={editingEnd ? 'end' : 'start'}
               onChange={(v) => {
@@ -317,18 +328,18 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
                 onReveal(item.id, v === 'end' ? 'end' : 'start');
               }}
               options={[
-                { value: 'start', label: 'Dónde empieza' },
-                { value: 'end', label: 'Dónde acaba' },
+                { value: 'start', label: t('overlay.panel.whereStarts') },
+                { value: 'end', label: t('overlay.panel.whereEnds') },
               ]}
             />
-            <p className="text-xs text-muted-foreground">Arrastra en la imagen: ahora editas {editingEnd ? 'dónde acaba' : 'dónde empieza'}.</p>
+            <p className="text-xs text-muted-foreground">{editingEnd ? t('overlay.panel.editingEnd') : t('overlay.panel.editingStart')}</p>
           </>
         ) : null}
       </Section>
 
       <Collapsible.Root>
         <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 rounded-lg px-1 text-sm font-medium hover:text-accent-text">
-          Más opciones
+          {t('overlay.collage.moreOptions')}
           <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
         </Collapsible.Trigger>
         <Collapsible.Content className="space-y-4 pb-2 pt-2">
@@ -338,49 +349,49 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
               className="w-full"
               onClick={() => edit({ role: 'logo', anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10), width: 0.11, x: 0.9, y: 0.11, rotation: 0, opacity: 0.85, fit: 'contain', radius: 0, border: 0, shadow: 0, mask: { ...item.mask, shape: 'none' }, aspect: 0, motion: null, animation: { ...item.animation, in: 'fade', out: 'fade', emphasis: 'none' } })}
             >
-              <Stamp /> Ponerla como logotipo en la esquina
+              <Stamp /> {t('overlay.panel.makeLogo')}
             </Button>
           )}
-          <SelectRow label="Mezcla con la imagen" value={item.blend} options={BLENDS} onChange={(v) => edit({ blend: v as OverlayItem['blend'] })} />
+          <SelectRow label={t('overlay.panel.blend')} value={item.blend} options={blends()} onChange={(v) => edit({ blend: v as OverlayItem['blend'] })} />
           {isSticker ? null : (
             <>
-              <SelectRow label="Quitar un color" value={choice} options={KEYS} onChange={(v) => edit({ key: keyFor(v, item), ...(v !== 'none' ? { border: 0, shadow: 0, radius: 0 } : {}) })} />
+              <SelectRow label={t('overlay.panel.removeColour')} value={choice} options={keys()} onChange={(v) => edit({ key: keyFor(v, item), ...(v !== 'none' ? { border: 0, shadow: 0, radius: 0 } : {}) })} />
               {item.key.mode !== 'none' ? (
                 <>
-                  <SliderRow label={item.key.mode === 'luma' ? 'Nivel' : 'Cuánto color quita'} value={item.key.tolerance} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, tolerance: v } })} onCommit={(v) => edit({ key: { ...item.key, tolerance: v } })} />
-                  <SliderRow label="Borde suave" value={item.key.softness} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, softness: v } })} onCommit={(v) => edit({ key: { ...item.key, softness: v } })} />
-                  {item.key.mode === 'chroma' ? <SliderRow label="Quitar el reflejo verde del borde" value={item.key.spill} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, spill: v } })} onCommit={(v) => edit({ key: { ...item.key, spill: v } })} /> : null}
+                  <SliderRow label={item.key.mode === 'luma' ? t('overlay.panel.level') : t('overlay.panel.howMuchColour')} value={item.key.tolerance} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, tolerance: v } })} onCommit={(v) => edit({ key: { ...item.key, tolerance: v } })} />
+                  <SliderRow label={t('overlay.blur.feather')} value={item.key.softness} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, softness: v } })} onCommit={(v) => edit({ key: { ...item.key, softness: v } })} />
+                  {item.key.mode === 'chroma' ? <SliderRow label={t('overlay.panel.despill')} value={item.key.spill} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, spill: v } })} onCommit={(v) => edit({ key: { ...item.key, spill: v } })} /> : null}
                 </>
               ) : null}
               <Segmented
-                label="Cómo cabe la imagen"
+                label={t('overlay.panel.fit')}
                 className="w-full [&>button]:flex-1"
                 value={item.fit}
                 onChange={(v) => edit({ fit: v })}
                 options={[
-                  { value: 'cover', label: 'Rellenar' },
-                  { value: 'contain', label: 'Entera' },
+                  { value: 'cover', label: t('overlay.panel.fitCover') },
+                  { value: 'contain', label: t('overlay.panel.fitContain') },
                 ]}
               />
-              {slider('Zoom dentro del marco', 'zoom', 1, 3, 0.05, (v) => pct(v))}
-              <SliderRow label="Suavizar el borde" value={item.mask.feather} min={0} max={1} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, feather: v } })} onCommit={(v) => edit({ mask: { ...item.mask, feather: v } })} />
+              {slider(t('overlay.panel.zoomInside'), 'zoom', 1, 3, 0.05, (v) => pct(v))}
+              <SliderRow label={t('overlay.panel.softenEdge')} value={item.mask.feather} min={0} max={1} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, feather: v } })} onCommit={(v) => edit({ mask: { ...item.mask, feather: v } })} />
               <label className="flex items-center justify-between gap-4">
-                <span className="text-sm">Desvanecer por un lado</span>
-                <Switch checked={!!gradient} onCheckedChange={(on) => edit({ mask: { ...item.mask, gradient: on ? { angle: 0, from: 0.4, to: 1 } : null } })} aria-label="Desvanecer por un lado" />
+                <span className="text-sm">{t('overlay.panel.fadeSide')}</span>
+                <Switch checked={!!gradient} onCheckedChange={(on) => edit({ mask: { ...item.mask, gradient: on ? { angle: 0, from: 0.4, to: 1 } : null } })} aria-label={t('overlay.panel.fadeSide')} />
               </label>
               {gradient ? (
                 <>
-                  <SliderRow label="Hacia dónde" value={gradient.angle} min={0} max={360} step={5} format={(v) => `${Math.round(v)}°`} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} />
-                  <SliderRow label="Desde dónde" value={gradient.from} min={0} max={0.95} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} />
+                  <SliderRow label={t('overlay.panel.fadeTowards')} value={gradient.angle} min={0} max={360} step={5} format={(v) => `${f.number(v, 0)}°`} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} />
+                  <SliderRow label={t('overlay.panel.fadeFrom')} value={gradient.from} min={0} max={0.95} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} />
                 </>
               ) : null}
             </>
           )}
-          {slider('Sombra', 'shadow', 0, 1, 0.05, pct)}
-          <SliderRow label="Duración de la entrada" value={item.animation.inSeconds} min={0.1} max={3} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ animation: { ...item.animation, inSeconds: v } })} />
-          <SliderRow label="Duración de la salida" value={item.animation.outSeconds} min={0.1} max={3} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ animation: { ...item.animation, outSeconds: v } })} />
+          {slider(t('overlay.panel.shadow'), 'shadow', 0, 1, 0.05, pct)}
+          <SliderRow label={t('overlay.panel.inLength')} value={item.animation.inSeconds} min={0.1} max={3} step={0.1} format={secs} onCommit={(v) => edit({ animation: { ...item.animation, inSeconds: v } })} />
+          <SliderRow label={t('overlay.panel.outLength')} value={item.animation.outSeconds} min={0.1} max={3} step={0.1} format={secs} onCommit={(v) => edit({ animation: { ...item.animation, outSeconds: v } })} />
           <Segmented
-            label="A qué va pegada"
+            label={t('overlay.panel.stuckTo')}
             className="w-full [&>button]:flex-1"
             value={item.anchor === 'clip' ? 'clip' : 'time'}
             onChange={(v) => {
@@ -398,16 +409,16 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
               }
             }}
             options={[
-              { value: 'clip', label: 'A la escena' },
-              { value: 'time', label: 'Al tiempo' },
+              { value: 'clip', label: t('overlay.panel.toScene') },
+              { value: 'time', label: t('overlay.panel.toTime') },
             ]}
           />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={() => session.edit((p) => reorderOverlay(p, item.id, 1), { kind: 'none' })}>
-              <ArrowUpToLine /> Delante
+              <ArrowUpToLine /> {t('overlay.panel.front')}
             </Button>
             <Button variant="secondary" onClick={() => session.edit((p) => reorderOverlay(p, item.id, -1), { kind: 'none' })}>
-              <ArrowDownToLine /> Detrás
+              <ArrowDownToLine /> {t('overlay.panel.back')}
             </Button>
           </div>
         </Collapsible.Content>
@@ -415,7 +426,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
 
       <div className="space-y-2 border-t border-border pt-5">
         <Button variant="secondary" className="w-full" onClick={() => (isSticker ? onSelect(null) : onClose())}>
-          <Check /> {isSticker ? 'Poner otra pegatina' : 'Listo'}
+          <Check /> {isSticker ? t('overlay.panel.anotherSticker') : t('overlay.panel.done')}
         </Button>
         <Button
           variant="danger"
@@ -426,7 +437,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
             onSelect(null);
           }}
         >
-          <Trash2 /> Quitar
+          <Trash2 /> {t('common.remove')}
         </Button>
       </div>
     </Shell>

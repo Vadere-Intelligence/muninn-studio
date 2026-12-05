@@ -2,6 +2,7 @@ import { Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { useT } from '@/lib/i18n';
 import { errorMessage, isCancelled } from '@/lib/rpc';
 import { shownSoFar, type SuggestOption } from '@/lib/suggest';
 
@@ -15,7 +16,9 @@ export interface Suggestions {
  * A «Sugerir» button with the options it finds. Nothing is applied until the person picks one; «Otra sugerencia» asks for more
  * and never repeats what was shown. `load` gets the seed (0 the first time) and the texts already shown.
  */
-export function SuggestBox({ label = 'Sugerir', load, onPick, hint }: { label?: string; load: (seed: number, exclude: string[]) => Promise<Suggestions>; onPick: (text: string) => void; hint?: string }): React.JSX.Element {
+export function SuggestBox({ label, load, onPick, hint }: { label?: string; load: (seed: number, exclude: string[]) => Promise<Suggestions>; onPick: (text: string) => void; hint?: string }): React.JSX.Element {
+  const { t } = useT();
+  const shownLabel = label ?? t('text.suggest.label');
   const [options, setOptions] = useState<SuggestOption[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -46,9 +49,9 @@ export function SuggestBox({ label = 'Sugerir', load, onPick, hint }: { label?: 
       }
       setMissing(reply.modelMissing);
       if (reply.options.length === 0 && more) {
-        setProblem('No se me ocurren más. Escríbelo tú o cambia las fotos.');
+        setProblem(t('text.suggest.noMore'));
       } else if (reply.options.length === 0) {
-        setProblem('Con estas fotos no hay datos de lugar ni de fecha para sugerir nada.');
+        setProblem(t('text.suggest.noData'));
         setOptions(null);
       } else {
         shown.current = shownSoFar(shown.current, reply.options);
@@ -68,25 +71,25 @@ export function SuggestBox({ label = 'Sugerir', load, onPick, hint }: { label?: 
   return (
     <div className="space-y-2" data-testid="suggest-box">
       <div className="flex items-center gap-2">
-        <Button variant="secondary" className="h-9 gap-1.5" disabled={busy} onClick={() => void ask(false)} aria-label={label}>
+        <Button variant="secondary" className="h-9 gap-1.5" disabled={busy} onClick={() => void ask(false)} aria-label={shownLabel}>
           <Sparkles className="size-4" aria-hidden />
-          {busy ? 'Pensando…' : label}
+          {busy ? t('text.suggest.thinking') : shownLabel}
         </Button>
         {options ? (
           <Button variant="ghost" className="h-9 text-xs text-accent-text" disabled={busy} onClick={() => void ask(true)}>
-            Otra sugerencia
+            {t('text.suggest.another')}
           </Button>
         ) : null}
       </div>
       {options ? (
-        <ul className="flex flex-col gap-1.5" aria-label="Sugerencias">
+        <ul className="flex flex-col gap-1.5" aria-label={t('text.suggest.list')}>
           {options.map((o) => (
             <li key={o.text}>
               <button
                 type="button"
                 onClick={() => onPick(o.text)}
                 className="w-full rounded-lg border border-border bg-raised px-3 py-2 text-left text-sm text-foreground hover:border-accent hover:bg-raised/70"
-                title="Usar este texto"
+                title={t('text.suggest.use')}
               >
                 {o.text}
               </button>
@@ -94,9 +97,9 @@ export function SuggestBox({ label = 'Sugerir', load, onPick, hint }: { label?: 
           ))}
         </ul>
       ) : null}
-      {options ? <p className="text-xs text-muted-foreground">{hint ?? 'Elige una; hasta entonces no se cambia nada.'}</p> : null}
+      {options ? <p className="text-xs text-muted-foreground">{hint ?? t('text.suggest.pickOne')}</p> : null}
       {problem ? <p className="text-xs text-muted-foreground" role="status">{problem}</p> : null}
-      {missing ? <p className="text-xs text-muted-foreground">Las ideas salen solo del lugar, la fecha y las etiquetas. Para que también miren lo que se ve en cada foto, instala el modelo opcional de descripciones (el sistema lo lista como opcional al comprobar el equipo).</p> : null}
+      {missing ? <p className="text-xs text-muted-foreground">{t('text.suggest.modelMissing')}</p> : null}
     </div>
   );
 }

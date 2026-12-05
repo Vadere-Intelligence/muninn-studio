@@ -8,20 +8,24 @@ import { SliderRow } from '@/components/text/TextPanel';
 import { TrackSection } from '@/components/track/TrackSection';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
-import { seconds1, visibleSeconds } from '@/lib/edit';
+import { visibleSeconds } from '@/lib/edit';
 import { addOverlay, overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
 import { friendlyError } from '@/lib/errors';
+import { f, t, useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
-const pct = (v: number): string => `${Math.round(v * 100)} %`;
+const pct = (v: number): string => f.percent(v);
+const secs = (v: number): string => t('common.seconds_short', { value: f.number(v, 1) });
 
-const SHAPES: { value: string; label: string; icon: React.ReactNode }[] = [
-  { value: 'circle', label: 'Redonda', icon: <Circle /> },
-  { value: 'rounded', label: 'Redondeada', icon: <SquareDashed /> },
-  { value: 'none', label: 'Recta', icon: <Square /> },
-];
+function shapes(): { value: string; label: string; icon: React.ReactNode }[] {
+  return [
+  { value: 'circle', label: t('overlay.blur.shapeCircle'), icon: <Circle /> },
+  { value: 'rounded', label: t('overlay.blur.shapeRounded'), icon: <SquareDashed /> },
+  { value: 'none', label: t('overlay.blur.shapeSquare'), icon: <Square /> },
+  ];
+}
 
 /** Width of a tracked box as a fraction of the frame, with a margin around the object (the picture may be cropped by the frame). */
 function frameWidthOf(boxW: number, clip: { sourceWidth: number; sourceHeight: number; fit: string }, frame: { width: number; height: number }): number {
@@ -44,6 +48,7 @@ export interface BlurPanelProps {
 
 /** Hide a face or a patch of the picture: blur or mosaic over a shape that can follow an object or every face of a video scene. */
 export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSelect, onClose, onLive }: BlurPanelProps): React.JSX.Element {
+  useT();
   const film = session.project.films[0]!;
   const [busy, setBusy] = useState(false);
   const edit = (change: Partial<OverlayItem>): void => session.edit((p) => patchOverlay(p, item.id, change), { kind: 'none' });
@@ -59,49 +64,49 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
 
   const findFaces = async (): Promise<void> => {
     if (!video) {
-      toast('Esto solo busca caras en vídeos', { description: 'Pon el difuminado sobre una escena de vídeo.' });
+      toast(t('overlay.blur.videoOnly'), { description: t('overlay.blur.videoOnlyHint') });
       return;
     }
     setBusy(true);
-    const t = toast.loading('Buscando caras…');
+    const toastId = toast.loading(t('overlay.blur.searching'));
     try {
       const reply = await rpc<{ items: OverlayItem[]; faces: number }>('blur.faces', { project: session.project, clipId: video.id, style: mosaic ? 'mosaic' : 'soft', strength: item.strength ?? 0.7 }).promise;
       if (reply.items.length === 0) {
-        toast('No he encontrado caras', { id: t, description: 'Prueba a marcar la zona a mano con «Pegar a un objeto».' });
+        toast(t('overlay.blur.noFaces'), { id: toastId, description: t('overlay.blur.noFacesHint') });
         return;
       }
       session.edit((p) => reply.items.reduce((acc, it) => addOverlay(acc, it), removeOverlay(p, item.id)), { kind: 'none' });
       onSelect(reply.items[0]!.id);
-      toast.success(reply.items.length === 1 ? 'Una cara difuminada' : `${reply.items.length} caras difuminadas`, { id: t, description: 'Cada una sigue a su persona. Puedes ajustarlas una a una.' });
+      toast.success(t('overlay.blur.blurred', { count: reply.items.length }), { id: toastId, description: t('overlay.blur.blurredHint') });
     } catch (e) {
-      toast.error('No se han podido buscar las caras', { id: t, description: friendlyError(e) });
+      toast.error(t('overlay.blur.searchFailed'), { id: toastId, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Shell title={overlayLabel(item)} subtitle={video ? 'Sobre un vídeo' : 'Sobre la escena'} scrollKey={item.id} onClose={onClose}>
-      <p className="text-xs text-muted-foreground">Arrástralo en la imagen. La esquina cambia el tamaño.</p>
+    <Shell title={overlayLabel(item)} subtitle={video ? t('overlay.blur.onVideo') : t('overlay.blur.onScene')} scrollKey={item.id} onClose={onClose}>
+      <p className="text-xs text-muted-foreground">{t('overlay.blur.dragHint')}</p>
 
-      <Section title="Cómo se tapa">
+      <Section title={t('overlay.blur.howTitle')}>
         <Segmented
-          label="Cómo se tapa"
+          label={t('overlay.blur.howTitle')}
           className="w-full [&>button]:flex-1"
           value={mosaic ? 'mosaic' : 'soft'}
           onChange={(v) => edit({ source: v === 'mosaic' ? 'blur:mosaic' : 'blur:soft' })}
           options={[
-            { value: 'soft', label: 'Desenfoque' },
-            { value: 'mosaic', label: 'Mosaico' },
+            { value: 'soft', label: t('overlay.blur.soft') },
+            { value: 'mosaic', label: t('overlay.blur.mosaic') },
           ]}
         />
-        <SliderRow label="Fuerza" value={item.strength ?? 0.6} min={0.1} max={1} step={0.05} format={pct} onLive={(v) => live({ strength: v })} onCommit={(v) => edit({ strength: v })} />
+        <SliderRow label={t('overlay.blur.strength')} value={item.strength ?? 0.6} min={0.1} max={1} step={0.05} format={pct} onLive={(v) => live({ strength: v })} onCommit={(v) => edit({ strength: v })} />
       </Section>
 
-      <Section title="Tamaño y forma">
-        <SliderRow label="Tamaño" value={item.width} min={0.03} max={1} step={0.01} format={pct} onLive={(v) => live({ width: v })} onCommit={(v) => edit({ width: v })} />
-        <div role="group" aria-label="Forma" className="grid grid-cols-3 gap-1.5">
-          {SHAPES.map((s) => (
+      <Section title={t('overlay.blur.sizeShape')}>
+        <SliderRow label={t('common.size')} value={item.width} min={0.03} max={1} step={0.01} format={pct} onLive={(v) => live({ width: v })} onCommit={(v) => edit({ width: v })} />
+        <div role="group" aria-label={t('overlay.blur.shape')} className="grid grid-cols-3 gap-1.5">
+          {shapes().map((s) => (
             <button
               key={s.value}
               type="button"
@@ -114,13 +119,13 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
             </button>
           ))}
         </div>
-        <SliderRow label="Borde suave" value={item.mask.feather} min={0} max={1} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, feather: v } })} onCommit={(v) => edit({ mask: { ...item.mask, feather: v } })} />
+        <SliderRow label={t('overlay.blur.feather')} value={item.mask.feather} min={0} max={1} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, feather: v } })} onCommit={(v) => edit({ mask: { ...item.mask, feather: v } })} />
       </Section>
 
-      <Section title="Cuándo se ve">
+      <Section title={t('overlay.when.title')}>
         {item.anchor === 'clip' && sceneLength !== null ? (
           <Segmented
-            label="Cuándo se ve"
+            label={t('overlay.when.title')}
             className="w-full [&>button]:flex-1"
             value={showTiming ? 'part' : 'scene'}
             onChange={(v) => {
@@ -132,26 +137,26 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
               }
             }}
             options={[
-              { value: 'scene', label: 'Toda la escena' },
-              { value: 'part', label: 'Solo un rato' },
+              { value: 'scene', label: t('overlay.blur.wholeScene') },
+              { value: 'part', label: t('overlay.blur.somePart') },
             ]}
           />
         ) : null}
         {showTiming ? (
           <>
-            {item.anchor === 'clip' ? <SliderRow label="Empieza tras" value={item.start} min={0} max={20} step={0.1} format={(v) => `${seconds1(v)} s`} onCommit={(v) => edit({ start: v })} /> : null}
-            <SliderRow label="Cuánto dura" value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={(v) => `${seconds1(v)} s`} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
+            {item.anchor === 'clip' ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={20} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : null}
+            <SliderRow label={t('overlay.when.length')} value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={secs} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
             <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
-              Que se vea en toda la película
+              {t('overlay.when.wholeFilm')}
             </Button>
           </>
         ) : null}
       </Section>
 
       {video ? (
-        <Section title="Caras" hint="Busca las caras de esta escena y pone un difuminado en cada una.">
+        <Section title={t('overlay.blur.facesTitle')} hint={t('overlay.blur.facesHint')}>
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => void findFaces()}>
-            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} Difuminar las caras de la escena
+            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {t('overlay.blur.blurFaces')}
           </Button>
         </Section>
       ) : null}
@@ -171,7 +176,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
 
       <div className="space-y-2 border-t border-border pt-5">
         <Button variant="secondary" className="w-full" onClick={onClose}>
-          <Check /> Listo
+          <Check /> {t('overlay.panel.done')}
         </Button>
         <Button
           variant="danger"
@@ -181,7 +186,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
             onClose();
           }}
         >
-          <Trash2 /> Quitar
+          <Trash2 /> {t('common.remove')}
         </Button>
       </div>
     </Shell>

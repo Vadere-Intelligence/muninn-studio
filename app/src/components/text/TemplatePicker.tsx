@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { drawTexts, ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
+import { dataLabel } from '@/lib/dataLabels';
+import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { itemFromTemplate, TEMPLATE_GROUPS, TEMPLATES, type TextTemplate } from '@/lib/text';
 import { cn } from '@/lib/utils';
@@ -26,6 +28,7 @@ function useBackdrop(src: string | null): HTMLImageElement | null {
 
 /** One template, drawn with the same renderer as the film. Hover (or focus) plays its entrance. */
 export function TemplateThumb({ template, backdrop, selected, onPick }: { template: TextTemplate; backdrop: HTMLImageElement | null; selected?: boolean; onPick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const ref = useRef<HTMLCanvasElement>(null);
   // A thumbnail is a small frame: the text is drawn bigger than in the film so the style can be read.
   const item = useMemo<TextItem>(() => {
@@ -107,7 +110,7 @@ export function TemplateThumb({ template, backdrop, selected, onPick }: { templa
       onPointerLeave={stop}
       onFocus={play}
       onBlur={stop}
-      aria-label={`Estilo ${template.name}`}
+      aria-label={t('text.picker.style', { name: dataLabel('textTemplate', template.id, template.name) })}
       aria-pressed={selected}
       className={cn(
         'group block w-full overflow-hidden rounded-xl bg-raised text-left ring-1 ring-border transition-[box-shadow,transform] duration-150 hover:-translate-y-px hover:ring-accent',
@@ -115,19 +118,20 @@ export function TemplateThumb({ template, backdrop, selected, onPick }: { templa
       )}
     >
       <canvas ref={ref} width={W} height={H} className="block aspect-video w-full" />
-      <span className="block truncate px-2.5 py-1.5 text-xs font-medium">{template.name}</span>
+      <span className="block truncate px-2.5 py-1.5 text-xs font-medium">{dataLabel('textTemplate', template.id, template.name)}</span>
     </button>
   );
 }
 
 /** All the styles, by group. */
 export function TemplatePicker({ onPick, selected, backdropSrc, groups = TEMPLATE_GROUPS }: { onPick: (id: string) => void; selected?: string | null; backdropSrc: string | null; groups?: string[] }): React.JSX.Element {
+  useT();
   const backdrop = useBackdrop(backdropSrc);
   return (
     <div className="space-y-5">
       {groups.map((g) => (
         <section key={g} className="space-y-2">
-          <h4 className="text-xs font-medium text-muted-foreground">{g}</h4>
+          <h4 className="text-xs font-medium text-muted-foreground">{dataLabel('textTemplateGroup', g, g)}</h4>
           <div className="grid grid-cols-2 gap-2.5">
             {TEMPLATES.filter((t) => t.group === g).map((t) => (
               <TemplateThumb key={t.id} template={t} backdrop={backdrop} selected={selected === t.id} onPick={() => onPick(t.id)} />

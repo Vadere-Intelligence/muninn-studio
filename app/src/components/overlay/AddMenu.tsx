@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
+import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 export type AddKind = 'media' | 'music' | 'library' | 'voice' | 'map' | 'text' | 'photo' | 'sticker' | 'collage' | 'blur' | 'particles';
@@ -16,39 +17,42 @@ interface AddItem {
 }
 
 /** Everything that can be added, in two groups: new scenes and sound for the film, and things laid over a scene. */
-const GROUPS: { title: string; items: AddItem[] }[] = [
+function groups(t: ReturnType<typeof useT>['t']): { title: string; items: AddItem[] }[] {
+  return [
   {
-    title: 'A la película',
+    title: t('overlay.add.group.film'),
     items: [
-      { kind: 'media', title: 'Fotos y vídeos', hint: 'Elige los de tu ordenador', icon: <ImagePlus /> },
-      { kind: 'music', title: 'Mis canciones', hint: 'Elige canciones de tu ordenador', icon: <Music2 /> },
-      { kind: 'library', title: 'Música de Muninn', hint: 'Temas y sonidos libres de derechos', icon: <Library /> },
-      { kind: 'voice', title: 'Voz o sonido', hint: 'Graba tu voz o pon un sonido', icon: <Mic /> },
-      { kind: 'map', title: 'Mapa del viaje', hint: 'Una escena con el recorrido', icon: <MapIcon /> },
+      { kind: 'media', title: t('overlay.add.media.title'), hint: t('overlay.add.media.hint'), icon: <ImagePlus /> },
+      { kind: 'music', title: t('overlay.add.music.title'), hint: t('overlay.add.music.hint'), icon: <Music2 /> },
+      { kind: 'library', title: t('overlay.add.library.title'), hint: t('overlay.add.library.hint'), icon: <Library /> },
+      { kind: 'voice', title: t('overlay.add.voice.title'), hint: t('overlay.add.voice.hint'), icon: <Mic /> },
+      { kind: 'map', title: t('overlay.add.map.title'), hint: t('overlay.add.map.hint'), icon: <MapIcon /> },
     ],
   },
   {
-    title: 'Sobre la imagen',
+    title: t('overlay.add.group.overlay'),
     items: [
-      { kind: 'text', title: 'Texto', hint: 'Un título, un rótulo o los créditos', icon: <Type /> },
-      { kind: 'photo', title: 'Foto o vídeo encima', hint: 'Una imagen pequeña sobre la escena', icon: <PictureInPicture2 /> },
-      { kind: 'sticker', title: 'Pegatina', hint: 'Flechas, corazones, marcos…', icon: <Sticker /> },
-      { kind: 'collage', title: 'Collage', hint: 'Varias fotos juntas en una escena', icon: <LayoutGrid /> },
-      { kind: 'particles', title: 'Partículas', hint: 'Nieve, lluvia, confeti, chispas, burbujas…', icon: <Snowflake /> },
-      { kind: 'blur', title: 'Difuminar una cara o zona', hint: 'Tapa una cara, una matrícula o una pantalla', icon: <ScanFace /> },
+      { kind: 'text', title: t('overlay.add.text.title'), hint: t('overlay.add.text.hint'), icon: <Type /> },
+      { kind: 'photo', title: t('overlay.add.photo.title'), hint: t('overlay.add.photo.hint'), icon: <PictureInPicture2 /> },
+      { kind: 'sticker', title: t('overlay.add.sticker.title'), hint: t('overlay.add.sticker.hint'), icon: <Sticker /> },
+      { kind: 'collage', title: t('overlay.add.collage.title'), hint: t('overlay.add.collage.hint'), icon: <LayoutGrid /> },
+      { kind: 'particles', title: t('overlay.add.particles.title'), hint: t('overlay.add.particles.hint'), icon: <Snowflake /> },
+      { kind: 'blur', title: t('overlay.add.blur.title'), hint: t('overlay.add.blur.hint'), icon: <ScanFace /> },
     ],
   },
-];
+  ];
+}
 
 /** "Añadir" in the editor's header: the one place to add anything to the film, each entry with one line of explanation. */
 export function AddMenu({ active, onPick, compact = false }: { active: AddKind | null; onPick: (kind: AddKind) => void; compact?: boolean }): React.JSX.Element {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Tip label="Añadir fotos, música, voz, mapa, texto y más">
+      <Tip label={t('overlay.add.tooltip')}>
         <PopoverTrigger asChild>
-          <Button variant="outline" size={compact ? 'icon' : 'default'} aria-label="Añadir" aria-haspopup="menu" aria-expanded={open} className={cn(active && 'border-accent text-accent-text')}>
-            <Plus /> {compact ? null : 'Añadir'}
+          <Button variant="outline" size={compact ? 'icon' : 'default'} aria-label={t('overlay.add.button')} aria-haspopup="menu" aria-expanded={open} className={cn(active && 'border-accent text-accent-text')}>
+            <Plus /> {compact ? null : t('overlay.add.button')}
           </Button>
         </PopoverTrigger>
       </Tip>
@@ -56,11 +60,11 @@ export function AddMenu({ active, onPick, compact = false }: { active: AddKind |
         align="end"
         className="max-h-[calc(100vh-96px)] w-[340px] overflow-y-auto p-2"
         role="menu"
-        aria-label="Añadir a la película"
+        aria-label={t('overlay.add.menu')}
         // Closing hands the focus back to the button, which would open its tooltip again over the preview.
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        {GROUPS.map((group, gi) => (
+        {groups(t).map((group, gi) => (
           <div key={group.title} role="group" aria-label={group.title} className={cn(gi > 0 && 'mt-1 border-t border-border pt-1')}>
             <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">{group.title}</p>
             {group.items.map((item) => (

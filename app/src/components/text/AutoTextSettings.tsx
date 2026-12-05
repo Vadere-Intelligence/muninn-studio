@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
+import { dataLabel } from '@/lib/dataLabels';
+import { f as fmt, t as tr, useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import { SuggestBox } from '@/components/text/SuggestBox';
 import { setChapterTitle, suggest } from '@/lib/suggest';
@@ -14,6 +16,7 @@ const CREDIT_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'credits');
 
 /** Lines of the credits, written by hand; saved a moment after typing stops. */
 function CreditLines({ value, onCommit }: { value: string[]; onCommit: (lines: string[]) => void }): React.JSX.Element {
+  useT();
   const [draft, setDraft] = useState(value.join('\n'));
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(draft);
@@ -30,8 +33,8 @@ function CreditLines({ value, onCommit }: { value: string[]; onCommit: (lines: s
     <textarea
       rows={3}
       value={draft}
-      aria-label="Tus líneas de los créditos"
-      placeholder={'Gracias a todos\nFotos: Marta y Luis'}
+      aria-label={tr('text.auto.creditLines')}
+      placeholder={tr('text.auto.creditLinesExample')}
       onChange={(e) => {
         setDraft(e.target.value);
         window.clearTimeout(timer.current);
@@ -46,6 +49,7 @@ function CreditLines({ value, onCommit }: { value: string[]; onCommit: (lines: s
 type FilmOf = Session['project']['films'][number];
 
 function Pick({ label, value, options, onChange }: { label: string; value: string; options: { id: string; name: string }[]; onChange: (v: string) => void }): React.JSX.Element {
+  useT();
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-sm">{label}</span>
@@ -55,18 +59,19 @@ function Pick({ label, value, options, onChange }: { label: string; value: strin
 }
 
 function autoOf(film: FilmOf): NonNullable<FilmOf['autoText']> {
-  return film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: 'Fin', showMusic: true, lines: [], duration: 0 } };
+  return film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: tr('text.auto.closingDefault'), showMusic: true, lines: [], duration: 0 } };
 }
 
 /** One line for the folded block: what is on. */
 export function autoTextSummary(film: FilmOf): string {
   const auto = autoOf(film);
-  const on = [auto.chapterCaptions ? 'lugar y fecha' : null, auto.credits.enabled ? 'créditos' : null].filter((x): x is string => x !== null);
-  return on.length > 0 ? on.join(' y ') : 'Ninguno';
+  const on = [auto.chapterCaptions ? tr('text.auto.summaryPlaceDate') : null, auto.credits.enabled ? tr('text.auto.summaryCredits') : null].filter((x): x is string => x !== null);
+  return on.length > 0 ? fmt.list(on) : tr('common.none');
 }
 
 /** Names for the chapters, one chapter at a time. Nothing changes until a name is picked; the picked name is also the text of the chapter's caption when there is one. */
 function ChapterNames({ session }: { session: Session }): React.JSX.Element {
+  useT();
   const film = session.project.films[0]!;
   const [chapter, setChapter] = useState(0);
   const index = Math.min(chapter, film.chapters.length - 1);
@@ -74,12 +79,12 @@ function ChapterNames({ session }: { session: Session }): React.JSX.Element {
   return (
     <div className="space-y-2 rounded-xl border border-border p-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium">Nombres de los capítulos</span>
-        <Select label="Capítulo" value={String(index)} onChange={(v) => setChapter(Number(v))} options={film.chapters.map((c, i) => ({ value: String(i), label: `${i + 1}. ${c.title}` }))} className="min-w-0 max-w-[190px] flex-1" />
+        <span className="text-sm font-medium">{tr('text.auto.chapterNames')}</span>
+        <Select label={tr('text.panel.chapter')} value={String(index)} onChange={(v) => setChapter(Number(v))} options={film.chapters.map((c, i) => ({ value: String(i), label: `${i + 1}. ${c.title}` }))} className="min-w-0 max-w-[190px] flex-1" />
       </div>
       <SuggestBox
         key={index}
-        label="Sugerir nombres"
+        label={tr('text.auto.suggestNames')}
         load={async (seed, exclude) => {
           const reply = await suggest(session.project, { kind: 'chapter', seed, exclude });
           const found = reply.chapters?.find((c) => c.index === index);
@@ -104,6 +109,7 @@ function ChapterNames({ session }: { session: Session }): React.JSX.Element {
 
 /** Settings for the text Muninn writes by itself: place and date of each chapter, credits at the end. */
 export function AutoTextSettings({ session }: { session: Session }): React.JSX.Element {
+  useT();
   const { project, edit } = session;
   const film = project.films[0]!;
   const auto = autoOf(film);
@@ -112,29 +118,29 @@ export function AutoTextSettings({ session }: { session: Session }): React.JSX.E
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">Texto que Muninn escribe solo. Luego lo puedes cambiar en la imagen.</p>
+      <p className="text-xs text-muted-foreground">{tr('text.auto.intro')}</p>
       <label className="flex min-h-10 items-center justify-between gap-4">
-        <span className="text-sm font-medium">Lugar y fecha en cada capítulo</span>
-        <Switch checked={auto.chapterCaptions} onCheckedChange={(on) => apply({ chapterCaptions: on })} aria-label="Lugar y fecha en cada capítulo" />
+        <span className="text-sm font-medium">{tr('text.auto.placeDate')}</span>
+        <Switch checked={auto.chapterCaptions} onCheckedChange={(on) => apply({ chapterCaptions: on })} aria-label={tr('text.auto.placeDate')} />
       </label>
       {auto.chapterCaptions ? (
         <>
-          <Pick label="Estilo del rótulo" value={auto.captionTemplate} options={CAPTION_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ captionTemplate: v })} />
-          {!film.textItems?.some((t) => t.auto === 'chapter-caption') ? <p className="text-xs text-muted-foreground">Las fotos de los capítulos no traen ni lugar ni fecha, así que no hay nada que poner.</p> : placed === 0 ? <p className="text-xs text-muted-foreground">Tus fotos no traen el lugar donde se hicieron, así que solo saldrá la fecha.</p> : null}
+          <Pick label={tr('text.auto.captionStyle')} value={auto.captionTemplate} options={CAPTION_TEMPLATES.map((t) => ({ id: t.id, name: dataLabel('textTemplate', t.id, t.name) }))} onChange={(v) => apply({ captionTemplate: v })} />
+          {!film.textItems?.some((t) => t.auto === 'chapter-caption') ? <p className="text-xs text-muted-foreground">{tr('text.auto.noPlaceNoDate')}</p> : placed === 0 ? <p className="text-xs text-muted-foreground">{tr('text.auto.noPlace')}</p> : null}
         </>
       ) : null}
       {film.chapters.length > 1 ? <ChapterNames session={session} /> : null}
       <label className="flex min-h-10 items-center justify-between gap-4">
-        <span className="text-sm font-medium">Créditos al final</span>
-        <Switch checked={auto.credits.enabled} onCheckedChange={(on) => apply({ credits: { ...auto.credits, enabled: on } })} aria-label="Créditos al final" />
+        <span className="text-sm font-medium">{tr('text.auto.creditsAtEnd')}</span>
+        <Switch checked={auto.credits.enabled} onCheckedChange={(on) => apply({ credits: { ...auto.credits, enabled: on } })} aria-label={tr('text.auto.creditsAtEnd')} />
       </label>
       {auto.credits.enabled ? (
         <div className="space-y-3">
-          <Pick label="Estilo" value={auto.credits.template} options={CREDIT_TEMPLATES.map((t) => ({ id: t.id, name: t.name }))} onChange={(v) => apply({ credits: { ...auto.credits, template: v } })} />
-          <Input className="w-full" defaultValue={auto.credits.closing} placeholder="Fin" aria-label="Palabra final" onBlur={(e) => e.target.value !== auto.credits.closing && apply({ credits: { ...auto.credits, closing: e.target.value } })} />
+          <Pick label={tr('text.panel.style')} value={auto.credits.template} options={CREDIT_TEMPLATES.map((t) => ({ id: t.id, name: dataLabel('textTemplate', t.id, t.name) }))} onChange={(v) => apply({ credits: { ...auto.credits, template: v } })} />
+          <Input className="w-full" defaultValue={auto.credits.closing} placeholder={tr('text.auto.closingDefault')} aria-label={tr('text.auto.closingWord')} onBlur={(e) => e.target.value !== auto.credits.closing && apply({ credits: { ...auto.credits, closing: e.target.value } })} />
           <label className="flex min-h-10 items-center justify-between gap-4">
-            <span className="text-sm">Poner la música (con sus datos)</span>
-            <Switch checked={auto.credits.showMusic} onCheckedChange={(on) => apply({ credits: { ...auto.credits, showMusic: on } })} aria-label="Poner la música" />
+            <span className="text-sm">{tr('text.auto.showMusic')}</span>
+            <Switch checked={auto.credits.showMusic} onCheckedChange={(on) => apply({ credits: { ...auto.credits, showMusic: on } })} aria-label={tr('text.auto.showMusicShort')} />
           </label>
           <CreditLines value={auto.credits.lines} onCommit={(lines) => apply({ credits: { ...auto.credits, lines } })} />
         </div>
@@ -145,6 +151,7 @@ export function AutoTextSettings({ session }: { session: Session }): React.JSX.E
 
 /** The travel map in the film settings: only whether it is made and where. Places, vehicle, look and route are in the map scene's own panel. */
 export function MapStartSettings({ session }: { session: Session }): React.JSX.Element {
+  useT();
   const { project, edit } = session;
   const film = project.films[0]!;
   const map = film.map ?? { mode: 'off', style: 'classic', transport: 'car', onlineTiles: false };
@@ -152,22 +159,22 @@ export function MapStartSettings({ session }: { session: Session }): React.JSX.E
   const applyMap = (change: Parameters<typeof setMapSettings>[1]): void => edit((p) => setMapSettings(p, change), { kind: 'update' });
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">Una escena con la ruta entre los lugares de tus fotos. Se dibuja en tu equipo. Para cambiar los lugares o el vehículo, elige la escena del mapa.</p>
+      <p className="text-xs text-muted-foreground">{tr('text.auto.mapIntro')}</p>
       <Segmented
-        label="Mapa del viaje"
+        label={tr('overlay.add.map.title')}
         className="w-full [&>button]:flex-1"
         value={map.mode}
         onChange={(v) => applyMap({ mode: v })}
         options={[
-          { value: 'off', label: 'Sin mapa' },
-          { value: 'auto', label: 'Al empezar' },
+          { value: 'off', label: tr('text.auto.mapOff') },
+          { value: 'auto', label: tr('text.auto.mapAtStart') },
         ]}
       />
-      {map.mode === 'auto' && !hasMap ? <p className="text-xs text-muted-foreground">No hay dos lugares a más de 30 km, así que no hace falta mapa.</p> : null}
+      {map.mode === 'auto' && !hasMap ? <p className="text-xs text-muted-foreground">{tr('text.auto.mapNotNeeded')}</p> : null}
     </div>
   );
 }
 
 export function mapSummary(film: FilmOf): string {
-  return film.map?.mode === 'auto' ? 'Al empezar' : 'Sin mapa';
+  return film.map?.mode === 'auto' ? tr('text.auto.mapAtStart') : tr('text.auto.mapOff');
 }

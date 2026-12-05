@@ -6,8 +6,10 @@ import { collageTemplate, COLLAGE_TEMPLATES, type CollageSpec, type Slot } from 
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { Segmented } from '@/components/ui/segmented';
-import { mapClip, seconds1, visibleSeconds } from '@/lib/edit';
+import { mapClip, visibleSeconds } from '@/lib/edit';
+import { dataLabel } from '@/lib/dataLabels';
 import { friendlyError } from '@/lib/errors';
+import { f, t as tr, useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { createCollage } from '@/lib/overlayActions';
 import type { Session } from '@/lib/session';
@@ -85,6 +87,7 @@ function pool(clips: Clip[], chosen: string[], count: number): Clip[] {
 
 /** New collage: pick a template and the chosen scenes (or the one on screen and the next ones) become one scene. */
 export function CollagePicker({ session, clipIds, onCreated, onClose }: { session: Session; clipIds: string[]; onCreated: (clipId: string) => void; onClose: () => void }): React.JSX.Element {
+  useT();
   const { project, preview } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -104,17 +107,17 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
       session.adopt(reply.project, base);
       onCreated(reply.clipId);
     } catch (e) {
-      toast.error('No se ha podido hacer el collage', { description: friendlyError(e) });
+      toast.error(tr('overlay.collage.failed'), { description: friendlyError(e) });
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <Shell title="Hacer un collage" subtitle={clipIds.length > 1 ? `Con las ${clipIds.length} fotos que has elegido` : 'Con esta foto y las siguientes'} onClose={onClose}>
-      {photos.length === 0 ? <p className="text-sm text-muted-foreground">Hacen falta fotos en la película para hacer un collage.</p> : null}
+    <Shell title={tr('overlay.collage.makeTitle')} subtitle={clipIds.length > 1 ? tr('overlay.collage.withChosen', { count: clipIds.length }) : tr('overlay.collage.withThis')} onClose={onClose}>
+      {photos.length === 0 ? <p className="text-sm text-muted-foreground">{tr('overlay.collage.needPhotos')}</p> : null}
       {groups.map((group) => (
-        <Section key={group} title={group}>
+        <Section key={group} title={dataLabel('collage', `group.${group}`, group)}>
           <div className="grid grid-cols-2 gap-2">
             {COLLAGE_TEMPLATES.filter((t) => t.group === group).map((t) => {
               const used = pool(clips, clipIds, t.count).map((c) => preview.thumbnails[c.id] ?? null);
@@ -124,11 +127,11 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
                   type="button"
                   disabled={photos.length === 0 || busy !== null}
                   onClick={() => void make(t.id)}
-                  aria-label={t.name}
+                  aria-label={dataLabel('collage', t.id, t.name)}
                   className="group space-y-1.5 rounded-xl p-1.5 text-left transition-[background,transform] duration-150 hover:bg-raised focus-visible:bg-raised disabled:opacity-50"
                 >
                   <TemplateThumb id={t.id} photos={used} aspect={aspect} className="w-full ring-1 ring-border transition-shadow group-hover:ring-accent" />
-                  <span className="block truncate px-0.5 text-xs text-muted-foreground group-hover:text-foreground">{busy === t.id ? 'Haciéndolo…' : t.name}</span>
+                  <span className="block truncate px-0.5 text-xs text-muted-foreground group-hover:text-foreground">{busy === t.id ? tr('overlay.collage.making') : dataLabel('collage', t.id, t.name)}</span>
                 </button>
               );
             })}
@@ -139,21 +142,22 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
   );
 }
 
-const ENTRANCES: { value: string; label: string }[] = [
-  { value: 'pop', label: 'Rebote' },
-  { value: 'fade', label: 'Aparecer' },
-  { value: 'slide', label: 'Deslizar' },
-  { value: 'none', label: 'Todas a la vez' },
+const entrances = (): { value: string; label: string }[] => [
+  { value: 'pop', label: tr('overlay.collage.entrancePop') },
+  { value: 'fade', label: tr('overlay.collage.entranceFade') },
+  { value: 'slide', label: tr('overlay.collage.entranceSlide') },
+  { value: 'none', label: tr('overlay.collage.entranceNone') },
 ];
 
-const BACKGROUNDS: { value: string; label: string }[] = [
-  { value: 'blur', label: 'Desenfocado' },
-  { value: '#101418', label: 'Oscuro' },
-  { value: '#f4f1ea', label: 'Claro' },
+const backgrounds = (): { value: string; label: string }[] => [
+  { value: 'blur', label: tr('overlay.collage.bgBlur') },
+  { value: '#101418', label: tr('overlay.collage.bgDark') },
+  { value: '#f4f1ea', label: tr('overlay.collage.bgLight') },
 ];
 
 /** A collage scene selected in the storyboard: template, entrance, background and timing. */
 export function CollagePanel({ session, clipId, onClose, onRemove }: { session: Session; clipId: string; onClose: () => void; onRemove: (ids: string[]) => void }): React.JSX.Element | null {
+  useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -172,23 +176,23 @@ export function CollagePanel({ session, clipId, onClose, onRemove }: { session: 
   };
   /** Another template keeps the same photos, cycling them when it has more spots. */
   const retemplate = (templateId: string): void => {
-    const t = collageTemplate(templateId);
-    const cells = Array.from({ length: t.count }, (_, i) => spec.cells[i % spec.cells.length] as CollageSpec['cells'][number]);
+    const tpl = collageTemplate(templateId);
+    const cells = Array.from({ length: tpl.count }, (_, i) => spec.cells[i % spec.cells.length] as CollageSpec['cells'][number]);
     patch({ template: templateId, cells });
   };
   const current = collageTemplate(spec.template);
 
   return (
-    <Shell title="Collage" subtitle={`${current.name} · escena ${index + 1} de ${clips.length}`} onClose={onClose}>
+    <Shell title={tr('overlay.collage.title')} subtitle={tr('overlay.collage.subtitle', { name: dataLabel('collage', current.id, current.name), index: index + 1, total: clips.length })} onClose={onClose}>
       <TemplateThumb id={spec.template} photos={thumbs} aspect={aspect} className="w-full ring-1 ring-border" />
 
-      <Section title="Cuánto dura" hint="Con el tiempo justo para ver todas las fotos.">
-        <SecondsLock label="Duración" value={visible} locked={!!clip.durationLocked} min={2} max={20} step={0.5} onCommit={(s) => setLength(s)} onUnlock={() => setLength(null)} />
+      <Section title={tr('overlay.when.length')} hint={tr('overlay.collage.lengthHint')}>
+        <SecondsLock label={tr('common.duration')} value={visible} locked={!!clip.durationLocked} min={2} max={20} step={0.5} onCommit={(s) => setLength(s)} onUnlock={() => setLength(null)} />
       </Section>
 
-      <Section title="Cómo entran las fotos">
-        <div role="group" aria-label="Cómo entran las fotos" className="grid grid-cols-2 gap-1.5">
-          {ENTRANCES.map((o) => (
+      <Section title={tr('overlay.collage.entrance')}>
+        <div role="group" aria-label={tr('overlay.collage.entrance')} className="grid grid-cols-2 gap-1.5">
+          {entrances().map((o) => (
             <button key={o.value} type="button" aria-pressed={spec.entrance === o.value} onClick={() => patch({ entrance: o.value })} className={cn('h-10 rounded-lg border text-sm transition-colors', spec.entrance === o.value ? 'border-accent bg-accent/10 text-accent-text' : 'border-border hover:bg-raised')}>
               {o.label}
             </button>
@@ -196,32 +200,32 @@ export function CollagePanel({ session, clipId, onClose, onRemove }: { session: 
         </div>
       </Section>
 
-      <Section title="Fondo">
-        <Segmented label="Fondo" className="w-full [&>button]:flex-1" value={BACKGROUNDS.some((b) => b.value === spec.background) ? spec.background : 'blur'} onChange={(v) => patch({ background: v })} options={BACKGROUNDS} />
+      <Section title={tr('overlay.collage.background')}>
+        <Segmented label={tr('overlay.collage.background')} className="w-full [&>button]:flex-1" value={backgrounds().some((b) => b.value === spec.background) ? spec.background : 'blur'} onChange={(v) => patch({ background: v })} options={backgrounds()} />
       </Section>
 
-      <Section title="Otra plantilla" hint="Las mismas fotos, colocadas de otra manera.">
+      <Section title={tr('overlay.collage.otherTemplate')} hint={tr('overlay.collage.otherTemplateHint')}>
         <div className="grid grid-cols-3 gap-1.5">
           {COLLAGE_TEMPLATES.map((t) => (
-            <button key={t.id} type="button" aria-label={t.name} title={t.name} aria-pressed={spec.template === t.id} onClick={() => retemplate(t.id)} className={cn('rounded-lg p-1 transition-colors', spec.template === t.id ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-raised')}>
+            <button key={t.id} type="button" aria-label={dataLabel('collage', t.id, t.name)} title={dataLabel('collage', t.id, t.name)} aria-pressed={spec.template === t.id} onClick={() => retemplate(t.id)} className={cn('rounded-lg p-1 transition-colors', spec.template === t.id ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-raised')}>
               <TemplateThumb id={t.id} photos={thumbs} aspect={aspect} className="w-full" />
             </button>
           ))}
         </div>
       </Section>
 
-      <Section title="Más opciones">
-        <SliderRow label="Espacio entre fotos" value={spec.gap} min={0} max={0.05} step={0.002} format={(v) => `${Math.round(v * 1000) / 10}`} onCommit={(v) => patch({ gap: v })} />
-        <SliderRow label="Esquinas redondeadas" value={spec.radius} min={0} max={0.2} step={0.005} format={(v) => `${Math.round(v * 500)} %`} onCommit={(v) => patch({ radius: v })} />
-        <SliderRow label="Zoom lento de cada foto" value={spec.motion} min={0} max={2} step={0.1} format={(v) => (v === 0 ? 'Quietas' : `${Math.round(v * 100)} %`)} onCommit={(v) => patch({ motion: v })} />
-        <SliderRow label="Pausa entre una foto y la siguiente" value={spec.stagger} min={0} max={1} step={0.05} format={(v) => `${seconds1(v)} s`} onCommit={(v) => patch({ stagger: v })} />
+      <Section title={tr('overlay.collage.moreOptions')}>
+        <SliderRow label={tr('overlay.collage.gap')} value={spec.gap} min={0} max={0.05} step={0.002} format={(v) => f.number(v * 100, 1)} onCommit={(v) => patch({ gap: v })} />
+        <SliderRow label={tr('overlay.collage.corners')} value={spec.radius} min={0} max={0.2} step={0.005} format={(v) => f.percent(v * 5)} onCommit={(v) => patch({ radius: v })} />
+        <SliderRow label={tr('overlay.collage.zoom')} value={spec.motion} min={0} max={2} step={0.1} format={(v) => (v === 0 ? tr('overlay.collage.still') : f.percent(v))} onCommit={(v) => patch({ motion: v })} />
+        <SliderRow label={tr('overlay.collage.pause')} value={spec.stagger} min={0} max={1} step={0.05} format={(v) => tr('common.seconds_short', { value: f.number(v, 1) })} onCommit={(v) => patch({ stagger: v })} />
       </Section>
 
       <button type="button" onClick={() => onRemove([clip.id])} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-destructive/15 text-sm font-medium text-destructive hover:bg-destructive/25">
-        <Trash2 className="size-4" /> Quitar el collage
+        <Trash2 className="size-4" /> {tr('overlay.collage.remove')}
       </button>
       <button type="button" onClick={onClose} className="sr-only">
-        Cerrar
+        {tr('common.close')}
       </button>
     </Shell>
   );
