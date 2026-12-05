@@ -20,7 +20,7 @@ public sealed record VideoEraseRunParams(string Source, List<VideoEraseOp> Remov
 public sealed partial class AppMethods
 {
     private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
-    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Installed ? new ProPainterRunner() : null, (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
+    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
 
     private void RegisterVideoErase(RpcDispatcher rpc)
     {

@@ -46,7 +46,7 @@ public sealed record VideoEraseOutcome(string File, bool Cached, double Seconds,
 public sealed class VideoEraser
 {
     /// <summary>Largest camera travel over the range (share of the frame width) for which the clean plate is trusted.</summary>
-    public const double StaticTravel = 0.03;
+    public const double StaticTravel = 0.10;
 
     public const int ChunkLength = 48;
     public const int ChunkOverlap = 8;
@@ -341,7 +341,12 @@ public sealed class VideoEraser
                     Console.Error.WriteLine($"camera travel {travel:0.0}px of {probe.Width}; clean plate {(useSamples ? "on" : "off")}");
                 }
 
-                var plate = new CleanPlate(store, i => MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height), shift);
+                var plate = new CleanPlate(
+                    store,
+                    i => MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height),
+                    shift,
+                    new PlateOptions { KeepDistance = (int)Math.Round(0.6 * grow * scale) },
+                    i => MaskOps.Resize(masks.Frames[i], w, h, probe.Width, probe.Height));
                 var plateDir = System.IO.Path.Combine(dir, "plate");
                 Directory.CreateDirectory(plateDir);
                 var unresolved = new byte[frames][];

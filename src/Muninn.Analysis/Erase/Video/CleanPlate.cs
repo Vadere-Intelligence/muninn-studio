@@ -1,42 +1,212 @@
 namespace Muninn.Analysis.Erase.Video;
 
 /// <summary>The clean-plate fill of one frame, limited to the box around the hole.</summary>
-/// <param name="Status">Per pixel of the box: 3 outside the hole (the real picture), 0 nothing behind it was ever visible, 1 rebuilt from other frames, 2 rebuilt but the background around it moves (a fill that follows the motion does better).</param>
+/// <param name="Status">Per pixel of the box: 3 outside the hole or kept as it is (the real picture), 0 nothing behind it was ever visible, 1 rebuilt from other frames, 2 rebuilt but unreliable or next to moving background (a fill that follows the motion does better).</param>
 /// <param name="Offset">Mean difference (actual minus prediction) per channel on the ring just outside the hole: how much the lighting changed against the frames the fill was taken from.</param>
 public sealed record PlateRegion(int X0, int Y0, int Width, int Height, byte[] Rgb, byte[] Status, double[] Offset);
 
 public sealed record PlateOptions
 {
-    /// <summary>How many samples of the background (from different frames) are combined per pixel.</summary>
-    public int Samples { get; init; } = 9;
+    /// <summary>The most samples of the background (from different frames) that are combined per pixel.</summary>
+    public int Samples { get; init; } = 96;
 
     /// <summary>Frames on each side of the target that may be used.</summary>
-    public int Window { get; init; } = 40;
+    public int Window { get; init; } = 400;
 
     /// <summary>Width of the ring outside the hole that is used to check the fill against the real picture, in pixels.</summary>
     public int Ring { get; init; } = 24;
 
-    /// <summary>Largest channel difference from the median for a sample to count as agreeing with it.</summary>
+    /// <summary>Largest channel difference from the background colour for a sample to count as agreeing with it.</summary>
     public int InlierTolerance { get; init; } = 22;
+
+    /// <summary>Difference from the background estimate above which a sample is another moving thing (a passer-by, not the removed object), in channel levels.</summary>
+    public int ForegroundTolerance { get; init; } = 30;
+
+    /// <summary>How far the foreground of another moving thing is grown before its pixels are left out of the samples (fringes, soft edges), in pixels.</summary>
+    public int ForegroundGrow { get; init; } = 3;
 
     /// <summary>Difference between the real picture and the prediction on the ring above which the background there is moving.</summary>
     public int MovingTolerance { get; init; } = 32;
 
     /// <summary>How far from a moving ring pixel the hole is handed to the motion-following fill, in pixels.</summary>
     public int MovingRadius { get; init; } = 64;
+
+    /// <summary>Side of the patches that pick which frames they take their background from (the choice is per patch, never per pixel, so no speckles).</summary>
+    public int PatchSize { get; init; } = 16;
+
+    /// <summary>Share of its valid pixels a frame must agree with the background on, in a patch, to be a source of that patch.</summary>
+    public double PatchAgreement { get; init; } = 0.6;
+
+    /// <summary>Share of all the frames that show a pixel that must agree on its colour: a colour only a few frames show (somebody who stood there) is not the background.</summary>
+    public double MinSupportShare { get; init; } = 0.5;
+
+    /// <summary>Fewest frames that must show a pixel at all (outside the removed object) for what they show to be trusted.</summary>
+    public int MinValid { get; init; } = 8;
+
+    /// <summary>Fewest frames that must agree on a pixel for it to count as seen.</summary>
+    public int MinSupport { get; init; } = 3;
+
+    /// <summary>
+    /// Pixels of the hole that are further than this from the removed object's own cut-out (in pixels) and still differ from the background in the real frame
+    /// belong to somebody else and are kept (0 keeps nothing). It needs the cut-outs (the <c>core</c> argument of <see cref="CleanPlate"/>).
+    /// </summary>
+    public int KeepDistance { get; init; } = 24;
+
+    /// <summary>Most memory the aligned samples of one frame may take, in bytes.</summary>
+    public long MemoryBudget { get; init; } = 600_000_000;
+}
+
+/// <summary>The pure pieces of the clean plate, kept apart so they can be tested on their own.</summary>
+public static class PlateMath
+{
+    /// <summary>
+    /// The dominant colour of a set of samples: the biggest group of samples within <paramref name="tol"/> (largest channel difference) of one another, found by
+    /// trying seeds spread over the brightness order, refined once. Returns how many samples are in that group and writes its mean. A passer-by or a dark coat
+    /// seen in a minority of the samples never wins.
+    /// </summary>
+    public static int Mode(ReadOnlySpan<int> r, ReadOnlySpan<int> g, ReadOnlySpan<int> b, int n, int tol, Span<int> order, out double mr, out double mg, out double mb)
+    {
+        mr = mg = mb = 0;
+        if (n == 0)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            order[i] = i;
+        }
+
+        for (var i = 1; i < n; i++)
+        {
+            var v = order[i];
+            var lv = (r[v] * 3) + (g[v] * 6) + b[v];
+            var j = i - 1;
+            while (j >= 0 && ((r[order[j]] * 3) + (g[order[j]] * 6) + b[order[j]]) > lv)
+            {
+                order[j + 1] = order[j];
+                j--;
+            }
+
+            order[j + 1] = v;
+        }
+
+        var best = -1;
+        var bestSeed = 0;
+        Span<int> seeds = stackalloc int[5];
+        seeds[0] = n / 2;
+        seeds[1] = n / 5;
+        seeds[2] = (n * 4) / 5;
+        seeds[3] = (n * 7) / 20;
+        seeds[4] = (n * 13) / 20;
+        for (var s = 0; s < seeds.Length; s++)
+        {
+            var c = order[Math.Min(n - 1, seeds[s])];
+            var count = 0;
+            for (var i = 0; i < n; i++)
+            {
+                if (Math.Max(Math.Abs(r[i] - r[c]), Math.Max(Math.Abs(g[i] - g[c]), Math.Abs(b[i] - b[c]))) <= tol)
+                {
+                    count++;
+                }
+            }
+
+            if (count > best)
+            {
+                best = count;
+                bestSeed = c;
+            }
+        }
+
+        double cr = r[bestSeed];
+        double cg = g[bestSeed];
+        double cb = b[bestSeed];
+        for (var round = 0; round < 2; round++)
+        {
+            double sr = 0;
+            double sg = 0;
+            double sb = 0;
+            var count = 0;
+            for (var i = 0; i < n; i++)
+            {
+                if (Math.Max(Math.Abs(r[i] - cr), Math.Max(Math.Abs(g[i] - cg), Math.Abs(b[i] - cb))) <= tol)
+                {
+                    sr += r[i];
+                    sg += g[i];
+                    sb += b[i];
+                    count++;
+                }
+            }
+
+            if (count == 0)
+            {
+                break;
+            }
+
+            cr = sr / count;
+            cg = sg / count;
+            cb = sb / count;
+            best = count;
+        }
+
+        mr = cr;
+        mg = cg;
+        mb = cb;
+        return best;
+    }
+
+    /// <summary>
+    /// Which frames a patch may take its background from. <paramref name="agree"/> and <paramref name="valid"/> hold, per patch and frame (patch-major), how many of
+    /// the patch's pixels agree with the background estimate and how many could be sampled at all. A frame is a source of a patch when it agrees on at least
+    /// <paramref name="share"/> of its valid pixels (or when it shows too little of the patch to tell). Returns 1 for a source and 0 for anything else.
+    /// </summary>
+    public static float[] PatchSources(int[] agree, int[] valid, int patches, int frames, double share, int minValid = 6)
+    {
+        var w = new float[patches * frames];
+        for (var p = 0; p < patches; p++)
+        {
+            var any = false;
+            for (var f = 0; f < frames; f++)
+            {
+                var i = (p * frames) + f;
+                if (valid[i] == 0)
+                {
+                    continue;
+                }
+
+                var ok = valid[i] < minValid || agree[i] >= share * valid[i];
+                w[i] = ok ? 1 : 0;
+                any |= ok;
+            }
+
+            if (!any)
+            {
+                // No frame passes: the patch is not settled; every frame stays a source and the per-pixel agreement decides.
+                for (var f = 0; f < frames; f++)
+                {
+                    w[(p * frames) + f] = valid[(p * frames) + f] > 0 ? 1 : 0;
+                }
+            }
+        }
+
+        return w;
+    }
 }
 
 /// <summary>
-/// Fills the hole of a frame with what the other frames show behind the object ("clean plate"), at the full size of the source: every masked pixel takes the
-/// background from the nearest frames where that pixel is not under the object, after moving them by the camera motion, and the samples are combined
-/// robustly (those that agree with the median are averaged, so a passer-by seen in one or two of them is rejected and noise drops). Pixels that no frame ever
-/// shows stay at status 0, and pixels next to moving background (checked by predicting the ring around the hole from the same frames) at status 2, for
-/// the fill that follows motion (ProPainter) or, without it, keep the best guess.
+/// Fills the hole of a frame with what the other frames show behind the object ("clean plate"), at the full size of the source. v3 builds it like this:
+/// every masked pixel collects the background from up to 48 other frames (moved by the camera motion, never from under the object); the dominant colour of those
+/// samples is the first estimate; every sample that differs from it is another moving thing, and that foreground (grown a little) is left out of the samples
+/// altogether; then each small patch picks the frames it takes its pixels from (the frames that agree with the estimate over the patch), so no pixel switches
+/// sources on its own; the pixel is the mean of the agreeing samples of its patch's frames, with the patch choice blended smoothly between neighbouring patches.
+/// Pixels that fewer than three frames show stay at status 0 (the learned fill takes them); pixels whose support is thin or next to moving background (checked
+/// on the ring around the hole) are status 2. Pixels of the hole that still show somebody else in the real frame (far from the removed object's cut-out) are kept.
 /// </summary>
 public sealed class CleanPlate
 {
     private readonly IFrameStore _frames;
     private readonly Func<int, byte[]> _mask;
+    private readonly Func<int, byte[]>? _core;
     private readonly (double X, double Y)[] _shift;
     private readonly PlateOptions _options;
     private readonly int _w;
@@ -47,10 +217,12 @@ public sealed class CleanPlate
 
     /// <param name="mask">Per frame, the full-size mask (1 = hole), already grown.</param>
     /// <param name="shift">Per frame, the camera displacement in full-size pixels (a point at p on frame 0 is at p + shift[i] on frame i).</param>
-    public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, (double X, double Y)[] shift, PlateOptions? options = null)
+    /// <param name="core">Per frame, the full-size cut-out of the removed object itself (not grown); needed to keep other people who overlap the hole.</param>
+    public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, (double X, double Y)[] shift, PlateOptions? options = null, Func<int, byte[]>? core = null)
     {
         _frames = frames;
         _mask = mask;
+        _core = core;
         _shift = shift;
         _options = options ?? new PlateOptions();
         _w = frames.Width;
@@ -99,7 +271,7 @@ public sealed class CleanPlate
 
     private void Trim(Dictionary<int, byte[]> cache, int keep)
     {
-        var limit = (2 * _options.Window) + 4;
+        var limit = Math.Min((2 * _options.Window) + 4, 128);
         if (cache.Count <= limit)
         {
             return;
@@ -111,6 +283,379 @@ public sealed class CleanPlate
         }
     }
 
+    /// <summary>The plate of the whole range in reference coordinates (frame 0's), built once: the rebuilt colour, how well it is supported and its status.</summary>
+    private sealed class GlobalPlate
+    {
+        public int X0;
+        public int Y0;
+        public int Width;
+        public int Height;
+        public byte[] Rgb = Array.Empty<byte>();
+        public byte[] Status = Array.Empty<byte>();
+        public byte[] Support = Array.Empty<byte>();
+        public byte[] Share = Array.Empty<byte>();
+        public bool Empty;
+    }
+
+    private GlobalPlate? _plate;
+    private readonly object _plateGate = new();
+
+    private GlobalPlate Plate()
+    {
+        lock (_plateGate)
+        {
+            return _plate ??= BuildPlate();
+        }
+    }
+
+    /// <summary>
+    /// Builds the background once for the whole range, in the coordinates of frame 0, for every pixel that is under the hole in any frame (or near it): the same
+    /// background for every frame, so nothing flickers, and the work does not grow with the number of frames. Sources are up to <see cref="PlateOptions.Samples"/>
+    /// frames spread over the range.
+    /// </summary>
+    private GlobalPlate BuildPlate()
+    {
+        var o = _options;
+        var frames = _frames.Count;
+        // Where the hole is, over the whole range, in reference coordinates.
+        var union = new byte[_w * _h];
+        var any = false;
+        for (var f = 0; f < frames; f++)
+        {
+            var m = Mask(f);
+            if (MaskOps.Count(m) == 0)
+            {
+                continue;
+            }
+
+            any = true;
+            var sx = (int)Math.Round(_shift[f].X);
+            var sy = (int)Math.Round(_shift[f].Y);
+            for (var y = 0; y < _h; y++)
+            {
+                var ry = y - sy;
+                if (ry < 0 || ry >= _h)
+                {
+                    continue;
+                }
+
+                for (var x = 0; x < _w; x++)
+                {
+                    if (m[(y * _w) + x] != 0)
+                    {
+                        var rx = x - sx;
+                        if (rx >= 0 && rx < _w)
+                        {
+                            union[(ry * _w) + rx] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!any || MaskOps.Bounds(union, _w, _h) is not { } box)
+        {
+            return new GlobalPlate { Empty = true };
+        }
+
+        var near = MaskOps.Dilate(union, _w, _h, o.Ring);
+        var gx0 = Math.Max(0, box.X0 - o.Ring);
+        var gy0 = Math.Max(0, box.Y0 - o.Ring);
+        var gw = Math.Min(_w - 1, box.X1 + o.Ring) - gx0 + 1;
+        var gh = Math.Min(_h - 1, box.Y1 + o.Ring) - gy0 + 1;
+        var plate = new GlobalPlate { X0 = gx0, Y0 = gy0, Width = gw, Height = gh, Rgb = new byte[gw * gh * 3], Status = new byte[gw * gh], Support = new byte[gw * gh], Share = new byte[gw * gh] };
+        Array.Fill(plate.Status, (byte)3);
+
+        // Sources: every frame that is not entirely under the object, spread evenly when there are more than the options allow.
+        var usable = Enumerable.Range(0, frames).Where(f => MaskOps.Count(Mask(f)) < _w * _h).ToList();
+        var indices = new List<int>();
+        if (usable.Count <= o.Samples)
+        {
+            indices = usable;
+        }
+        else
+        {
+            for (var i = 0; i < o.Samples; i++)
+            {
+                indices.Add(usable[(int)((i + 0.5) * usable.Count / o.Samples)]);
+            }
+        }
+
+        var n = indices.Count;
+        if (n == 0)
+        {
+            return plate;
+        }
+
+        var bandRows = 96;
+        var tol = o.InlierTolerance;
+        var ps = Math.Max(4, o.PatchSize);
+        for (var by = 0; by < gh; by += bandRows)
+        {
+            var bh = Math.Min(bandRows, gh - by);
+            var needed = new bool[gw * bh];
+            var anyNeeded = false;
+            for (var ry = 0; ry < bh; ry++)
+            {
+                for (var rx = 0; rx < gw; rx++)
+                {
+                    var v = near[((gy0 + by + ry) * _w) + gx0 + rx] != 0;
+                    needed[(ry * gw) + rx] = v;
+                    anyNeeded |= v;
+                }
+            }
+
+            if (!anyNeeded)
+            {
+                continue;
+            }
+
+            // Pixel-major layout: the samples of one pixel sit side by side, which is what every later step reads.
+            var sRgb = new byte[(long)gw * bh * n * 3];
+            var sValid = new byte[(long)gw * bh * n];
+            Parallel.For(0, bh, ry =>
+            {
+                for (var c = 0; c < n; c++)
+                {
+                    var s = indices[c];
+                    var frame = Frame(s);
+                    var mask = Mask(s);
+                    var dx = _shift[s].X;
+                    var dy = _shift[s].Y;
+                    for (var rx = 0; rx < gw; rx++)
+                    {
+                        var q = (ry * gw) + rx;
+                        if (needed[q] && Sample(frame, mask, gx0 + rx + dx, gy0 + by + ry + dy, out var r, out var g, out var b))
+                        {
+                            var k = ((long)q * n) + c;
+                            sRgb[k * 3] = (byte)r;
+                            sRgb[(k * 3) + 1] = (byte)g;
+                            sRgb[(k * 3) + 2] = (byte)b;
+                            sValid[k] = 1;
+                        }
+                    }
+                }
+            });
+
+            // 1. First estimate: the dominant colour of all the samples (a passer-by seen in a minority of the frames never wins).
+            var est0 = new byte[gw * bh * 3];
+            var sup0 = new byte[gw * bh];
+            var valid0 = new byte[gw * bh];
+            Parallel.For(0, bh, ry =>
+            {
+                Span<int> sr = stackalloc int[n];
+                Span<int> sg = stackalloc int[n];
+                Span<int> sb = stackalloc int[n];
+                Span<int> order = stackalloc int[n];
+                for (var rx = 0; rx < gw; rx++)
+                {
+                    var q = (ry * gw) + rx;
+                    if (!needed[q])
+                    {
+                        continue;
+                    }
+
+                    var m = 0;
+                    for (var c = 0; c < n; c++)
+                    {
+                        var k = ((long)q * n) + c;
+                        if (sValid[k] != 0)
+                        {
+                            sr[m] = sRgb[k * 3];
+                            sg[m] = sRgb[(k * 3) + 1];
+                            sb[m] = sRgb[(k * 3) + 2];
+                            m++;
+                        }
+                    }
+
+                    var count = PlateMath.Mode(sr, sg, sb, m, tol, order, out var mr, out var mg, out var mb);
+                    est0[q * 3] = (byte)Math.Round(mr);
+                    est0[(q * 3) + 1] = (byte)Math.Round(mg);
+                    est0[(q * 3) + 2] = (byte)Math.Round(mb);
+                    sup0[q] = (byte)Math.Min(255, m == 0 ? 0 : count);
+                    valid0[q] = (byte)Math.Min(255, m);
+                }
+            });
+
+            // 2. Every sample that differs from that estimate is another moving thing: its pixels (grown) are left out.
+            var excluded = new byte[(long)gw * bh * n];
+            Parallel.For(0, n, c =>
+            {
+                var fg = new byte[gw * bh];
+                for (var q = 0; q < fg.Length; q++)
+                {
+                    var k = ((long)q * n) + c;
+                    if (sValid[k] != 0 && sup0[q] >= o.MinSupport)
+                    {
+                        var d = Math.Max(Math.Abs(sRgb[k * 3] - est0[q * 3]), Math.Max(Math.Abs(sRgb[(k * 3) + 1] - est0[(q * 3) + 1]), Math.Abs(sRgb[(k * 3) + 2] - est0[(q * 3) + 2])));
+                        fg[q] = (byte)(d > o.ForegroundTolerance ? 1 : 0);
+                    }
+                }
+
+                var grownFg = o.ForegroundGrow > 0 ? MaskOps.Dilate(fg, gw, bh, o.ForegroundGrow) : fg;
+                for (var q = 0; q < grownFg.Length; q++)
+                {
+                    excluded[((long)q * n) + c] = grownFg[q];
+                }
+            });
+
+            // 3. Second estimate from the samples that are left, the same dominant colour.
+            var est1 = new byte[gw * bh * 3];
+            var count1 = new byte[gw * bh];
+            Parallel.For(0, bh, ry =>
+            {
+                Span<int> sr = stackalloc int[n];
+                Span<int> sg = stackalloc int[n];
+                Span<int> sb = stackalloc int[n];
+                Span<int> order = stackalloc int[n];
+                for (var rx = 0; rx < gw; rx++)
+                {
+                    var q = (ry * gw) + rx;
+                    if (!needed[q])
+                    {
+                        continue;
+                    }
+
+                    var m = 0;
+                    for (var c = 0; c < n; c++)
+                    {
+                        var k = ((long)q * n) + c;
+                        if (sValid[k] != 0 && excluded[k] == 0)
+                        {
+                            sr[m] = sRgb[k * 3];
+                            sg[m] = sRgb[(k * 3) + 1];
+                            sb[m] = sRgb[(k * 3) + 2];
+                            m++;
+                        }
+                    }
+
+                    var count = PlateMath.Mode(sr, sg, sb, m, tol, order, out var mr, out var mg, out var mb);
+                    est1[q * 3] = (byte)Math.Round(mr);
+                    est1[(q * 3) + 1] = (byte)Math.Round(mg);
+                    est1[(q * 3) + 2] = (byte)Math.Round(mb);
+                    count1[q] = (byte)Math.Min(255, count);
+                }
+            });
+
+            // 4. Patches pick their source frames: a frame is a source of a patch when it agrees with the estimate over most of the patch.
+            var pw = (gw + ps - 1) / ps;
+            var ph = (bh + ps - 1) / ps;
+            var agree = new int[pw * ph * n];
+            var valid = new int[pw * ph * n];
+            Parallel.For(0, n, c =>
+            {
+                for (var ry = 0; ry < bh; ry++)
+                {
+                    for (var rx = 0; rx < gw; rx++)
+                    {
+                        var q = (ry * gw) + rx;
+                        var k = ((long)q * n) + c;
+                        if (!needed[q] || sValid[k] == 0 || count1[q] < o.MinSupport)
+                        {
+                            continue;
+                        }
+
+                        var cell = ((((ry / ps) * pw) + (rx / ps)) * n) + c;
+                        valid[cell]++;
+                        var d = Math.Max(Math.Abs(sRgb[k * 3] - est1[q * 3]), Math.Max(Math.Abs(sRgb[(k * 3) + 1] - est1[(q * 3) + 1]), Math.Abs(sRgb[(k * 3) + 2] - est1[(q * 3) + 2])));
+                        if (d <= tol)
+                        {
+                            agree[cell]++;
+                        }
+                    }
+                }
+            });
+
+            var source = PlateMath.PatchSources(agree, valid, pw * ph, n, o.PatchAgreement);
+
+            // 5. The pixel: the mean of the samples that agree with the estimate, from the frames its patch trusts (the trust is blended between patch centres).
+            Parallel.For(0, bh, ry =>
+            {
+                var fy = ((ry + 0.5) / ps) - 0.5;
+                var cy0 = Math.Clamp((int)Math.Floor(fy), 0, ph - 1);
+                var cy1 = Math.Min(ph - 1, cy0 + 1);
+                var ty = (float)Math.Clamp(fy - cy0, 0, 1);
+                for (var rx = 0; rx < gw; rx++)
+                {
+                    var q = (ry * gw) + rx;
+                    if (!needed[q])
+                    {
+                        continue;
+                    }
+
+                    var fx = ((rx + 0.5) / ps) - 0.5;
+                    var cx0 = Math.Clamp((int)Math.Floor(fx), 0, pw - 1);
+                    var cx1 = Math.Min(pw - 1, cx0 + 1);
+                    var tx = (float)Math.Clamp(fx - cx0, 0, 1);
+                    double ar = 0;
+                    double ag = 0;
+                    double ab = 0;
+                    double aw = 0;
+                    var inliers = 0;
+                    var seen = 0;
+                    for (var c = 0; c < n; c++)
+                    {
+                        var k = ((long)q * n) + c;
+                        if (sValid[k] == 0 || excluded[k] != 0)
+                        {
+                            continue;
+                        }
+
+                        seen++;
+                        var d = Math.Max(Math.Abs(sRgb[k * 3] - est1[q * 3]), Math.Max(Math.Abs(sRgb[(k * 3) + 1] - est1[(q * 3) + 1]), Math.Abs(sRgb[(k * 3) + 2] - est1[(q * 3) + 2])));
+                        if (d > tol)
+                        {
+                            continue;
+                        }
+
+                        var w00 = source[(((cy0 * pw) + cx0) * n) + c];
+                        var w10 = source[(((cy0 * pw) + cx1) * n) + c];
+                        var w01 = source[(((cy1 * pw) + cx0) * n) + c];
+                        var w11 = source[(((cy1 * pw) + cx1) * n) + c];
+                        var wt = (((w00 * (1 - tx)) + (w10 * tx)) * (1 - ty)) + (((w01 * (1 - tx)) + (w11 * tx)) * ty);
+                        if (wt <= 0.02f)
+                        {
+                            continue;
+                        }
+
+                        ar += sRgb[k * 3] * wt;
+                        ag += sRgb[(k * 3) + 1] * wt;
+                        ab += sRgb[(k * 3) + 2] * wt;
+                        aw += wt;
+                        inliers++;
+                    }
+
+                    var g = ((by + ry) * gw) + rx;
+                    if (aw > 0)
+                    {
+                        plate.Rgb[g * 3] = (byte)Math.Clamp((int)Math.Round(ar / aw), 0, 255);
+                        plate.Rgb[(g * 3) + 1] = (byte)Math.Clamp((int)Math.Round(ag / aw), 0, 255);
+                        plate.Rgb[(g * 3) + 2] = (byte)Math.Clamp((int)Math.Round(ab / aw), 0, 255);
+                    }
+                    else
+                    {
+                        Buffer.BlockCopy(est1, q * 3, plate.Rgb, g * 3, 3);
+                    }
+
+                    plate.Support[g] = (byte)Math.Min(255, inliers);
+                    plate.Share[g] = (byte)(seen == 0 ? 0 : Math.Min(100, (inliers * 100) / seen));
+                    // Status: 0 = not to be trusted (too few frames, or too small a share of the frames that show the spot), 1 = good, 2 = thin.
+                    if (count1[q] < o.MinSupport || inliers < o.MinSupport || count1[q] < o.MinSupportShare * valid0[q] || valid0[q] < o.MinValid)
+                    {
+                        plate.Status[g] = 0;
+                    }
+                    else
+                    {
+                        plate.Status[g] = (byte)(plate.Share[g] >= 60 ? 1 : 2);
+                    }
+                }
+            });
+        }
+
+        Despeckle(plate.Rgb, plate.Status, gw, gh);
+        return plate;
+    }
+
     /// <summary>The fill of frame <paramref name="t"/>, or null when it has no hole.</summary>
     public PlateRegion? Fill(int t, bool useSamples = true)
     {
@@ -120,167 +665,341 @@ public sealed class CleanPlate
             return null;
         }
 
-        var ringPx = _options.Ring;
-        var x0 = Math.Max(0, box.X0 - ringPx);
-        var y0 = Math.Max(0, box.Y0 - ringPx);
-        var x1 = Math.Min(_w - 1, box.X1 + ringPx);
-        var y1 = Math.Min(_h - 1, box.Y1 + ringPx);
+        var o = _options;
+        var x0 = Math.Max(0, box.X0 - o.Ring);
+        var y0 = Math.Max(0, box.Y0 - o.Ring);
+        var x1 = Math.Min(_w - 1, box.X1 + o.Ring);
+        var y1 = Math.Min(_h - 1, box.Y1 + o.Ring);
         var rw = x1 - x0 + 1;
         var rh = y1 - y0 + 1;
-        var near = MaskOps.Dilate(maskT, _w, _h, ringPx);
+        var near = MaskOps.Dilate(maskT, _w, _h, o.Ring);
         var frameT = Frame(t);
-
-        var candidates = new List<(int Index, double Dx, double Dy, byte[] Frame, byte[] Mask)>();
-        for (var d = 1; useSamples && d <= _options.Window; d++)
-        {
-            foreach (var s in new[] { t - d, t + d })
-            {
-                if (s >= 0 && s < _frames.Count && MaskOps.Count(Mask(s)) < maskT.Length)
-                {
-                    candidates.Add((s, _shift[s].X - _shift[t].X, _shift[s].Y - _shift[t].Y, Frame(s), Mask(s)));
-                }
-            }
-        }
 
         var rgb = new byte[rw * rh * 3];
         var status = new byte[rw * rh];
+        var background = new byte[rw * rh * 3];
+        var support = new byte[rw * rh];
+        var share = new byte[rw * rh];
+        var hole = new bool[rw * rh];
         for (var ry = 0; ry < rh; ry++)
         {
             Buffer.BlockCopy(frameT, ((((y0 + ry) * _w) + x0) * 3), rgb, ry * rw * 3, rw * 3);
             Array.Fill(status, (byte)3, ry * rw, rw);
         }
 
+        var plate = useSamples ? Plate() : new GlobalPlate { Empty = true };
         var moving = new bool[rw * rh];
-        var k = _options.Samples;
-        var tol = _options.InlierTolerance;
         var ringSum = new double[3];
         var ringCount = 0L;
         var sync = new object();
-        Parallel.For(0, rh, () => (new double[3], 0L), (ry, _, local) =>
+        if (!plate.Empty)
         {
-            var y = y0 + ry;
-            Span<int> sr = stackalloc int[k];
-            Span<int> sg = stackalloc int[k];
-            Span<int> sb = stackalloc int[k];
-            Span<int> order = stackalloc int[k];
-            for (var rx = 0; rx < rw; rx++)
+            Parallel.For(0, rh, () => (new double[3], 0L), (ry, _, local) =>
             {
-                var x = x0 + rx;
-                var p = (y * _w) + x;
-                var inHole = maskT[p] != 0;
-                if (!inHole && near[p] == 0)
+                for (var rx = 0; rx < rw; rx++)
                 {
-                    continue;
-                }
-
-                var n = 0;
-                foreach (var c in candidates)
-                {
-                    if (Sample(c.Frame, c.Mask, x + c.Dx, y + c.Dy, out var r, out var g, out var b))
+                    var q = (ry * rw) + rx;
+                    var p = ((y0 + ry) * _w) + x0 + rx;
+                    var inHole = maskT[p] != 0;
+                    hole[q] = inHole;
+                    if (!inHole && near[p] == 0)
                     {
-                        sr[n] = r;
-                        sg[n] = g;
-                        sb[n] = b;
-                        if (++n == k)
-                        {
-                            break;
-                        }
+                        continue;
                     }
-                }
 
-                var o = ((ry * rw) + rx) * 3;
-                if (n == 0)
-                {
+                    // The reference position of this pixel: the picture of frame t moved back by the camera motion.
+                    var gx = x0 + rx - _shift[t].X - plate.X0;
+                    var gy = y0 + ry - _shift[t].Y - plate.Y0;
+                    if (!PlateAt(plate, gx, gy, out var pr, out var pg, out var pb, out var st, out var sup, out var sh))
+                    {
+                        if (inHole)
+                        {
+                            status[q] = 0;
+                        }
+
+                        continue;
+                    }
+
+                    background[q * 3] = (byte)pr;
+                    background[(q * 3) + 1] = (byte)pg;
+                    background[(q * 3) + 2] = (byte)pb;
+                    support[q] = (byte)sup;
+                    share[q] = (byte)sh;
                     if (inHole)
                     {
-                        status[(ry * rw) + rx] = 0;
-                    }
-
-                    continue;
-                }
-
-                var mr = Median(sr, n, order);
-                var mg = Median(sg, n, order);
-                var mb = Median(sb, n, order);
-                int ar = 0;
-                int ag = 0;
-                int ab = 0;
-                var inliers = 0;
-                for (var i = 0; i < n; i++)
-                {
-                    if (Math.Max(Math.Abs(sr[i] - mr), Math.Max(Math.Abs(sg[i] - mg), Math.Abs(sb[i] - mb))) <= tol)
-                    {
-                        ar += sr[i];
-                        ag += sg[i];
-                        ab += sb[i];
-                        inliers++;
-                    }
-                }
-
-                byte vr;
-                byte vg;
-                byte vb;
-                if (inliers > 0)
-                {
-                    vr = (byte)((ar + (inliers / 2)) / inliers);
-                    vg = (byte)((ag + (inliers / 2)) / inliers);
-                    vb = (byte)((ab + (inliers / 2)) / inliers);
-                }
-                else
-                {
-                    vr = (byte)mr;
-                    vg = (byte)mg;
-                    vb = (byte)mb;
-                }
-
-                if (inHole)
-                {
-                    rgb[o] = vr;
-                    rgb[o + 1] = vg;
-                    rgb[o + 2] = vb;
-                    status[(ry * rw) + rx] = (byte)(n < 3 || (n >= 4 && inliers * 5 < n * 4) ? 2 : 1);
-                }
-                else
-                {
-                    // Ring: compare the prediction with the real picture.
-                    var er = frameT[p * 3];
-                    var eg = frameT[(p * 3) + 1];
-                    var eb = frameT[(p * 3) + 2];
-                    if (n >= 3 && inliers * 2 >= n)
-                    {
-                        var diff = Math.Max(Math.Abs(er - vr), Math.Max(Math.Abs(eg - vg), Math.Abs(eb - vb)));
-                        if (diff > _options.MovingTolerance)
+                        status[q] = (byte)st;
+                        if (st != 0)
                         {
-                            moving[(ry * rw) + rx] = true;
+                            rgb[q * 3] = (byte)pr;
+                            rgb[(q * 3) + 1] = (byte)pg;
+                            rgb[(q * 3) + 2] = (byte)pb;
+                        }
+                    }
+                    else if (st != 0 && sh >= 50)
+                    {
+                        var er = frameT[p * 3];
+                        var eg = frameT[(p * 3) + 1];
+                        var eb = frameT[(p * 3) + 2];
+                        var diff = Math.Max(Math.Abs(er - pr), Math.Max(Math.Abs(eg - pg), Math.Abs(eb - pb)));
+                        if (diff > o.MovingTolerance)
+                        {
+                            moving[q] = true;
                         }
                         else
                         {
-                            local.Item1[0] += er - vr;
-                            local.Item1[1] += eg - vg;
-                            local.Item1[2] += eb - vb;
+                            local.Item1[0] += er - pr;
+                            local.Item1[1] += eg - pg;
+                            local.Item1[2] += eb - pb;
                             local = (local.Item1, local.Item2 + 1);
                         }
                     }
                 }
-            }
 
-            return local;
-        }, local =>
-        {
-            lock (sync)
+                return local;
+            }, local =>
             {
-                for (var c = 0; c < 3; c++)
+                lock (sync)
                 {
-                    ringSum[c] += local.Item1[c];
-                }
+                    for (var c = 0; c < 3; c++)
+                    {
+                        ringSum[c] += local.Item1[c];
+                    }
 
-                ringCount += local.Item2;
+                    ringCount += local.Item2;
+                }
+            });
+        }
+        else
+        {
+            for (var ry = 0; ry < rh; ry++)
+            {
+                for (var rx = 0; rx < rw; rx++)
+                {
+                    var q = (ry * rw) + rx;
+                    hole[q] = maskT[((y0 + ry) * _w) + x0 + rx] != 0;
+                    if (hole[q])
+                    {
+                        status[q] = 0;
+                    }
+                }
             }
-        });
+        }
 
         FlagMoving(status, moving, rw, rh);
+        KeepOthers(t, rgb, status, background, support, hole, x0, y0, rw, rh, frameT);
         var offset = ringCount > 200 ? new[] { ringSum[0] / ringCount, ringSum[1] / ringCount, ringSum[2] / ringCount } : new double[3];
         return new PlateRegion(x0, y0, rw, rh, rgb, status, offset);
+    }
+
+    /// <summary>The plate at reference position <c>(gx, gy)</c> (inside the plate's own box): the colour (bilinear where the four neighbours are usable), the status and the support of the nearest pixel.</summary>
+    private static bool PlateAt(GlobalPlate plate, double gx, double gy, out int r, out int g, out int b, out int status, out int support, out int share)
+    {
+        r = g = b = status = support = share = 0;
+        var ix = (int)Math.Floor(gx + 0.5);
+        var iy = (int)Math.Floor(gy + 0.5);
+        if (ix < 0 || iy < 0 || ix >= plate.Width || iy >= plate.Height)
+        {
+            return false;
+        }
+
+        var q = (iy * plate.Width) + ix;
+        status = plate.Status[q];
+        support = plate.Support[q];
+        share = plate.Share[q];
+        if (status == 3)
+        {
+            return false;
+        }
+
+        r = plate.Rgb[q * 3];
+        g = plate.Rgb[(q * 3) + 1];
+        b = plate.Rgb[(q * 3) + 2];
+        var fx = gx - Math.Floor(gx);
+        var fy = gy - Math.Floor(gy);
+        var x0 = (int)Math.Floor(gx);
+        var y0 = (int)Math.Floor(gy);
+        if (status != 0 && x0 >= 0 && y0 >= 0 && x0 + 1 < plate.Width && y0 + 1 < plate.Height && (fx > 0.02 || fy > 0.02))
+        {
+            var a = (y0 * plate.Width) + x0;
+            var c = a + plate.Width;
+            if (plate.Status[a] is 1 or 2 && plate.Status[a + 1] is 1 or 2 && plate.Status[c] is 1 or 2 && plate.Status[c + 1] is 1 or 2)
+            {
+                double Lerp(int channel)
+                {
+                    return (((plate.Rgb[(a * 3) + channel] * (1 - fx)) + (plate.Rgb[((a + 1) * 3) + channel] * fx)) * (1 - fy)) + (((plate.Rgb[(c * 3) + channel] * (1 - fx)) + (plate.Rgb[((c + 1) * 3) + channel] * fx)) * fy);
+                }
+
+                r = (int)Math.Round(Lerp(0));
+                g = (int)Math.Round(Lerp(1));
+                b = (int)Math.Round(Lerp(2));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A rebuilt pixel whose brightness is far from the median of its rebuilt neighbours is a speck (a few frames' worth of somebody's clothes that agreed by
+    /// chance): it is given up (status 0) and the learned fill takes it, instead of leaving a dot in the picture.
+    /// </summary>
+    public static void Despeckle(byte[] rgb, byte[] status, int rw, int rh, int radius = 3, int tolerance = 28, int minNeighbours = 12)
+    {
+        var luma = new byte[rw * rh];
+        for (var i = 0; i < luma.Length; i++)
+        {
+            luma[i] = (byte)(((rgb[i * 3] * 77) + (rgb[(i * 3) + 1] * 150) + (rgb[(i * 3) + 2] * 29)) >> 8);
+        }
+
+        var specks = new List<int>();
+        var hist = new int[256];
+        for (var y = radius; y < rh - radius; y++)
+        {
+            for (var x = radius; x < rw - radius; x++)
+            {
+                var q = (y * rw) + x;
+                if (status[q] != 1 && status[q] != 2)
+                {
+                    continue;
+                }
+
+                Array.Clear(hist);
+                var total = 0;
+                for (var dy = -radius; dy <= radius; dy++)
+                {
+                    for (var dx = -radius; dx <= radius; dx++)
+                    {
+                        var j = ((y + dy) * rw) + x + dx;
+                        if (j != q && (status[j] == 1 || status[j] == 2))
+                        {
+                            hist[luma[j]]++;
+                            total++;
+                        }
+                    }
+                }
+
+                if (total < minNeighbours)
+                {
+                    continue;
+                }
+
+                var seen = 0;
+                var median = 0;
+                for (; median < 256 && seen * 2 < total; median++)
+                {
+                    seen += hist[median];
+                }
+
+                if (Math.Abs(luma[q] - (median - 1)) > tolerance)
+                {
+                    specks.Add(q);
+                }
+            }
+        }
+
+        foreach (var q in specks)
+        {
+            status[q] = 0;
+        }
+    }
+
+    /// <summary>
+    /// Pixels of the hole that still show another person in the real frame (they differ from the background, are not a shadow, and are far from the removed
+    /// object's own cut-out) are given back as they are (status 3), so a passer-by who overlaps the hole stays whole.
+    /// </summary>
+    private void KeepOthers(int t, byte[] rgb, byte[] status, byte[] background, byte[] support, bool[] hole, int x0, int y0, int rw, int rh, byte[] frameT)
+    {
+        if (_core is null || _options.KeepDistance <= 0)
+        {
+            return;
+        }
+
+        var core = _core(t);
+        if (MaskOps.Count(core) == 0)
+        {
+            return;
+        }
+
+        var close = MaskOps.Dilate(core, _w, _h, _options.KeepDistance);
+        var keep = new byte[rw * rh];
+        for (var ry = 0; ry < rh; ry++)
+        {
+            for (var rx = 0; rx < rw; rx++)
+            {
+                var q = (ry * rw) + rx;
+                var p = ((y0 + ry) * _w) + x0 + rx;
+                if (!hole[q] || close[p] != 0 || status[q] == 0 || support[q] < _options.MinSupport)
+                {
+                    continue;
+                }
+
+                var er = frameT[p * 3];
+                var eg = frameT[(p * 3) + 1];
+                var eb = frameT[(p * 3) + 2];
+                var br = background[q * 3];
+                var bg = background[(q * 3) + 1];
+                var bb = background[(q * 3) + 2];
+                if (Math.Max(Math.Abs(er - br), Math.Max(Math.Abs(eg - bg), Math.Abs(eb - bb))) <= _options.ForegroundTolerance || IsShadow(er, eg, eb, br, bg, bb))
+                {
+                    continue;
+                }
+
+                keep[q] = 1;
+            }
+        }
+
+        // Only coherent areas count: a lone differing pixel is noise or a fringe, not a person.
+        var cleaned = new byte[rw * rh];
+        for (var ry = 2; ry < rh - 2; ry++)
+        {
+            for (var rx = 2; rx < rw - 2; rx++)
+            {
+                if (keep[(ry * rw) + rx] == 0)
+                {
+                    continue;
+                }
+
+                var c = 0;
+                for (var dy = -2; dy <= 2; dy++)
+                {
+                    for (var dx = -2; dx <= 2; dx++)
+                    {
+                        c += keep[((ry + dy) * rw) + rx + dx];
+                    }
+                }
+
+                if (c >= 15)
+                {
+                    cleaned[(ry * rw) + rx] = 1;
+                }
+            }
+        }
+
+        var grown = MaskOps.Dilate(cleaned, rw, rh, 2);
+        for (var q = 0; q < grown.Length; q++)
+        {
+            if (grown[q] != 0 && hole[q] && support[q] >= _options.MinSupport)
+            {
+                var p = ((y0 + (q / rw)) * _w) + x0 + (q % rw);
+                Buffer.BlockCopy(frameT, p * 3, rgb, q * 3, 3);
+                status[q] = 3;
+            }
+        }
+    }
+
+    /// <summary>A shadow keeps the colour of the ground and only darkens it; that is not somebody to keep.</summary>
+    private static bool IsShadow(int r, int g, int b, int br, int bg, int bb)
+    {
+        if (br < 20 || bg < 20 || bb < 20)
+        {
+            return false;
+        }
+
+        var rr = r / (double)br;
+        var rg = g / (double)bg;
+        var rb = b / (double)bb;
+        var hi = Math.Max(rr, Math.Max(rg, rb));
+        var lo = Math.Min(rr, Math.Min(rg, rb));
+        return hi < 0.97 && lo > 0.3 && hi - lo < 0.2;
     }
 
     /// <summary>Holes next to a lot of moving ring pixels are handed over (status 2): somebody walked past the same spot, so the background there is not still.</summary>
@@ -345,29 +1064,6 @@ public sealed class CleanPlate
                 }
             }
         }
-    }
-
-    private static int Median(Span<int> values, int n, Span<int> scratch)
-    {
-        for (var i = 0; i < n; i++)
-        {
-            scratch[i] = values[i];
-        }
-
-        for (var i = 1; i < n; i++)
-        {
-            var v = scratch[i];
-            var j = i - 1;
-            while (j >= 0 && scratch[j] > v)
-            {
-                scratch[j + 1] = scratch[j];
-                j--;
-            }
-
-            scratch[j + 1] = v;
-        }
-
-        return (scratch[(n - 1) / 2] + scratch[n / 2] + 1) / 2;
     }
 
     /// <summary>The colour of <paramref name="frame"/> at <c>(fx, fy)</c> (bilinear), false when the spot is off the picture or any of the pixels it reads is under the object.</summary>
