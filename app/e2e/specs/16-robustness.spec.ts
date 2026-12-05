@@ -202,7 +202,7 @@ test.describe('robustness', () => {
         return String(e);
       }
     }, evil);
-    expect(refused).toMatch(/may not write/);
+    expect(refused).toMatch(/no puede guardar en|can’t save to/);
     expect(existsSync(evil)).toBe(false);
     // A photo inside the cache loads; the same photo outside it, reached through a symbolic link inside the cache, does not.
     // (The page's CSP blocks fetch() to the scheme, so the check is what an <img> gets, as the app itself loads them.)

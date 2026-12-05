@@ -30,7 +30,7 @@
   "timeline.snap": "Ajustar al soltar",
   "timeline.rippleTip": "Al alargar o quitar una escena, lo que está después (textos, capas, voz) se desplaza con ella",
   "timeline.ripple": "Empujar lo que viene después",
-  "timeline.zoomHint": "Ctrl + rueda para acercar",
+  "timeline.zoomHint": "{mod} + rueda para acercar",
   "timeline.zoomOut": "Alejar",
   "timeline.zoomIn": "Acercar",
   "timeline.fitTip": "Ver toda la película",

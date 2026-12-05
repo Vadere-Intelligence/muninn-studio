@@ -154,5 +154,8 @@
   "start.import.scanner.scanning": "Scanning…",
   "start.import.scanner.scan": "Scan a page",
   "start.import.busy": "Photos are being imported from {name}",
-  "start.import.cancel": "Stop importing"
+  "start.import.cancel": "Stop importing",
+  "start.drop.looseTitle_one": "Muninn makes a film from a folder, not from a loose file",
+  "start.drop.looseTitle_other": "Muninn makes a film from a folder, not from {count} loose files",
+  "start.drop.looseHint": "Drop the folder that holds them, or choose it with the button."
 }

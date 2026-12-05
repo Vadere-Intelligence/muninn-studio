@@ -232,6 +232,11 @@ function writeRecent(list: RecentProject[]): void {
   renameSync(temp, recentFile());
 }
 
+/** A proposed file name for a film title; an empty title proposes «My film» in the app's language. */
+function fileNameFor(title: string): string {
+  return safeFileName(title, tm('misc.app.defaultFilmName'));
+}
+
 /** Remembers a path the user chose to save to, and returns it. */
 function chosenFile(file: string | null | undefined): string | null {
   if (file) {
@@ -330,7 +335,7 @@ function registerIpc(): void {
   ipcMain.handle('dialog:save-iso', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: tm('main.dialog.isoSave'),
-      defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.iso`),
+      defaultPath: path.join(app.getPath('videos'), `${fileNameFor(defaultName)}.iso`),
       filters: [{ name: tm('main.filter.iso'), extensions: ['iso'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -339,7 +344,7 @@ function registerIpc(): void {
     const dir = process.env.MUNINN_PROJECTS ?? path.join(app.getPath('documents'), 'Muninn');
     mkdirSync(dir, { recursive: true });
     outputs.allowFolder(dir);
-    const base = safeFileName(name);
+    const base = fileNameFor(name);
     let candidate = path.join(dir, `${base}.muninn.json`);
     for (let n = 2; existsSync(candidate); n++) {
       candidate = path.join(dir, `${base} ${n}.muninn.json`);
@@ -357,7 +362,7 @@ function registerIpc(): void {
   ipcMain.handle('dialog:save-project', async (_event, defaultName: string) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: tm('main.dialog.projectSave'),
-      defaultPath: path.join(os.homedir(), `${safeFileName(defaultName)}.muninn.json`),
+      defaultPath: path.join(os.homedir(), `${fileNameFor(defaultName)}.muninn.json`),
       filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -366,7 +371,7 @@ function registerIpc(): void {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
     const r = await dialog.showSaveDialog(mainWindow!, {
       title: tm('main.dialog.exportSave'),
-      defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`),
+      defaultPath: path.join(app.getPath('videos'), `${fileNameFor(defaultName)}.${ext}`),
       filters: [{ name: ext === 'mp4' ? tm('main.filter.videoMp4') : tm('main.filter.videoOther', { ext: ext.toUpperCase() }), extensions: [ext] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -375,7 +380,7 @@ function registerIpc(): void {
     const ext = extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'wav';
     const r = await dialog.showSaveDialog(mainWindow!, {
       title,
-      defaultPath: path.join(app.getPath('music'), `${safeFileName(defaultName)}.${ext}`),
+      defaultPath: path.join(app.getPath('music'), `${fileNameFor(defaultName)}.${ext}`),
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     return r.canceled ? null : chosenFile(r.filePath);
@@ -430,7 +435,7 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath('videos'), `${safeFileName(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    const r = await dialog.showSaveDialog(mainWindow!, { title: tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath('videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {
