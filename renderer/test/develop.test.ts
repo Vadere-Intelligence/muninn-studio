@@ -190,7 +190,7 @@ describe('look integration', () => {
   });
 });
 
-import { decodeMaskRaster, encodeMaskRaster, maskIsActive, maskLayer, resolveMasks } from '../src/develop.js';
+import { decodeMaskRaster, encodeMaskRaster, maskIsActive, maskLayer } from '../src/develop.js';
 
 describe('AI selections (baked rasters)', () => {
   const left = new Uint8Array([255, 255, 0, 0, 255, 255, 0, 0]);
