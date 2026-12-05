@@ -41,7 +41,7 @@ public sealed record PlateOptions
     public double MinSupportShare { get; init; } = 0.5;
 
     /// <summary>Fewest frames that must show a pixel at all (outside the removed object) for what they show to be trusted.</summary>
-    public int MinValid { get; init; } = 8;
+    public int MinValid { get; init; } = 4;
 
     /// <summary>Fewest frames that must agree on a pixel for it to count as seen.</summary>
     public int MinSupport { get; init; } = 3;
@@ -207,7 +207,12 @@ public sealed class CleanPlate
     private readonly IFrameStore _frames;
     private readonly Func<int, byte[]> _mask;
     private readonly Func<int, byte[]>? _core;
-    private readonly (double X, double Y)[] _shift;
+    private readonly IFrameWarp _warp;
+    private readonly Func<int, byte[]>? _exclude;
+    private readonly Func<int, byte[]?>? _others;
+    private readonly int _targets;
+    private readonly Dictionary<int, byte[]> _sampleCache = new();
+    private byte[]? _zero;
     private readonly PlateOptions _options;
     private readonly int _w;
     private readonly int _h;
@@ -219,11 +224,23 @@ public sealed class CleanPlate
     /// <param name="shift">Per frame, the camera displacement in full-size pixels (a point at p on frame 0 is at p + shift[i] on frame i).</param>
     /// <param name="core">Per frame, the full-size cut-out of the removed object itself (not grown); needed to keep other people who overlap the hole.</param>
     public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, (double X, double Y)[] shift, PlateOptions? options = null, Func<int, byte[]>? core = null)
+        : this(frames, mask, new TranslationWarp(shift), options, core)
+    {
+    }
+
+    /// <param name="warp">How every frame of <paramref name="frames"/> (the target frames first, then frames that are only a source of background) sits on the reference picture.</param>
+    /// <param name="exclude">Per frame, pixels that are never a sample of the background (every person, still or moving; full size, 1 = leave out), or null.</param>
+    /// <param name="others">Per target frame, the pixels of people other than the removed one (full size, 1 = a person to keep when she overlaps the hole), or null when unknown.</param>
+    /// <param name="targets">How many of the first frames of <paramref name="frames"/> have a hole to fill (the rest only give background); default all.</param>
+    public CleanPlate(IFrameStore frames, Func<int, byte[]> mask, IFrameWarp warp, PlateOptions? options = null, Func<int, byte[]>? core = null, Func<int, byte[]>? exclude = null, Func<int, byte[]?>? others = null, int? targets = null)
     {
         _frames = frames;
         _mask = mask;
         _core = core;
-        _shift = shift;
+        _warp = warp;
+        _exclude = exclude;
+        _others = others;
+        _targets = targets ?? frames.Count;
         _options = options ?? new PlateOptions();
         _w = frames.Width;
         _h = frames.Height;
@@ -251,6 +268,14 @@ public sealed class CleanPlate
 
     private byte[] Mask(int i)
     {
+        if (i >= _targets)
+        {
+            lock (_gate)
+            {
+                return _zero ??= new byte[_w * _h];
+            }
+        }
+
         lock (_gate)
         {
             if (_maskCache.TryGetValue(i, out var known))
@@ -269,9 +294,45 @@ public sealed class CleanPlate
         return data;
     }
 
-    private void Trim(Dictionary<int, byte[]> cache, int keep)
+    /// <summary>The pixels of frame <paramref name="i"/> that must not be sampled: the hole (grown) and every person.</summary>
+    private byte[] SampleMask(int i)
     {
-        var limit = Math.Min((2 * _options.Window) + 4, 128);
+        lock (_gate)
+        {
+            if (_sampleCache.TryGetValue(i, out var known))
+            {
+                return known;
+            }
+        }
+
+        var hole = Mask(i);
+        byte[] data;
+        if (_exclude is null)
+        {
+            data = hole;
+        }
+        else
+        {
+            var persons = _exclude(i);
+            data = new byte[_w * _h];
+            for (var p = 0; p < data.Length; p++)
+            {
+                data[p] = (byte)(hole[p] | persons[p]);
+            }
+        }
+
+        lock (_gate)
+        {
+            Trim(_sampleCache, i, 260);
+            _sampleCache[i] = data;
+        }
+
+        return data;
+    }
+
+    private void Trim(Dictionary<int, byte[]> cache, int keep, int cap = 128)
+    {
+        var limit = Math.Min((2 * _options.Window) + 4, cap);
         if (cache.Count <= limit)
         {
             return;
@@ -320,7 +381,7 @@ public sealed class CleanPlate
         // Where the hole is, over the whole range, in reference coordinates.
         var union = new byte[_w * _h];
         var any = false;
-        for (var f = 0; f < frames; f++)
+        for (var f = 0; f < _targets; f++)
         {
             var m = Mask(f);
             if (MaskOps.Count(m) == 0)
@@ -329,28 +390,30 @@ public sealed class CleanPlate
             }
 
             any = true;
-            var sx = (int)Math.Round(_shift[f].X);
-            var sy = (int)Math.Round(_shift[f].Y);
             for (var y = 0; y < _h; y++)
             {
-                var ry = y - sy;
-                if (ry < 0 || ry >= _h)
-                {
-                    continue;
-                }
-
                 for (var x = 0; x < _w; x++)
                 {
-                    if (m[(y * _w) + x] != 0)
+                    if (m[(y * _w) + x] == 0)
                     {
-                        var rx = x - sx;
-                        if (rx >= 0 && rx < _w)
-                        {
-                            union[(ry * _w) + rx] = 1;
-                        }
+                        continue;
+                    }
+
+                    var (rx, ry) = _warp.ToReference(f, x, y);
+                    var ix = (int)Math.Round(rx);
+                    var iy = (int)Math.Round(ry);
+                    if (ix >= 0 && ix < _w && iy >= 0 && iy < _h)
+                    {
+                        union[(iy * _w) + ix] = 1;
                     }
                 }
             }
+        }
+
+        // A homography spreads the pixels of a small hole a little: close the gaps it leaves.
+        if (any && !_warp.IsIdentity)
+        {
+            union = MaskOps.Dilate(union, _w, _h, 1);
         }
 
         if (!any || MaskOps.Bounds(union, _w, _h) is not { } box)
@@ -366,21 +429,9 @@ public sealed class CleanPlate
         var plate = new GlobalPlate { X0 = gx0, Y0 = gy0, Width = gw, Height = gh, Rgb = new byte[gw * gh * 3], Status = new byte[gw * gh], Support = new byte[gw * gh], Share = new byte[gw * gh] };
         Array.Fill(plate.Status, (byte)3);
 
-        // Sources: every frame that is not entirely under the object, spread evenly when there are more than the options allow.
-        var usable = Enumerable.Range(0, frames).Where(f => MaskOps.Count(Mask(f)) < _w * _h).ToList();
-        var indices = new List<int>();
-        if (usable.Count <= o.Samples)
-        {
-            indices = usable;
-        }
-        else
-        {
-            for (var i = 0; i < o.Samples; i++)
-            {
-                indices.Add(usable[(int)((i + 0.5) * usable.Count / o.Samples)]);
-            }
-        }
-
+        // Sources: every frame that is not entirely under the object or a person, chosen so that rare reveals are not lost (see ChooseSources).
+        var usable = Enumerable.Range(0, frames).Where(f => _warp.Usable(f) && MaskOps.Count(SampleMask(f)) < _w * _h).ToList();
+        var indices = ChooseSources(usable, near, gx0, gy0, gw, gh);
         var n = indices.Count;
         if (n == 0)
         {
@@ -419,13 +470,17 @@ public sealed class CleanPlate
                 {
                     var s = indices[c];
                     var frame = Frame(s);
-                    var mask = Mask(s);
-                    var dx = _shift[s].X;
-                    var dy = _shift[s].Y;
+                    var mask = SampleMask(s);
                     for (var rx = 0; rx < gw; rx++)
                     {
                         var q = (ry * gw) + rx;
-                        if (needed[q] && Sample(frame, mask, gx0 + rx + dx, gy0 + by + ry + dy, out var r, out var g, out var b))
+                        if (!needed[q])
+                        {
+                            continue;
+                        }
+
+                        var (fx, fy) = _warp.ToFrame(s, gx0 + rx, gy0 + by + ry);
+                        if (Sample(frame, mask, fx, fy, out var r, out var g, out var b))
                         {
                             var k = ((long)q * n) + c;
                             sRgb[k * 3] = (byte)r;
@@ -656,6 +711,117 @@ public sealed class CleanPlate
         return plate;
     }
 
+    /// <summary>
+    /// The frames the background is sampled from: at most <see cref="PlateOptions.Samples"/>, half of them spread evenly over every usable frame and the rest picked
+    /// greedily for the spots of the hole that the fewest chosen frames reveal (a chair that only a handful of frames show would be lost by an even spread).
+    /// </summary>
+    private List<int> ChooseSources(List<int> usable, byte[] near, int gx0, int gy0, int gw, int gh)
+    {
+        var limit = _options.Samples;
+        if (usable.Count <= limit)
+        {
+            return usable;
+        }
+
+        const int cell = 24;
+        var cells = new List<(double X, double Y)>();
+        for (var y = cell / 2; y < gh; y += cell)
+        {
+            for (var x = cell / 2; x < gw; x += cell)
+            {
+                if (near[((gy0 + y) * _w) + gx0 + x] != 0)
+                {
+                    cells.Add((gx0 + x, gy0 + y));
+                }
+            }
+        }
+
+        var reveals = new bool[usable.Count][];
+        Parallel.For(0, usable.Count, u =>
+        {
+            var f = usable[u];
+            var mask = SampleMask(f);
+            var row = new bool[cells.Count];
+            for (var c = 0; c < cells.Count; c++)
+            {
+                var (fx, fy) = _warp.ToFrame(f, cells[c].X, cells[c].Y);
+                var ix = (int)Math.Round(fx);
+                var iy = (int)Math.Round(fy);
+                row[c] = ix >= 0 && iy >= 0 && ix < _w && iy < _h && mask[(iy * _w) + ix] == 0;
+            }
+
+            reveals[u] = row;
+        });
+
+        var chosen = new HashSet<int>();
+        var cover = new int[cells.Count];
+        var even = limit / 2;
+        for (var i = 0; i < even; i++)
+        {
+            var u = (int)((i + 0.5) * usable.Count / even);
+            if (chosen.Add(u))
+            {
+                for (var c = 0; c < cells.Count; c++)
+                {
+                    if (reveals[u][c])
+                    {
+                        cover[c]++;
+                    }
+                }
+            }
+        }
+
+        while (chosen.Count < limit)
+        {
+            var best = -1;
+            var bestGain = 0.0;
+            for (var u = 0; u < usable.Count; u++)
+            {
+                if (chosen.Contains(u))
+                {
+                    continue;
+                }
+
+                var gain = 0.0;
+                for (var c = 0; c < cells.Count; c++)
+                {
+                    if (reveals[u][c] && cover[c] < 24)
+                    {
+                        gain += 1.0 / (1 + cover[c]);
+                    }
+                }
+
+                if (gain > bestGain)
+                {
+                    bestGain = gain;
+                    best = u;
+                }
+            }
+
+            if (best < 0)
+            {
+                break;
+            }
+
+            chosen.Add(best);
+            for (var c = 0; c < cells.Count; c++)
+            {
+                if (reveals[best][c])
+                {
+                    cover[c]++;
+                }
+            }
+        }
+
+        // Whatever is left of the budget is spread evenly.
+        for (var i = 0; chosen.Count < limit && i < usable.Count; i++)
+        {
+            chosen.Add((int)(((i + 0.5) * usable.Count / limit) % usable.Count));
+        }
+
+        return chosen.OrderBy(u => u).Select(u => usable[u]).ToList();
+    }
+
     /// <summary>The fill of frame <paramref name="t"/>, or null when it has no hole.</summary>
     public PlateRegion? Fill(int t, bool useSamples = true)
     {
@@ -708,8 +874,9 @@ public sealed class CleanPlate
                     }
 
                     // The reference position of this pixel: the picture of frame t moved back by the camera motion.
-                    var gx = x0 + rx - _shift[t].X - plate.X0;
-                    var gy = y0 + ry - _shift[t].Y - plate.Y0;
+                    var (refX, refY) = _warp.ToReference(t, x0 + rx, y0 + ry);
+                    var gx = refX - plate.X0;
+                    var gy = refY - plate.Y0;
                     if (!PlateAt(plate, gx, gy, out var pr, out var pg, out var pb, out var st, out var sup, out var sh))
                     {
                         if (inHole)
@@ -909,6 +1076,12 @@ public sealed class CleanPlate
     /// </summary>
     private void KeepOthers(int t, byte[] rgb, byte[] status, byte[] background, byte[] support, bool[] hole, int x0, int y0, int rw, int rh, byte[] frameT)
     {
+        if (_others is not null && _others(t) is { } people && _core is not null)
+        {
+            KeepPeople(t, people, rgb, status, hole, x0, y0, rw, rh, frameT);
+            return;
+        }
+
         if (_core is null || _options.KeepDistance <= 0)
         {
             return;
@@ -980,6 +1153,46 @@ public sealed class CleanPlate
         {
             if (grown[q] != 0 && hole[q] && support[q] >= _options.MinSupport)
             {
+                var p = ((y0 + (q / rw)) * _w) + x0 + (q % rw);
+                Buffer.BlockCopy(frameT, p * 3, rgb, q * 3, 3);
+                status[q] = 3;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Other people (found by the detector, not by their colour) who overlap the hole are given back as they are: every hole pixel that belongs to one of them and
+    /// not to the removed object's own cut-out stays as in the real frame.
+    /// </summary>
+    private void KeepPeople(int t, byte[] people, byte[] rgb, byte[] status, bool[] hole, int x0, int y0, int rw, int rh, byte[] frameT)
+    {
+        var core = _core!(t);
+        var coreNear = MaskOps.Dilate(core, _w, _h, 3);
+        var keep = new byte[rw * rh];
+        for (var ry = 0; ry < rh; ry++)
+        {
+            for (var rx = 0; rx < rw; rx++)
+            {
+                var q = (ry * rw) + rx;
+                var p = ((y0 + ry) * _w) + x0 + rx;
+                if (hole[q] && people[p] != 0 && coreNear[p] == 0)
+                {
+                    keep[q] = 1;
+                }
+            }
+        }
+
+        // Tiny scraps are detector noise, not a person.
+        var cleaned = MaskOps.Components(keep, rw, rh, 150);
+        foreach (var component in cleaned)
+        {
+            for (var q = 0; q < component.Length; q++)
+            {
+                if (component[q] == 0)
+                {
+                    continue;
+                }
+
                 var p = ((y0 + (q / rw)) * _w) + x0 + (q % rw);
                 Buffer.BlockCopy(frameT, p * 3, rgb, q * 3, 3);
                 status[q] = 3;

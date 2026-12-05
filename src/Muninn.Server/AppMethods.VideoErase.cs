@@ -20,7 +20,7 @@ public sealed record VideoEraseRunParams(string Source, List<VideoEraseOp> Remov
 public sealed partial class AppMethods
 {
     private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
-    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
+    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner()));
 
     private void RegisterVideoErase(RpcDispatcher rpc)
     {
@@ -199,13 +199,19 @@ public sealed partial class AppMethods
         try
         {
             var outcome = await Task.Run(() => VideoEraserInstance.Value.RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            var flagged = outcome.QualityFlagged ?? Array.Empty<int>();
+            var range = VideoEraseResult.Range(ops)!.Value;
+            var fps = flagged.Count > 0 ? (await VideoEraser.ProbeAsync(p.Source, ctx.Cancellation).ConfigureAwait(false)).Fps : 25;
             return new
             {
                 file = outcome.File,
                 cached = outcome.Cached,
                 seconds = Math.Round(outcome.Seconds, 1),
                 videoSeconds = Math.Round(outcome.VideoSeconds, 2),
-                warning = outcome.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+                warning = outcome.LargeShare >= 0.5
+                    ? "No hay fondo que recuperar; puede no quedar natural."
+                    : flagged.Count > 0 ? $"Algunos fotogramas (desde {range.Start + (flagged[0] / fps):0.0} s) pueden no haber quedado naturales; revísalos antes de exportar." : null,
+                qualityFlaggedFrames = flagged.Count,
                 usedProPainter = outcome.UsedProPainter,
             };
         }

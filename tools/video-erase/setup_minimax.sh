@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Optional addition to the "Borrar objetos del vídeo" pack: MiniMax-Remover, a video diffusion model that fills what no frame ever shows
-# (and the parts hidden behind other people). Its WEIGHTS are CC BY-NC 4.0 (NON-COMMERCIAL USE ONLY) and its source repository states no licence at all;
-# Muninn therefore never bundles or redistributes them: this script downloads the pinned source and weights on the user's machine, into
-# $MUNINN_TOOLS/video-erase/minimax. Run tools/video-erase/setup.sh first (it creates the Python environment). ProPainter stays as the fallback.
+# Optional addition to the "Borrar objetos del vídeo" pack: the MiniMax-Remover weights, a video diffusion model that fills what no frame ever shows
+# (and the parts hidden behind other people). The WEIGHTS are CC BY-NC 4.0 (NON-COMMERCIAL USE ONLY) and the authors' source repository states no licence at all,
+# so none of its code is used: tools/video-erase/minimax_fill.py is our own inference code on top of diffusers (Apache-2.0) that loads the published weights.
+# Muninn never bundles or redistributes the weights: this script downloads them on the user's machine, into $MUNINN_TOOLS/video-erase/minimax.
+# Run tools/video-erase/setup.sh first (it creates the Python environment). ProPainter stays as the fallback.
 # Needs about 3 GB of disk and, to be useful, a NVIDIA card with 8 GB (it uses about 6 GB at 768 px). Idempotent, no root.
 set -euo pipefail
 
 ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/video-erase"
 PY="$ROOT/env/bin/python"
 [ -x "$PY" ] || { echo "Run tools/video-erase/setup.sh first."; exit 1; }
-COMMIT="28e12b450d8a72a7547b86940a4985e6ad90d75b"            # github.com/zibojia/MiniMax-Remover
 REVISION="889e41651d903bcef2d2aea307155812b6d326fd"          # huggingface.co/zibojia/minimax-remover
-SRC="https://github.com/zibojia/MiniMax-Remover"
 HF="https://huggingface.co/zibojia/minimax-remover/resolve/$REVISION"
 declare -A SHA=(
   [vae/config.json]="f0c1cc1d7decb5badc384f54691746a27a9aeff49f7ebca974e583389342d527"
@@ -25,16 +24,12 @@ echo "MiniMax-Remover weights are licensed CC BY-NC 4.0: non-commercial use only
 [ "${MUNINN_ACCEPT_MINIMAX_LICENSE:-}" = "1" ] || sleep 5
 
 if command -v uv >/dev/null 2>&1; then
-  uv pip install --python "$PY" diffusers==0.33.1 accelerate==0.30.1 "huggingface_hub==0.32.4" transformers
+  uv pip install --python "$PY" diffusers==0.33.1 accelerate==0.30.1 "huggingface_hub==0.32.4" "transformers==4.53.3" safetensors
 else
-  "$PY" -m pip install diffusers==0.33.1 accelerate==0.30.1 "huggingface_hub==0.32.4" transformers
+  "$PY" -m pip install diffusers==0.33.1 accelerate==0.30.1 "huggingface_hub==0.32.4" "transformers==4.53.3" safetensors
 fi
 
-mkdir -p "$ROOT/minimax/src"
-if [ ! -f "$ROOT/minimax/src/pipeline_minimax_remover.py" ]; then
-  curl -fsSL "$SRC/archive/$COMMIT.tar.gz" | tar xz -C "$ROOT/minimax/src" --strip-components=1
-fi
-echo "$COMMIT" > "$ROOT/minimax/src/COMMIT"
+mkdir -p "$ROOT/minimax"
 for f in "${!SHA[@]}"; do
   target="$ROOT/minimax/$f"
   mkdir -p "$(dirname "$target")"
@@ -45,3 +40,4 @@ for f in "${!SHA[@]}"; do
 done
 cp "$(dirname "$0")/minimax_fill.py" "$ROOT/minimax_fill.py"
 echo "Done. Muninn uses MiniMax-Remover for what the clean plate cannot rebuild and falls back to ProPainter when it runs out of graphics memory."
+"$(dirname "$0")/setup_scene.sh"

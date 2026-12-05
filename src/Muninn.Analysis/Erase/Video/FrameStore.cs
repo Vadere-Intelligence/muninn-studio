@@ -75,3 +75,27 @@ public sealed class RawFrameStore : IFrameStore, IDisposable
         _file.Dispose();
     }
 }
+
+/// <summary>Two stores one after the other (the frames of the range, then the extra frames of the rest of the source).</summary>
+public sealed class ConcatFrameStore : IFrameStore
+{
+    private readonly IFrameStore _first;
+    private readonly IFrameStore _second;
+
+    public ConcatFrameStore(IFrameStore first, IFrameStore second)
+    {
+        _first = first;
+        _second = second;
+    }
+
+    public int Count => _first.Count + _second.Count;
+
+    public int Width => _first.Width;
+
+    public int Height => _first.Height;
+
+    public byte[] Read(int index)
+    {
+        return index < _first.Count ? _first.Read(index) : _second.Read(index - _first.Count);
+    }
+}

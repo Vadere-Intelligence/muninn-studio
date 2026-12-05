@@ -62,7 +62,7 @@ public static class VideoFinish
     /// Blends the fill (<paramref name="region"/>, whose <c>Rgb</c> holds the final fill where <c>Status</c> is not 3) into <paramref name="frame"/> using the soft
     /// edge <paramref name="alpha"/> (working-size weights). Returns the grain added (standard deviation, 0 when none).
     /// </summary>
-    public static double Compose(byte[] frame, int fullWidth, int fullHeight, PlateRegion region, VideoPasteBack.Prepared alpha, int seed, bool correctLighting = true, bool addGrain = true)
+    public static double Compose(byte[] frame, int fullWidth, int fullHeight, PlateRegion region, VideoPasteBack.Prepared alpha, int seed, bool correctLighting = true, bool addGrain = true, bool matchSeam = true)
     {
         var rw = region.Width;
         var rh = region.Height;
@@ -100,6 +100,11 @@ public static class VideoFinish
             outside[i] = weight[i] <= 0.003f && region.Status[i] == 3;
         }
 
+        if (matchSeam)
+        {
+            MatchSeam(region, weight, real, rw, rh, region.Offset.Select(o => correctLighting ? Math.Clamp(o, -MaxOffset, MaxOffset) : 0).ToArray());
+        }
+
         var sigmaRing = addGrain ? NoiseSigma(real, rw, rh, i => outside[i]) : 0;
         var sigmaFill = addGrain ? NoiseSigma(region.Rgb, rw, rh, i => region.Status[i] != 3 && weight[i] > 0.99f) : 0;
         var deficit = sigmaRing > 0 ? Math.Sqrt(Math.Max(0, (sigmaRing * sigmaRing) - (sigmaFill * sigmaFill))) : 0;
@@ -127,6 +132,172 @@ public static class VideoFinish
         }
 
         return deficit;
+    }
+
+    /// <summary>Radius of the neighbourhood the colour step along the seam is measured in, in pixels.</summary>
+    private const int SeamRadius = 14;
+
+    /// <summary>The largest colour step taken out along the seam, per channel.</summary>
+    private const double SeamLimit = 24;
+
+    /// <summary>How far into the fill the correction reaches (decay length), in pixels.</summary>
+    private const double SeamReach = 22;
+
+    /// <summary>
+    /// Takes out the colour step between the fill and the real picture along the edge of the hole (the pale ring a generative fill leaves: it is made at a
+    /// smaller size and does not know the exact tone of the surroundings). The step is measured on two thin bands, the fill just inside the edge and the real
+    /// picture just outside it, smoothed over <see cref="SeamRadius"/>, and spread into the fill with a decay, so the texture of the fill stays and the far
+    /// part of the hole is untouched.
+    /// </summary>
+    public static void MatchSeam(PlateRegion region, float[] weight, byte[] real, int rw, int rh, double[] offset)
+    {
+        var fill = new byte[rw * rh];
+        var any = false;
+        for (var i = 0; i < fill.Length; i++)
+        {
+            if (weight[i] > 0.003f && region.Status[i] != 3)
+            {
+                fill[i] = 1;
+                any = true;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        var depth = MaskOps.Distance(fill, rw, rh, false);
+        var outside = MaskOps.Distance(fill, rw, rh, true);
+        // Sums of colour and counts on the two bands, as integral images of 4 planes each.
+        var inner = new double[rw * rh * 4];
+        var outer = new double[rw * rh * 4];
+        for (var i = 0; i < fill.Length; i++)
+        {
+            if (fill[i] != 0 && depth[i] <= 3)
+            {
+                inner[i * 4] = region.Rgb[i * 3] + offset[0];
+                inner[(i * 4) + 1] = region.Rgb[(i * 3) + 1] + offset[1];
+                inner[(i * 4) + 2] = region.Rgb[(i * 3) + 2] + offset[2];
+                inner[(i * 4) + 3] = 1;
+            }
+            else if (fill[i] == 0 && outside[i] <= 3 && outside[i] > 0)
+            {
+                outer[i * 4] = real[i * 3];
+                outer[(i * 4) + 1] = real[(i * 3) + 1];
+                outer[(i * 4) + 2] = real[(i * 3) + 2];
+                outer[(i * 4) + 3] = 1;
+            }
+        }
+
+        var innerSum = BoxSum(inner, rw, rh, SeamRadius);
+        var outerSum = BoxSum(outer, rw, rh, SeamRadius);
+        for (var i = 0; i < fill.Length; i++)
+        {
+            if (fill[i] == 0)
+            {
+                continue;
+            }
+
+            var ni = innerSum[(i * 4) + 3];
+            var no = outerSum[(i * 4) + 3];
+            if (ni < 6 || no < 6)
+            {
+                continue;
+            }
+
+            var decay = Math.Exp(-depth[i] / SeamReach);
+            for (var c = 0; c < 3; c++)
+            {
+                var step = (outerSum[(i * 4) + c] / no) - (innerSum[(i * 4) + c] / ni);
+                step = Math.Clamp(step, -SeamLimit, SeamLimit) * decay;
+                region.Rgb[(i * 3) + c] = (byte)Math.Clamp((int)Math.Round(region.Rgb[(i * 3) + c] + step), 0, 255);
+            }
+        }
+    }
+
+    private static double[] BoxSum(double[] planes, int w, int h, int radius)
+    {
+        // Separable running sums over a (2r+1) square, 4 planes interleaved.
+        var tmp = new double[planes.Length];
+        var result = new double[planes.Length];
+        for (var y = 0; y < h; y++)
+        {
+            var acc = new double[4];
+            for (var x = 0; x < Math.Min(w, radius); x++)
+            {
+                for (var c = 0; c < 4; c++)
+                {
+                    acc[c] += planes[(((y * w) + x) * 4) + c];
+                }
+            }
+
+            for (var x = 0; x < w; x++)
+            {
+                var add = x + radius;
+                if (add < w)
+                {
+                    for (var c = 0; c < 4; c++)
+                    {
+                        acc[c] += planes[(((y * w) + add) * 4) + c];
+                    }
+                }
+
+                var drop = x - radius - 1;
+                if (drop >= 0)
+                {
+                    for (var c = 0; c < 4; c++)
+                    {
+                        acc[c] -= planes[(((y * w) + drop) * 4) + c];
+                    }
+                }
+
+                for (var c = 0; c < 4; c++)
+                {
+                    tmp[(((y * w) + x) * 4) + c] = acc[c];
+                }
+            }
+        }
+
+        for (var x = 0; x < w; x++)
+        {
+            var acc = new double[4];
+            for (var y = 0; y < Math.Min(h, radius); y++)
+            {
+                for (var c = 0; c < 4; c++)
+                {
+                    acc[c] += tmp[(((y * w) + x) * 4) + c];
+                }
+            }
+
+            for (var y = 0; y < h; y++)
+            {
+                var add = y + radius;
+                if (add < h)
+                {
+                    for (var c = 0; c < 4; c++)
+                    {
+                        acc[c] += tmp[(((add * w) + x) * 4) + c];
+                    }
+                }
+
+                var drop = y - radius - 1;
+                if (drop >= 0)
+                {
+                    for (var c = 0; c < 4; c++)
+                    {
+                        acc[c] -= tmp[(((drop * w) + x) * 4) + c];
+                    }
+                }
+
+                for (var c = 0; c < 4; c++)
+                {
+                    result[(((y * w) + x) * 4) + c] = acc[c];
+                }
+            }
+        }
+
+        return result;
     }
 
     private static double Gauss(Random rng)

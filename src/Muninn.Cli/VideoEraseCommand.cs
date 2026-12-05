@@ -64,7 +64,7 @@ public static class VideoEraseCommand
             }
 
             var op = new VideoEraseOp { Id = "cli", Start = parse.GetValue(start), End = parse.GetValue(end), Keys = marks, Grow = parse.GetValue(grow) };
-            var eraser = new VideoEraser(VideoErasePack.Runner(), (path, points, box) => sam.Select(path, points, box, null), sam.Release);
+            var eraser = new VideoEraser(VideoErasePack.Runner(), (path, points, box) => sam.Select(path, points, box, null), sam.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner());
             var watch = Stopwatch.StartNew();
             var last = "";
             void Report(VideoEraseProgress p)
