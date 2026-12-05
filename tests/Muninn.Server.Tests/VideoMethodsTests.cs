@@ -31,7 +31,7 @@ public sealed class VideoMethodsTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("MUNINN_STILLS", null);
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<JsonObject> Call(string method, JsonNode? p)

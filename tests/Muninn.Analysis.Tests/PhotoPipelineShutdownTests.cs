@@ -23,7 +23,7 @@ public class PhotoPipelineShutdownTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private LibraryAnalyzer NewAnalyzer(CancellationToken token, int parallelism = 4)

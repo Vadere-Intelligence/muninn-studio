@@ -13,4 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Muninn.Analysis\Muninn.Analysis.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/TestFiles.cs" Link="Shared/TestFiles.cs" />
+  </ItemGroup>
 </Project>

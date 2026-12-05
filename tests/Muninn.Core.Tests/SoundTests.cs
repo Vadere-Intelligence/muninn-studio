@@ -731,7 +731,7 @@ internal sealed class TempDir : IDisposable
     {
         try
         {
-            Directory.Delete(Path, true);
+            TestFiles.DeleteDirectory(Path);
         }
         catch (IOException)
         {

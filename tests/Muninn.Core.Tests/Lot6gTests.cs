@@ -22,7 +22,7 @@ public class Lot6gTests : IDisposable
         Environment.SetEnvironmentVariable("MUNINN_SHADERS", _previous);
         if (Directory.Exists(_folder))
         {
-            Directory.Delete(_folder, true);
+            TestFiles.DeleteDirectory(_folder);
         }
     }
 

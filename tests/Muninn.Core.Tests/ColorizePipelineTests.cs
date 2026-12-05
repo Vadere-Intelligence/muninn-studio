@@ -16,7 +16,7 @@ public class ColorizePipelineTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private static Clip PhotoWith(Look? look, string source = "a.jpg")

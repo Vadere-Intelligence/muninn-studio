@@ -158,7 +158,7 @@ public sealed class RifeTests
         finally
         {
             MotionInterpolation.Current = null;
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

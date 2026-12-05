@@ -37,7 +37,7 @@ public class BdmvFolderSafetyTests
         }
         finally
         {
-            Directory.Delete(root, true);
+            TestFiles.DeleteDirectory(root);
         }
     }
 
@@ -59,7 +59,7 @@ public class BdmvFolderSafetyTests
         }
         finally
         {
-            Directory.Delete(root, true);
+            TestFiles.DeleteDirectory(root);
         }
     }
 
@@ -75,7 +75,7 @@ public class BdmvFolderSafetyTests
         }
         finally
         {
-            Directory.Delete(root, true);
+            TestFiles.DeleteDirectory(root);
         }
     }
 }

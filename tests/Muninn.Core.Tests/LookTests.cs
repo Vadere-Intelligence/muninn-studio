@@ -182,7 +182,7 @@ public class CubeLutTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

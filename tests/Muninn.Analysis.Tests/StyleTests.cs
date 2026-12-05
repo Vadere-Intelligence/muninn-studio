@@ -19,7 +19,7 @@ public sealed class StyleTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, recursive: true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     // ---- a tiny ONNX written by hand: output1 = input1 * 0.5, any height and width ----

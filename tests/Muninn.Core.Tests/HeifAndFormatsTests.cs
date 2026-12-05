@@ -22,7 +22,7 @@ public class HeifAndFormatsTests : IDisposable
     public void Dispose()
     {
         HeifDecoder.CacheDirectory = _previousCache;
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private static bool Has(string tool) => (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Any(p => File.Exists(Path.Combine(p, tool)));

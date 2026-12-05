@@ -36,7 +36,7 @@ public sealed class LanguageTests : IDisposable
     public void Dispose()
     {
         Loc.Current = Loc.Spanish;
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private JsonObject Last()

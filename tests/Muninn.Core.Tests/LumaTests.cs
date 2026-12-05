@@ -24,7 +24,7 @@ public class LumaTests : IDisposable
     {
         Environment.SetEnvironmentVariable("MUNINN_SHADERS", _previousShaders);
         Environment.SetEnvironmentVariable("MUNINN_LUMAS", _previousLumas);
-        Directory.Delete(_folder, true);
+        TestFiles.DeleteDirectory(_folder);
     }
 
     private static List<TransitionInfo> Family => TransitionCatalog.Default.All.Where(t => t.Family == TransitionCatalog.MaskFamily).ToList();

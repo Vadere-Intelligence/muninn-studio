@@ -17,7 +17,7 @@ public class ChildToolsTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private static bool Run(params string[] args)

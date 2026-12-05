@@ -17,7 +17,7 @@ public class PhotoProxyTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     /// <summary>A JPEG whose left half is red and right half blue, with an EXIF orientation tag spliced in after the SOI marker.</summary>

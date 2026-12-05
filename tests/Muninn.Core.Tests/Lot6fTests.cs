@@ -274,7 +274,7 @@ public sealed class Lot6fTests
         finally
         {
             RawDeveloper.CacheDirectory = previous;
-            Directory.Delete(cache, true);
+            TestFiles.DeleteDirectory(cache);
         }
     }
 

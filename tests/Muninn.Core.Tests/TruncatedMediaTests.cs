@@ -17,7 +17,7 @@ public class TruncatedMediaTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<string> MakeMp3Async(string name, int seconds)

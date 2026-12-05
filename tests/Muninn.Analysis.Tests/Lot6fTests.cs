@@ -136,7 +136,7 @@ public class Lot6fTests
         }
         finally
         {
-            Directory.Delete(work, true);
+            TestFiles.DeleteDirectory(work);
         }
     }
 }

@@ -23,7 +23,7 @@ public sealed class VideoEraseTests : IDisposable
     {
         try
         {
-            Directory.Delete(_dir, recursive: true);
+            TestFiles.DeleteDirectory(_dir);
         }
         catch (IOException)
         {

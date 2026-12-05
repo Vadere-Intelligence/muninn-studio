@@ -342,7 +342,7 @@ public class LeftoversTests
         finally
         {
             Environment.SetEnvironmentVariable("MUNINN_WHISPER", previous);
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 
@@ -381,7 +381,7 @@ public class LeftoversTests
             Environment.SetEnvironmentVariable("MUNINN_WHISPER_CUDA", saved[0]);
             Environment.SetEnvironmentVariable("MUNINN_WHISPER_GPU", saved[1]);
             Environment.SetEnvironmentVariable("MUNINN_CUDA_LIBS", saved[2]);
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

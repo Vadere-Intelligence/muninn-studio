@@ -28,7 +28,7 @@ public sealed class PreviewPhotoJobTests : IDisposable
     public void Dispose()
     {
         _methods.ReleaseLocks();
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     [Fact]

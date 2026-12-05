@@ -31,7 +31,7 @@ public sealed class ShaderMethodsTests : IDisposable
     {
         Environment.SetEnvironmentVariable("MUNINN_SHADERS", _previous);
         Environment.SetEnvironmentVariable("MUNINN_LUMAS", null);
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<JsonObject> Call(string method, JsonNode? p)

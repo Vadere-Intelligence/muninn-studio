@@ -33,7 +33,7 @@ public sealed class PhotoJobKeyTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

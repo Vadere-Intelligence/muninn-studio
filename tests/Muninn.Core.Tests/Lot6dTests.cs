@@ -420,7 +420,7 @@ public class Lot6dTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

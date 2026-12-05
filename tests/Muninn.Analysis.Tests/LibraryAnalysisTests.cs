@@ -20,7 +20,7 @@ public sealed class LibraryAnalysisTests : IDisposable
     public void Dispose()
     {
         _store.Dispose();
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private string Jpeg(string name, int w, int h, DateTime mtime)

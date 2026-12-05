@@ -16,7 +16,7 @@ public sealed class GoogleTakeoutTests : IDisposable
     {
         try
         {
-            Directory.Delete(_dir, true);
+            TestFiles.DeleteDirectory(_dir);
         }
         catch (IOException)
         {

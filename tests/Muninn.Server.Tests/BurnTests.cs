@@ -15,7 +15,7 @@ public sealed class BurnTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private string Iso(int bytes = 3_000_000)

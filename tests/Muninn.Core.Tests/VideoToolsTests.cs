@@ -400,7 +400,7 @@ public sealed class VideoToolsTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 

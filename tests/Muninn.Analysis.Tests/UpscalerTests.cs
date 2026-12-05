@@ -30,7 +30,7 @@ public class UpscalerTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 
@@ -61,7 +61,7 @@ public class UpscalerTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 }

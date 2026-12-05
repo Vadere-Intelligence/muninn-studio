@@ -15,7 +15,7 @@ public sealed class ContainerMuxTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private static string Run(string tool, params string[] args)

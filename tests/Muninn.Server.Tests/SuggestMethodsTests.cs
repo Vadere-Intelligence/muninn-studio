@@ -27,7 +27,7 @@ public sealed class SuggestMethodsTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<JsonObject> Call(JsonObject p)

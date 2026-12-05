@@ -100,7 +100,7 @@ public class MediaCleanerTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 

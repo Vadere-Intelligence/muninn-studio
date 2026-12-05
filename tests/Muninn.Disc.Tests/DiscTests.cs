@@ -217,7 +217,7 @@ public class MenuAndProjectTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 

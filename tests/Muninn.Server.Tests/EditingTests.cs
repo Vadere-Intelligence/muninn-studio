@@ -28,19 +28,7 @@ public sealed class EditingTests : IDisposable
 
     public void Dispose()
     {
-        // On Windows a scanner (Defender, the search indexer) may still hold a freshly written picture for a moment.
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                Directory.Delete(_dir, true);
-                return;
-            }
-            catch (IOException) when (attempt < 5)
-            {
-                Thread.Sleep(200 * attempt);
-            }
-        }
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private static void Ffmpeg(params string[] args)

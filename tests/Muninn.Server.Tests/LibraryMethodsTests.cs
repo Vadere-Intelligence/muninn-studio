@@ -31,7 +31,7 @@ public sealed class LibraryMethodsTests : IDisposable
         Environment.SetEnvironmentVariable("MUNINN_IMPORT_DEST", _oldDest.Length == 0 ? null : _oldDest);
         Environment.SetEnvironmentVariable("MUNINN_FAKE_CAMERA", _oldFake.Length == 0 ? null : _oldFake);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<JsonObject> Call(string method, JsonNode? p = null)

@@ -263,7 +263,7 @@ public class ScaleTests
         }
         finally
         {
-            Directory.Delete(dir, true);
+            TestFiles.DeleteDirectory(dir);
         }
     }
 
@@ -336,7 +336,7 @@ public class ScaleTests
         }
         finally
         {
-            Directory.Delete(root, true);
+            TestFiles.DeleteDirectory(root);
         }
     }
 }

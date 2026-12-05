@@ -17,7 +17,7 @@ public sealed class LibraryTests : IDisposable
     public void Dispose()
     {
         _store.Dispose();
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private string Photo(string folder, string name, int bytes = 100, DateTime? mtime = null)

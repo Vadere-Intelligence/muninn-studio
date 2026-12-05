@@ -61,7 +61,7 @@ public sealed class AudioMethodsTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private async Task<JsonObject> Call(string method, JsonNode? p)

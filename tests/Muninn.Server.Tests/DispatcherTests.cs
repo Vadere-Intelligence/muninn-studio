@@ -38,7 +38,7 @@ public sealed class DispatcherTests : IDisposable
 
     public void Dispose()
     {
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private List<JsonObject> Sent()

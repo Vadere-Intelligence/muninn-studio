@@ -28,7 +28,7 @@ public sealed class StyleRpcTests : IDisposable
     public void Dispose()
     {
         PhotoStylizers.Default = _previous;
-        Directory.Delete(_dir, true);
+        TestFiles.DeleteDirectory(_dir);
     }
 
     private sealed class FakeStylizer : IPhotoStylizer
