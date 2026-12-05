@@ -1,11 +1,14 @@
 name: Release
 
-# Runs only when a version tag (v1.0.0, v1.1.0-rc1...) is pushed: never on ordinary pushes or pull requests.
-# It builds the three installers (unsigned), writes SHA256SUMS and creates a DRAFT release; publishing it is a manual step.
+# A version tag (v1.0.0, v1.1.0-rc1...) builds the three installers (AppImage, Windows NSIS, macOS DMG for Apple Silicon), writes SHA256SUMS and
+# creates a DRAFT release; publishing it is a manual step. Never on ordinary pushes or pull requests.
+# Run by hand (workflow_dispatch) it is a dry run on any branch: it builds and checks every installer, uploads them as workflow artifacts with
+# SHA256SUMS, and creates no release and no tag.
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,32 +23,38 @@ env:
 
 jobs:
   check:
-    name: check tag and notes
+    name: check version and notes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       notes: ${{ steps.notes.outputs.file }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: The tag matches the app version
+      - name: The version agrees everywhere (and with the tag)
         run: |
-          version=$(node -p "require('./app/package.json').version")
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ] && [ "${GITHUB_REF_NAME#v${version}-}" = "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match app/package.json version ${version}"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            node scripts/check-version.mjs "$GITHUB_REF_NAME"
+          else
+            node scripts/check-version.mjs
+          fi
+
+      - name: The tag is on main
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on main"
             exit 1
           fi
 
       - name: Release notes file
         id: notes
         run: |
-          file="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ -f "$file" ]; then
-            echo "file=$file" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::$file does not exist: the release will use generated notes"
-            echo "file=" >> "$GITHUB_OUTPUT"
-          fi
+          version=$(node -p "require('./app/package.json').version")
+          echo "file=docs/releases/v${version}.md" >> "$GITHUB_OUTPUT"
 
   linux:
     name: AppImage (linux)
@@ -53,7 +62,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-installer
         with:
           name: muninn-linux
@@ -65,7 +76,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-installer
         with:
           name: muninn-windows
@@ -73,29 +86,27 @@ jobs:
           retention-days: '7'
 
   macos:
-    name: dmg (macOS)
+    name: dmg (macOS, Apple Silicon)
     needs: check
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-installer
         with:
           name: muninn-macos
-          archs: arm64 x64
           retention-days: '7'
 
-  release:
-    name: draft release
+  dry-run:
+    name: dry run (no release)
+    if: github.event_name != 'push'
     needs: [check, linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: muninn-*
           path: installers
@@ -108,18 +119,63 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Create the draft release
+      - name: Upload the set a release would publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-release
+          path: installers/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: draft release
+    if: github.event_name == 'push'
+    needs: [check, linux, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: muninn-*
+          path: installers
+          merge-multiple: true
+
+      - name: Name prerelease files after the tag
+        # A v1.0.0-rc1 tag must not produce files with the final names (Muninn-1.0.0-...): they become Muninn-1.0.0-rc1-...
+        if: contains(github.ref_name, '-')
+        working-directory: installers
+        run: |
+          version=$(node -p "require('../app/package.json').version")
+          full="${GITHUB_REF_NAME#v}"
+          for f in Muninn-"${version}"-*; do
+            mv -- "$f" "Muninn-${full}-${f#Muninn-${version}-}"
+          done
+
+      - name: Checksums
+        working-directory: installers
+        run: |
+          ls -la
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create or update the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ needs.check.outputs.notes }}
         run: |
-          args=(--draft --title "Muninn ${GITHUB_REF_NAME#v}" --verify-tag)
+          # A re-run after the draft exists replaces its files instead of failing.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installers/* --clobber
+            exit 0
+          fi
+          args=(--draft --title "Muninn ${GITHUB_REF_NAME#v}" --verify-tag --notes-file "$NOTES")
           case "$GITHUB_REF_NAME" in
             *-*) args+=(--prerelease) ;;
           esac
-          if [ -n "$NOTES" ]; then
-            args+=(--notes-file "$NOTES")
-          else
-            args+=(--generate-notes)
-          fi
           gh release create "$GITHUB_REF_NAME" "${args[@]}" installers/*

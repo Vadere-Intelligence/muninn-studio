@@ -1,18 +1,13 @@
 name: Build installer
 description: >
-  Builds the Muninn installer of the runner's OS (AppImage, NSIS or DMG) with scripts/dist.mjs and uploads it as a workflow artifact.
+  Builds the Muninn installer of the runner's OS (AppImage, NSIS or DMG for Apple Silicon) with scripts/dist.mjs, checks the packed app with
+  scripts/verify-dist.mjs (licences, fonts, tools, architecture, no symbolic link leaving the bundle) and uploads the installer as a workflow artifact.
   The caller must have checked out the repository first.
 
 inputs:
   name:
     description: Name of the uploaded artifact.
     required: true
-  archs:
-    description: >
-      Space-separated CPU architectures to build one after the other (MUNINN_DIST_ARCH), for example "arm64 x64".
-      Empty builds the runner's own architecture.
-    required: false
-    default: ''
   python:
     description: Python version to install (the Windows installer bundles OpenBDAuth with its own Python). Empty skips it.
     required: false
@@ -25,48 +20,45 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-dotnet@v4
+    - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: 10.0.x
 
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 26
         cache: npm
         cache-dependency-path: package-lock.json
 
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       if: inputs.python != ''
       with:
         python-version: ${{ inputs.python }}
 
     - name: Install npm packages
-      # The real Electron binary this time: electron-builder packs it.
+      # No Electron binary here: electron-builder downloads the one of the target (checksum verified).
       shell: bash
       run: npm ci --no-audit --no-fund
       env:
-        ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
     - name: Build
       shell: bash
-      env:
-        ELECTRON_SKIP_BINARY_DOWNLOAD: ''
-        ARCHS: ${{ inputs.archs }}
       run: |
         mkdir -p installers
-        for arch in ${ARCHS:-own}; do
-          if [ "$arch" = "own" ]; then
-            unset MUNINN_DIST_ARCH
-          else
-            export MUNINN_DIST_ARCH="$arch"
-          fi
-          node scripts/dist.mjs
-          # scripts/dist.mjs writes into out/dist: collect the installer before the next architecture overwrites the folder
-          find out/dist -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.dmg' \) -exec mv {} installers/ \;
-        done
+        node scripts/dist.mjs
+
+    - name: Check the packed app
+      shell: bash
+      run: node scripts/verify-dist.mjs
+
+    - name: Collect the installer
+      shell: bash
+      run: |
+        find out/dist -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.dmg' \) -exec mv {} installers/ \;
         ls -la installers
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.name }}
         path: installers/*
