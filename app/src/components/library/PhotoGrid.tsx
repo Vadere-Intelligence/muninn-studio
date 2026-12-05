@@ -1,7 +1,7 @@
 import { Check, Play } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { clock } from '@/lib/format';
+import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { formatDay, gridLayout, scrollToRow, visibleRows, type LibRow } from '@/lib/library';
 import { cn } from '@/lib/utils';
@@ -152,7 +152,7 @@ const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item
       type="button"
       role="option"
       aria-selected={selected}
-      aria-label={item.path.split('/').pop()}
+      aria-label={baseName(item.path)}
       data-testid="library-cell"
       onClick={(e) => onClick(item.id, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })}
       style={style}

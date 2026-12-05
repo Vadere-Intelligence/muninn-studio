@@ -6,6 +6,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { seconds1, visibleSeconds } from '@/lib/edit';
+import { baseName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { errorMessage, fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
@@ -210,7 +211,7 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
                   setBox(null);
                 }}
                 className="min-w-0 flex-1"
-                options={videos.map((v) => ({ value: v.id, label: t('tools.track.sceneOption', { n: film.tracks.visual.indexOf(v) + 1, file: v.source.split('/').pop() ?? '' }) }))}
+                options={videos.map((v) => ({ value: v.id, label: t('tools.track.sceneOption', { n: film.tracks.visual.indexOf(v) + 1, file: baseName(v.source) }) }))}
               />
             </div>
           ) : null}

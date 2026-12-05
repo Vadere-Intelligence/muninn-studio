@@ -9,6 +9,7 @@ import type { Selection } from '@/components/Storyboard';
 import { Tip } from '@/components/ui/tooltip';
 import { TRACK_COLOR } from '@/components/audio/shared';
 import { mapClip, orderClips, seconds1, visibleSeconds } from '@/lib/edit';
+import { baseName } from '@/lib/format';
 import { mediaInfo } from '@/lib/hooks';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
@@ -352,7 +353,7 @@ function Label({ icon, children, height, muted, onMute, color }: { icon: React.R
   );
 }
 
-const songLabel = (s: Song): string => (s.title && s.title.trim() ? s.title : (s.file.split('/').pop() ?? s.file).replace(/\.[^.]+$/, ''));
+const songLabel = (s: Song): string => (s.title && s.title.trim() ? s.title : baseName(s.file).replace(/\.[^.]+$/, ''));
 
 const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref) {
   const { t } = useT();

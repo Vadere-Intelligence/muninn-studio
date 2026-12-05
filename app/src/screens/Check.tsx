@@ -26,6 +26,9 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
   const [failed, setFailed] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const [quiet, setQuiet] = useState(true);
+  // The parent passes a new function on every render: kept in a ref, so a render of the parent does not run the check again.
+  const continueRef = useRef(onContinue);
+  continueRef.current = onContinue;
 
   const run = useCallback(async (forced: boolean) => {
     setFailed(null);
@@ -34,7 +37,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
       const info = await window.muninn.appInfo();
       const r = await rpc<CheckReply>('system.check', {}).promise;
       if (!shouldShow(r, seenBefore(), forced || info.firstRun)) {
-        onContinue();
+        continueRef.current();
         return;
       }
       setQuiet(false);
@@ -43,7 +46,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
       setQuiet(false);
       setFailed(friendlyError(e));
     }
-  }, [onContinue]);
+  }, []);
 
   useEffect(() => {
     void run(false);

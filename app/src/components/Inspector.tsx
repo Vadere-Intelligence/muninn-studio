@@ -106,9 +106,12 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   };
 
   if (ids.length > 1) {
-    const chosen = clips.filter((c) => ids.includes(c.id));
+    // Sets and indexes: with thousands of scenes selected, includes / indexOf in a loop made this quadratic.
+    const picked = new Set(ids);
+    const chosenIndexes = clips.flatMap((c, i) => (picked.has(c.id) ? [i] : []));
+    const chosen = chosenIndexes.map((i) => clips[i]!);
     const allLocked = chosen.every((c) => c.durationLocked);
-    const average = chosen.reduce((s, c) => s + visibleSeconds(film, clips.indexOf(c)), 0) / chosen.length;
+    const average = chosenIndexes.reduce((s, i) => s + visibleSeconds(film, i), 0) / chosen.length;
     return (
       <Shell
         title={t('common.scenes', { count: chosen.length })}
