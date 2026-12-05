@@ -44,7 +44,7 @@ export interface Transition {
 export interface VideoEdit {
   speed?: number;
   reverse?: boolean;
-  slowQuality?: 'blend' | 'flow';
+  slowQuality?: 'auto' | 'blend' | 'flow' | 'rife';
   stabilize?: 'off' | 'soft' | 'normal' | 'strong';
   rotate?: 0 | 90 | 180 | 270;
   flipHorizontal?: boolean;

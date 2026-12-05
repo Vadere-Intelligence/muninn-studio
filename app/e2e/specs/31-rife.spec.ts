@@ -1,0 +1,46 @@
+import { expect, test } from '@playwright/test';
+import { journey } from '../lib/app';
+import type { Muninn } from '../lib/app';
+import { frameAt, probe } from '../lib/media-tools';
+
+/** AI slow motion (RIFE): pick «IA» as the slow-motion quality, see it stored, and export the scene. Skips without the optional model. */
+const j = journey({ name: '31-rife' }, async (m) => {
+  await m.openBaseProject();
+});
+
+const video = (m: Muninn): any => m.visualTrack().filter((c: any) => c.kind === 'video').at(-1);
+
+test.describe('AI slow motion', () => {
+  test('the quality picker offers IA for a slowed scene and the export uses it', async ({}, info) => {
+    const m = j.m();
+    await m.closeDialogs();
+    await m.page.locator('[aria-label$=", vídeo"]').last().click();
+    await m.page.waitForTimeout(1200);
+    await m.inspectorTab('Básico');
+    const tool = m.page.getByRole('button', { name: /^Velocidad/ }).first();
+    test.skip((await tool.count()) === 0, 'no speed tool in this build');
+    if ((await tool.getAttribute('aria-expanded')) !== 'true') {
+      await tool.click();
+    }
+    await expect(m.page.getByTestId('slow-quality')).toHaveCount(0);
+    const slider = m.page.getByRole('slider', { name: 'Velocidad' });
+    await slider.focus();
+    await slider.press('Home');
+    await m.settle();
+    await expect.poll(() => video(m).video?.speed ?? video(m).speed, { timeout: 15000 }).toBeLessThan(1);
+    const picker = m.page.getByRole('radiogroup', { name: 'Calidad de la cámara lenta' });
+    await expect(picker).toBeVisible();
+    await picker.getByRole('radio', { name: 'IA' }).click();
+    await m.settle();
+    await expect.poll(() => video(m).video?.slowQuality ?? video(m).slowQuality, { timeout: 15000 }).toBe('rife');
+    const missing = await m.page.getByText(/Falta el modelo de IA/).count();
+    test.skip(missing > 0, 'the RIFE model is not installed here');
+    await m.shot('slow-quality-rife', info);
+    const file = await m.exportMp4(/Alta calidad/, 'rife');
+    const p = probe(file);
+    expect(Math.abs(p.duration - (await m.duration()))).toBeLessThan(1.5);
+    const plan = await m.plan();
+    const clip = plan.clips.filter((c) => c.kind === 'video').at(-1)!;
+    expect(frameAt(file, clip.at + clip.len * 0.5).meanLuma).toBeGreaterThan(0.05);
+  });
+});

@@ -31,6 +31,8 @@ export interface ExportSettings {
   format: FormatId;
   /** HDR10 (HEVC 10-bit, BT.2020, PQ). */
   hdr?: boolean;
+  /** Make the missing frames with AI when the footage has fewer frames per second than the file (needs the RIFE model on the server). */
+  smoothFps?: boolean;
 }
 
 export interface Profile {
@@ -61,13 +63,14 @@ export interface CustomChoice {
   codec: 'h264' | 'hevc';
   format: FormatId;
   hdr?: boolean;
+  smooth?: boolean;
 }
 
-export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264', format: 'mp4', hdr: false };
+export const DEFAULT_CUSTOM: CustomChoice = { size: '1080p', fps: 'same', quality: 'good', codec: 'h264', format: 'mp4', hdr: false, smooth: false };
 
 export function settingsFor(id: ProfileId, custom: CustomChoice): ExportSettings {
   if (id === 'custom') {
-    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: custom.format, hdr: custom.hdr && custom.codec === 'hevc' && KEEPS_VIDEO.includes(custom.format) };
+    return { resolution: custom.size, codec: custom.codec, crf: QUALITY_CRF[custom.quality], fps: custom.fps === 'same' ? null : Number(custom.fps), loudness: 'file', format: custom.format, hdr: custom.hdr && custom.codec === 'hevc' && KEEPS_VIDEO.includes(custom.format), smoothFps: custom.fps !== 'same' && custom.smooth === true ? true : undefined };
   }
   return (PROFILES.find((p) => p.id === id) ?? PROFILES[0]!).settings;
 }

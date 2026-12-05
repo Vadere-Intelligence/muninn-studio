@@ -33,13 +33,14 @@ public static class VideoCommand
         var flip = new Option<string>("--flip") { Description = "none | h | v | hv.", DefaultValueFactory = _ => "none" };
         var denoise = new Option<string>("--denoise") { Description = "off | light | strong.", DefaultValueFactory = _ => "off" };
         var slow = new Option<string>("--slow-quality") { Description = "auto (default: rife below 0.75x when the model is there) | blend (quick) | flow (smooth, slow) | rife (AI, needs the model).", DefaultValueFactory = _ => "auto" };
+        var smooth = new Option<bool>("--smooth-fps") { Description = "Make the missing frames with RIFE when the source has fewer frames per second than --fps (24/30 into 60)." };
         var resolution = new Option<string>("--resolution") { Description = "720p | 1080p | WxH.", DefaultValueFactory = _ => "720p" };
         var fps = new Option<string>("--fps") { Description = "Frame rate.", DefaultValueFactory = _ => "25" };
         var cache = new Option<string>("--cache") { Description = "Cache folder (stabiliser analysis, normalised pictures).", DefaultValueFactory = _ => "cache" };
 
         var cmd = new Command("video", "Apply the video tools (speed, reverse, stabilise, turn, denoise) to a clip and write the picture to an MP4.");
         cmd.Arguments.Add(input);
-        foreach (Option o in new Option[] { output, start, seconds, speed, ramp, reverse, stabilize, rotate, flip, denoise, slow, resolution, fps, cache })
+        foreach (Option o in new Option[] { output, start, seconds, speed, ramp, reverse, stabilize, rotate, flip, denoise, slow, smooth, resolution, fps, cache })
         {
             cmd.Options.Add(o);
         }
@@ -76,7 +77,7 @@ public static class VideoCommand
                 Hdr = probed.Hdr,
                 Video = edit.IsDefault ? null : edit,
             };
-            var settings = new OutputSettings { Fps = Fps.Parse(parse.GetValue(fps)!) }.WithResolution(parse.GetValue(resolution)!);
+            var settings = new OutputSettings { Fps = Fps.Parse(parse.GetValue(fps)!), SmoothFrames = parse.GetValue(smooth) }.WithResolution(parse.GetValue(resolution)!);
             var frames = (int)Math.Round(clip.Duration * settings.Fps.Value);
             var asset = await VideoNormalizer.NormalizeAsync(clip, settings, frames, parse.GetValue(cache)!, ct).ConfigureAwait(false);
             var target = Path.GetFullPath(parse.GetValue(output)!);

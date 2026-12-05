@@ -156,7 +156,7 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true });
+  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, smoothFps: settings.smoothFps === true });
 
   /** Puts the export in the queue with the settings as they are now; the film can be edited meanwhile. */
   const enqueue = async (): Promise<void> => {
@@ -296,6 +296,15 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn }: { project: P
             <div className="text-sm font-medium">Fotogramas por segundo</div>
             <Segmented<FpsChoice> label="Fotogramas por segundo" value={custom.fps} onChange={(v) => set('fps', v)} options={[{ value: 'same', label: 'Los de la película' }, { value: '24', label: '24' }, { value: '30', label: '30' }, { value: '60', label: '60' }]} />
           </div>
+          {custom.fps !== 'same' ? (
+            <label className="flex items-center justify-between gap-4" data-testid="smooth-row">
+              <span>
+                <span className="block text-sm font-medium">Suavizar movimiento al subir los fotogramas</span>
+                <span className="block text-xs text-muted-foreground">Si el vídeo tiene menos fotogramas que el archivo (de 24 o 30 a 60), la IA calcula los que faltan en vez de repetirlos. Tarda más en exportar y necesita el modelo opcional.</span>
+              </span>
+              <Switch checked={custom.smooth === true} onCheckedChange={(on) => set('smooth', on)} aria-label="Suavizar movimiento al subir los fotogramas" />
+            </label>
+          ) : null}
           <div className="space-y-1.5">
             <div className="text-sm font-medium">Calidad</div>
             <Segmented<QualityChoice> label="Calidad" value={custom.quality} onChange={(v) => set('quality', v)} options={[{ value: 'light', label: 'Ligera' }, { value: 'good', label: 'Buena' }, { value: 'max', label: 'Máxima' }]} />
