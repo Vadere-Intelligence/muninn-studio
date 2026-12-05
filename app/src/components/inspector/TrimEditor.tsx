@@ -1,14 +1,15 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { seconds1 } from '@/lib/edit';
 import { clock } from '@/lib/format';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
+import { useT } from '@/lib/i18n';
 
 const FRAMES = 8;
 
 /** Mini filmstrip of a video with two handles: where the clip starts and where it ends. */
 export function TrimEditor({ source, total, start, length, onCommit }: { source: string; total: number; start: number; length: number; onCommit: (start: number, length: number) => void }): React.JSX.Element {
+  const { t, f } = useT();
   const [frames, setFrames] = useState<(string | null)[]>(Array.from({ length: FRAMES }, () => null));
   const box = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<{ a: number; b: number } | null>(null);
@@ -69,21 +70,21 @@ export function TrimEditor({ source, total, start, length, onCommit }: { source:
     <div className="space-y-2">
       <div ref={box} className="relative h-14 touch-none select-none overflow-hidden rounded-lg bg-raised ring-1 ring-border" onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
         <div className="absolute inset-0 flex">
-          {frames.map((f, i) => (
+          {frames.map((frame, i) => (
             <div key={i} className="h-full flex-1 bg-raised">
-              {f ? <img src={fileUrl(f)} alt="" className="size-full object-cover" draggable={false} /> : null}
+              {frame ? <img src={fileUrl(frame)} alt="" className="size-full object-cover" draggable={false} /> : null}
             </div>
           ))}
         </div>
         <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/65" style={{ width: `${(a / total) * 100}%` }} />
         <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/65" style={{ width: `${(1 - b / total) * 100}%` }} />
         <div className="absolute inset-y-0 cursor-grab border-y-2 border-accent" style={{ left: `${(a / total) * 100}%`, width: `${((b - a) / total) * 100}%` }} onPointerDown={begin('move')}>
-          <span role="slider" tabIndex={0} aria-label="Dónde empieza" aria-valuenow={Math.round(a)} onPointerDown={begin('a')} className="absolute -left-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-l bg-accent" />
-          <span role="slider" tabIndex={0} aria-label="Dónde acaba" aria-valuenow={Math.round(b)} onPointerDown={begin('b')} className="absolute -right-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-r bg-accent" />
+          <span role="slider" tabIndex={0} aria-label={t('inspector.trim.starts')} aria-valuenow={Math.round(a)} onPointerDown={begin('a')} className="absolute -left-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-l bg-accent" />
+          <span role="slider" tabIndex={0} aria-label={t('inspector.trim.ends')} aria-valuenow={Math.round(b)} onPointerDown={begin('b')} className="absolute -right-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-r bg-accent" />
         </div>
       </div>
       <p className="text-xs text-muted-foreground tabular">
-        De {clock(a)} a {clock(b)} · dura {seconds1(b - a)} s de {seconds1(total)} s
+        {t('inspector.trim.summary', { from: clock(a), to: clock(b), length: f.number(b - a, 1), total: f.number(total, 1) })}
       </p>
     </div>
   );

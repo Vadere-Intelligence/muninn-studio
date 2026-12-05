@@ -5,9 +5,10 @@ import { toast } from 'sonner';
 import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { availableParts, copySettings, PASTE_PARTS, pasteSettings, setSettingsClipboard, settingsClipboard, subscribeSettingsClipboard, type PastePart } from '@/lib/pasteSettings';
+import { availableParts, copySettings, pasteParts, pasteSettings, setSettingsClipboard, settingsClipboard, subscribeSettingsClipboard, type PastePart } from '@/lib/pasteSettings';
 import type { Session } from '@/lib/session';
 import type { Clip } from '@/lib/types';
+import { t, useT } from '@/lib/i18n';
 
 /** Copies the look, framing, effects and transition of one scene (the «Copiar ajustes» button of the scene panel). */
 export function copyClipSettings(clip: Clip): void {
@@ -15,7 +16,7 @@ export function copyClipSettings(clip: Clip): void {
     return;
   }
   setSettingsClipboard(copySettings(clip));
-  toast.success('Ajustes copiados', { description: 'Elige otras escenas y pégalos desde «Más».' });
+  toast.success(t('inspector.paste.copied'), { description: t('inspector.paste.copiedHint') });
 }
 
 /**
@@ -23,6 +24,7 @@ export function copyClipSettings(clip: Clip): void {
  * The copy stays in the window until something else is copied.
  */
 export function PasteSettings({ session, ids }: { session: Session; ids: string[] }): React.JSX.Element | null {
+  const { t } = useT();
   const snapshot = useSyncExternalStore(subscribeSettingsClipboard, settingsClipboard);
   const clips = session.project.films[0]?.tracks.visual ?? [];
   const single = ids.length === 1 ? clips.find((c) => c.id === ids[0]) : undefined;
@@ -38,12 +40,12 @@ export function PasteSettings({ session, ids }: { session: Session; ids: string[
     }
     const result = pasteSettings(session.project, targets, snapshot, chosen);
     if (result.changed === 0) {
-      toast('No había nada que cambiar', { description: 'Esas escenas ya lo tienen igual.' });
+      toast(t('inspector.paste.nothing'), { description: t('inspector.paste.nothingHint') });
       return;
     }
     const needsRefit = chosen.includes('transition');
     session.edit(() => result.project, needsRefit ? { kind: 'update' } : { kind: 'none' });
-    toast.success(result.changed === 1 ? 'Ajustes pegados en 1 escena' : `Ajustes pegados en ${result.changed} escenas`, { action: { label: 'Deshacer', onClick: () => session.undo() } });
+    toast.success(t('inspector.paste.pasted', { count: result.changed }), { action: { label: t('common.undo'), onClick: () => session.undo() } });
   };
 
   const canCopy = single !== undefined && (single.kind === 'photo' || single.kind === 'video');
@@ -51,12 +53,12 @@ export function PasteSettings({ session, ids }: { session: Session; ids: string[
     return null;
   }
   return (
-    <Section title="Copiar a otras escenas" hint={snapshot ? `Ajustes copiados de la escena ${sourceIndex >= 0 ? sourceIndex + 1 : '…'}.` : 'Pulsa «Copiar ajustes» abajo, elige otras escenas y pégalos aquí.'} className="space-y-3">
+    <Section title={t('inspector.paste.title')} hint={snapshot ? t('inspector.paste.copiedFrom', { index: sourceIndex >= 0 ? sourceIndex + 1 : '…' }) : t('inspector.paste.howTo')} className="space-y-3">
       {snapshot && targets.length > 0 ? (
         <div className="space-y-2.5 rounded-lg border border-border p-3" data-testid="settings-paste">
           <fieldset className="space-y-1">
-            <legend className="sr-only">Qué pegar</legend>
-            {PASTE_PARTS.filter((p) => parts.includes(p.id)).map((p) => (
+            <legend className="sr-only">{t('inspector.paste.whatToPaste')}</legend>
+            {pasteParts().filter((p) => parts.includes(p.id)).map((p) => (
               <label key={p.id} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-1 py-1 hover:bg-raised/60">
                 <span className="min-w-0">
                   <span className="block text-sm font-medium leading-tight">{p.label}</span>
@@ -67,7 +69,7 @@ export function PasteSettings({ session, ids }: { session: Session; ids: string[
             ))}
           </fieldset>
           <Button variant="primary" className="w-full" disabled={chosen.length === 0} onClick={paste} data-testid="settings-paste-go">
-            <ClipboardPaste /> Pegar en {targets.length === 1 ? 'esta escena' : `${targets.length} escenas`}
+            <ClipboardPaste /> {targets.length === 1 ? t('inspector.paste.pasteIntoOne') : t('inspector.paste.pasteIntoMany', { count: targets.length })}
           </Button>
         </div>
       ) : null}

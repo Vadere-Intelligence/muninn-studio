@@ -2,6 +2,7 @@ import { registerCustomShaders, shaderCompileError, type CustomShader } from 'mu
 import { useCallback, useEffect, useState } from 'react';
 import { registerUserLabels } from './edit';
 import { rpc } from './rpc';
+import { t } from './i18n';
 
 /** A transition or image effect the user imported ("Mis efectos"). `id` is `user:<name>`. */
 export interface UserShader {
@@ -44,7 +45,7 @@ export async function importShader(): Promise<UserShader | null> {
   const problem = r.shader.mask ? null : shaderCompileError(r.shader as CustomShader);
   if (problem) {
     await rpc('shaders.delete', { id: r.shader.id }).promise;
-    throw new Error(`No compila: ${problem}`);
+    throw new Error(t('inspector.shaders.noCompile', { problem }));
   }
   await loadUserShaders(true);
   return r.shader;

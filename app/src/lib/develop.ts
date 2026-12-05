@@ -20,6 +20,7 @@ import {
   type MaskKind,
   type ToneCurve,
 } from 'muninn-renderer';
+import { t } from './i18n';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -28,10 +29,10 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 export type CurveChannel = 'master' | 'red' | 'green' | 'blue';
 
 export const CURVE_CHANNELS: { id: CurveChannel; label: string }[] = [
-  { id: 'master', label: 'RGB' },
-  { id: 'red', label: 'R' },
-  { id: 'green', label: 'V' },
-  { id: 'blue', label: 'A' },
+  { id: 'master', get label() { return t('inspector.curve.channel.rgb'); } },
+  { id: 'red', get label() { return t('inspector.curve.channel.red'); } },
+  { id: 'green', get label() { return t('inspector.curve.channel.green'); } },
+  { id: 'blue', get label() { return t('inspector.curve.channel.blue'); } },
 ];
 
 /** The points of a channel, always with its two end points. */
@@ -101,9 +102,9 @@ const round = (v: number): number => Math.round(v * 1000) / 1000;
 export type HslProp = 'h' | 's' | 'l';
 
 export const HSL_PROPS: { id: HslProp; label: string }[] = [
-  { id: 'h', label: 'Matiz' },
-  { id: 's', label: 'Saturación' },
-  { id: 'l', label: 'Luminosidad' },
+  { id: 'h', get label() { return t('inspector.hsl.prop.h'); } },
+  { id: 's', get label() { return t('inspector.hsl.prop.s'); } },
+  { id: 'l', get label() { return t('inspector.hsl.prop.l'); } },
 ];
 
 /** Display colour of each band (its centre hue), for the dots and slider tracks. */
@@ -164,10 +165,10 @@ export function targetedAdjust(hsl: HslMix | null | undefined, rgb: [number, num
 export type GradeZone = 'shadows' | 'midtones' | 'highlights' | 'global';
 
 export const GRADE_ZONES: { id: GradeZone; label: string }[] = [
-  { id: 'shadows', label: 'Sombras' },
-  { id: 'midtones', label: 'Medios' },
-  { id: 'highlights', label: 'Luces' },
-  { id: 'global', label: 'Global' },
+  { id: 'shadows', get label() { return t('inspector.grading.zone.shadows'); } },
+  { id: 'midtones', get label() { return t('inspector.grading.zone.midtones'); } },
+  { id: 'highlights', get label() { return t('inspector.grading.zone.highlights'); } },
+  { id: 'global', get label() { return t('inspector.grading.zone.global'); } },
 ];
 
 export function cleanGrading(g: ColorGrading | null | undefined): ColorGrading | null {
@@ -206,22 +207,22 @@ export function wheelFromPoint(dx: number, dy: number, radius: number): { hue: n
 // ---- local masks ----
 
 export const MASK_KINDS: { id: MaskKind; label: string }[] = [
-  { id: 'linear', label: 'Degradado lineal' },
-  { id: 'radial', label: 'Degradado radial' },
-  { id: 'brush', label: 'Pincel' },
+  { id: 'linear', get label() { return t('inspector.mask.kind.linear'); } },
+  { id: 'radial', get label() { return t('inspector.mask.kind.radial'); } },
+  { id: 'brush', get label() { return t('inspector.mask.kind.brush'); } },
 ];
 
 export const MASK_SLIDERS: { key: keyof LocalAdjust; label: string; min: number; max: number; step: number }[] = [
-  { key: 'exposure', label: 'Luz', min: -2, max: 2, step: 0.05 },
-  { key: 'contrast', label: 'Contraste', min: -1, max: 1, step: 0.02 },
-  { key: 'highlights', label: 'Luces altas', min: -1, max: 1, step: 0.02 },
-  { key: 'shadows', label: 'Sombras', min: -1, max: 1, step: 0.02 },
-  { key: 'warmth', label: 'Calidez', min: -1, max: 1, step: 0.02 },
-  { key: 'tint', label: 'Matiz', min: -1, max: 1, step: 0.02 },
-  { key: 'saturation', label: 'Color', min: -1, max: 1, step: 0.02 },
-  { key: 'clarity', label: 'Claridad', min: -1, max: 1, step: 0.02 },
-  { key: 'sharpen', label: 'Nitidez', min: 0, max: 1, step: 0.02 },
-  { key: 'dehaze', label: 'Quitar bruma', min: -1, max: 1, step: 0.02 },
+  { key: 'exposure', get label() { return t('inspector.look.slider.exposure'); }, min: -2, max: 2, step: 0.05 },
+  { key: 'contrast', get label() { return t('inspector.look.slider.contrast'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'highlights', get label() { return t('inspector.look.slider.highlights'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'shadows', get label() { return t('inspector.look.slider.shadows'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'warmth', get label() { return t('inspector.look.slider.warmth'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'tint', get label() { return t('inspector.look.slider.tint'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'saturation', get label() { return t('inspector.look.slider.saturation'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'clarity', get label() { return t('inspector.look.slider.clarity'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'sharpen', get label() { return t('inspector.look.slider.sharpen'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'dehaze', get label() { return t('inspector.look.slider.dehaze'); }, min: -1, max: 1, step: 0.02 },
 ];
 
 export function canAddMask(masks: LocalMask[] | null | undefined): boolean {
@@ -298,7 +299,7 @@ export function undoStroke(masks: LocalMask[] | null | undefined, id: string): L
 }
 
 export function maskLabel(m: LocalMask, index: number): string {
-  const kind = MASK_KINDS.find((k) => k.id === m.kind)?.label ?? 'Máscara';
+  const kind = MASK_KINDS.find((k) => k.id === m.kind)?.label ?? t('inspector.mask.name');
   return `${index + 1}. ${kind}`;
 }
 

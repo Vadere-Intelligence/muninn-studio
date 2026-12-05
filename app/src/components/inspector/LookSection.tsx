@@ -11,6 +11,7 @@ import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
+import { useT } from '@/lib/i18n';
 
 /** What the editor screen gives the inspector to preview looks on the live player without waiting for the server. */
 export interface LiveLook {
@@ -53,6 +54,7 @@ function photoColor(source: string): Promise<ColorInfo> {
 
 /** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
 export function LookSection({ session, ids, live, part = 'all' }: { session: Session; ids: string[] | null; live: LiveLook; part?: 'all' | 'aspect' | 'crop' | 'more' }): React.JSX.Element | null {
+  const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0];
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
@@ -117,25 +119,25 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
     live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, next])) } : { film: next });
   };
   const auto = async (): Promise<void> => {
-    const t = toast.loading('Mirando tus fotos…');
+    const tid = toast.loading(t('inspector.lookSection.looking'));
     try {
       const base = session.current();
       const reply = await rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }).promise;
       session.adopt(reply.project, base);
-      toast.success(ids ? 'Listo: luz y color ajustados' : 'Listo: todas las fotos ajustadas', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
+      toast.success(ids ? t('inspector.lookSection.autoDoneClips') : t('inspector.lookSection.autoDoneAll'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error('No se ha podido ajustar', { id: t, description: friendlyError(e) });
+      toast.error(t('inspector.lookSection.autoFailed'), { id: tid, description: friendlyError(e) });
     }
   };
   const matchTones = async (): Promise<void> => {
-    const t = toast.loading('Igualando los tonos…');
+    const tid = toast.loading(t('inspector.lookSection.matching'));
     try {
       const base = session.current();
       const reply = await rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }).promise;
       session.adopt(reply.project, base);
-      toast.success('Listo: las fotos se parecen más entre sí', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
+      toast.success(t('inspector.lookSection.matchDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error('No se han podido igualar', { id: t, description: friendlyError(e) });
+      toast.error(t('inspector.lookSection.matchFailed'), { id: tid, description: friendlyError(e) });
     }
   };
   const importLut = async (): Promise<void> => {
@@ -146,9 +148,9 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
     try {
       const info = await rpc<{ path: string; name: string }>('look.importLut', { path: file }).promise;
       apply(patchLook(look, { lut: info.path, lutIntensity: null }));
-      toast.success(`Filtro «${info.name}» listo`);
+      toast.success(t('inspector.lookSection.filterReady', { name: info.name }));
     } catch (e) {
-      toast.error('No se puede usar ese filtro', { description: friendlyError(e) });
+      toast.error(t('inspector.lookSection.filterFailed'), { description: friendlyError(e) });
     }
   };
 

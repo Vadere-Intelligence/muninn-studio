@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { SpeedKey } from '@/lib/clipSpeed';
 import { speedName } from '@/lib/video';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
 
 const W = 300;
 const H = 104;
@@ -27,6 +28,7 @@ const speedAt = (y: number): number => {
  * Drag a point; click an empty spot to add one (up to four); double-click a point to take it away (two stay).
  */
 export function RampEditor({ keys, onChange }: { keys: SpeedKey[]; onChange: (keys: SpeedKey[]) => void }): React.JSX.Element {
+  const { t } = useT();
   const svg = useRef<SVGSVGElement>(null);
   const [draft, setDraft] = useState<SpeedKey[] | null>(null);
   const [active, setActive] = useState<number | null>(null);
@@ -93,7 +95,7 @@ export function RampEditor({ keys, onChange }: { keys: SpeedKey[]; onChange: (ke
         viewBox={`0 0 ${W} ${H}`}
         className="h-[104px] w-full touch-none select-none rounded-lg bg-background/60 ring-1 ring-border"
         role="group"
-        aria-label="Curva de velocidad"
+        aria-label={t('inspector.ramp.curve')}
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
@@ -101,7 +103,7 @@ export function RampEditor({ keys, onChange }: { keys: SpeedKey[]; onChange: (ke
       >
         <line x1={PAD} x2={W - PAD} y1={yOf(1)} y2={yOf(1)} className="stroke-muted-foreground/50" strokeDasharray="3 4" />
         <text x={W - PAD} y={yOf(1) - 4} textAnchor="end" className="fill-muted-foreground text-[9px]">
-          normal
+          {t('inspector.ramp.normal')}
         </text>
         <path d={area} className="fill-accent/15" />
         <path d={path} className="fill-none stroke-accent" strokeWidth={2} strokeLinejoin="round" />
@@ -113,11 +115,11 @@ export function RampEditor({ keys, onChange }: { keys: SpeedKey[]; onChange: (ke
             r={active === i ? 7 : 6}
             tabIndex={0}
             role="slider"
-            aria-label={`Punto ${i + 1} de la curva`}
+            aria-label={t('inspector.ramp.point', { index: i + 1 })}
             aria-valuemin={LOW}
             aria-valuemax={HIGH}
             aria-valuenow={k.speed}
-            aria-valuetext={`${speedName(k.speed).factor || 'normal'}`}
+            aria-valuetext={speedName(k.speed).factor || t('inspector.ramp.normal')}
             className={cn('cursor-grab fill-background stroke-accent active:cursor-grabbing', active === i && 'stroke-[3]')}
             strokeWidth={2}
             onPointerDown={begin(i)}
@@ -134,9 +136,9 @@ export function RampEditor({ keys, onChange }: { keys: SpeedKey[]; onChange: (ke
         ))}
       </svg>
       <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-        <span>Principio</span>
-        <span className="tabular text-accent-text">{focus ? `${speedName(focus.speed).factor || 'normal'}` : 'Arrastra los puntos · clic para añadir'}</span>
-        <span>Final</span>
+        <span>{t('inspector.ramp.start')}</span>
+        <span className="tabular text-accent-text">{focus ? speedName(focus.speed).factor || t('inspector.ramp.normal') : t('inspector.ramp.hint')}</span>
+        <span>{t('inspector.ramp.end')}</span>
       </div>
     </div>
   );

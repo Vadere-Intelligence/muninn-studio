@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import { Segmented } from '@/components/ui/segmented';
 import { addCurvePoint, CURVE_CHANNELS, curvePoints, moveCurvePoint, removeCurvePoint, withCurveChannel, type CurveChannel } from '@/lib/develop';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
+import { dataLabel } from '@/lib/dataLabels';
 
 const SIZE = 240;
 const PAD = 8;
@@ -14,6 +16,7 @@ const STROKE: Record<CurveChannel, string> = { master: 'var(--foreground)', red:
  * The curve drawn is the very spline the renderer builds the lookup table from.
  */
 export function CurveEditor({ curve, onLive, onCommit }: { curve: ToneCurve | null | undefined; onLive: (c: ToneCurve | null) => void; onCommit: (c: ToneCurve | null) => void }): React.JSX.Element {
+  const { t } = useT();
   const [channel, setChannel] = useState<CurveChannel>('master');
   const [drag, setDrag] = useState<{ index: number } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -72,13 +75,13 @@ export function CurveEditor({ curve, onLive, onCommit }: { curve: ToneCurve | nu
 
   return (
     <div className="space-y-3" data-testid="curve-editor">
-      <Segmented<CurveChannel> label="Canal de la curva" value={channel} onChange={setChannel} options={CURVE_CHANNELS.map((c) => ({ value: c.id, label: c.label }))} fill />
+      <Segmented<CurveChannel> label={t('inspector.curve.channel')} value={channel} onChange={setChannel} options={CURVE_CHANNELS.map((c) => ({ value: c.id, label: c.label }))} fill />
       <svg
         ref={svg}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         className="mx-auto block aspect-square w-full max-w-[17rem] touch-none select-none rounded-xl bg-raised ring-1 ring-border"
         role="img"
-        aria-label="Curva de tonos"
+        aria-label={t('inspector.curve.label')}
         onPointerDown={begin}
         onPointerMove={move}
         onPointerUp={end}
@@ -113,7 +116,7 @@ export function CurveEditor({ curve, onLive, onCommit }: { curve: ToneCurve | nu
           );
         })}
       </svg>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Curvas predefinidas">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('inspector.curve.presets')}>
         {CURVE_PRESETS.map((p) => (
           <button
             key={p.id}
@@ -121,7 +124,7 @@ export function CurveEditor({ curve, onLive, onCommit }: { curve: ToneCurve | nu
             onClick={() => onCommit(withCurveChannel(curve, 'master', p.id === 'linear' ? null : p.master))}
             className={cn('h-8 rounded-full bg-raised px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground')}
           >
-            {p.label}
+            {dataLabel('curvePreset', p.id, p.label)}
           </button>
         ))}
       </div>

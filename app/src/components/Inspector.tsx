@@ -44,6 +44,8 @@ import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Project, Style, TimeSetting } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { t, useT } from '@/lib/i18n';
+import { dataLabel } from '@/lib/dataLabels';
 
 interface Props {
   session: Session;
@@ -73,6 +75,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 // ---- clips ----
 
 function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook }): React.JSX.Element | null {
+  const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -106,12 +109,12 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     const average = chosen.reduce((s, c) => s + visibleSeconds(film, clips.indexOf(c)), 0) / chosen.length;
     return (
       <Shell
-        title={`${chosen.length} escenas`}
-        subtitle="Cambios para todas a la vez"
+        title={t('common.scenes', { count: chosen.length })}
+        subtitle={t('inspector.clip.sameChanges')}
         onClose={onClose}
         footer={
           <Button variant="danger" className="w-full" onClick={() => onRemove(ids)}>
-            <Trash2 /> Quitar {chosen.length} escenas
+            <Trash2 /> {t('inspector.clip.removeScenes', { count: chosen.length })}
           </Button>
         }
       >
@@ -120,8 +123,8 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
             <Thumb key={c.id} src={preview.thumbnails[c.id] ?? null} className="rounded-md" />
           ))}
         </div>
-        <Section title="Duración de cada una">
-          <SecondsLock label="Duración" value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel="Auto" onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
+        <Section title={t('inspector.clip.eachLength')}>
+          <SecondsLock label={t('inspector.clip.length')} value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel={t('inspector.clip.auto')} onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
         </Section>
         <BulkSections session={session} ids={ids} autoKenBurns={autoKenBurns} />
         <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
@@ -150,7 +153,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     <Collapsible.Root>
       <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 rounded-lg px-1 text-sm font-medium hover:text-accent-text">
         <span className="flex items-center gap-2">
-          <Lightbulb className="size-4 text-accent-text" /> {isVideo ? '¿Por qué este vídeo?' : '¿Por qué esta foto?'}
+          <Lightbulb className="size-4 text-accent-text" /> {isVideo ? t('inspector.clip.whyVideo') : t('inspector.clip.whyPhoto')}
         </span>
         <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </Collapsible.Trigger>
@@ -169,7 +172,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   const frameAspect = project.output.width / project.output.height;
   const basic = isVideo ? (
     <>
-      <Section title="Qué parte se ve" hint="Arrastra los extremos para recortar el vídeo.">
+      <Section title={t('inspector.clip.visiblePart')} hint={t('inspector.clip.visiblePartHint')}>
         {info && info.duration > 0 ? (
           <TrimEditor
             source={first.source}
@@ -195,15 +198,15 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
       />
       <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
-      <Section title="Encuadre" hint="Acerca la imagen del vídeo o la mueve despacio.">
+      <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.videoFramingHint')}>
         <Segmented
-          label="Encuadre del vídeo"
+          label={t('inspector.clip.videoFramingLabel')}
           className="w-full [&>button]:flex-1"
           value={first.kenBurns ? 'manual' : 'off'}
           onChange={(m) => edit((p) => setKenBurns(p, first.id, m === 'manual' ? (first.kenBurns ?? DEFAULT_MOVE) : null), { kind: 'update' })}
           options={[
-            { value: 'off', label: 'Entero' },
-            { value: 'manual', label: 'Acercar o mover' },
+            { value: 'off', label: t('inspector.clip.whole') },
+            { value: 'manual', label: t('inspector.clip.zoomOrMove') },
           ]}
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
@@ -212,22 +215,22 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     </>
   ) : (
     <>
-      <Section title="Cuánto dura" hint="Si la fijas, Muninn no la cambia al ajustar el resto.">
-        <SecondsLock label="Duración" value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
+      <Section title={t('inspector.clip.howLong')} hint={t('inspector.clip.howLongHint')}>
+        <SecondsLock label={t('inspector.clip.length')} value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
       </Section>
-      <Section title="Encuadre" hint="El movimiento lento de cámara sobre la foto.">
+      <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.photoFramingHint')}>
         <Segmented
-          label="Encuadre"
+          label={t('inspector.clip.framing')}
           className="w-full [&>button]:flex-1"
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'auto', label: 'Automático' },
-            { value: 'off', label: 'Quieta' },
-            { value: 'manual', label: 'A mano' },
+            { value: 'auto', label: t('inspector.clip.modeAuto') },
+            { value: 'off', label: t('inspector.clip.modeStill') },
+            { value: 'manual', label: t('inspector.clip.modeManual') },
           ]}
         />
-        {mode === 'auto' ? <p className="text-xs text-muted-foreground">Muninn mueve la cámara hacia las caras y lo más importante.</p> : null}
+        {mode === 'auto' ? <p className="text-xs text-muted-foreground">{t('inspector.clip.autoHint')}</p> : null}
         {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} output={project.output} overlap={Math.max(0, first.duration - visible)} onFitDuration={(s) => setLength([first.id], s)} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
       <PanoramaSection session={session} clip={first} />
@@ -249,26 +252,26 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
 
   return (
     <TabbedShell
-      title={isVideo ? 'Vídeo' : 'Foto'}
-      subtitle={`Escena ${index + 1} de ${clips.length}`}
+      title={isVideo ? t('inspector.clip.video') : t('inspector.clip.photo')}
+      subtitle={t('inspector.clip.sceneOf', { index: index + 1, total: clips.length })}
       onClose={onClose}
       tab={tab}
       onTab={setTab}
       tabs={[
-        { id: 'basic', label: 'Básico', content: basic },
-        { id: 'look', label: 'Aspecto', content: aspect },
-        { id: 'more', label: 'Más', content: more },
+        { id: 'basic', label: t('inspector.clip.tabBasic'), content: basic },
+        { id: 'look', label: t('inspector.clip.tabLook'), content: aspect },
+        { id: 'more', label: t('inspector.clip.tabMore'), content: more },
       ]}
       footer={
         <>
           <Button variant="secondary" className="h-14 min-w-0 flex-1 flex-col gap-1 px-1 text-xs" onClick={() => onAddText(first.id)}>
-            <Type /> Añadir texto
+            <Type /> {t('inspector.clip.addText')}
           </Button>
           <Button variant="secondary" className="h-14 min-w-0 flex-1 flex-col gap-1 px-1 text-xs" onClick={() => copyClipSettings(first)} data-testid="settings-copy">
-            <ClipboardCopy /> Copiar ajustes
+            <ClipboardCopy /> {t('inspector.clip.copySettings')}
           </Button>
-          <Button variant="danger" className="h-14 min-w-0 flex-1 flex-col gap-1 px-1 text-xs" onClick={() => onRemove([first.id])} aria-label="Quitar de la película">
-            <Trash2 /> Quitar
+          <Button variant="danger" className="h-14 min-w-0 flex-1 flex-col gap-1 px-1 text-xs" onClick={() => onRemove([first.id])} aria-label={t('inspector.clip.removeFromFilm')}>
+            <Trash2 /> {t('inspector.clip.remove')}
           </Button>
         </>
       }
@@ -278,14 +281,15 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
 
 /** Volume of one video scene: a slider (the old on/off switch could only mute). */
 function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) => void }): React.JSX.Element {
+  const { t, f } = useT();
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
   return (
-    <Section title="Volumen del vídeo" hint="El sonido de esta escena frente a la música.">
+    <Section title={t('inspector.clip.volume')} hint={t('inspector.clip.volumeHint')}>
       <div className="flex items-center gap-3">
         {shown > 0 ? <Volume2 className="size-4 shrink-0 text-accent-text" /> : <VolumeX className="size-4 shrink-0 text-muted-foreground" />}
-        <Slider aria-label="Volumen del vídeo" min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onCommit(v); } }} />
-        <span className="w-10 shrink-0 text-right text-sm tabular">{Math.round(shown * 100)} %</span>
+        <Slider aria-label={t('inspector.clip.volume')} min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onCommit(v); } }} />
+        <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(shown)}</span>
       </div>
     </Section>
   );
@@ -294,6 +298,7 @@ function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) =
 // ---- transitions ----
 
 function TransitionPanel({ session, clipId, onClose }: { session: Session; clipId: string | 'intro'; onClose: () => void }): React.JSX.Element | null {
+  const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const clips = film.tracks.visual;
@@ -312,23 +317,24 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
     edit(
       (p) => {
         if (isIntro) {
-          const t = p.films[0]?.intro?.transition;
-          return t ? setIntro(p, { transition: { ...t, ...change } }) : p;
+          const tr = p.films[0]?.intro?.transition;
+          return tr ? setIntro(p, { transition: { ...tr, ...change } }) : p;
         }
         return setTransition(p, clipId, change);
       },
       { kind: 'update' },
     );
   };
+  const transitionName = dataLabel('transition', transition.name, transitionLabel(transition.name));
   const fromThumb = preview.thumbnails[from?.id ?? ''] ?? null;
   const toThumb = preview.thumbnails[next?.id ?? ''] ?? fromThumb;
 
   return (
-    <Shell title={isIntro ? 'Paso de la portada' : 'Transición'} subtitle={isIntro ? 'De la portada a la primera escena' : `Entre la escena ${index + 1} y la ${index + 2}`} onClose={onClose}>
+    <Shell title={isIntro ? t('inspector.transition.introTitle') : t('inspector.transition.title')} subtitle={isIntro ? t('inspector.transition.introSubtitle') : t('inspector.transition.between', { from: index + 1, to: index + 2 })} onClose={onClose}>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">{transitionLabel(transition.name)}</div>
-          <div className="text-xs text-muted-foreground">{transition.locked ? 'Fijada: se mantiene al variar la película' : 'No está fijada: puede cambiar si pides otra versión.'}</div>
+          <div className="truncate font-medium">{transitionName}</div>
+          <div className="text-xs text-muted-foreground">{transition.locked ? t('inspector.transition.locked') : t('inspector.transition.unlocked')}</div>
         </div>
         <RandomButton
           onClick={() => {
@@ -339,8 +345,8 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
           }}
         />
       </div>
-      <Section title="Cuánto dura" hint={transition.duration === 0 ? 'Con 0 segundos es un corte seco.' : undefined}>
-        <SecondsLock label="Duración" value={transition.duration} locked={!!transition.locked} min={0} max={3} step={0.1} onCommit={(s) => apply({ duration: s, locked: true })} onUnlock={() => apply({ locked: false })} />
+      <Section title={t('inspector.transition.duration')} hint={transition.duration === 0 ? t('inspector.transition.cut') : undefined}>
+        <SecondsLock label={t('inspector.clip.length')} value={transition.duration} locked={!!transition.locked} min={0} max={3} step={0.1} onCommit={(s) => apply({ duration: s, locked: true })} onUnlock={() => apply({ locked: false })} />
       </Section>
       {isIntro ? null : (
         <Button
@@ -348,13 +354,13 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
           className="w-full"
           onClick={() => {
             edit((p) => applyTransitionToAll(p, transition), { kind: 'update' });
-            toast.success('Transición puesta en toda la película', { description: `«${transitionLabel(transition.name)}» en todos los pasos entre escenas.`, action: { label: 'Deshacer', onClick: session.undoAction() } });
+            toast.success(t('inspector.transition.appliedToAll'), { description: t('inspector.transition.appliedToAllDetail', { name: transitionName }), action: { label: t('common.undo'), onClick: session.undoAction() } });
           }}
         >
-          <CopyCheck /> Aplicar a todas
+          <CopyCheck /> {t('inspector.transition.applyToAll')}
         </Button>
       )}
-      <Section title="Elige una">
+      <Section title={t('inspector.transition.pickOne')}>
         {fromThumb && toThumb ? <TransitionPicker current={transition.name} style={style} fromThumb={fromThumb} toThumb={toThumb} onPick={(name) => apply({ name, locked: true })} /> : null}
       </Section>
     </Shell>
@@ -364,6 +370,7 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
 // ---- intro ----
 
 function IntroPanel({ session, onClose }: { session: Session; onClose: () => void }): React.JSX.Element {
+  const { t } = useT();
   const film = session.project.films[0]!;
   const intro = film.intro;
   const [place, setPlace] = useState(intro?.place ?? '');
@@ -386,28 +393,28 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
   React.useEffect(() => () => window.clearTimeout(timer.current), []);
 
   return (
-    <Shell title="Portada" subtitle="Lo primero que se ve de la película" onClose={onClose}>
+    <Shell title={t('inspector.intro.title')} subtitle={t('inspector.intro.subtitle')} onClose={onClose}>
       <label className="flex items-center justify-between gap-4">
-        <span className="text-sm font-medium">Mostrar la portada</span>
-        <Switch checked={intro?.enabled !== false} onCheckedChange={(on) => session.edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label="Mostrar la portada" />
+        <span className="text-sm font-medium">{t('inspector.intro.show')}</span>
+        <Switch checked={intro?.enabled !== false} onCheckedChange={(on) => session.edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label={t('inspector.intro.show')} />
       </label>
-      <Section title="Lugar" hint="La línea grande.">
+      <Section title={t('inspector.intro.place')} hint={t('inspector.intro.placeHint')}>
         <Input
           className="w-full"
           value={place}
-          placeholder="Por ejemplo, Gijón"
+          placeholder={t('inspector.intro.placePlaceholder')}
           onChange={(e) => {
             setPlace(e.target.value);
             later();
           }}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
-          aria-label="Lugar"
+          aria-label={t('inspector.intro.place')}
         />
       </Section>
-      <Section title="Ideas para el título" hint="Salen del lugar, las fechas y lo que se ve en tus fotos, sin salir de tu equipo.">
+      <Section title={t('inspector.intro.ideas')} hint={t('inspector.intro.ideasHint')}>
         <SuggestBox
-          label="Sugerir un título"
+          label={t('inspector.intro.suggest')}
           load={async (seed, exclude) => {
             const reply = await suggest(session.project, { kind: 'film', seed, exclude });
             return { options: reply.options ?? [], modelMissing: reply.modelMissing };
@@ -420,42 +427,39 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
           }}
         />
       </Section>
-      <Section title="Fecha" hint="La línea pequeña de debajo.">
+      <Section title={t('inspector.intro.date')} hint={t('inspector.intro.dateHint')}>
         <Input
           className="w-full"
           value={date}
-          placeholder="Por ejemplo, agosto de 2025"
+          placeholder={t('inspector.intro.datePlaceholder')}
           onChange={(e) => {
             setDate(e.target.value);
             later();
           }}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
-          aria-label="Fecha"
+          aria-label={t('inspector.intro.date')}
         />
       </Section>
-      <p className="text-xs text-muted-foreground">Los cambios se ven al instante en la vista previa.</p>
+      <p className="text-xs text-muted-foreground">{t('inspector.intro.liveHint')}</p>
     </Shell>
   );
 }
 
 // ---- film settings ----
 
-const STYLE_HINT: Record<Style, string> = {
-  soft: 'Transiciones largas y calmadas, para recuerdos.',
-  travel: 'Ritmo medio y más variedad, para viajes.',
-  energetic: 'Cortes rápidos al compás, para fiestas.',
-};
+const styleHint = (style: Style): string => (style === 'soft' ? t('inspector.settings.hintSoft') : style === 'travel' ? t('inspector.settings.hintTravel') : t('inspector.settings.hintEnergetic'));
 
 function TimeRow({ label, hint, value, min, max, step, fallback, onChange }: { label: string; hint: string; value: TimeSetting; min: number; max: number; step: number; fallback: number; onChange: (v: TimeSetting) => void }): React.JSX.Element {
+  const { t, f } = useT();
   const fixed = value !== 'auto';
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? (fixed ? value : fallback);
   return (
     <Section title={label} hint={hint}>
       <div className="flex items-center gap-3">
-        <Segmented label={label} value={fixed ? 'fixed' : 'auto'} onChange={(v) => onChange(v === 'auto' ? 'auto' : fallback)} options={[{ value: 'auto', label: 'Auto' }, { value: 'fixed', label: 'Fijo' }]} />
-        <span className={cn('ml-auto text-sm tabular', fixed ? 'text-foreground' : 'text-muted-foreground')}>{fixed ? `${shown.toFixed(1).replace('.', ',')} s` : ''}</span>
+        <Segmented label={label} value={fixed ? 'fixed' : 'auto'} onChange={(v) => onChange(v === 'auto' ? 'auto' : fallback)} options={[{ value: 'auto', label: t('inspector.settings.auto') }, { value: 'fixed', label: t('inspector.settings.fixed') }]} />
+        <span className={cn('ml-auto text-sm tabular', fixed ? 'text-foreground' : 'text-muted-foreground')}>{fixed ? t('common.seconds_short', { value: f.number(shown, 1) }) : ''}</span>
       </div>
       {fixed ? (
         <SecondsLockSlider label={label} value={shown} min={min} max={max} step={step} onDraft={setDraft} onCommit={(v) => { setDraft(null); onChange(v); }} />
@@ -468,108 +472,107 @@ function SecondsLockSlider({ label, value, min, max, step, onDraft, onCommit }: 
   return <Slider aria-label={label} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onDraft(v)} onValueCommit={([v]) => v !== undefined && onCommit(v)} />;
 }
 
-const PACE_LABEL: Record<Style, string> = { soft: 'Tranquilo', travel: 'Normal', energetic: 'Animado' };
-
-function seconds(v: TimeSetting): string {
-  return v === 'auto' ? 'automático' : `${v.toFixed(1).replace('.', ',')} s`;
-}
+const paceLabel = (style: Style): string => (style === 'soft' ? t('inspector.settings.paceSoft') : style === 'travel' ? t('inspector.settings.paceTravel') : t('inspector.settings.paceEnergetic'));
 
 function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previousVersion, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; projectName?: string; previousVersion?: { name: string; onOpen: () => void } | null; live: LiveLook }): React.JSX.Element {
+  const { t, f } = useT();
+  const seconds = (v: TimeSetting): string => (v === 'auto' ? t('inspector.settings.automatic') : t('common.seconds_short', { value: f.number(v, 1) }));
   const { project, edit } = session;
   const film = project.films[0]!;
   const style = (['soft', 'travel', 'energetic'].includes(project.style) ? project.style : 'soft') as Style;
   const timing = film.timing;
   const themes = useThemes();
-  const theme = themes.find((t) => t.id === film.theme) ?? null;
+  const theme = themes.find((th) => th.id === film.theme) ?? null;
   const [confirmVary, setConfirmVary] = useState(false);
   const retime = (change: Partial<typeof timing>): void => {
     const next = { ...timing, ...change };
     edit((p) => setTiming(p, next), { kind: 'retime', timing: next });
   };
   const [prefs] = useTransitionPrefs();
-  const preset = film.look?.preset && film.look.preset !== 'none' ? PRESET_BY_ID.get(film.look.preset)?.label : null;
+  const presetDef = film.look?.preset && film.look.preset !== 'none' ? PRESET_BY_ID.get(film.look.preset) : null;
+  const preset = presetDef && film.look ? dataLabel('preset', film.look.preset!, presetDef.label) : null;
   const portadaOn = !!film.intro && film.intro.enabled !== false;
   return (
-    <Shell title="Ajustes de la película" subtitle={projectName || undefined} onClose={onClose}>
+    <Shell title={t('inspector.settings.title')} subtitle={projectName || undefined} onClose={onClose}>
       {previousVersion ? (
         <div className="flex items-center gap-2 rounded-lg bg-raised/60 p-2.5" data-testid="previous-version">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Esta es una versión nueva de <span className="font-medium text-foreground">{previousVersion.name}</span>.
+            {t('inspector.settings.newVersionOf', { name: '\u0001' }).split('\u0001').flatMap((part, i) => (i === 0 ? [part] : [<span key="name" className="font-medium text-foreground">{previousVersion.name}</span>, part]))}
           </p>
           <Button variant="secondary" className="shrink-0" onClick={previousVersion.onOpen}>
-            <ArrowLeft /> Volver a la anterior
+            <ArrowLeft /> {t('inspector.settings.backToPrevious')}
           </Button>
         </div>
       ) : null}
       <div className="pt-2">
         {themes.length > 0 ? (
-          <SummaryFold title="Estilo" summary={theme ? theme.name : 'Automático'}>
-            <Section title="Estilo de la película" hint={theme ? theme.blurb : 'Cambia el ritmo, los rótulos y los colores de golpe. Luego lo puedes retocar todo.'}>
+          <SummaryFold title={t('inspector.settings.style')} summary={theme ? dataLabel('theme', theme.id, theme.name) : t('inspector.clip.modeAuto')}>
+            <Section title={t('inspector.settings.styleOfFilm')} hint={theme ? dataLabel('themeBlurb', theme.id, theme.blurb) : t('inspector.settings.styleHint')}>
               <ThemePicker compact themes={themes} value={film.theme ?? null} onChange={(id) => edit((p) => markTheme(p, id), { kind: 'update', options: { theme: id ?? 'none' } })} />
             </Section>
           </SummaryFold>
         ) : null}
-        <SummaryFold title="Ritmo" summary={theme ? `Lo decide el estilo «${theme.name}»` : PACE_LABEL[style]}>
-          <Section title="Ritmo" hint={theme ? `Lo decide el estilo «${theme.name}».` : STYLE_HINT[style]}>
+        <SummaryFold title={t('inspector.settings.pace')} summary={theme ? t('inspector.settings.decidedByStyleSummary', { name: dataLabel('theme', theme.id, theme.name) }) : paceLabel(style)}>
+          <Section title={t('inspector.settings.pace')} hint={theme ? t('inspector.settings.decidedByStyle', { name: dataLabel('theme', theme.id, theme.name) }) : styleHint(style)}>
             <Segmented
-              label="Ritmo"
+              label={t('inspector.settings.pace')}
               className="w-full [&>button]:flex-1"
               value={style}
               onChange={(v) => edit((p) => ({ ...p, style: v }), { kind: 'update', options: { style: v } })}
               options={[
-                { value: 'soft', label: 'Tranquilo' },
-                { value: 'travel', label: 'Normal' },
-                { value: 'energetic', label: 'Animado' },
+                { value: 'soft', label: paceLabel('soft') },
+                { value: 'travel', label: paceLabel('travel') },
+                { value: 'energetic', label: paceLabel('energetic') },
               ]}
             />
           </Section>
         </SummaryFold>
-        <SummaryFold title="Formato" summary={canvasOf(project.output)} testId="fold-canvas">
+        <SummaryFold title={t('inspector.settings.format')} summary={canvasOf(project.output)} testId="fold-canvas">
           <CanvasSection session={session} />
         </SummaryFold>
-        <SummaryFold title="Tiempos" summary={`Foto ${seconds(timing.photoSeconds)} · transición ${seconds(timing.transitionSeconds)}`}>
-          <TimeRow label="Tiempo por foto" hint="En automático sigue el ritmo de la música." value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
-          <TimeRow label="Tiempo de transición" hint={timing.transitionSeconds === 0 ? 'Con 0 segundos pasa de una foto a otra con un corte seco.' : 'Lo que tarda en pasar de una foto a la siguiente.'} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
+        <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
+          <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
+          <TimeRow label={t('inspector.settings.transitionTime')} hint={timing.transitionSeconds === 0 ? t('inspector.settings.transitionTimeCut') : t('inspector.settings.transitionTimeHint')} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
         </SummaryFold>
-        <SummaryFold title="Portada" summary={portadaOn ? 'Con lugar y fecha' : 'Sin portada'}>
+        <SummaryFold title={t('inspector.settings.cover')} summary={portadaOn ? t('inspector.settings.coverWith') : t('inspector.settings.coverWithout')}>
           <label className="flex min-h-10 items-center justify-between gap-4">
             <span>
-              <span className="block text-sm font-medium">Portada con lugar y fecha</span>
+              <span className="block text-sm font-medium">{t('inspector.settings.coverPlaceDate')}</span>
               <Button variant="ghost" className="-ml-3 h-8 text-xs text-accent-text" onClick={() => onSelect({ type: 'intro' })}>
-                Editar el texto
+                {t('inspector.settings.editText')}
               </Button>
             </span>
-            <Switch checked={portadaOn} onCheckedChange={(on) => edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label="Portada con lugar y fecha" />
+            <Switch checked={portadaOn} onCheckedChange={(on) => edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label={t('inspector.settings.coverPlaceDate')} />
           </label>
         </SummaryFold>
-        <SummaryFold title="Rótulos y créditos" summary={autoTextSummary(film)}>
+        <SummaryFold title={t('inspector.settings.titlesCredits')} summary={autoTextSummary(film)}>
           <AutoTextSettings session={session} />
         </SummaryFold>
-        <SummaryFold title="Mapa del viaje" summary={mapSummary(film)}>
+        <SummaryFold title={t('inspector.settings.tripMap')} summary={mapSummary(film)}>
           <MapStartSettings session={session} />
         </SummaryFold>
-        <SummaryFold title="Transiciones al azar" summary={transitionPrefsSummary(prefs.favourite.length, prefs.banned.length)} testId="fold-transition-prefs">
+        <SummaryFold title={t('inspector.settings.randomTransitions')} summary={transitionPrefsSummary(prefs.favourite.length, prefs.banned.length)} testId="fold-transition-prefs">
           <TransitionPrefsSection />
         </SummaryFold>
-        <SummaryFold title="Aspecto de toda la película" summary={preset ?? (film.look && hasLook(film.look) ? 'Con ajustes' : 'Sin filtro')} testId="fold-look">
+        <SummaryFold title={t('inspector.settings.wholeLook')} summary={preset ?? (film.look && hasLook(film.look) ? t('inspector.settings.withAdjustments') : t('inspector.settings.noFilter'))} testId="fold-look">
           <LookSection session={session} ids={null} live={live} />
         </SummaryFold>
       </div>
       <div className="space-y-2">
         <Button variant="secondary" className="w-full" onClick={() => edit((p) => p, { kind: 'update', options: { shuffleTransitions: Math.floor(Math.random() * 1_000_000) } })}>
-          <Shuffle /> Variar las transiciones
+          <Shuffle /> {t('inspector.settings.varyTransitions')}
         </Button>
-        <p className="text-xs text-muted-foreground">Cambia las transiciones que no hayas fijado con el candado.</p>
+        <p className="text-xs text-muted-foreground">{t('inspector.settings.varyTransitionsHint')}</p>
         <Button variant="secondary" className="w-full" onClick={() => setConfirmVary(true)} data-testid="other-version">
-          <FilmIcon /> Otra versión de toda la película
+          <FilmIcon /> {t('inspector.settings.otherVersion')}
         </Button>
-        <p className="text-xs text-muted-foreground">Monta la película otra vez con otras decisiones. La actual no se pierde.</p>
+        <p className="text-xs text-muted-foreground">{t('inspector.settings.otherVersionHint')}</p>
       </div>
       <Dialog open={confirmVary} onOpenChange={setConfirmVary}>
-        <DialogContent title="¿Montar otra versión?" description="Muninn montará otra versión. La actual se guarda y podrás volver a ella desde Ajustes.">
+        <DialogContent title={t('inspector.settings.confirmTitle')} description={t('inspector.settings.confirmDescription')}>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setConfirmVary(false)}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -579,7 +582,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
               }}
               data-testid="other-version-confirm"
             >
-              Montar otra versión
+              {t('inspector.settings.confirmButton')}
             </Button>
           </div>
         </DialogContent>

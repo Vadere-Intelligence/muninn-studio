@@ -10,9 +10,11 @@ import { facesMove } from '@/lib/camera';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Rect, Style } from '@/lib/types';
+import { useT } from '@/lib/i18n';
 
 /** «Transición» and «Cámara» sections of the panel for several scenes: each change is one undo step. */
 export function BulkSections({ session, ids, autoKenBurns }: { session: Session; ids: string[]; autoKenBurns: Map<string, KenBurns | null | undefined> }): React.JSX.Element {
+  const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
   const list = useTransitions();
@@ -46,7 +48,7 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
       faces = new Map(found);
       const without = found.filter(([, move]) => !move).length;
       if (without > 0) {
-        toast(without === photos.length ? 'No he encontrado caras' : `${without} ${without === 1 ? 'foto no tiene' : 'fotos no tienen'} caras`, { description: 'Esas se quedan con el movimiento automático.' });
+        toast(without === photos.length ? t('inspector.bulk.noFaces') : t('inspector.bulk.someNoFaces', { count: without }), { description: t('inspector.bulk.noFacesHint') });
       }
     }
     edit((p) => setCameraBulk(p, ids, choice, autoKenBurns, faces), { kind: 'update' });
@@ -54,17 +56,17 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
 
   return (
     <>
-      <Section title="Transición" hint={sum.count > 0 ? `${sum.count} ${sum.count === 1 ? 'transición' : 'transiciones'} · ${sum.distinct} ${sum.distinct === 1 ? 'distinta' : 'distintas'}. La de la última escena de la película no cuenta.` : 'Las escenas elegidas no tienen transición a continuación.'}>
+      <Section title={t('inspector.bulk.transition')} hint={sum.count > 0 ? t('inspector.bulk.summary', { transitions: t('inspector.bulk.transitionsCount', { count: sum.count }), distinct: t('inspector.bulk.distinct', { count: sum.distinct }) }) : t('inspector.bulk.noTransitions')}>
         {sum.count > 0 ? (
           <>
             <div className="grid grid-cols-2 gap-2">
               <Button variant="secondary" onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
-                <Clapperboard /> Elegir una
+                <Clapperboard /> {t('inspector.bulk.pickOne')}
               </Button>
-              <RandomButton label="Aleatorias" onClick={() => edit((p) => randomizeTransitions(p, ids, list, style), { kind: 'update' })} />
+              <RandomButton label={t('inspector.bulk.random')} onClick={() => edit((p) => randomizeTransitions(p, ids, list, style), { kind: 'update' })} />
             </div>
             <SecondsLock
-              label="Duración"
+              label={t('inspector.bulk.duration')}
               value={sum.seconds ?? 1}
               locked={sum.locked && sum.seconds !== null}
               min={0}
@@ -74,23 +76,23 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
               onUnlock={() => edit((p) => unlockTransitions(p, ids), { kind: 'update' })}
             />
             <Button variant="outline" className="w-full" onClick={() => edit((p) => cutTransitions(p, ids), { kind: 'update' })}>
-              <Scissors /> Sin transición (corte seco)
+              <Scissors /> {t('inspector.bulk.cut')}
             </Button>
             {picking && fromThumb && toThumb ? <TransitionPicker current="" style={style} fromThumb={fromThumb} toThumb={toThumb} onPick={(name) => edit((p) => setTransitions(p, ids, { name }), { kind: 'update' })} /> : null}
           </>
         ) : null}
       </Section>
       {photos.length > 0 ? (
-        <Section title="Movimiento de cámara" hint={`Para ${photos.length === 1 ? 'la foto' : `las ${photos.length} fotos`} elegidas.`}>
+        <Section title={t('inspector.bulk.camera')} hint={photos.length === 1 ? t('inspector.bulk.cameraForOne') : t('inspector.bulk.cameraForMany', { count: photos.length })}>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" disabled={busy} onClick={() => void camera('auto')}>
-              <Wand2 /> Automático
+              <Wand2 /> {t('inspector.bulk.automatic')}
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => void camera('off')}>
-              <CircleOff /> Sin movimiento
+              <CircleOff /> {t('inspector.bulk.noMovement')}
             </Button>
             <Button variant="outline" className="col-span-2" disabled={busy} onClick={() => void camera('faces')}>
-              <ScanFace /> {busy ? 'Buscando caras…' : 'Ir a las caras'}
+              <ScanFace /> {busy ? t('inspector.bulk.searching') : t('inspector.bulk.goToFaces')}
             </Button>
           </div>
         </Section>

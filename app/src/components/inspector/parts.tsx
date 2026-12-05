@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
-import { seconds1 } from '@/lib/edit';
+import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** The one look of a chosen option in a group of options (format, font, shape): 2 px accent border and a soft background. */
@@ -35,7 +35,7 @@ export function SecondsLock({
   min,
   max,
   step = 0.1,
-  autoLabel = 'Auto',
+  autoLabel,
   autoValue,
   onCommit,
   onUnlock,
@@ -52,9 +52,11 @@ export function SecondsLock({
   onCommit: (seconds: number) => void;
   onUnlock: () => void;
 }): React.JSX.Element {
+  const { t, f } = useT();
   const [draft, setDraft] = React.useState<number | null>(null);
   const shown = draft ?? value;
-  const valueText = locked || draft !== null ? `${seconds1(shown)} s` : autoValue ? `${seconds1(shown)} s · automático` : autoLabel;
+  const secs = t('common.seconds_short', { value: f.number(shown, 1) });
+  const valueText = locked || draft !== null ? secs : autoValue ? t('inspector.parts.autoValue', { value: secs }) : (autoLabel ?? t('inspector.parts.auto'));
   const valueClass = cn('text-sm tabular', locked || draft !== null ? 'text-foreground' : 'text-muted-foreground');
   return (
     <div className="space-y-1">
@@ -75,12 +77,12 @@ export function SecondsLock({
           className={cn(!locked && draft === null ? 'opacity-70' : '')}
         />
         {autoValue ? null : <span className={cn(valueClass, 'w-14 shrink-0 text-right')}>{valueText}</span>}
-        <Tip label={locked ? 'Fijada. Pulsa el candado para volver a automático' : 'Automática. Pulsa el candado para fijarla tal como está'}>
+        <Tip label={locked ? t('inspector.parts.lockedTip') : t('inspector.parts.autoTip')}>
           <Button
             variant={locked ? 'primary' : 'secondary'}
             size="icon"
             className="size-10"
-            aria-label={locked ? `Soltar ${label.toLowerCase()}` : `Fijar ${label.toLowerCase()}`}
+            aria-label={locked ? t('inspector.parts.release', { label: label.toLowerCase() }) : t('inspector.parts.fix', { label: label.toLowerCase() })}
             aria-pressed={locked}
             onClick={() => (locked ? onUnlock() : onCommit(value))}
           >
@@ -94,13 +96,14 @@ export function SecondsLock({
 }
 
 function ShellHeader({ title, subtitle, onClose }: { title: string; subtitle?: string; onClose: () => void }): React.JSX.Element {
+  const { t } = useT();
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
       <div className="min-w-0">
         <h2 className="truncate font-display text-lg font-semibold tracking-tight">{title}</h2>
         {subtitle ? <p className="-mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
       </div>
-      <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label="Cerrar el panel">
+      <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label={t('inspector.parts.closePanel')}>
         <X />
       </Button>
     </header>
@@ -153,25 +156,26 @@ export function useRememberedTab(key: string, fallback: string): [string, (v: st
 
 /** A panel with tabs under the header (Radix Tabs: role tab / tabpanel, arrow keys) and an action bar fixed at the bottom. */
 export function TabbedShell({ title, subtitle, onClose, tabs, tab, onTab, footer }: { title: string; subtitle?: string; onClose: () => void; tabs: InspectorTab[]; tab: string; onTab: (id: string) => void; footer?: React.ReactNode }): React.JSX.Element {
-  const value = tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? '');
+  const { t } = useT();
+  const value = tabs.some((tb) => tb.id === tab) ? tab : (tabs[0]?.id ?? '');
   return (
     <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={title}>
       <ShellHeader title={title} subtitle={subtitle} onClose={onClose} />
       <Tabs.Root value={value} onValueChange={onTab} className="flex min-h-0 flex-1 flex-col">
-        <Tabs.List aria-label={`Secciones de ${title.toLowerCase()}`} className="mx-5 mb-3 flex h-10 shrink-0 items-center gap-1 rounded-lg bg-raised p-1">
-          {tabs.map((t) => (
+        <Tabs.List aria-label={t('inspector.parts.sectionsOf', { title: title.toLowerCase() })} className="mx-5 mb-3 flex h-10 shrink-0 items-center gap-1 rounded-lg bg-raised p-1">
+          {tabs.map((tb) => (
             <Tabs.Trigger
-              key={t.id}
-              value={t.id}
+              key={tb.id}
+              value={tb.id}
               className="h-8 flex-1 rounded-md px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent data-[state=active]:bg-surface data-[state=active]:text-foreground data-[state=active]:shadow-sm"
             >
-              {t.label}
+              {tb.label}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        {tabs.map((t) => (
-          <Tabs.Content key={t.id} value={t.id} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1 focus-visible:outline-none" data-inspector-scroll>
-            {t.content}
+        {tabs.map((tb) => (
+          <Tabs.Content key={tb.id} value={tb.id} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-6 pt-1 focus-visible:outline-none" data-inspector-scroll>
+            {tb.content}
           </Tabs.Content>
         ))}
       </Tabs.Root>

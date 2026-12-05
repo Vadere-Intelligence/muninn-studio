@@ -9,8 +9,9 @@ import { useCameraEdit } from '@/lib/cameraEdit';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Clip, KenBurns, Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { f, t, useT } from '@/lib/i18n';
 
-const seconds = (s: number): string => `${String(Math.round(s * 10) / 10).replace('.', ',')} s`;
+const seconds = (s: number): string => t('common.seconds_short', { value: f.number(s, 1) });
 
 /** What the camera sees at `rect`: the picture seen through that window, in the film's frame. */
 function Framed({ clip, thumbnail, rect, aspect, className }: { clip: Clip; thumbnail: string | null; rect: Rect; aspect: number; className?: string }): React.JSX.Element {
@@ -48,6 +49,7 @@ interface Props {
  * The frame of the selected point is edited on the big preview (CameraLayer).
  */
 export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect = 16 / 9, output, overlap = 0, onFitDuration }: Props): React.JSX.Element {
+  const { t } = useT();
   const camera = useCameraEdit();
   const points = pointsOf(value);
   const selected = camera.target && camera.target.clipId === clip.id ? Math.min(camera.target.index, points.length - 1) : 0;
@@ -89,7 +91,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Movimientos de cámara">
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={t('inspector.camera.moves')}>
         {CAMERA_PRESETS.map((p) => (
           <button
             key={p.id}
@@ -109,13 +111,13 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
       {clip.kind === 'photo' ? (
         <div className="space-y-1">
           <Button variant="outline" className="w-full" disabled={faces === 'busy'} onClick={() => void goToFaces()}>
-            <ScanFace /> {faces === 'busy' ? 'Buscando caras…' : 'Ir a las caras'}
+            <ScanFace /> {faces === 'busy' ? t('inspector.camera.searching') : t('inspector.camera.goToFaces')}
           </Button>
-          {faces === 'none' ? <p className="text-xs text-muted-foreground">No he encontrado caras en esta foto.</p> : null}
+          {faces === 'none' ? <p className="text-xs text-muted-foreground">{t('inspector.camera.noFaces')}</p> : null}
         </div>
       ) : null}
 
-      <ol className="space-y-1.5" aria-label="Puntos del recorrido">
+      <ol className="space-y-1.5" aria-label={t('inspector.camera.points')}>
         {points.map((point, i) => {
           const isSelected = i === selected;
           return (
@@ -143,7 +145,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
                 <span
                   draggable
                   role="presentation"
-                  title="Arrastra para cambiar el orden"
+                  title={t('inspector.camera.dragToReorder')}
                   onDragStart={(e) => {
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', String(i));
@@ -157,15 +159,15 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
                 >
                   <GripVertical className="size-4" />
                 </span>
-                <button type="button" onClick={() => pick(i)} aria-label={`Editar ${pointName(i, points.length)}`} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                <button type="button" onClick={() => pick(i)} aria-label={t('inspector.camera.edit', { name: pointName(i, points.length) })} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                   <Framed clip={clip} thumbnail={thumbnail} rect={point.rect} aspect={frameAspect} className="h-9 shrink-0" />
                   <span className="truncate text-sm font-medium">{pointName(i, points.length)}</span>
                 </button>
                 {points.length > 2 ? (
                   <button
                     type="button"
-                    aria-label={`Quitar ${pointName(i, points.length)}`}
-                    title="Quitar este punto"
+                    aria-label={t('inspector.camera.remove', { name: pointName(i, points.length) })}
+                    title={t('inspector.camera.removePoint')}
                     onClick={() => change(points.filter((_, j) => j !== i), Math.min(selected, points.length - 2))}
                     className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-destructive"
                   >
@@ -175,7 +177,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
               </div>
               <div className="mt-2 flex min-w-0 items-center gap-2">
                 {i > 0 ? (
-                  <div className="flex h-7 flex-1 items-center gap-0.5 rounded-md bg-raised p-0.5" role="group" aria-label={`Velocidad hasta ${pointName(i, points.length)}`}>
+                  <div className="flex h-7 flex-1 items-center gap-0.5 rounded-md bg-raised p-0.5" role="group" aria-label={t('inspector.camera.speedTo', { name: pointName(i, points.length) })}>
                     {SPEEDS.map((s) => (
                       <button
                         key={s.id}
@@ -189,12 +191,12 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
                     ))}
                   </div>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Donde empieza</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t('inspector.camera.startsHere')}</span>
                 )}
-                <span className="shrink-0 text-xs text-muted-foreground">Pausa</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{t('inspector.camera.hold')}</span>
                 <Select
                   size="sm"
-                  label={`Pausa en ${pointName(i, points.length)}`}
+                  label={t('inspector.camera.holdAt', { name: pointName(i, points.length) })}
                   value={String(point.hold)}
                   onChange={(v) => patch(i, { hold: Number(v) })}
                   options={HOLDS.map((h) => ({ value: String(h), label: seconds(h) }))}
@@ -208,17 +210,17 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
 
       <div className="flex items-center justify-between gap-2">
         <Button variant="outline" onClick={() => change(insertAfter(points, selected), selected + 1)}>
-          <Plus /> Añadir punto
+          <Plus /> {t('inspector.camera.addPoint')}
         </Button>
-        <p className="text-right text-xs text-muted-foreground">Arrastra el recuadro de la imagen, o usa la rueda para acercar.</p>
+        <p className="text-right text-xs text-muted-foreground">{t('inspector.camera.dragHint')}</p>
       </div>
 
       {onFitDuration ? (
         <div className="space-y-1 border-t border-border pt-3">
           <Button variant="outline" className="w-full" onClick={() => onFitDuration(Math.min(60, Math.max(1, Math.round((natural - overlap) * 10) / 10)))}>
-            <Timer /> Ajustar la duración al recorrido
+            <Timer /> {t('inspector.camera.fit')}
           </Button>
-          <p className="text-xs text-muted-foreground">A su ritmo, el recorrido dura {seconds(natural)}. Si no, se reparte la duración que tenga la foto.</p>
+          <p className="text-xs text-muted-foreground">{t('inspector.camera.fitHint', { seconds: seconds(natural) })}</p>
         </div>
       ) : null}
     </div>

@@ -4,13 +4,15 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Slider } from '@/components/ui/slider';
 import { LookPreviewer } from '@/lib/lookPreview';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
 
 /** One labelled slider row (same grid as the "Ajustes finos" rows). Double click on the name goes back to `zero`. */
 export function SliderRow({ label, value, min, max, step, zero = 0, dot, format, onLive, onCommit }: { label: string; value: number; min: number; max: number; step: number; zero?: number; dot?: string; format?: (v: number) => string; onLive: (v: number) => void; onCommit: (v: number) => void }): React.JSX.Element {
+  const { t } = useT();
   const text = format ? format(value) : `${value > 0 && min < 0 ? '+' : ''}${Math.round(value * 100)}`;
   return (
     <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2">
-      <button type="button" className="flex min-w-0 items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit(zero)} title="Doble clic para volver a 0">
+      <button type="button" className="flex min-w-0 items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit(zero)} title={t('inspector.develop.resetHint')}>
         {dot ? <span className="size-2.5 shrink-0 rounded-full" style={{ background: dot }} /> : null}
         <span className="truncate">{label}</span>
       </button>

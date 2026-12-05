@@ -1,6 +1,7 @@
 import type { Look } from 'muninn-renderer';
 import { cleanCurve, cleanGrading, cleanHsl, cleanMasks } from './develop';
 import { mapClip } from './edit';
+import { f, t } from './i18n';
 import type { Film, Project } from './types';
 
 /** Sliders of "Ajustes finos": key, Spanish name, range and the hint under it. */
@@ -13,27 +14,27 @@ export interface LookSliderDef {
 }
 
 export const FINE_SLIDERS: LookSliderDef[] = [
-  { key: 'exposure', label: 'Luz', min: -2, max: 2, step: 0.05 },
-  { key: 'brightness', label: 'Brillo', min: -1, max: 1, step: 0.02 },
-  { key: 'contrast', label: 'Contraste', min: -1, max: 1, step: 0.02 },
-  { key: 'highlights', label: 'Luces altas', min: -1, max: 1, step: 0.02 },
-  { key: 'shadows', label: 'Sombras', min: -1, max: 1, step: 0.02 },
-  { key: 'saturation', label: 'Color', min: -1, max: 1, step: 0.02 },
-  { key: 'vibrance', label: 'Viveza', min: -1, max: 1, step: 0.02 },
-  { key: 'warmth', label: 'Calidez', min: -1, max: 1, step: 0.02 },
-  { key: 'tint', label: 'Matiz', min: -1, max: 1, step: 0.02 },
-  { key: 'clarity', label: 'Claridad', min: -1, max: 1, step: 0.02 },
-  { key: 'texture', label: 'Textura', min: -1, max: 1, step: 0.02 },
-  { key: 'sharpen', label: 'Nitidez', min: 0, max: 1, step: 0.02 },
-  { key: 'dehaze', label: 'Quitar bruma', min: 0, max: 1, step: 0.02 },
-  { key: 'denoise', label: 'Suavizar ruido', min: 0, max: 1, step: 0.02 },
+  { key: 'exposure', get label() { return t('inspector.look.slider.exposure'); }, min: -2, max: 2, step: 0.05 },
+  { key: 'brightness', get label() { return t('inspector.look.slider.brightness'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'contrast', get label() { return t('inspector.look.slider.contrast'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'highlights', get label() { return t('inspector.look.slider.highlights'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'shadows', get label() { return t('inspector.look.slider.shadows'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'saturation', get label() { return t('inspector.look.slider.saturation'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'vibrance', get label() { return t('inspector.look.slider.vibrance'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'warmth', get label() { return t('inspector.look.slider.warmth'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'tint', get label() { return t('inspector.look.slider.tint'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'clarity', get label() { return t('inspector.look.slider.clarity'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'texture', get label() { return t('inspector.look.slider.texture'); }, min: -1, max: 1, step: 0.02 },
+  { key: 'sharpen', get label() { return t('inspector.look.slider.sharpen'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'dehaze', get label() { return t('inspector.look.slider.dehaze'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'denoise', get label() { return t('inspector.look.slider.denoise'); }, min: 0, max: 1, step: 0.02 },
 ];
 
 export const EFFECT_SLIDERS: LookSliderDef[] = [
-  { key: 'vignette', label: 'Viñeta', min: 0, max: 1, step: 0.02 },
-  { key: 'grain', label: 'Grano', min: 0, max: 1, step: 0.02 },
-  { key: 'glow', label: 'Resplandor', min: 0, max: 1, step: 0.02 },
-  { key: 'blur', label: 'Desenfoque', min: 0, max: 1, step: 0.02 },
+  { key: 'vignette', get label() { return t('inspector.look.slider.vignette'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'grain', get label() { return t('inspector.look.slider.grain'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'glow', get label() { return t('inspector.look.slider.glow'); }, min: 0, max: 1, step: 0.02 },
+  { key: 'blur', get label() { return t('inspector.look.slider.blur'); }, min: 0, max: 1, step: 0.02 },
 ];
 
 const NUMERIC_KEYS: (keyof Look)[] = [...FINE_SLIDERS, ...EFFECT_SLIDERS].map((s) => s.key);
@@ -136,7 +137,7 @@ export const hasLook = (look: Look | null | undefined): boolean => tidyLook(look
 /** Percent text for a slider value: "+40" for signed ranges, "40" otherwise. */
 export function sliderText(def: LookSliderDef, value: number): string {
   if (def.key === 'straighten') {
-    return `${value.toFixed(1).replace('.', ',')}°`;
+    return `${f.number(value, 1)}°`;
   }
   const v = Math.round(def.key === 'exposure' ? value * 50 : value * 100);
   return def.min < 0 && v > 0 ? `+${v}` : `${v}`;

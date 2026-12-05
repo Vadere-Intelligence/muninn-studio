@@ -5,6 +5,8 @@ import { useRef, useState } from 'react';
 import { DevelopPicture, SliderRow, type PicturePhase, type PicturePoint } from '@/components/inspector/DevelopParts';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { useT } from '@/lib/i18n';
+import { tDynamic } from '@/lib/i18n';
 import { BAND_SWATCH, HSL_PROPS, setHslValue, targetedAdjust, type HslProp } from '@/lib/develop';
 
 /**
@@ -12,6 +14,7 @@ import { BAND_SWATCH, HSL_PROPS, setHslValue, targetedAdjust, type HslProp } fro
  * to change the property of the band that colour belongs to (a colour between two bands moves both).
  */
 export function HslPanel({ hsl, onLive, onCommit, thumb, luts, look, aspect }: { hsl: HslMix | null | undefined; onLive: (h: HslMix | null) => void; onCommit: (h: HslMix | null) => void; thumb: string | null; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number }): React.JSX.Element {
+  const { t } = useT();
   const [prop, setProp] = useState<HslProp>('h');
   const [target, setTarget] = useState(false);
   const start = useRef<{ y: number; hsl: HslMix | null; rgb: [number, number, number] } | null>(null);
@@ -38,21 +41,21 @@ export function HslPanel({ hsl, onLive, onCommit, thumb, luts, look, aspect }: {
   return (
     <div className="space-y-3" data-testid="hsl-panel">
       <div className="flex items-center gap-2">
-        <Segmented<HslProp> label="Qué cambiar" value={prop} onChange={setProp} options={HSL_PROPS.map((p) => ({ value: p.id, label: p.label }))} className="min-w-0 flex-1" fill />
-        <Button variant={target ? 'primary' : 'secondary'} size="icon" className="size-10 shrink-0" aria-pressed={target} aria-label="Ajuste dirigido" title="Ajuste dirigido: arrastra sobre un color de la foto" onClick={() => setTarget((t) => !t)} data-testid="hsl-target">
+        <Segmented<HslProp> label={t('inspector.hsl.whatToChange')} value={prop} onChange={setProp} options={HSL_PROPS.map((p) => ({ value: p.id, label: p.label }))} className="min-w-0 flex-1" fill />
+        <Button variant={target ? 'primary' : 'secondary'} size="icon" className="size-10 shrink-0" aria-pressed={target} aria-label={t('inspector.hsl.targeted')} title={t('inspector.hsl.targetedTip')} onClick={() => setTarget((on) => !on)} data-testid="hsl-target">
           <Crosshair />
         </Button>
       </div>
       {target && thumb ? (
         <div className="space-y-1.5">
           <DevelopPicture thumb={thumb} luts={luts} look={look} aspect={aspect} onPointer={pointer} className="cursor-crosshair" testId="hsl-picture" />
-          <p className="text-xs text-muted-foreground">Pulsa sobre un color y arrastra hacia arriba o hacia abajo.</p>
+          <p className="text-xs text-muted-foreground">{t('inspector.hsl.targetedHint')}</p>
         </div>
       ) : null}
       {BAND_IDS.map((id) => (
         <SliderRow
           key={id}
-          label={BAND_LABELS[id]}
+          label={tDynamic(`inspector.hsl.band.${id}`, BAND_LABELS[id])}
           dot={BAND_SWATCH[id]}
           value={hsl?.[id]?.[prop] ?? 0}
           min={-1}

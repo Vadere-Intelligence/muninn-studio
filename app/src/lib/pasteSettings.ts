@@ -1,17 +1,20 @@
 import type { Look } from 'muninn-renderer';
 import { mapClip } from './edit';
 import { tidyLook } from './look';
+import { t } from './i18n';
 import type { Clip, KenBurns, Project, Transition } from './types';
 
 /** What "Pegar ajustes" can carry from one scene to many. */
 export type PastePart = 'look' | 'frame' | 'effects' | 'transition';
 
-export const PASTE_PARTS: { id: PastePart; label: string; hint: string }[] = [
-  { id: 'look', label: 'Aspecto', hint: 'Filtro, luz, color, contraste y marco' },
-  { id: 'frame', label: 'Encuadre', hint: 'Movimiento de cámara, recorte y giro' },
-  { id: 'effects', label: 'Efectos', hint: 'Viñeta, grano, resplandor, desenfoque, luces y restauración' },
-  { id: 'transition', label: 'Transición', hint: 'La de la salida de la escena, con su duración' },
-];
+export function pasteParts(): { id: PastePart; label: string; hint: string }[] {
+  return [
+    { id: 'look', label: t('inspector.paste.look'), hint: t('inspector.paste.lookHint') },
+    { id: 'frame', label: t('inspector.paste.frame'), hint: t('inspector.paste.frameHint') },
+    { id: 'effects', label: t('inspector.paste.effects'), hint: t('inspector.paste.effectsHint') },
+    { id: 'transition', label: t('inspector.paste.transition'), hint: t('inspector.paste.transitionHint') },
+  ];
+}
 
 /** Look fields by what they are for. Red eyes are about one picture, so they never travel. */
 const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten'];

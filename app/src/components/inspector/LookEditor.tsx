@@ -24,6 +24,8 @@ import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook,
 import { LookPreviewer } from '@/lib/lookPreview';
 import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { dataLabel } from '@/lib/dataLabels';
+import { t, useT } from '@/lib/i18n';
 
 export interface LookEditorProps {
   scope: 'clip' | 'film';
@@ -68,12 +70,13 @@ export interface FaceInfo {
 }
 
 function Fold({ title, hint, open, onOpenChange, badge, children }: { title: string; hint?: string; open?: boolean; onOpenChange?: (o: boolean) => void; badge?: boolean; children: React.ReactNode }): React.JSX.Element {
+  const { t } = useT();
   return (
     <Collapsible.Root open={open} onOpenChange={onOpenChange} className="border-t border-border pt-1">
       <Collapsible.Trigger className="group flex h-10 w-full items-center justify-between gap-2 text-sm font-medium hover:text-accent-text">
         <span className="flex items-center gap-2">
           {title}
-          {badge ? <span className="size-1.5 rounded-full bg-accent" aria-label="Con cambios" /> : null}
+          {badge ? <span className="size-1.5 rounded-full bg-accent" aria-label={t('inspector.look.changed')} /> : null}
         </span>
         <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </Collapsible.Trigger>
@@ -86,10 +89,11 @@ function Fold({ title, hint, open, onOpenChange, badge, children }: { title: str
 }
 
 function Tweak({ def, value, onLive, onCommit }: { def: LookSliderDef; value: number; onLive: (v: number) => void; onCommit: (v: number) => void }): React.JSX.Element {
+  const { t } = useT();
   const zero = def.min < 0 ? 0 : 0;
   return (
     <div className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2">
-      <button type="button" className="truncate text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit(zero)} title="Doble clic para volver a 0">
+      <button type="button" className="truncate text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit(zero)} title={t('inspector.develop.resetHint')}>
         {def.label}
       </button>
       <Slider aria-label={def.label} min={def.min} max={def.max} step={def.step} value={[value]} onValueChange={([v]) => v !== undefined && onLive(v)} onValueCommit={([v]) => v !== undefined && onCommit(v)} />
@@ -171,6 +175,7 @@ export function aspectCrop(target: number, frame: number): Rect {
 }
 
 function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: string; luts: LookEditorProps['luts']; frameAspect: number; look: Look | null; onChange: (crop: Rect | null) => void }): React.JSX.Element {
+  const { t } = useT();
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<Rect | null>(null);
@@ -228,7 +233,7 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Chip active={!look?.crop} onClick={() => onChange(null)}>
-          Entera
+          {t('inspector.look.cropWhole')}
         </Chip>
         {ratios.map((r) => (
           <Chip key={r.label} active={false} onClick={() => onChange(aspectCrop(r.value, frameAspect))}>
@@ -240,21 +245,22 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
   );
 }
 
-const MATTES: { label: string; color: string | null }[] = [
-  { label: 'Blanco', color: null },
-  { label: 'Crema', color: '#f1e8d4' },
-  { label: 'Gris', color: '#9aa1b3' },
-  { label: 'Negro', color: '#111111' },
+const mattes = (): { label: string; color: string | null }[] => [
+  { label: t('inspector.look.matte.white'), color: null },
+  { label: t('inspector.look.matte.cream'), color: '#f1e8d4' },
+  { label: t('inspector.look.matte.grey'), color: '#9aa1b3' },
+  { label: t('inspector.look.matte.black'), color: '#111111' },
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
 export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+  const { t } = useT();
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
   const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
   useEffect(() => () => previewer?.dispose(), [previewer]);
   const [fold, setFold] = useState<Record<string, boolean>>({});
-  const toggleFold = (k: string) => (o: boolean) => setFold((f) => ({ ...f, [k]: o }));
+  const toggleFold = (k: string) => (o: boolean) => setFold((prev) => ({ ...prev, [k]: o }));
   const [marking, setMarking] = useState(false);
   const [allFilters, setAllFilters] = useState(false);
   const [split, setSplit] = useState<number | null>(null);
@@ -335,15 +341,15 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
     <div className="space-y-3" data-testid="look-editor">
       {showAspect ? (
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto text-sm font-medium">{part === 'aspect' ? 'Filtros y luz' : scope === 'film' ? 'Aspecto de toda la película' : 'Aspecto'}</h3>
+        <h3 className="mr-auto text-sm font-medium">{part === 'aspect' ? t('inspector.look.filtersAndLight') : scope === 'film' ? t('inspector.look.wholeFilm') : t('inspector.look.title')}</h3>
         {video ? null : (
-        <Tip label="Ajusta luz, color y contraste de un solo clic">
+        <Tip label={t('inspector.look.autoTip')}>
           <Button variant="secondary" className="h-9 px-3" onClick={onAuto} data-testid="look-auto">
-            <Wand2 /> Auto
+            <Wand2 /> {t('inspector.look.auto')}
           </Button>
         </Tip>
         )}
-        <Tip label="Mantén pulsado para ver cómo era antes">
+        <Tip label={t('inspector.look.beforeTip')}>
           <Button
             variant="secondary"
             className="h-9 px-3"
@@ -357,24 +363,24 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && onCompare(false)}
             onKeyUp={() => onCompare(true)}
           >
-            <Eye /> Antes
+            <Eye /> {t('inspector.look.before')}
           </Button>
         </Tip>
-        <Tip label="Compara con un divisor sobre la foto">
+        <Tip label={t('inspector.look.splitTip')}>
           <Button variant={split === null ? 'secondary' : 'primary'} className="h-9 px-3" aria-pressed={split !== null} onClick={() => setSplit((s) => (s === null ? 0.5 : null))} data-testid="look-split">
-            <Columns2 /> Antes / después
+            <Columns2 /> {t('inspector.look.split')}
           </Button>
         </Tip>
       </div>
       ) : null}
-      {showAspect && split !== null ? <Tweak def={{ key: 'intensity', label: 'Divisor', min: 0.02, max: 1, step: 0.01 }} value={split} onLive={setSplit} onCommit={setSplit} /> : null}
+      {showAspect && split !== null ? <Tweak def={{ key: 'intensity', label: t('inspector.look.divider'), min: 0.02, max: 1, step: 0.01 }} value={split} onLive={setSplit} onCommit={setSplit} /> : null}
 
       {showAspect && onMatch && !video ? (
         <div className="flex items-center gap-3 rounded-lg bg-raised/60 p-2.5" data-testid="look-match-row">
-          <p className="min-w-0 flex-1 text-xs text-muted-foreground">{scope === 'film' ? 'Que las fotos seguidas tengan una luz y un color parecidos.' : 'Que estas fotos tengan una luz y un color parecidos.'}</p>
-          <Tip label="Acerca la luz, el contraste y el color de cada foto al de sus vecinas">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">{scope === 'film' ? t('inspector.look.matchFilm') : t('inspector.look.matchGroup')}</p>
+          <Tip label={t('inspector.look.matchTip')}>
             <Button variant="secondary" className="h-9 px-3" onClick={onMatch} data-testid="look-match">
-              <Blend /> Igualar tonos
+              <Blend /> {t('inspector.look.match')}
             </Button>
           </Tip>
         </div>
@@ -383,9 +389,9 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showAspect && scope === 'clip' && faces && faces.spots.length > 0 && (draft?.redEye?.length ?? 0) === 0 ? (
         <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="redeye-suggestion">
           <EyeOff className="size-4 shrink-0 text-accent-text" />
-          <p className="min-w-0 flex-1 text-xs text-foreground">Parece que hay ojos rojos.</p>
+          <p className="min-w-0 flex-1 text-xs text-foreground">{t('inspector.look.redEyeSeen')}</p>
           <Button className="h-8 px-3 text-xs" onClick={() => commit({ redEye: faces.spots })} data-testid="redeye-auto">
-            Quitar ojos rojos
+            {t('inspector.look.removeRedEye')}
           </Button>
         </div>
       ) : null}
@@ -393,108 +399,108 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showAspect && scope === 'clip' && colorInfo?.available && colorInfo.info.suggest && !draft?.colorize ? (
         <div className="flex items-center gap-2 rounded-lg bg-accent/10 p-2.5" data-testid="colorize-suggestion">
           <Palette className="size-4 shrink-0 text-accent-text" />
-          <p className="min-w-0 flex-1 text-xs text-foreground">{colorInfo.info.kind === 'tinted' ? 'Parece una foto en sepia.' : 'Parece una foto en blanco y negro.'}</p>
+          <p className="min-w-0 flex-1 text-xs text-foreground">{colorInfo.info.kind === 'tinted' ? t('inspector.look.looksSepia') : t('inspector.look.looksBw')}</p>
           <Button className="h-8 px-3 text-xs" onClick={() => commit({ colorize: true })} data-testid="colorize-auto">
-            Colorear
+            {t('inspector.look.colourise')}
           </Button>
         </div>
       ) : null}
 
       {showAspect && previewer ? (
         <div className="space-y-2">
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Filtros">
-            <PresetTile label="Original" look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('inspector.look.filters')}>
+            <PresetTile label={t('inspector.look.original')} look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
             {shownPresets.map((p) => (
-              <PresetTile key={p.id} label={p.label} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
+              <PresetTile key={p.id} label={dataLabel('preset', p.id, p.label)} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
             ))}
           </div>
           {collapsedFilters ? (
             <Button variant="ghost" className="h-9 w-full" onClick={() => setAllFilters(true)} data-testid="look-all-filters">
-              Ver todos los filtros
+              {t('inspector.look.allFilters')}
             </Button>
           ) : null}
         </div>
       ) : null}
       {showAspect && preset ? (
-        <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft?.intensity ?? 1} onLive={(v) => live({ intensity: v })} onCommit={(v) => commit({ intensity: v })} />
+        <Tweak def={{ key: 'intensity', label: t('inspector.look.intensity'), min: 0, max: 1, step: 0.02 }} value={draft?.intensity ?? 1} onLive={(v) => live({ intensity: v })} onCommit={(v) => commit({ intensity: v })} />
       ) : null}
 
       {showAspect ? (
       <>
-      <Fold title="Ajustes finos" hint="Luz, color y contraste a tu gusto. Doble clic en un nombre para volver a 0." open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>
+      <Fold title={t('inspector.look.fine')} hint={t('inspector.look.fineHint')} open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>
         {FINE_SLIDERS.map((s) => (
           <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
         ))}
         <Button variant="ghost" className="h-9" disabled={!fineChanged} onClick={() => commit(Object.fromEntries(FINE_SLIDERS.map((s) => [s.key, null])))}>
-          Restablecer ajustes
+          {t('inspector.look.resetFine')}
         </Button>
       </Fold>
 
-      <Fold title="Curva" hint="Luces y sombras con precisión. Pulsa en la línea para añadir un punto; doble clic en un punto para quitarlo." open={fold.curve} onOpenChange={toggleFold('curve')} badge={dev.curve}>
+      <Fold title={t('inspector.look.curve')} hint={t('inspector.look.curveHint')} open={fold.curve} onOpenChange={toggleFold('curve')} badge={dev.curve}>
         <CurveEditor curve={draft?.curve} onLive={(c) => live({ curve: c })} onCommit={(c) => commit({ curve: c })} />
         <Button variant="ghost" className="h-9" disabled={!dev.curve} onClick={() => commit({ curve: null })}>
-          Restablecer curva
+          {t('inspector.look.resetCurve')}
         </Button>
       </Fold>
 
-      <Fold title="Color" hint="Cambia un color sin tocar los demás, o tiñe sombras, medios y luces." open={fold.color} onOpenChange={toggleFold('color')} badge={dev.color}>
-        <Section title="Mezclador de color">
+      <Fold title={t('inspector.look.colour')} hint={t('inspector.look.colourHint')} open={fold.color} onOpenChange={toggleFold('color')} badge={dev.color}>
+        <Section title={t('inspector.look.mixer')}>
           <HslPanel hsl={draft?.hsl} onLive={(h) => live({ hsl: h })} onCommit={(h) => commit({ hsl: h })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} />
           <Button variant="ghost" className="h-9" disabled={!draft?.hsl} onClick={() => commit({ hsl: null })}>
-            Restablecer mezclador
+            {t('inspector.look.resetMixer')}
           </Button>
         </Section>
-        <Section title="Ruedas de color">
+        <Section title={t('inspector.look.wheels')}>
           <GradingPanel grading={draft?.grading} onLive={(g) => live({ grading: g })} onCommit={(g) => commit({ grading: g })} />
           <Button variant="ghost" className="h-9" disabled={!draft?.grading} onClick={() => commit({ grading: null })}>
-            Restablecer ruedas
+            {t('inspector.look.resetWheels')}
           </Button>
         </Section>
       </Fold>
 
       {scope === 'clip' && !video && thumb ? (
-        <Fold title="Ajustes locales" hint="Cambia solo una zona: un degradado para el cielo, un círculo sobre una cara o un pincel." open={fold.local} onOpenChange={toggleFold('local')} badge={dev.masks}>
+        <Fold title={t('inspector.look.local')} hint={t('inspector.look.localHint')} open={fold.local} onOpenChange={toggleFold('local')} badge={dev.masks}>
           <MaskPanel masks={draft?.masks} onLive={(m) => live({ masks: m })} onCommit={(m) => commit({ masks: m })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} onOverlay={setOverlay} />
           <Button variant="ghost" className="h-9" disabled={!dev.masks} onClick={() => commit({ masks: null })}>
-            Quitar todos los ajustes locales
+            {t('inspector.look.removeLocal')}
           </Button>
         </Fold>
       ) : null}
 
-      <Fold title="Efectos" hint="Un toque de cine: viñeta, grano, brillo, desenfoque y destellos de luz." open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
+      <Fold title={t('inspector.look.effects')} hint={t('inspector.look.effectsHint')} open={fold.fx} onOpenChange={toggleFold('fx')} badge={effectsChanged}>
         {EFFECT_SLIDERS.map((s) => (
           <Tweak key={s.key} def={s} value={num(s.key)} onLive={(v) => live({ [s.key]: v })} onCommit={(v) => commit({ [s.key]: v })} />
         ))}
-        <Section title="Destellos y luces">
+        <Section title={t('inspector.look.flares')}>
           <div className="flex flex-wrap gap-1.5">
             <Chip active={!draft?.leak || draft.leak === 'none'} onClick={() => commit({ leak: scope === 'clip' ? 'none' : null })}>
-              Ninguno
+              {t('inspector.look.none')}
             </Chip>
             {LEAKS.map((l) => (
               <Chip key={l.id} active={draft?.leak === l.id} onClick={() => commit({ leak: l.id, leakAmount: draft?.leakAmount ?? 0.6 })}>
-                {l.label}
+                {dataLabel('flare', l.id, l.label)}
               </Chip>
             ))}
           </div>
-          {draft?.leak && draft.leak !== 'none' ? <Tweak def={{ key: 'leakAmount', label: 'Cantidad', min: 0, max: 1, step: 0.02 }} value={draft.leakAmount ?? 0.6} onLive={(v) => live({ leakAmount: v })} onCommit={(v) => commit({ leakAmount: v })} /> : null}
+          {draft?.leak && draft.leak !== 'none' ? <Tweak def={{ key: 'leakAmount', label: t('inspector.look.amount'), min: 0, max: 1, step: 0.02 }} value={draft.leakAmount ?? 0.6} onLive={(v) => live({ leakAmount: v })} onCommit={(v) => commit({ leakAmount: v })} /> : null}
         </Section>
       </Fold>
 
-      <Fold title="Efectos de imagen" hint="Lápiz, óleo, espejos, glitch… toca uno y mira cómo queda tu foto." open={fold.fximg} onOpenChange={toggleFold('fximg')} badge={!!draft?.fx && draft.fx !== 'none'}>
+      <Fold title={t('inspector.look.imageEffects')} hint={t('inspector.look.imageEffectsHint')} open={fold.fximg} onOpenChange={toggleFold('fximg')} badge={!!draft?.fx && draft.fx !== 'none'}>
         <FxPicker look={draft} scope={scope} previewer={previewer} onCommit={commit} onLive={live} />
       </Fold>
 
-      <Fold title="Marco" hint="Un borde o paspartú alrededor de la foto." open={fold.frame} onOpenChange={toggleFold('frame')} badge={!!frame && frame.style !== 'none'}>
+      <Fold title={t('inspector.look.frame')} hint={t('inspector.look.frameHint')} open={fold.frame} onOpenChange={toggleFold('frame')} badge={!!frame && frame.style !== 'none'}>
         <div className="flex flex-wrap gap-1.5">
-          {FRAMES.map((f) => (
-            <Chip key={f.id} active={(frame?.style ?? 'none') === f.id} onClick={() => commit({ frame: f.id === 'none' ? null : { style: f.id as LookFrameStyle, color: frame?.color ?? null, size: frame?.size ?? null } })}>
-              {f.label}
+          {FRAMES.map((fr) => (
+            <Chip key={fr.id} active={(frame?.style ?? 'none') === fr.id} onClick={() => commit({ frame: fr.id === 'none' ? null : { style: fr.id as LookFrameStyle, color: frame?.color ?? null, size: frame?.size ?? null } })}>
+              {dataLabel('frame', fr.id, fr.label)}
             </Chip>
           ))}
         </div>
         {frame && ['thin', 'white', 'polaroid'].includes(frame.style) ? (
-          <div className="flex items-center gap-2" role="group" aria-label="Color del marco">
-            {MATTES.map((m) => (
+          <div className="flex items-center gap-2" role="group" aria-label={t('inspector.look.frameColour')}>
+            {mattes().map((m) => (
               <button
                 key={m.label}
                 type="button"
@@ -509,76 +515,76 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
           </div>
         ) : null}
         {frame && frame.style !== 'none' ? (
-          <Tweak def={{ key: 'intensity', label: 'Anchura', min: 0, max: 1, step: 0.02 }} value={frame.size ?? 0.4} onLive={(v) => live({ frame: { ...frame, size: v } })} onCommit={(v) => commit({ frame: { ...frame, size: v } })} />
+          <Tweak def={{ key: 'intensity', label: t('inspector.look.width'), min: 0, max: 1, step: 0.02 }} value={frame.size ?? 0.4} onLive={(v) => live({ frame: { ...frame, size: v } })} onCommit={(v) => commit({ frame: { ...frame, size: v } })} />
         ) : null}
       </Fold>
       </>
       ) : null}
 
       {showMore ? (
-      <Fold title="Filtro de color de otro programa" hint="Importa un filtro de color (.cube) hecho en otro programa o bajado de internet y úsalo aquí." open={fold.lut} onOpenChange={toggleFold('lut')} badge={!!draft?.lut}>
+      <Fold title={t('inspector.look.lut')} hint={t('inspector.look.lutHint')} open={fold.lut} onOpenChange={toggleFold('lut')} badge={!!draft?.lut}>
         <div className="flex items-center gap-2">
           <Button variant="secondary" className="h-9" onClick={onImportLut}>
-            <ImagePlus /> Importar…
+            <ImagePlus /> {t('inspector.look.import')}
           </Button>
           {draft?.lut ? (
             <>
               <span className="min-w-0 flex-1 truncate text-sm" title={draft.lut}>
                 {lutName}
               </span>
-              <Button variant="ghost" size="icon" className="size-9" aria-label="Quitar el filtro de color" onClick={() => commit({ lut: scope === 'clip' ? '' : null, lutIntensity: null })}>
+              <Button variant="ghost" size="icon" className="size-9" aria-label={t('inspector.look.removeLut')} onClick={() => commit({ lut: scope === 'clip' ? '' : null, lutIntensity: null })}>
                 <X />
               </Button>
             </>
           ) : (
-            <span className="text-xs text-muted-foreground">Ninguno</span>
+            <span className="text-xs text-muted-foreground">{t('inspector.look.none')}</span>
           )}
         </div>
-        {draft?.lut ? <Tweak def={{ key: 'intensity', label: 'Intensidad', min: 0, max: 1, step: 0.02 }} value={draft.lutIntensity ?? 1} onLive={(v) => live({ lutIntensity: v })} onCommit={(v) => commit({ lutIntensity: v })} /> : null}
+        {draft?.lut ? <Tweak def={{ key: 'intensity', label: t('inspector.look.intensity'), min: 0, max: 1, step: 0.02 }} value={draft.lutIntensity ?? 1} onLive={(v) => live({ lutIntensity: v })} onCommit={(v) => commit({ lutIntensity: v })} /> : null}
       </Fold>
       ) : null}
 
       {showCrop && !video && scope === 'clip' && thumb ? (
-        <Fold title="Recortar y girar" hint="Encuadra la foto, gírala o endereza el horizonte. No toca el original." open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten}>
+        <Fold title={t('inspector.look.crop')} hint={t('inspector.look.cropHint')} open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten}>
           <div className="flex items-center gap-2">
-            <Tip label="Girar a la izquierda">
-              <Button variant="secondary" size="icon" className="size-9" aria-label="Girar a la izquierda" onClick={() => commit({ rotate: (rotate + 270) % 360, crop: null })}>
+            <Tip label={t('inspector.look.rotateLeft')}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateLeft')} onClick={() => commit({ rotate: (rotate + 270) % 360, crop: null })}>
                 <RotateCcw />
               </Button>
             </Tip>
-            <Tip label="Girar a la derecha">
-              <Button variant="secondary" size="icon" className="size-9" aria-label="Girar a la derecha" onClick={() => commit({ rotate: (rotate + 90) % 360, crop: null })}>
+            <Tip label={t('inspector.look.rotateRight')}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateRight')} onClick={() => commit({ rotate: (rotate + 90) % 360, crop: null })}>
                 <RotateCw />
               </Button>
             </Tip>
             <div className="min-w-0 flex-1">
-              <Tweak def={{ key: 'straighten', label: 'Enderezar', min: -15, max: 15, step: 0.1 }} value={draft?.straighten ?? 0} onLive={(v) => live({ straighten: v })} onCommit={(v) => commit({ straighten: v })} />
+              <Tweak def={{ key: 'straighten', label: t('inspector.look.straighten'), min: -15, max: 15, step: 0.1 }} value={draft?.straighten ?? 0} onLive={(v) => live({ straighten: v })} onCommit={(v) => commit({ straighten: v })} />
             </div>
           </div>
           <CropEditor thumb={thumb} luts={luts} frameAspect={frameAspect} look={draft} onChange={(crop) => commit({ crop })} />
           {draft?.crop || draft?.rotate || draft?.straighten ? (
             <Button variant="ghost" className="h-9" onClick={() => commit({ crop: null, rotate: null, straighten: null })}>
-              Quitar recorte y giro
+              {t('inspector.look.removeCrop')}
             </Button>
           ) : null}
         </Fold>
       ) : null}
 
       {showMore && !video && scope === 'clip' && source ? (
-        <Fold title="Ojos rojos" hint="Quita el rojo de las pupilas. Se detectan solos o los marcas tú en la foto." open={fold.redeye} onOpenChange={toggleFold('redeye')} badge={(draft?.redEye?.length ?? 0) > 0}>
+        <Fold title={t('inspector.look.redEye')} hint={t('inspector.look.redEyeHint')} open={fold.redeye} onOpenChange={toggleFold('redeye')} badge={(draft?.redEye?.length ?? 0) > 0}>
           <p className="text-xs text-muted-foreground" data-testid="redeye-state">
-            {(draft?.redEye?.length ?? 0) > 0 ? `${draft?.redEye?.length} ${draft?.redEye?.length === 1 ? 'marca aplicada' : 'marcas aplicadas'}.` : faces && faces.spots.length > 0 ? 'Se han detectado ojos rojos.' : faces?.available === false ? 'Falta el modelo de caras en este equipo: marca los ojos a mano.' : faces && faces.faces > 0 ? 'No se ven ojos rojos.' : 'No se ven caras en esta foto.'}
+            {(draft?.redEye?.length ?? 0) > 0 ? t('inspector.look.marks', { count: draft?.redEye?.length ?? 0 }) : faces && faces.spots.length > 0 ? t('inspector.look.redEyeDetected') : faces?.available === false ? t('inspector.look.noFaceModel') : faces && faces.faces > 0 ? t('inspector.look.noRedEyes') : t('inspector.look.noFaces')}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" className="h-9" disabled={!faces || faces.spots.length === 0} onClick={() => faces && commit({ redEye: faces.spots })}>
-              Quitar ojos rojos
+              {t('inspector.look.removeRedEye')}
             </Button>
             <Button variant="secondary" className="h-9" onClick={() => setMarking(true)} data-testid="redeye-manual">
-              Marcar a mano…
+              {t('inspector.look.markByHand')}
             </Button>
             {(draft?.redEye?.length ?? 0) > 0 ? (
               <Button variant="ghost" className="h-9" onClick={() => commit({ redEye: null })}>
-                Quitar marcas
+                {t('inspector.look.removeMarks')}
               </Button>
             ) : null}
           </div>
@@ -587,13 +593,13 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showMore && !video && scope === 'clip' && source ? (
-        <Fold title="Borrar objetos" hint="Quita personas, coches o cosas que sobran. Haz clic en lo que quieras quitar." open={fold.erase} onOpenChange={toggleFold('erase')} badge={(draft?.erase?.length ?? 0) > 0}>
+        <Fold title={t('inspector.look.erase')} hint={t('inspector.look.eraseHint')} open={fold.erase} onOpenChange={toggleFold('erase')} badge={(draft?.erase?.length ?? 0) > 0}>
           <EraseEditor source={source} ops={draft?.erase ?? []} onChange={(erase) => commit({ erase })} />
         </Fold>
       ) : null}
 
       {showMore && !video && scope === 'clip' && onRestorePreview ? (
-        <Fold title="Restaurar foto" hint="Para fotos antiguas o borrosas: limpia el polvo y devuelve nitidez a las caras con IA, sin internet." open={fold.restore} onOpenChange={toggleFold('restore')} badge={!!draft?.restore && draft.restore !== 'off'}>
+        <Fold title={t('inspector.look.restore')} hint={t('inspector.look.restoreHint')} open={fold.restore} onOpenChange={toggleFold('restore')} badge={!!draft?.restore && draft.restore !== 'off'}>
           <RestorePanel
             mode={(draft?.restore ?? 'off') as RestoreMode}
             amount={draft?.restoreAmount ?? 1}
@@ -607,7 +613,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showMore && !video && scope === 'clip' && onColorPreview ? (
-        <Fold title="Colorear foto" hint="Pone color a fotos en blanco y negro o sepia con IA, sin internet." open={fold.color} onOpenChange={toggleFold('color')} badge={!!draft?.colorize}>
+        <Fold title={t('inspector.look.colourisePhoto')} hint={t('inspector.look.colourisePhotoHint')} open={fold.color} onOpenChange={toggleFold('color')} badge={!!draft?.colorize}>
           <ColorizePanel
             on={!!draft?.colorize}
             amount={draft?.colorizeAmount ?? 0.8}
@@ -620,7 +626,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showMore && !video && scope === 'clip' && source ? (
-        <Fold title="Estilo artístico" hint="Convierte tu foto en un cuadro con IA, sin internet." open={fold.style} onOpenChange={toggleFold('style')} badge={!!draft?.artStyle}>
+        <Fold title={t('inspector.look.artStyle')} hint={t('inspector.look.artStyleHint')} open={fold.style} onOpenChange={toggleFold('style')} badge={!!draft?.artStyle}>
           <StylePanel
             source={source}
             thumb={thumb}
@@ -633,24 +639,24 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showMore && !video && scope === 'clip' ? (
-        <Fold title="Ampliar con IA" hint="Para fotos pequeñas: la IA del equipo las rehace con más detalle al exportar. Sin internet." open={fold.ai} onOpenChange={toggleFold('ai')} badge={draft?.upscale === 'on' || !!smallPhoto}>
+        <Fold title={t('inspector.look.upscale')} hint={t('inspector.look.upscaleHint')} open={fold.ai} onOpenChange={toggleFold('ai')} badge={draft?.upscale === 'on' || !!smallPhoto}>
           {smallPhoto ? (
             <p className="flex items-start gap-2 rounded-lg bg-accent/10 p-2.5 text-xs text-foreground">
               <Sparkles className="mt-0.5 size-4 shrink-0 text-accent-text" />
               <span>
-                Esta foto es pequeña ({smallPhoto.width}×{smallPhoto.height}) para el tamaño de la película. {smallPhoto.available ? 'Al exportar se amplía sola.' : 'Falta el modelo de IA en este equipo.'}
+                {t(smallPhoto.available ? 'inspector.look.smallPhotoAuto' : 'inspector.look.smallPhotoMissing', { width: smallPhoto.width, height: smallPhoto.height })}
               </span>
             </p>
           ) : null}
           <Segmented
-            label="Ampliar con IA"
+            label={t('inspector.look.upscale')}
             className="w-full [&>button]:flex-1 [&>button]:px-2"
             value={(draft?.upscale ?? 'auto') as 'auto' | 'on' | 'off'}
             onChange={(v) => commit({ upscale: v === 'auto' ? null : v })}
             options={[
-              { value: 'auto', label: 'Auto' },
-              { value: 'on', label: 'Siempre' },
-              { value: 'off', label: 'Nunca' },
+              { value: 'auto', label: t('inspector.look.auto') },
+              { value: 'on', label: t('inspector.look.always') },
+              { value: 'off', label: t('inspector.look.never') },
             ]}
           />
         </Fold>
@@ -658,7 +664,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
 
       {showAspect && hasLook(draft) ? (
         <Button variant="ghost" className="h-9 w-full" onClick={() => commit(Object.fromEntries(Object.keys(draft ?? {}).map((k) => [k, null])))} data-testid="look-reset">
-          <Frame /> Quitar todo el aspecto
+          <Frame /> {t('inspector.look.removeAll')}
         </Button>
       ) : null}
     </div>

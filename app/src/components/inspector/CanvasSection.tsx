@@ -8,15 +8,36 @@ import type { Session } from '@/lib/session';
 import { Segmented } from '@/components/ui/segmented';
 import type { ProjectReply, ReframeMode } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { t, useT } from '@/lib/i18n';
 
-export const CANVASES: { id: string; label: string; hint: string; w: number; h: number }[] = [
-  { id: '16:9', label: 'Horizontal', hint: 'Tele y ordenador', w: 16, h: 9 },
-  { id: '9:16', label: 'Vertical', hint: 'Móvil, historias y reels', w: 9, h: 16 },
-  { id: '1:1', label: 'Cuadrado', hint: 'Publicaciones', w: 1, h: 1 },
-  { id: '4:5', label: 'Retrato', hint: 'Publicaciones altas', w: 4, h: 5 },
-  { id: '4:3', label: 'Clásico', hint: 'Pantallas antiguas', w: 4, h: 3 },
-  { id: '21:9', label: 'Cine', hint: 'Panorámico, con barras', w: 21, h: 9 },
+export const CANVASES: { id: string; w: number; h: number }[] = [
+  { id: '16:9', w: 16, h: 9 },
+  { id: '9:16', w: 9, h: 16 },
+  { id: '1:1', w: 1, h: 1 },
+  { id: '4:5', w: 4, h: 5 },
+  { id: '4:3', w: 4, h: 3 },
+  { id: '21:9', w: 21, h: 9 },
 ];
+
+/** The name and the hint of a canvas shape. */
+function canvasText(id: string): { label: string; hint: string } | null {
+  switch (id) {
+    case '16:9':
+      return { label: t('inspector.canvas.horizontal'), hint: t('inspector.canvas.horizontalHint') };
+    case '9:16':
+      return { label: t('inspector.canvas.vertical'), hint: t('inspector.canvas.verticalHint') };
+    case '1:1':
+      return { label: t('inspector.canvas.square'), hint: t('inspector.canvas.squareHint') };
+    case '4:5':
+      return { label: t('inspector.canvas.portrait'), hint: t('inspector.canvas.portraitHint') };
+    case '4:3':
+      return { label: t('inspector.canvas.classic'), hint: t('inspector.canvas.classicHint') };
+    case '21:9':
+      return { label: t('inspector.canvas.cinema'), hint: t('inspector.canvas.cinemaHint') };
+    default:
+      return null;
+  }
+}
 
 /** The shape of the whole film. The picture, the camera moves, the safe area of the texts and the export all follow it. */
 export function canvasOf(output: { width: number; height: number }): string {
@@ -25,11 +46,13 @@ export function canvasOf(output: { width: number; height: number }): string {
   return found?.id ?? 'custom';
 }
 
-export const REFRAME_OPTIONS: { value: ReframeMode; label: string; hint: string }[] = [
-  { value: 'smart', label: 'Recorte inteligente', hint: 'Recorta siguiendo a las personas y lo importante, con un movimiento suave.' },
-  { value: 'centre', label: 'Centro', hint: 'Recorta siempre por el centro de la imagen.' },
-  { value: 'bands', label: 'Con bandas', hint: 'Se ve entera, con franjas de fondo desenfocado.' },
-];
+export function reframeOptions(): { value: ReframeMode; label: string; hint: string }[] {
+  return [
+    { value: 'smart', label: t('inspector.canvas.smart'), hint: t('inspector.canvas.smartHint') },
+    { value: 'centre', label: t('inspector.canvas.centre'), hint: t('inspector.canvas.centreHint') },
+    { value: 'bands', label: t('inspector.canvas.bands'), hint: t('inspector.canvas.bandsHint') },
+  ];
+}
 
 /** Puts the film in another shape (or only changes how what does not fit is cut) and adopts the result as one undoable edit. */
 export async function applyCanvas(session: Session, aspect: string, reframe?: ReframeMode): Promise<void> {
@@ -39,6 +62,7 @@ export async function applyCanvas(session: Session, aspect: string, reframe?: Re
 }
 
 export function CanvasSection({ session }: { session: Session }): React.JSX.Element {
+  const { t } = useT();
   const current = canvasOf(session.project.output);
   const [busy, setBusy] = useState(false);
 
@@ -47,13 +71,13 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
       return;
     }
     setBusy(true);
-    const t = toast.loading('Ajustando las fotos al nuevo formato…');
+    const tid = toast.loading(t('inspector.canvas.fitting'));
     try {
       const portrait = (CANVASES.find((c) => c.id === id)?.h ?? 0) > (CANVASES.find((c) => c.id === id)?.w ?? 0);
       await applyCanvas(session, id, session.current().reframe ?? (portrait ? 'smart' : undefined));
-      toast.success(`Película en ${id}`, { id: t, description: 'El recorte sigue a las personas y el zoom de cada foto, a las caras.', action: { label: 'Deshacer', onClick: session.undoAction() } });
+      toast.success(t('inspector.canvas.filmIn', { format: id }), { id: tid, description: t('inspector.canvas.filmInHint'), action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error('No se ha podido cambiar el formato', { id: t, description: friendlyError(e) });
+      toast.error(t('inspector.canvas.formatFailed'), { id: tid, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
@@ -65,20 +89,20 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
       return;
     }
     setBusy(true);
-    const t = toast.loading('Siguiendo a las personas de cada escena…');
+    const tid = toast.loading(t('inspector.canvas.following'));
     try {
       await applyCanvas(session, current === 'custom' ? '16:9' : current, mode);
-      toast.success('Hecho', { id: t, action: { label: 'Deshacer', onClick: session.undoAction() } });
+      toast.success(t('inspector.canvas.done'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error('No se ha podido cambiar el recorte', { id: t, description: friendlyError(e) });
+      toast.error(t('inspector.canvas.cropFailed'), { id: tid, description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Section title="Formato de la película" hint={CANVASES.find((c) => c.id === current)?.hint ?? 'Tamaño propio'}>
-      <div role="radiogroup" aria-label="Formato de la película" className="grid grid-cols-3 gap-1.5" data-testid="canvas-picker">
+    <Section title={t('inspector.canvas.title')} hint={canvasText(current)?.hint ?? t('inspector.canvas.custom')}>
+      <div role="radiogroup" aria-label={t('inspector.canvas.title')} className="grid grid-cols-3 gap-1.5" data-testid="canvas-picker">
         {CANVASES.map((c) => {
           const on = c.id === current;
           const scale = 22 / Math.max(c.w, c.h);
@@ -95,21 +119,21 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
             >
               <span aria-hidden className={cn('block rounded-[3px] border-2', on ? 'border-accent bg-accent/25' : 'border-muted-foreground/70')} style={{ width: Math.max(8, c.w * scale), height: Math.max(8, c.h * scale) }} />
               <span className="font-medium leading-none">{c.id}</span>
-              <span className="sr-only">{c.label}</span>
+              <span className="sr-only">{canvasText(c.id)?.label}</span>
             </button>
           );
         })}
       </div>
       <div className="space-y-1.5 pt-1" data-testid="reframe-picker">
-        <p className="text-xs text-muted-foreground">Lo que no tiene la forma de la película:</p>
+        <p className="text-xs text-muted-foreground">{t('inspector.canvas.misfit')}</p>
         <Segmented<ReframeMode>
-          label="Qué hacer con lo que no cabe"
+          label={t('inspector.canvas.misfitLabel')}
           className="w-full [&>button]:flex-1 [&>button]:px-1 [&>button]:text-xs"
           value={reframe}
           onChange={(m) => void chooseReframe(m)}
-          options={REFRAME_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          options={reframeOptions().map((o) => ({ value: o.value, label: o.label }))}
         />
-        <p className="text-xs text-muted-foreground">{REFRAME_OPTIONS.find((o) => o.value === reframe)?.hint}</p>
+        <p className="text-xs text-muted-foreground">{reframeOptions().find((o) => o.value === reframe)?.hint}</p>
       </div>
     </Section>
   );

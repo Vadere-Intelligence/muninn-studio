@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { rpc } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import type { ExportSettings } from '@/lib/exportProfiles';
+import { f, t } from '@/lib/i18n';
 
 export interface SizeRange {
   bytes: number;
@@ -17,12 +18,12 @@ function unitOf(bytes: number): 'GB' | 'MB' {
 
 function amount(bytes: number, unit: 'GB' | 'MB'): string {
   if (unit === 'GB') {
-    return (bytes / 1e9).toFixed(1).replace('.', ',');
+    return f.number(bytes / 1e9, 1);
   }
   const mb = bytes / 1e6;
   // Round to tens above 100 MB: a heuristic does not know the units digit.
   const rounded = mb >= 100 ? Math.round(mb / 10) * 10 : Math.max(1, Math.round(mb));
-  return String(rounded);
+  return f.number(rounded, 0);
 }
 
 /** «Ocupará unos 1,2–1,6 GB»: the range of a file export, in the unit of the bigger end (or both units when it crosses 1 GB). */
@@ -32,9 +33,9 @@ export function sizeRangeText(range: { low: number; high: number }): string {
   const from = amount(range.low, lowUnit);
   const to = amount(range.high, highUnit);
   if (from === to && lowUnit === highUnit) {
-    return `Ocupará unos ${to} ${highUnit}`;
+    return t('inspector.size.same', { to, unit: highUnit });
   }
-  return lowUnit === highUnit ? `Ocupará unos ${from}–${to} ${highUnit}` : `Ocupará unos ${from} ${lowUnit}–${to} ${highUnit}`;
+  return lowUnit === highUnit ? t('inspector.size.range', { from, to, unit: highUnit }) : t('inspector.size.rangeMixed', { from, fromUnit: lowUnit, to, toUnit: highUnit });
 }
 
 /**
