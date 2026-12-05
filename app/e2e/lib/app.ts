@@ -28,6 +28,8 @@ export interface LaunchOptions {
   env?: Record<string, string>;
   /** Show the first-run check screen (MUNINN_FIRST_RUN=1). Default false: the helper skips it if it shows up. */
   firstRun?: boolean;
+  /** Language of the app for this launch (MUNINN_LANG). Every spec selects by Spanish text, so Spanish is the default. */
+  lang?: 'es' | 'en';
   width?: number;
   height?: number;
 }
@@ -67,6 +69,8 @@ export class Muninn {
       MUNINN_IMPORT_DEST: path.join(dir, 'imported'),
       // window.__muninn (seek, play, stats...): only installed when asked for.
       MUNINN_DEBUG_HOOKS: '1',
+      // the whole battery reads Spanish texts: force it whatever the machine's language is (the English spec asks for 'en')
+      MUNINN_LANG: opts.lang ?? 'es',
       ...(opts.firstRun ? { MUNINN_FIRST_RUN: '1' } : {}),
       ...opts.env,
     };
@@ -174,13 +178,13 @@ export class Muninn {
         if (options?.properties?.includes('openDirectory')) {
           return { canceled: !d.folder, filePaths: d.folder ? [d.folder] : [] };
         }
-        if (title.includes('fotos o vídeos')) {
+        if (/fotos o vídeos|photos or videos/.test(title)) {
           return { canceled: d.pick.length === 0, filePaths: d.pick };
         }
-        if (title.includes('imagen del disco')) {
+        if (/imagen del disco|disc image/.test(title)) {
           return { canceled: !d.iso, filePaths: d.iso ? [d.iso] : [] };
         }
-        if (title.includes('proyecto')) {
+        if (/proyecto|project/i.test(title)) {
           return { canceled: !d.project, filePaths: d.project ? [d.project] : [] };
         }
         if (title.includes('.gpx')) {
@@ -189,7 +193,7 @@ export class Muninn {
         if (title.includes('.glsl')) {
           return { canceled: !d.shader, filePaths: d.shader ? [d.shader] : [] };
         }
-        if (title.includes('filtro de color')) {
+        if (/filtro de color|colour filter/.test(title)) {
           return { canceled: !d.lut, filePaths: d.lut ? [d.lut] : [] };
         }
         return { canceled: d.songs.length === 0, filePaths: d.songs };

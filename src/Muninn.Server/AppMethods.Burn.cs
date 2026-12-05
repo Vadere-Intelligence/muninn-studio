@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Core.Processing;
 using Muninn.Disc.Burning;
 
@@ -89,14 +90,14 @@ public sealed class BurnService
         var drive = _probe.List().FirstOrDefault(d => d.Path == device);
         if (drive is null)
         {
-            return "No encuentro esa grabadora.";
+            return Loc.T("server.burn.noDrive");
         }
 
         drive = Refine(drive);
 
         if (!File.Exists(iso))
         {
-            return "No encuentro la imagen del disco.";
+            return Loc.T("server.burn.noImage");
         }
 
         return DiscBurner.CheckMedia(drive, new FileInfo(iso).Length);
@@ -104,7 +105,7 @@ public sealed class BurnService
 
     public async Task<BurnResult> BurnAsync(BurnStartParams p, Action<string, double> progress, CancellationToken ct)
     {
-        var found = _probe.List().FirstOrDefault(d => d.Path == p.Device) ?? throw new RpcException(-32602, "No encuentro esa grabadora.");
+        var found = _probe.List().FirstOrDefault(d => d.Path == p.Device) ?? throw RpcException.Say(-32602, "server.burn.noDrive");
         var dry = _forceDryRun || p.DryRun;
         if (!dry && Platform is { Available: false })
         {
@@ -114,7 +115,7 @@ public sealed class BurnService
         var tools = _tools();
         if (!dry && tools.Preferred is null)
         {
-            throw new RpcException(-32000, $"No hay ningún programa para grabar. Instala uno con: {Platform?.InstallHint ?? BurnTools.InstallHint}");
+            throw RpcException.Say(-32000, "server.burn.noProgram", ("install", Platform?.InstallHint ?? BurnTools.InstallHint));
         }
 
         var drive = dry ? found : Refine(found);
@@ -123,7 +124,7 @@ public sealed class BurnService
         {
             if (_current is not null)
             {
-                throw new RpcException(-32000, "Ya se está grabando un disco.");
+                throw RpcException.Say(-32000, "server.burn.busy");
             }
 
             _current = cts;
@@ -148,7 +149,7 @@ public sealed class BurnService
         catch (IOException ex)
         {
             // Typically the drive refusing to be read (tray open, medium not ready) after a good burn: never an «internal error».
-            throw new RpcException(-32000, "La grabadora no ha dejado leer el disco. Si la bandeja está abierta, ciérrala y comprueba que el disco está dentro; después vuelve a intentarlo.", new ErrorData(ErrorCatalog.Failed, ex.Message, null, null));
+            throw RpcException.SayWith(-32000, "server.burn.unreadable", new ErrorData(ErrorCatalog.Failed, ex.Message, null, null) { Localized = true });
         }
         finally
         {

@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Text.Json;
 using Muninn.Analysis.Music;
 using Muninn.Analysis.Runtime;
@@ -60,7 +61,7 @@ public sealed partial class AppMethods
         var wantOwn = p.Source is "own" or "any" && p.Songs is { Count: > 0 };
         if (!ClipTextEncoder.Available || !ModelLocator.HasModel("clip_vit_l14_image.onnx"))
         {
-            return new { available = false, reason = "Faltan los modelos de análisis de fotos.", mood = (object?)null, suggestions = Array.Empty<object>(), playlist = Array.Empty<object>(), chapters = Array.Empty<object>(), filmSeconds };
+            return new { available = false, reason = Loc.T("server.music.noModels"), mood = (object?)null, suggestions = Array.Empty<object>(), playlist = Array.Empty<object>(), chapters = Array.Empty<object>(), filmSeconds };
         }
 
         using var loader = new PhotoSignalLoader(_aiCache);

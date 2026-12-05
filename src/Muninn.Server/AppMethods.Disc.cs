@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -122,7 +123,7 @@ public sealed partial class AppMethods
         var warnings = new List<string>();
         if (!plan.Fits)
         {
-            warnings.Add(plan.Warning ?? $"No cabe en un {media.Name}. Quita alguna película.");
+            warnings.Add(plan.Warning ?? Loc.T("server.disc.noFit", ("media", media.Name)));
         }
         else
         {
@@ -133,31 +134,31 @@ public sealed partial class AppMethods
 
             if (format == DiscFormat.Bd && media.Key != "bd25")
             {
-                warnings.Add("Necesitarás un disco BD-50 (doble capa): no cabe en uno de 25 GB.");
+                warnings.Add(Loc.T("server.disc.needBd50Big"));
             }
             else if (format == DiscFormat.Uhd && media.Key == "bd50")
             {
-                warnings.Add("Necesitarás un disco BD-50 (doble capa).");
+                warnings.Add(Loc.T("server.disc.needBd50"));
             }
             else if (format == DiscFormat.Uhd && media.Key is "bd66" or "bd100")
             {
-                warnings.Add($"Es un disco {media.Name}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.");
+                warnings.Add(Loc.T("server.disc.bigPlayers", ("media", media.Name)));
             }
 
             if (format == DiscFormat.Dvd && media is { Key: "dvd9" })
             {
-                warnings.Add("Necesitarás un DVD de doble capa (DVD-9): no cabe en uno normal de 4,7 GB.");
+                warnings.Add(Loc.T("server.disc.needDvd9"));
             }
         }
 
         if (format == DiscFormat.Avchd)
         {
-            warnings.Add("AVCHD no tiene menús: el reproductor enseña su propia lista de películas.");
+            warnings.Add(Loc.T("server.disc.avchdNoMenus"));
         }
 
         if (sources.Count > 1 && format is DiscFormat.Bd or DiscFormat.Uhd)
         {
-            warnings.Add("Con varias películas, el disco incluye «Reproducir todo», que repite las primeras: ocupa más de lo que suman.");
+            warnings.Add(Loc.T("server.disc.playAllSize"));
         }
 
         return new
@@ -210,7 +211,7 @@ public sealed partial class AppMethods
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidOperationException)
         {
-            throw new RpcException(-32000, "Faltan las herramientas para crear discos: " + ex.Message);
+            throw RpcException.Say(-32000, "server.disc.toolsMissing", ("detail", ex.Message));
         }
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancellation);

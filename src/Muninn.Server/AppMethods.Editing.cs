@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -293,7 +294,7 @@ public sealed partial class AppMethods
         }
         catch (ArgumentException ex)
         {
-            throw new RpcException(-32602, ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? "La película no tiene escenas." : ex.Message);
+            throw ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? RpcException.Say(-32602, "server.film.noScenes") : new RpcException(-32602, ex.Message);
         }
 
         project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct).ConfigureAwait(false);
@@ -310,7 +311,7 @@ public sealed partial class AppMethods
             var theme = FilmThemes.Find(p.Theme);
             if (theme is null && !string.Equals(p.Theme, "none", StringComparison.Ordinal))
             {
-                throw new RpcException(-32602, $"No conozco el estilo «{p.Theme}».");
+                throw RpcException.Say(-32602, "server.theme.unknown", ("name", p.Theme));
             }
 
             start = theme is null ? FilmThemes.Clear(start) : FilmThemes.Apply(start, theme);

@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using System.Text;
 using Muninn.Analysis.Library;
@@ -136,7 +137,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<LibraryPathParams>();
         if (!Directory.Exists(p.Path))
         {
-            throw new RpcException(-32602, $"La carpeta no existe: {p.Path}");
+            throw RpcException.Say(-32602, "server.folder.notFound", ("path", p.Path));
         }
 
         var id = Library.AddFolder(p.Path);
@@ -274,7 +275,7 @@ public sealed partial class AppMethods
     private Task<object?> LibraryItem(RpcContext ctx)
     {
         var p = ctx.Get<LibraryIdParams>();
-        var detail = LibraryIfAny?.Detail(p.Id) ?? throw new RpcException(-32602, "Esa foto ya no está en la biblioteca.");
+        var detail = LibraryIfAny?.Detail(p.Id) ?? throw RpcException.Say(-32602, "server.library.photoGone");
         return Task.FromResult<object?>(new { item = detail });
     }
 
@@ -285,7 +286,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<LibraryRateParams>();
         if (p.Rating is < 0 or > 5)
         {
-            throw new RpcException(-32602, "Las estrellas van de 0 a 5.");
+            throw RpcException.Say(-32602, "server.library.stars");
         }
 
         return Task.FromResult<object?>(new { updated = Library.SetRating(p.Ids, p.Rating) });
@@ -329,12 +330,12 @@ public sealed partial class AppMethods
         var p = ctx.Get<LibraryAlbumCreateParams>();
         if (string.IsNullOrWhiteSpace(p.Name))
         {
-            throw new RpcException(-32602, "Ponle un nombre al álbum.");
+            throw RpcException.Say(-32602, "server.library.albumName");
         }
 
         if (p.Kind is not ("manual" or "smart"))
         {
-            throw new RpcException(-32602, "Un álbum es manual o inteligente.");
+            throw RpcException.Say(-32602, "server.library.albumKind");
         }
 
         var id = Library.CreateAlbum(p.Name, p.Kind, p.Filter, p.Ids);
@@ -364,9 +365,9 @@ public sealed partial class AppMethods
     private Task<object?> LibraryStage(RpcContext ctx)
     {
         var p = ctx.Get<LibraryStageParams>();
-        var store = LibraryIfAny ?? throw new RpcException(-32602, "La biblioteca está vacía.");
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
         List<LibraryRow> rows;
-        string name = p.Name ?? "Selección";
+        string name = p.Name ?? Loc.T("server.library.selection");
         if (p.Ids is { Count: > 0 })
         {
             var wanted = p.Ids.ToHashSet();
@@ -383,13 +384,13 @@ public sealed partial class AppMethods
         }
         else
         {
-            throw new RpcException(-32602, "Elige fotos, un álbum o un filtro.");
+            throw RpcException.Say(-32602, "server.library.chooseSource");
         }
 
         rows = rows.Where(r => File.Exists(r.Path)).ToList();
         if (rows.Count == 0)
         {
-            throw new RpcException(-32602, "No hay ninguna foto que se pueda usar.");
+            throw RpcException.Say(-32602, "server.library.noUsable");
         }
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
@@ -407,7 +408,7 @@ public sealed partial class AppMethods
         }
 
         var slug = sb.ToString().Trim(' ', '-', '.');
-        return slug.Length == 0 ? "Selección" : slug.Length > 60 ? slug[..60].TrimEnd() : slug;
+        return slug.Length == 0 ? Loc.T("server.library.selection") : slug.Length > 60 ? slug[..60].TrimEnd() : slug;
     }
 
     private static void RebuildStaging(string folder, IReadOnlyList<LibraryRow> rows)
@@ -464,7 +465,7 @@ public sealed partial class AppMethods
             {
                 if (!Path.IsPathRooted(p.Path))
                 {
-                    throw new RpcException(-32602, "Elige una carpeta completa, por ejemplo /home/tu-usuario/Imágenes/Muninn.");
+                    throw RpcException.Say(-32602, "server.library.fullPath");
                 }
 
                 Library.SetSetting("importDestination", Path.GetFullPath(p.Path));
@@ -519,7 +520,7 @@ public sealed partial class AppMethods
     private async Task<object?> ImportStart(RpcContext ctx)
     {
         var p = ctx.Get<ImportStartParams>();
-        var device = CameraImport.Detect().FirstOrDefault(d => d.Id == p.DeviceId) ?? throw new RpcException(-32602, "No encuentro ese dispositivo. ¿Sigue conectado?");
+        var device = CameraImport.Detect().FirstOrDefault(d => d.Id == p.DeviceId) ?? throw RpcException.Say(-32602, "server.import.deviceGone");
         var store = Library;
         var root = string.IsNullOrWhiteSpace(p.Destination) ? ImportRoot(store) : Path.GetFullPath(p.Destination);
         var folder = CameraImport.DatedFolder(root, DateTime.Now);
@@ -550,9 +551,7 @@ public sealed partial class AppMethods
         var devices = await ScannerSupport.ListAsync(ctx.Cancellation).ConfigureAwait(false);
         if (devices.Count == 0)
         {
-            throw new RpcException(-32000, ScannerSupport.Available
-                ? "No encuentro ningún escáner. Enciéndelo, conéctalo y vuelve a probar."
-                : "Este equipo no tiene SANE instalado. Instala el paquete «sane» (en Arch: sudo pacman -S sane) para usar el escáner.");
+            throw RpcException.Say(-32000, ScannerSupport.Available ? "server.scan.noScanner" : "server.scan.noSane");
         }
 
         var device = devices.FirstOrDefault(d => d.Id == p.Device) ?? devices[0];

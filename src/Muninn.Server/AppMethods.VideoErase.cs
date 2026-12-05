@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Diagnostics;
 using Muninn.Analysis.Erase;
 using Muninn.Analysis.Erase.Video;
@@ -60,7 +61,7 @@ public sealed partial class AppMethods
         var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
         if (usesModel && !Sam2Segmenter.ModelsInstalled)
         {
-            throw new RpcException(-32000, "Falta el modelo para elegir objetos con un clic en este equipo. Con el pincel se puede marcar a mano.");
+            throw RpcException.Say(-32000, "server.erase.selectModelMissing");
         }
 
         var watch = Stopwatch.StartNew();
@@ -105,13 +106,13 @@ public sealed partial class AppMethods
 
         if (!Sam2Segmenter.ModelsInstalled)
         {
-            throw new RpcException(-32000, "Falta el modelo SAM 2 para seguir el objeto en el vídeo.");
+            throw RpcException.Say(-32000, "server.videoErase.trackModelMissing");
         }
 
         var ops = VideoEraseResult.Active(new[] { p.Op with { Enabled = true } });
         if (ops.Count == 0)
         {
-            throw new RpcException(-32602, "Marca el objeto en algún fotograma y elige el tramo del vídeo.");
+            throw RpcException.Say(-32602, "server.videoErase.markObject");
         }
 
         var watch = Stopwatch.StartNew();
@@ -149,7 +150,7 @@ public sealed partial class AppMethods
             frames = masks.FrameCount,
             fps = Math.Round(masks.Fps, 3),
             coverage = new { mean = Math.Round(coverage.Mean, 4), peak = Math.Round(coverage.Peak, 4), largeShare = Math.Round(coverage.LargeShare, 3) },
-            warning = coverage.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+            warning = coverage.LargeShare >= 0.5 ? Loc.T("server.videoErase.noBackground") : null,
             samples,
             seconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
         };
@@ -170,13 +171,13 @@ public sealed partial class AppMethods
 
         if (!VideoErasePack.Installed)
         {
-            throw new RpcException(-32000, "Falta el paquete de borrado de vídeo (opcional, uso no comercial). Instálalo con tools/video-erase/setup.sh.");
+            throw RpcException.Say(-32000, "server.videoErase.packMissing");
         }
 
         var ops = VideoEraseResult.Active(p.Removals);
         if (ops.Count == 0)
         {
-            throw new RpcException(-32602, "No hay ningún borrado activo con el objeto marcado.");
+            throw RpcException.Say(-32602, "server.videoErase.noActive");
         }
 
         await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
@@ -189,7 +190,7 @@ public sealed partial class AppMethods
                 cached = outcome.Cached,
                 seconds = Math.Round(outcome.Seconds, 1),
                 videoSeconds = Math.Round(outcome.VideoSeconds, 2),
-                warning = outcome.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+                warning = outcome.LargeShare >= 0.5 ? Loc.T("server.videoErase.noBackground") : null,
             };
         }
         finally
@@ -207,6 +208,6 @@ public sealed partial class AppMethods
     internal static IEnumerable<CheckItem> OptionalVideoEraseChecks()
     {
         var pack = VideoErasePack.Installed;
-        yield return new CheckItem("video-erase", "Borrar objetos de un vídeo (ProPainter, uso no comercial)", false, pack, pack ? "Listo" : "No instalado.", pack ? null : "Opcional y solo para uso no comercial (licencia S-Lab 1.0). Ejecuta tools/video-erase/setup.sh (crea un entorno de Python con PyTorch y descarga ProPainter y sus pesos, unos 3 GB).");
+        yield return new CheckItem("video-erase", Loc.T("check.videoErase.label"), false, pack, pack ? Loc.T("check.ready") : Loc.T("check.notInstalled"), pack ? null : Loc.T("check.videoErase.hint"));
     }
 }

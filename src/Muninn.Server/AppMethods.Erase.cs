@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -65,7 +66,7 @@ public sealed partial class AppMethods
         var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
         if (usesModel && !Sam2Segmenter.ModelsInstalled)
         {
-            throw new RpcException(-32000, "Falta el modelo para elegir objetos con un clic en este equipo. Con el pincel se puede marcar a mano.");
+            throw RpcException.Say(-32000, "server.erase.selectModelMissing");
         }
 
         var watch = Stopwatch.StartNew();
@@ -140,7 +141,7 @@ public sealed partial class AppMethods
         var removals = ValidateRemovals(p.Source, p.Removals);
         if (PhotoErasers.Default is not { HighQualityAvailable: true })
         {
-            throw new RpcException(-32000, "Falta el modelo de calidad alta en este equipo. Está en Ajustes, en la comprobación del sistema.");
+            throw RpcException.Say(-32000, "server.erase.highModelMissing");
         }
 
         var count = Math.Clamp(p.Count ?? 3, 1, 6);
@@ -173,7 +174,7 @@ public sealed partial class AppMethods
 
         if (PhotoErasers.Default is not { Available: true })
         {
-            throw new RpcException(-32000, "Falta el modelo para borrar objetos en este equipo.");
+            throw RpcException.Say(-32000, "server.erase.modelMissing");
         }
 
         var removals = all.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.Mask.Length > 0).ToList();
@@ -212,18 +213,18 @@ public sealed partial class AppMethods
     internal static IEnumerable<CheckItem> OptionalMotionChecks()
     {
         var ready = Muninn.Analysis.Runtime.ModelLocator.HasModel(Muninn.Analysis.Video.RifeInterpolator.ModelFile);
-        yield return new CheckItem("motion-rife", "Cámara lenta y fotogramas con IA (RIFE)", false, ready, ready ? "Listo" : "Falta el modelo: la cámara lenta usa la fusión de fotogramas.", ready ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga rife_v425lite.onnx) o copia el fichero a la carpeta de modelos.");
+        yield return new CheckItem("motion-rife", Loc.T("check.rife.label"), false, ready, ready ? Loc.T("check.ready") : Loc.T("check.rife.none"), ready ? null : Loc.T("check.rife.hint"));
     }
 
     /// <summary>The optional models of "Borrar objetos" for the system check.</summary>
     internal static IEnumerable<CheckItem> OptionalEraseChecks()
     {
         var fill = LamaInpainter.ModelInstalled;
-        yield return new CheckItem("erase-fill", "Borrar objetos de una foto (LaMa)", false, fill, fill ? "Listo" : "Falta el modelo.", fill ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga lama_fp32.onnx) o copia el fichero a la carpeta de modelos.");
+        yield return new CheckItem("erase-fill", Loc.T("check.eraseFill.label"), false, fill, fill ? Loc.T("check.ready") : Loc.T("check.eraseFill.none"), fill ? null : Loc.T("check.eraseFill.hint"));
         var select = Sam2Segmenter.ModelsInstalled;
         var high = SdInpainter.ModelsInstalled;
-        yield return new CheckItem("erase-high", "Borrar objetos en calidad alta (Stable Diffusion)", false, high, high ? "Listo" : "Falta el modelo: se usa la calidad estándar.", high ? null : "Opcional (2 GB). Ejecuta MUNINN_ERASE_HQ=1 tools/export-models/setup_models.sh (descarga sd15-inpaint).");
-        yield return new CheckItem("erase-select", "Elegir objetos con un clic (SAM 2)", false, select, select ? "Listo" : "Falta el modelo: solo se puede marcar con el pincel.", select ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga sam2_small_encoder.onnx y sam2_small_decoder.onnx).");
+        yield return new CheckItem("erase-high", Loc.T("check.eraseHigh.label"), false, high, high ? Loc.T("check.ready") : Loc.T("check.eraseHigh.none"), high ? null : Loc.T("check.eraseHigh.hint"));
+        yield return new CheckItem("erase-select", Loc.T("check.eraseSelect.label"), false, select, select ? Loc.T("check.ready") : Loc.T("check.eraseSelect.none"), select ? null : Loc.T("check.eraseSelect.hint"));
     }
 
 }

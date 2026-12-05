@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -80,7 +81,7 @@ public sealed partial class AppMethods
 
     private static FaceRestorer Restorer()
     {
-        return PhotoRestorers.Default as FaceRestorer ?? throw new RpcException(-32000, "La restauración no está disponible en este equipo.");
+        return PhotoRestorers.Default as FaceRestorer ?? throw RpcException.Say(-32000, "server.looks.restoreUnavailable");
     }
 
     private static string FileKey(string path)
@@ -157,12 +158,12 @@ public sealed partial class AppMethods
         var painter = PhotoColorizers.Default;
         if (restoring && !Restorer().Available)
         {
-            throw new RpcException(-32000, "Falta el modelo de restauración de caras en este equipo.");
+            throw RpcException.Say(-32000, "server.looks.faceModelMissing");
         }
 
         if (p.Colorize && painter is not { Available: true })
         {
-            throw new RpcException(-32000, "Falta el modelo para colorear en este equipo.");
+            throw RpcException.Say(-32000, "server.looks.colourModelMissing");
         }
 
         if (!restoring && !p.Colorize)
@@ -264,7 +265,7 @@ public sealed partial class AppMethods
         var photos = film.Tracks.Visual.Where(c => c.Kind == ClipKind.Photo && (wanted is null || wanted.Contains(c.Id)) && File.Exists(c.Source)).ToList();
         if (photos.Count < 2)
         {
-            throw new RpcException(-32602, "Hacen falta al menos dos fotos para igualar los tonos.");
+            throw RpcException.Say(-32602, "server.looks.matchTwo");
         }
 
         var mode = p.Mode ?? (wanted is null ? ShotMatch.Neighbours : ShotMatch.Group);
@@ -310,7 +311,7 @@ public sealed partial class AppMethods
         }
         catch (FormatException ex)
         {
-            throw new RpcException(-32602, "Este fichero no es un LUT .cube válido: " + ex.Message);
+            throw RpcException.Say(-32602, "server.looks.badLut", ("detail", ex.Message));
         }
     }
 

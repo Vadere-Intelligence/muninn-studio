@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Core.Directing;
 using Muninn.Core.Model;
 
@@ -49,7 +50,7 @@ public sealed partial class AppMethods
         var theme = FilmThemes.Find(p.ThemeId);
         if (p.ThemeId is not null && theme is null)
         {
-            throw new RpcException(-32602, $"No conozco el estilo «{p.ThemeId}».");
+            throw RpcException.Say(-32602, "server.theme.unknown", ("name", p.ThemeId));
         }
 
         project = theme is null ? FilmThemes.Clear(project) : FilmThemes.Apply(project, theme);

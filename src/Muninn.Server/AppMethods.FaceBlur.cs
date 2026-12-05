@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Faces;
@@ -34,10 +35,10 @@ public sealed partial class AppMethods
     private static Clip FaceClip(Project project, string clipId)
     {
         var film = FirstFilm(project);
-        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == clipId) ?? throw new RpcException(-32602, "Esa escena no está en la película.");
+        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == clipId) ?? throw RpcException.Say(-32602, "server.scene.notInFilm");
         if (clip.Kind is not (ClipKind.Photo or ClipKind.Video))
         {
-            throw new RpcException(-32602, "Las caras se buscan en fotos y vídeos.");
+            throw RpcException.Say(-32602, "server.faces.photosVideos");
         }
 
         return clip;
@@ -149,7 +150,7 @@ public sealed partial class AppMethods
         RequireFile(clip.Source);
         if (p.Box.W < 0.01 || p.Box.H < 0.01 || p.Box.X < -0.01 || p.Box.Y < -0.01 || p.Box.X + p.Box.W > 1.01 || p.Box.Y + p.Box.H > 1.01)
         {
-            throw new RpcException(-32602, "La zona no está dentro de la imagen.");
+            throw RpcException.Say(-32602, "server.faces.areaOutside");
         }
 
         var spec = clip.FaceBlur ?? new FaceBlurSpec();

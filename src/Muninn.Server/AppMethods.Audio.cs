@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -119,17 +120,17 @@ public sealed partial class AppMethods
         var p = ctx.Get<SpeakParams>();
         if (string.IsNullOrWhiteSpace(p.Text))
         {
-            throw new RpcException(-32602, "Escribe lo que quieres que diga la voz.");
+            throw RpcException.Say(-32602, "server.audio.writeText");
         }
 
         if (p.Text.Length > 20000)
         {
-            throw new RpcException(-32602, "El texto es demasiado largo (máximo 20.000 caracteres).");
+            throw RpcException.Say(-32602, "server.audio.textTooLong");
         }
 
         if (Speech.Voices.Count == 0)
         {
-            throw new RpcException(-32000, "No hay ninguna voz instalada (tools/setup-audio.sh).");
+            throw RpcException.Say(-32000, "server.audio.noVoice");
         }
 
         var result = await Speech.SpeakAsync(p.Text, p.Voice, p.Speed, ctx.Cancellation).ConfigureAwait(false);
@@ -143,7 +144,7 @@ public sealed partial class AppMethods
         var film = FirstFilm(p.Project);
         if ((AudioTools.WhisperExecutable() is null && AudioTools.WhisperGpu() is null) || AudioTools.WhisperModels().Count == 0)
         {
-            throw new RpcException(-32000, "Falta whisper.cpp o su modelo (tools/setup-audio.sh).");
+            throw RpcException.Say(-32000, "server.audio.noWhisper");
         }
 
         var plan = PreviewBuilder.SourcePlan(film, p.Project.Output);
@@ -248,10 +249,10 @@ public sealed partial class AppMethods
     internal static IEnumerable<CheckItem> OptionalAudioChecks()
     {
         var voices = new PiperSynthesizer().Voices();
-        yield return new CheckItem("piper", "Voz en off por ordenador (Piper)", false, voices.Count > 0, voices.Count > 0 ? string.Join(", ", voices.Select(v => v.Name)) : "No instalada", voices.Count > 0 ? null : "Ejecuta tools/setup-audio.sh");
+        yield return new CheckItem("piper", Loc.T("check.piper.label"), false, voices.Count > 0, voices.Count > 0 ? string.Join(", ", voices.Select(v => v.Name)) : Loc.T("check.library.none"), voices.Count > 0 ? null : Loc.T("check.piper.hint"));
         var whisper = AudioTools.WhisperExecutable() is not null && AudioTools.WhisperModels().Count > 0;
-        yield return new CheckItem("whisper", "Subtítulos automáticos (Whisper)", false, whisper, whisper ? string.Join(", ", AudioTools.WhisperModels()) : "No instalado", whisper ? null : "Ejecuta tools/setup-audio.sh");
+        yield return new CheckItem("whisper", Loc.T("check.whisper.label"), false, whisper, whisper ? string.Join(", ", AudioTools.WhisperModels()) : Loc.T("check.notInstalledShort"), whisper ? null : Loc.T("check.piper.hint"));
         var library = new AudioLibrary();
-        yield return new CheckItem("audio-library", "Biblioteca de música y sonidos", false, library.Installed, library.Installed ? $"{library.Items().Count.ToString(CultureInfo.InvariantCulture)} elementos" : "No instalada", library.Installed ? null : "Ejecuta tools/setup-audio-library.sh");
+        yield return new CheckItem("audio-library", Loc.T("check.library.label"), false, library.Installed, library.Installed ? Loc.T("check.library.items", ("count", library.Items().Count)) : Loc.T("check.library.none"), library.Installed ? null : Loc.T("check.library.hint"));
     }
 }

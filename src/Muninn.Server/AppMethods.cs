@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -223,13 +224,13 @@ public sealed partial class AppMethods
     {
         return reason switch
         {
-            UnusableMediaException.Empty => "está vacío",
-            UnusableMediaException.AudioOnly => "solo tiene sonido: puedes añadirlo como canción",
-            UnusableMediaException.TooShort => "dura demasiado poco",
-            SkippedMedia.Missing => "ya no está en la carpeta",
-            SkippedMedia.UnreadableSong => "la canción está dañada o no se puede leer",
-            SkippedMedia.MissingSong => "no encuentro la canción",
-            _ => "está dañado o no es una foto ni un vídeo",
+            UnusableMediaException.Empty => Loc.T("server.skipped.empty"),
+            UnusableMediaException.AudioOnly => Loc.T("server.skipped.audioOnly"),
+            UnusableMediaException.TooShort => Loc.T("server.skipped.tooShort"),
+            SkippedMedia.Missing => Loc.T("server.skipped.missing"),
+            SkippedMedia.UnreadableSong => Loc.T("server.skipped.songUnreadable"),
+            SkippedMedia.MissingSong => Loc.T("server.skipped.songMissing"),
+            _ => Loc.T("server.skipped.unreadable"),
         };
     }
 
@@ -265,7 +266,7 @@ public sealed partial class AppMethods
             plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
             missing = MediaGuard.Missing(project),
             recoveredFrom = loaded.RecoveredFrom,
-            notice = loaded.RecoveredFrom is null ? null : "El proyecto estaba dañado y se ha abierto la última copia de seguridad. Revisa los últimos cambios.",
+            notice = loaded.RecoveredFrom is null ? null : Loc.T("server.project.recovered"),
         });
     }
 
@@ -580,7 +581,7 @@ public sealed partial class AppMethods
 
             if (!OutputFormats.IsAvailable(format))
             {
-                throw new RpcException(-32000, $"Este equipo no puede guardar en {format.Label}: falta un codificador de ffmpeg.");
+                throw RpcException.Say(-32000, "server.export.noEncoder", ("format", format.Label));
             }
 
             var target = p.Project.Output.WithResolution(p.Resolution);

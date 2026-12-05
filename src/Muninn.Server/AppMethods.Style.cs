@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Core.Looks;
 
 namespace Muninn.Server;
@@ -43,7 +44,7 @@ public sealed partial class AppMethods
 
         if (PhotoStylizers.Default is not { } stylizer || !stylizer.IsAvailable(p.Style))
         {
-            throw new RpcException(-32000, "Falta el modelo de este estilo en este equipo.");
+            throw RpcException.Say(-32000, "server.style.modelMissing");
         }
 
         var side = Math.Clamp(p.Side, MinStylePreviewSide, MaxStylePreviewSide);

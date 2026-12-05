@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Analysis.Places;
 using Muninn.Core.Directing;
 using Muninn.Core.Media;
@@ -25,7 +26,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<GpxImportParams>();
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32602, $"El archivo no existe: {p.Path}");
+            throw RpcException.Say(-32602, "server.file.notFound", ("path", p.Path));
         }
 
         GpxTrack track;

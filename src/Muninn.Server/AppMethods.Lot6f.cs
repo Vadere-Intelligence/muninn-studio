@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Faces;
@@ -226,12 +227,12 @@ public sealed partial class AppMethods
         var chosen = film.Tracks.Visual.Where(c => p.ClipIds.Contains(c.Id) && c.Kind == ClipKind.Photo).ToList();
         if (chosen.Count < 2)
         {
-            throw new RpcException(-32602, "Elige al menos dos fotos para unirlas.");
+            throw RpcException.Say(-32602, "server.panorama.twoPhotos");
         }
 
         if (!PanoramaStitcher.Available)
         {
-            throw new RpcException(-32000, "Falta OpenCV para unir panorámicas (carpeta stitch-env de las herramientas).");
+            throw RpcException.Say(-32000, "server.panorama.noOpenCv");
         }
 
         var dir = Path.Combine(_cacheDir, "panoramas");
@@ -250,7 +251,7 @@ public sealed partial class AppMethods
             var result = await PanoramaStitcher.StitchAsync(chosen.Select(c => c.Source).ToList(), partial, ctx.Cancellation).ConfigureAwait(false);
             if (!result.Ok)
             {
-                throw new RpcException(-32000, $"No he podido unirlas: {result.Error ?? "las fotos no encajan"}. Prueba con fotos que se solapen más.");
+                throw RpcException.Say(-32000, "server.panorama.failed", ("reason", result.Error ?? Loc.T("server.panorama.mismatch")));
             }
 
             File.Move(partial, output, overwrite: true);
@@ -269,7 +270,7 @@ public sealed partial class AppMethods
             Look = null,
             Locked = false,
             KenBurns = null,
-            Why = new List<string> { $"Panorámica de {chosen.Count} fotos: {names}" },
+            Why = new List<string> { Loc.T("server.panorama.why", ("count", chosen.Count), ("names", names)) },
         };
         var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { output }, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
         var framed = OutputReframer.ReframeClip(p.Project, pano, insights);
@@ -321,10 +322,10 @@ public sealed partial class AppMethods
     internal static IEnumerable<CheckItem> OptionalPhotoChecks()
     {
         var raw = RawDeveloper.Tool();
-        yield return new CheckItem("raw", "Fotos RAW de cámara (LibRaw)", false, raw is not null, raw is null ? "No se pueden abrir." : raw, raw is null ? "Opcional. Instala LibRaw: sudo pacman -S libraw (programa dcraw_emu)." : null);
+        yield return new CheckItem("raw", Loc.T("check.raw.label"), false, raw is not null, raw is null ? Loc.T("check.raw.none") : raw, raw is null ? Loc.T("check.raw.hint") : null);
         var search = Muninn.Analysis.Search.ClipTextEncoder.Available;
-        yield return new CheckItem("search-text", "Buscar fotos por lo que se ve", false, search, search ? "Listo" : "Solo palabras muy comunes.", search ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga el modelo de texto de CLIP).");
+        yield return new CheckItem("search-text", Loc.T("check.searchText.label"), false, search, search ? Loc.T("check.ready") : Loc.T("check.searchText.none"), search ? null : Loc.T("check.searchText.hint"));
         var pano = PanoramaStitcher.Available;
-        yield return new CheckItem("panorama", "Unir fotos en panorámica (OpenCV)", false, pano, pano ? "Listo" : "No instalado.", pano ? null : "Opcional. Crea el entorno: python -m venv ~/projects/photostory-tools/stitch-env && stitch-env/bin/pip install opencv-python-headless");
+        yield return new CheckItem("panorama", Loc.T("check.panorama.label"), false, pano, pano ? Loc.T("check.ready") : Loc.T("check.notInstalled"), pano ? null : Loc.T("check.panorama.hint"));
     }
 }

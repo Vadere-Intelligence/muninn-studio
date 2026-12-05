@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Muninn.Core.Model;
@@ -29,6 +30,21 @@ public sealed class RpcException : Exception
     public int Code { get; }
 
     public new object? Data { get; }
+
+    /// <summary>True when the message was written for people in the language in use (from the catalogue): the UI shows it as it is.</summary>
+    public bool Localized { get; init; }
+
+    /// <summary>An error whose message is the catalogue text <paramref name="key"/> in the current language.</summary>
+    public static RpcException Say(int code, string key, params (string Name, object? Value)[] args)
+    {
+        return new RpcException(code, Muninn.Core.Localization.Loc.T(key, args)) { Localized = true };
+    }
+
+    /// <summary>Like <see cref="Say"/>, with data attached to the error.</summary>
+    public static RpcException SayWith(int code, string key, object? data, params (string Name, object? Value)[] args)
+    {
+        return new RpcException(code, Muninn.Core.Localization.Loc.T(key, args), data) { Localized = true };
+    }
 }
 
 /// <summary>What a handler gets: its params, a way to send notifications and the cancellation token of the request.</summary>

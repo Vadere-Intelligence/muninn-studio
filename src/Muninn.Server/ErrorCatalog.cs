@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Muninn.Core.Localization;
 using Muninn.Core.Processing;
 
 namespace Muninn.Server;
 
 /// <summary>
-/// The stable error codes of the app server and what a person reads for each one (Spanish, plain words, no internal text).
+/// The stable error codes of the app server and what a person reads for each one (in the language in use, plain words, no internal text).
 /// An error reaches the client as <c>{ code, message, data: { code, detail?, file?, files?, logFile? } }</c>: <c>message</c> is the sentence for
 /// people, <c>data.code</c> the id the UI may branch on and <c>data.detail</c> the technical text (also written to the server log, «Ver detalles»).
 /// </summary>
@@ -37,52 +38,28 @@ public static partial class ErrorCatalog
     public const string Failed = "failed";
     public const string Internal = "internal";
 
-    private static readonly Dictionary<string, string> Messages = new(StringComparer.Ordinal)
+    private static readonly string[] Codes =
     {
-        [Cancelled] = "Cancelado.",
-        [UnreadableFile] = "No se puede leer «{name}»: puede que esté dañado o que no sea una foto ni un vídeo.",
-        [MissingFile] = "No encuentro «{name}». Puede que se haya movido o borrado.",
-        [MissingFiles] = "Faltan archivos de la película. Búscalos con «Buscar archivos».",
-        [MissingFolder] ="No encuentro la carpeta «{name}». Puede que se haya movido o borrado.",
-        [MissingSong] = "No encuentro la canción «{name}». Puede que se haya movido o borrado.",
-        [UnreadableSong] = "No se puede leer la canción «{name}»: puede que esté dañada.",
-        [NoMedia] = "En esa carpeta no hay fotos ni vídeos. Elige otra.",
-        [NoUsableMedia] = "No se ha podido usar ninguna foto ni vídeo de esa carpeta: todos están dañados o no se pueden leer.",
-        [NoSongs] = "Ninguna de las canciones se puede leer. Elige otras.",
-        [CannotWrite] = "Muninn no tiene permiso para escribir en «{name}». Elige otra carpeta.",
-        [DiskFull] = "No queda espacio en el disco. Libera espacio o elige otro disco.",
-        [NameTooLong] = "El nombre del archivo es demasiado largo. Elige uno más corto.",
-        [ProjectInvalid] = "«{name}» no es un proyecto de Muninn o está dañado.",
-        [ProjectMissing] = "No encuentro el proyecto «{name}». Puede que se haya movido o borrado.",
-        [ProjectLocked] = "Este proyecto ya está abierto en otra ventana de Muninn. Ciérralo allí para abrirlo aquí.",
-        [RenderBusy] = "Ya se está creando un vídeo. Espera a que termine.",
-        [DiscBusy] = "Ya se está creando un disco. Espera a que termine.",
-        [DiscBurningUnavailable] = "La grabación de discos aún no está disponible en este sistema. Puedes crear la imagen del disco y grabarla con otro programa.",
-        [DiscTooBig] = "Las películas no caben en el disco elegido. Elige un disco más grande o quita alguna película.",
-        [ProcessingFailed] = "No he podido procesar «{name}». Puede que el archivo esté dañado.",
-        [OutOfMemory] = "Se ha acabado la memoria. Cierra otros programas y prueba otra vez.",
-        [InvalidParams] = "Algo no ha ido bien dentro de Muninn. Prueba de nuevo.",
-        [Failed] = "No ha podido hacerse. Prueba de nuevo.",
-        [Internal] = "Algo ha fallado dentro de Muninn. Prueba de nuevo y, si sigue igual, mira los detalles.",
+        Cancelled, UnreadableFile, MissingFile, MissingFiles, MissingFolder, MissingSong, UnreadableSong, NoMedia, NoUsableMedia, NoSongs, CannotWrite, DiskFull, NameTooLong,
+        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, InvalidParams, Failed, Internal,
     };
 
-    /// <summary>Every code with its message template (for the docs and the tests).</summary>
-    public static IReadOnlyDictionary<string, string> All => Messages;
+    /// <summary>Every code with its message template in the current language (for the docs and the tests).</summary>
+    public static IReadOnlyDictionary<string, string> All => Codes.ToDictionary(c => c, c => Loc.T("errors." + c), StringComparer.Ordinal);
 
     /// <summary>The sentence for people of a code. <c>{name}</c> becomes the file or folder name (not the whole path).</summary>
     public static string Message(string code, string? file = null)
     {
-        var template = Messages.TryGetValue(code, out var t) ? t : Messages[Internal];
-        var name = string.IsNullOrEmpty(file) ? "el archivo" : DisplayName(file);
-        return template.Replace("{name}", name, StringComparison.Ordinal);
+        var name = string.IsNullOrEmpty(file) ? Loc.T("errors.default-file-name") : DisplayName(file);
+        return Loc.T("errors." + (Array.IndexOf(Codes, code) >= 0 ? code : Internal), ("name", name));
     }
 
     /// <summary>The sentence for one or several missing files.</summary>
     public static string MissingFilesMessage(IReadOnlyList<string> files)
     {
         return files.Count == 1
-            ? Message(MissingFile, files[0]) + " Búscalo con «Buscar archivos»."
-            : $"Faltan {files.Count} archivos de la película (por ejemplo «{DisplayName(files[0])}»). Búscalos con «Buscar archivos».";
+            ? Loc.T("errors.missing-file-find", ("name", DisplayName(files[0])))
+            : Loc.T("errors.missing-files-many", ("total", files.Count), ("name", DisplayName(files[0])));
     }
 
     /// <summary>A catalogue error to throw from a handler.</summary>
@@ -97,7 +74,7 @@ public static partial class ErrorCatalog
         var ex = Unwrap(exception);
         if (ex is RpcException rpc)
         {
-            return rpc.Data is ErrorData ? rpc : new RpcException(rpc.Code, rpc.Message, new ErrorData(rpc.Code == -32602 ? InvalidParams : Failed, null, null, null, rpc.Data));
+            return rpc.Data is ErrorData ? rpc : new RpcException(rpc.Code, rpc.Message, new ErrorData(rpc.Code == -32602 ? InvalidParams : Failed, null, null, null, rpc.Data) { Localized = rpc.Localized });
         }
 
         var detail = ex is ToolFailedException tool ? tool.Details : $"{ex.GetType().Name}: {ex.Message}";
@@ -233,6 +210,9 @@ public static partial class ErrorCatalog
 /// <summary>The <c>data</c> of an error reply. <paramref name="Extra"/> keeps whatever data a handler attached before the catalogue existed.</summary>
 public sealed record ErrorData(string Code, string? Detail, string? File, IReadOnlyList<string>? Files, object? Extra = null)
 {
+    /// <summary>True when <c>message</c> comes from the catalogue in the language in use: the UI shows it as it is, whatever the language.</summary>
+    public bool Localized { get; init; } = true;
+
     /// <summary>Where the technical details are (filled in by the dispatcher).</summary>
     public string? LogFile { get; init; }
 }

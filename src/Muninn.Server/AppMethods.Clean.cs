@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Core.Media;
 
 namespace Muninn.Server;
@@ -29,12 +30,12 @@ public sealed partial class AppMethods
         RequireFile(p.Path);
         if (p.Options is null || !p.Options.Any)
         {
-            throw new RpcException(-32602, "Elige qué quieres limpiar.");
+            throw RpcException.Say(-32602, "server.clean.choose");
         }
 
         if (!MediaCleaner.IsAudioFile(p.Path) && !MediaProbe.IsVideo(p.Path))
         {
-            throw new RpcException(-32602, "Elige un archivo de audio o de vídeo.");
+            throw RpcException.Say(-32602, "server.clean.chooseFile");
         }
 
         var progress = new DirectProgress<(string Stage, double Fraction)>(x => ctx.Notify("progress", new { requestId = ctx.Id, task = "clean", stage = x.Stage, done = (int)Math.Round(x.Fraction * 1000), total = 1000 }));

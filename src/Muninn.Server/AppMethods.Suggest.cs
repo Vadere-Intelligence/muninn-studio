@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Analysis.Captioning;
 using Muninn.Core.Directing;
 using Muninn.Core.Directing.Suggest;
@@ -147,6 +148,6 @@ public sealed partial class AppMethods
     internal static IEnumerable<CheckItem> OptionalSuggestChecks()
     {
         var ok = FlorenceCaptioner.Available;
-        yield return new CheckItem("captions", "Sugerir títulos a partir de lo que se ve (Florence-2)", false, ok, ok ? "Listo" : "Sin él los títulos se apoyan solo en el lugar, la fecha y las etiquetas.", ok ? null : "Opcional. Ejecuta tools/export-models/setup_models.sh florence (unos 1,1 GB).");
+        yield return new CheckItem("captions", Loc.T("check.captions.label"), false, ok, ok ? Loc.T("check.ready") : Loc.T("check.captions.none"), ok ? null : Loc.T("check.captions.hint"));
     }
 }

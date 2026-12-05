@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
@@ -68,7 +69,7 @@ public sealed partial class AppMethods
         }
         catch (FileNotFoundException ex)
         {
-            throw new RpcException(-32000, "Falta una foto o un vídeo de la película para dibujar el menú.", new { detail = ex.Message });
+            throw RpcException.SayWith(-32000, "server.output.menuMediaMissing", new { detail = ex.Message });
         }
     }
 
@@ -206,14 +207,14 @@ public sealed partial class AppMethods
         var fps = plan.Fps.Value;
         var scenes = plan.Clips.Where(c => c.Intro is null).ToList();
         var clip = scenes.FirstOrDefault(c => c.StartFrame / fps <= p.At && p.At < (c.StartFrame + c.Frames) / fps) ?? scenes.LastOrDefault()
-            ?? throw new RpcException(-32602, "La película no tiene escenas.");
+            ?? throw RpcException.Say(-32602, "server.film.noScenes");
         var fraction = Math.Clamp((p.At - (clip.StartFrame / fps)) / Math.Max(0.04, clip.Frames / fps), 0.02, 0.98);
         var dir = Path.Combine(_cacheDir, "frames-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
             var options = new RenderOptions { OutputPath = Path.Combine(dir, "unused.mp4"), CacheDir = _cacheDir, FilmId = film.Id, PreviewFrames = 1, PreviewDir = dir, PreviewClips = new[] { clip.Id }, PreviewFraction = fraction };
             var results = await RenderPipeline.RenderAsync(p.Project, options, _ => { }, ctx.Cancellation).ConfigureAwait(false);
-            var file = results[0].PreviewFiles.FirstOrDefault() ?? throw new RpcException(-32000, "No se ha podido dibujar el fotograma.");
+            var file = results[0].PreviewFiles.FirstOrDefault() ?? throw RpcException.Say(-32000, "server.frame.drawFailed");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(p.Out))!);
             if (p.Out.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             {

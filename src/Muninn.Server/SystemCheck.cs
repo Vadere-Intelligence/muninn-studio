@@ -1,4 +1,5 @@
 using Muninn.Analysis.Runtime;
+using Muninn.Core.Localization;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
 using Muninn.Disc;
@@ -57,35 +58,35 @@ public static class SystemCheck
         var encoder = Task.Run(() => probe.HardwareEncoder());
 
         var items = new List<CheckItem>();
-        items.Add(Command("ffmpeg", "Vídeo y sonido (ffmpeg)", true, "sudo pacman -S ffmpeg", ffmpeg.GetAwaiter().GetResult()));
-        items.Add(Command("ffprobe", "Lectura de fotos y vídeos (ffprobe)", true, "sudo pacman -S ffmpeg", ffprobe.GetAwaiter().GetResult()));
+        items.Add(Command("ffmpeg", T("ffmpeg.label"), true, "sudo pacman -S ffmpeg", ffmpeg.GetAwaiter().GetResult()));
+        items.Add(Command("ffprobe", T("ffprobe.label"), true, "sudo pacman -S ffmpeg", ffprobe.GetAwaiter().GetResult()));
 
         var rendererProblem = probe.RendererProblem();
-        items.Add(new CheckItem("renderer", "Dibujo de la película", true, rendererProblem is null, rendererProblem ?? "Listo", rendererProblem is null ? null : "Reinstala Muninn: falta una parte de la aplicación."));
+        items.Add(new CheckItem("renderer", T("renderer.label"), true, rendererProblem is null, rendererProblem ?? T("renderer.ready"), rendererProblem is null ? null : T("renderer.hint")));
 
         var missing = RequiredModels.Where(m => !probe.HasModel(m)).ToList();
         items.Add(new CheckItem(
             "models",
-            "Modelos de IA (fotos, caras, música)",
+            T("models.label"),
             true,
             missing.Count == 0,
-            missing.Count == 0 ? probe.ModelsDirectory : $"Faltan {missing.Count} de {RequiredModels.Length} en {probe.ModelsDirectory}: {string.Join(", ", missing)}",
-            missing.Count == 0 ? null : "Copia aquí la carpeta de modelos o indica su sitio con la variable MUNINN_MODELS. Cómo crearlos: tools/export-models/MODELS.md"));
+            missing.Count == 0 ? probe.ModelsDirectory : T("models.missing", ("missing", missing.Count), ("total", RequiredModels.Length), ("dir", probe.ModelsDirectory), ("names", string.Join(", ", missing))),
+            missing.Count == 0 ? null : T("models.hint")));
 
         var hardware = encoder.GetAwaiter().GetResult();
-        items.Add(new CheckItem("gpu-encode", "Tarjeta gráfica para exportar más rápido", false, hardware is not null, hardware is null ? "No hay; se usará el procesador, que tarda más." : hardware switch { "nvenc" => "NVIDIA (NVENC)", "qsv" => "Intel (Quick Sync)", "amf" => "AMD (AMF)", "videotoolbox" => "Apple (VideoToolbox)", _ => "Intel / AMD (VAAPI)" }, hardware is null ? "Opcional. Con una NVIDIA, instala los controladores propietarios." : null));
+        items.Add(new CheckItem("gpu-encode", T("gpuEncode.label"), false, hardware is not null, hardware is null ? T("gpuEncode.none") : hardware switch { "nvenc" => "NVIDIA (NVENC)", "qsv" => "Intel (Quick Sync)", "amf" => "AMD (AMF)", "videotoolbox" => "Apple (VideoToolbox)", _ => "Intel / AMD (VAAPI)" }, hardware is null ? T("gpuEncode.hint") : null));
         var cuda = probe.CudaLibrariesFound();
-        items.Add(new CheckItem("gpu-ai", "Tarjeta gráfica para la IA (CUDA)", false, cuda, cuda ? "Encontrada" : "No se han encontrado; el análisis irá por el procesador.", cuda ? null : "Opcional. Indica su carpeta con la variable MUNINN_CUDA_LIBS."));
+        items.Add(new CheckItem("gpu-ai", T("gpuAi.label"), false, cuda, cuda ? T("gpuAi.found") : T("gpuAi.none"), cuda ? null : T("gpuAi.hint")));
         var geo = probe.GeoNamesFound();
-        items.Add(new CheckItem("places", "Nombres de lugares sin conexión", false, geo, geo ? "Encontrados" : "Sin ellos la portada no pone el nombre del sitio.", geo ? null : "Opcional. Instálalos con tools/export-models/setup_models.sh o indica su carpeta con MUNINN_GEONAMES."));
-        items.Add(Command("heif-convert", "Fotos HEIC del iPhone (libheif)", false, "sudo pacman -S libheif", heif.GetAwaiter().GetResult()));
+        items.Add(new CheckItem("places", T("places.label"), false, geo, geo ? T("places.found") : T("places.none"), geo ? null : T("places.hint")));
+        items.Add(Command("heif-convert", T("heif.label"), false, "sudo pacman -S libheif", heif.GetAwaiter().GetResult()));
 
         var disc = probe.DiscToolsProblem();
-        items.Add(new CheckItem("disc-tools", "Crear discos Blu-ray", false, disc is null, disc ?? "Listo", disc is null ? null : "Opcional. Indica la carpeta de las herramientas con MUNINN_TOOLS (OpenBDAuth y tsMuxeR)."));
+        items.Add(new CheckItem("disc-tools", T("disc.label"), false, disc is null, disc ?? T("ready"), disc is null ? null : T("disc.hint")));
         var dvd = probe.DvdToolsFound();
-        items.Add(new CheckItem("dvd-tools", "Crear DVD con menús (dvdauthor)", false, dvd, dvd ? "Listo" : "No está instalado.", dvd ? null : "Opcional. " + Muninn.Disc.DvdTools.InstallHint));
+        items.Add(new CheckItem("dvd-tools", T("dvd.label"), false, dvd, dvd ? T("ready") : T("dvd.none"), dvd ? null : T("dvd.hint", ("hint", Muninn.Disc.DvdTools.InstallHint))));
         var burn = probe.BurnTools();
-        items.Add(new CheckItem("burn", "Grabar discos desde Muninn", false, burn.Preferred is not null, burn.Preferred is null ? "No hay programa de grabación." : burn.Preferred, burn.Preferred is null ? $"Opcional. Instala uno con: {BurnTools.InstallHint}" : null));
+        items.Add(new CheckItem("burn", T("burn.label"), false, burn.Preferred is not null, burn.Preferred is null ? T("burn.none") : burn.Preferred, burn.Preferred is null ? T("burn.hint", ("install", BurnTools.InstallHint)) : null));
         return items;
     }
 
@@ -94,9 +95,14 @@ public static class SystemCheck
         return items.Where(i => i.Required).All(i => i.Ok);
     }
 
+    private static string T(string key, params (string Name, object? Value)[] args)
+    {
+        return Loc.T("check." + key, args);
+    }
+
     private static CheckItem Command(string command, string label, bool required, string install, bool ok)
     {
-        return new CheckItem(command, label, required, ok, ok ? "Listo" : "No se encuentra", ok ? null : $"Instálalo con: {install}");
+        return new CheckItem(command, label, required, ok, ok ? T("ready") : T("notFound"), ok ? null : T("installWith", ("install", install)));
     }
 }
 

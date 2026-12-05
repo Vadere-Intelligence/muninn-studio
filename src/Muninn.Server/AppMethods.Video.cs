@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -38,7 +39,7 @@ public sealed partial class AppMethods
         var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == clipId);
         if (clip is null || clip.Kind != ClipKind.Video)
         {
-            throw new RpcException(-32602, "Elige una escena de vídeo.");
+            throw RpcException.Say(-32602, "server.video.chooseScene");
         }
 
         return clip;
@@ -75,7 +76,7 @@ public sealed partial class AppMethods
         var ext = Path.GetExtension(output).ToLowerInvariant();
         if (ext is not ".jpg" and not ".png")
         {
-            throw new RpcException(-32602, "La foto se guarda como .jpg o .png.");
+            throw RpcException.Say(-32602, "server.video.photoFormat");
         }
 
         if (!p.ForFilm || !File.Exists(output))

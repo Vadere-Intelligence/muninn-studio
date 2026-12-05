@@ -1,3 +1,4 @@
+using Muninn.Core.Localization;
 using Muninn.Core.Directing;
 
 namespace Muninn.Server;
@@ -45,11 +46,11 @@ public sealed partial class AppMethods
             var info = new FileInfo(p.Path);
             if (info.Length > UserShaders.MaxChars * 4)
             {
-                throw new RpcException(-32602, "El fichero es demasiado grande.");
+                throw RpcException.Say(-32602, "server.shader.tooBig");
             }
 
             var glsl = File.ReadAllText(p.Path);
-            var kind = UserShaders.DetectKind(glsl) ?? throw new RpcException(-32602, "No encuentro «vec4 transition(vec2 uv)» ni «vec4 effect(vec2 uv)» en el fichero.");
+            var kind = UserShaders.DetectKind(glsl) ?? throw RpcException.Say(-32602, "server.shader.noFunction");
             try
             {
                 return Task.FromResult<object?>(new { shader = UserShaders.Save(kind, UserShaders.LabelFor(glsl, p.Path), glsl) });
