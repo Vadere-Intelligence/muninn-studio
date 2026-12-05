@@ -28,6 +28,7 @@ public static class Program
         root.Subcommands.Add(ArtworkCommand.Build());
         root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(EraseCommand.Build());
+        root.Subcommands.Add(VideoEraseCommand.Build());
         foreach (var command in VideoCommand.Build())
         {
             root.Subcommands.Add(command);

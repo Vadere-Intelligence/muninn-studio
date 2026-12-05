@@ -65,6 +65,9 @@ public sealed record VideoEdit
     /// </summary>
     public List<SpeedKey>? Ramp { get; init; }
 
+    /// <summary>Objects removed from the picture (see <see cref="VideoEraseOp"/>); null or empty = none. Needs the optional video removal pack.</summary>
+    public List<VideoEraseOp>? Erase { get; init; }
+
     /// <summary>Shows the frame at the clip's in point for the whole scene (the sound is dropped). Speed, direction and stabilising are ignored.</summary>
     public bool Freeze { get; init; }
 

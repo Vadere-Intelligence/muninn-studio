@@ -58,7 +58,7 @@ public static class VideoNormalizer
         Directory.CreateDirectory(dir);
         var prep = await VideoFx.PrepareAsync(clip, cacheDir, cancellationToken).ConfigureAwait(false);
         var filter = BuildFilter(clip, output, prep);
-        var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}");
+        var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}{(prep.Erased is { } erasedSource ? "|" + erasedSource.Key : string.Empty)}");
         var file = System.IO.Path.Combine(dir, key + ".mp4");
         if (!File.Exists(file))
         {
@@ -74,7 +74,7 @@ public static class VideoNormalizer
                 try
                 {
                     var args = new List<string> { "-v", "error", "-y" };
-                    args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps));
+                    args.AddRange(VideoFx.InputArgs(clip, frames, output.Fps, prep));
                     args.AddRange(new[]
                     {
                         "-an", "-sn", "-vf", filter, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),

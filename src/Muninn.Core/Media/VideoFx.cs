@@ -10,7 +10,8 @@ namespace Muninn.Core.Media;
 /// <summary>What has to exist before a video clip can be normalised: whether the file is interlaced and the stabiliser's motion analysis.</summary>
 /// <param name="Interlaced">The source is flagged interlaced and the clip asks for it to be cleaned.</param>
 /// <param name="StabilizeFile">Motion analysis (vid.stab <c>.trf</c>) of the clip's part of the source, when it is stabilised.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile)
+/// <param name="Erased">The copy of the source without the removed objects, when the clip has removals that were run.</param>
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -482,9 +483,10 @@ public static class VideoFx
     }
 
     /// <summary>ffmpeg input options for the part of the source a clip uses (plus how long to read when the clip is edited).</summary>
-    public static List<string> InputArgs(Clip clip, int frames, Fps fps)
+    public static List<string> InputArgs(Clip clip, int frames, Fps fps, VideoPrep? prep = null)
     {
-        var args = new List<string> { "-ss", clip.In.ToString("F3", CultureInfo.InvariantCulture) };
+        var erased = prep?.Erased;
+        var args = new List<string> { "-ss", (erased is null ? clip.In : erased.Offset).ToString("F3", CultureInfo.InvariantCulture) };
         if (IsEdited(clip))
         {
             args.Add("-t");
@@ -492,7 +494,7 @@ public static class VideoFx
         }
 
         args.Add("-i");
-        args.Add(clip.Source);
+        args.Add(erased?.File ?? clip.Source);
         return args;
     }
 
@@ -580,6 +582,6 @@ public static class VideoFx
             }
         }
 
-        return new VideoPrep(interlaced, trf);
+        return new VideoPrep(interlaced, trf, VideoEraseResult.Find(clip, cacheDir));
     }
 }

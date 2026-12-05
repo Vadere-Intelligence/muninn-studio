@@ -1,0 +1,212 @@
+using System.Diagnostics;
+using Muninn.Analysis.Erase;
+using Muninn.Analysis.Erase.Video;
+using Muninn.Core.Media;
+using Muninn.Core.Model;
+
+namespace Muninn.Server;
+
+/// <param name="Time">Seconds into the source file.</param>
+public sealed record VideoEraseSelectParams(string Source, double Time, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null);
+
+/// <param name="Op">The removal to follow (its marked frames, start and end).</param>
+/// <param name="Samples">How many frames to send back with the followed mask drawn on them (default 6, at most 12).</param>
+public sealed record VideoEraseTrackParams(string Source, VideoEraseOp Op, int? Samples = null);
+
+/// <param name="Removals">All the removals of the clip; the ones that are switched on are filled together.</param>
+public sealed record VideoEraseRunParams(string Source, List<VideoEraseOp> Removals);
+
+/// <summary>Methods of "Borrar objetos del vídeo": the optional ProPainter pack, marking an object on a frame, following it and filling the hole (docs/APP_API.md).</summary>
+public sealed partial class AppMethods
+{
+    private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
+    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(new ProPainterRunner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
+
+    private void RegisterVideoErase(RpcDispatcher rpc)
+    {
+        rpc.Register("videoErase.info", VideoEraseInfo);
+        rpc.Register("videoErase.select", VideoEraseSelect);
+        rpc.Register("videoErase.propagate", VideoEraseTrack);
+        rpc.Register("videoErase.run", VideoEraseRun);
+    }
+
+    /// <summary><c>{ pack, select, device, licence, cached? }</c>: whether the ProPainter pack and SAM 2 are installed, the device PyTorch uses  and the licence line to show.</summary>
+    private static Task<object?> VideoEraseInfo(RpcContext ctx)
+    {
+        var pack = VideoErasePack.Installed;
+        return Task.FromResult<object?>(new
+        {
+            pack,
+            select = Sam2Segmenter.ModelsInstalled,
+            device = pack ? VideoErasePack.CachedDevice() : null,
+            licence = VideoErasePack.LicenceNote,
+            workWidth = VideoEraseSettings.WorkWidth,
+            largeCoverage = VideoEraseSettings.LargeCoverage,
+        });
+    }
+
+    /// <summary>
+    /// The object on one frame of the source for some clicks, a box and brush strokes, like <c>erase.select</c>: <c>{ width, height, mask, coverage, overlay, frame, seconds }</c>.
+    /// <c>frame</c> is the working-size picture of that moment as a data URL (the editor draws the overlay on it).
+    /// </summary>
+    private async Task<object?> VideoEraseSelect(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoEraseSelectParams>();
+        if (!File.Exists(p.Source))
+        {
+            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+        }
+
+        var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
+        if (usesModel && !Sam2Segmenter.ModelsInstalled)
+        {
+            throw new RpcException(-32000, "Falta el modelo para elegir objetos con un clic en este equipo. Con el pincel se puede marcar a mano.");
+        }
+
+        var watch = Stopwatch.StartNew();
+        var frame = await VideoEraser.ExtractFrameAsync(p.Source, p.Time, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var (mask, width, height) = await Task.Run(
+            () =>
+            {
+                if (usesModel)
+                {
+                    return Segmenter.Select(frame.Path, p.Points, p.Box, p.Strokes);
+                }
+
+                var plain = new byte[frame.Width * frame.Height];
+                Sam2Segmenter.ApplyStrokes(plain, frame.Width, frame.Height, p.Strokes);
+                return (plain, frame.Width, frame.Height);
+            },
+            ctx.Cancellation).ConfigureAwait(false);
+        return new
+        {
+            width,
+            height,
+            mask = MaskOps.Encode(mask),
+            coverage = Math.Round(MaskOps.Count(mask) / (double)mask.Length, 4),
+            overlay = OverlayDataUrl(mask, width, height),
+            frame = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(frame.Path, ctx.Cancellation).ConfigureAwait(false)),
+            seconds = Math.Round(watch.Elapsed.TotalSeconds, 2),
+        };
+    }
+
+    /// <summary>
+    /// Follows the object through the removal's frames: <c>{ frames, fps, coverage: { mean, peak, largeShare }, warning, samples: [{ t, overlay, frame }], seconds }</c>.
+    /// <c>warning</c> is set when the object covers a large part of the frame for most of the clip (nothing behind it to recover). Progress goes out as <c>progress</c>
+    /// notifications (task <c>videoErase</c>); cancelling the call stops it. The masks are cached, so <c>videoErase.run</c> does not follow the object again.
+    /// </summary>
+    private async Task<object?> VideoEraseTrack(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoEraseTrackParams>();
+        if (!File.Exists(p.Source))
+        {
+            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+        }
+
+        if (!Sam2Segmenter.ModelsInstalled)
+        {
+            throw new RpcException(-32000, "Falta el modelo SAM 2 para seguir el objeto en el vídeo.");
+        }
+
+        var ops = VideoEraseResult.Active(new[] { p.Op with { Enabled = true } });
+        if (ops.Count == 0)
+        {
+            throw new RpcException(-32602, "Marca el objeto en algún fotograma y elige el tramo del vídeo.");
+        }
+
+        var watch = Stopwatch.StartNew();
+        VideoMasks masks;
+        await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
+        try
+        {
+            masks = await Task.Run(() => VideoEraserInstance.Value.TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            VideoEraseGate.Release();
+        }
+
+        var coverage = masks.Coverage();
+        var range = VideoEraseResult.Range(ops)!.Value;
+        var samples = new List<object>();
+        var count = Math.Clamp(p.Samples ?? 6, 1, 12);
+        for (var s = 0; s < count; s++)
+        {
+            var index = count == 1 ? 0 : (int)Math.Round(s * (masks.FrameCount - 1) / (double)(count - 1));
+            var t = range.Start + (index / masks.Fps);
+            var frame = await VideoEraser.ExtractFrameAsync(p.Source, t, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+            samples.Add(new
+            {
+                t = Math.Round(t, 3),
+                overlay = OverlayDataUrl(masks.Frames[index], masks.Width, masks.Height),
+                frame = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(frame.Path, ctx.Cancellation).ConfigureAwait(false)),
+            });
+        }
+
+        NotifyVideoErase(ctx, new VideoEraseProgress("Listo", 1, 0));
+        return new
+        {
+            frames = masks.FrameCount,
+            fps = Math.Round(masks.Fps, 3),
+            coverage = new { mean = Math.Round(coverage.Mean, 4), peak = Math.Round(coverage.Peak, 4), largeShare = Math.Round(coverage.LargeShare, 3) },
+            warning = coverage.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+            samples,
+            seconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
+        };
+    }
+
+    /// <summary>
+    /// Fills the removals (all the switched-on ones of the clip together) and caches the cleaned file: <c>{ file, cached, seconds, videoSeconds, warning }</c>. Slow (tens of
+    /// seconds per second of video on a laptop GPU): progress goes out as <c>progress</c> notifications <c>{ task: "videoErase", stage, done, total: 1000, eta }</c>, and
+    /// cancelling the call stops the job and removes its temporary files. The preview and the export then read this file, so they match. -32000 without the pack.
+    /// </summary>
+    private async Task<object?> VideoEraseRun(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoEraseRunParams>();
+        if (!File.Exists(p.Source))
+        {
+            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+        }
+
+        if (!VideoErasePack.Installed)
+        {
+            throw new RpcException(-32000, "Falta el paquete de borrado de vídeo (opcional, uso no comercial). Instálalo con tools/video-erase/setup.sh.");
+        }
+
+        var ops = VideoEraseResult.Active(p.Removals);
+        if (ops.Count == 0)
+        {
+            throw new RpcException(-32602, "No hay ningún borrado activo con el objeto marcado.");
+        }
+
+        await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
+        try
+        {
+            var outcome = await Task.Run(() => VideoEraserInstance.Value.RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            return new
+            {
+                file = outcome.File,
+                cached = outcome.Cached,
+                seconds = Math.Round(outcome.Seconds, 1),
+                videoSeconds = Math.Round(outcome.VideoSeconds, 2),
+                warning = outcome.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+            };
+        }
+        finally
+        {
+            VideoEraseGate.Release();
+        }
+    }
+
+    private static void NotifyVideoErase(RpcContext ctx, VideoEraseProgress report)
+    {
+        ctx.Notify("progress", new { requestId = ctx.Id, task = "videoErase", stage = report.Stage, done = (int)Math.Round(report.Fraction * 1000), total = 1000, eta = report.EtaSeconds is { } eta ? Math.Round(eta) : (double?)null });
+    }
+
+    /// <summary>The optional video removal pack for the system check.</summary>
+    internal static IEnumerable<CheckItem> OptionalVideoEraseChecks()
+    {
+        var pack = VideoErasePack.Installed;
+        yield return new CheckItem("video-erase", "Borrar objetos de un vídeo (ProPainter, uso no comercial)", false, pack, pack ? "Listo" : "No instalado.", pack ? null : "Opcional y solo para uso no comercial (licencia S-Lab 1.0). Ejecuta tools/video-erase/setup.sh (crea un entorno de Python con PyTorch y descarga ProPainter y sus pesos, unos 3 GB).");
+    }
+}
