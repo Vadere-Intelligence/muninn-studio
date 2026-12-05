@@ -303,7 +303,7 @@ public sealed class LibraryAnalyzer : IDisposable
                     var cached = _options.UseCache ? _cache.TryGetVideo(hashes[f]) : null;
                     if (cached == null)
                     {
-                        cached = _videoAnalyzer.Analyze(f, hashes[f]);
+                        cached = _videoAnalyzer.Analyze(f, hashes[f], CancellationToken);
                         _cache.PutVideo(cached);
                     }
 

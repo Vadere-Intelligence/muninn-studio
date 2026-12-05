@@ -34,7 +34,8 @@ public sealed class VideoAnalyzer : IDisposable
 
     private sealed record Sample(double T, double Sharp, double Exposure, double Aesthetic, int Faces, bool GoodFace, string TopTag);
 
-    public VideoEntry Analyze(string path, string hash)
+    /// <param name="ct">Cancels all three passes: their ffmpeg processes are killed and the call ends with <see cref="OperationCanceledException"/>.</param>
+    public VideoEntry Analyze(string path, string hash, CancellationToken ct = default)
     {
         var info = MediaMetadata.ReadVideo(path);
         var entry = new VideoEntry
@@ -56,33 +57,69 @@ public sealed class VideoAnalyzer : IDisposable
 
         // The three passes read the file independently (separate ffmpeg processes), so they run side by side:
         // 1. motion: shots + shake, 3. audio: energy + speech, and (on this thread) 2. quality samples.
+        // One pass failing (or the caller cancelling) stops the other two; none outlives this call, so the voice detector is never used after it
+        // is disposed.
+        using var passes = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = passes.Token;
         var swMotion = System.Diagnostics.Stopwatch.StartNew();
         var motionTask = Task.Run(() =>
         {
-            var m = MotionPass(path);
+            var m = MotionPass(path, token);
             swMotion.Stop();
             return m;
-        });
+        }, token);
         var swAudio = System.Diagnostics.Stopwatch.StartNew();
         var audioTask = info.HasAudio
             ? Task.Run(() =>
             {
-                var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate);
+                var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate, ct: token);
+                token.ThrowIfCancellationRequested();
                 var energy = RmsPerHalfSecond(audio, SileroVad.SampleRate);
                 var speech = _vad.Speech(audio);
                 swAudio.Stop();
                 return (energy, speech);
-            })
+            }, token)
             : null;
 
         var swSamples = System.Diagnostics.Stopwatch.StartNew();
         var fps = Math.Min(2.0, MaxSamples / Math.Max(info.Duration, 1));
-        var samples = SamplePass(path, fps, info.Duration, entry);
+        List<Sample> samples;
+        try
+        {
+            samples = SamplePass(path, fps, info.Duration, entry, token);
+        }
+        catch
+        {
+            passes.Cancel();
+            WaitQuietly(motionTask);
+            if (audioTask is not null)
+            {
+                WaitQuietly(audioTask);
+            }
+
+            throw;
+        }
+
         swSamples.Stop();
         entry.MeanAesthetic = samples.Count > 0 ? Math.Round(samples.Average(s => s.Aesthetic), 2) : 0;
         entry.FacesSeen = samples.Sum(s => s.Faces);
 
-        var motion = motionTask.GetAwaiter().GetResult();
+        (List<double> histDiffs, List<double> jerk) motion;
+        try
+        {
+            motion = motionTask.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            passes.Cancel();
+            if (audioTask is not null)
+            {
+                WaitQuietly(audioTask);
+            }
+
+            throw;
+        }
+
         var shots = DetectShots(motion.histDiffs, MotionFps, info.Duration);
         entry.Shots = shots.Select(s => new ShotDto { Start = Math.Round(s.start, 2), End = Math.Round(s.end, 2) }).ToList();
 
@@ -99,7 +136,19 @@ public sealed class VideoAnalyzer : IDisposable
         return entry;
     }
 
-    private (List<double> histDiffs, List<double> jerk) MotionPass(string path)
+    private static void WaitQuietly(Task task)
+    {
+        try
+        {
+            task.Wait();
+        }
+        catch (Exception)
+        {
+            // the first failure is the one reported
+        }
+    }
+
+    private (List<double> histDiffs, List<double> jerk) MotionPass(string path, CancellationToken ct)
     {
         var diffs = new List<double> { 0 };
         var translations = new List<(int dx, int dy)> { (0, 0) };
@@ -121,7 +170,7 @@ public sealed class VideoAnalyzer : IDisposable
 
             prev = buf;
             prevGray = gray;
-        });
+        }, ct: ct);
 
         // jerk = magnitude of change of translation between consecutive frame pairs, as a fraction of frame width
         var jerk = new List<double> { 0 };
@@ -235,7 +284,7 @@ public sealed class VideoAnalyzer : IDisposable
         return shots;
     }
 
-    private List<Sample> SamplePass(string path, double fps, double duration, VideoEntry entry)
+    private List<Sample> SamplePass(string path, double fps, double duration, VideoEntry entry, CancellationToken ct)
     {
         var width = SampleWidth;
         var height = entry.Height > 0 && entry.Width > 0 ? (int)Math.Round(width * (double)entry.Height / entry.Width / 2) * 2 : 360;
@@ -290,9 +339,11 @@ public sealed class VideoAnalyzer : IDisposable
             pending.Add((i, buf));
             if (pending.Count >= chunk)
             {
+                ct.ThrowIfCancellationRequested();
                 Process();
             }
-        });
+        }, ct: ct);
+        ct.ThrowIfCancellationRequested();
         Process();
 
         var topTags = samples.Where(s => s.TopTag != string.Empty && !Selection.IsExcludeTag(s.TopTag))
