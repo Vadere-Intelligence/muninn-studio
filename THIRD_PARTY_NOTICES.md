@@ -52,6 +52,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | GFPGAN v1.4 | Apache-2.0 |
 | LaMa big-lama inpainting (advimman/lama; ONNX export by Carve/LaMa-ONNX), "Borrar objetos" | Apache-2.0 |
 | Stable Diffusion 1.5 inpainting (runwayml / CompVis / Stability AI weights; fp16 ONNX conversion by RanaLLC), "Borrar objetos" in high quality, optional download | CreativeML OpenRAIL-M (https://huggingface.co/spaces/CompVis/stable-diffusion-license): free use including commercial, with the use-based restrictions of the licence passed on to users; not bundled |
+| SAM 2 video predictor and the `sam2.1_hiera_tiny.pt` checkpoint (Meta; https://github.com/facebookresearch/sam2, pinned commit), optional part of the video removal pack: installed by `tools/video-erase/setup.sh` into the tools folder, never bundled; keeps the identity of the followed object across frames | Apache-2.0 |
 | SAM 2 Hiera-small (Meta; ONNX export by vietanhdev/segment-anything-2-onnx-models), "Borrar objetos" | Apache-2.0 |
 | DDColor tiny | Apache-2.0 (trained on ImageNet, research data) |
 | Fast neural style (ONNX model zoo) | BSD-3-Clause |
@@ -71,7 +72,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | dvdauthor, spumux | GPL-2.0 | |
 | xorriso / growisofs / cdrtools | GPL / CDDL | Linux disc burning |
 | OpenBDAuth | Apache-2.0 with the Commons Clause and an additional condition of its licensor | Blu-ray menu authoring. On Linux it is installed separately; the Windows and macOS installers bundle it in its own folder with its `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`. It always runs as a separate program and is never linked into Muninn. Its licence allows free redistribution but **forbids selling it, alone or bundled**: anyone who wants to sell a build of Muninn must remove OpenBDAuth from it. |
-| ProPainter (S-Lab, Nanyang Technological University; https://github.com/sczhou/ProPainter) | **S-Lab License 1.0: non-commercial use only** | "Borrar objetos del vídeo". **Optional pack the user installs with `tools/video-erase/setup.sh`; never bundled in the installers, never in this repository.** The script downloads the source at a pinned commit and its weights (checked by SHA256) into the tools folder and Muninn runs it as a separate Python process. The interface says «Uso no comercial» wherever the feature is offered. See `docs/VIDEO_ERASE.md`. |
+| ProPainter (S-Lab, Nanyang Technological University; https://github.com/sczhou/ProPainter) | **S-Lab License 1.0: non-commercial use only** | "Borrar objetos del vídeo". **Optional pack the user installs with `tools/video-erase/setup.sh`; never bundled in the installers, never in this repository.** The script downloads the source at a pinned commit and its weights (checked by SHA256) into the tools folder and Muninn runs it as a separate Python process. The interface says «Uso no comercial» only when the pack is installed, i.e. when ProPainter can actually be used (the clean-plate rebuild of static backgrounds and the SAM 2 tracker are permissive and do not need it). See `docs/VIDEO_ERASE.md`. |
 | PyTorch / torchvision (downloaded by the same script, inside its own virtual environment) | BSD-3-Clause | |
 
 ## Online services (opt-in only)

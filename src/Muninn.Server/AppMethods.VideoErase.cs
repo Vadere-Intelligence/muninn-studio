@@ -20,7 +20,7 @@ public sealed record VideoEraseRunParams(string Source, List<VideoEraseOp> Remov
 public sealed partial class AppMethods
 {
     private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
-    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(new ProPainterRunner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
+    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Installed ? new ProPainterRunner() : null, (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release));
 
     private void RegisterVideoErase(RpcDispatcher rpc)
     {
@@ -130,14 +130,33 @@ public sealed partial class AppMethods
         var range = VideoEraseResult.Range(ops)!.Value;
         var samples = new List<object>();
         var count = Math.Clamp(p.Samples ?? 6, 1, 12);
-        for (var s = 0; s < count; s++)
+        var picks = Enumerable.Range(0, count).Select(s => count == 1 ? 0 : (int)Math.Round(s * (masks.FrameCount - 1) / (double)(count - 1))).ToList();
+        // Where the identity check gave up following the object, the first frame of each stretch takes the place of the nearest sample, so the user sees it.
+        var flaggedFrames = masks.FlaggedFrames;
+        var starts = flaggedFrames.Where((f, i) => i == 0 || flaggedFrames[i - 1] != f - 1).ToList();
+        foreach (var start in starts.Take(count))
         {
-            var index = count == 1 ? 0 : (int)Math.Round(s * (masks.FrameCount - 1) / (double)(count - 1));
+            if (picks.Contains(start))
+            {
+                continue;
+            }
+
+            var nearest = picks.Select((v, i) => (v, i)).Where(x => !flaggedFrames.Contains(x.v)).OrderBy(x => Math.Abs(x.v - start)).FirstOrDefault();
+            if (nearest != default)
+            {
+                picks[nearest.i] = start;
+            }
+        }
+
+        picks.Sort();
+        foreach (var index in picks)
+        {
             var t = range.Start + (index / masks.Fps);
             var frame = await VideoEraser.ExtractFrameAsync(p.Source, t, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
             samples.Add(new
             {
                 t = Math.Round(t, 3),
+                flagged = masks.Flagged is not null && masks.Flagged[index],
                 overlay = OverlayDataUrl(masks.Frames[index], masks.Width, masks.Height),
                 frame = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(frame.Path, ctx.Cancellation).ConfigureAwait(false)),
             });
@@ -151,6 +170,8 @@ public sealed partial class AppMethods
             coverage = new { mean = Math.Round(coverage.Mean, 4), peak = Math.Round(coverage.Peak, 4), largeShare = Math.Round(coverage.LargeShare, 3) },
             warning = coverage.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
             samples,
+            flaggedFrames = flaggedFrames.Count,
+            flaggedFrom = flaggedFrames.Count > 0 ? Math.Round(range.Start + (flaggedFrames[0] / masks.Fps), 3) : (double?)null,
             seconds = Math.Round(watch.Elapsed.TotalSeconds, 1),
         };
     }
@@ -166,11 +187,6 @@ public sealed partial class AppMethods
         if (!File.Exists(p.Source))
         {
             throw new RpcException(-32602, $"The file does not exist: {p.Source}");
-        }
-
-        if (!VideoErasePack.Installed)
-        {
-            throw new RpcException(-32000, "Falta el paquete de borrado de vídeo (opcional, uso no comercial). Instálalo con tools/video-erase/setup.sh.");
         }
 
         var ops = VideoEraseResult.Active(p.Removals);
@@ -190,6 +206,7 @@ public sealed partial class AppMethods
                 seconds = Math.Round(outcome.Seconds, 1),
                 videoSeconds = Math.Round(outcome.VideoSeconds, 2),
                 warning = outcome.LargeShare >= 0.5 ? "No hay fondo que recuperar; puede no quedar natural." : null,
+                usedProPainter = outcome.UsedProPainter,
             };
         }
         finally

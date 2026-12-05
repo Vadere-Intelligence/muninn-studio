@@ -16,8 +16,11 @@ public sealed record VideoProbe(int Width, int Height, string FrameRate, double 
 public sealed record VideoEraseProgress(string Stage, double Fraction, double? EtaSeconds);
 
 /// <summary>The masks of a removal over the frames of its range, at the working size.</summary>
-public sealed record VideoMasks(int Width, int Height, double Fps, int FrameCount, byte[][] Frames)
+public sealed record VideoMasks(int Width, int Height, double Fps, int FrameCount, byte[][] Frames, bool[]? Flagged = null)
 {
+    /// <summary>Frames where the identity check gave up following the object (it looked like somebody else): their mask is empty.</summary>
+    public IReadOnlyList<int> FlaggedFrames => Flagged is null ? Array.Empty<int>() : Enumerable.Range(0, Flagged.Length).Where(i => Flagged[i]).ToList();
+
     /// <summary>Share of the frame the object covers: the average, and the share of the frames where it covers more than <see cref="VideoEraseSettings.LargeCoverage"/>.</summary>
     public (double Mean, double LargeShare, double Peak) Coverage()
     {
@@ -32,7 +35,7 @@ public sealed record VideoMasks(int Width, int Height, double Fps, int FrameCoun
     }
 }
 
-public sealed record VideoEraseOutcome(string File, bool Cached, double Seconds, double VideoSeconds, int FrameCount, int Chunks, double MeanCoverage, double LargeShare);
+public sealed record VideoEraseOutcome(string File, bool Cached, double Seconds, double VideoSeconds, int FrameCount, int Chunks, double MeanCoverage, double LargeShare, bool UsedProPainter = false);
 
 /// <summary>
 /// Removes objects from a video without flicker: follows them (<see cref="MaskTracker"/>), fills the holes in overlapping chunks at a working size with
@@ -42,18 +45,22 @@ public sealed record VideoEraseOutcome(string File, bool Cached, double Seconds,
 /// </summary>
 public sealed class VideoEraser
 {
+    /// <summary>Largest camera travel over the range (share of the frame width) for which the clean plate is trusted.</summary>
+    public const double StaticTravel = 0.03;
+
     public const int ChunkLength = 48;
     public const int ChunkOverlap = 8;
 
     private readonly int _chunkLength;
     private readonly int _chunkOverlap;
 
-    private readonly IVideoFillRunner _runner;
+    private readonly IVideoFillRunner? _runner;
     private readonly FrameSegmenter _segment;
     private readonly Action? _releaseSegmenter;
 
+    /// <param name="runner">The fill that follows motion (ProPainter), or null: then static backgrounds are rebuilt from other frames only and what no frame shows is smoothed over.</param>
     /// <param name="releaseSegmenter">Called when the object has been followed and before the fill starts, to give the graphics memory back.</param>
-    public VideoEraser(IVideoFillRunner runner, FrameSegmenter segment, Action? releaseSegmenter = null, int chunkLength = ChunkLength, int chunkOverlap = ChunkOverlap)
+    public VideoEraser(IVideoFillRunner? runner, FrameSegmenter segment, Action? releaseSegmenter = null, int chunkLength = ChunkLength, int chunkOverlap = ChunkOverlap)
     {
         _chunkLength = chunkLength;
         _chunkOverlap = chunkOverlap;
@@ -211,6 +218,7 @@ public sealed class VideoEraser
             var framesDir = await ExtractWorkFramesAsync(source, probe, range.Start, frames, w, h, dir, ct).ConfigureAwait(false);
             var paths = Enumerable.Range(0, frames).Select(i => System.IO.Path.Combine(framesDir, i.ToString("D5", CultureInfo.InvariantCulture) + ".jpg")).ToList();
             var union = new byte[frames][];
+            var flagged = new bool[frames];
             var watch = Stopwatch.StartNew();
             for (var o = 0; o < ops.Count; o++)
             {
@@ -219,14 +227,34 @@ public sealed class VideoEraser
                 var last = Math.Clamp(((int)Math.Round((op.End - range.Start) * probe.Fps)) - 1, first, frames - 1);
                 var keys = op.Keys.Select(k => (Frame: Math.Clamp((int)Math.Round((k.T - range.Start) * probe.Fps), first, last) - first, Mask: Fit(k, w, h))).ToList();
                 var slice = paths.GetRange(first, last - first + 1);
-                var tracked = MaskTracker.Track(
-                    slice,
-                    w,
-                    h,
-                    keys,
-                    _segment,
-                    (done, total) => progress?.Invoke(new VideoEraseProgress("Siguiendo el objeto", (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
-                    ct);
+                var keyFrames = keys.Select(k => k.Frame).ToList();
+                byte[][] tracked;
+                if (Sam2VideoTracker.Available)
+                {
+                    progress?.Invoke(new VideoEraseProgress("Siguiendo el objeto", o / (double)ops.Count, null));
+                    tracked = await Sam2VideoTracker.TrackAsync(slice, w, h, keys, System.IO.Path.Combine(dir, "sam2-" + o.ToString(CultureInfo.InvariantCulture)), ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    tracked = MaskTracker.Track(
+                        slice,
+                        w,
+                        h,
+                        keys,
+                        _segment,
+                        (done, total) => progress?.Invoke(new VideoEraseProgress("Siguiendo el objeto", (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
+                        ct);
+                }
+
+                // Whatever tracked it, never go on with a cut-out that looks like somebody else.
+                var sliceRef = slice;
+                var guard = IdentityGuard.Check(i => ReadRgb(sliceRef[i], w, h), tracked, w, h, keyFrames);
+                tracked = guard.Masks;
+                for (var i = 0; i < guard.Flagged.Length; i++)
+                {
+                    flagged[first + i] |= guard.Flagged[i];
+                }
+
                 for (var i = 0; i < tracked.Length; i++)
                 {
                     var target = union[first + i] ??= new byte[w * h];
@@ -242,7 +270,7 @@ public sealed class VideoEraser
                 union[i] ??= new byte[w * h];
             }
 
-            var masks = new VideoMasks(w, h, probe.Fps, frames, union);
+            var masks = new VideoMasks(w, h, probe.Fps, frames, union, flagged);
             MaskStore.Save(store, masks);
             return masks;
         }
@@ -291,32 +319,81 @@ public sealed class VideoEraser
                 var (w, h) = (masks.Width, masks.Height);
                 var framesDir = await ExtractWorkFramesAsync(source, probe, range.Start, frames, w, h, dir, token).ConfigureAwait(false);
                 var grow = ops.Max(o => o.Grow ?? VideoEraseSettings.DefaultGrow);
-                var grown = Grown(masks.Frames, w, h, grow);
+                var grown = MaskShaper.Grown(masks.Frames, w, h, grow);
                 var masked = grown.Select(m => MaskOps.Count(m) > 0).ToList();
-                var chunks = VideoChunks.Plan(frames, _chunkLength, _chunkOverlap);
-                var outputs = new string[chunks.Count][];
-                var fill = Stopwatch.StartNew();
-                var worked = 0;
-                var toDo = chunks.Count(c => VideoChunks.HasMask(c, masked));
-                for (var c = 0; c < chunks.Count; c++)
+
+                // 1. Rebuild the background from the other frames at the full size of the source.
+                progress?.Invoke(new VideoEraseProgress("Reconstruyendo el fondo", 0.2, null));
+                var rawPath = System.IO.Path.Combine(dir, "full.rgb");
+                await ExtractFullFramesAsync(source, probe, range.Start, frames, rawPath, token).ConfigureAwait(false);
+                using var store = new RawFrameStore(rawPath, probe.Width, probe.Height, frames);
+                var scale = probe.Width / (double)w;
+                var shift = (await MotionAsync(framesDir, grown, frames, w, h, token).ConfigureAwait(false)).Select(s => (X: s.X * scale, Y: s.Y * scale)).ToArray();
+                // Rebuilding from other frames is only trusted when the camera hardly moves: on a pan the people who walk along with it are in most of the frames at the same
+                // place relative to the picture and would be taken for background. Then the fill that follows motion does the whole hole (when it is not installed the plate is
+                // still the best there is).
+                var travel = shift.Length == 0 ? 0 : Math.Max(shift.Max(s => s.X) - shift.Min(s => s.X), shift.Max(s => s.Y) - shift.Min(s => s.Y));
+                var useSamples = _runner is null || travel <= StaticTravel * probe.Width;
+                if (Environment.GetEnvironmentVariable("MUNINN_DEBUG") == "1")
+                {
+                    Console.Error.WriteLine($"camera travel {travel:0.0}px of {probe.Width}; clean plate {(useSamples ? "on" : "off")}");
+                }
+
+                var plate = new CleanPlate(store, i => MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height), shift);
+                var plateDir = System.IO.Path.Combine(dir, "plate");
+                Directory.CreateDirectory(plateDir);
+                var unresolved = new byte[frames][];
+                var needsFill = new bool[frames];
+                for (var f = 0; f < frames; f++)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (!VideoChunks.HasMask(chunks[c], masked))
+                    if (masked[f] && plate.Fill(f, useSamples) is { } region)
                     {
-                        continue;
+                        unresolved[f] = _runner is null ? new byte[w * h] : UnresolvedMask(region, probe.Width, probe.Height, w, h);
+                        needsFill[f] = MaskOps.Count(unresolved[f]) > 0;
+                        if (!needsFill[f])
+                        {
+                            Array.Clear(unresolved[f] ?? Array.Empty<byte>());
+                        }
+
+                        PlateFile.Write(PlatePath(plateDir, f), region);
                     }
 
-                    progress?.Invoke(new VideoEraseProgress($"Rellenando el hueco ({worked + 1}/{toDo})", 0.2 + (0.65 * worked / Math.Max(1, toDo)), Eta(fill, worked / (double)Math.Max(1, toDo)) is { } eta ? eta + 20 : null));
-                    outputs[c] = await FillChunkAsync(dir, framesDir, chunks[c], c, grown, w, h, probe.Fps, token).ConfigureAwait(false);
-                    worked++;
+                    progress?.Invoke(new VideoEraseProgress("Reconstruyendo el fondo", 0.2 + (0.3 * (f + 1) / frames), null));
+                }
+
+                // 2. What no other frame shows, or what is next to moving background, goes to the fill that follows motion.
+                var chunks = VideoChunks.Plan(frames, _chunkLength, _chunkOverlap);
+                var outputs = new string[chunks.Count][];
+                var usedProPainter = false;
+                if (_runner is not null && needsFill.Any(x => x))
+                {
+                    var composites = System.IO.Path.Combine(dir, "composites");
+                    Directory.CreateDirectory(composites);
+                    var fill = Stopwatch.StartNew();
+                    var worked = 0;
+                    var toDo = chunks.Count(c => VideoChunks.HasMask(c, needsFill));
+                    for (var c = 0; c < chunks.Count; c++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!VideoChunks.HasMask(chunks[c], needsFill))
+                        {
+                            continue;
+                        }
+
+                        progress?.Invoke(new VideoEraseProgress($"Rellenando el hueco ({worked + 1}/{toDo})", 0.5 + (0.35 * worked / Math.Max(1, toDo)), Eta(fill, worked / (double)Math.Max(1, toDo)) is { } eta ? eta + 20 : null));
+                        outputs[c] = await FillChunkAsync(dir, composites, store, plateDir, chunks[c], c, unresolved, w, h, probe.Fps, token).ConfigureAwait(false);
+                        worked++;
+                        usedProPainter = true;
+                    }
                 }
 
                 progress?.Invoke(new VideoEraseProgress("Pegando el resultado y codificando", 0.86, null));
-                await PasteAndEncodeAsync(source, probe, range.Start, frames, chunks, outputs, grown, w, h, grow, partial, f => progress?.Invoke(new VideoEraseProgress("Pegando el resultado y codificando", 0.86 + (0.14 * f), null)), token).ConfigureAwait(false);
+                await PasteAndEncodeAsync(probe, source, range.Start, frames, store, plateDir, chunks, outputs, grown, unresolved, w, h, grow, partial, f => progress?.Invoke(new VideoEraseProgress("Pegando el resultado y codificando", 0.86 + (0.14 * f), null)), token).ConfigureAwait(false);
                 File.Move(partial, output, overwrite: true);
                 var coverage = masks.Coverage();
                 progress?.Invoke(new VideoEraseProgress("Listo", 1, 0));
-                return new VideoEraseOutcome(output, false, total.Elapsed.TotalSeconds, frames / probe.Fps, frames, chunks.Count, coverage.Mean, coverage.LargeShare);
+                return new VideoEraseOutcome(output, false, total.Elapsed.TotalSeconds, frames / probe.Fps, frames, chunks.Count, coverage.Mean, coverage.LargeShare, usedProPainter);
             }
             finally
             {
@@ -336,42 +413,77 @@ public sealed class VideoEraser
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The masks the fill uses: each frame's mask joined with its neighbours' (a moving limb leaves a blur and the follower lags a little) and then grown.
-    /// Frames without an object stay empty.
-    /// </summary>
-    public static byte[][] Grown(IReadOnlyList<byte[]> masks, int w, int h, double grow)
+    private static string PlatePath(string dir, int frame)
     {
-        var result = new byte[masks.Count][];
-        for (var i = 0; i < masks.Count; i++)
-        {
-            if (MaskOps.Count(masks[i]) == 0)
-            {
-                result[i] = masks[i];
-                continue;
-            }
-
-            var joined = (byte[])masks[i].Clone();
-            foreach (var j in new[] { i - 1, i + 1 })
-            {
-                if (j < 0 || j >= masks.Count)
-                {
-                    continue;
-                }
-
-                for (var p = 0; p < joined.Length; p++)
-                {
-                    joined[p] |= masks[j][p];
-                }
-            }
-
-            result[i] = MaskOps.Dilate(joined, w, h, grow);
-        }
-
-        return result;
+        return System.IO.Path.Combine(dir, frame.ToString("D5", CultureInfo.InvariantCulture) + ".plate");
     }
 
-    private async Task<string[]> FillChunkAsync(string dir, string framesDir, VideoChunk chunk, int index, byte[][] grown, int w, int h, double fps, CancellationToken ct)
+    /// <summary>Extracts every frame of the range at the full size of the source as raw RGB into one file (what <see cref="RawFrameStore"/> reads).</summary>
+    private static async Task ExtractFullFramesAsync(string source, VideoProbe probe, double start, int frames, string path, CancellationToken ct)
+    {
+        await ProcessRunner.RunCheckedAsync(
+            "ffmpeg",
+            new[] { "-v", "error", "-y", "-nostdin", "-ss", Sec(start), "-i", source, "-an", "-sn", "-vf", $"fps={probe.FrameRate}", "-frames:v", frames.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgb24", path },
+            cancellationToken: ct).ConfigureAwait(false);
+        var expected = (long)frames * probe.Width * probe.Height * 3;
+        if (new FileInfo(path).Length < expected)
+        {
+            throw new InvalidOperationException("El vídeo ha terminado antes de lo esperado.");
+        }
+    }
+
+    /// <summary>The camera motion of every frame in working pixels, found on grey copies of the working frames (the object's own pixels are ignored).</summary>
+    private static Task<(double X, double Y)[]> MotionAsync(string framesDir, byte[][] grown, int frames, int w, int h, CancellationToken ct)
+    {
+        return Task.Run(
+            () =>
+            {
+                var grey = new List<byte[]>(frames);
+                for (var i = 0; i < frames; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var rgb = ReadRgb(System.IO.Path.Combine(framesDir, i.ToString("D5", CultureInfo.InvariantCulture) + ".jpg"), w, h);
+                    var g = new byte[w * h];
+                    for (var p = 0; p < g.Length; p++)
+                    {
+                        g[p] = (byte)(((rgb[p * 3] * 77) + (rgb[(p * 3) + 1] * 150) + (rgb[(p * 3) + 2] * 29)) >> 8);
+                    }
+
+                    grey.Add(g);
+                }
+
+                // Moving people other than the removed one are outvoted by the static rest of the picture; the hole itself is excluded.
+                return GlobalMotion.Estimate(grey, grown, w, h);
+            },
+            ct);
+    }
+
+    /// <summary>The working-size mask of what the clean plate could not settle (status 0 or 2), grown a little so the fill that follows motion has room to blend.</summary>
+    private static byte[] UnresolvedMask(PlateRegion region, int fullW, int fullH, int w, int h)
+    {
+        var mask = new byte[w * h];
+        var sx = w / (double)fullW;
+        var sy = h / (double)fullH;
+        var count = 0;
+        for (var y = 0; y < region.Height; y++)
+        {
+            var wy = Math.Min(h - 1, (int)((region.Y0 + y) * sy));
+            for (var x = 0; x < region.Width; x++)
+            {
+                var st = region.Status[(y * region.Width) + x];
+                if (st is 0 or 2)
+                {
+                    mask[(wy * w) + Math.Min(w - 1, (int)((region.X0 + x) * sx))] = 1;
+                    count++;
+                }
+            }
+        }
+
+        // A few stray pixels are not worth a run of the slow fill: the plate's own diffusion covers them.
+        return count < 0.00005 * fullW * fullH ? new byte[w * h] : MaskOps.Dilate(mask, w, h, 3);
+    }
+
+    private async Task<string[]> FillChunkAsync(string dir, string composites, IFrameStore store, string plateDir, VideoChunk chunk, int index, byte[][] unresolved, int w, int h, double fps, CancellationToken ct)
     {
         var chunkDir = System.IO.Path.Combine(dir, $"chunk{index:D3}");
         var inFrames = System.IO.Path.Combine(chunkDir, "frames");
@@ -381,18 +493,48 @@ public sealed class VideoEraser
         Directory.CreateDirectory(inMasks);
         for (var i = 0; i < chunk.Length; i++)
         {
+            var f = chunk.Start + i;
             var name = i.ToString("D5", CultureInfo.InvariantCulture);
-            File.Copy(System.IO.Path.Combine(framesDir, (chunk.Start + i).ToString("D5", CultureInfo.InvariantCulture) + ".jpg"), System.IO.Path.Combine(inFrames, name + ".jpg"), overwrite: true);
-            WriteMask(System.IO.Path.Combine(inMasks, name + ".png"), grown[chunk.Start + i], w, h);
+            var composite = System.IO.Path.Combine(composites, f.ToString("D5", CultureInfo.InvariantCulture) + ".jpg");
+            if (!File.Exists(composite))
+            {
+                WriteComposite(composite, store, f, PlatePath(plateDir, f), w, h);
+            }
+
+            File.Copy(composite, System.IO.Path.Combine(inFrames, name + ".jpg"), overwrite: true);
+            WriteMask(System.IO.Path.Combine(inMasks, name + ".png"), unresolved[f] ?? new byte[w * h], w, h);
         }
 
-        var files = await _runner.FillAsync(inFrames, inMasks, outDir, chunk.Length, fps, ct).ConfigureAwait(false);
+        var files = await _runner!.FillAsync(inFrames, inMasks, outDir, chunk.Length, fps, ct).ConfigureAwait(false);
         if (files.Count != chunk.Length)
         {
             throw new InvalidOperationException($"El relleno ha devuelto {files.Count} fotogramas en vez de {chunk.Length}.");
         }
 
         return files.ToArray();
+    }
+
+    /// <summary>The frame with what the clean plate rebuilt already in place (the rest of the hole still holds the object), at the working size: the fill that follows motion sees a clean background around the part it has to invent.</summary>
+    private static void WriteComposite(string path, IFrameStore store, int frame, string platePath, int w, int h)
+    {
+        var rgb = (byte[])store.Read(frame).Clone();
+        if (File.Exists(platePath))
+        {
+            var region = PlateFile.Read(platePath);
+            for (var y = 0; y < region.Height; y++)
+            {
+                for (var x = 0; x < region.Width; x++)
+                {
+                    if (region.Status[(y * region.Width) + x] == 1)
+                    {
+                        Buffer.BlockCopy(region.Rgb, ((y * region.Width) + x) * 3, rgb, ((((region.Y0 + y) * store.Width) + region.X0 + x) * 3), 3);
+                    }
+                }
+            }
+        }
+
+        var small = new RgbImage(store.Width, store.Height, rgb).ResizeArea(w, h);
+        Muninn.Analysis.Enhance.FaceRestorer.SaveJpeg(small, path, 95);
     }
 
     private static void WriteMask(string path, byte[] mask, int w, int h)
@@ -469,52 +611,33 @@ public sealed class VideoEraser
         }
     }
 
-    private static async Task PasteAndEncodeAsync(string source, VideoProbe probe, double start, int frames, List<VideoChunk> chunks, string[][] outputs, byte[][] masks, int w, int h, double grow, string target, Action<double> progress, CancellationToken ct)
+    private static async Task PasteAndEncodeAsync(VideoProbe probe, string source, double start, int frames, IFrameStore store, string plateDir, List<VideoChunk> chunks, string[][] outputs, byte[][] masks, byte[][] unresolved, int w, int h, double grow, string target, Action<double> progress, CancellationToken ct)
     {
-        var decoder = Start("ffmpeg", new[] { "-v", "error", "-nostdin", "-ss", Sec(start), "-i", source, "-an", "-sn", "-vf", $"fps={probe.FrameRate}", "-frames:v", frames.ToString(CultureInfo.InvariantCulture), "-f", "rawvideo", "-pix_fmt", "rgb24", "-" }, redirectIn: false);
         var encoder = Start("ffmpeg", EncodeArguments(probe, source, start, frames / probe.Fps, probe.Width, probe.Height, target), redirectIn: true);
-        var decoderErr = decoder.StandardError.ReadToEndAsync(ct);
         var encoderErr = encoder.StandardError.ReadToEndAsync(ct);
-        using var registration = ct.Register(() =>
-        {
-            Kill(decoder);
-            Kill(encoder);
-        });
+        using var registration = ct.Register(() => Kill(encoder));
         try
         {
-            var frameBytes = probe.Width * probe.Height * 3;
-            var buffer = new byte[frameBytes];
             var feather = Math.Max(2.0, 0.75 * grow);
             var cache = new Dictionary<string, byte[]>();
-            var input = decoder.StandardOutput.BaseStream;
             var sink = encoder.StandardInput.BaseStream;
             for (var f = 0; f < frames; f++)
             {
                 ct.ThrowIfCancellationRequested();
-                var read = 0;
-                while (read < frameBytes)
+                var buffer = (byte[])store.Read(f).Clone();
+                if (MaskOps.Count(masks[f]) > 0 && File.Exists(PlatePath(plateDir, f)) && VideoPasteBack.Prepare(masks[f], w, h, feather) is { } prepared)
                 {
-                    var n = await input.ReadAsync(buffer.AsMemory(read, frameBytes - read), ct).ConfigureAwait(false);
-                    if (n == 0)
+                    var region = PlateFile.Read(PlatePath(plateDir, f));
+                    CleanPlate.Diffuse(region);
+                    if (outputs.Length > 0 && unresolved[f] is { } open && MaskOps.Count(open) > 0 && VideoChunks.Weights(chunks, f).Any(p => outputs[p.Chunk] is not null))
                     {
-                        break;
+                        VideoPasteBack.MergeMotionFill(region, store.Width, store.Height, BlendedFill(chunks, outputs, f, w, h, cache), open, w, h);
                     }
 
-                    read += n;
+                    VideoFinish.Compose(buffer, store.Width, store.Height, region, prepared, f * 7919);
                 }
 
-                if (read < frameBytes)
-                {
-                    throw new InvalidOperationException($"El vídeo ha terminado en el fotograma {f} de {frames}.");
-                }
-
-                if (MaskOps.Count(masks[f]) > 0 && VideoPasteBack.Prepare(masks[f], w, h, feather) is { } prepared)
-                {
-                    var filled = BlendedFill(chunks, outputs, f, w, h, cache);
-                    VideoPasteBack.Blend(buffer, probe.Width, probe.Height, filled, prepared);
-                }
-
-                await sink.WriteAsync(buffer.AsMemory(0, frameBytes), ct).ConfigureAwait(false);
+                await sink.WriteAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
                 if (f % 8 == 0)
                 {
                     progress(f / (double)frames);
@@ -530,11 +653,8 @@ public sealed class VideoEraser
         }
         finally
         {
-            Kill(decoder);
             Kill(encoder);
-            decoder.Dispose();
             encoder.Dispose();
-            _ = decoderErr;
         }
     }
 
@@ -629,7 +749,9 @@ public static class MaskStore
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         var partial = CacheFile.TempPath(path);
-        File.WriteAllLines(partial, new[] { $"{masks.Width} {masks.Height} {masks.Fps.ToString("0.####", CultureInfo.InvariantCulture)} {masks.FrameCount}" }.Concat(masks.Frames.Select(MaskOps.Encode)));
+        var lines = new[] { $"{masks.Width} {masks.Height} {masks.Fps.ToString("0.####", CultureInfo.InvariantCulture)} {masks.FrameCount}" }.Concat(masks.Frames.Select(MaskOps.Encode)).ToList();
+        lines.Add("flags " + string.Join(',', masks.FlaggedFrames));
+        File.WriteAllLines(partial, lines);
         File.Move(partial, path, overwrite: true);
     }
 
@@ -642,11 +764,20 @@ public static class MaskStore
 
         var lines = File.ReadAllLines(path);
         var head = lines.FirstOrDefault()?.Split(' ');
-        if (head is not { Length: 4 } || int.Parse(head[0], CultureInfo.InvariantCulture) != w || int.Parse(head[1], CultureInfo.InvariantCulture) != h || int.Parse(head[3], CultureInfo.InvariantCulture) != frames || lines.Length != frames + 1)
+        if (head is not { Length: 4 } || int.Parse(head[0], CultureInfo.InvariantCulture) != w || int.Parse(head[1], CultureInfo.InvariantCulture) != h || int.Parse(head[3], CultureInfo.InvariantCulture) != frames || lines.Length < frames + 1)
         {
             return null;
         }
 
-        return new VideoMasks(w, h, fps, frames, lines.Skip(1).Select(l => MaskOps.Decode(l, w, h)).ToArray());
+        var flagged = new bool[frames];
+        if (lines.Length > frames + 1 && lines[frames + 1].StartsWith("flags", StringComparison.Ordinal))
+        {
+            foreach (var part in lines[frames + 1][5..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                flagged[int.Parse(part, CultureInfo.InvariantCulture)] = true;
+            }
+        }
+
+        return new VideoMasks(w, h, fps, frames, lines.Skip(1).Take(frames).Select(l => MaskOps.Decode(l, w, h)).ToArray(), flagged);
     }
 }

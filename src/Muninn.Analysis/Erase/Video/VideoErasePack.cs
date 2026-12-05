@@ -39,6 +39,19 @@ public static class VideoErasePack
         return System.IO.Path.Combine(SourceDirectory(), "inference_propainter.py");
     }
 
+    /// <summary>The SAM 2 video tracker script copied into the pack by <c>setup.sh</c>.</summary>
+    public static string Sam2Script()
+    {
+        return System.IO.Path.Combine(Root(), "sam2_track.py");
+    }
+
+    public const string Sam2CheckpointName = "sam2.1_hiera_tiny.pt";
+
+    public static string Sam2Checkpoint()
+    {
+        return System.IO.Path.Combine(Root(), "models", Sam2CheckpointName);
+    }
+
     public static readonly string[] WeightFiles = { "ProPainter.pth", "raft-things.pth", "recurrent_flow_completion.pth" };
 
     public static bool Installed => Python() is not null && File.Exists(Script()) && WeightFiles.All(f => File.Exists(System.IO.Path.Combine(SourceDirectory(), "weights", f)));
