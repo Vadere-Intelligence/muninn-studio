@@ -422,5 +422,7 @@
   "inspector.look.smallPhotoMissing": "This photo is small ({width}×{height}) for the size of the film. The AI model is missing on this computer.",
   "inspector.look.always": "Always",
   "inspector.look.never": "Never",
-  "inspector.look.removeAll": "Remove the whole look"
+  "inspector.look.removeAll": "Remove the whole look",
+  "inspector.look.retouch": "Retouch",
+  "inspector.look.retouchHint": "Smooth portraits and heal blemishes, dust or stray wires. The original is never touched."
 }

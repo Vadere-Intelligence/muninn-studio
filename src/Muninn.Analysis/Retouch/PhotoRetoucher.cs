@@ -70,6 +70,9 @@ public sealed class PhotoRetoucher : IPhotoRetoucher
             ct);
     }
 
+    /// <summary>Faces YuNet finds in a picture (the detector is shared with the portrait step).</summary>
+    public List<Faces.DetectedFace> DetectFaces(RgbImage image) => Faces().Detect(image);
+
     private bool LamaWanted() => _inpainter is not null || (_lamaOnDemand && LamaInpainter.ModelInstalled);
 
     private IInpainter? Inpainter()

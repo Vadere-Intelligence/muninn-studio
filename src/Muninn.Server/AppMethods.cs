@@ -109,6 +109,7 @@ public sealed partial class AppMethods
         RegisterEditing(rpc);
         RegisterLooks(rpc);
         RegisterErase(rpc);
+        RegisterRetouch(rpc);
         RegisterVideoErase(rpc);
         RegisterStyle(rpc);
         RegisterLot6f(rpc);

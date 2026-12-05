@@ -422,5 +422,7 @@
   "inspector.look.smallPhotoMissing": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. Falta el modelo de IA en este equipo.",
   "inspector.look.always": "Siempre",
   "inspector.look.never": "Nunca",
-  "inspector.look.removeAll": "Quitar todo el aspecto"
+  "inspector.look.removeAll": "Quitar todo el aspecto",
+  "inspector.look.retouch": "Retoque",
+  "inspector.look.retouchHint": "Suaviza retratos y corrige imperfecciones, polvo o cables sueltos. El original no se toca."
 }

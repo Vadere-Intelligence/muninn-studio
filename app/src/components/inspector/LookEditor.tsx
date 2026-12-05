@@ -13,6 +13,7 @@ import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePa
 import { FxPicker } from '@/components/inspector/FxPicker';
 import { Section } from '@/components/inspector/parts';
 import { EraseEditor } from '@/components/inspector/EraseEditor';
+import { RetouchPanel } from '@/components/inspector/RetouchPanel';
 import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
@@ -595,6 +596,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.erase')} hint={t('inspector.look.eraseHint')} open={fold.erase} onOpenChange={toggleFold('erase')} badge={(draft?.erase?.length ?? 0) > 0}>
           <EraseEditor source={source} ops={draft?.erase ?? []} onChange={(erase) => commit({ erase })} />
+        </Fold>
+      ) : null}
+
+      {showMore && !video && scope === 'clip' && source ? (
+        <Fold title={t('inspector.look.retouch')} hint={t('inspector.look.retouchHint')} open={fold.retouch} onOpenChange={toggleFold('retouch')} badge={(draft?.spots?.length ?? 0) > 0 || draft?.portrait?.enabled === true}>
+          <RetouchPanel source={source} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
         </Fold>
       ) : null}
 
