@@ -171,9 +171,9 @@ public sealed partial class AppMethods
             var (from, seconds) = FaceBlurWorkflow.SourceRange(clip);
             var start = Math.Clamp(p.At, from, from + seconds);
             const double fps = 20;
-            var frames = await FrameReader.ReadAsync(clip.Source, from, seconds, fps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation).ConfigureAwait(false);
             var index = (int)Math.Round((start - from) * fps);
-            var result = await Task.Run(() => ObjectTracker.Track(frames, index, (p.Box.X, p.Box.Y, p.Box.W, p.Box.H), fps, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            // tracked while the video is read: a five-minute scene never sits in memory whole
+            var (result, _) = await ObjectTracker.TrackVideoAsync(clip.Source, from, seconds, fps, clip.SourceWidth, clip.SourceHeight, index, (p.Box.X, p.Box.Y, p.Box.W, p.Box.H), ctx.Cancellation).ConfigureAwait(false);
             var lostAt = result.LostAt is { } lost ? from + lost : double.PositiveInfinity;
             foreach (var k in result.Keyframes)
             {
