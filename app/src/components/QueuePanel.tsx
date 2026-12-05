@@ -6,19 +6,21 @@ import { Progress } from '@/components/ui/progress';
 import { Tip } from '@/components/ui/tooltip';
 import { PowerOption } from '@/components/PowerOption';
 import { durationText, totalEstimate, type TimeEstimate } from '@/lib/estimate';
+import { t, useT } from '@/lib/i18n';
 import { useJobs } from '@/lib/jobs';
 import { activeCount, isFinished, type QueueJob } from '@/lib/queue';
 import { cn } from '@/lib/utils';
 
 /** Header button with the number of jobs waiting or running. */
 export function QueueButton({ iconOnly = false }: { iconOnly?: boolean }): React.JSX.Element {
+  const { t } = useT();
   const { queue, setPanelOpen } = useJobs();
   const count = activeCount(queue);
   return (
-    <Tip label="Los vídeos, discos y limpiezas que esperan su turno">
-      <Button variant="outline" size={iconOnly ? 'icon' : 'default'} aria-label={count > 0 ? `Cola, ${String(count)} pendientes` : 'Cola'} className="relative" onClick={() => setPanelOpen(true)}>
+    <Tip label={t('export.queue.button.tip')}>
+      <Button variant="outline" size={iconOnly ? 'icon' : 'default'} aria-label={count > 0 ? t('export.queue.button.labelPending', { count }) : t('export.queue.button.label')} className="relative" onClick={() => setPanelOpen(true)}>
         <ListTodo />
-        {iconOnly ? null : 'Cola'}
+        {iconOnly ? null : t('export.queue.button.label')}
         {count > 0 ? (
           <span data-testid="queue-count" className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold leading-none text-accent-foreground tabular">
             {count}
@@ -29,16 +31,12 @@ export function QueueButton({ iconOnly = false }: { iconOnly?: boolean }): React
   );
 }
 
-const STATE_TEXT: Record<QueueJob['state'], string> = {
-  pending: 'Esperando',
-  running: 'Trabajando',
-  done: 'Hecho',
-  failed: 'No ha podido hacerse',
-  cancelled: 'Cancelado',
-  interrupted: 'Interrumpido',
-};
+function stateText(state: QueueJob['state']): string {
+  return t(`export.queue.state.${state}`);
+}
 
 function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last: number; eta: TimeEstimate }): React.JSX.Element {
+  const { t } = useT();
   const { move, remove, retry, cancelRunning } = useJobs();
   const pending = job.state === 'pending';
   const left = job.state === 'running' ? Math.max(0, eta.seconds * (1 - job.progress)) : eta.seconds;
@@ -53,40 +51,40 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
           <span className="block truncate text-xs text-muted-foreground">{job.detail}</span>
         </span>
         <span className={cn('shrink-0 text-xs tabular', job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted' ? 'text-destructive' : 'text-muted-foreground')}>
-          {job.state === 'pending' || job.state === 'running' ? `${STATE_TEXT[job.state]} · ${eta.approx ? 'aprox. ' : ''}${durationText(left)}` : job.state === 'done' && job.seconds ? `Hecho en ${durationText(job.seconds)}` : STATE_TEXT[job.state]}
+          {job.state === 'pending' || job.state === 'running' ? t(eta.approx ? 'export.queue.statusEtaApprox' : 'export.queue.statusEta', { state: stateText(job.state), time: durationText(left) }) : job.state === 'done' && job.seconds ? t('export.queue.doneIn', { time: durationText(job.seconds) }) : stateText(job.state)}
         </span>
         {pending ? (
           <>
-            <button type="button" aria-label={`Subir ${job.title}`} disabled={index === 0} onClick={() => move(job.id, -1)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30">
+            <button type="button" aria-label={t('export.queue.moveUp', { title: job.title })} disabled={index === 0} onClick={() => move(job.id, -1)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30">
               <ArrowUp className="size-3.5" />
             </button>
-            <button type="button" aria-label={`Bajar ${job.title}`} disabled={index === last} onClick={() => move(job.id, 1)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30">
+            <button type="button" aria-label={t('export.queue.moveDown', { title: job.title })} disabled={index === last} onClick={() => move(job.id, 1)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30">
               <ArrowDown className="size-3.5" />
             </button>
           </>
         ) : null}
         {job.state === 'running' ? (
           <Button variant="ghost" className="h-8 px-3" onClick={cancelRunning}>
-            Cancelar
+            {t('common.cancel')}
           </Button>
         ) : null}
         {job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted' ? (
-          <button type="button" aria-label={`Volver a intentar ${job.title}`} onClick={() => retry(job.id)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
+          <button type="button" aria-label={t('export.queue.retry', { title: job.title })} onClick={() => retry(job.id)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
             <RotateCcw className="size-3.5" />
           </button>
         ) : null}
         {job.state === 'done' && job.output ? (
-          <button type="button" aria-label={`Mostrar ${job.title} en la carpeta`} onClick={() => window.muninn.showInFolder(job.output!)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
+          <button type="button" aria-label={t('export.queue.showInFolder', { title: job.title })} onClick={() => window.muninn.showInFolder(job.output!)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
             <FolderOpen className="size-3.5" />
           </button>
         ) : null}
         {job.state !== 'running' ? (
-          <button type="button" aria-label={`Quitar ${job.title}`} onClick={() => remove(job.id)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-destructive">
+          <button type="button" aria-label={t('export.queue.removeJob', { title: job.title })} onClick={() => remove(job.id)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-destructive">
             <X className="size-3.5" />
           </button>
         ) : null}
       </div>
-      {job.state === 'running' ? <Progress className="mt-2" value={job.progress} label={`Progreso de ${job.title}`} /> : null}
+      {job.state === 'running' ? <Progress className="mt-2" value={job.progress} label={t('export.queue.progressOf', { title: job.title })} /> : null}
       {job.error && job.state !== 'running' ? <p className="mt-1.5 select-text pl-7 text-xs text-destructive">{job.error}</p> : null}
     </li>
   );
@@ -94,6 +92,7 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
 
 /** The queue: what is waiting, running and done, with the time each takes and the total. */
 export function QueuePanel(): React.JSX.Element {
+  const { t } = useT();
   const { queue, panelOpen, setPanelOpen, pause, resume, clearFinished, estimate, setCleanOpen } = useJobs();
   const etas = queue.jobs.map((j) => estimate(j.input));
   const open = queue.jobs.filter((j) => !isFinished(j));
@@ -103,12 +102,12 @@ export function QueuePanel(): React.JSX.Element {
   const finished = queue.jobs.some(isFinished);
   return (
     <Dialog open={panelOpen} onOpenChange={setPanelOpen}>
-      <DialogContent title="Cola de trabajos" description="Se hacen de uno en uno. Puedes seguir con tu película mientras tanto." bodyClassName="flex min-h-0 flex-1 flex-col" className="flex h-[min(640px,calc(100vh-48px))] w-[min(640px,calc(100vw-48px))] flex-col" data-testid="queue-panel">
+      <DialogContent title={t('export.queue.panel.title')} description={t('export.queue.panel.description')} bodyClassName="flex min-h-0 flex-1 flex-col" className="flex h-[min(640px,calc(100vh-48px))] w-[min(640px,calc(100vw-48px))] flex-col" data-testid="queue-panel">
         {queue.paused && waiting ? (
           <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm" data-testid="queue-paused">
-            <span>La cola está en pausa. No empezará nada hasta que la reanudes.</span>
+            <span>{t('export.queue.panel.paused')}</span>
             <Button variant="primary" className="h-8 px-3" onClick={resume}>
-              Reanudar
+              {t('export.queue.panel.resume')}
             </Button>
           </div>
         ) : null}
@@ -116,9 +115,9 @@ export function QueuePanel(): React.JSX.Element {
           {queue.jobs.length === 0 ? (
             <div className="grid h-full place-items-center text-center text-sm text-muted-foreground">
               <p>
-                No hay nada en la cola.
+                {t('export.queue.panel.empty')}
                 <br />
-                Usa «Añadir a la cola» al exportar, grabar o limpiar un archivo.
+                {t('export.queue.panel.emptyHint')}
               </p>
             </div>
           ) : (
@@ -132,31 +131,30 @@ export function QueuePanel(): React.JSX.Element {
         <div className="mt-4 shrink-0 space-y-3 border-t border-border pt-4">
           {open.length > 0 ? (
             <p className="text-xs text-muted-foreground tabular" data-testid="queue-total">
-              Total: {total.approx ? 'aprox. ' : ''}
-              {durationText(total.seconds)}
+              {t(total.approx ? 'export.queue.panel.totalApprox' : 'export.queue.panel.total', { time: durationText(total.seconds) })}
             </p>
           ) : null}
           <PowerOption />
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" className="mr-auto" onClick={() => setCleanOpen(true)}>
-              <Sparkles /> Limpiar un archivo…
+              <Sparkles /> {t('export.queue.panel.clean')}
             </Button>
             {finished ? (
               <Button variant="ghost" onClick={clearFinished}>
-                Quitar los terminados
+                {t('export.queue.panel.clearFinished')}
               </Button>
             ) : null}
             {queue.paused ? (
               <Button variant="secondary" disabled={!waiting} onClick={resume}>
-                <Play /> Reanudar
+                <Play /> {t('export.queue.panel.resume')}
               </Button>
             ) : (
               <Button variant="secondary" disabled={open.length === 0} onClick={pause}>
-                <Pause /> Pausar
+                <Pause /> {t('export.queue.panel.pause')}
               </Button>
             )}
             <Button variant="primary" onClick={() => setPanelOpen(false)}>
-              Cerrar
+              {t('common.close')}
             </Button>
           </div>
         </div>

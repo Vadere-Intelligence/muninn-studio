@@ -6,6 +6,7 @@ import { PowerCountdown } from '@/components/PowerCountdown';
 import { markBusy } from '@/lib/busy';
 import { addMeasurement, estimate as estimateTime, type EstimateInput, type Measurement, type TimeEstimate } from '@/lib/estimate';
 import { friendlyError } from '@/lib/errors';
+import { t } from '@/lib/i18n';
 import { activeCount, EMPTY_QUEUE, endedWell, isDrained, jobFraction, nextRunnable, queueReducer, runningJob, serializeQueue, type QueueJob, type QueueState } from '@/lib/queue';
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress } from '@/lib/types';
@@ -136,7 +137,7 @@ export function JobsProvider({ children }: { children: React.ReactNode }): React
           const seconds = (Date.now() - started) / 1000;
           const problems = Array.isArray(r.problems) ? (r.problems as string[]) : [];
           if (problems.length > 0) {
-            dispatch({ type: 'fail', id: job.id, message: `Se ha creado, pero la comprobación ha encontrado problemas: ${problems.join(' · ')}` });
+            dispatch({ type: 'fail', id: job.id, message: t('export.queue.checkFound', { problems: problems.join(' · ') }) });
             return;
           }
           record(job.input, seconds);
@@ -168,17 +169,17 @@ export function JobsProvider({ children }: { children: React.ReactNode }): React
     }
     const bad = queue.batch.bad;
     if (endedWell(queue)) {
-      toast.success('La cola ha terminado');
+      toast.success(t('export.queue.finished'));
       startCountdown();
     } else {
-      toast.error('La cola ha terminado con errores', { description: bad === 1 ? 'Un trabajo no ha podido hacerse. El ordenador no se apagará.' : `${String(bad)} trabajos no han podido hacerse. El ordenador no se apagará.` });
+      toast.error(t('export.queue.finishedWithErrors'), { description: t('export.queue.failedJobs', { count: bad }) });
     }
     dispatch({ type: 'batchEnd' });
   }, [queue, startCountdown]);
 
   const running = runningJob(queue) !== undefined;
   useEffect(() => {
-    markBusy('queue', running ? 'Hay trabajos en la cola' : null);
+    markBusy('queue', running ? t('export.queue.busyLabel') : null);
     void window.muninn.power.keepAwake('queue', running).catch(() => undefined);
     return () => markBusy('queue', null);
   }, [running]);

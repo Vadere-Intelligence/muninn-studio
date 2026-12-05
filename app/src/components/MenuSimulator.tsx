@@ -1,11 +1,13 @@
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeAction, keyOf, pageById, percentRect, press, startSim, type MenuPage, type MenuTheme, type SimAction, type SimKey, type SimState } from '@/lib/disc';
+import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 /** The menu picture with a remote control on top: arrow keys move the highlight, Intro chooses, Esc goes back to the main menu. Buttons can also be clicked. */
 export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: { pages: MenuPage[]; theme: MenuTheme; filmNames: string[]; onFocus?: (page: MenuPage, buttonId: string) => void; className?: string }): React.JSX.Element {
+  const { t } = useT();
   const [sim, setSim] = useState<SimState>(() => startSim(pages));
   const [message, setMessage] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -36,7 +38,7 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
   );
 
   if (!page) {
-    return <div className={cn('grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground', className)}>Sin menú</div>;
+    return <div className={cn('grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground', className)}>{t('export.menu.sim.noMenu')}</div>;
   }
   const highlight = theme.colors.highlight;
   return (
@@ -44,7 +46,7 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
       <div
         ref={box}
         role="application"
-        aria-label="Simulador del mando: flechas para moverte, Intro para elegir, Esc para volver al menú"
+        aria-label={t('export.menu.sim.remoteLabel')}
         tabIndex={0}
         onKeyDown={(e) => {
           const key = keyOf(e);
@@ -55,7 +57,7 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
         }}
         className="relative aspect-video w-full overflow-hidden rounded-xl bg-black shadow-[0_12px_40px_-12px_rgb(0_0_0/0.6)] outline-none ring-offset-2 ring-offset-surface focus-visible:ring-2 focus-visible:ring-accent"
       >
-        <img src={fileUrl(page.png)} alt={`Menú «${page.name}»`} className="absolute inset-0 size-full select-none" draggable={false} />
+        <img src={fileUrl(page.png)} alt={t('export.menu.sim.pageAlt', { name: page.name })} className="absolute inset-0 size-full select-none" draggable={false} />
         {page.buttons.map((b) => {
           const on = b.id === sim.focus;
           const rect = percentRect(b);
@@ -92,7 +94,7 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
         })}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Páginas del menú">
+        <div className="flex flex-wrap items-center gap-1.5" aria-label={t('export.menu.sim.pages')}>
           {pages.map((p) => (
             <button
               key={p.id}
@@ -112,11 +114,11 @@ export function MenuSimulator({ pages, theme, filmNames, onFocus, className }: {
           <Kbd>↓</Kbd>
           <Kbd>←</Kbd>
           <Kbd>→</Kbd>
-          <span>moverte</span>
-          <Kbd>Intro</Kbd>
-          <span>elegir</span>
-          <Kbd>Esc</Kbd>
-          <span>menú</span>
+          <span>{t('export.menu.sim.keyMove')}</span>
+          <Kbd>{t('export.menu.sim.keyEnter')}</Kbd>
+          <span>{t('export.menu.sim.keyChoose')}</span>
+          <Kbd>{t('export.menu.sim.keyEsc')}</Kbd>
+          <span>{t('export.menu.sim.keyMenu')}</span>
         </div>
       </div>
       <p className="min-h-5 text-sm text-accent-text" aria-live="polite">

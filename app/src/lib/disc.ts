@@ -1,5 +1,6 @@
 // Disc menus: the shapes the server sends (disc.themes, disc.menuPreview) and the remote-control simulation the app runs on them.
 // The simulation is pure (no React): it follows the same arrow-key links the disc itself carries.
+import { t } from './i18n';
 
 export interface MenuTheme {
   id: string;
@@ -117,22 +118,22 @@ export function press(pages: MenuPage[], state: SimState, key: SimKey): { state:
   return { state, action: { kind: 'play', target, label: button.label } };
 }
 
-/** Plain Spanish sentence for what a press did, shown under the simulated screen. */
+/** Plain sentence for what a press did, shown under the simulated screen. */
 export function describeAction(action: SimAction, filmNames: string[]): string {
   switch (action.kind) {
     case 'page':
       return '';
     case 'audio':
-      return `Sonido elegido: ${action.label}. Vuelves al menú principal.`;
+      return t('export.menu.sim.audio', { label: action.label });
     case 'play': {
       if (action.chapter) {
-        return `Se reproduciría desde «${action.label}».`;
+        return t('export.menu.sim.playChapter', { label: action.label });
       }
       if (action.target.endsWith('_all')) {
-        return 'Se reproducirían todas las películas, una tras otra.';
+        return t('export.menu.sim.playAll');
       }
       const n = Number(action.target.replace('film', '')) - 1;
-      return `Se reproduciría «${filmNames[n] ?? action.label}» y, al acabar, volverías al menú.`;
+      return t('export.menu.sim.playFilm', { name: filmNames[n] ?? action.label });
     }
     default:
       return '';

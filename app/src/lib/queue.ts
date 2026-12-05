@@ -1,6 +1,7 @@
 // The job queue («Cola»): a plain state machine, no React and no server calls, so it can be tested on its own.
 import type { RpcMethod } from '@shared/api';
 import type { EstimateInput, JobKind } from './estimate';
+import { t } from './i18n';
 
 export type JobState = 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -121,7 +122,7 @@ export function restoreQueue(saved: unknown): QueueState {
     return EMPTY_QUEUE;
   }
   const valid = (jobs as QueueJob[]).filter((j) => typeof j === 'object' && j !== null && typeof j.id === 'string' && typeof j.method === 'string');
-  const restored = valid.map((j): QueueJob => ({ ...j, progress: 0, state: j.state === 'running' ? 'interrupted' : j.state, error: j.state === 'running' ? 'Se interrumpió al cerrar Muninn.' : j.error }));
+  const restored = valid.map((j): QueueJob => ({ ...j, progress: 0, state: j.state === 'running' ? 'interrupted' : j.state, error: j.state === 'running' ? t('export.queue.interruptedOnClose') : j.error }));
   return { jobs: restored, paused: restored.some((j) => j.state === 'pending'), batch: { ran: 0, bad: 0 } };
 }
 

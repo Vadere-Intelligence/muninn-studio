@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import * as React from 'react';
 import { clock } from '@/lib/format';
+import { f, t, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** What the export dialog shows above its content: the dialog title and, inside a disc flow, which step of it this is. */
@@ -27,14 +28,15 @@ export function PanelShell({ children, footer, className }: { children: React.Re
   );
 }
 
-const STEPS = ['Disco', 'Menú', 'Crear', 'Grabar'];
+const STEPS = ['disc', 'menu', 'create', 'burn'] as const;
 
 /** «1 Disco · 2 Menú · 3 Crear · 4 Grabar», the current one marked (UX-32). `step` counts the four steps even when the menu one is skipped. */
 export function StepIndicator({ step, noMenu }: { step: number; noMenu?: boolean }): React.JSX.Element {
-  const labels = noMenu ? STEPS.filter((s) => s !== 'Menú') : STEPS;
+  const { t } = useT();
+  const labels = noMenu ? STEPS.filter((s) => s !== 'menu') : STEPS;
   const at = noMenu && step > 1 ? step - 1 : step;
   return (
-    <ol aria-label="Pasos para hacer el disco" className="mb-5 flex h-10 items-center gap-1 text-sm">
+    <ol aria-label={t('export.shell.stepsLabel')} className="mb-5 flex h-10 items-center gap-1 text-sm">
       {labels.map((label, i) => {
         const n = i + 1;
         const done = n < at;
@@ -45,7 +47,7 @@ export function StepIndicator({ step, noMenu }: { step: number; noMenu?: boolean
             <span aria-hidden className={cn('grid size-6 place-items-center rounded-full text-xs tabular', current ? 'bg-accent text-accent-foreground' : done ? 'bg-raised text-accent-text' : 'bg-raised')}>
               {done ? <Check className="size-3.5" /> : n}
             </span>
-            {label}
+            {t(`export.shell.step.${label}`)}
           </li>
         );
       })}
@@ -63,20 +65,20 @@ export function remainingText(elapsedSeconds: number, fraction: number): string 
 
 export function remainingFromSeconds(left: number): string {
   if (left < 45) {
-    return 'Queda menos de un minuto.';
+    return t('export.shell.remaining.lessThanMinute');
   }
   const minutes = Math.round(left / 60);
   if (minutes < 60) {
-    return `Quedan unos ${Math.max(1, minutes)} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+    return t('export.shell.remaining.minutes', { count: Math.max(1, minutes) });
   }
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `Quedan unas ${hours} h${rest > 0 ? ` ${rest} min` : ''}.`;
+  return rest > 0 ? t('export.shell.remaining.hoursMinutes', { hours, minutes: rest }) : t('export.shell.remaining.hours', { hours });
 }
 
 /** Elapsed time as shown next to a bar. */
 export function elapsedText(seconds: number): string {
-  return `Lleva ${clock(seconds)}.`;
+  return t('export.shell.elapsed', { time: clock(seconds) });
 }
 
 /** The parent folder of a file as a person says it: «Vídeos». */
@@ -87,7 +89,7 @@ export function folderOf(path: string): string {
 
 export function sizeLabel(bytes: number): string {
   if (bytes >= 1e9) {
-    return `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
+    return t('export.gigabytes', { value: f.number(bytes / 1e9, 1) });
   }
-  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+  return t('export.shell.megabytes', { value: f.number(Math.max(1, Math.round(bytes / 1e6)), 0) });
 }

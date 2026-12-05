@@ -1,9 +1,12 @@
 import * as React from 'react';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { TRANSITION_FAMILIES, transitionLabel } from '@/lib/edit';
+import { t, useT } from '@/lib/i18n';
+import { changeLanguage, useLanguage } from '@/lib/language';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
 import type { Style, TimeSetting } from '@/lib/types';
 import { X } from 'lucide-react';
@@ -20,13 +23,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = { style: 'soft', photoSeconds: 'auto', transitionSeconds: 'auto', intro: true, seed: 1, theme: null };
 
-const STYLE_HINT: Record<Style, string> = {
-  soft: 'Cambios lentos y suaves. Ideal para recuerdos y música tranquila.',
-  travel: 'Ritmo medio y con variedad. Sirve para casi todo.',
-  energetic: 'Cambios rápidos al compás de la música. Para fiestas y deporte.',
-};
-
-function TimeField({ label, value, onChange, hint }: { label: string; value: TimeSetting; onChange: (v: TimeSetting) => void; hint: string | null }): React.JSX.Element {
+function TimeField({ label, value, onChange, hint, fixedDefault }: { label: string; value: TimeSetting; onChange: (v: TimeSetting) => void; hint: string | null; fixedDefault: number }): React.JSX.Element {
+  const { t } = useT();
   const fixed = value !== 'auto';
   return (
     <div className="space-y-2">
@@ -35,10 +33,10 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
         <Segmented
           label={label}
           value={fixed ? 'fixed' : 'auto'}
-          onChange={(v) => onChange(v === 'auto' ? 'auto' : fixed ? value : label.startsWith('Tiempo') ? 4 : 1.5)}
+          onChange={(v) => onChange(v === 'auto' ? 'auto' : fixed ? value : fixedDefault)}
           options={[
-            { value: 'auto', label: 'Automático' },
-            { value: 'fixed', label: 'Fijo' },
+            { value: 'auto', label: t('settings.time.auto') },
+            { value: 'fixed', label: t('settings.time.fixed') },
           ]}
         />
         {fixed ? (
@@ -48,13 +46,13 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
               min={0}
               step={0.5}
               value={value}
-              aria-label={`${label} (segundos)`}
+              aria-label={t('settings.time.secondsLabel', { label })}
               onChange={(e) => {
                 const n = Number(e.target.value);
                 onChange(Number.isFinite(n) && n >= 0 ? n : 0);
               }}
             />
-            <span className="text-sm text-muted-foreground">segundos</span>
+            <span className="text-sm text-muted-foreground">{t('settings.time.seconds')}</span>
           </div>
         ) : null}
       </div>
@@ -66,14 +64,15 @@ function TimeField({ label, value, onChange, hint }: { label: string; value: Tim
 /** One-line summary for the fold title. */
 export function transitionPrefsSummary(favourite: number, banned: number): string {
   if (favourite + banned === 0) {
-    return 'Sin preferencias';
+    return t('settings.transitions.none');
   }
-  const parts = [favourite > 0 ? `${favourite} ${favourite === 1 ? 'favorita' : 'favoritas'}` : '', banned > 0 ? `${banned} ${banned === 1 ? 'prohibida' : 'prohibidas'}` : ''];
+  const parts = [favourite > 0 ? t('settings.transitions.favourites', { count: favourite }) : '', banned > 0 ? t('settings.transitions.banned', { count: banned }) : ''];
   return parts.filter(Boolean).join(' · ');
 }
 
 /** Global (all projects) favourite and banned transitions for the automatic pick, by family; single ones are listed below. */
 export function TransitionPrefsSection(): React.JSX.Element {
+  const { t } = useT();
   const [prefs, setPrefs] = useTransitionPrefs();
   const setFamily = (family: string, to: PrefState): void => {
     let next = { favourite: prefs.favourite.filter((k) => k !== family), banned: prefs.banned.filter((k) => k !== family) };
@@ -86,34 +85,34 @@ export function TransitionPrefsSection(): React.JSX.Element {
   const empty = prefs.favourite.length === 0 && prefs.banned.length === 0;
   return (
     <div className="space-y-2" data-testid="transition-prefs">
-      <p className="text-xs text-muted-foreground">Vale para todos los proyectos. Las favoritas salen más a menudo; las prohibidas no salen solas, pero puedes ponerlas a mano.</p>
+      <p className="text-xs text-muted-foreground">{t('settings.transitions.intro')}</p>
       <div className="space-y-1.5">
         {TRANSITION_FAMILIES.map((family) => (
           <div key={family} className="flex items-center justify-between gap-3">
             <span className="min-w-0 truncate text-[13px]">{family}</span>
             <Segmented
-              label={`Transiciones al azar: ${family}`}
+              label={t('settings.transitions.randomLabel', { family })}
               className="shrink-0 [&>button]:px-1.5 [&>button]:text-xs"
               value={prefState(prefs, family)}
               onChange={(v) => setFamily(family, v as PrefState)}
               options={[
-                { value: 'none', label: 'Normal' },
-                { value: 'favourite', label: 'Favorita' },
-                { value: 'banned', label: 'Prohibida' },
+                { value: 'none', label: t('settings.transitions.normal') },
+                { value: 'favourite', label: t('settings.transitions.favourite') },
+                { value: 'banned', label: t('settings.transitions.bannedOne') },
               ]}
             />
           </div>
         ))}
       </div>
       <Button variant="secondary" className="w-full" disabled={empty} onClick={() => setPrefs({ favourite: [], banned: [] })}>
-        Restablecer
+        {t('common.reset')}
       </Button>
       {singles.length > 0 ? (
-        <ul className="flex flex-wrap gap-1.5 pt-1" aria-label="Transiciones sueltas">
+        <ul className="flex flex-wrap gap-1.5 pt-1" aria-label={t('settings.transitions.single')}>
           {singles.map(({ k, kind }) => (
             <li key={`${kind}-${k}`} className="inline-flex h-8 items-center gap-1 rounded-full border border-border pl-3 pr-1 text-xs">
-              {kind === 'favourite' ? 'Favorita' : 'Prohibida'}: {transitionLabel(k)}
-              <button type="button" aria-label={`Quitar ${transitionLabel(k)}`} onClick={() => setPrefs(togglePref(prefs, k, kind))} className="grid size-6 place-items-center rounded-full text-muted-foreground hover:text-foreground">
+              {t(kind === 'favourite' ? 'settings.transitions.favouriteEntry' : 'settings.transitions.bannedEntry', { name: transitionLabel(k) })}
+              <button type="button" aria-label={t('settings.transitions.removeEntry', { name: transitionLabel(k) })} onClick={() => setPrefs(togglePref(prefs, k, kind))} className="grid size-6 place-items-center rounded-full text-muted-foreground hover:text-foreground">
                 <X className="size-3.5" aria-hidden />
               </button>
             </li>
@@ -125,34 +124,51 @@ export function TransitionPrefsSection(): React.JSX.Element {
 }
 
 export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
+  const { t } = useT();
+  const language = useLanguage();
+  const languageName = (code: 'en' | 'es'): string => (code === 'en' ? t('settings.language.english') : t('settings.language.spanish'));
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-5">
       <div className="space-y-2">
-        <div className="text-sm font-medium">Ritmo</div>
+        <div className="text-sm font-medium">{t('settings.pace.title')}</div>
         <div className={themeName ? 'pointer-events-none opacity-45' : undefined} aria-disabled={themeName ? true : undefined}>
         <Segmented
-          label="Estilo"
+          label={t('settings.pace.styleLabel')}
           value={value.style}
           onChange={(v) => set('style', v)}
           options={[
-            { value: 'soft', label: 'Tranquilo' },
-            { value: 'travel', label: 'Normal' },
-            { value: 'energetic', label: 'Animado' },
+            { value: 'soft', label: t('settings.pace.calm') },
+            { value: 'travel', label: t('settings.pace.normal') },
+            { value: 'energetic', label: t('settings.pace.lively') },
           ]}
         />
         </div>
-        <p className="text-xs text-muted-foreground">{themeName ? `Lo decide el estilo «${themeName}».` : STYLE_HINT[value.style]}</p>
+        <p className="text-xs text-muted-foreground">{themeName ? t('settings.pace.decidedByTheme', { name: themeName }) : t(`settings.style.${value.style}`)}</p>
       </div>
-      <TimeField label="Tiempo por foto" value={value.photoSeconds} onChange={(v) => set('photoSeconds', v)} hint={value.photoSeconds === 'auto' ? 'En automático, las fotos se ajustan al ritmo de la música.' : null} />
-      <TimeField label="Duración de las transiciones" value={value.transitionSeconds} onChange={(v) => set('transitionSeconds', v)} hint={value.transitionSeconds === 0 ? 'Con 0 segundos, la película pasa de una foto a otra con un corte seco.' : value.transitionSeconds === 'auto' ? 'En automático, Muninn elige cómo pasar de una foto a otra.' : null} />
+      <TimeField label={t('settings.photoTime.label')} fixedDefault={4} value={value.photoSeconds} onChange={(v) => set('photoSeconds', v)} hint={value.photoSeconds === 'auto' ? t('settings.photoTime.autoHint') : null} />
+      <TimeField label={t('settings.transitionTime.label')} fixedDefault={1.5} value={value.transitionSeconds} onChange={(v) => set('transitionSeconds', v)} hint={value.transitionSeconds === 0 ? t('settings.transitionTime.zeroHint') : value.transitionSeconds === 'auto' ? t('settings.transitionTime.autoHint') : null} />
       <label className="flex items-center justify-between gap-4">
         <span>
-          <span className="block text-sm font-medium">Portada con el lugar y la fecha</span>
-          <span className="block text-xs text-muted-foreground">Se saca de los datos de tus fotos, sin conexión a internet.</span>
+          <span className="block text-sm font-medium">{t('settings.intro.title')}</span>
+          <span className="block text-xs text-muted-foreground">{t('settings.intro.hint')}</span>
         </span>
-        <Switch checked={value.intro} onCheckedChange={(v) => set('intro', v)} aria-label="Portada con el lugar y la fecha" />
+        <Switch checked={value.intro} onCheckedChange={(v) => set('intro', v)} aria-label={t('settings.intro.title')} />
       </label>
+      <div className="space-y-2">
+        <div className="text-sm font-medium">{t('settings.language.label')}</div>
+        <Select<'auto' | 'en' | 'es'>
+          label={t('settings.language.label')}
+          className="w-full"
+          value={language.pref}
+          onChange={(pref) => void changeLanguage(pref)}
+          options={[
+            { value: 'auto', label: t('settings.language.auto', { language: languageName(language.system) }) },
+            { value: 'en', label: t('settings.language.english') },
+            { value: 'es', label: t('settings.language.spanish') },
+          ]}
+        />
+      </div>
     </div>
   );
 }

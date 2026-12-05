@@ -6,6 +6,7 @@ import { filmSeconds } from '@/components/ExtrasPanel';
 import { folderOf, PanelShell, sizeLabel } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
 import { clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
@@ -70,6 +71,7 @@ export function ExportFinished({
   onBurn?: () => void;
   onPrint?: () => void;
 }): React.JSX.Element {
+  const { t } = useT();
   const poster = usePoster(project);
   const [bytes, setBytes] = useState<number | null>(null);
   useEffect(() => {
@@ -80,7 +82,7 @@ export function ExportFinished({
   const watch = async (): Promise<void> => {
     const problem = await window.muninn.openPath(path);
     if (problem) {
-      toast.error('No se ha podido abrir la película', { description: problem });
+      toast.error(t('export.finished.openFailed'), { description: problem });
     }
   };
 
@@ -89,23 +91,23 @@ export function ExportFinished({
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cerrar
+            {t('common.close')}
           </Button>
           <Button variant="secondary" onClick={() => window.muninn.showInFolder(path)}>
-            <FolderOpen /> Abrir carpeta
+            <FolderOpen /> {t('export.finished.openFolder')}
           </Button>
           {kind === 'film' && onBurn ? (
             <Button variant="secondary" onClick={onBurn}>
-              <Disc3 /> Grabar en disco
+              <Disc3 /> {t('export.finished.burn')}
             </Button>
           ) : null}
           {kind === 'film' ? (
             <Button variant="primary" onClick={() => void watch()}>
-              <Play /> Ver la película
+              <Play /> {t('export.finished.watch')}
             </Button>
           ) : onBurn ? (
             <Button variant="primary" onClick={onBurn}>
-              <Disc3 /> Grabar en disco
+              <Disc3 /> {t('export.finished.burn')}
             </Button>
           ) : null}
         </>
@@ -113,16 +115,16 @@ export function ExportFinished({
     >
       <div className="space-y-4">
         <div className="relative mx-auto aspect-video w-[min(100%,440px)] overflow-hidden rounded-xl bg-raised shadow-[0_12px_40px_-16px_rgb(0_0_0/0.55)]" data-testid="export-poster">
-          {poster ? <img src={poster} alt="Un fotograma de tu película" className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
+          {poster ? <img src={poster} alt={t('export.finished.posterAlt')} className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
           <RavenEye />
         </div>
         <div className="min-w-0 text-center">
           <p className="truncate text-sm font-medium select-text" title={path}>
             {fileName(path)}
             {bytes !== null && bytes > 0 ? ` · ${sizeLabel(bytes)}` : ''}
-            {folder ? ` · en ${folder}` : ''}
+            {folder ? ` · ${t('export.finished.inFolder', { folder })}` : ''}
           </p>
-          <p className="text-sm text-muted-foreground">Ha tardado {clock(seconds)}.</p>
+          <p className="text-sm text-muted-foreground">{t('export.burn.tookTime', { time: clock(seconds) })}</p>
           {extra?.map((w) => (
             <p key={w} className="mt-1 text-sm text-accent-text">
               {w}
@@ -132,7 +134,7 @@ export function ExportFinished({
         {onPrint ? (
           <div className="flex justify-center">
             <Button variant="ghost" onClick={onPrint}>
-              <Printer /> Crear la etiqueta y la carátula para imprimir
+              <Printer /> {t('export.finished.printLabel')}
             </Button>
           </div>
         ) : null}

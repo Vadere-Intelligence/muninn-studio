@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
+import { t, useT } from '@/lib/i18n';
 import { errorMessage } from '@/lib/rpc';
 
 export interface Countdown {
@@ -11,10 +12,15 @@ export interface Countdown {
   left: number;
 }
 
-const WORDS = {
-  shutdown: { title: (s: number) => `El ordenador se apagará en ${String(s)} s`, now: 'Apagar ya', body: 'Todo ha terminado bien. Guarda lo que tengas abierto en otros programas.' },
-  suspend: { title: (s: number) => `El ordenador se suspenderá en ${String(s)} s`, now: 'Suspender ya', body: 'Todo ha terminado bien. Se pondrá en reposo y podrás despertarlo con el teclado.' },
-};
+function wordsFor(action: Countdown['action']): { title: (s: number) => string; now: string; body: string; going: string; failed: string } {
+  return {
+    title: (seconds) => t(`export.power.${action}.title`, { seconds }),
+    now: t(`export.power.${action}.now`),
+    body: t(`export.power.${action}.body`),
+    going: t(`export.power.${action}.going`),
+    failed: t(`export.power.${action}.failed`),
+  };
+}
 
 const TOTAL = 60;
 
@@ -23,6 +29,7 @@ const TOTAL = 60;
  * when something failed or was cancelled.
  */
 export function PowerCountdown({ countdown, setCountdown, onDone }: { countdown: Countdown | null; setCountdown: (c: Countdown | null) => void; onDone: () => void }): React.JSX.Element | null {
+  const { t } = useT();
   const [asked, setAsked] = useState(false);
   const action = countdown?.action ?? null;
   const left = countdown?.left ?? 0;
@@ -41,7 +48,7 @@ export function PowerCountdown({ countdown, setCountdown, onDone }: { countdown:
         window.setTimeout(onDone, 5000);
       })
       .catch((e: unknown) => {
-        toast.error(action === 'shutdown' ? 'No se ha podido apagar el ordenador' : 'No se ha podido suspender el ordenador', { description: errorMessage(e) });
+        toast.error(wordsFor(action).failed, { description: errorMessage(e) });
         sent.current = false;
         setAsked(false);
         onDone();
@@ -67,15 +74,15 @@ export function PowerCountdown({ countdown, setCountdown, onDone }: { countdown:
   if (!countdown) {
     return null;
   }
-  const words = WORDS[countdown.action];
+  const words = wordsFor(countdown.action);
   return (
     <Dialog open onOpenChange={(open) => (!open && !asked ? onDone() : undefined)}>
-      <DialogContent title={asked ? (countdown.action === 'shutdown' ? 'Apagando el ordenador…' : 'Suspendiendo el ordenador…') : words.title(countdown.left)} description={words.body} closable={false} data-testid="power-countdown" onEscapeKeyDown={() => (asked ? undefined : onDone())}>
+      <DialogContent title={asked ? words.going : words.title(countdown.left)} description={words.body} closable={false} data-testid="power-countdown" onEscapeKeyDown={() => (asked ? undefined : onDone())}>
         <div className="space-y-5">
-          <Progress value={1 - countdown.left / TOTAL} label="Tiempo que queda" />
+          <Progress value={1 - countdown.left / TOTAL} label={t('export.power.timeLeft')} />
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" onClick={onDone} disabled={asked}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" onClick={request} disabled={asked}>
               {words.now}

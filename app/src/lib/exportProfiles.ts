@@ -1,19 +1,40 @@
+import { t } from './i18n';
+import type { TKey } from '../locales';
+
 /** Ready-made settings for the MP4 export. `crf` is the x264-equivalent quality (lower = better); HEVC reaches it with a smaller file. */
 /** Containers of the "Personalizado" export (see OutputFormats in Muninn.Core). MP4 keeps the video as it is; ProRes, WebM, MPEG-2 and AVI re-encode it. */
 export type FormatId = 'mp4' | 'mkv' | 'mov' | 'prores' | 'webm' | 'webm-av1' | 'mpeg2' | 'avi' | 'avi-mjpeg' | 'wmv';
 
-export const FORMATS: { id: FormatId; label: string; extension: string; hint: string }[] = [
-  { id: 'mp4', label: 'MP4', extension: 'mp4', hint: 'El más compatible.' },
-  { id: 'mkv', label: 'MKV', extension: 'mkv', hint: 'Guarda subtítulos y capítulos.' },
-  { id: 'mov', label: 'MOV', extension: 'mov', hint: 'El de Apple.' },
-  { id: 'prores', label: 'MOV ProRes 422 HQ', extension: 'mov', hint: 'Para editar en otro programa. Pesa mucho.' },
-  { id: 'webm', label: 'WebM (VP9)', extension: 'webm', hint: 'Para páginas web.' },
-  { id: 'webm-av1', label: 'WebM (AV1)', extension: 'webm', hint: 'Más pequeño, tarda más.' },
-  { id: 'mpeg2', label: 'MPEG-2', extension: 'mpg', hint: 'Para aparatos antiguos.' },
-  { id: 'avi', label: 'AVI (Xvid)', extension: 'avi', hint: 'Para aparatos antiguos.' },
-  { id: 'avi-mjpeg', label: 'AVI (MJPEG)', extension: 'avi', hint: 'Cada imagen suelta, fácil de editar.' },
-  { id: 'wmv', label: 'WMV', extension: 'wmv', hint: 'Para programas de Windows antiguos.' },
+export const FORMATS: { id: FormatId; label: string; extension: string }[] = [
+  { id: 'mp4', label: 'MP4', extension: 'mp4' },
+  { id: 'mkv', label: 'MKV', extension: 'mkv' },
+  { id: 'mov', label: 'MOV', extension: 'mov' },
+  { id: 'prores', label: 'MOV ProRes 422 HQ', extension: 'mov' },
+  { id: 'webm', label: 'WebM (VP9)', extension: 'webm' },
+  { id: 'webm-av1', label: 'WebM (AV1)', extension: 'webm' },
+  { id: 'mpeg2', label: 'MPEG-2', extension: 'mpg' },
+  { id: 'avi', label: 'AVI (Xvid)', extension: 'avi' },
+  { id: 'avi-mjpeg', label: 'AVI (MJPEG)', extension: 'avi' },
+  { id: 'wmv', label: 'WMV', extension: 'wmv' },
 ];
+
+const FORMAT_HINT: Record<FormatId, TKey> = {
+  mp4: 'export.format.mp4.hint',
+  mkv: 'export.format.mkv.hint',
+  mov: 'export.format.mov.hint',
+  prores: 'export.format.prores.hint',
+  webm: 'export.format.webm.hint',
+  'webm-av1': 'export.format.webmAv1.hint',
+  mpeg2: 'export.format.mpeg2.hint',
+  avi: 'export.format.avi.hint',
+  'avi-mjpeg': 'export.format.aviMjpeg.hint',
+  wmv: 'export.format.wmv.hint',
+};
+
+/** The one-line explanation of a container, in the active language. */
+export function formatHint(id: FormatId): string {
+  return t(FORMAT_HINT[id]);
+}
 
 /** Formats that keep the H.264 / HEVC picture of the renderer (the video choice applies to them). */
 export const KEEPS_VIDEO: FormatId[] = ['mp4', 'mkv', 'mov'];
@@ -37,18 +58,25 @@ export interface ExportSettings {
 
 export interface Profile {
   id: ProfileId;
-  title: string;
-  hint: string;
   settings: ExportSettings;
 }
 
 export const PROFILES: Profile[] = [
-  { id: 'hq', title: 'Alta calidad', hint: 'Full HD · se ve en cualquier aparato.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
-  { id: 'small', title: 'Más pequeño', hint: 'Full HD · ocupa la mitad (aparatos de 2018 en adelante).', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
-  { id: 'mobile', title: 'Para el móvil', hint: 'Vertical 9:16 (1080 × 1920), listo para historias y reels.', settings: { resolution: '1080x1920', codec: 'h264', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
-  { id: 'youtube', title: 'YouTube 4K', hint: '4K, con el volumen que usa YouTube.', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online', format: 'mp4' } },
-  { id: 'custom', title: 'Personalizado', hint: 'Tú eliges el tamaño, los fotogramas y la calidad.', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'hq', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'small', settings: { resolution: '1080p', codec: 'hevc', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'mobile', settings: { resolution: '1080x1920', codec: 'h264', crf: 20, fps: null, loudness: 'file', format: 'mp4' } },
+  { id: 'youtube', settings: { resolution: '2160p', codec: 'h264', crf: 16, fps: null, loudness: 'online', format: 'mp4' } },
+  { id: 'custom', settings: { resolution: '1080p', codec: 'h264', crf: 18, fps: null, loudness: 'file', format: 'mp4' } },
 ];
+
+/** The name and the one-line description of a profile, in the active language. */
+export function profileTitle(id: ProfileId): string {
+  return t(`export.profile.${id}.title`);
+}
+
+export function profileHint(id: ProfileId): string {
+  return t(`export.profile.${id}.hint`);
+}
 
 export type SizeChoice = '720p' | '1080p' | '2160p' | '4320p' | '1080x1920';
 export type QualityChoice = 'light' | 'good' | 'max';

@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { cleanMenu, fileName, loadThemes, type MenuCustomization, type MenuPage, type MenuPreviewReply, type MenuTheme } from '@/lib/disc';
 import { songTitle } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { errorMessage, rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
@@ -16,6 +17,7 @@ const OTHER_SONG = '__other';
 
 /** A little drawing of the template made of its own colours: no pictures to load, so the row appears at once. */
 function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected: boolean; onPick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const c = theme.colors;
   const ref = React.useRef<HTMLButtonElement>(null);
   // The row scrolls: a template chosen for you (the film's theme) has to be in view when the step opens.
@@ -31,7 +33,7 @@ function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected:
       type="button"
       role="radio"
       aria-checked={selected}
-      aria-label={`${theme.name}: ${theme.description}`}
+      aria-label={t('export.menu.templateLabel', { name: theme.name, description: theme.description })}
       onClick={onPick}
       className={cn('group flex min-w-0 items-center gap-3 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
     >
@@ -104,6 +106,7 @@ export function MenuEditor({
   songTitles?: Record<string, string>;
   filmNames: string[];
 }): React.JSX.Element {
+  const { t } = useT();
   const [themes, setThemes] = useState<MenuTheme[]>([]);
   const [preview, setPreview] = useState<MenuPreviewReply | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,9 +169,9 @@ export function MenuEditor({
   const labels = value.labels ?? {};
   return (
     <div className="space-y-5">
-      <div role="radiogroup" aria-label="Plantilla del menú" className="grid grid-cols-4 gap-1.5">
-        {themes.map((t) => (
-          <TemplateCard key={t.id} theme={t} selected={t.id === value.template} onPick={() => set({ template: t.id })} />
+      <div role="radiogroup" aria-label={t('export.menu.templatesLabel')} className="grid grid-cols-4 gap-1.5">
+        {themes.map((th) => (
+          <TemplateCard key={th.id} theme={th} selected={th.id === value.template} onPick={() => set({ template: th.id })} />
         ))}
         {themes.length === 0 ? <div className="col-span-4 h-[112px] animate-pulse rounded-xl bg-raised/60" /> : null}
       </div>
@@ -178,7 +181,7 @@ export function MenuEditor({
           {preview ? (
             <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
           ) : (
-            <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : 'Dibujando el menú…'}</div>
+            <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : t('export.menu.drawing')}</div>
           )}
           {preview && preview.problems.length > 0 ? <p className="mt-2 text-xs text-destructive">{preview.problems.join(' · ')}</p> : null}
           {error && preview ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
@@ -187,37 +190,37 @@ export function MenuEditor({
         <div className="w-full space-y-3 lg:w-[290px]">
           <Button variant="secondary" className="w-full justify-between" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <span className="flex items-center gap-2">
-              <Sparkles /> Personalizar
+              <Sparkles /> {t('export.menu.customise')}
             </span>
             <ChevronDown className={cn('transition-transform', open ? 'rotate-180' : '')} />
           </Button>
           {open ? (
             <div className="space-y-4 rounded-xl border border-border p-3.5">
-              <Field label="Título del menú">
+              <Field label={t('export.menu.fieldTitle')}>
                 <Input className="w-full" value={value.title ?? ''} placeholder={title} onChange={(e) => set({ title: e.target.value })} />
               </Field>
-              <Field label="Línea de debajo">
+              <Field label={t('export.menu.fieldSubtitle')}>
                 <Input className="w-full" value={value.subtitle ?? ''} placeholder={preview?.summary ?? ''} onChange={(e) => set({ subtitle: e.target.value })} />
               </Field>
-              <Field label="Texto del botón «Reproducir todo»">
-                <Input className="w-full" value={labels.play_all ?? ''} placeholder="Reproducir todo" onChange={(e) => setLabel('play_all', e.target.value)} />
+              <Field label={t('export.menu.fieldPlayAll')}>
+                <Input className="w-full" value={labels.play_all ?? ''} placeholder={t('export.menu.defaultPlayAll')} onChange={(e) => setLabel('play_all', e.target.value)} />
               </Field>
-              <Field label="Texto del botón «Capítulos»">
-                <Input className="w-full" value={labels.chapters ?? ''} placeholder="Capítulos" onChange={(e) => setLabel('chapters', e.target.value)} />
+              <Field label={t('export.menu.fieldChapters')}>
+                <Input className="w-full" value={labels.chapters ?? ''} placeholder={t('export.menu.defaultChapters')} onChange={(e) => setLabel('chapters', e.target.value)} />
               </Field>
-              <Field label="Texto del botón «Audio»">
-                <Input className="w-full" value={labels.audio ?? ''} placeholder="Audio" onChange={(e) => setLabel('audio', e.target.value)} />
+              <Field label={t('export.menu.fieldAudio')}>
+                <Input className="w-full" value={labels.audio ?? ''} placeholder={t('export.menu.defaultAudio')} onChange={(e) => setLabel('audio', e.target.value)} />
               </Field>
               <div className="space-y-1.5">
-                <div className="text-xs font-medium text-muted-foreground">Foto de fondo</div>
+                <div className="text-xs font-medium text-muted-foreground">{t('export.menu.backgroundPhoto')}</div>
                 <div className="flex items-center gap-2">
                   <Button variant="secondary" onClick={() => void pickBackground()}>
-                    <ImagePlus /> {value.backgroundImage ? 'Cambiar' : 'Elegir una foto'}
+                    <ImagePlus /> {value.backgroundImage ? t('export.menu.change') : t('export.menu.choosePhoto')}
                   </Button>
                   {value.backgroundImage ? (
                     <>
                       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{fileName(value.backgroundImage)}</span>
-                      <button type="button" aria-label="Quitar la foto de fondo" onClick={() => set({ backgroundImage: null })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
+                      <button type="button" aria-label={t('export.menu.removeBackground')} onClick={() => set({ backgroundImage: null })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
                         <X className="size-3.5" />
                       </button>
                     </>
@@ -227,50 +230,50 @@ export function MenuEditor({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-sm font-medium">Fondo en movimiento</div>
-                    <div className="text-xs text-muted-foreground">{canMove ? 'Un trocito de tu película en bucle.' : 'Solo en discos Blu-ray Full HD.'}</div>
+                    <div className="text-sm font-medium">{t('export.menu.movingBackground')}</div>
+                    <div className="text-xs text-muted-foreground">{canMove ? t('export.menu.movingBackgroundHint') : t('export.menu.movingBackgroundOnlyBd')}</div>
                   </div>
-                  <Switch checked={!!value.animated && canMove} disabled={!canMove} aria-label="Fondo en movimiento" onCheckedChange={(v) => set({ animated: v })} />
+                  <Switch checked={!!value.animated && canMove} disabled={!canMove} aria-label={t('export.menu.movingBackground')} onCheckedChange={(v) => set({ animated: v })} />
                 </div>
                 {value.animated && canMove ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      <Music2 className="size-3.5" /> Música del menú
+                      <Music2 className="size-3.5" /> {t('export.menu.music')}
                     </div>
                     <Select<string>
-                      label="Música del menú"
+                      label={t('export.menu.music')}
                       className="w-full"
                       value={songs.includes(value.musicFile ?? '') ? (value.musicFile as string) : value.musicFile ? OTHER_SONG : NO_SONG}
                       onChange={(v) => (v === OTHER_SONG ? void pickMusic() : set({ musicFile: v === NO_SONG ? null : v }))}
                       options={[
-                        { value: NO_SONG, label: 'Sin música' },
+                        { value: NO_SONG, label: t('export.menu.noMusic') },
                         ...songs.map((song) => ({ value: song, label: songTitles?.[song] ?? songTitle(song) })),
-                        { value: OTHER_SONG, label: value.musicFile && !songs.includes(value.musicFile) ? songTitle(value.musicFile) : 'Otra canción…' },
+                        { value: OTHER_SONG, label: value.musicFile && !songs.includes(value.musicFile) ? songTitle(value.musicFile) : t('export.menu.otherSong') },
                       ]}
                     />
                   </div>
                 ) : null}
               </div>
               <div className="space-y-1.5 border-t border-border pt-3">
-                <div className="text-xs font-medium text-muted-foreground">Imagen de un capítulo</div>
+                <div className="text-xs font-medium text-muted-foreground">{t('export.menu.chapterImage')}</div>
                 {chapterButton ? (
                   <div className="flex items-center gap-2">
                     <Button variant="secondary" onClick={() => void pickChapterImage()}>
-                      <ImagePlus /> Cambiar «{chapterButton.label.replace(/^\d+\.\s*/, '')}»
+                      <ImagePlus /> {t('export.menu.changeChapter', { name: chapterButton.label.replace(/^\d+\.\s*/, '') })}
                     </Button>
                     {value.chapterImages?.[chapterButton.contentRef ?? ''] ? (
-                      <button type="button" aria-label="Volver a la imagen original" onClick={() => set({ chapterImages: Object.fromEntries(Object.entries(value.chapterImages ?? {}).filter(([k]) => k !== chapterButton.contentRef)) })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
+                      <button type="button" aria-label={t('export.menu.restoreImage')} onClick={() => set({ chapterImages: Object.fromEntries(Object.entries(value.chapterImages ?? {}).filter(([k]) => k !== chapterButton.contentRef)) })} className="grid size-6 place-items-center rounded text-muted-foreground hover:text-destructive">
                         <X className="size-3.5" />
                       </button>
                     ) : null}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">Ve a la página «Capítulos» de la vista previa y elige uno con las flechas.</p>
+                  <p className="text-xs text-muted-foreground">{t('export.menu.chapterPageHint')}</p>
                 )}
               </div>
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">Prueba el menú con las flechas del teclado, como con el mando del reproductor.</p>
+            <p className="text-xs text-muted-foreground">{t('export.menu.tryKeys')}</p>
           )}
         </div>
       </div>

@@ -9,6 +9,7 @@ import { PowerOption } from '@/components/PowerOption';
 import { gigabytes, mediaProblem, type Drive } from '@/lib/burn';
 import { timeText } from '@/lib/estimate';
 import { burnInput } from '@/lib/exportEstimate';
+import { t, useT } from '@/lib/i18n';
 import { useJobs } from '@/lib/jobs';
 import { elapsedText, PanelShell, remainingText } from '@/components/ExportShell';
 import { baseName, clock } from '@/lib/format';
@@ -34,6 +35,7 @@ function gb(bytes: number): string {
 
 /** Burns the ISO that was just made onto a Blu-ray, with a media check, a speed choice, progress and a read-back check. */
 export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onClose: () => void; onBack: () => void; setBusy: (b: boolean) => void }): React.JSX.Element {
+  const { t, f } = useT();
   const jobs = useJobs();
   const [devices, setDevices] = useState<Devices | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -73,6 +75,14 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
 
   const drive = devices?.drives.find((d) => d.path === selected);
   const problem = mediaProblem(drive, isoBytes);
+  const mediaText = (m: Drive['media']): string => {
+    if (!m) {
+      return t('export.burn.media.empty');
+    }
+    const kind = m.kind ?? t('export.burn.media.defaultKind');
+    const media = t(m.blank ? 'export.burn.media.blank' : m.rewritable ? 'export.burn.media.rewritable' : 'export.burn.media.withData', { kind });
+    return m.capacityBytes ? t(m.capacityIsNominal ? 'export.burn.media.capacityApprox' : 'export.burn.media.capacity', { media, size: gb(m.capacityBytes) }) : media;
+  };
   const noTool = devices !== null && !devices.tool && !devices.dryRun;
 
   const burnTime = isoBytes ? timeText(jobs.estimate(burnInput(isoBytes, Number(speed)))) : null;
@@ -82,8 +92,8 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
     if (!drive || !isoBytes) {
       return;
     }
-    jobs.enqueue({ kind: 'burn', title: 'Grabar el disco', detail: `${baseName(iso)} · ${drive.name}`, method: 'burn.start', params: { iso, device: drive.path, speed: Number(speed), verify: true }, allow: [], input: burnInput(isoBytes, Number(speed)) });
-    toast.success('Añadido a la cola', { action: { label: 'Ver la cola', onClick: () => jobs.setPanelOpen(true) } });
+    jobs.enqueue({ kind: 'burn', title: t('export.burn.jobTitle'), detail: `${baseName(iso)} · ${drive.name}`, method: 'burn.start', params: { iso, device: drive.path, speed: Number(speed), verify: true }, allow: [], input: burnInput(isoBytes, Number(speed)) });
+    toast.success(t('export.burn.addedToQueue'), { action: { label: t('export.burn.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
 
@@ -92,7 +102,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       return;
     }
     if (jobs.running) {
-      toast('La cola está trabajando', { description: 'Añade la grabación a la cola y se hará después.' });
+      toast(t('export.burn.queueBusy'), { description: t('export.burn.queueBusyHint') });
       return;
     }
     const started = Date.now();
@@ -110,12 +120,12 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
         jobs.record(burnInput(isoBytes, Number(speed)), took);
       }
       setPhase({ name: 'done', seconds: took, verified: r.verified, dryRun: r.dryRun });
-      toast.success(r.dryRun ? 'Grabación simulada terminada' : 'Disco grabado');
+      toast.success(r.dryRun ? t('export.burn.dryRunDone') : t('export.burn.burned'));
       jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e)) {
         setPhase({ name: 'config' });
-        toast('Grabación cancelada');
+        toast(t('export.burn.cancelled'));
       } else {
         setPhase({ name: 'error', message: friendlyError(e) });
       }
@@ -131,7 +141,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       <PanelShell
         footer={
           <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            Cancelar
+            {t('common.cancel')}
           </Button>
         }
       >
@@ -139,19 +149,18 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
           <ol className="space-y-2" aria-live="polite">
             <li className={cn('flex items-center gap-3 text-sm', burning ? 'font-medium' : 'text-muted-foreground')}>
               {burning ? <span className="breathe size-4 rounded-full border-2 border-accent" /> : <CheckCircle2 className="size-4 text-accent-text" />}
-              Grabando el disco
-              {burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{Math.round(phase.fraction * 100)} %</span> : null}
+              {t('export.burn.stageBurning')}
+              {burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(phase.fraction)}</span> : null}
             </li>
             <li className={cn('flex items-center gap-3 text-sm', burning ? 'text-muted-foreground/60' : 'font-medium')}>
               {burning ? <span className="size-4 rounded-full border-2 border-border" /> : <span className="breathe size-4 rounded-full border-2 border-accent" />}
-              Comprobando que se ha grabado bien
-              {!burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{Math.round(phase.fraction * 100)} %</span> : null}
+              {t('export.burn.stageVerifying')}
+              {!burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(phase.fraction)}</span> : null}
             </li>
           </ol>
-          <Progress value={fraction} label="Progreso de la grabación" />
+          <Progress value={fraction} label={t('export.burn.progressLabel')} />
           <p className="text-xs text-muted-foreground tabular">
-            {left ? `${left} ` : ''}
-            {elapsedText(elapsed)} No saques el disco ni apagues el ordenador.
+            {t('export.burn.runningNote', { status: `${left ? `${left} ` : ''}${elapsedText(elapsed)}` })}
           </p>
         </div>
       </PanelShell>
@@ -163,17 +172,17 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       <PanelShell
         footer={
           <Button variant="primary" onClick={onClose}>
-            Cerrar
+            {t('common.close')}
           </Button>
         }
       >
         <div className="space-y-6">
-          <h3 className="font-display text-xl font-semibold tracking-tight">{phase.dryRun ? 'Grabación de prueba terminada' : 'Tu disco está grabado'}</h3>
+          <h3 className="font-display text-xl font-semibold tracking-tight">{phase.dryRun ? t('export.burn.doneTitleDryRun') : t('export.burn.doneTitle')}</h3>
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-accent-text" />
             <div className="text-sm">
-              <p>{phase.dryRun ? 'Ha sido una simulación: no se ha escrito nada en ningún disco.' : phase.verified ? 'Se ha leído de nuevo y es idéntico a la imagen.' : 'Grabado, sin comprobar.'}</p>
-              <p className="text-muted-foreground">Ha tardado {clock(phase.seconds)}.</p>
+              <p>{phase.dryRun ? t('export.burn.doneDryRun') : phase.verified ? t('export.burn.doneVerified') : t('export.burn.doneUnverified')}</p>
+              <p className="text-muted-foreground">{t('export.burn.tookTime', { time: clock(phase.seconds) })}</p>
             </div>
           </div>
         </div>
@@ -187,15 +196,15 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
         footer={
           <>
             <Button variant="ghost" onClick={onClose}>
-              Cerrar
+              {t('common.close')}
             </Button>
             <Button variant="secondary" onClick={() => setPhase({ name: 'config' })}>
-              Volver a intentarlo
+              {t('export.burn.tryAgain')}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-destructive select-text">No se ha podido grabar. {phase.message}</p>
+        <p className="text-sm text-destructive select-text">{t('export.burn.errorFailed', { message: phase.message })}</p>
       </PanelShell>
     );
   }
@@ -205,47 +214,47 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       footer={
         <>
           <Button variant="ghost" onClick={onBack}>
-            Atrás
+            {t('common.back')}
           </Button>
           <Button variant="secondary" disabled={!drive || !!problem || noTool} onClick={enqueue}>
-            <ListPlus /> Añadir a la cola
+            <ListPlus /> {t('export.burn.addToQueue')}
           </Button>
           <Button variant="primary" disabled={!drive || !!problem || noTool} onClick={() => void start()}>
-            Grabar el disco
+            {t('export.burn.burnDisc')}
           </Button>
         </>
       }
     >
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">Pon un Blu-ray virgen (BD-R) o regrabable (BD-RE) en la grabadora.</p>
+      <p className="text-sm text-muted-foreground">{t('export.burn.insertDisc')}</p>
 
-      {failed ? <p className="text-sm text-destructive">No se han podido mirar las grabadoras. {failed}</p> : null}
+      {failed ? <p className="text-sm text-destructive">{t('export.burn.drivesFailed', { message: failed })}</p> : null}
       {devices === null && !failed ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Buscando grabadoras…
+          <Loader2 className="size-4 animate-spin" /> {t('export.burn.searching')}
         </p>
       ) : null}
 
       {noTool ? (
         <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
-            <TriangleAlert className="size-4 text-accent-text" /> Falta un programa para grabar
+            <TriangleAlert className="size-4 text-accent-text" /> {t('export.burn.toolMissing')}
           </p>
-          <p className="text-muted-foreground">Instálalo con este comando y vuelve a abrir esta ventana:</p>
+          <p className="text-muted-foreground">{t('export.burn.toolMissingHint')}</p>
           <code className="block select-text rounded-md bg-raised px-3 py-2 font-mono text-xs">{devices?.installHint}</code>
         </div>
       ) : null}
 
       {devices && devices.drives.length === 0 ? (
         <div className="rounded-lg border border-border p-3 text-sm">
-          <p className="font-medium">No veo ninguna grabadora</p>
-          <p className="text-muted-foreground">Conecta una grabadora de Blu-ray. Puedes dejar esta ventana abierta: se actualiza sola.</p>
+          <p className="font-medium">{t('export.burn.noDrives')}</p>
+          <p className="text-muted-foreground">{t('export.burn.noDrivesHint')}</p>
         </div>
       ) : null}
 
       {devices && devices.drives.length > 0 ? (
         <div className="space-y-2">
-          <div className="text-sm font-medium">Grabadora</div>
+          <div className="text-sm font-medium">{t('export.burn.drive')}</div>
           <ul className="space-y-1.5">
             {devices.drives.map((d) => {
               const on = d.path === selected;
@@ -255,7 +264,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
                     <Disc3 className={cn('size-5 shrink-0', on ? 'text-accent-text' : 'text-muted-foreground')} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{d.name}</span>
-                      <span className="block text-xs text-muted-foreground">{d.media ? `${d.media.kind ?? 'Disco'} ${d.media.blank ? 'virgen' : d.media.rewritable ? 'regrabable' : 'con datos'}${d.media.capacityBytes ? ` · caben ${d.media.capacityIsNominal ? 'unos ' : ''}${gb(d.media.capacityBytes)}` : ''}` : 'Sin disco'}</span>
+                      <span className="block text-xs text-muted-foreground">{mediaText(d.media)}</span>
                     </span>
                   </button>
                 </li>
@@ -263,7 +272,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
             })}
           </ul>
           <Button variant="ghost" onClick={refresh}>
-            <RefreshCw /> Volver a mirar
+            <RefreshCw /> {t('export.burn.lookAgain')}
           </Button>
         </div>
       ) : null}
@@ -274,7 +283,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
             <p>{problem}</p>
           ) : (
             <p>
-              La imagen ocupa <strong className="font-semibold tabular">{isoBytes ? gb(isoBytes) : '…'}</strong> y cabe en el disco.
+              {t('export.burn.imageFits', { size: isoBytes ? gb(isoBytes) : '…' })}
               {burnTime ? <span className="text-muted-foreground" data-testid="burn-time"> {burnTime}.</span> : null}
             </p>
           )}
@@ -282,12 +291,12 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       ) : null}
 
       <div className="space-y-2">
-        <div className="text-sm font-medium">Velocidad</div>
-        <Segmented<SpeedChoice> label="Velocidad de grabación" value={speed} onChange={setSpeed} options={[{ value: '0', label: 'Automática' }, { value: '2', label: '2×' }, { value: '4', label: '4×' }, { value: '6', label: '6×' }]} />
-        <p className="text-xs text-muted-foreground">Más despacio sale más fiable. La automática va bien casi siempre.</p>
+        <div className="text-sm font-medium">{t('export.burn.speed')}</div>
+        <Segmented<SpeedChoice> label={t('export.burn.speedLabel')} value={speed} onChange={setSpeed} options={[{ value: '0', label: t('export.burn.speedAuto') }, { value: '2', label: '2×' }, { value: '4', label: '4×' }, { value: '6', label: '6×' }]} />
+        <p className="text-xs text-muted-foreground">{t('export.burn.speedHint')}</p>
       </div>
 
-      {devices?.dryRun ? <p className="text-xs text-accent-text">Modo de prueba: no se escribirá nada en ningún disco.</p> : null}
+      {devices?.dryRun ? <p className="text-xs text-accent-text">{t('export.burn.dryRunNote')}</p> : null}
       <PowerOption className="border-t border-border pt-4" />
 
     </div>

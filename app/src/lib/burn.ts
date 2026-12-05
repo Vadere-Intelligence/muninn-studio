@@ -1,3 +1,6 @@
+import { INTL_TAG } from '@shared/i18n';
+import { getLocale, t } from './i18n';
+
 export interface Drive {
   path: string;
   name: string;
@@ -6,32 +9,33 @@ export interface Drive {
 }
 
 export function gigabytes(bytes: number): string {
-  return `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
+  const value = new Intl.NumberFormat(INTL_TAG[getLocale()], { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bytes / 1e9);
+  return t('export.gigabytes', { value });
 }
 
-/** Why this disc cannot take the image, in plain Spanish; null when it can. Mirrors the server's check so the button explains itself. */
+/** Why this disc cannot take the image, in plain words; null when it can. Mirrors the server's check so the button explains itself. */
 export function mediaProblem(drive: Drive | undefined, isoBytes: number | null): string | null {
   if (!drive) {
-    return 'No hay ninguna grabadora conectada.';
+    return t('export.burn.problem.noDrive');
   }
   if (!drive.writesBluRay) {
-    return 'Esta grabadora no graba Blu-ray.';
+    return t('export.burn.problem.noBluRay');
   }
   const m = drive.media;
   if (!m) {
-    return 'Pon un Blu-ray virgen en la grabadora.';
+    return t('export.burn.problem.noDisc');
   }
   if (!m.kind?.startsWith('BD')) {
-    return `El disco que hay (${m.kind ?? 'desconocido'}) no es un Blu-ray grabable. Pon un BD-R o un BD-RE.`;
+    return t('export.burn.problem.notBluRay', { kind: m.kind ?? t('export.burn.problem.unknownKind') });
   }
   if (m.kind === 'BD-ROM') {
-    return 'Ese Blu-ray ya viene grabado de fábrica. Pon uno virgen.';
+    return t('export.burn.problem.pressed');
   }
   if (!m.blank && !m.rewritable) {
-    return 'Ese disco ya tiene datos y no se puede borrar. Pon un BD-R virgen o un BD-RE.';
+    return t('export.burn.problem.hasData');
   }
   if (isoBytes !== null && m.capacityBytes !== null && isoBytes > m.capacityBytes) {
-    return `La imagen ocupa ${gigabytes(isoBytes)} y al disco le caben ${gigabytes(m.capacityBytes)}.`;
+    return t('export.burn.problem.tooBig', { image: gigabytes(isoBytes), capacity: gigabytes(m.capacityBytes) });
   }
   return null;
 }
