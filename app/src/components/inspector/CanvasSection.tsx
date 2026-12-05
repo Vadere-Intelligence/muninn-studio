@@ -104,7 +104,7 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
         <p className="text-xs text-muted-foreground">Lo que no tiene la forma de la película:</p>
         <Segmented<ReframeMode>
           label="Qué hacer con lo que no cabe"
-          className="w-full [&>button]:flex-1 [&>button]:px-1"
+          className="w-full [&>button]:flex-1 [&>button]:px-1 [&>button]:text-xs"
           value={reframe}
           onChange={(m) => void chooseReframe(m)}
           options={REFRAME_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}

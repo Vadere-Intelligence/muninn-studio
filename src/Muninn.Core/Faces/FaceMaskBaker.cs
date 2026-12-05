@@ -185,7 +185,7 @@ public static class FaceMaskBaker
             var ts = new List<double>();
             for (var i = 0; i < count; i++)
             {
-                var u = photo ? (i == 0 ? 0 : duration) : Math.Min(duration, i * step);
+                var u = photo ? (i == 0 ? 0 : duration + 2) : Math.Min(duration, i * step);
                 var source = SourceTime(clip, u);
                 if (!photo && (source < keys[0].T - Lead || source > keys[^1].T + Lead))
                 {

@@ -78,12 +78,13 @@ ${LOOK_GLSL}
 in vec2 _uv;
 out vec4 o;
 float gLod = 0.0;
-uniform vec2 uCoverCentre;
+// How far the cover crop sits from the middle of the picture (0 = centred: what every draw that never sets it gets).
+uniform vec2 uCoverShift;
 vec2 coverUv(vec2 q) {
   if (uSrcAspect > uOutAspect) {
-    return vec2(uCoverCentre.x + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
+    return vec2(0.5 + uCoverShift.x + (q.x - 0.5) * uOutAspect / uSrcAspect, q.y);
   }
-  return vec2(q.x, uCoverCentre.y + (q.y - 0.5) * uSrcAspect / uOutAspect);
+  return vec2(q.x, 0.5 + uCoverShift.y + (q.y - 0.5) * uSrcAspect / uOutAspect);
 }
 vec2 containUv(vec2 q) {
   vec2 f = uSrcAspect > uOutAspect ? vec2(1.0, uOutAspect / uSrcAspect) : vec2(uSrcAspect / uOutAspect, 1.0);
@@ -619,7 +620,7 @@ export class FrameRenderer {
     }
     const clipSeconds = localFrame / (this.plan.fps.num / this.plan.fps.den);
     const [coverX, coverY] = blur || clip.planet ? [0.5, 0.5] : reframeCenterAt(clip.reframe, clipSeconds, srcAspect, innerAspect);
-    gl.uniform2f(this.loc(layerProgram, 'uCoverCentre'), coverX, coverY);
+    gl.uniform2f(this.loc(layerProgram, 'uCoverShift'), coverX - 0.5, coverY - 0.5);
     const hidden = facesAt(clip.faceBlur, clipSeconds);
     gl.uniform1i(this.loc(layerProgram, 'uFaceCount'), hidden.length / 4);
     if (hidden.length > 0) {

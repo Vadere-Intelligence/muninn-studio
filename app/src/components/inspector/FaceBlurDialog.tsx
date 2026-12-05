@@ -165,9 +165,9 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
     >
       <DialogContent title="Corregir las caras" description="Pulsa una caja para dejar de difuminar esa cara o para volver a hacerlo. Arrastra sobre una cara que falte para añadirla." className="w-[min(720px,calc(100vw-48px))] p-6">
         <div className="space-y-4" data-testid="faceblur-dialog">
-          <div className="mx-auto w-full overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, maxHeight: '52vh' }}>
+          <div className="mx-auto overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, width: `min(100%, calc(52vh * ${aspect}))` }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }} data-testid="faceblur-area">
-              {frame ? <img src={fileUrl(frame)} alt="Un momento de la escena" draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
+              {frame ? <img src={fileUrl(frame)} alt="Un momento de la escena" draggable={false} className="pointer-events-none absolute inset-0 size-full object-fill" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
               {shown.map((s) => (
                 <div
                   key={s.track.id}

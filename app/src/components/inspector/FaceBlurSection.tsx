@@ -135,7 +135,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
             <div className="space-y-2">
               <Segmented<FaceBlurScope>
                 label="A quién se difumina"
-                className="w-full [&>button]:flex-1 [&>button]:px-1"
+                className="w-full [&>button]:flex-1 [&>button]:px-1 [&>button]:text-xs"
                 value={spec.scope}
                 onChange={(scope) => edit(withScope(spec, scope))}
                 options={(['all', 'only', 'except'] as const).map((value) => ({ value, label: SCOPE_LABELS[value] }))}
@@ -165,7 +165,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
                       onClick={() => edit(togglePerson(spec, p.id))}
                       className={cn('relative aspect-square w-full overflow-hidden rounded-lg', picking ? choiceClass(listed) : 'border-2 border-transparent bg-raised/60')}
                     >
-                      {tile?.thumb ? <img src={tile.thumb} alt="" className={cn('size-full object-cover', hiding && 'blur-[3px]')} draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
+                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
                       <span className={cn('absolute inset-x-0 bottom-0 truncate px-1 py-0.5 text-[10px] font-medium', hiding ? 'bg-accent/80 text-accent-foreground' : 'bg-black/60 text-white')}>{hiding ? 'Difuminada' : 'Se ve'}</span>
                     </button>
                   </li>
@@ -177,7 +177,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
                 return (
                   <li key={m.id} className="relative">
                     <div className={cn('relative aspect-square w-full overflow-hidden rounded-lg border-2 border-transparent bg-raised/60', removed && 'opacity-50')} data-testid={`faceblur-manual-${m.id}`}>
-                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover blur-[3px]" draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
+                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
                       <span className="absolute inset-x-0 bottom-0 truncate bg-accent/80 px-1 py-0.5 text-[10px] font-medium text-accent-foreground">Zona {i + 1}</span>
                     </div>
                     <button

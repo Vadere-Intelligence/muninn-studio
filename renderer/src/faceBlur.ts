@@ -22,8 +22,8 @@ export interface PlanReframe {
 /** The most faces the shader hides in one frame. */
 export const MAX_FACES = 16;
 
-/** How long (seconds) around its keys a mask is still there (the face is hidden a moment early and late; matches `FaceMaskBaker.Lead`). */
-const SLACK = 1e-3;
+/** How long (seconds) past its first and last key a mask is still there: a frame or two, so the last frame of a scene (and the frames a transition keeps drawing it) still hides the face. */
+const SLACK = 0.05;
 
 /** Linear interpolation of the rows of a key list (columns after the first) at `t`, held at both ends. Null when the list is empty. */
 export function sampleKeys(keys: readonly number[][], t: number): number[] | null {

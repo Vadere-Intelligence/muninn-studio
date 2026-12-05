@@ -107,6 +107,13 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
   // The film is cut for the shape of the export: a vertical export of a wide film follows the people, the centre, or keeps the bars.
   const [reframe, setReframe] = useState<ReframeMode>(project.reframe ?? 'smart');
   const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
+  const reframeBlock = useRef<HTMLDivElement>(null);
+  // The list of profiles scrolls: bring the choice into view when it appears.
+  useEffect(() => {
+    if (shapeChanges) {
+      reframeBlock.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [shapeChanges]);
   // The size every choice would give, under its name; «Personalizado» follows the settings live.
   const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.map((p) => [p.id, settingsFor(p.id, custom)])), [custom]);
   const sizes = useSizeRanges(project, allSettings);
@@ -340,11 +347,11 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
         </div>
       ) : null}
       {shapeChanges ? (
-        <div className="space-y-2" data-testid="export-reframe">
+        <div ref={reframeBlock} className="space-y-2" data-testid="export-reframe">
           <p className="text-sm font-medium">Lo que no tiene esta forma</p>
           <Segmented<ReframeMode>
             label="Qué hacer con lo que no cabe"
-            className="w-full [&>button]:flex-1 [&>button]:px-1"
+            className="w-full [&>button]:flex-1 [&>button]:px-1 [&>button]:text-xs"
             value={reframe}
             onChange={setReframe}
             options={[
