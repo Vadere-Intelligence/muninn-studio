@@ -55,6 +55,26 @@ export interface VideoEdit {
   freeze?: boolean;
   /** Speed ramp: the speed changes along the scene (2 to 8 keys, `at` 0..1 along the scene). Replaces `speed`; the scene's own sound is dropped. */
   ramp?: { at: number; speed: number }[] | null;
+  /** Objects removed from the picture (optional ProPainter pack, non-commercial use only). */
+  erase?: VideoEraseOp[] | null;
+}
+
+/** The mask of the object on one frame the user marked: `t` is source seconds, `mask` a run-length text (see `EraseOp.mask`). */
+export interface VideoEraseKey {
+  t: number;
+  maskWidth: number;
+  maskHeight: number;
+  mask: string;
+}
+
+/** One removal of an object from a video clip: the object is marked on `keys` frames and followed in between; `start`..`end` (source seconds) is the part filled. */
+export interface VideoEraseOp {
+  id: string;
+  enabled?: boolean | null;
+  start: number;
+  end: number;
+  keys: VideoEraseKey[];
+  grow?: number | null;
 }
 
 export interface Clip {
@@ -355,12 +375,14 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase';
   stage: string;
   done: number;
   total: number;
   current?: string | null;
   fps?: number;
+  /** Seconds left, when the task can estimate it (video removal). */
+  eta?: number | null;
 }
 
 /** Everything the editor needs once a project is loaded and its preview is prepared. */

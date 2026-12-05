@@ -1,10 +1,11 @@
-import { Camera, ChevronDown, FlipHorizontal2, FlipVertical2, Gauge, Scissors, Snowflake, Sparkles, Vibrate, RotateCcw, RotateCw, Waves } from 'lucide-react';
+import { Camera, ChevronDown, Eraser, FlipHorizontal2, FlipVertical2, Gauge, Scissors, Snowflake, Sparkles, Vibrate, RotateCcw, RotateCw, Waves } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Section } from '@/components/inspector/parts';
 import { RampEditor } from '@/components/inspector/RampEditor';
+import { VideoEraseTool } from '@/components/inspector/VideoEraseEditor';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
@@ -32,6 +33,7 @@ import {
   visibleAfterSpeedChange,
 } from '@/lib/video';
 import { cn } from '@/lib/utils';
+import { activeErases, erasesOf } from '@/lib/videoErase';
 
 const shakeCache = new Map<string, Promise<boolean>>();
 
@@ -298,6 +300,10 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
           ]}
         />
         <p className="text-xs text-muted-foreground">Quita el grano de los vídeos grabados con poca luz. Si el vídeo sale entrelazado, Muninn lo arregla solo.</p>
+      </Tool>
+
+      <Tool icon={<Eraser />} title="Borrar objetos del vídeo" summary={activeErases(erasesOf(clip)).length > 0 ? `${activeErases(erasesOf(clip)).length}` : 'No'} active={activeErases(erasesOf(clip)).length > 0}>
+        <VideoEraseTool clip={clip} onChange={(ops) => change({ erase: ops })} />
       </Tool>
 
       <Section title="Cortar y fotogramas" hint={playhead === null ? 'Lleva el cursor de la película hasta el momento que quieras.' : `Cursor a ${seconds1(playhead)} s del inicio de esta escena.`}>

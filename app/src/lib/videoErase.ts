@@ -1,0 +1,79 @@
+import { editOf, speedOf } from './clipSpeed';
+import type { Clip, VideoEraseKey, VideoEraseOp } from './types';
+
+/** Share of the frame above which the object is "large" (same number as `VideoEraseSettings.LargeCoverage` on the server). */
+export const LARGE_COVERAGE = 0.3;
+/** The share of the frames that must be large for the warning (same rule as the server's `warning`). */
+export const LARGE_SHARE = 0.5;
+export const LARGE_WARNING = 'No hay fondo que recuperar; puede no quedar natural.';
+/** The licence line shown wherever the feature is offered. */
+export const LICENCE_NOTE = 'Uso no comercial';
+
+/** The part of the source file a clip shows, in source seconds. */
+export function clipWindow(clip: Pick<Clip, 'in' | 'duration' | 'video' | 'speed' | 'freeze' | 'stabilize'>): { start: number; end: number } {
+  const start = clip.in ?? 0;
+  return { start, end: start + clip.duration * speedOf(clip) };
+}
+
+/** The removals of a clip (all of them, switched on or off). */
+export function erasesOf(clip: Pick<Clip, 'video' | 'speed' | 'freeze' | 'stabilize'>): VideoEraseOp[] {
+  return editOf(clip).erase ?? [];
+}
+
+/** The ones that are switched on and have something marked. */
+export function activeErases(ops: VideoEraseOp[]): VideoEraseOp[] {
+  return ops.filter((o) => o.enabled !== false && o.keys.length > 0 && o.end > o.start);
+}
+
+/** Does the filled file of these removals cover what the clip shows now? (Same rule as `VideoEraseResult.Find`.) */
+export function coversClip(ops: VideoEraseOp[], clip: Pick<Clip, 'in' | 'duration' | 'video' | 'speed' | 'freeze' | 'stabilize'>): boolean {
+  const active = activeErases(ops);
+  if (active.length === 0) {
+    return true;
+  }
+  const w = clipWindow(clip);
+  const start = Math.min(...active.map((o) => o.start));
+  const end = Math.max(...active.map((o) => o.end));
+  return w.start >= start - 0.001 && w.end <= end + 0.25;
+}
+
+/** Adds or replaces the marked frame at (almost) the same moment. Keys stay sorted by time. */
+export function withKey(keys: VideoEraseKey[], key: VideoEraseKey, epsilon = 0.04): VideoEraseKey[] {
+  return [...keys.filter((k) => Math.abs(k.t - key.t) > epsilon), key].sort((a, b) => a.t - b.t);
+}
+
+/** The marked frame closest to `t`, when one is within `epsilon` seconds. */
+export function keyNear(keys: VideoEraseKey[], t: number, epsilon = 0.04): VideoEraseKey | null {
+  return keys.find((k) => Math.abs(k.t - t) <= epsilon) ?? null;
+}
+
+/** "1 min 5 s", "42 s", "unos segundos"; for the time left of a long job. */
+export function etaText(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return '';
+  }
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 5) {
+    return 'unos segundos';
+  }
+  if (s < 60) {
+    return `${s} s`;
+  }
+  const m = Math.floor(s / 60);
+  return `${m} min ${s % 60} s`;
+}
+
+/** Warning for the followed object: it covers a large part of the frame for most of the clip, so there is no background to recover. */
+export function trackWarning(largeShare: number): string | null {
+  return largeShare >= LARGE_SHARE ? LARGE_WARNING : null;
+}
+
+/** Short name of a removal for the list: "Objeto 2 · 0:03 a 0:07". */
+export function removalLabel(op: VideoEraseOp, index: number): string {
+  const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  return `Objeto ${index + 1} · ${clock(op.start)} a ${clock(op.end)}`;
+}
+
+export function newVideoEraseId(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
