@@ -1,1 +1,8 @@
-{}
+{
+  "errors.generic": "Algo ha fallado. Prueba de nuevo y, si sigue igual, cierra Muninn y vuelve a abrirla.",
+  "errors.cancelled": "Cancelado.",
+  "errors.cancelledToast": "Cancelado",
+  "errors.viewDetails": "Ver detalles",
+  "errors.details": "Detalles",
+  "errors.openLog": "Abrir el registro"
+}

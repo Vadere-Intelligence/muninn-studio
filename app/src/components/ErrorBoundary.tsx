@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 interface Props {
   children: React.ReactNode;
@@ -39,17 +40,17 @@ export class ErrorBoundary extends React.Component<Props, State> {
     return (
       <div role="alert" className="screen-in grid h-full place-items-center px-12">
         <div className="max-w-[560px] space-y-5 text-center">
-          <h1 className="font-display text-3xl font-semibold tracking-tight">No ha podido ser</h1>
-          <p className="text-muted-foreground">Algo ha fallado al mostrar esta pantalla.</p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">{t('misc.app.failedTitle')}</h1>
+          <p className="text-muted-foreground">{t('misc.errorBoundary.body')}</p>
           <p className="text-sm text-muted-foreground select-text">{this.state.message}</p>
           <div className="flex justify-center gap-2">
             {this.props.onReopen ? (
               <Button variant="secondary" onClick={this.props.onReopen}>
-                Reabrir el proyecto
+                {t('misc.errorBoundary.reopen')}
               </Button>
             ) : null}
             <Button variant="primary" onClick={this.props.onHome}>
-              Volver al inicio
+              {t('misc.app.backToStart')}
             </Button>
           </div>
         </div>

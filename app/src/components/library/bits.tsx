@@ -1,6 +1,7 @@
 import { Star, User } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
+import { useT } from '@/lib/i18n';
 import { faceCrop } from '@/lib/library';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
@@ -25,16 +26,17 @@ export function useThumb(path: string | null, size = 360): string | null {
 }
 
 /** Five stars. Pressing the star that is already lit takes the rating off. */
-export function Stars({ value, onChange, size = 'md', label = 'Estrellas' }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'md'; label?: string }): React.JSX.Element {
+export function Stars({ value, onChange, size = 'md', label }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'md'; label?: string }): React.JSX.Element {
+  const { t } = useT();
   const px = size === 'sm' ? 'size-3.5' : 'size-5';
   return (
-    <div role="group" aria-label={label} className="inline-flex items-center gap-0.5">
+    <div role="group" aria-label={label ?? t('library.stars.label')} className="inline-flex items-center gap-0.5">
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
           type="button"
           disabled={!onChange}
-          aria-label={`${n} ${n === 1 ? 'estrella' : 'estrellas'}`}
+          aria-label={t('library.stars.n', { count: n })}
           aria-pressed={value >= n}
           onClick={() => onChange?.(value === n ? 0 : n)}
           className={cn('grid place-items-center rounded-md p-0.5 transition-transform enabled:hover:scale-110 disabled:cursor-default', value >= n ? 'text-accent' : 'text-muted-foreground/60 enabled:hover:text-accent')}

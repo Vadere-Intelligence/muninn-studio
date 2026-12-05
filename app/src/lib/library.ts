@@ -1,4 +1,6 @@
 /** Types and pure helpers of the library and import screens (the server side is `library.*`, `import.*` and `scan.*`, see docs/APP_API.md). */
+import { INTL_TAG } from '@shared/i18n';
+import { f as format, getLocale, t } from './i18n';
 
 export interface LibRow {
   id: number;
@@ -176,8 +178,6 @@ export interface ImportResult {
 
 // ---------- filters ----------
 
-const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-
 /** How many things narrow the grid (the sort and the album do not count: they are where you are, not a filter). */
 export function activeFilterCount(f: LibFilter): number {
   let n = 0;
@@ -268,19 +268,19 @@ export function shortPlace(place: string): string {
   return `${parts[0]}, ${parts[parts.length - 1]}`;
 }
 
-/** «3 de agosto de 2024» (or «agosto de 2024» when only the month is wanted). */
+/** «3 de agosto de 2024» / «3 August 2024» (or «agosto de 2024» / «August 2024» when only the month is wanted). The day is the calendar day in UTC. */
 export function formatDay(seconds: number | null, withDay = true): string {
   if (seconds == null) {
-    return 'Sin fecha';
+    return t('library.date.none');
   }
-  const d = new Date(seconds * 1000);
-  const month = MONTHS[d.getUTCMonth()] ?? '';
-  return withDay ? `${d.getUTCDate()} de ${month} de ${d.getUTCFullYear()}` : `${month} de ${d.getUTCFullYear()}`;
+  const options: Intl.DateTimeFormatOptions = withDay ? { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' };
+  return new Intl.DateTimeFormat(INTL_TAG[getLocale()], options).format(new Date(seconds * 1000));
 }
 
+/** A size with the unit that fits («1,5 KB» / «1.5 KB»), in the active language. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${format.number(bytes, 0)} B`;
   }
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = bytes / 1024;
@@ -289,7 +289,7 @@ export function formatBytes(bytes: number): string {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(v >= 100 ? 0 : 1).replace('.', ',')} ${units[i]}`;
+  return `${format.number(v, v >= 100 ? 0 : 1)} ${units[i]}`;
 }
 
 // ---------- grid ----------
@@ -398,7 +398,7 @@ export function faceCrop(face: { x: number; y: number; w: number; h: number }, i
 
 /** What to call a person in the lists. */
 export function personLabel(p: { name: string | null }, index: number): string {
-  return p.name ?? `Persona ${index + 1}`;
+  return p.name ?? t('library.person.unnamed', { number: index + 1 });
 }
 
 /** Splits «a, b  c» into tags: commas and line breaks separate, blanks go. */
@@ -411,17 +411,17 @@ export function scanLabel(scan: { running: boolean; stage: string; done: number;
   if (!scan.running) {
     return null;
   }
-  const progress = scan.total > 0 ? ` ${scan.done} de ${scan.total}` : '';
+  const progress = scan.total > 0 ? ` ${t('library.scan.progress', { done: scan.done, total: scan.total })}` : '';
   switch (scan.stage) {
     case 'scanning':
-      return `Mirando tus carpetas…${progress}`;
+      return t('library.scan.scanning', { progress });
     case 'metadata':
-      return `Leyendo fechas y lugares…${progress}`;
+      return t('library.scan.metadata', { progress });
     case 'analysis':
-      return `Aprendiendo qué hay en cada foto…${progress}`;
+      return t('library.scan.analysis', { progress });
     case 'people':
-      return 'Agrupando personas…';
+      return t('library.scan.people');
     default:
-      return 'Poniendo la biblioteca al día…';
+      return t('library.scan.default');
   }
 }

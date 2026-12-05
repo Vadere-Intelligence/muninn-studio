@@ -14,6 +14,7 @@ import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
 import { errorDetails, friendlyError } from '@/lib/errors';
+import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
@@ -54,6 +55,7 @@ function preparePreview(project: Project, onProgress: Parameters<typeof rpc>[2])
 }
 
 export function App(): React.JSX.Element {
+  const { t } = useT();
   const { theme, toggle } = useTheme();
   const [screen, setScreen] = useState<Screen>({ name: 'check' });
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -100,7 +102,7 @@ export function App(): React.JSX.Element {
     () =>
       window.muninn.onEvent((event) => {
         if (event.method === 'engine.stopped') {
-          toast.error('El motor de Muninn se ha detenido', { description: 'Se ha vuelto a poner en marcha. Si algo no ha terminado, repítelo.' });
+          toast.error(t('misc.app.engineStopped'), { description: t('misc.app.engineRestarted') });
         }
       }),
     [],
@@ -108,7 +110,7 @@ export function App(): React.JSX.Element {
 
   const createJob = useCallback((request: NewProjectRequest): Job => ({
     id: crypto.randomUUID(),
-    title: 'Creando tu película',
+    title: t('misc.app.creatingFilm'),
     mosaicFolder: request.mediaFolder,
     run: (onProgress) => {
       let current: { cancel: () => void } = { cancel: () => undefined };
@@ -127,7 +129,7 @@ export function App(): React.JSX.Element {
   const openJob = useCallback((path: string): Job => ({
     id: crypto.randomUUID(),
     path,
-    title: 'Abriendo tu proyecto',
+    title: t('misc.app.openingProject'),
     mosaicFolder: null,
     run: (onProgress) => {
       let current: { cancel: () => void } = { cancel: () => undefined };
@@ -150,10 +152,10 @@ export function App(): React.JSX.Element {
       return true;
     }
     return new Promise<boolean>((resolve) => {
-      toast.error('Hay cambios sin guardar', {
-        description: 'Si sales ahora, se perderán.',
+      toast.error(t('misc.app.unsavedTitle'), {
+        description: t('misc.app.unsavedBody'),
         duration: 10000,
-        action: { label: 'Salir sin guardar', onClick: () => resolve(true) },
+        action: { label: t('misc.app.leaveWithoutSaving'), onClick: () => resolve(true) },
         onDismiss: () => resolve(false),
         onAutoClose: () => resolve(false),
       });
@@ -163,7 +165,7 @@ export function App(): React.JSX.Element {
   const startCreate = useCallback((request: NewProjectRequest) => {
     void leaveEditor().then((ok) => {
       if (ok) {
-        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || 'Mi película' : '', request }));
+        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || t('misc.app.defaultFilmName') : '', request }));
       }
     });
   }, [createJob, leaveEditor]);
@@ -225,7 +227,7 @@ export function App(): React.JSX.Element {
             onBack={() => setScreen({ name: 'start' })}
             onImport={() => setScreen({ name: 'import', from: 'library' })}
             onNewFilm={(folder, count) => {
-              toast(`${count} ${count === 1 ? 'archivo preparado' : 'archivos preparados'}`, { description: 'Añade la música y crea la película.' });
+              toast(t('misc.app.filesReady', { count }), { description: t('misc.app.filesReadyHint') });
               setScreen({ name: 'start', prefill: folder });
             }}
           />
@@ -269,7 +271,7 @@ export function App(): React.JSX.Element {
               editorLoaded.current = loaded;
               if (loaded.skipped && loaded.skipped.length > 0) {
                 const list = loaded.skipped;
-                toast(`No se pudieron usar ${list.length === 1 ? '1 archivo' : `${list.length} archivos`}`, {
+                toast(t('misc.app.skipped', { count: list.length }), {
                   duration: 20000,
                   description: (
                     <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto break-words select-text text-xs">
@@ -286,13 +288,13 @@ export function App(): React.JSX.Element {
               if (screen.back) {
                 const back = screen.back;
                 const was = screen.fromName;
-                // Versions are told apart by name: «Título · versión 2».
-                const number = /\u00b7 versi\u00f3n (\d+)$/.exec(was)?.[1];
-                const base = was.replace(/ \u00b7 versi\u00f3n \d+$/, '');
-                const named = { ...loaded, project: { ...loaded.project, name: `${base} \u00b7 versi\u00f3n ${Number(number ?? 1) + 1}` } };
+                // Versions are told apart by name: «Title · version 2» (a name written in either language is recognised).
+                const number = /\u00b7 (?:versi\u00f3n|version) (\d+)$/.exec(was)?.[1];
+                const base = was.replace(/ \u00b7 (?:versi\u00f3n|version) \d+$/, '');
+                const named = { ...loaded, project: { ...loaded.project, name: t('misc.app.versionName', { name: base, number: Number(number ?? 1) + 1 }) } };
                 setPrevious({ path: back, name: was });
                 setScreen({ name: 'editor', loaded: named });
-                toast('Aquí tienes otra versión', { action: { label: 'Volver a la anterior', onClick: () => open(back) } });
+                toast(t('misc.app.anotherVersion'), { action: { label: t('misc.app.backToPrevious'), onClick: () => open(back) } });
               } else {
                 setPrevious(null);
                 setScreen({ name: 'editor', loaded });
@@ -324,16 +326,16 @@ export function App(): React.JSX.Element {
         return (
           <div className="screen-in grid h-full place-items-center px-12">
             <div className="max-w-[560px] space-y-5 text-center">
-              <h1 className="font-display text-3xl font-semibold tracking-tight">No ha podido ser</h1>
+              <h1 className="font-display text-3xl font-semibold tracking-tight">{t('misc.app.failedTitle')}</h1>
               <p className="text-muted-foreground select-text">{screen.message}</p>
               {screen.details ? (
                 <details className="mx-auto max-w-full text-left text-sm text-muted-foreground">
-                  <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent">Ver detalles</summary>
+                  <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent">{t('misc.app.viewDetails')}</summary>
                   <p className="mt-2 max-h-40 overflow-y-auto break-words rounded-lg bg-raised p-3 font-mono text-xs select-text">{screen.details}</p>
                 </details>
               ) : null}
               <Button variant="primary" onClick={() => setScreen({ name: 'start' })}>
-                Volver al inicio
+                {t('misc.app.backToStart')}
               </Button>
             </div>
           </div>

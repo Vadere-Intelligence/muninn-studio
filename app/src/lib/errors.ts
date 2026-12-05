@@ -1,16 +1,18 @@
 import { toast } from 'sonner';
+import { t } from './i18n';
 import { errorMessage, toMuninnError } from './rpc';
 
-const GENERIC = 'Algo ha fallado. Prueba de nuevo y, si sigue igual, cierra Muninn y vuelve a abrirla.';
+/** The app's own sentence for an error with nothing readable in it (translated when shown, the language can change at run time). */
+const genericMessage = (): string => t('errors.generic');
 
-/** The server's own text for people: its catalogue writes it in Spanish, so a Spanish message is shown as it is. */
+/** Older server text that has no `localized` flag: its catalogue wrote it in Spanish, so a Spanish message is shown as it is. */
 function looksSpanish(text: string): boolean {
   return /[áéíóúñ¿¡«»]/i.test(text) || /^(No |Falta|Faltan|Hacen|Elige|Escribe|Este |Esta |Esa |Ese |El |La |Ya |Hay )/.test(text);
 }
 
 interface CatalogueError {
   errorCode?: string;
-  data?: { detail?: string; file?: string; files?: string[]; logFile?: string; message?: string };
+  data?: { detail?: string; file?: string; files?: string[]; logFile?: string; message?: string; localized?: boolean };
 }
 
 function asCatalogue(e: unknown): CatalogueError {
@@ -53,16 +55,24 @@ function dataMessage(e: unknown): string {
   return typeof m === 'string' ? m.trim() : '';
 }
 
+/** True when the server wrote the message from its own catalogue, already in the active language (`data.localized`). */
+function isLocalized(e: unknown): boolean {
+  return asCatalogue(e).data?.localized === true;
+}
+
 /**
- * The text a person reads for an error: the server's Spanish message when it has one, otherwise a generic sentence.
+ * The text a person reads for an error: the server's message when it comes from its catalogue (already in the active language), otherwise a generic sentence.
  * Raw English or program output never goes in the main message (see `errorDetails`).
  */
 export function friendlyError(e: unknown): string {
   if (isCancelledError(e)) {
-    return 'Cancelado.';
+    return t('errors.cancelled');
   }
   const catalogue = asCatalogue(e);
   const unpacked = toMuninnError(e);
+  if (isLocalized(e) && unpacked instanceof Error && unpacked.message.trim() !== '') {
+    return unpacked.message.trim();
+  }
   if (catalogue.errorCode && unpacked instanceof Error && unpacked.message.trim() !== '' && (!UNTRANSLATED_CODES.has(catalogue.errorCode) || looksSpanish(unpacked.message))) {
     return unpacked.message.trim();
   }
@@ -74,7 +84,7 @@ export function friendlyError(e: unknown): string {
   if (raw !== '' && looksSpanish(raw) && raw.length <= 220 && !/\n/.test(raw)) {
     return raw;
   }
-  return GENERIC;
+  return genericMessage();
 }
 
 /** The original text, for the folded «Ver detalles». Empty when it says nothing more than the main message. */
@@ -92,7 +102,7 @@ export function errorDetails(e: unknown): string {
 /** An error toast with a plain message and, when there is more to know, a «Ver detalles» button that shows the original text. */
 export function toastError(title: string, e: unknown, options: { id?: string | number } = {}): void {
   if (isCancelledError(e)) {
-    toast('Cancelado');
+    toast(t('errors.cancelledToast'));
     return;
   }
   const details = errorDetails(e);
@@ -102,14 +112,14 @@ export function toastError(title: string, e: unknown, options: { id?: string | n
     description: friendlyError(e),
     action: details
       ? {
-          label: 'Ver detalles',
+          label: t('errors.viewDetails'),
           onClick: () =>
-            toast.error('Detalles', {
+            toast.error(t('errors.details'), {
               description: details,
               duration: 30000,
               className: 'break-words select-text',
               descriptionClassName: 'max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs',
-              action: log ? { label: 'Abrir el registro', onClick: () => openErrorLog(log) } : undefined,
+              action: log ? { label: t('errors.openLog'), onClick: () => openErrorLog(log) } : undefined,
             }),
         }
       : undefined,

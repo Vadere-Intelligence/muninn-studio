@@ -2,12 +2,14 @@ import { Clapperboard, X } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { clock, timeAgo } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
 
 /** A saved film as a small poster: its cover, its name on two lines, how long it is and when it was last opened. */
 export function RecentCard({ project, onOpen, onForget, className }: { project: RecentProject; onOpen: (path: string) => void; onForget: (path: string) => void; className?: string }): React.JSX.Element {
+  const { t } = useT();
   const [broken, setBroken] = useState(false);
   const meta = [project.seconds ? clock(project.seconds) : null, timeAgo(project.openedAt)].filter(Boolean).join(' · ');
   return (
@@ -30,7 +32,7 @@ export function RecentCard({ project, onOpen, onForget, className }: { project: 
       </button>
       <button
         type="button"
-        aria-label={`Quitar ${project.name} de recientes`}
+        aria-label={t('misc.recent.forget', { name: project.name })}
         onClick={() => onForget(project.path)}
         className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
       >

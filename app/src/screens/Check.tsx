@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { missingSentence, plainLabel, readyLine, shouldShow, sortItems, summary, type CheckItem, type CheckReply } from '@/lib/check';
 import { friendlyError } from '@/lib/errors';
+import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +21,7 @@ function seenBefore(): boolean {
 
 /** Looks at what Muninn needs. Shows itself the first time, and again when something required is missing; otherwise it lets you straight in. */
 export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Element | null {
+  const { t } = useT();
   const [reply, setReply] = useState<CheckReply | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
@@ -89,18 +91,18 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
             </span>
           ) : null}
           <h1 className="font-display text-[clamp(24px,3vw,34px)] font-semibold leading-tight tracking-tight">
-            {allGood ? 'Todo listo' : reply || failed ? 'Esto es lo que Muninn necesita' : 'Comprobando lo que necesita Muninn…'}
+            {allGood ? t('start.check.title.ready') : reply || failed ? t('start.check.title.needs') : t('start.check.title.checking')}
           </h1>
           <p className="mt-2 text-muted-foreground" aria-live="polite">
-            {failed ? 'Falta una pieza: el motor de Muninn no arranca, así que no se ha podido comprobar nada más.' : reply ? (allGood ? readyLine(reply) : summary(reply)) : 'Un momento.'}
+            {failed ? t('start.check.engineFailed') : reply ? (allGood ? readyLine(reply) : summary(reply)) : t('start.check.moment')}
           </p>
         </div>
 
-        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label="Comprobando" /> : null}
+        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('start.check.checkingLabel')} /> : null}
         {failed ? <p className="text-sm text-destructive select-text">{failed}</p> : null}
 
         {reply && !allGood ? (
-          <ul className="shrink-0 space-y-3" aria-label="Lo que falta">
+          <ul className="shrink-0 space-y-3" aria-label={t('start.check.missingList')}>
             {missingRequired.map((item) => (
               <li key={item.id} className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4">
                 <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-destructive/15 text-destructive" aria-hidden="true">
@@ -110,7 +112,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
                   <p className="text-sm font-medium">{missingSentence(item)}</p>
                   {item.id === 'models' ? (
                     <Button variant="primary" onClick={() => void chooseModels()}>
-                      <FolderOpen /> Elegir la carpeta de modelos…
+                      <FolderOpen /> {t('start.check.chooseModels')}
                     </Button>
                   ) : null}
                 </div>
@@ -122,11 +124,11 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
         {reply ? (
           <Collapsible.Root className="flex min-h-0 flex-col">
             <Collapsible.Trigger className="group flex h-10 shrink-0 items-center gap-2 self-start rounded-lg px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent">
-              {allGood ? 'Ver detalles' : 'Detalles'}
+              {allGood ? t('start.check.viewDetails') : t('start.check.details')}
               <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
             </Collapsible.Trigger>
             <Collapsible.Content className="min-h-0 overflow-y-auto pt-2">
-              <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label="Lo que necesita Muninn">
+              <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label={t('start.check.itemsList')}>
                 {sortItems(reply.items).map((item) => (
                   <Row key={item.id} item={item} />
                 ))}
@@ -137,10 +139,10 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
 
         <div className="flex shrink-0 justify-end gap-2">
           <Button variant="ghost" onClick={() => void run(true)}>
-            <RefreshCw /> Comprobar de nuevo
+            <RefreshCw /> {t('start.check.recheck')}
           </Button>
           <Button ref={startButton} variant="primary" disabled={!reply?.ok} onClick={start}>
-            Empezar
+            {t('start.check.begin')}
           </Button>
         </div>
       </div>
@@ -149,6 +151,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
 }
 
 function Row({ item }: { item: CheckItem }): React.JSX.Element {
+  const { t } = useT();
   return (
     <li className="flex items-start gap-3 px-4 py-2.5">
       <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden="true">
@@ -157,12 +160,12 @@ function Row({ item }: { item: CheckItem }): React.JSX.Element {
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="text-sm font-medium">{plainLabel(item)}</span>
-          {!item.required ? <span className="text-xs text-muted-foreground">opcional</span> : null}
+          {!item.required ? <span className="text-xs text-muted-foreground">{t('start.check.optional')}</span> : null}
         </span>
         {item.detail ? <span className="mt-0.5 block break-words text-xs text-muted-foreground select-text">{item.detail}</span> : null}
         {item.hint ? <span className="mt-1.5 block break-words rounded-md bg-raised px-2.5 py-1.5 font-mono text-xs select-text">{item.hint}</span> : null}
       </span>
-      <span className="sr-only">{item.ok ? 'Listo' : item.required ? 'Falta' : 'No está'}</span>
+      <span className="sr-only">{item.ok ? t('start.check.srReady') : item.required ? t('start.check.srMissing') : t('start.check.srAbsent')}</span>
     </li>
   );
 }

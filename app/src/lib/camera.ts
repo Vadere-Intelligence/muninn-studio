@@ -1,4 +1,5 @@
 import { cameraPathAt } from 'muninn-renderer';
+import { t } from './i18n';
 import type { KenBurns, Rect } from './types';
 
 export interface CameraPreset {
@@ -13,14 +14,14 @@ const r = (x: number, y: number, w: number): Rect => ({ x, y, w, h: w });
 
 /** Ready-made camera movements for a photo. The windows are in layout space (the film's shape), 1 = the whole picture. */
 export const CAMERA_PRESETS: CameraPreset[] = [
-  { id: 'in', label: 'Acercar', hint: 'Se acerca al centro', move: { from: r(0, 0, 1), to: r(0.15, 0.15, 0.7), easing: 'ease-in-out' } },
-  { id: 'out', label: 'Alejar', hint: 'Se aleja y enseña todo', move: { from: r(0.15, 0.15, 0.7), to: r(0, 0, 1), easing: 'ease-in-out' } },
-  { id: 'pan-right', label: 'Derecha', hint: 'Barrido lento hacia la derecha', move: { from: r(0, 0.15, 0.7), to: r(0.3, 0.15, 0.7), easing: 'linear' } },
-  { id: 'pan-left', label: 'Izquierda', hint: 'Barrido lento hacia la izquierda', move: { from: r(0.3, 0.15, 0.7), to: r(0, 0.15, 0.7), easing: 'linear' } },
-  { id: 'rise', label: 'Subir', hint: 'La cámara sube', move: { from: r(0.15, 0.3, 0.7), to: r(0.15, 0, 0.7), easing: 'linear' } },
-  { id: 'fall', label: 'Bajar', hint: 'La cámara baja', move: { from: r(0.15, 0, 0.7), to: r(0.15, 0.3, 0.7), easing: 'linear' } },
-  { id: 'pulse', label: 'Latido', hint: 'Se abre y se cierra', move: { from: r(0.1, 0.1, 0.8), via: [r(0, 0, 1)], to: r(0.1, 0.1, 0.8), easing: 'ease-in-out' } },
-  { id: 'tour', label: 'Recorrido', hint: 'De una esquina a la otra y se abre', move: { from: r(0, 0, 0.6), via: [r(0.4, 0.4, 0.6)], to: r(0, 0, 1), easing: 'ease-in-out' } },
+  { id: 'in', get label() { return t('misc.camera.preset.in.label'); }, get hint() { return t('misc.camera.preset.in.hint'); }, move: { from: r(0, 0, 1), to: r(0.15, 0.15, 0.7), easing: 'ease-in-out' } },
+  { id: 'out', get label() { return t('misc.camera.preset.out.label'); }, get hint() { return t('misc.camera.preset.out.hint'); }, move: { from: r(0.15, 0.15, 0.7), to: r(0, 0, 1), easing: 'ease-in-out' } },
+  { id: 'pan-right', get label() { return t('misc.camera.preset.pan-right.label'); }, get hint() { return t('misc.camera.preset.pan-right.hint'); }, move: { from: r(0, 0.15, 0.7), to: r(0.3, 0.15, 0.7), easing: 'linear' } },
+  { id: 'pan-left', get label() { return t('misc.camera.preset.pan-left.label'); }, get hint() { return t('misc.camera.preset.pan-left.hint'); }, move: { from: r(0.3, 0.15, 0.7), to: r(0, 0.15, 0.7), easing: 'linear' } },
+  { id: 'rise', get label() { return t('misc.camera.preset.rise.label'); }, get hint() { return t('misc.camera.preset.rise.hint'); }, move: { from: r(0.15, 0.3, 0.7), to: r(0.15, 0, 0.7), easing: 'linear' } },
+  { id: 'fall', get label() { return t('misc.camera.preset.fall.label'); }, get hint() { return t('misc.camera.preset.fall.hint'); }, move: { from: r(0.15, 0, 0.7), to: r(0.15, 0.3, 0.7), easing: 'linear' } },
+  { id: 'pulse', get label() { return t('misc.camera.preset.pulse.label'); }, get hint() { return t('misc.camera.preset.pulse.hint'); }, move: { from: r(0.1, 0.1, 0.8), via: [r(0, 0, 1)], to: r(0.1, 0.1, 0.8), easing: 'ease-in-out' } },
+  { id: 'tour', get label() { return t('misc.camera.preset.tour.label'); }, get hint() { return t('misc.camera.preset.tour.hint'); }, move: { from: r(0, 0, 0.6), via: [r(0.4, 0.4, 0.6)], to: r(0, 0, 1), easing: 'ease-in-out' } },
 ];
 
 /** True when two moves are the same up to a rounding error (the timing is not compared: a preset keeps its look with any pauses). */
@@ -63,9 +64,9 @@ export type SpeedId = 'slow' | 'normal' | 'fast';
 
 /** Speeds of a stretch, as the multiplier the model stores (see `KenBurns.timing`). */
 export const SPEEDS: { id: SpeedId; label: string; value: number }[] = [
-  { id: 'slow', label: 'Lento', value: 0.5 },
-  { id: 'normal', label: 'Normal', value: 1 },
-  { id: 'fast', label: 'Rápido', value: 2 },
+  { id: 'slow', get label() { return t('misc.camera.speed.slow'); }, value: 0.5 },
+  { id: 'normal', get label() { return t('misc.camera.speed.normal'); }, value: 1 },
+  { id: 'fast', get label() { return t('misc.camera.speed.fast'); }, value: 2 },
 ];
 
 /** Pauses offered on a point, in seconds. */
@@ -106,9 +107,9 @@ export function speedIdOf(speed: number): SpeedId {
   return speed < 0.75 ? 'slow' : speed > 1.4 ? 'fast' : 'normal';
 }
 
-/** «Inicio», «Punto 2»..., «Final». */
+/** «Start», «Point 2»..., «End». */
 export function pointName(index: number, count: number): string {
-  return index === 0 ? 'Inicio' : index === count - 1 ? 'Final' : `Punto ${index + 1}`;
+  return index === 0 ? t('misc.camera.point.start') : index === count - 1 ? t('misc.camera.point.end') : t('misc.camera.point.n', { number: index + 1 });
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));

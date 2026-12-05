@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { personLabel, type LibAlbum, type LibFacets, type LibFilter, type LibStatus } from '@/lib/library';
 import { cn } from '@/lib/utils';
 import { FaceAvatar } from './bits';
@@ -55,6 +56,7 @@ function Row({ active, onClick, children, count, label }: { active: boolean; onC
 
 /** Left column: where you are (everything, albums, folders) and the quick filters (people, tags). */
 export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, onRemoveFolder, onRescan, onNewAlbum, onDeleteAlbum, onNamePerson, onHidePerson }: Props): React.JSX.Element {
+  const { t } = useT();
   const [naming, setNaming] = useState(false);
   const [albumName, setAlbumName] = useState('');
   const [renaming, setRenaming] = useState<number | null>(null);
@@ -63,19 +65,19 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
   const people = showAllPeople ? facets.people : facets.people.slice(0, 8);
 
   return (
-    <nav aria-label="Biblioteca" className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto pb-4 pr-2">
+    <nav aria-label={t('library.sidebar.label')} className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto pb-4 pr-2">
       <div className="space-y-0.5">
-        <Row label="Todo" active={here === null && filter.folderId == null} onClick={() => onFilter({ albumId: null, folderId: null })} count={status.counts.items}>
-          <Images className="size-4" /> Todo
+        <Row label={t('library.sidebar.all')} active={here === null && filter.folderId == null} onClick={() => onFilter({ albumId: null, folderId: null })} count={status.counts.items}>
+          <Images className="size-4" /> {t('library.sidebar.all')}
         </Row>
       </div>
 
       <Section
         icon={<Sparkles />}
-        title="Álbumes"
+        title={t('library.sidebar.albums')}
         action={
-          <Tip label="Nuevo álbum">
-            <Button variant="ghost" size="icon" className="size-8" aria-label="Nuevo álbum" onClick={() => setNaming(true)}>
+          <Tip label={t('library.sidebar.newAlbum')}>
+            <Button variant="ghost" size="icon" className="size-8" aria-label={t('library.sidebar.newAlbum')} onClick={() => setNaming(true)}>
               <Plus />
             </Button>
           </Tip>
@@ -95,27 +97,27 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
           >
             <input
               autoFocus
-              aria-label="Nombre del álbum"
-              placeholder="Nombre del álbum"
+              aria-label={t('library.sidebar.albumName')}
+              placeholder={t('library.sidebar.albumName')}
               value={albumName}
               onChange={(e) => setAlbumName(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
               className="h-9 min-w-0 flex-1 select-text rounded-lg border border-border bg-raised px-3 text-sm placeholder:text-muted-foreground"
             />
-            <Button type="submit" variant="ghost" size="icon" className="size-9" aria-label="Crear álbum">
+            <Button type="submit" variant="ghost" size="icon" className="size-9" aria-label={t('library.sidebar.createAlbum')}>
               <Check />
             </Button>
           </form>
         ) : null}
-        {facets.albums.length === 0 && !naming ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">Agrupa fotos en álbumes, o guarda una búsqueda como álbum que se rellena solo.</p> : null}
+        {facets.albums.length === 0 && !naming ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.albumsHint')}</p> : null}
         {facets.albums.map((a) => (
           <div key={a.id} className="group relative">
-            <Row label={`Álbum ${a.name}`} active={here === a.id} onClick={() => onFilter({ albumId: here === a.id ? null : a.id, folderId: null })} count={a.items}>
+            <Row label={t('library.sidebar.albumRow', { name: a.name })} active={here === a.id} onClick={() => onFilter({ albumId: here === a.id ? null : a.id, folderId: null })} count={a.items}>
               {a.kind === 'smart' ? <Sparkles className="size-4 text-accent-text" /> : <Folder className="size-4" />}
               <span className="truncate">{a.name}</span>
             </Row>
-            <Tip label="Borrar el álbum (las fotos se quedan)">
-              <button type="button" aria-label={`Borrar el álbum ${a.name}`} onClick={() => onDeleteAlbum(a)} className="absolute right-9 top-1.5 hidden size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive group-hover:grid">
+            <Tip label={t('library.sidebar.deleteAlbumTip')}>
+              <button type="button" aria-label={t('library.sidebar.deleteAlbum', { name: a.name })} onClick={() => onDeleteAlbum(a)} className="absolute right-9 top-1.5 hidden size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive group-hover:grid">
                 <Trash2 className="size-3.5" />
               </button>
             </Tip>
@@ -123,9 +125,9 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
         ))}
       </Section>
 
-      <Section icon={<Users />} title="Personas">
-        {!status.aiAvailable ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">Para reconocer caras hacen falta los modelos de IA. La pantalla de comprobación dice cómo instalarlos.</p> : null}
-        {status.aiAvailable && facets.people.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">Cuando Muninn encuentre a la misma persona en varias fotos, aparecerá aquí para que le pongas nombre.</p> : null}
+      <Section icon={<Users />} title={t('library.sidebar.people')}>
+        {!status.aiAvailable ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleNoAi')}</p> : null}
+        {status.aiAvailable && facets.people.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleEmpty')}</p> : null}
         {people.map((p, i) => {
           const active = filter.people?.includes(p.id) ?? false;
           return (
@@ -143,26 +145,26 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
                   }}
                 >
                   <FaceAvatar path={p.samplePath} box={{ x: p.x, y: p.y, w: p.w, h: p.h }} size={32} />
-                  <input autoFocus name="name" aria-label="Nombre de la persona" placeholder="¿Cómo se llama?" defaultValue={p.name ?? ''} onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} className="h-9 min-w-0 flex-1 select-text rounded-lg border border-border bg-raised px-3 text-sm placeholder:text-muted-foreground" />
-                  <Button type="submit" variant="ghost" size="icon" className="size-9" aria-label="Guardar el nombre">
+                  <input autoFocus name="name" aria-label={t('library.sidebar.personName')} placeholder={t('library.sidebar.personPlaceholder')} defaultValue={p.name ?? ''} onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} className="h-9 min-w-0 flex-1 select-text rounded-lg border border-border bg-raised px-3 text-sm placeholder:text-muted-foreground" />
+                  <Button type="submit" variant="ghost" size="icon" className="size-9" aria-label={t('library.sidebar.saveName')}>
                     <Check />
                   </Button>
                 </form>
               ) : (
-                <Row label={`Persona ${personLabel(p, i)}`} active={active} onClick={() => onFilter({ people: active ? (filter.people ?? []).filter((x) => x !== p.id) : [...(filter.people ?? []), p.id] })} count={p.items}>
+                <Row label={t('library.sidebar.personRow', { name: personLabel(p, i) })} active={active} onClick={() => onFilter({ people: active ? (filter.people ?? []).filter((x) => x !== p.id) : [...(filter.people ?? []), p.id] })} count={p.items}>
                   <FaceAvatar path={p.samplePath} box={{ x: p.x, y: p.y, w: p.w, h: p.h }} size={28} />
-                  <span className={cn('truncate', p.name == null && 'italic')}>{p.name ?? 'Sin nombre'}</span>
+                  <span className={cn('truncate', p.name == null && 'italic')}>{p.name ?? t('library.sidebar.unnamed')}</span>
                 </Row>
               )}
               {renaming !== p.id ? (
                 <div className="absolute right-9 top-1.5 hidden items-center gap-0.5 group-hover:flex">
-                  <Tip label={p.name ? 'Cambiar el nombre' : 'Ponerle nombre'}>
-                    <button type="button" aria-label={p.name ? `Cambiar el nombre de ${p.name}` : 'Ponerle nombre'} onClick={() => setRenaming(p.id)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-foreground">
+                  <Tip label={p.name ? t('library.sidebar.rename') : t('library.sidebar.nameThem')}>
+                    <button type="button" aria-label={p.name ? t('library.sidebar.renameOf', { name: p.name }) : t('library.sidebar.nameThem')} onClick={() => setRenaming(p.id)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-foreground">
                       <Pencil className="size-3.5" />
                     </button>
                   </Tip>
-                  <Tip label="No es una persona">
-                    <button type="button" aria-label="No es una persona" onClick={() => onHidePerson(p.id)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive">
+                  <Tip label={t('library.sidebar.notPerson')}>
+                    <button type="button" aria-label={t('library.sidebar.notPerson')} onClick={() => onHidePerson(p.id)} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive">
                       <X className="size-3.5" />
                     </button>
                   </Tip>
@@ -173,25 +175,25 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
         })}
         {facets.people.length > 8 ? (
           <Button variant="ghost" className="h-8 w-full justify-start px-2 text-xs" onClick={() => setShowAllPeople((v) => !v)}>
-            {showAllPeople ? 'Ver menos' : `Ver las ${facets.people.length}`}
+            {showAllPeople ? t('library.sidebar.seeLess') : t('library.sidebar.seeAll', { count: facets.people.length })}
           </Button>
         ) : null}
       </Section>
 
-      <Section icon={<Tag />} title="Etiquetas">
-        {facets.tags.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">Selecciona fotos y escribe una etiqueta en el panel de la derecha.</p> : null}
+      <Section icon={<Tag />} title={t('library.sidebar.tags')}>
+        {facets.tags.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.tagsHint')}</p> : null}
         <div className="flex flex-wrap gap-1.5 px-1">
-          {facets.tags.slice(0, 30).map((t) => {
-            const active = filter.tags?.some((x) => x.toLowerCase() === t.name.toLowerCase()) ?? false;
+          {facets.tags.slice(0, 30).map((tag) => {
+            const active = filter.tags?.some((x) => x.toLowerCase() === tag.name.toLowerCase()) ?? false;
             return (
               <button
-                key={t.name}
+                key={tag.name}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onFilter({ tags: active ? (filter.tags ?? []).filter((x) => x.toLowerCase() !== t.name.toLowerCase()) : [...(filter.tags ?? []), t.name] })}
+                onClick={() => onFilter({ tags: active ? (filter.tags ?? []).filter((x) => x.toLowerCase() !== tag.name.toLowerCase()) : [...(filter.tags ?? []), tag.name] })}
                 className={cn('h-7 rounded-full px-3 text-xs transition-colors', active ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground hover:text-foreground')}
               >
-                {t.name} <span className="opacity-60 tabular">{t.count}</span>
+                {tag.name} <span className="opacity-60 tabular">{tag.count}</span>
               </button>
             );
           })}
@@ -200,33 +202,33 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
 
       <Section
         icon={<Folder />}
-        title="Carpetas"
+        title={t('library.sidebar.folders')}
         action={
           <div className="flex items-center">
-            <Tip label="Buscar fotos nuevas ahora">
-              <Button variant="ghost" size="icon" className="size-8" aria-label="Buscar fotos nuevas" onClick={onRescan} disabled={busy}>
+            <Tip label={t('library.sidebar.rescanTip')}>
+              <Button variant="ghost" size="icon" className="size-8" aria-label={t('library.sidebar.rescan')} onClick={onRescan} disabled={busy}>
                 <RefreshCw className={cn(busy && 'animate-spin')} />
               </Button>
             </Tip>
-            <Tip label="Añadir una carpeta">
-              <Button variant="ghost" size="icon" className="size-8" aria-label="Añadir una carpeta" onClick={onAddFolder}>
+            <Tip label={t('library.sidebar.addFolder')}>
+              <Button variant="ghost" size="icon" className="size-8" aria-label={t('library.sidebar.addFolder')} onClick={onAddFolder}>
                 <FolderPlus />
               </Button>
             </Tip>
           </div>
         }
       >
-        {status.folders.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">Muninn vigila las carpetas que añadas y recuerda lo que hay en ellas, también entre películas.</p> : null}
+        {status.folders.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.foldersHint')}</p> : null}
         {status.folders.map((f) => (
           <div key={f.id} className="group relative">
-            <Row label={`Carpeta ${baseName(f.path)}`} active={filter.folderId === f.id} onClick={() => onFilter({ folderId: filter.folderId === f.id ? null : f.id, albumId: null })} count={f.items}>
+            <Row label={t('library.sidebar.folderRow', { name: baseName(f.path) })} active={filter.folderId === f.id} onClick={() => onFilter({ folderId: filter.folderId === f.id ? null : f.id, albumId: null })} count={f.items}>
               <Folder className={cn('size-4', !f.exists && 'text-destructive')} />
-              <span className="truncate" title={f.exists ? f.path : `${f.path} (no está conectada)`}>
+              <span className="truncate" title={f.exists ? f.path : t('library.sidebar.notConnected', { path: f.path })}>
                 {baseName(f.path)}
               </span>
             </Row>
-            <Tip label="Dejar de vigilar (los archivos no se tocan)">
-              <button type="button" aria-label={`Dejar de vigilar ${baseName(f.path)}`} onClick={() => onRemoveFolder(f.path)} className="absolute right-9 top-1.5 hidden size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive group-hover:grid">
+            <Tip label={t('library.sidebar.unwatchTip')}>
+              <button type="button" aria-label={t('library.sidebar.unwatch', { name: baseName(f.path) })} onClick={() => onRemoveFolder(f.path)} className="absolute right-9 top-1.5 hidden size-6 place-items-center rounded-md text-muted-foreground hover:bg-border hover:text-destructive group-hover:grid">
                 <X className="size-3.5" />
               </button>
             </Tip>

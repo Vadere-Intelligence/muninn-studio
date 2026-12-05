@@ -2,6 +2,7 @@ import { Check, Play } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { formatDay, gridLayout, scrollToRow, visibleRows, type LibRow } from '@/lib/library';
 import { cn } from '@/lib/utils';
 import { Stars, useThumb } from './bits';
@@ -21,6 +22,7 @@ interface Props {
  * as smoothly as ten. Arrow keys move the selection, Shift extends it, Ctrl+A selects all, Esc clears.
  */
 export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, resetKey }: Props): React.JSX.Element {
+  const { t } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [scrollTop, setScrollTop] = useState(0);
@@ -100,7 +102,7 @@ export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, 
       ref={scroller}
       role="listbox"
       aria-multiselectable="true"
-      aria-label="Fotos y vídeos de la biblioteca"
+      aria-label={t('library.grid.label')}
       tabIndex={0}
       onKeyDown={onKeyDown}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
@@ -143,6 +145,7 @@ function DateBadge({ items, first }: { items: LibRow[]; first: number }): React.
 }
 
 const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item: LibRow; selected: boolean; style: React.CSSProperties; onClick: Props['onClickItem'] }): React.JSX.Element {
+  const { t } = useT();
   const url = useThumb(item.path, 360);
   return (
     <button
@@ -157,7 +160,7 @@ const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item
     >
       {url ? <img src={url} alt="" loading="lazy" draggable={false} className={cn('pop-in size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]', selected && 'scale-[0.94] rounded-md')} /> : <span className="breathe block size-full bg-raised" />}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-6 text-white opacity-0 transition-opacity group-hover:opacity-100">
-        {item.rating > 0 ? <Stars value={item.rating} size="sm" label={`${item.rating} estrellas`} /> : <span />}
+        {item.rating > 0 ? <Stars value={item.rating} size="sm" label={t('library.stars.n', { count: item.rating })} /> : <span />}
         {item.kind === 'video' ? <span className="text-[11px] tabular">{clock(item.duration)}</span> : null}
       </span>
       {item.rating > 0 ? (
@@ -166,7 +169,7 @@ const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item
         </span>
       ) : null}
       {item.kind === 'video' ? (
-        <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white" aria-label="Vídeo">
+        <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white" aria-label={t('library.grid.video')}>
           <Play className="size-3 fill-current" />
         </span>
       ) : null}

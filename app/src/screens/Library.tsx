@@ -12,7 +12,8 @@ import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
-import { baseName, plural } from '@/lib/format';
+import { baseName } from '@/lib/format';
+import { f, t, useT } from '@/lib/i18n';
 import {
   EMPTY_SELECTION,
   activeFilterCount,
@@ -46,14 +47,15 @@ interface Props {
 }
 
 const EMPTY_FACETS: LibFacets = { places: [], tags: [], years: [], people: [], albums: [] };
-const SORTS: { value: LibSort; label: string }[] = [
-  { value: 'date-desc', label: 'Recientes primero' },
-  { value: 'date-asc', label: 'Antiguas primero' },
-  { value: 'rating', label: 'Mejor valoradas' },
-  { value: 'name', label: 'Por nombre' },
+const SORTS: { value: LibSort; key: 'library.sort.dateDesc' | 'library.sort.dateAsc' | 'library.sort.rating' | 'library.sort.name' }[] = [
+  { value: 'date-desc', key: 'library.sort.dateDesc' },
+  { value: 'date-asc', key: 'library.sort.dateAsc' },
+  { value: 'rating', key: 'library.sort.rating' },
+  { value: 'name', key: 'library.sort.name' },
 ];
 
 export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Props): React.JSX.Element {
+  const { t } = useT();
   const [status, setStatus] = useState<LibStatus | null>(null);
   const [facets, setFacets] = useState<LibFacets>(EMPTY_FACETS);
   const [filter, setFilter] = useState<LibFilter>({ sort: 'date-desc' });
@@ -66,7 +68,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   const [creating, setCreating] = useState(false);
   const lastCounts = useRef('');
 
-  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   // status: every couple of seconds while something runs, and now and then otherwise (an import in another screen, a rescan on start)
   useEffect(() => {
@@ -120,7 +122,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
           setSelection((s) => pruneSelection(s, r.items.map((i) => i.id)));
         }
       })
-      .catch((e) => !isCancelled(e) && alive && toast.error('No he podido buscar', { description: errorMessage(e) }));
+      .catch((e) => !isCancelled(e) && alive && toast.error(t('library.error.search'), { description: errorMessage(e) }));
     return () => {
       alive = false;
       call.cancel();
@@ -178,10 +180,10 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     void rpc<{ added: number; running: boolean }>('library.scan', folder ? { folder } : {}).promise
       .then((r) => {
         if (r.added > 0) {
-          toast(plural(r.added, 'foto nueva', 'fotos nuevas'));
+          toast(t('library.newPhotos', { count: r.added }));
         }
       })
-      .catch((e) => !isCancelled(e) && fail('No he podido mirar las carpetas')(e))
+      .catch((e) => !isCancelled(e) && fail(t('library.error.scan'))(e))
       .finally(() => {
         setScanning(false);
         refresh();
@@ -198,21 +200,21 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
       refresh();
       const takeout = r.takeout;
       if (takeout?.detected) {
-        toast(`Vigilando ${baseName(path)}`, { description: 'Es una descarga de Google Fotos: leo las fechas y los lugares de sus archivos .json.' });
+        toast(t('library.watching', { name: baseName(path) }), { description: t('library.watching.takeout') });
       } else if (takeout && takeout.zips > 0) {
-        toast(`Vigilando ${baseName(path)}`, { description: 'Hay archivos .zip: extráelos primero (si son de Google Takeout, déjalos junto a sus .json) y vuelve a mirar la carpeta.' });
+        toast(t('library.watching', { name: baseName(path) }), { description: t('library.watching.zips') });
       } else {
-        toast(`Vigilando ${baseName(path)}`, { description: 'Mirando qué hay dentro…' });
+        toast(t('library.watching', { name: baseName(path) }), { description: t('library.watching.looking') });
       }
       rescan();
     } catch (e) {
-      toast.error('No he podido añadir la carpeta', { description: errorMessage(e) });
+      toast.error(t('library.error.addFolder'), { description: errorMessage(e) });
     }
-  }, [rescan, refresh]);
+  }, [rescan, refresh, t]);
 
   const removeFolder = useCallback(async (path: string) => {
-    if (await run('library.removeFolder', { path }, 'No he podido quitar la carpeta')) {
-      toast(`Ya no vigilo ${baseName(path)}`, { description: 'Los archivos siguen donde estaban.' });
+    if (await run('library.removeFolder', { path }, t('library.error.removeFolder'))) {
+      toast(t('library.unwatched', { name: baseName(path) }), { description: t('library.unwatched.hint') });
       setFilter((f) => ({ ...f, folderId: null }));
     }
   }, [run]);
@@ -224,11 +226,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     }
     setCreating(true);
     try {
-      const name = album?.name ?? `Selección ${new Date().toLocaleDateString('es-ES').replace(/\//g, '-')}`;
+      const name = album?.name ?? t('library.selectionName', { date: f.date(Date.now()).replace(/\//g, '-') });
       const r = await rpc<{ folder: string; count: number }>('library.stage', { ids, name }).promise;
       onNewFilm(r.folder, r.count);
     } catch (e) {
-      fail('No he podido preparar la película')(e);
+      fail(t('library.error.stage'))(e);
     } finally {
       setCreating(false);
     }
@@ -245,21 +247,21 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     <div className="screen-in flex h-full flex-col px-8 pb-5 pt-4">
       <header className="mx-auto flex h-12 w-full max-w-[1900px] items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={onBack} aria-label="Volver al inicio">
-            <ArrowLeft /> Inicio
+          <Button variant="ghost" onClick={onBack} aria-label={t('library.back.label')}>
+            <ArrowLeft /> {t('library.back.button')}
           </Button>
           <Brand />
-          <h1 className="font-display text-2xl font-semibold tracking-tight">Biblioteca</h1>
-          {counts && counts.items > 0 ? <span className="text-sm text-muted-foreground tabular">{plural(counts.photos, 'foto', 'fotos')}{counts.videos > 0 ? ` y ${plural(counts.videos, 'vídeo', 'vídeos')}` : ''}</span> : null}
+          <h1 className="font-display text-2xl font-semibold tracking-tight">{t('library.title')}</h1>
+          {counts && counts.items > 0 ? <span className="text-sm text-muted-foreground tabular">{counts.videos > 0 ? t('library.counts.both', { photos: t('common.photos', { count: counts.photos }), videos: t('common.videos', { count: counts.videos }) }) : t('common.photos', { count: counts.photos })}</span> : null}
           {counts && (counts.takeoutDates ?? 0) + (counts.takeoutPlaces ?? 0) > 0 ? (
             <span className="text-sm text-muted-foreground tabular" data-testid="takeout-summary">
-              Datos de Google Fotos: {plural(counts.takeoutDates ?? 0, 'fecha recuperada', 'fechas recuperadas')} y {plural(counts.takeoutPlaces ?? 0, 'lugar recuperado', 'lugares recuperados')}
+              {t('library.takeout.summary', { dates: t('library.takeout.dates', { count: counts.takeoutDates ?? 0 }), places: t('library.takeout.places', { count: counts.takeoutPlaces ?? 0 }) })}
             </span>
           ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={onImport}>
-            <Camera /> Importar de cámara o móvil
+            <Camera /> {t('library.importFrom')}
           </Button>
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
@@ -267,14 +269,14 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
 
       {scanText ? (
         <div className="mx-auto mt-1 flex w-full max-w-[1900px] items-center gap-3 text-sm text-muted-foreground" role="status" aria-live="polite">
-          <Progress label="Progreso de la biblioteca" className="h-1.5 w-40" value={status && status.scan.total > 0 ? status.scan.done / status.scan.total : 0.04} />
+          <Progress label={t('library.progress.label')} className="h-1.5 w-40" value={status && status.scan.total > 0 ? status.scan.done / status.scan.total : 0.04} />
           {scanText}
         </div>
       ) : null}
 
       {status && !status.aiAvailable && !emptyLibrary ? (
         <p className="mx-auto mt-2 w-full max-w-[1900px] rounded-lg bg-raised px-4 py-2 text-sm text-muted-foreground">
-          Faltan los modelos de IA, así que por ahora solo hay fechas, lugares, etiquetas y estrellas. La búsqueda por lo que se ve y las personas se activan al instalarlos (mira la pantalla de comprobación).
+          {t('library.noAi')}
         </p>
       ) : null}
 
@@ -289,15 +291,15 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
             onAddFolder={() => void addFolder()}
             onRemoveFolder={(p) => void removeFolder(p)}
             onRescan={() => rescan()}
-            onNewAlbum={(name) => void run('library.albumCreate', { name, kind: 'manual', ids: selection.ids }, 'No he podido crear el álbum').then((ok) => ok && toast(`Álbum «${name}» creado`))}
+            onNewAlbum={(name) => void run('library.albumCreate', { name, kind: 'manual', ids: selection.ids }, t('library.error.createAlbum')).then((ok) => ok && toast(t('library.albumCreated', { name })))}
             onDeleteAlbum={(a) => {
-              void run('library.albumDelete', { id: a.id }, 'No he podido borrar el álbum');
+              void run('library.albumDelete', { id: a.id }, t('library.error.deleteAlbum'));
               if (filter.albumId === a.id) {
                 patchFilter({ albumId: null });
               }
             }}
-            onNamePerson={(id, name) => void run('library.namePerson', { id, name }, 'No he podido guardar el nombre').then((ok) => ok && toast(`Ahora conozco a ${name}`, { description: 'Lo reconoceré en todas sus fotos.' }))}
-            onHidePerson={(id) => void run('library.hidePerson', { id }, 'No he podido quitarla')}
+            onNamePerson={(id, name) => void run('library.namePerson', { id, name }, t('library.error.saveName')).then((ok) => ok && toast(t('library.personNamed', { name }), { description: t('library.personNamed.hint') }))}
+            onHidePerson={(id) => void run('library.hidePerson', { id }, t('library.error.hidePerson'))}
           />
         ) : (
           <div />
@@ -313,61 +315,61 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
                 <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
                   <input
-                    aria-label="Buscar en la biblioteca"
-                    placeholder="Busca «Marta en la playa», «Lisboa», «agosto 2024»…"
+                    aria-label={t('library.search.label')}
+                    placeholder={t('library.search.placeholder')}
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
                     className="h-10 w-full select-text rounded-lg border border-border bg-raised pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground"
                   />
                   {typed ? (
-                    <button type="button" aria-label="Borrar la búsqueda" onClick={() => setTyped('')} className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md text-muted-foreground hover:text-foreground">
+                    <button type="button" aria-label={t('library.search.clear')} onClick={() => setTyped('')} className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-md text-muted-foreground hover:text-foreground">
                       <X className="size-4" />
                     </button>
                   ) : null}
                 </div>
                 <Segmented
-                  label="Tipo"
+                  label={t('library.kind.label')}
                   value={filter.kind ?? 'all'}
                   onChange={(v) => patchFilter({ kind: v === 'all' ? null : v })}
                   options={[
-                    { value: 'all', label: 'Todo' },
-                    { value: 'photo', label: 'Fotos' },
-                    { value: 'video', label: 'Vídeos' },
+                    { value: 'all', label: t('library.kind.all') },
+                    { value: 'photo', label: t('library.kind.photos') },
+                    { value: 'video', label: t('library.kind.videos') },
                   ]}
                 />
               </div>
               <div className="grid grid-cols-[1fr_1fr_auto_1fr] items-center gap-2">
                 <Select<string>
-                  label="Año"
+                  label={t('library.filter.year')}
                   value={filter.years?.[0] !== undefined ? String(filter.years[0]) : 'all'}
                   onChange={(v) => patchFilter({ years: v === 'all' ? [] : [Number(v)] })}
-                  options={[{ value: 'all', label: 'Cualquier año' }, ...yearOptions.map((y) => ({ value: String(y), label: String(y) }))]}
+                  options={[{ value: 'all', label: t('library.filter.anyYear') }, ...yearOptions.map((y) => ({ value: String(y), label: String(y) }))]}
                 />
                 <Select<string>
-                  label="Lugar"
+                  label={t('library.filter.place')}
                   value={filter.place ?? 'all'}
                   onChange={(v) => patchFilter({ place: v === 'all' ? undefined : v })}
-                  options={[{ value: 'all', label: 'Cualquier lugar' }, ...facets.places.map((p) => ({ value: p.name, label: `${shortPlace(p.name)} (${p.count})` }))]}
+                  options={[{ value: 'all', label: t('library.filter.anyPlace') }, ...facets.places.map((p) => ({ value: p.name, label: `${shortPlace(p.name)} (${p.count})` }))]}
                 />
                 <div className="flex h-10 items-center gap-1 rounded-lg border border-border bg-raised px-2">
-                  <span className="pr-1 text-xs text-muted-foreground">Desde</span>
-                  <Stars value={filter.minRating ?? 0} onChange={(v) => patchFilter({ minRating: v })} size="sm" label="Estrellas mínimas" />
+                  <span className="pr-1 text-xs text-muted-foreground">{t('library.filter.from')}</span>
+                  <Stars value={filter.minRating ?? 0} onChange={(v) => patchFilter({ minRating: v })} size="sm" label={t('library.filter.minStars')} />
                 </div>
-                <Select<string> label="Orden" value={filter.sort ?? 'date-desc'} onChange={(v) => patchFilter({ sort: v as LibSort })} options={SORTS.map((x) => ({ value: x.value, label: x.label }))} />
+                <Select<string> label={t('library.filter.order')} value={filter.sort ?? 'date-desc'} onChange={(v) => patchFilter({ sort: v as LibSort })} options={SORTS.map((x) => ({ value: x.value, label: t(x.key) }))} />
               </div>
               </div>
 
               <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground" aria-live="polite">
                 <span className="tabular" data-testid="library-count">
-                  {result ? (selection.ids.length > 0 ? `${selection.ids.length} de ${plural(result.total, 'resultado', 'resultados')}` : plural(result.total, 'resultado', 'resultados')) : 'Buscando…'}
-                  {album ? ` en «${album.name}»` : ''}
+                  {result ? (selection.ids.length > 0 ? t('library.results.ofTotal', { selected: selection.ids.length, total: t('library.results', { count: result.total }) }) : t('library.results', { count: result.total })) : t('library.results.searching')}
+                  {album ? t('library.results.inAlbum', { name: album.name }) : ''}
                 </span>
-                {result && result.understood.length > 0 ? <span>He entendido: {result.understood.join(' · ')}</span> : null}
-                {result && !result.textModel && result.english ? <span>Sin el modelo de texto no entiendo «{filter.text}», pero los filtros funcionan.</span> : null}
-                {result && result.unindexed > 0 ? <span>Faltan {plural(result.unindexed, 'foto', 'fotos')} por analizar.</span> : null}
+                {result && result.understood.length > 0 ? <span>{t('library.results.understood', { parts: result.understood.join(' · ') })}</span> : null}
+                {result && !result.textModel && result.english ? <span>{t('library.results.noTextModel', { text: filter.text ?? '' })}</span> : null}
+                {result && result.unindexed > 0 ? <span>{t('library.results.unindexed', { photos: t('common.photos', { count: result.unindexed }) })}</span> : null}
                 {filterCount > 0 ? (
                   <Button variant="ghost" className="h-8 px-2" onClick={clearFilters}>
-                    <X /> Quitar filtros
+                    <X /> {t('library.filter.clear')}
                   </Button>
                 ) : null}
                 {filterCount > 0 && !album ? (
@@ -376,7 +378,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
                     className="h-8 px-2 text-accent-text"
                     onClick={() => void saveSmart(asSmartFilter(request), filter, run)}
                   >
-                    <Sparkles /> Guardar como álbum inteligente
+                    <Sparkles /> {t('library.filter.saveSmart')}
                   </Button>
                 ) : null}
               </div>
@@ -407,13 +409,13 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
             album={album}
             creating={creating}
             onClear={() => setSelection(EMPTY_SELECTION)}
-            onRate={(rating) => void run('library.rate', { ids, rating }, 'No he podido poner las estrellas')}
-            onAddTags={(tags) => void run('library.tag', { ids, add: tags }, 'No he podido etiquetar')}
-            onRemoveTag={(tag) => void run('library.tag', { ids, remove: [tag] }, 'No he podido quitar la etiqueta')}
-            onNamePerson={(id, name) => void run('library.namePerson', { id, name }, 'No he podido guardar el nombre').then((ok) => ok && toast(`Ahora conozco a ${name}`, { description: 'Lo reconoceré en todas sus fotos.' }))}
+            onRate={(rating) => void run('library.rate', { ids, rating }, t('library.error.rate'))}
+            onAddTags={(tags) => void run('library.tag', { ids, add: tags }, t('library.error.tag'))}
+            onRemoveTag={(tag) => void run('library.tag', { ids, remove: [tag] }, t('library.error.untag'))}
+            onNamePerson={(id, name) => void run('library.namePerson', { id, name }, t('library.error.saveName')).then((ok) => ok && toast(t('library.personNamed', { name }), { description: t('library.personNamed.hint') }))}
             onCreateFilm={() => void createFilm()}
             onAddToAlbum={(target) => void addToAlbum(target, ids, run, facets)}
-            onRemoveFromAlbum={() => album && void run('library.albumUpdate', { id: album.id, remove: ids }, 'No he podido quitarlas del álbum')}
+            onRemoveFromAlbum={() => album && void run('library.albumUpdate', { id: album.id, remove: ids }, t('library.error.removeFromAlbum'))}
           />
         ) : null}
       </div>
@@ -421,25 +423,25 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   );
 }
 
-async function addToAlbum(target: number | 'new', ids: number[], run: (m: Parameters<typeof rpc>[0], p: unknown, t: string) => Promise<boolean>, facets: LibFacets): Promise<void> {
+async function addToAlbum(target: number | 'new', ids: number[], run: (m: Parameters<typeof rpc>[0], p: unknown, title: string) => Promise<boolean>, facets: LibFacets): Promise<void> {
   if (target === 'new') {
-    const name = await askName('Nombre del álbum nuevo');
-    if (name && (await run('library.albumCreate', { name, kind: 'manual', ids }, 'No he podido crear el álbum'))) {
-      toast(`Álbum «${name}» creado`, { description: plural(ids.length, 'foto dentro', 'fotos dentro') });
+    const name = await askName(t('library.album.newName'));
+    if (name && (await run('library.albumCreate', { name, kind: 'manual', ids }, t('library.error.createAlbum')))) {
+      toast(t('library.albumCreated', { name }), { description: t('library.album.photosInside', { count: ids.length }) });
     }
     return;
   }
-  const name = facets.albums.find((a) => a.id === target)?.name ?? 'el álbum';
-  if (await run('library.albumUpdate', { id: target, add: ids }, 'No he podido añadirlas')) {
-    toast(`Añadidas a «${name}»`);
+  const name = facets.albums.find((a) => a.id === target)?.name ?? t('library.album.fallbackName');
+  if (await run('library.albumUpdate', { id: target, add: ids }, t('library.error.addToAlbum'))) {
+    toast(t('library.album.added', { name }));
   }
 }
 
-async function saveSmart(filter: LibFilter, shown: LibFilter, run: (m: Parameters<typeof rpc>[0], p: unknown, t: string) => Promise<boolean>): Promise<void> {
-  const suggestion = shown.text?.trim() || 'Mi búsqueda';
-  const name = await askName('Nombre del álbum inteligente', suggestion);
-  if (name && (await run('library.albumCreate', { name, kind: 'smart', filter }, 'No he podido guardar el álbum'))) {
-    toast(`Álbum inteligente «${name}»`, { description: 'Se rellena solo con lo que cumpla esa búsqueda.' });
+async function saveSmart(filter: LibFilter, shown: LibFilter, run: (m: Parameters<typeof rpc>[0], p: unknown, title: string) => Promise<boolean>): Promise<void> {
+  const suggestion = shown.text?.trim() || t('library.smart.defaultName');
+  const name = await askName(t('library.smart.nameTitle'), suggestion);
+  if (name && (await run('library.albumCreate', { name, kind: 'smart', filter }, t('library.error.saveAlbum')))) {
+    toast(t('library.smart.created', { name }), { description: t('library.smart.hint') });
   }
 }
 
@@ -463,11 +465,11 @@ function askName(title: string, initial = ''): Promise<string | null> {
     row.className = 'flex justify-end gap-2';
     const cancel = document.createElement('button');
     cancel.type = 'button';
-    cancel.textContent = 'Cancelar';
+    cancel.textContent = t('common.cancel');
     cancel.className = 'h-10 rounded-lg px-4 text-sm text-muted-foreground hover:bg-raised';
     const ok = document.createElement('button');
     ok.type = 'submit';
-    ok.textContent = 'Crear';
+    ok.textContent = t('library.album.create');
     ok.className = 'h-10 rounded-lg bg-accent px-5 text-sm font-medium text-accent-foreground';
     row.append(cancel, ok);
     form.append(h, input, row);
@@ -488,6 +490,7 @@ function askName(title: string, initial = ''): Promise<string | null> {
 }
 
 function EmptyLibrary({ hasFolders, working, onAddFolder, onImport }: { hasFolders: boolean; working: boolean; onAddFolder: () => void; onImport: () => void }): React.JSX.Element {
+  const { t } = useT();
   return (
     <div className="grid min-h-0 flex-1 place-items-center" data-testid="library-empty">
       <div className="max-w-[520px] space-y-6 text-center">
@@ -501,26 +504,26 @@ function EmptyLibrary({ hasFolders, working, onAddFolder, onImport }: { hasFolde
         </div>
         {working ? (
           <>
-            <h2 className="font-display text-3xl font-semibold tracking-tight">Mirando tus carpetas…</h2>
-            <p className="text-muted-foreground">En un momento verás aquí tus fotos y vídeos.</p>
+            <h2 className="font-display text-3xl font-semibold tracking-tight">{t('library.empty.working.title')}</h2>
+            <p className="text-muted-foreground">{t('library.empty.working.body')}</p>
           </>
         ) : hasFolders ? (
           <>
-            <h2 className="font-display text-3xl font-semibold tracking-tight">Aquí no hay nada todavía</h2>
-            <p className="text-muted-foreground">Las carpetas que vigilas no tienen fotos ni vídeos. Añade otra o importa desde tu cámara.</p>
+            <h2 className="font-display text-3xl font-semibold tracking-tight">{t('library.empty.noFiles.title')}</h2>
+            <p className="text-muted-foreground">{t('library.empty.noFiles.body')}</p>
           </>
         ) : (
           <>
-            <h2 className="font-display text-3xl font-semibold tracking-tight">Tus fotos, siempre a mano</h2>
-            <p className="text-muted-foreground">Añade las carpetas donde guardas tus fotos y vídeos. Muninn las recuerda entre película y película, y te deja buscar por lo que se ve, por personas, por lugares y por fechas.</p>
+            <h2 className="font-display text-3xl font-semibold tracking-tight">{t('library.empty.none.title')}</h2>
+            <p className="text-muted-foreground">{t('library.empty.none.body')}</p>
           </>
         )}
         <div className="flex flex-wrap items-center justify-center gap-3">
           <Button variant="primary" size="lg" onClick={onAddFolder}>
-            <FolderPlus /> Añadir una carpeta
+            <FolderPlus /> {t('library.empty.addFolder')}
           </Button>
           <Button variant="outline" size="lg" onClick={onImport}>
-            <Camera /> Importar de la cámara
+            <Camera /> {t('library.empty.importCamera')}
           </Button>
         </div>
       </div>
@@ -529,14 +532,15 @@ function EmptyLibrary({ hasFolders, working, onAddFolder, onImport }: { hasFolde
 }
 
 function EmptyResults({ filtered, onClear, text }: { filtered: boolean; onClear: () => void; text?: string }): React.JSX.Element {
+  const { t } = useT();
   return (
     <div className="grid h-full place-items-center rounded-xl border border-dashed border-border" data-testid="library-no-results">
       <div className="max-w-[420px] space-y-3 px-6 text-center">
-        <h2 className="font-display text-2xl font-semibold tracking-tight">{filtered ? 'No hay nada con esos filtros' : 'Nada por aquí'}</h2>
-        <p className="text-sm text-muted-foreground">{text ? `Prueba con otras palabras, o con un lugar, una fecha o el nombre de alguien.` : 'Cambia los filtros o añade más carpetas.'}</p>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">{filtered ? t('library.noResults.filtered') : t('library.noResults.plain')}</h2>
+        <p className="text-sm text-muted-foreground">{text ? t('library.noResults.tryText') : t('library.noResults.changeFilters')}</p>
         {filtered ? (
           <Button variant="outline" onClick={onClear}>
-            Quitar los filtros
+            {t('library.noResults.clear')}
           </Button>
         ) : null}
       </div>

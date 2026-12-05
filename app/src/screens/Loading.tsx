@@ -3,24 +3,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { f, tDynamic, useT } from '@/lib/i18n';
 import { listFolder, runPool, spread, thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled } from '@/lib/rpc';
 import type { Loaded, Progress as ProgressEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Weight of every stage in the whole bar, in the order the server runs them. */
-const STAGES: { id: string; weight: number; title: string; unit?: [string, string] }[] = [
-  { id: 'probing', weight: 0.04, title: 'Mirando lo que hay en la carpeta…' },
-  { id: 'hashing', weight: 0.08, title: 'Reconociendo tus archivos…' },
-  { id: 'photos', weight: 0.4, title: 'Buscando las mejores fotos…', unit: ['foto', 'fotos'] },
-  { id: 'people', weight: 0.03, title: 'Reconociendo a quién sale en cada foto…' },
-  { id: 'duplicates', weight: 0.03, title: 'Quitando fotos repetidas…' },
-  { id: 'videos', weight: 0.1, title: 'Buscando los mejores momentos de tus vídeos…', unit: ['vídeo', 'vídeos'] },
-  { id: 'places', weight: 0.01, title: 'Averiguando dónde fue…' },
-  { id: 'music', weight: 0.08, title: 'Escuchando el ritmo de la música…', unit: ['canción', 'canciones'] },
-  { id: 'directing', weight: 0.03, title: 'Montando la película…' },
-  { id: 'proxies', weight: 0.14, title: 'Preparando la vista previa…', unit: ['clip', 'clips'] },
-  { id: 'audio', weight: 0.06, title: 'Mezclando el sonido…' },
+const STAGES: { id: string; weight: number; unit?: 'photos' | 'videos' | 'songs' | 'clips' }[] = [
+  { id: 'probing', weight: 0.04 },
+  { id: 'hashing', weight: 0.08 },
+  { id: 'photos', weight: 0.4, unit: 'photos' },
+  { id: 'people', weight: 0.03 },
+  { id: 'duplicates', weight: 0.03 },
+  { id: 'videos', weight: 0.1, unit: 'videos' },
+  { id: 'places', weight: 0.01 },
+  { id: 'music', weight: 0.08, unit: 'songs' },
+  { id: 'directing', weight: 0.03 },
+  { id: 'proxies', weight: 0.14, unit: 'clips' },
+  { id: 'audio', weight: 0.06 },
 ];
 
 export interface Job {
@@ -45,6 +46,7 @@ interface Props {
 const TILES = 36;
 
 export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.Element {
+  const { t } = useT();
   const [progress, setProgress] = useState({ stage: 'probing', fraction: 0, done: 0, total: 0 });
   const [thumbs, setThumbs] = useState<(string | undefined)[]>([]);
   const best = useRef(0);
@@ -116,11 +118,11 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
           picks,
           3,
           async (p, i) => {
-            const t = await thumbnail(p, 200);
+            const thumb = await thumbnail(p, 200);
             if (!cancelled) {
               setThumbs((prev) => {
                 const next = [...prev];
-                next[i] = t;
+                next[i] = thumb;
                 return next;
               });
             }
@@ -138,10 +140,11 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
   const revealed = Math.ceil(Math.min(1, progress.fraction / 0.8) * thumbs.length);
   const detail = useMemo(() => {
     if (stage.unit && progress.total > 1) {
-      return `${progress.done} de ${progress.total} ${progress.total === 1 ? stage.unit[0] : stage.unit[1]}`;
+      return t(`start.loading.units.${stage.unit}`, { done: progress.done, total: progress.total, count: progress.total });
     }
     return '';
-  }, [stage, progress.done, progress.total]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, progress.done, progress.total, t]);
 
   return (
     <div className="screen-in flex h-full flex-col px-12 pb-8 pt-5">
@@ -151,9 +154,9 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
       <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col items-center justify-center gap-8">
         {thumbs.length > 0 ? (
           <div className="grid w-full grid-cols-9 gap-1.5" aria-hidden="true">
-            {thumbs.map((t, i) => (
+            {thumbs.map((thumb, i) => (
               <div key={i} className={cn('aspect-square overflow-hidden rounded-lg bg-raised', i >= revealed && 'opacity-40')}>
-                {t && i < revealed ? <img src={fileUrl(t)} alt="" className="pop-in size-full object-cover" /> : null}
+                {thumb && i < revealed ? <img src={fileUrl(thumb)} alt="" className="pop-in size-full object-cover" /> : null}
               </div>
             ))}
           </div>
@@ -161,18 +164,18 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
         <div className="w-full space-y-4 text-center">
           <p className="text-sm text-muted-foreground">{job.title}</p>
           <h1 className="font-display text-[clamp(26px,3vw,36px)] font-semibold tracking-tight" aria-live="polite">
-            {stage.title}
+            {tDynamic(`start.loading.stage.${stage.id}`, stage.id)}
           </h1>
           <div className="mx-auto w-full max-w-[560px] space-y-3">
-            <Progress value={progress.fraction} label="Progreso" />
+            <Progress value={progress.fraction} label={t('start.loading.progress')} />
             <div className="flex h-5 justify-between text-sm text-muted-foreground tabular">
               <span>{detail}</span>
-              <span>{Math.round(progress.fraction * 100)} %</span>
+              <span>{f.percent(progress.fraction)}</span>
             </div>
           </div>
         </div>
         <Button variant="ghost" onClick={() => handle.current?.cancel()}>
-          Cancelar
+          {t('start.loading.cancel')}
         </Button>
       </div>
     </div>

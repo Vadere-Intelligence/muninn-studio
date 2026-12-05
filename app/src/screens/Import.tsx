@@ -7,7 +7,8 @@ import { useThumb } from '@/components/library/bits';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { baseName, plural } from '@/lib/format';
+import { baseName } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { formatBytes, type ImportDevice, type ImportDevicesReply, type ImportResult, type ScannersReply } from '@/lib/library';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
@@ -21,8 +22,6 @@ interface Props {
   onOpenLibrary: () => void;
   onNewFilm: (folder: string, count: number) => void;
 }
-
-const KIND_LABEL: Record<ImportDevice['kind'], string> = { camera: 'Cámara', phone: 'Móvil', card: 'Tarjeta de memoria' };
 
 function DeviceIcon({ kind }: { kind: ImportDevice['kind'] }): React.JSX.Element {
   const Icon = kind === 'camera' ? Camera : kind === 'phone' ? Smartphone : HardDrive;
@@ -40,6 +39,7 @@ function Sample({ path }: { path: string }): React.JSX.Element {
 
 /** «Importar de la cámara o el móvil»: what is plugged in, what is new on it, and one button to bring it over. */
 export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }: Props): React.JSX.Element {
+  const { t } = useT();
   const [info, setInfo] = useState<ImportDevicesReply | null>(null);
   const [scanners, setScanners] = useState<ScannersReply | null>(null);
   const [looking, setLooking] = useState(true);
@@ -56,7 +56,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
     }
     return rpc<ImportDevicesReply>('import.devices', {}).promise
       .then(setInfo)
-      .catch((e) => !isCancelled(e) && toast.error('No he podido buscar dispositivos', { description: errorMessage(e) }))
+      .catch((e) => !isCancelled(e) && toast.error(t('start.import.error.search'), { description: errorMessage(e) }))
       .finally(() => setLooking(false));
   }, []);
 
@@ -82,7 +82,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
       void rpc('library.scan', {}).promise.catch(() => undefined);
     } catch (e) {
       if (!isCancelled(e)) {
-        toast.error('La importación no ha terminado', { description: errorMessage(e) });
+        toast.error(t('start.import.error.failed'), { description: errorMessage(e) });
       }
     } finally {
       setWorking(null);
@@ -99,7 +99,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
       const r = await rpc<{ destination: string }>('import.destination', { path }).promise;
       setInfo((i) => (i ? { ...i, destination: r.destination } : i));
     } catch (e) {
-      toast.error('No he podido cambiar la carpeta', { description: errorMessage(e) });
+      toast.error(t('start.import.error.destination'), { description: errorMessage(e) });
     }
   }, []);
 
@@ -107,11 +107,11 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
     setScanning(true);
     try {
       const r = await rpc<{ path: string }>('scan.start', {}).promise;
-      toast('Página escaneada', { description: `Guardada como ${baseName(r.path)} y añadida a la biblioteca.`, action: { label: 'Ver biblioteca', onClick: onOpenLibrary } });
+      toast(t('start.import.scanned'), { description: t('start.import.scannedBody', { name: baseName(r.path) }), action: { label: t('start.import.viewLibrary'), onClick: onOpenLibrary } });
       void rpc('library.scan', {}).promise.catch(() => undefined);
     } catch (e) {
       if (!isCancelled(e)) {
-        toast.error('No he podido escanear', { description: errorMessage(e) });
+        toast.error(t('start.import.error.scan'), { description: errorMessage(e) });
       }
     } finally {
       setScanning(false);
@@ -124,14 +124,14 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
     <div className="screen-in flex h-full flex-col px-12 pb-6 pt-4">
       <header className="mx-auto flex h-12 w-full max-w-[1100px] items-center justify-between">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={onBack} aria-label="Volver">
-            <ArrowLeft /> Atrás
+          <Button variant="ghost" onClick={onBack} aria-label={t('start.import.back')}>
+            <ArrowLeft /> {t('start.import.backButton')}
           </Button>
           <Brand />
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={onOpenLibrary}>
-            <Images /> Biblioteca
+            <Images /> {t('start.import.library')}
           </Button>
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
@@ -139,30 +139,30 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
 
       <main className="mx-auto mt-4 flex min-h-0 w-full max-w-[1100px] flex-1 flex-col gap-6 overflow-y-auto pr-1">
         <div>
-          <h1 className="font-display text-[clamp(30px,3.6vw,44px)] font-semibold leading-[1.05] tracking-tight">Importar de la cámara o el móvil</h1>
-          <p className="mt-2 text-base text-muted-foreground">Muninn copia solo lo que no habías importado, sin repetir nada, y lo deja ordenado por fecha.</p>
+          <h1 className="font-display text-[clamp(30px,3.6vw,44px)] font-semibold leading-[1.05] tracking-tight">{t('start.import.title')}</h1>
+          <p className="mt-2 text-base text-muted-foreground">{t('start.import.subtitle')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
           <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
-          <span className="text-muted-foreground">Se guardan en</span>
+          <span className="text-muted-foreground">{t('start.import.savedIn')}</span>
           <code className="min-w-0 flex-1 select-text truncate font-sans text-foreground" title={info?.destination}>
-            {info ? `${info.destination}/AAAA-MM-DD` : '…'}
+            {info ? t('start.import.folderPattern', { destination: info.destination }) : '…'}
           </code>
           <Button variant="outline" onClick={() => void changeDestination()} disabled={working !== null}>
-            Cambiar carpeta
+            {t('start.import.changeFolder')}
           </Button>
           <Button variant="ghost" onClick={() => void look(true)} disabled={looking || working !== null}>
-            <RefreshCw className={cn(looking && 'animate-spin')} /> Buscar de nuevo
+            <RefreshCw className={cn(looking && 'animate-spin')} /> {t('start.import.lookAgain')}
           </Button>
         </div>
 
         {info === null && looking ? (
-          <div className="breathe h-40 rounded-2xl bg-raised" aria-label="Buscando dispositivos" />
+          <div className="breathe h-40 rounded-2xl bg-raised" aria-label={t('start.import.lookingLabel')} />
         ) : devices.length === 0 ? (
           <NoDevices />
         ) : (
-          <ul className="flex flex-col gap-4" aria-label="Dispositivos conectados">
+          <ul className="flex flex-col gap-4" aria-label={t('start.import.devicesLabel')}>
             {devices.map((d) => {
               const mine = working?.device === d.id;
               const finished = done?.device === d.id ? done.result : null;
@@ -174,21 +174,21 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate font-display text-xl font-semibold tracking-tight">{d.name}</h2>
                       <p className="text-sm text-muted-foreground">
-                        {KIND_LABEL[d.kind]} ·{' '}
+                        {t(`start.import.kind.${d.kind}`)} ·{' '}
                         {d.new > 0 ? (
                           <span className="font-medium text-foreground">
-                            {plural(d.new, 'archivo nuevo', 'archivos nuevos')} ({formatBytes(d.newBytes)})
+                            {t('start.import.newFiles', { count: d.new })} ({formatBytes(d.newBytes)})
                           </span>
                         ) : d.total > 0 ? (
-                          'Todo importado ya'
+                          t('start.import.allImported')
                         ) : (
-                          'No hay fotos ni vídeos'
+                          t('start.import.noMedia')
                         )}
-                        {d.total > d.new ? ` · ${d.total} en total` : ''}
+                        {d.total > d.new ? t('start.import.totalSuffix', { count: d.total }) : ''}
                       </p>
                     </div>
                     <Button variant="primary" size="lg" disabled={d.new === 0 || working !== null} onClick={() => void start(d)}>
-                      {mine ? 'Importando…' : d.new > 0 ? `Importar ${d.new}` : 'Nada nuevo'}
+                      {mine ? t('start.import.importing') : d.new > 0 ? t('start.import.importN', { count: d.new }) : t('start.import.nothingNew')}
                     </Button>
                   </div>
                   {d.sample.length > 0 && !finished ? (
@@ -202,8 +202,8 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
                   ) : null}
                   {mine ? (
                     <div className="mt-4 space-y-2" role="status" aria-live="polite">
-                      <Progress label="Importando" value={p && p.total > 0 ? p.done / p.total : 0.03} />
-                      <p className="text-sm text-muted-foreground tabular">{p && p.total > 0 ? `${p.done} de ${p.total}${p.current ? ` · ${p.current}` : ''}` : 'Preparando la copia…'}</p>
+                      <Progress label={t('start.import.progressLabel')} value={p && p.total > 0 ? p.done / p.total : 0.03} />
+                      <p className="text-sm text-muted-foreground tabular">{p && p.total > 0 ? `${t('start.import.progress', { done: p.done, total: p.total })}${p.current ? ` · ${p.current}` : ''}` : t('start.import.preparing')}</p>
                     </div>
                   ) : null}
                   {finished ? <Finished result={finished} onOpenLibrary={onOpenLibrary} onNewFilm={() => onNewFilm(finished.destination, finished.copied + finished.skipped)} /> : null}
@@ -220,6 +220,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
 }
 
 function Finished({ result, onOpenLibrary, onNewFilm }: { result: ImportResult; onOpenLibrary: () => void; onNewFilm: () => void }): React.JSX.Element {
+  const { t } = useT();
   const none = result.copied === 0;
   return (
     <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl bg-accent/10 p-4" role="status" data-testid="import-done">
@@ -227,19 +228,19 @@ function Finished({ result, onOpenLibrary, onNewFilm }: { result: ImportResult; 
         <Check className="size-5" strokeWidth={3} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{none ? 'No había nada nuevo que copiar' : `Listo: ${plural(result.copied, 'archivo copiado', 'archivos copiados')} (${formatBytes(result.bytes)})`}</p>
+        <p className="font-medium">{none ? t('start.import.doneNothing') : t('start.import.done', { files: t('start.import.copied', { count: result.copied }), size: formatBytes(result.bytes) })}</p>
         <p className="truncate text-sm text-muted-foreground" title={result.destination}>
           {result.destination}
-          {result.duplicates > 0 ? ` · ${plural(result.duplicates, 'repetido', 'repetidos')} sin copiar` : ''}
-          {result.failed > 0 ? ` · ${plural(result.failed, 'no se pudo copiar', 'no se pudieron copiar')}` : ''}
+          {result.duplicates > 0 ? t('start.import.duplicates', { count: result.duplicates }) : ''}
+          {result.failed > 0 ? t('start.import.failed', { count: result.failed }) : ''}
         </p>
       </div>
       <Button variant="outline" onClick={onOpenLibrary}>
-        <Images /> Ver en la biblioteca
+        <Images /> {t('start.import.viewInLibrary')}
       </Button>
       {!none ? (
         <Button variant="primary" onClick={onNewFilm}>
-          Hacer una película con esto
+          {t('start.import.makeFilm')}
         </Button>
       ) : null}
     </div>
@@ -247,48 +248,50 @@ function Finished({ result, onOpenLibrary, onNewFilm }: { result: ImportResult; 
 }
 
 function NoDevices(): React.JSX.Element {
+  const { t } = useT();
   return (
-    <section aria-label="No hay dispositivos" className="grid gap-6 rounded-2xl border border-dashed border-border p-8 md:grid-cols-[auto_1fr]" data-testid="import-empty">
+    <section aria-label={t('start.import.noDevices.label')} className="grid gap-6 rounded-2xl border border-dashed border-border p-8 md:grid-cols-[auto_1fr]" data-testid="import-empty">
       <span className="grid size-20 place-items-center rounded-3xl bg-raised text-accent-text">
         <Usb className="size-9" />
       </span>
       <div className="space-y-3">
-        <h2 className="font-display text-2xl font-semibold tracking-tight">No veo ninguna cámara ni móvil</h2>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">{t('start.import.noDevices.title')}</h2>
         <ol className="list-decimal space-y-1.5 pl-5 text-muted-foreground marker:text-accent-text">
-          <li>Conecta la cámara o el móvil con el cable, o mete la tarjeta SD en el lector.</li>
-          <li>En el móvil, elige «Transferir archivos» (MTP) cuando te lo pregunte y desbloquéalo.</li>
-          <li>Espera unos segundos: aparecerá aquí solo. Si no, pulsa «Buscar de nuevo».</li>
+          <li>{t('start.import.noDevices.step1')}</li>
+          <li>{t('start.import.noDevices.step2')}</li>
+          <li>{t('start.import.noDevices.step3')}</li>
         </ol>
-        <p className="text-sm text-muted-foreground">Muninn busca en las carpetas que monta el sistema (por ejemplo /run/media y los móviles de GNOME y KDE). Tu equipo tiene que mostrar el dispositivo en el gestor de archivos.</p>
+        <p className="text-sm text-muted-foreground">{t('start.import.noDevices.note')}</p>
       </div>
     </section>
   );
 }
 
 function ScannerCard({ info, busy, onScan }: { info: ScannersReply | null; busy: boolean; onScan: () => void }): React.JSX.Element | null {
+  const { t } = useT();
   if (!info) {
-    return <div className="breathe h-24 rounded-2xl bg-raised" aria-label="Buscando escáneres" />;
+    return <div className="breathe h-24 rounded-2xl bg-raised" aria-label={t('start.import.scanner.lookingLabel')} />;
   }
   const supported = info.supported;
   const device = info.devices[0];
   return (
-    <section aria-label="Escáner" className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface p-5">
+    <section aria-label={t('start.import.scanner.label')} className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface p-5">
       <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-raised text-muted-foreground">
         <ScanLine className="size-7" />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="font-display text-xl font-semibold tracking-tight">Escáner</h2>
+        <h2 className="font-display text-xl font-semibold tracking-tight">{t('start.import.scanner.label')}</h2>
         <p className="text-sm text-muted-foreground">
           {!supported
-            ? 'Este equipo no tiene SANE, el sistema de escáneres de Linux. Instálalo (en Arch: sudo pacman -S sane) y vuelve aquí para escanear fotos en papel.'
+            ? t('start.import.scanner.noSane')
             : device
-              ? `${device.name}. Pon la foto en el cristal y pulsa Escanear.`
-              : 'SANE está instalado pero no encuentro ningún escáner. Enciéndelo, conéctalo y pulsa «Buscar de nuevo».'}
+              ? t('start.import.scanner.ready', { name: device.name })
+              : t('start.import.scanner.none')}
         </p>
       </div>
       {supported && device ? (
         <Button variant="outline" size="lg" onClick={onScan} disabled={busy}>
-          {busy ? 'Escaneando…' : 'Escanear una página'}
+          {busy ? t('start.import.scanner.scanning') : t('start.import.scanner.scan')}
         </Button>
       ) : null}
     </section>

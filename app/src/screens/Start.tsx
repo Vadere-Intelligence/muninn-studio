@@ -12,12 +12,13 @@ import { QueueButton } from '@/components/QueuePanel';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
-import { baseName, plural } from '@/lib/format';
+import { baseName } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
-import { approximateLength, estimateFilmSeconds, moodForTheme, proposeSongs, type LibrarySong } from '@/lib/startMusic';
+import { estimateFilmSeconds, moodForTheme, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -62,9 +63,9 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
           picks,
           3,
           async (p, i) => {
-            const t = await thumbnail(p, 480);
+            const thumb = await thumbnail(p, 480);
             if (!cancelled) {
-              out[i] = t;
+              out[i] = thumb;
               setThumbs(out.filter(Boolean));
             }
           },
@@ -80,6 +81,7 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
 }
 
 export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, onLibrary, onImport }: Props): React.JSX.Element {
+  const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
   const { setCleanOpen } = useJobs();
@@ -179,15 +181,15 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const ready = folder !== null && !emptyFolder && !needsMusic && unusable.length === 0;
   const missing =
     folder === null
-      ? 'Elige primero la carpeta de fotos.'
+      ? t('start.missing.chooseFolder')
       : emptyFolder
-        ? 'En esa carpeta no hay fotos ni vídeos. Elige otra.'
+        ? t('start.missing.emptyFolder')
         : needsMusic
-          ? 'Elige música, o pulsa «Sin música».'
+          ? t('start.missing.needsMusic')
           : unusable.length > 0
-            ? 'Hay una canción que no se puede usar. Quítala para seguir.'
+            ? t('start.missing.unusableSong')
             : '';
-  const chosenTheme = themes.find((t) => t.id === settings.theme) ?? null;
+  const chosenTheme = themes.find((th) => th.id === settings.theme) ?? null;
   const estimate =
     listing && mediaCount
       ? estimateFilmSeconds({
@@ -199,6 +201,14 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           intro: settings.intro,
         })
       : null;
+
+  const approximateLength = (seconds: number): string => {
+    if (seconds < 45) {
+      return t('start.length.underMinute');
+    }
+    const minutes = Math.max(1, Math.round(seconds / 60));
+    return minutes === 1 ? t('start.length.oneMinute') : t('start.length.minutes', { count: minutes });
+  };
 
   const hasLibrary = library?.installed === true && library.items.length > 0;
   const matchStyle = chosenTheme?.style ?? settings.style;
@@ -261,7 +271,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       }
     }
     setCreating(false);
-    const theme = themes.find((t) => t.id === settings.theme) ?? null;
+    const theme = themes.find((th) => th.id === settings.theme) ?? null;
     onCreate({
       mediaFolder: folder,
       songs: songsToUse,
@@ -291,27 +301,27 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       <header className="mx-auto flex h-12 w-full max-w-[1500px] items-center justify-between">
         <Brand />
         <div className="flex items-center gap-2">
-          <Tip label="Tus fotos y vídeos, con búsqueda, personas y álbumes">
+          <Tip label={t('start.library.tip')}>
             <Button variant="outline" onClick={onLibrary}>
-              <Library /> Biblioteca
+              <Library /> {t('start.library.button')}
             </Button>
           </Tip>
-          <Tip label="Quitar ruido, estabilizar o igualar el volumen de un audio o un vídeo">
+          <Tip label={t('start.clean.tip')}>
             <Button variant="outline" onClick={() => setCleanOpen(true)}>
-              <Sparkles /> Limpiar archivo
+              <Sparkles /> {t('start.clean.button')}
             </Button>
           </Tip>
           <QueueButton />
-          <Tip label="Traer fotos de la cámara, el móvil o una tarjeta">
+          <Tip label={t('start.import.tip')}>
             <Button variant="outline" onClick={onImport}>
-              <Camera /> Importar
+              <Camera /> {t('start.import.button')}
             </Button>
           </Tip>
           {recent.length > 0 ? (
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" className="[@media(min-height:960px)]:hidden">
-                  <Clock /> Recientes
+                  <Clock /> {t('start.recent.title')}
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-[min(600px,calc(100vw-64px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3">
@@ -323,9 +333,9 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               </PopoverContent>
             </Popover>
           ) : null}
-          <Tip label="Abrir un proyecto guardado" shortcut="Ctrl+O">
+          <Tip label={t('start.openProject.tip')} shortcut="Ctrl+O">
             <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))}>
-              <FolderOpen /> Abrir proyecto
+              <FolderOpen /> {t('start.openProject.button')}
             </Button>
           </Tip>
           <ThemeToggle theme={theme} toggle={toggleTheme} />
@@ -334,8 +344,8 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
 
       <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col justify-center gap-6 pt-2">
         <div>
-          <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight">Tus fotos, hechas película.</h1>
-          <p className="mt-2 text-base text-muted-foreground">Elige una carpeta, añade música y Muninn monta el resto.</p>
+          <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight">{t('start.hero.title')}</h1>
+          <p className="mt-2 text-base text-muted-foreground">{t('start.hero.subtitle')}</p>
         </div>
 
         <div className="grid min-h-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6">
@@ -360,15 +370,15 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               onPickForMe={pickForMe}
             />
           ) : (
-            <section aria-label="Música" className="rounded-xl border border-border bg-surface p-4" />
+            <section aria-label={t('start.music.label')} className="rounded-xl border border-border bg-surface p-4" />
           )}
         </div>
 
         {themes.length > 0 ? (
-          <section aria-label="Estilo de la película" className="min-w-0">
+          <section aria-label={t('start.style.label')} className="min-w-0">
             <div className="mb-1 flex items-baseline gap-3">
-              <h2 className="font-display text-lg font-semibold tracking-tight">Elige un estilo</h2>
-              <span className="text-sm text-muted-foreground">{themes.find((t) => t.id === settings.theme)?.blurb ?? 'Opcional. Cambia el ritmo, los rótulos y los colores.'}</span>
+              <h2 className="font-display text-lg font-semibold tracking-tight">{t('start.style.title')}</h2>
+              <span className="text-sm text-muted-foreground">{themes.find((th) => th.id === settings.theme)?.blurb ?? t('start.style.hint')}</span>
             </div>
             <ThemePicker themes={themes} value={settings.theme} onChange={(id) => setSettings((s) => ({ ...s, theme: id }))} />
           </section>
@@ -376,32 +386,32 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
 
         <div className="flex items-center justify-between gap-4">
           <Popover>
-            <Tip label="Estilo, tiempos y más">
+            <Tip label={t('start.settings.tip')}>
               <PopoverTrigger asChild>
                 <Button variant="outline">
-                  <SlidersHorizontal /> Ajustes
+                  <SlidersHorizontal /> {t('start.settings.button')}
                 </Button>
               </PopoverTrigger>
             </Tip>
             <PopoverContent side="top" collisionPadding={16} className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
-              <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((t) => t.id === settings.theme)?.name ?? null} />
+              <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((th) => th.id === settings.theme)?.name ?? null} />
             </PopoverContent>
           </Popover>
           <div className="flex items-center gap-5">
             <div className="flex flex-col items-end text-right text-sm" aria-live="polite">
-              {estimate !== null ? <p className="text-muted-foreground">Con estas fotos saldrá una película de {approximateLength(estimate)}.</p> : null}
+              {estimate !== null ? <p className="text-muted-foreground">{t('start.estimate', { length: approximateLength(estimate) })}</p> : null}
               {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
             </div>
             <Button variant="primary" size="lg" disabled={!ready || creating} onClick={() => void create()}>
-              Crear película <ArrowRight />
+              {t('start.create')} <ArrowRight />
             </Button>
           </div>
         </div>
       </div>
 
       {recent.length > 0 ? (
-        <nav aria-label="Proyectos recientes" className="mx-auto mt-3 hidden w-full max-w-[1500px] items-start gap-4 overflow-hidden [@media(min-height:960px)]:flex">
-          <span className="shrink-0 pt-2 text-sm text-muted-foreground">Recientes</span>
+        <nav aria-label={t('start.recent.navLabel')} className="mx-auto mt-3 hidden w-full max-w-[1500px] items-start gap-4 overflow-hidden [@media(min-height:960px)]:flex">
+          <span className="shrink-0 pt-2 text-sm text-muted-foreground">{t('start.recent.title')}</span>
           <div className="flex min-w-0 gap-3 overflow-x-auto pb-1">
             {recent.slice(0, 6).map((r) => (
               <RecentCard key={r.path} project={r} onOpen={onOpen} onForget={onForgetRecent} className="w-[200px] shrink-0" />
@@ -414,8 +424,9 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
 }
 
 function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: string[]; active: boolean; onChoose: () => void }): React.JSX.Element {
+  const { t } = useT();
   return (
-    <section aria-label="Carpeta de fotos" className="relative">
+    <section aria-label={t('start.folder.label')} className="relative">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] opacity-60 blur-3xl transition-opacity"
@@ -424,7 +435,7 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
       <button
         type="button"
         onClick={onChoose}
-        aria-label={folder ? 'Cambiar la carpeta de fotos' : 'Elegir la carpeta de fotos'}
+        aria-label={folder ? t('start.folder.change') : t('start.folder.choose')}
         className={cn(
           'group relative block aspect-video max-h-[38vh] w-full overflow-hidden rounded-2xl border bg-surface text-left transition-[border-color,box-shadow] duration-200',
           folder ? 'border-border' : 'border-dashed border-border hover:border-accent',
@@ -436,8 +447,8 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
             <span className="grid size-14 place-items-center rounded-full bg-raised text-muted-foreground">
               <Images className="size-6" />
             </span>
-            <span className="font-display text-xl font-semibold tracking-tight">En «{baseName(folder)}» no hay fotos ni vídeos</span>
-            <span className="rounded-lg bg-raised px-3 py-2 text-sm font-medium group-hover:bg-border">Elegir otra carpeta</span>
+            <span className="font-display text-xl font-semibold tracking-tight">{t('start.folder.emptyTitle', { name: baseName(folder) })}</span>
+            <span className="rounded-lg bg-raised px-3 py-2 text-sm font-medium group-hover:bg-border">{t('start.folder.chooseAnother')}</span>
           </span>
         ) : folder ? (
           <>
@@ -455,9 +466,9 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
             <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-6 pb-5 pt-16 text-white">
               <div className="min-w-0">
                 <div className="truncate font-display text-2xl font-semibold tracking-tight">{baseName(folder)}</div>
-                <div className="text-sm text-white/80">{listing ? `${plural(listing.photos.length, 'foto', 'fotos')} y ${plural(listing.videos.length, 'vídeo', 'vídeos')}` : 'Mirando la carpeta…'}</div>
+                <div className="text-sm text-white/80">{listing ? t('start.folder.counts', { photos: t('common.photos', { count: listing.photos.length }), videos: t('common.videos', { count: listing.videos.length }) }) : t('start.folder.looking')}</div>
               </div>
-              <span className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-sm backdrop-blur group-hover:bg-white/25">Cambiar</span>
+              <span className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-sm backdrop-blur group-hover:bg-white/25">{t('start.folder.changeShort')}</span>
             </div>
           </>
         ) : (
@@ -465,8 +476,8 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
             <span className="grid size-16 place-items-center rounded-full bg-raised text-accent-text transition-transform group-hover:scale-105">
               <Images className="size-7" />
             </span>
-            <span className="font-display text-2xl font-semibold tracking-tight">Arrastra aquí la carpeta de tus fotos</span>
-            <span className="text-sm text-muted-foreground">o pulsa para elegirla. Vale con fotos y vídeos mezclados.</span>
+            <span className="font-display text-2xl font-semibold tracking-tight">{t('start.folder.dropTitle')}</span>
+            <span className="text-sm text-muted-foreground">{t('start.folder.dropHint')}</span>
           </span>
         )}
       </button>

@@ -3,7 +3,8 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import { baseName, clock, plural } from '@/lib/format';
+import { baseName, clock } from '@/lib/format';
+import { useT } from '@/lib/i18n';
 import { formatBytes, formatDay, parseTags, shortPlace, type LibAlbum, type LibDetail, type LibFacets, type LibRow } from '@/lib/library';
 import { FaceAvatar, Stars, useThumb } from './bits';
 
@@ -25,6 +26,7 @@ interface Props {
 
 /** Right column: what the selection is and what you can do with it (stars, tags, people, album, film). */
 export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, onRemoveTag, onNamePerson, onCreateFilm, onAddToAlbum, onRemoveFromAlbum, onClear, creating }: Props): React.JSX.Element {
+  const { t } = useT();
   const [tagText, setTagText] = useState('');
   const selectionKey = rows.map((r) => r.id).join(',');
   useEffect(() => setTagText(''), [selectionKey]);
@@ -43,20 +45,20 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
   };
 
   return (
-    <aside aria-label="Lo seleccionado" className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface p-4" data-testid="library-detail">
+    <aside aria-label={t('library.detail.label')} className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface p-4" data-testid="library-detail">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="truncate font-display text-lg font-semibold tracking-tight">{single ? baseName(detail.path) : plural(rows.length, 'seleccionada', 'seleccionadas')}</h2>
+          <h2 className="truncate font-display text-lg font-semibold tracking-tight">{single ? baseName(detail.path) : t('library.detail.selected', { count: rows.length })}</h2>
           {single ? (
             <p className="text-sm text-muted-foreground">
               {formatDay(detail.takenAt)}
-              {detail.takenSource === 'mtime' ? ' (fecha del archivo)' : ''}
+              {detail.takenSource === 'mtime' ? t('library.detail.fileDate') : ''}
             </p>
           ) : (
-            <p className="text-sm text-muted-foreground">Lo que hagas aquí vale para todas.</p>
+            <p className="text-sm text-muted-foreground">{t('library.detail.appliesToAll')}</p>
           )}
         </div>
-        <Button variant="ghost" size="icon" className="-mr-2 -mt-1 size-9" aria-label="Quitar la selección" onClick={onClear}>
+        <Button variant="ghost" size="icon" className="-mr-2 -mt-1 size-9" aria-label={t('library.detail.clearSelection')} onClick={onClear}>
           <X />
         </Button>
       </div>
@@ -71,12 +73,12 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
           {detail.place ? (
             <>
               <dt className="text-muted-foreground">
-                <MapPin className="size-4" aria-label="Lugar" />
+                <MapPin className="size-4" aria-label={t('library.detail.place')} />
               </dt>
               <dd>{shortPlace(detail.place)}</dd>
             </>
           ) : null}
-          <dt className="text-muted-foreground">Tamaño</dt>
+          <dt className="text-muted-foreground">{t('library.detail.size')}</dt>
           <dd className="tabular">
             {detail.width > 0 ? `${detail.width} × ${detail.height}` : '—'}
             {detail.kind === 'video' ? ` · ${clock(detail.duration)}` : ''} · {formatBytes(detail.size)}
@@ -84,19 +86,19 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
         </dl>
       ) : null}
 
-      <section aria-label="Estrellas" className="space-y-1.5">
-        <h3 className="text-sm font-medium">Estrellas</h3>
+      <section aria-label={t('library.stars.label')} className="space-y-1.5">
+        <h3 className="text-sm font-medium">{t('library.stars.label')}</h3>
         <Stars value={common} onChange={onRate} />
       </section>
 
-      <section aria-label="Etiquetas" className="space-y-2">
-        <h3 className="text-sm font-medium">Etiquetas</h3>
+      <section aria-label={t('library.detail.tags')} className="space-y-2">
+        <h3 className="text-sm font-medium">{t('library.detail.tags')}</h3>
         {single && detail.tags.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
-            {detail.tags.map((t) => (
-              <span key={t} className="inline-flex h-7 items-center gap-1 rounded-full bg-raised pl-3 pr-1 text-xs">
-                {t}
-                <button type="button" aria-label={`Quitar la etiqueta ${t}`} onClick={() => onRemoveTag(t)} className="grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-border hover:text-foreground">
+            {detail.tags.map((tag) => (
+              <span key={tag} className="inline-flex h-7 items-center gap-1 rounded-full bg-raised pl-3 pr-1 text-xs">
+                {tag}
+                <button type="button" aria-label={t('library.detail.removeTag', { tag })} onClick={() => onRemoveTag(tag)} className="grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-border hover:text-foreground">
                   <X className="size-3" />
                 </button>
               </span>
@@ -110,24 +112,24 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
           }}
         >
           <input
-            aria-label="Añadir etiquetas"
+            aria-label={t('library.detail.addTags')}
             list="library-tag-suggestions"
-            placeholder={single ? 'Escribe una etiqueta y pulsa Intro' : 'Etiqueta para todas, Intro'}
+            placeholder={single ? t('library.detail.tagPlaceholderOne') : t('library.detail.tagPlaceholderMany')}
             value={tagText}
             onChange={(e) => setTagText(e.target.value)}
             className="h-10 w-full select-text rounded-lg border border-border bg-raised px-3 text-sm placeholder:text-muted-foreground"
           />
           <datalist id="library-tag-suggestions">
-            {facets.tags.map((t) => (
-              <option key={t.name} value={t.name} />
+            {facets.tags.map((tag) => (
+              <option key={tag.name} value={tag.name} />
             ))}
           </datalist>
         </form>
       </section>
 
       {single && detail.faces.some((f) => f.personId != null) ? (
-        <section aria-label="Personas en la foto" className="space-y-2">
-          <h3 className="text-sm font-medium">Quién sale</h3>
+        <section aria-label={t('library.detail.peopleLabel')} className="space-y-2">
+          <h3 className="text-sm font-medium">{t('library.detail.whoIsIn')}</h3>
           <ul className="space-y-2">
             {detail.faces
               .filter((f) => f.personId != null)
@@ -138,30 +140,30 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
                 </li>
               ))}
           </ul>
-          <p className="text-xs leading-relaxed text-muted-foreground">Ponle nombre una vez y Muninn lo reconoce en todas sus fotos, también en las que añadas más adelante.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t('library.detail.nameHint')}</p>
         </section>
       ) : null}
 
       <div className="mt-auto space-y-2 pt-2">
         <Button variant="primary" className="w-full" onClick={onCreateFilm} disabled={creating}>
-          <Clapperboard /> {rows.length === 1 ? 'Nueva película con esta' : `Nueva película con ${rows.length}`}
+          <Clapperboard /> {rows.length === 1 ? t('library.detail.newFilmOne') : t('library.detail.newFilmMany', { count: rows.length })}
         </Button>
         <div className="flex items-center gap-2">
           <Select<string>
-            label="Añadir a un álbum"
+            label={t('library.detail.addToAlbum')}
             className="min-w-0 flex-1"
             value="none"
-            placeholder="Añadir a un álbum…"
+            placeholder={t('library.detail.addToAlbumPlaceholder')}
             onChange={(v) => {
               if (v !== 'none') {
                 onAddToAlbum(v === 'new' ? 'new' : Number(v));
               }
             }}
-            options={[...manualAlbums.map((a) => ({ value: String(a.id), label: a.name })), { value: 'new', label: 'Álbum nuevo…' }]}
+            options={[...manualAlbums.map((a) => ({ value: String(a.id), label: a.name })), { value: 'new', label: t('library.detail.newAlbum') }]}
           />
           {album?.kind === 'manual' ? (
-            <Button variant="outline" onClick={onRemoveFromAlbum} aria-label="Quitar del álbum">
-              <FolderMinus /> Quitar
+            <Button variant="outline" onClick={onRemoveFromAlbum} aria-label={t('library.detail.removeFromAlbum')}>
+              <FolderMinus /> {t('library.detail.removeShort')}
             </Button>
           ) : null}
         </div>
@@ -171,6 +173,7 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
 }
 
 function NameField({ value, onCommit }: { value: string; onCommit: (name: string) => void }): React.JSX.Element {
+  const { t } = useT();
   const [text, setText] = useState(value);
   const commit = (): void => {
     if (text.trim() && text.trim() !== value) {
@@ -179,8 +182,8 @@ function NameField({ value, onCommit }: { value: string; onCommit: (name: string
   };
   return (
     <input
-      aria-label="¿Quién es?"
-      placeholder="¿Quién es?"
+      aria-label={t('library.detail.whoIsThis')}
+      placeholder={t('library.detail.whoIsThis')}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}

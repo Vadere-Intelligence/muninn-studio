@@ -1,1 +1,8 @@
-{}
+{
+  "errors.generic": "Something went wrong. Try again and, if it keeps happening, close Muninn and open it again.",
+  "errors.cancelled": "Cancelled.",
+  "errors.cancelledToast": "Cancelled",
+  "errors.viewDetails": "View details",
+  "errors.details": "Details",
+  "errors.openLog": "Open the log"
+}

@@ -1,5 +1,7 @@
 import { Sparkles } from 'lucide-react';
 import * as React from 'react';
+import { dataLabel } from '@/lib/dataLabels';
+import { useT } from '@/lib/i18n';
 import { onColor, type ThemeInfo } from '@/lib/themes';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +18,7 @@ export function ThemeThumb({ theme, label, className }: { theme: ThemeInfo; labe
           className="max-w-full truncate leading-tight"
           style={{ fontSize: 'clamp(10px, 14cqw, 20px)', fontFamily: `"${theme.font}", "Plus Jakarta Sans", sans-serif`, fontWeight: 600, textShadow: ink === '#ffffff' ? '0 1px 8px rgba(0,0,0,0.45)' : '0 1px 6px rgba(255,255,255,0.35)' }}
         >
-          {label ?? theme.name}
+          {label ?? dataLabel('theme', theme.id, theme.name)}
         </span>
         <span className="h-0.5 w-6 rounded-full" style={{ background: accent }} />
       </span>
@@ -29,19 +31,20 @@ export function ThemeThumb({ theme, label, className }: { theme: ThemeInfo; labe
  * The row is optional: nothing has to be picked to make a film.
  */
 export function ThemePicker({ themes, value, onChange, compact = false }: { themes: ThemeInfo[]; value: string | null; onChange: (id: string | null) => void; compact?: boolean }): React.JSX.Element {
+  const { t } = useT();
   return (
-    <div role="radiogroup" aria-label="Estilo de la película" className={cn('grid gap-2', compact ? 'grid-cols-3' : 'grid-cols-9')}>
-      <Tile selected={value === null} name="Automático" onClick={() => onChange(null)} title="Muninn elige el ritmo y los rótulos">
+    <div role="radiogroup" aria-label={t('misc.themePicker.label')} className={cn('grid gap-2', compact ? 'grid-cols-3' : 'grid-cols-9')}>
+      <Tile selected={value === null} name={t('common.auto')} onClick={() => onChange(null)} title={t('misc.themePicker.autoHint')}>
         <span className="relative flex aspect-video w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-raised text-muted-foreground" style={{ containerType: 'inline-size' }}>
           <Sparkles className="size-4" aria-hidden="true" />
           <span className="max-w-full truncate px-2 font-semibold leading-tight text-foreground" style={{ fontSize: 'clamp(10px, 14cqw, 20px)' }}>
-            Automático
+            {t('common.auto')}
           </span>
         </span>
       </Tile>
-      {themes.map((t) => (
-        <Tile key={t.id} selected={value === t.id} name={t.name} onClick={() => onChange(t.id)} title={t.blurb}>
-          <ThemeThumb theme={t} />
+      {themes.map((th) => (
+        <Tile key={th.id} selected={value === th.id} name={dataLabel('theme', th.id, th.name)} onClick={() => onChange(th.id)} title={th.blurb}>
+          <ThemeThumb theme={th} />
         </Tile>
       ))}
     </div>
