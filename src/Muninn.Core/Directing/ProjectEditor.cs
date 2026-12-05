@@ -1,3 +1,4 @@
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Localization;
 
@@ -163,9 +164,9 @@ public static class ProjectEditor
     {
         var film = project.Films[0];
         var clips = film.Tracks.Visual.ToList();
-        foreach (var (media, clip) in added.OrderBy(a => a.Media.CapturedAt ?? a.Media.Modified))
+        foreach (var (media, clip) in added.OrderBy(a => CaptureClock.OrFileTime(a.Media.CapturedAt, a.Media.Modified)))
         {
-            var when = media.CapturedAt ?? media.Modified;
+            var when = CaptureClock.OrFileTime(media.CapturedAt, media.Modified);
             var index = clips.Count;
             for (var i = 0; i < clips.Count; i++)
             {

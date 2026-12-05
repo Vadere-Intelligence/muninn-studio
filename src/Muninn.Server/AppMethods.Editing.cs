@@ -332,11 +332,11 @@ public sealed partial class AppMethods
         try
         {
             var probed = await MediaProbe.ProbeAsync(path, _cacheDir, ct).ConfigureAwait(false);
-            return probed.CapturedAt ?? probed.Modified;
+            return CaptureClock.OrFileTime(probed.CapturedAt, probed.Modified);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            return CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
         }
     }
 

@@ -38,6 +38,12 @@ public class Lot6cTests
         };
     }
 
+    /// <summary>A UTC instant as a clip's capture time: clips are dated on the wall clock (this machine's zone when nothing better is known).</summary>
+    private static string WallOf(string utc)
+    {
+        return CaptureClock.FromUtc(DateTimeOffset.Parse(utc, CultureInfo.InvariantCulture)).ToString("o", CultureInfo.InvariantCulture);
+    }
+
     private static Project ProjectOf(params Clip[] clips)
     {
         var film = new Film { Id = "f", Name = "f", Tracks = new FilmTracks { Visual = clips.ToList() }, Chapters = new List<Chapter> { new("Uno", 0) } };
@@ -129,10 +135,10 @@ public class Lot6cTests
     public void LoadingATrackPlacesPhotosWithoutGpsByTimeAndKeepsOthers()
     {
         var project = ProjectOf(
-            Photo("a", "2026-08-10T08:30:00Z"),
-            Photo("b", "2026-08-10T09:30:00Z"),
-            Photo("c", "2026-09-01T09:30:00Z"),
-            Photo("d", "2026-08-10T09:00:00Z", 10.0, 10.0, "Antes"));
+            Photo("a", WallOf("2026-08-10T08:30:00Z")),
+            Photo("b", WallOf("2026-08-10T09:30:00Z")),
+            Photo("c", WallOf("2026-09-01T09:30:00Z")),
+            Photo("d", WallOf("2026-08-10T09:00:00Z"), 10.0, 10.0, "Antes"));
         var result = GpxMap.Apply(project, Gpx.Parse(Sample), (_, _) => new ClipPlace("Poncebos", "Asturias", "ES"));
         var clips = result.Project.Films[0].Tracks.Visual;
         Assert.Equal(2, result.Placed);
@@ -147,9 +153,23 @@ public class Lot6cTests
     }
 
     [Fact]
+    public void GpxTimesInUtcAreComparedWithTheWallClockOfThePhotos()
+    {
+        // A summer hike in Spain (UTC+2): the GPX says 08:00-10:00 UTC, the camera says 10:30 local. That is 08:30 UTC, on the track.
+        var spain = TimeZoneInfo.CreateCustomTimeZone("test+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2");
+        var project = ProjectOf(Photo("a", "2026-08-10T10:30:00Z"), Photo("late", "2026-08-10T12:30:00Z"));
+        var result = GpxMap.Apply(project, Gpx.Parse(Sample), (_, _) => new ClipPlace("Poncebos", "Asturias", "ES"), spain);
+        var a = result.Project.Films[0].Tracks.Visual.First(c => c.Id == "a");
+        Assert.Equal(1, result.Placed);
+        Assert.InRange(a.Place!.Lat!.Value, 43.2520, 43.2600);
+        // 12:30 local is 10:30 UTC: past the end of the walk by more than the slack, not placed at the last point
+        Assert.Null(result.Project.Films[0].Tracks.Visual.First(c => c.Id == "late").Place);
+    }
+
+    [Fact]
     public void TheMiniMapFollowsTheClipAlongTheTrack()
     {
-        var project = ProjectOf(Photo("a", "2026-08-10T08:05:00Z"), Photo("b", "2026-08-11T08:05:00Z", 43.255, -4.805, "Poncebos"), Photo("c"));
+        var project = ProjectOf(Photo("a", WallOf("2026-08-10T08:05:00Z")), Photo("b", WallOf("2026-08-11T08:05:00Z"), 43.255, -4.805, "Poncebos"), Photo("c"));
         var applied = GpxMap.Apply(project, Gpx.Parse(Sample)).Project;
         var withInset = GpxMap.SetMiniMap(applied, null, MiniMapCorners.TopLeft);
         var film = withInset.Films[0];

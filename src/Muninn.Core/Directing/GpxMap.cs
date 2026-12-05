@@ -14,11 +14,12 @@ public static class GpxMap
     /// Stores the simplified track in the film's map settings (so every map follows it), places the clips that have a capture time but no GPS on
     /// the track and refreshes the automatic map. <paramref name="nameOf"/> gives the town of a position (offline geocoding); without it the place is called "En ruta".
     /// </summary>
-    public static Result Apply(Project project, GpxTrack track, Func<double, double, ClipPlace?>? nameOf = null)
+    public static Result Apply(Project project, GpxTrack track, Func<double, double, ClipPlace?>? nameOf = null, TimeZoneInfo? zone = null)
     {
         var film = project.Films.FirstOrDefault() ?? throw new ArgumentException("The project has no film.");
         var simplified = Gpx.SimplifyTo(track.Points);
-        var full = track.Points.ToList();
+        // GPX times are UTC and clip times are wall clock: compare on the same clock
+        var full = Gpx.OnCaptureClock(track.Points, zone);
         var placed = 0;
         var timed = 0;
         var clips = film.Tracks.Visual.Select(clip =>

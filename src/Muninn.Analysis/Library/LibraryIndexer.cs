@@ -114,7 +114,7 @@ public sealed class LibraryIndexer : IDisposable
             // a file the tools cannot read stays in the library with the date of the file
         }
 
-        taken ??= item.Mtime;
+        taken ??= Muninn.Core.Media.CaptureClock.FromUtc(DateTimeOffset.FromUnixTimeSeconds(item.Mtime)).ToUnixTimeSeconds();
         source ??= TakenAtSources.Mtime;
         string? place = null, country = null;
         if (lat is { } la && lon is { } lo && _geocoder.Value?.Find(la, lo) is { } near)

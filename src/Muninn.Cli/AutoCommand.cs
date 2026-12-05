@@ -93,7 +93,7 @@ public static class AutoCommand
                     Console.WriteLine($"  skipped {files[i]} ({skipped.Reason}): {ex.Message.Split('\n')[0]}");
                 }
             }).ConfigureAwait(false);
-            var items = probed.OfType<ProbedMedia>().Select(MediaProbe.ToMediaItem).ToList();
+            var items = CaptureClock.Harmonise(probed.OfType<ProbedMedia>().ToList()).Select(MediaProbe.ToMediaItem).ToList();
             if (items.Count == 0)
             {
                 Console.Error.WriteLine("None of the photos and videos can be read.");

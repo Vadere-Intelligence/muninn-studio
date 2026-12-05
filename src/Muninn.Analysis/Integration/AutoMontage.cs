@@ -99,7 +99,7 @@ public static class AutoMontage
             var n = Interlocked.Increment(ref probedCount);
             progress?.Invoke(new MontageProgress("probing", n, files.Count, files[i]));
         }).ConfigureAwait(false);
-        var items = probed.OfType<ProbedMedia>().Select(MediaProbe.ToMediaItem).ToList();
+        var items = CaptureClock.Harmonise(probed.OfType<ProbedMedia>().ToList()).Select(MediaProbe.ToMediaItem).ToList();
         var unusable = skipped.OfType<SkippedMedia>().ToList();
 
         // a Live Photo is one memory: keep the photo, leave its short video out (it is listed, not lost)
