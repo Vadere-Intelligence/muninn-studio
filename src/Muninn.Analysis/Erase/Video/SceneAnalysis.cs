@@ -154,8 +154,8 @@ public sealed class SceneModel
     }
 
     /// <summary>
-    /// The people of store frame <paramref name="frame"/> other than the removed one, at the full size: every person whose cut-out is not mostly inside the
-    /// removed object's own cut-out (<paramref name="core"/>, full size).
+    /// The people of store frame <paramref name="frame"/> other than the removed one, at the full size: every person who is not mostly inside the hole
+    /// (<paramref name="core"/>, the removed object's grown mask, full size). Somebody who walks with the removed person is in the hole and goes with them; somebody who only overlaps its edge stays.
     /// </summary>
     public byte[] Others(int frame, byte[] core)
     {
@@ -180,7 +180,7 @@ public sealed class SceneModel
         for (var i = 0; i < label.Length; i++)
         {
             var id = label[i];
-            if (id != 0 && inside[id] < 0.35 * area[id])
+            if (id != 0 && inside[id] < 0.5 * area[id])
             {
                 others[i] = 1;
                 any = true;

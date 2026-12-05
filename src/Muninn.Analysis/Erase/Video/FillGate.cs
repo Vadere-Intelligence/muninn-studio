@@ -10,6 +10,7 @@ public sealed class GridStats
         Mean = new float[cellsX * cellsY * 3];
         Count = new int[cellsX * cellsY];
         Outliers = new int[cellsX * cellsY];
+        Local = new float[cellsX * cellsY];
     }
 
     public int CellsX { get; }
@@ -21,6 +22,9 @@ public sealed class GridStats
     public int[] Count { get; }
 
     public int[] Outliers { get; }
+
+    /// <summary>Per cell, how far its mean colour is from the nearest real-picture cell around it (channel distance; 0 when unknown).</summary>
+    public float[] Local { get; }
 }
 
 /// <summary>The pure pieces of the quality gate of the video removal (the colour and flicker scores of a fill, the choice between fills), kept apart so they can be tested on their own.</summary>
@@ -33,6 +37,9 @@ public static class FillQuality
 
     /// <summary>Share of the filled pixels of a cell whose colour does not occur around the hole above which the cell is an outlier.</summary>
     public const double OutlierShare = 0.45;
+
+    /// <summary>Distance (RGB) of a cell's mean colour from the nearest real cell around the hole at which the colour is 1 on the scale of <see cref="Score"/>.</summary>
+    public const double LocalLimit = 90;
 
     /// <summary>Change of the mean colour of a cell from the average of its neighbours in time (channel levels) beyond which the fill flickers.</summary>
     public const double FlickerTolerance = 22;
@@ -117,7 +124,7 @@ public static class FillQuality
     }
 
     /// <summary>The cell statistics of the pixels the engine filled (status 0 or 2) of a region.</summary>
-    public static GridStats Stats(PlateRegion region, bool[] palette, int fullW, int fullH)
+    public static GridStats Stats(PlateRegion region, bool[] palette, int fullW, int fullH, byte[]? exclude = null)
     {
         var (cx, cy) = Grid(fullW, fullH);
         var stats = new GridStats(cx, cy);
@@ -158,6 +165,65 @@ public static class FillQuality
             }
         }
 
+        // The real picture around the hole, cell by cell (people left out): what the fill has to look like nearby.
+        var ring = new double[cx * cy * 3];
+        var ringCount = new int[cx * cy];
+        for (var y = 0; y < region.Height; y++)
+        {
+            var cellRow = (region.Y0 + y) / Cell;
+            for (var x = 0; x < region.Width; x++)
+            {
+                var i = (y * region.Width) + x;
+                if (region.Status[i] != 3 || (exclude is not null && exclude[((region.Y0 + y) * fullW) + region.X0 + x] != 0))
+                {
+                    continue;
+                }
+
+                var cell = (cellRow * cx) + ((region.X0 + x) / Cell);
+                ring[cell * 3] += region.Rgb[i * 3];
+                ring[(cell * 3) + 1] += region.Rgb[(i * 3) + 1];
+                ring[(cell * 3) + 2] += region.Rgb[(i * 3) + 2];
+                ringCount[cell]++;
+            }
+        }
+
+        const int Reach = 6;
+        for (var y = 0; y < cy; y++)
+        {
+            for (var x = 0; x < cx; x++)
+            {
+                var c = (y * cx) + x;
+                if (stats.Count[c] < MinCellPixels)
+                {
+                    continue;
+                }
+
+                var best = double.MaxValue;
+                for (var yy = Math.Max(0, y - Reach); yy <= Math.Min(cy - 1, y + Reach); yy++)
+                {
+                    for (var xx = Math.Max(0, x - Reach); xx <= Math.Min(cx - 1, x + Reach); xx++)
+                    {
+                        var n = (yy * cx) + xx;
+                        if (ringCount[n] < Cell * Cell / 2)
+                        {
+                            continue;
+                        }
+
+                        double d2 = 0;
+                        for (var k = 0; k < 3; k++)
+                        {
+                            var diff = (ring[(n * 3) + k] / ringCount[n]) - stats.Mean[(c * 3) + k];
+                            d2 += diff * diff;
+                        }
+
+                        best = Math.Min(best, d2);
+                    }
+                }
+
+                stats.Local[c] = best == double.MaxValue ? 0 : (float)Math.Sqrt(best);
+            }
+        }
+
         return stats;
     }
 
@@ -166,14 +232,15 @@ public static class FillQuality
     /// jumps against the average of the same spot in the previous and next frames (1 at <see cref="FlickerTolerance"/>, when both are known). 0 is perfect, above
     /// <see cref="BadScore"/> is bad.
     /// </summary>
-    public static double Score(int count, int outliers, double flicker)
+    public static double Score(int count, int outliers, double flicker, double local = 0)
     {
         if (count < MinCellPixels)
         {
             return 0;
         }
 
-        var colour = outliers / (double)count / OutlierShare;
+        // Both must say so: colours that do not occur around the hole AND far from the real picture next to the cell (a dark patch in snow is plausible when something dark is near).
+        var colour = Math.Min(outliers / (double)count / OutlierShare, local / LocalLimit);
         var jump = flicker <= 0 ? 0 : flicker / FlickerTolerance;
         return colour + (0.7 * jump);
     }
@@ -217,9 +284,9 @@ public static class FillQuality
     /// <summary>
     /// A smooth stand-in for the hole made from the real pixels around it only: their colours are averaged on a coarse grid, the empty cells take the average of their
     /// neighbours (relaxed until it settles) and the grid is scaled up smoothly. Soft by construction and made of colours that occur around the hole, so it is the
-    /// fill of last resort. Only the pixels that are not status 3 are changed.
+    /// fill of last resort. People (<paramref name="exclude"/>, full size) are not part of the surroundings it takes its colours from. Only the pixels that are not status 3 are changed.
     /// </summary>
-    public static PlateRegion SoftFill(PlateRegion region)
+    public static PlateRegion SoftFill(PlateRegion region, int fullW = 0, byte[]? exclude = null)
     {
         const int Step = 8;
         var gw = (region.Width + Step - 1) / Step;
@@ -231,7 +298,7 @@ public static class FillQuality
             for (var x = 0; x < region.Width; x++)
             {
                 var i = (y * region.Width) + x;
-                if (region.Status[i] != 3)
+                if (region.Status[i] != 3 || (exclude is not null && exclude[((region.Y0 + y) * fullW) + region.X0 + x] != 0))
                 {
                     continue;
                 }

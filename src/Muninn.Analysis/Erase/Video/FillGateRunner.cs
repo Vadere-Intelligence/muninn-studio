@@ -61,13 +61,15 @@ public static class FillGateRunner
         var cells = cx * cy;
         var palette = new bool[frames][];
         var current = new GridStats?[frames];
+        var peopleOf = new byte[frames][];
         for (var f = 0; f < frames; f++)
         {
             ct.ThrowIfCancellationRequested();
             if (source.Current(f) is { } region)
             {
-                palette[f] = FillQuality.Palette(region, source.Width, source.Persons?.Invoke(f));
-                current[f] = FillQuality.Stats(region, palette[f], source.Width, source.Height);
+                peopleOf[f] = source.Persons?.Invoke(f)!;
+                palette[f] = FillQuality.Palette(region, source.Width, peopleOf[f]);
+                current[f] = FillQuality.Stats(region, palette[f], source.Width, source.Height, peopleOf[f]);
             }
         }
 
@@ -82,7 +84,7 @@ public static class FillGateRunner
                 ct.ThrowIfCancellationRequested();
                 if (source.Alternate(f) is { } region)
                 {
-                    alternate[f] = FillQuality.Stats(region, palette[f] ?? FillQuality.Palette(region, source.Width, source.Persons?.Invoke(f)), source.Width, source.Height);
+                    alternate[f] = FillQuality.Stats(region, palette[f] ?? FillQuality.Palette(region, source.Width, peopleOf[f]), source.Width, source.Height, peopleOf[f]);
                 }
             }
 
@@ -112,7 +114,7 @@ public static class FillGateRunner
 
                 scored++;
                 var candidates = new List<double> { scores[c] };
-                var hasAlt = altScores is not null && alternate[f] is { } a && a.Count[c] >= FillQuality.MinCellPixels;
+                var hasAlt = altScores is not null && alternate[f] is { } a && a.Count[c] >= FillQuality.MinCellPixels && altScores[c] < 0.5;
                 if (hasAlt)
                 {
                     candidates.Add(altScores![c]);
@@ -143,6 +145,7 @@ public static class FillGateRunner
             if (changed)
             {
                 Spread(wAlt, cx, cy);
+                Spread(wSoft, cx, cy);
                 Spread(wSoft, cx, cy);
             }
 
@@ -210,7 +213,7 @@ public static class FillGateRunner
                         }
                     }
 
-                    scores[c] = FillQuality.Score(now.Count[c], now.Outliers[c], flicker);
+                    scores[c] = FillQuality.Score(now.Count[c], now.Outliers[c], flicker, now.Local[c]);
                 }
             }
 

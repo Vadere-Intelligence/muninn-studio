@@ -231,6 +231,41 @@ def estimate_homographies(files, persons_dir, exclude_dir, ref):
     return {"w": w, "h": h, "ref": ref, "static": bool(snap), "frames": out}
 
 
+def drop_static_people(files, persons_dir, result, ref):
+    """Posters, statues and screens show people too: a "person" that sits in the same place of the scene in most of the frames is part of the background
+    (a seated person who never moves is background as well), so it is not left out of the samples."""
+    n = len(files)
+    h_all = [np.array(f["H"], np.float64).reshape(3, 3) for f in result["frames"]]
+    w, h = result["w"], result["h"]
+    total = np.zeros((h, w), np.float32)
+    used = 0
+    labels = []
+    for i in range(n):
+        label = cv2.imread(os.path.join(persons_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
+        labels.append(label)
+        if not result["frames"][i]["ok"]:
+            continue
+        mask = (label > 0).astype(np.float32)
+        total += cv2.warpPerspective(mask, h_all[i], (w, h), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
+        used += 1
+    if used < 8:
+        return 0
+    static_ref = (total / used > 0.7).astype(np.uint8)
+    if static_ref.sum() == 0:
+        return 0
+    static_ref = cv2.dilate(static_ref, np.ones((5, 5), np.uint8))
+    removed = 0
+    for i in range(n):
+        static = cv2.warpPerspective(static_ref, h_all[i], (w, h), flags=cv2.INTER_NEAREST)
+        label = labels[i]
+        hit = (static > 0) & (label > 0)
+        if hit.any():
+            label[hit] = 0
+            cv2.imwrite(os.path.join(persons_dir, "%05d.png" % i), label)
+            removed += 1
+    return removed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", required=True)
@@ -257,6 +292,7 @@ def main():
         print("out of memory", file=sys.stderr)
         return 3
     result = estimate_homographies(files, persons_dir, a.exclude, a.ref)
+    log("static people (posters, statues) given back to the background in %d frames" % drop_static_people(files, persons_dir, result, a.ref))
     log("homographies: static=%s, usable %d of %d" % (result["static"], sum(1 for f in result["frames"] if f["ok"]), len(files)))
     with open(os.path.join(a.out, "homography.json"), "w") as fh:
         json.dump(result, fh)

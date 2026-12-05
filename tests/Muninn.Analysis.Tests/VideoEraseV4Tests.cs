@@ -324,7 +324,7 @@ public sealed class VideoEraseV4Tests
         var cell = ((24 / FillQuality.Cell) * stats.CellsX) + (24 / FillQuality.Cell);
         Assert.True(stats.Count[cell] >= FillQuality.MinCellPixels);
         Assert.Equal(stats.Count[cell], stats.Outliers[cell]);
-        Assert.True(FillQuality.Score(stats.Count[cell], stats.Outliers[cell], 0) > FillQuality.BadScore);
+        Assert.True(FillQuality.Score(stats.Count[cell], stats.Outliers[cell], 0, stats.Local[cell]) > FillQuality.BadScore);
 
         var soft = FillQuality.SoftFill(torn);
         var softStats = FillQuality.Stats(soft, palette, 64, 64);

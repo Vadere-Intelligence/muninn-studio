@@ -393,7 +393,7 @@ public sealed class VideoEraser
                     new PlateOptions { KeepDistance = (int)Math.Round(0.6 * grow * scale) },
                     i => MaskOps.Resize(masks.Frames[i], w, h, probe.Width, probe.Height),
                     model is null ? null : model.Persons,
-                    model is null ? null : (i => model.Others(i, MaskOps.Resize(masks.Frames[i], w, h, probe.Width, probe.Height))),
+                    model is null ? null : (i => model.Others(i, MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height))),
                     frames);
                 var plateDir = System.IO.Path.Combine(dir, "plate");
                 Directory.CreateDirectory(plateDir);
@@ -485,7 +485,9 @@ public sealed class VideoEraser
                         Persons = model is null ? null : model.Persons,
                         RunAlternate = async triggered =>
                         {
-                            if (_alternate is null || primaryFellBack)
+                            // The second engine only joins when asked for (MUNINN_GATE_ALT=1): on the snow clip its pieces scored well yet copied the clothes of the people next to the hole,
+                            // so with the scores the gate has today it did more harm than the soft fill alone.
+                            if (_alternate is null || primaryFellBack || Environment.GetEnvironmentVariable("MUNINN_GATE_ALT") != "1")
                             {
                                 return false;
                             }
@@ -542,7 +544,7 @@ public sealed class VideoEraser
                         if (region is not null && selection[f] is { Changed: true } sel)
                         {
                             var alt = sel.Alternate.Any(v => v > 0) && altOutputs.Length > 0 && VideoChunks.Weights(chunks, f).Any(p => altOutputs[p.Chunk] is not null) ? Region(f, altOutputs, altCache) : null;
-                            var soft = sel.Soft.Any(v => v > 0) ? FillQuality.SoftFill(region) : null;
+                            var soft = sel.Soft.Any(v => v > 0) ? FillQuality.SoftFill(region, store.Width, model?.Persons(f)) : null;
                             FillGateRunner.Apply(region, alt, soft, sel, store.Width, store.Height);
                         }
 
