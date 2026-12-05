@@ -56,7 +56,7 @@ El nombre viene del cuervo de la memoria de Odín.
 **Privacidad**
 
 - Todo se analiza y se renderiza en tu equipo. Sin cuenta, sin telemetría, sin comprobar actualizaciones por su cuenta, sin créditos de nube.
-- El único uso de red es opcional: las teselas de mapa detallado de OpenStreetMap, si las activas en una película.
+- El único uso de red es opcional: los modelos de IA, cuando decides descargarlos, y las teselas de mapa detallado de OpenStreetMap, si las activas en una película.
 
 ## Descarga
 
@@ -106,7 +106,7 @@ ffmpeg, tsMuxeR, whisper.cpp y las herramientas de Blu-ray vienen dentro del DMG
 ## Requisitos del sistema
 
 - Linux de 64 bits, Windows 10/11, o macOS 14 o posterior en Apple Silicon. Los instaladores pesan entre 300 y 450 MB.
-- 8 GB de RAM son suficientes; 16 GB para bibliotecas grandes o 4K. Unos 10 GB libres en disco para cachés, más los modelos de IA si los instalas (unos pocos GB).
+- 8 GB de RAM son suficientes; 16 GB para bibliotecas grandes o 4K. Unos 10 GB libres en disco para cachés, más los modelos de IA si los descargas (unos 2 GB, 4 GB con el borrado de objetos de alta calidad).
 - La GPU es opcional. Sin ella todo funciona, solo que más despacio.
   - Codificación de vídeo: NVIDIA NVENC y VAAPI (Intel, AMD) en Linux; NVENC, Intel QSV y AMD AMF en Windows; VideoToolbox en macOS. Muninn prueba cada codificador y vuelve a la CPU si falla. Los discos usan siempre los codificadores de CPU (x264, x265), que respetan las reglas del disco.
   - Modelos de IA: se ejecutan en la CPU por defecto. En Linux con una NVIDIA pueden usar CUDA (`MUNINN_CUDA_LIBS`). La versión de macOS usa el paquete de ONNX Runtime para CPU.
@@ -114,28 +114,29 @@ ffmpeg, tsMuxeR, whisper.cpp y las herramientas de Blu-ray vienen dentro del DMG
 
 ## Descargas opcionales
 
-Nada de esto va dentro de los instaladores. La aplicación indica lo que falta en su pantalla del primer arranque.
+Nada de esto va dentro de los instaladores. Muninn arranca y hace películas sin ninguno; la pantalla del primer arranque y los Ajustes dicen qué añade cada uno.
 
-**Modelos de IA** (unos pocos GB, licencias MIT, Apache-2.0 y BSD, listados en [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md)). Sin ellos Muninn sigue haciendo películas, pero sin encuadre según las caras, análisis de ritmo con el modelo, búsqueda por contenido, ampliación y el resto de funciones de IA. Hacen falta `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/):
+**Modelos de IA.** Abre **Ajustes, Modelos de IA** (o **Descargar modelos de IA** en la pantalla del primer arranque) para descargarlos desde la propia aplicación: detección y reconocimiento de caras, detección de voz, búsqueda por palabras, cámara lenta con IA, borrar objetos en fotos y descripciones de fotos para sugerir títulos. Cada archivo se comprueba con su SHA-256, una descarga interrumpida continúa donde se quedó y los archivos van a la carpeta de modelos de la aplicación. Licencias: MIT y Apache-2.0, salvo el borrado de objetos de alta calidad (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2,1 GB), que es una descarga aparte con su licencia indicada. La lista completa: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
+
+Algunos modelos aún no se pueden descargar, porque los exportan los propios scripts de Muninn y nadie aloja el resultado: la puntuación y las etiquetas de las fotos (codificador de imagen CLIP y predictor estético), el modelo de ritmo, la ampliación, la restauración de caras, el coloreado y los estilos artísticos. Sin ellos la aplicación elige las fotos por fecha, usa una rejilla de ritmo fija y oculta esas herramientas. Para generarlos tú necesitas una copia del repositorio, `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/) (Linux o macOS; en Windows, Git Bash no está probado):
 
 ```bash
 git clone <este repositorio> && cd <carpeta>
 tools/export-models/setup_models.sh ~/muninn-tools
-export MUNINN_TOOLS=~/muninn-tools
 ```
 
-En Windows ejecútalo desde Git Bash o WSL y apunta `MUNINN_TOOLS` a esa carpeta.
+Después, en la aplicación, elige esa carpeta `models` (**Elegir carpeta** en la pantalla del primer arranque), o define `MUNINN_MODELS=~/muninn-tools/models` (o `MUNINN_TOOLS=~/muninn-tools`, de donde Muninn lee `models/` y `geonames/`). Un `export` solo llega a las aplicaciones abiertas desde ese terminal, no desde el Dock, el Finder ni el menú Inicio.
 
-**Sonido y voz**: `tools/setup-audio.sh` (voces Piper, whisper.cpp, RNNoise) y `tools/setup-audio-library.sh` (unos 120 sonidos y canciones CC0 y CC BY, con créditos).
+**Sonido y voz** (solo Linux): `tools/setup-audio.sh` (voces Piper, whisper.cpp, RNNoise) y `tools/setup-audio-library.sh` (unos 120 sonidos y canciones CC0 y CC BY, con créditos). En Windows el instalador ya trae Piper y whisper.cpp; los modelos de voz y de habla aún no tienen forma de descargarse en Windows ni en macOS.
 
 **Paquetes con licencia propia**
 
 | Paquete | Para qué | Licencia | Léelo |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Borrar objetos del vídeo | S-Lab License 1.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| Stable Diffusion 1.5 inpainting (`setup_models.sh`, modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Stable Diffusion 1.5 inpainting (Ajustes, Modelos de IA; modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
-Nunca se incluyen en los instaladores ni se descargan solos, y Muninn los ejecuta como programas aparte. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.
+Nunca se incluyen en los instaladores ni se descargan si no los pides. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.
 
 ## Limitaciones conocidas
 
