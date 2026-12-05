@@ -18,7 +18,8 @@ public static class ProcessRunner
         CancellationToken cancellationToken = default,
         string? standardInput = null)
     {
-        var info = new ProcessStartInfo(Muninn.Core.Platforms.ToolLocator.Resolve(fileName))
+        var resolved = Muninn.Core.Platforms.ToolLocator.Resolve(fileName);
+        var info = new ProcessStartInfo(resolved)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -35,11 +36,48 @@ public static class ProcessRunner
         }
 
         var argList = arguments.ToList();
-        if (IsFfmpeg(fileName) && !argList.Contains("-nostdin"))
+        var scripts = new List<string>();
+        if (IsFfmpeg(fileName))
         {
-            info.ArgumentList.Add("-nostdin");
+            if (!argList.Contains("-nostdin"))
+            {
+                info.ArgumentList.Add("-nostdin");
+            }
+
+            // Long filter graphs (the audio mix of a long film) go through a file: the Windows command line ends at 32,767 characters.
+            scripts = FfmpegFilterScripts.Externalise(argList, resolved);
         }
 
+        try
+        {
+            return await RunCoreAsync(info, fileName, argList, onStdErrLine, onStdOutLine, environment, cancellationToken, standardInput).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (var script in scripts)
+            {
+                try
+                {
+                    File.Delete(script);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // a temporary graph file left behind is harmless
+                }
+            }
+        }
+    }
+
+    private static async Task<ProcessResult> RunCoreAsync(
+        ProcessStartInfo info,
+        string fileName,
+        List<string> argList,
+        Action<string>? onStdErrLine,
+        Action<string>? onStdOutLine,
+        IDictionary<string, string>? environment,
+        CancellationToken cancellationToken,
+        string? standardInput)
+    {
         foreach (var arg in argList)
         {
             info.ArgumentList.Add(arg);
@@ -78,9 +116,14 @@ public static class ProcessRunner
         {
             process.Start();
         }
-        catch (System.ComponentModel.Win32Exception ex)
+        catch (System.ComponentModel.Win32Exception ex) when (IsNotFound(ex))
         {
             throw new FileNotFoundException($"Cannot start '{fileName}': {ex.Message}", fileName, ex);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            // The tool is there but could not start (command line too long, no permission, out of resources): say so, never "missing".
+            throw new ToolFailedException(Path.GetFileName(fileName), ex.NativeErrorCode, $"{fileName} ({argList.Sum(a => a.Length + 1)} characters of arguments)", $"Cannot start: {ex.Message}", null);
         }
 
         ChildProcesses.Track(process);
@@ -123,6 +166,12 @@ public static class ProcessRunner
         // A tool killed because the caller cancelled is a cancellation, not a failure ("exit code 137" must never reach the person).
         cancellationToken.ThrowIfCancellationRequested();
         return new ProcessResult(process.ExitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    /// <summary>ENOENT / ERROR_FILE_NOT_FOUND (2) and ERROR_PATH_NOT_FOUND (3): the program really is not there.</summary>
+    internal static bool IsNotFound(System.ComponentModel.Win32Exception ex)
+    {
+        return ex.NativeErrorCode is 2 or 3;
     }
 
     private static bool IsFfmpeg(string fileName)
