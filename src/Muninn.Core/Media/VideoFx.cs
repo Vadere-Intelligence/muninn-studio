@@ -184,6 +184,20 @@ public static class VideoFx
         return clip.Kind == ClipKind.Video && !EditOf(clip).IsDefault;
     }
 
+    /// <summary>Largest side of the asset of a scene that the renderer crops itself (smart reframe).</summary>
+    public const int MaxUncroppedSide = 4096;
+
+    /// <summary>Size of the asset of a scene whose crop follows the subject: the whole picture, big enough to fill the frame (cover) when cropped, even numbers.</summary>
+    public static (int Width, int Height) UncroppedSize(Clip clip, OutputSettings output)
+    {
+        var (dw, dh) = DisplaySize(clip);
+        var scale = Math.Max((double)output.Width / Math.Max(1, dw), (double)output.Height / Math.Max(1, dh));
+        var w = dw * scale;
+        var h = dh * scale;
+        var cap = Math.Max(w, h) > MaxUncroppedSide ? MaxUncroppedSide / Math.Max(w, h) : 1.0;
+        return (Math.Max(2, (int)Math.Round(w * cap / 2) * 2), Math.Max(2, (int)Math.Round(h * cap / 2) * 2));
+    }
+
     /// <summary>Size of the picture after the clip's own rotation (a quarter turn swaps width and height).</summary>
     public static (int Width, int Height) DisplaySize(Clip clip)
     {
@@ -407,7 +421,12 @@ public static class VideoFx
         var color = "out_color_matrix=bt709:out_range=tv";
         void Scale()
         {
-            if (clip.Fit == FitMode.Cover)
+            if (Faces.FaceMaskBaker.UncroppedAsset(clip))
+            {
+                var (uw, uh) = UncroppedSize(clip, output);
+                filters.Add($"scale={uw}:{uh}:{color}:flags=lanczos");
+            }
+            else if (clip.Fit == FitMode.Cover)
             {
                 filters.Add($"scale={output.Width}:{output.Height}:force_original_aspect_ratio=increase:{color}:flags=lanczos");
                 filters.Add($"crop={output.Width}:{output.Height}");

@@ -17,6 +17,14 @@ public static class FrameReader
 
     public static async Task<List<TrackFrame>> ReadAsync(string source, double from, double seconds, double fps, int sourceWidth, int sourceHeight, CancellationToken ct, int frameWidth = TrackWidth)
     {
+        var frames = new List<TrackFrame>();
+        await ForEachAsync(source, from, seconds, fps, sourceWidth, sourceHeight, ct, (_, frame) => frames.Add(frame), frameWidth).ConfigureAwait(false);
+        return frames;
+    }
+
+    /// <summary>Reads the frames one by one (the callback gets the index and the frame, which it may keep or drop), so a long stretch never sits in memory whole. Returns how many frames there were.</summary>
+    public static async Task<int> ForEachAsync(string source, double from, double seconds, double fps, int sourceWidth, int sourceHeight, CancellationToken ct, Action<int, TrackFrame> handle, int frameWidth = TrackWidth)
+    {
         var (width, height) = SizeFor(sourceWidth, sourceHeight, frameWidth);
         var info = new ProcessStartInfo("ffmpeg")
         {
@@ -45,7 +53,7 @@ public static class FrameReader
             }
         });
         var errors = process.StandardError.ReadToEndAsync(ct);
-        var frames = new List<TrackFrame>();
+        var count = 0;
         var size = width * height * 3;
         var stream = process.StandardOutput.BaseStream;
         while (true)
@@ -68,15 +76,15 @@ public static class FrameReader
                 break;
             }
 
-            frames.Add(new TrackFrame(width, height, buffer));
+            handle(count++, new TrackFrame(width, height, buffer));
         }
 
         await process.WaitForExitAsync(ct).ConfigureAwait(false);
-        if (frames.Count == 0)
+        if (count == 0)
         {
             throw new InvalidOperationException("ffmpeg gave no frames: " + (await errors.ConfigureAwait(false)).Trim());
         }
 
-        return frames;
+        return count;
     }
 }

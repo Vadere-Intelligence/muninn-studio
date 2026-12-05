@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Analysis.Faces;
 using Muninn.Analysis.Integration;
 using Muninn.Analysis.Search;
 using Muninn.Core.Directing;
@@ -11,7 +12,8 @@ using Muninn.Core.Model;
 namespace Muninn.Server;
 
 /// <param name="Aspect"><c>16:9</c>, <c>9:16</c>, <c>1:1</c>, <c>4:5</c>, <c>4:3</c> or <c>21:9</c>.</param>
-public sealed record CanvasParams(Project Project, string Aspect, bool IncludePlan = false);
+/// <param name="Reframe"><c>smart</c>, <c>centre</c> or <c>bands</c>: how media of another shape than the new canvas are fitted (null = the project's own choice).</param>
+public sealed record CanvasParams(Project Project, string Aspect, bool IncludePlan = false, string? Reframe = null);
 
 /// <param name="Scope"><c>all</c> (film and left-out photos, default), <c>film</c> or <c>excluded</c>.</param>
 public sealed record SearchParams(Project Project, string Query, string Scope = "all");
@@ -84,11 +86,10 @@ public sealed partial class AppMethods
 
         var target = p.Project.Output.WithCanvas(p.Aspect);
         var project = p.Project;
-        if (OutputReframer.NeedsReframe(project.Output, target))
+        var modeChanged = p.Reframe is not null && ReframeModes.Normalize(p.Reframe) != ReframeModes.Normalize(project.Reframe);
+        if (OutputReframer.NeedsReframe(project.Output, target) || modeChanged)
         {
-            var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
-            var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
-            project = OutputReframer.Reframe(project, target, insights);
+            project = await FaceBlurWorkflow.ReframeAsync(project, target, p.Reframe, _aiCache, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
         else
         {

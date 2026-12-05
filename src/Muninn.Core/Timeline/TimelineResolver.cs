@@ -199,6 +199,8 @@ public static class TimelineResolver
                 Collage = clip.Kind == ClipKind.Collage && clip.Collage is { } collage ? PlanCollageOf(clip, collage, extraAssetFor) : null,
                 MiniMap = MiniMapFor(film, clip),
                 Look = clip.Look,
+                FaceBlur = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.Bake(clip, output, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
+                Reframe = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.BakeReframe(clip, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
             });
 

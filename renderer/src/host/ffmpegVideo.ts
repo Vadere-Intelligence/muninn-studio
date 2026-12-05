@@ -41,7 +41,11 @@ export class RawVideoStream {
     proc.stderr.on('data', (d: Buffer) => {
       errText += d.toString();
     });
+    // A process that was replaced by a seek must not touch the state of the new one (its late `end` / `close` made a seek read nothing and repeat the old frame).
     proc.stdout.on('data', (d: Buffer) => {
+      if (this.proc !== proc) {
+        return;
+      }
       this.chunks.push(d);
       this.buffered += d.length;
       if (this.buffered > this.frameBytes * 6) {
@@ -50,14 +54,23 @@ export class RawVideoStream {
       this.wake();
     });
     proc.stdout.on('end', () => {
+      if (this.proc !== proc) {
+        return;
+      }
       this.ended = true;
       this.wake();
     });
     proc.on('error', (e) => {
+      if (this.proc !== proc) {
+        return;
+      }
       this.failure = e;
       this.wake();
     });
     proc.on('close', (code) => {
+      if (this.proc !== proc) {
+        return;
+      }
       if (code !== 0 && code !== null && this.proc === proc && errText.trim().length > 0) {
         this.failure = new Error(`ffmpeg decode failed (${this.file}): ${errText.trim().split('\n').slice(-3).join(' | ')}`);
       }

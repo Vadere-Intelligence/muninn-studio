@@ -8,6 +8,7 @@ import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { ExportDialog } from '@/components/ExportDialog';
+import { applyCanvas } from '@/components/inspector/CanvasSection';
 import { QueueButton } from '@/components/QueuePanel';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
@@ -1820,7 +1821,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       ) : null}
 
       <ShortcutsSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} playhead={time} />
+      <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} playhead={time} onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)} />
       <ExcludedDrawer
         open={excludedOpen}
         onOpenChange={setExcludedOpen}

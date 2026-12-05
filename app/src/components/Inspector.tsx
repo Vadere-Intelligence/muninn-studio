@@ -13,6 +13,7 @@ import { suggest } from '@/lib/suggest';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { CanvasSection, canvasOf } from '@/components/inspector/CanvasSection';
 import { JoinPanorama } from '@/components/inspector/JoinPanorama';
+import { FaceBlurSection } from '@/components/inspector/FaceBlurSection';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
@@ -193,6 +194,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         sourceDuration={info?.duration ?? 0}
         playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
       />
+      <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
       <Section title="Encuadre" hint="Acerca la imagen del vídeo o la mueve despacio.">
         <Segmented
           label="Encuadre del vídeo"
@@ -230,6 +232,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       </Section>
       <PanoramaSection session={session} clip={first} />
       <LookSection session={session} ids={[first.id]} live={live} part="crop" />
+      <FaceBlurSection session={session} clip={first} visible={visible} playhead={null} />
     </>
   );
 

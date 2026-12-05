@@ -1244,6 +1244,7 @@ public static partial class Director
                 Transition = transition,
                 Locked = true,
                 DurationLocked = old.DurationLocked,
+                FaceBlur = old.FaceBlur ?? current.FaceBlur,
             };
         }
 

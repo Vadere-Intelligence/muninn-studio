@@ -78,6 +78,33 @@ public sealed record PlanClip
 
     /// <summary>360° photos shown as a projection: <c>planet</c> (tiny planet) or <c>unfold</c> (tiny planet that opens into a normal view). Null = flat.</summary>
     public string? Planet { get; init; }
+
+    /// <summary>Faces to hide, as tracked ellipses in the picture of <see cref="Asset"/> (the shader applies them, so the preview and the export agree).</summary>
+    public PlanFaceBlur? FaceBlur { get; init; }
+
+    /// <summary>Where the crop window sits (cover fit only) as the scene plays, when it follows the subject.</summary>
+    public PlanReframe? Reframe { get; init; }
+}
+
+/// <summary>One face to hide: <c>[t, cx, cy, rx, ry]</c> per key, <c>t</c> seconds from the first frame of the scene, the rest fractions of the asset's picture. Outside the first and last key it is not there.</summary>
+public sealed record PlanFaceMask
+{
+    public List<double[]> Keys { get; init; } = new();
+}
+
+/// <summary>The faces of a scene to hide and how.</summary>
+public sealed record PlanFaceBlur
+{
+    /// <summary><c>blur</c>, <c>pixelate</c> or <c>block</c>.</summary>
+    public string Style { get; init; } = "blur";
+    public double Strength { get; init; } = 0.8;
+    public List<PlanFaceMask> Masks { get; init; } = new();
+}
+
+/// <summary>The path of the crop window of a scene: <c>[t, cx, cy]</c> per key, the centre of the crop as fractions of the asset's picture.</summary>
+public sealed record PlanReframe
+{
+    public List<double[]> Keys { get; init; } = new();
 }
 
 /// <summary>A collage with its photos resolved to the files the renderer reads.</summary>

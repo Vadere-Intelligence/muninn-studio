@@ -18,6 +18,7 @@ export * from './develop.js';
 export { planetView, planetSample, type PlanetMode, type PlanetView } from './planet.js';
 export type { OverlayItem, OverlayMask, OverlayKey, OverlayMotion, OverlayAnimation, OverlayBlend, OverlayKind, PlanOverlay, ActiveOverlay, CollageSpec, PlanCollage } from './plan.js';
 export { overlayPose, overlayBox, overlayDraw, collageDraws, collageSlots, collageTemplate, COLLAGE_TEMPLATES, STICKER_CATALOG, STICKER_GROUPS, SHAPES, boxAspect, refHeight, parseColor, type OverlayDraw, type CollageTemplate, type Slot, type StickerEntry, type Pose } from './overlay.js';
+export { facesAt, reframeCenterAt, sampleKeys, MAX_FACES, type PlanFaceBlur, type PlanFaceMask, type PlanReframe } from './faceBlur.js';
 export { pathAt, withTrackedPosition, type TrackPoint, type TrackSpec, type TrackKeyframe } from './track.js';
 export * from './effects.js';
 export { registerTransitionMasks } from './transitionLibrary.js';
