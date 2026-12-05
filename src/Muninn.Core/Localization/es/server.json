@@ -45,6 +45,8 @@
   "server.looks.faceModelMissing": "Falta el modelo de restauración de caras en este equipo.",
   "server.looks.matchTwo": "Hacen falta al menos dos fotos para igualar los tonos.",
   "server.looks.restoreUnavailable": "La restauración no está disponible en este equipo.",
+  "server.masks.noSky": "No se ha encontrado cielo en esta foto.",
+  "server.masks.noSubjectModel": "Falta en este equipo el modelo que encuentra el sujeto.",
   "server.music.noModels": "Faltan los modelos de análisis de fotos.",
   "server.output.menuMediaMissing": "Falta una foto o un vídeo de la película para dibujar el menú.",
   "server.panorama.failed": "No he podido unirlas: {reason}. Prueba con fotos que se solapen más.",

@@ -212,6 +212,16 @@ export const MASK_KINDS: { id: MaskKind; label: string }[] = [
   { id: 'brush', get label() { return t('inspector.mask.kind.brush'); } },
 ];
 
+/** The AI selections: one click picks the subject, the sky or the background (the subject turned round). */
+export const SMART_KINDS: { id: MaskKind; label: string }[] = [
+  { id: 'subject', get label() { return t('inspector.mask.kind.subject'); } },
+  { id: 'sky', get label() { return t('inspector.mask.kind.sky'); } },
+  { id: 'background', get label() { return t('inspector.mask.kind.background'); } },
+];
+
+/** The kind of selection the server computes for a mask kind: the background is the subject, turned round by the mask. */
+export const selectionFor = (kind: MaskKind): 'subject' | 'sky' => (kind === 'sky' ? 'sky' : 'subject');
+
 export const MASK_SLIDERS: { key: keyof LocalAdjust; label: string; min: number; max: number; step: number }[] = [
   { key: 'exposure', get label() { return t('inspector.look.slider.exposure'); }, min: -2, max: 2, step: 0.05 },
   { key: 'contrast', get label() { return t('inspector.look.slider.contrast'); }, min: -1, max: 1, step: 0.02 },
@@ -243,7 +253,22 @@ export function newMask(kind: MaskKind, masks: LocalMask[] | null | undefined): 
   if (kind === 'radial') {
     return { ...base, cx: 0.5, cy: 0.5, rx: 0.3, ry: 0.3, angle: 0, feather: 0.5, invert: false, adjust: { exposure: 0.4 } };
   }
+  if (kind === 'subject' || kind === 'sky' || kind === 'background') {
+    return { ...base, adjust: { exposure: 0.3 } };
+  }
   return { ...base, strokes: [], adjust: { exposure: 0.4 } };
+}
+
+/** A first adjustment that does something visible for each AI selection, so the mask is useful as soon as it exists. */
+const SMART_DEFAULTS: Partial<Record<MaskKind, NonNullable<LocalMask['adjust']>>> = {
+  subject: { exposure: 0.3, clarity: 0.2 },
+  sky: { exposure: -0.35, saturation: 0.25 },
+  background: { exposure: -0.35, saturation: -0.25 },
+};
+
+/** A mask made from a baked AI selection (`subject`, `sky` or `background`). */
+export function smartMask(kind: MaskKind, masks: LocalMask[] | null | undefined, raster: { width: number; height: number; data: string }): LocalMask {
+  return { ...newMask(kind, masks), raster, adjust: { ...(SMART_DEFAULTS[kind] ?? { exposure: 0.3 }) } };
 }
 
 export function cleanMasks(masks: LocalMask[] | null | undefined): LocalMask[] | null {
@@ -299,7 +324,7 @@ export function undoStroke(masks: LocalMask[] | null | undefined, id: string): L
 }
 
 export function maskLabel(m: LocalMask, index: number): string {
-  const kind = MASK_KINDS.find((k) => k.id === m.kind)?.label ?? t('inspector.mask.name');
+  const kind = [...MASK_KINDS, ...SMART_KINDS].find((k) => k.id === m.kind)?.label ?? t('inspector.mask.name');
   return `${index + 1}. ${kind}`;
 }
 

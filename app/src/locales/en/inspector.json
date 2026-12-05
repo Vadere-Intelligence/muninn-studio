@@ -424,5 +424,8 @@
   "inspector.look.never": "Never",
   "inspector.look.removeAll": "Remove the whole look",
   "inspector.look.retouch": "Retouch",
-  "inspector.look.retouchHint": "Smooth portraits and heal blemishes, dust or stray wires. The original is never touched."
+  "inspector.look.retouchHint": "Smooth portraits and heal blemishes, dust or stray wires. The original is never touched.",
+  "inspector.mask.kind.subject": "Subject",
+  "inspector.mask.kind.sky": "Sky",
+  "inspector.mask.kind.background": "Background"
 }

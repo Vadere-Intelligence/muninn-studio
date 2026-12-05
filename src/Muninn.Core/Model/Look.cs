@@ -215,7 +215,8 @@ public sealed record BrushStroke
 
 /// <summary>
 /// A local adjustment: <c>linear</c> (full at x0,y0, gone at x1,y1), <c>radial</c> (centre cx,cy, half sizes rx,ry as fractions of the width / height,
-/// angle in degrees, feather 0..1) or <c>brush</c> (vector strokes). All in picture coordinates, so it follows crops, turns and any output size.
+/// angle in degrees, feather 0..1), <c>brush</c> (vector strokes) or an AI selection: <c>subject</c>, <c>sky</c> or <c>background</c> (the subject turned
+/// round), which carry their <see cref="Raster"/>. All in picture coordinates, so it follows crops, turns and any output size.
 /// </summary>
 public sealed record LocalMask
 {
@@ -234,5 +235,9 @@ public sealed record LocalMask
     public double? Angle { get; init; }
     public double? Feather { get; init; }
     public List<BrushStroke>? Strokes { get; init; }
+
+    /// <summary>The baked selection of an AI mask (<c>subject</c>, <c>sky</c>, <c>background</c>); the shader samples it like a brush layer.</summary>
+    public MaskRaster? Raster { get; init; }
+
     public LocalAdjust? Adjust { get; init; }
 }

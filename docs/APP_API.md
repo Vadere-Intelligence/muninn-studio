@@ -394,6 +394,13 @@ A video scene carries every hand edit in `clips[].video` (absent = as filmed; th
 * CLI: `muninn retouch photo.jpg --out out.png --spot "heal:0.3,0.4:0.01" --spot "clone:0.2,0.2;0.25,0.2:0.015:0.6,0.2:0.5:0.9"` (kind:points:radius[:source[:feather[:opacity]]]).
 * Editor: inspector, tab «Más», fold «Retoque» (also «Retoque de retrato»); the healing window has the Heal, Clone and Move tools, size, softness and opacity, Alt-click to choose the clone source, zoom to actual size, hold to see the original and undo / redo per stroke.
 
+### AI selections for the local masks («Sujeto», «Cielo», «Fondo»)
+
+* `masks[].kind` also takes `subject`, `sky` and `background` (the subject turned round: the renderer inverts it, and `invert` flips it back). Such a mask carries `raster { width, height, data }`: the baked coverage map of the upright picture (long side 768), run-length pairs `(level 0..31, count 1..255)` in base64 (`Muninn.Core.Model.MaskRaster`, mirrored in `renderer/src/develop.ts`, same bytes in both tests). It lives in the project, so the preview, the thumbnails and the export draw the same selection and the export does not need the model. The shader samples it as one more brush layer (scaled to the layer size), so every local slider works on it. A mask without a raster is not drawn.
+* `masks.info` returns `{ subject, sky }`; `masks.select { source, kind: subject|sky|background }` returns `{ width, height, data, coverage, seconds }`, cached in `<cache>/masks/` by file version.
+* **Subject**: ISNet (Apache-2.0, `isnet-general-use.onnx`, optional, GPU when CUDA loads) on the photo squashed to 1024 x 1024; the saliency map is scaled and snapped to the photo's edges with a guided filter (hair and outlines are followed). **Sky**: classical, no model (`SkySegmenter`): pixels that are blue, bright and nearly colourless (haze, clouds) or smooth warm (sunset), grown from the top rows without crossing a real edge, holes filled, only when it covers at least 2 % of the photo. Dark storm clouds can stay outside. Without the ISNet model the Subject and Background buttons are hidden.
+* CLI: `muninn select photo.jpg --kind subject|sky|background --out tinted.png [--mask-out mask.png]`.
+
 ## Music that fits the photos (`music.suggest`)
 
 | Method | Params | Result |

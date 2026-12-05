@@ -31,6 +31,7 @@ public static class Program
         root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(EraseCommand.Build());
         root.Subcommands.Add(RetouchCommand.Build());
+        root.Subcommands.Add(SelectCommand.Build());
         root.Subcommands.Add(VideoEraseCommand.Build());
         foreach (var command in VideoCommand.Build())
         {

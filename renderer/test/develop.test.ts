@@ -189,3 +189,36 @@ describe('look integration', () => {
     }
   });
 });
+
+import { decodeMaskRaster, encodeMaskRaster, maskIsActive, maskLayer, resolveMasks } from '../src/develop.js';
+
+describe('AI selections (baked rasters)', () => {
+  const left = new Uint8Array([255, 255, 0, 0, 255, 255, 0, 0]);
+  it('packs and unpacks the same bytes as MaskRaster in C#', () => {
+    const r = encodeMaskRaster(left, 4, 2);
+    expect(r.data).toBe('HwIAAh8CAAI=');
+    expect(Array.from(decodeMaskRaster(r) as Uint8Array)).toEqual(Array.from(left));
+  });
+  it('rejects data that does not fit its size', () => {
+    expect(decodeMaskRaster({ width: 4, height: 2, data: 'AAA' })).toBeNull();
+    expect(decodeMaskRaster({ width: 4, height: 3, data: encodeMaskRaster(left, 4, 2).data })).toBeNull();
+  });
+  it('is active only with a raster and the background is inverted', () => {
+    const raster = encodeMaskRaster(left, 4, 2);
+    expect(maskIsActive({ id: 'a', kind: 'subject', adjust: { exposure: 1 } })).toBe(false);
+    const [sub, bg, sky] = resolveMasks([
+      { id: 's', kind: 'subject', raster, adjust: { exposure: 1 } },
+      { id: 'b', kind: 'background', raster, adjust: { exposure: 1 } },
+      { id: 'k', kind: 'sky', raster, invert: true, adjust: { exposure: 1 } },
+    ]);
+    expect([sub?.kind, sub?.invert, bg?.invert, sky?.invert]).toEqual([2, false, true, true]);
+    expect(sub?.raster).toBe(raster);
+  });
+  it('scales the selection to the layer size', () => {
+    const [m] = resolveMasks([{ id: 's', kind: 'subject', raster: encodeMaskRaster(left, 4, 2), adjust: { exposure: 1 } }]);
+    const layer = maskLayer(m!, 8, 4);
+    expect(layer[0]).toBe(255);
+    expect(layer[7]).toBe(0);
+    expect(layer.length).toBe(32);
+  });
+});

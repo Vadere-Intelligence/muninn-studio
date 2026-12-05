@@ -44,7 +44,21 @@ export interface ColorGrading {
   balance?: number | null;
 }
 
-export type MaskKind = 'linear' | 'radial' | 'brush';
+export type MaskKind = 'linear' | 'radial' | 'brush' | 'subject' | 'sky' | 'background';
+
+/** The kinds that carry a baked selection (`raster`) instead of a shape: the AI selections. */
+export const RASTER_KINDS: MaskKind[] = ['subject', 'sky', 'background'];
+
+/**
+ * The baked selection of an AI mask: a coverage map of the upright picture, `width` x `height`. `data` is base64 of run-length pairs `(level, count)`:
+ * `level` 0..31 is the coverage in 5 bits (value = round(level * 255 / 31)), `count` 1..255 the length of the run, in row order. The same format
+ * as `Muninn.Core.Model.MaskRaster`.
+ */
+export interface MaskRasterData {
+  width: number;
+  height: number;
+  data: string;
+}
 
 /** What a local mask changes. Same meaning and scale as the global sliders of the same name. */
 export interface LocalAdjust {
@@ -99,6 +113,8 @@ export interface LocalMask {
   /** Radial: 0..1, how soft the edge is. */
   feather?: number | null;
   strokes?: BrushStroke[] | null;
+  /** AI selections (`subject`, `sky`, `background`): the baked coverage map. */
+  raster?: MaskRasterData | null;
   adjust?: LocalAdjust | null;
 }
 
@@ -456,6 +472,8 @@ export interface ResolvedMask {
   /** radial: angle (radians), feather */
   h: [number, number];
   strokes: BrushStroke[];
+  /** AI selections: the baked coverage map (drawn like a brush layer). */
+  raster: MaskRasterData | null;
 }
 
 /** Brush mask side in texels (long side). The mask is sampled bilinearly, so it stays smooth at any output size. */
@@ -466,7 +484,87 @@ export function maskIsActive(m: LocalMask): boolean {
   if (m.enabled === false) {
     return false;
   }
+  if (RASTER_KINDS.includes(m.kind)) {
+    return !!m.raster && m.raster.width > 0 && m.raster.height > 0 && m.raster.data.length > 0;
+  }
   return m.kind !== 'brush' || (m.strokes?.some((s) => s.points.length > 0) ?? false);
+}
+
+/** The coverage map of a baked selection (0..255, row order), or null when its data does not describe exactly `width` x `height` pixels. */
+export function decodeMaskRaster(r: MaskRasterData): Uint8Array | null {
+  if (!(r.width > 0 && r.height > 0) || r.width * r.height > 4_000_000) {
+    return null;
+  }
+  let raw: string;
+  try {
+    raw = atob(r.data);
+  } catch {
+    return null;
+  }
+  const plane = new Uint8Array(r.width * r.height);
+  let at = 0;
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const value = Math.round((Math.min(31, raw.charCodeAt(i)) * 255) / 31);
+    const count = raw.charCodeAt(i + 1);
+    if (count === 0 || at + count > plane.length) {
+      return null;
+    }
+    plane.fill(value, at, at + count);
+    at += count;
+  }
+  return at === plane.length ? plane : null;
+}
+
+/** Packs a coverage map the way `MaskRaster.Encode` does (used by tests; the server bakes the real ones). */
+export function encodeMaskRaster(plane: Uint8Array, width: number, height: number): MaskRasterData {
+  let bytes = '';
+  let i = 0;
+  const level = (v: number): number => Math.round((v * 31) / 255);
+  while (i < plane.length) {
+    const l = level(plane[i] as number);
+    let run = 1;
+    while (i + run < plane.length && run < 255 && level(plane[i + run] as number) === l) {
+      run++;
+    }
+    bytes += String.fromCharCode(l, run);
+    i += run;
+  }
+  return { width, height, data: btoa(bytes) };
+}
+
+/** Bilinear resize of a coverage map. */
+export function resizePlane(src: Uint8Array, w: number, h: number, nw: number, nh: number): Uint8Array {
+  if (w === nw && h === nh) {
+    return src;
+  }
+  const out = new Uint8Array(nw * nh);
+  const sx = w / nw;
+  const sy = h / nh;
+  for (let y = 0; y < nh; y++) {
+    const fy = clamp((y + 0.5) * sy - 0.5, 0, h - 1);
+    const y0 = Math.floor(fy);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const ty = fy - y0;
+    for (let x = 0; x < nw; x++) {
+      const fx = clamp((x + 0.5) * sx - 0.5, 0, w - 1);
+      const x0 = Math.floor(fx);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const tx = fx - x0;
+      const top = (src[y0 * w + x0] as number) * (1 - tx) + (src[y0 * w + x1] as number) * tx;
+      const bottom = (src[y1 * w + x0] as number) * (1 - tx) + (src[y1 * w + x1] as number) * tx;
+      out[y * nw + x] = Math.round(top * (1 - ty) + bottom * ty);
+    }
+  }
+  return out;
+}
+
+/** The layer a brush-like mask uploads: its strokes painted, or its baked selection scaled to the layer size. */
+export function maskLayer(m: ResolvedMask, width: number, height: number): Uint8Array {
+  if (m.raster) {
+    const plane = decodeMaskRaster(m.raster);
+    return plane ? resizePlane(plane, m.raster.width, m.raster.height, width, height) : new Uint8Array(width * height);
+  }
+  return rasterizeBrush(m.strokes, width, height);
 }
 
 /** True when the mask changes nothing (all its sliders at 0). */
@@ -483,17 +581,19 @@ export function resolveMasks(masks: LocalMask[] | null | undefined): ResolvedMas
     }
     const a = m.adjust ?? {};
     const kind = m.kind === 'linear' ? 0 : m.kind === 'radial' ? 1 : 2;
+    const raster = RASTER_KINDS.includes(m.kind) ? m.raster ?? null : null;
     const g: [number, number, number, number] = kind === 0 ? [num(m.x0, 0.5), num(m.y0, 0.3), num(m.x1, 0.5), num(m.y1, 0.7)] : kind === 1 ? [num(m.cx, 0.5), num(m.cy, 0.5), Math.max(0.01, num(m.rx, 0.3)), Math.max(0.01, num(m.ry, 0.3))] : [brush++, 0, 0, 0];
     out.push({
       id: m.id,
       kind,
-      invert: m.invert === true,
+      invert: (m.invert === true) !== (m.kind === 'background'),
       a: [clamp(num(a.exposure), -3, 3), clamp(num(a.contrast), -1, 1), clamp(num(a.highlights), -1, 1), clamp(num(a.shadows), -1, 1)],
       b: [clamp(num(a.warmth), -1, 1), clamp(num(a.tint), -1, 1), clamp(num(a.saturation), -1, 1), clamp(num(a.dehaze), -1, 1)],
       c: [clamp(num(a.clarity), -1, 1), clamp(num(a.sharpen), 0, 1)],
       g,
       h: [(num(m.angle) * Math.PI) / 180, clamp(num(m.feather, 0.5), 0, 1)],
-      strokes: kind === 2 ? (m.strokes ?? []) : [],
+      strokes: kind === 2 && !raster ? (m.strokes ?? []) : [],
+      raster,
     });
   }
   return out;

@@ -1,16 +1,25 @@
 import type { LocalMask, Look, MaskKind, PlanLut } from 'muninn-renderer';
-import { Brush, Circle, Eye, EyeOff, Minus, Undo2, X } from 'lucide-react';
+import { Brush, Circle, Cloud, Eye, EyeOff, Layers, Loader2, Minus, Undo2, User, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { DevelopPicture, SliderRow, type PicturePhase, type PicturePoint } from '@/components/inspector/DevelopParts';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Tip } from '@/components/ui/tooltip';
-import { canAddMask, extendStroke, MASK_KINDS, MASK_SLIDERS, maskLabel, newMask, removeMask, setMaskAdjust, startStroke, undoStroke, updateMask } from '@/lib/develop';
+import { canAddMask, extendStroke, MASK_KINDS, MASK_SLIDERS, maskLabel, newMask, removeMask, selectionFor, setMaskAdjust, smartMask, SMART_KINDS, startStroke, undoStroke, updateMask } from '@/lib/develop';
+import { friendlyError } from '@/lib/errors';
+import { rpc } from '@/lib/rpc';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-const ICONS: Record<MaskKind, React.JSX.Element> = { linear: <Minus />, radial: <Circle />, brush: <Brush /> };
+const ICONS: Record<MaskKind, React.JSX.Element> = { linear: <Minus />, radial: <Circle />, brush: <Brush />, subject: <User />, sky: <Cloud />, background: <Layers /> };
+
+interface SelectReply {
+  width: number;
+  height: number;
+  data: string;
+  coverage: number;
+}
 type Handle = 'p0' | 'p1' | 'centre' | 'rx' | 'ry' | 'paint' | null;
 interface BrushTool {
   erase: boolean;
@@ -68,7 +77,7 @@ function outline(m: LocalMask, a: number): string {
  * Local adjustments: up to eight masks (linear gradient, radial gradient, brush), each with its own light and colour sliders. The shapes are
  * edited on the photo itself; they are stored in picture coordinates, so they follow crops and turns and do not depend on the output size.
  */
-export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, onOverlay }: { masks: LocalMask[] | null | undefined; onLive: (m: LocalMask[] | null) => void; onCommit: (m: LocalMask[] | null) => void; thumb: string | null; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number; onOverlay?: (id: string | null) => void }): React.JSX.Element {
+export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, onOverlay, source }: { source?: string; masks: LocalMask[] | null | undefined; onLive: (m: LocalMask[] | null) => void; onCommit: (m: LocalMask[] | null) => void; thumb: string | null; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number; onOverlay?: (id: string | null) => void }): React.JSX.Element {
   const { t } = useT();
   const list = masks ?? [];
   const [selected, setSelected] = useState<string | null>(list[0]?.id ?? null);
@@ -92,6 +101,42 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
     onOverlay?.(overlayId);
   }, [overlayId, onOverlay]);
   useEffect(() => () => onOverlay?.(null), [onOverlay]);
+
+  const [smart, setSmart] = useState<{ subject: boolean; sky: boolean } | null>(null);
+  const [busy, setBusy] = useState<MaskKind | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!source) {
+      return;
+    }
+    let alive = true;
+    void rpc<{ subject: boolean; sky: boolean }>('masks.info', {}).promise.then((i) => alive && setSmart(i)).catch(() => alive && setSmart({ subject: false, sky: false }));
+    return () => {
+      alive = false;
+    };
+  }, [source]);
+  const addSmart = async (kind: MaskKind): Promise<void> => {
+    if (!source || busy) {
+      return;
+    }
+    setBusy(kind);
+    setProblem(null);
+    try {
+      const r = await rpc<SelectReply>('masks.select', { source, kind: selectionFor(kind) }).promise;
+      if (r.coverage < 0.004) {
+        setProblem(t('tools.mask.nothingFound'));
+        return;
+      }
+      const m = smartMask(kind, list, { width: r.width, height: r.height, data: r.data });
+      setSelected(m.id);
+      setShowMask(true);
+      onCommit([...list, m]);
+    } catch (e) {
+      setProblem(t('tools.mask.selectFailed', { message: friendlyError(e) }));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const live = (next: LocalMask[]): void => {
     work.current = next;
@@ -174,6 +219,25 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
           </Tip>
         ))}
       </div>
+
+      {source && smart ? (
+        <div className="space-y-1.5" data-testid="mask-smart">
+          <p className="text-xs text-muted-foreground">{t('tools.mask.smartHint')}</p>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('tools.mask.smartGroup')}>
+            {SMART_KINDS.filter((k) => (k.id === 'sky' ? smart.sky : smart.subject)).map((k) => (
+              <Button key={k.id} variant="secondary" className="h-14 flex-col gap-1 px-1 text-xs" disabled={!canAddMask(list) || busy !== null} onClick={() => void addSmart(k.id)} data-testid={`mask-add-${k.id}`}>
+                {busy === k.id ? <Loader2 className="animate-spin" /> : ICONS[k.id]}
+                <span className="max-w-full truncate">{busy === k.id ? t('tools.mask.selecting') : k.label}</span>
+              </Button>
+            ))}
+          </div>
+          {problem ? (
+            <p className="text-xs text-destructive" role="alert">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {list.length > 0 ? (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('tools.mask.listLabel')}>

@@ -461,7 +461,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
 
       {scope === 'clip' && !video && thumb ? (
         <Fold title={t('inspector.look.local')} hint={t('inspector.look.localHint')} open={fold.local} onOpenChange={toggleFold('local')} badge={dev.masks}>
-          <MaskPanel masks={draft?.masks} onLive={(m) => live({ masks: m })} onCommit={(m) => commit({ masks: m })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} onOverlay={setOverlay} />
+          <MaskPanel masks={draft?.masks} onLive={(m) => live({ masks: m })} onCommit={(m) => commit({ masks: m })} thumb={thumb} luts={luts} look={draft} aspect={pictureAspect} onOverlay={setOverlay} source={scope === 'clip' && !video ? source : undefined} />
           <Button variant="ghost" className="h-9" disabled={!dev.masks} onClick={() => commit({ masks: null })}>
             {t('inspector.look.removeLocal')}
           </Button>

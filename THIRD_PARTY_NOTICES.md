@@ -49,6 +49,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | CLIP ViT-L/14 (OpenAI) | MIT |
 | LAION improved aesthetic predictor | Apache-2.0 (training data includes AVA, research use) |
 | YuNet face detector | MIT |
+| ISNet (DIS) salient-object segmentation, `isnet-general-use.onnx` | Apache-2.0 |
 | SFace face recognition | Apache-2.0 |
 | Silero VAD | MIT |
 | beat_this | MIT |

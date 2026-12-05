@@ -61,6 +61,9 @@
   "check.searchText.hint": "Optional. Run tools/export-models/setup_models.sh (it downloads the CLIP text model).",
   "check.searchText.label": "Searching photos by what is in them",
   "check.searchText.none": "Only very common words.",
+  "check.subjectMask.hint": "Optional. Run tools/export-models/setup_models.sh (it downloads isnet-general-use.onnx).",
+  "check.subjectMask.label": "Selecting the subject and the background (ISNet)",
+  "check.subjectMask.none": "The model is missing: the Subject and Background masks are hidden; the Sky mask still works.",
   "check.videoErase.hint": "Optional and for non-commercial use only (S-Lab 1.0 licence). Run tools/video-erase/setup.sh (it creates a Python environment with PyTorch and downloads ProPainter and its weights, about 3 GB).",
   "check.videoErase.label": "Removing objects from a video (ProPainter, non-commercial use)",
   "check.whisper.label": "Automatic subtitles (Whisper)"

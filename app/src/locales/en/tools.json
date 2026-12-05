@@ -387,5 +387,10 @@
   "tools.retouch.originalBadge": "Original",
   "tools.retouch.holdOriginal": "Hold to see the original",
   "tools.retouch.actualSize": "Actual size",
-  "tools.retouch.failed": "Couldn’t update the preview. {message}"
+  "tools.retouch.failed": "Couldn’t update the preview. {message}",
+  "tools.mask.smartGroup": "Smart selection",
+  "tools.mask.smartHint": "Or let Muninn pick the subject, the sky or the background for you.",
+  "tools.mask.selecting": "Selecting…",
+  "tools.mask.nothingFound": "Nothing was found to select in this photo.",
+  "tools.mask.selectFailed": "Couldn’t make that selection. {message}"
 }

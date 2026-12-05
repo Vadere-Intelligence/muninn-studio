@@ -387,5 +387,10 @@
   "tools.retouch.originalBadge": "Original",
   "tools.retouch.holdOriginal": "Mantén para ver el original",
   "tools.retouch.actualSize": "Tamaño real",
-  "tools.retouch.failed": "No se ha podido actualizar la vista previa. {message}"
+  "tools.retouch.failed": "No se ha podido actualizar la vista previa. {message}",
+  "tools.mask.smartGroup": "Selección inteligente",
+  "tools.mask.smartHint": "O deja que Muninn elija por ti el sujeto, el cielo o el fondo.",
+  "tools.mask.selecting": "Seleccionando…",
+  "tools.mask.nothingFound": "No se ha encontrado nada que seleccionar en esta foto.",
+  "tools.mask.selectFailed": "No se ha podido hacer esa selección. {message}"
 }

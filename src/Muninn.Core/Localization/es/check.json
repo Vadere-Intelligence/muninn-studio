@@ -61,6 +61,9 @@
   "check.searchText.hint": "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga el modelo de texto de CLIP).",
   "check.searchText.label": "Buscar fotos por lo que se ve",
   "check.searchText.none": "Solo palabras muy comunes.",
+  "check.subjectMask.hint": "Opcional. Ejecuta tools/export-models/setup_models.sh (descarga isnet-general-use.onnx).",
+  "check.subjectMask.label": "Seleccionar el sujeto y el fondo (ISNet)",
+  "check.subjectMask.none": "Falta el modelo: las máscaras Sujeto y Fondo no se ofrecen; la de Cielo sigue funcionando.",
   "check.videoErase.hint": "Opcional y solo para uso no comercial (licencia S-Lab 1.0). Ejecuta tools/video-erase/setup.sh (crea un entorno de Python con PyTorch y descarga ProPainter y sus pesos, unos 3 GB).",
   "check.videoErase.label": "Borrar objetos de un vídeo (ProPainter, uso no comercial)",
   "check.whisper.label": "Subtítulos automáticos (Whisper)"

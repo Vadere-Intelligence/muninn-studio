@@ -45,6 +45,8 @@
   "server.looks.faceModelMissing": "The face restoration model is missing on this computer.",
   "server.looks.matchTwo": "You need at least two photos to match the tones.",
   "server.looks.restoreUnavailable": "Restoration isn’t available on this computer.",
+  "server.masks.noSky": "No sky found in this photo.",
+  "server.masks.noSubjectModel": "The model that finds the subject is missing on this computer.",
   "server.music.noModels": "The photo analysis models are missing.",
   "server.output.menuMediaMissing": "A photo or video of the film is missing, so the menu can’t be drawn.",
   "server.panorama.failed": "Couldn’t stitch them: {reason}. Try photos that overlap more.",

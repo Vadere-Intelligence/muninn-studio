@@ -424,5 +424,8 @@
   "inspector.look.never": "Nunca",
   "inspector.look.removeAll": "Quitar todo el aspecto",
   "inspector.look.retouch": "Retoque",
-  "inspector.look.retouchHint": "Suaviza retratos y corrige imperfecciones, polvo o cables sueltos. El original no se toca."
+  "inspector.look.retouchHint": "Suaviza retratos y corrige imperfecciones, polvo o cables sueltos. El original no se toca.",
+  "inspector.mask.kind.subject": "Sujeto",
+  "inspector.mask.kind.sky": "Cielo",
+  "inspector.mask.kind.background": "Fondo"
 }
