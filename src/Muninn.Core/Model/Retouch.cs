@@ -39,7 +39,7 @@ public sealed record SpotOp
 /// </summary>
 public sealed record PortraitRetouch
 {
-    /// <summary>The switch. Null or false = nothing happens (the other values are kept so the sliders do not jump).</summary>
+    /// <summary>The switch. Null or false = nothing happens.</summary>
     public bool? Enabled { get; init; }
 
     /// <summary>0..1, master strength (null: 0.6).</summary>
