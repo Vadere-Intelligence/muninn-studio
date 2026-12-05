@@ -1,5 +1,6 @@
 import { t } from './i18n';
-import type { AudioClip, AudioTrack, AudioTrackKind, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
+import { mapClip } from './edit';
+import type { AudioClip, AudioTrack, AudioTrackKind, Clip, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
 
 /** Pure edits of the soundtrack (tracks, clips, music, ducking, subtitles). Every function returns a new project. */
 
@@ -95,6 +96,35 @@ export function setTrack(project: Project, kind: AudioTrackKind, patch: Partial<
 
 export function setDucking(project: Project, patch: Partial<Ducking>): Project {
   return withFilm(project, (f) => ({ ...f, ducking: { ...f.ducking, ...patch } }));
+}
+
+/** The film's level for the music while a video scene plays (1 = unchanged). */
+export function musicUnderVideoOf(film: Film): number {
+  return clamp01(film.musicUnderVideo ?? 1);
+}
+
+/** The level a video scene really uses: its own when it has one, else the film's. */
+export function sceneMusicLevel(film: Film, clip: Clip): number {
+  return clip.musicUnderVideo == null ? musicUnderVideoOf(film) : clamp01(clip.musicUnderVideo);
+}
+
+export function setMusicUnderVideo(project: Project, level: number): Project {
+  return withFilm(project, (f) => ({ ...f, musicUnderVideo: clamp01(level) }));
+}
+
+/** Sets the music level of one video scene; null goes back to "as in the film". */
+export function setSceneMusicLevel(project: Project, clipId: string, level: number | null): Project {
+  return mapClip(project, clipId, (c) => {
+    if (level === null) {
+      const { musicUnderVideo: _own, ...rest } = c;
+      return rest;
+    }
+    return { ...c, musicUnderVideo: clamp01(level) };
+  });
+}
+
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
 }
 
 export function duckLevel(film: Film): DuckLevel {

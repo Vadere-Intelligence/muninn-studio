@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ClipboardCopy, CopyCheck, Film as FilmIcon, Lightbulb, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ClipboardCopy, CopyCheck, Film as FilmIcon, Lightbulb, Music2, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
 import { PRESET_BY_ID } from 'muninn-renderer';
 import { Collapsible } from 'radix-ui';
 import * as React from 'react';
@@ -35,6 +35,7 @@ import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
 import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
@@ -42,7 +43,7 @@ import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
-import type { KenBurns, Project, Style, TimeSetting } from '@/lib/types';
+import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { useLanguage } from '@/lib/language';
@@ -213,6 +214,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
+      <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
       {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
     </>
   ) : (
@@ -293,6 +295,36 @@ function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) =
         <Slider aria-label={t('inspector.clip.volume')} min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onCommit(v); } }} />
         <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(shown)}</span>
       </div>
+    </Section>
+  );
+}
+
+/** Music level while this video scene plays: as in the film, or its own percentage. */
+function MusicRow({ own, film, value, onChange }: { own: number | null; film: Film; value: number; onChange: (v: number | null) => void }): React.JSX.Element {
+  const { t, f } = useT();
+  const [draft, setDraft] = useState<number | null>(null);
+  const shown = draft ?? value;
+  return (
+    <Section title={t('inspector.clip.music')} hint={t('inspector.clip.musicHint')}>
+      <Segmented
+        label={t('inspector.clip.music')}
+        className="w-full [&>button]:flex-1"
+        value={own === null ? 'film' : 'own'}
+        onChange={(m) => onChange(m === 'film' ? null : musicUnderVideoOf(film))}
+        options={[
+          { value: 'film', label: t('inspector.clip.musicFilm') },
+          { value: 'own', label: t('inspector.clip.musicOwn') },
+        ]}
+      />
+      {own === null ? (
+        <p className="text-xs text-muted-foreground">{t('inspector.clip.musicFilmNow', { value: f.percent(value) })}</p>
+      ) : (
+        <div className="flex items-center gap-3">
+          <Music2 className="size-4 shrink-0 text-accent-text" />
+          <Slider aria-label={t('inspector.clip.music')} min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onChange(v); } }} />
+          <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(shown)}</span>
+        </div>
+      )}
     </Section>
   );
 }

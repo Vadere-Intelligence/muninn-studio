@@ -141,6 +141,8 @@ export interface Clip {
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;
+  /** Video only: how loud the music plays while this scene is on screen (0..1). Missing or null = as the film says. */
+  musicUnderVideo?: number | null;
   /** Video only: speed, direction, stabilisation, freeze, turn and clean-up chosen by hand. The one set of video fields. */
   video?: VideoEdit | null;
   /** Legacy flat fields of older project files (lot 6d): read through `editOf`, moved into `video` by the first edit and by the server. */
@@ -308,6 +310,8 @@ export interface Film {
   name: string;
   tracks: { visual: Clip[]; audio: AudioTrack[] };
   ducking?: Ducking;
+  /** How loud the music plays while a video scene is on screen (0..1). Missing = 1, unchanged. */
+  musicUnderVideo?: number;
   subtitles?: SubtitleTrack | null;
   chapters: { title: string; time: number }[];
   timing: Timing;
