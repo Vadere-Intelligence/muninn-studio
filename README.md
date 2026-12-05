@@ -66,8 +66,9 @@ Get the installer for your system from the [latest release](../../releases/lates
 |---|---|
 | Linux (x86-64) | `Muninn-<version>-x86_64.AppImage` |
 | Windows 10 or 11 (x64) | `Muninn-<version>-win-x64.exe` |
-| macOS, Apple Silicon | `Muninn-<version>-mac-arm64.dmg` |
-| macOS, Intel | `Muninn-<version>-mac-x64.dmg` |
+| macOS 14 or later, Apple Silicon | `Muninn-<version>-mac-arm64.dmg` |
+
+There is no build for Intel Macs: the AI runtime Muninn uses (ONNX Runtime 1.30) no longer ships for them.
 
 Each release lists the SHA-256 sums in `SHA256SUMS`. The builds are **not code-signed** yet, so your system will warn you the first time (see below).
 
@@ -88,17 +89,23 @@ Run the installer. SmartScreen will say it protected your PC because the file is
 
 ### macOS
 
-Open the DMG and drag Muninn to Applications. The app is unsigned and not notarised, so the first time use **right-click, Open, Open**, or remove the quarantine flag:
+Apple Silicon (M1 or later) and macOS 14 Sonoma or later. Open the DMG and drag Muninn to Applications. The app has no Apple Developer ID and is not notarised, so macOS blocks it the first time:
+
+1. Open Muninn from Applications. macOS says it cannot verify the developer: click **Done** (or **OK**).
+2. Open **System Settings**, then **Privacy & Security**. Near the bottom, next to the message about Muninn, click **Open Anyway** and confirm with your password.
+3. Open Muninn again and choose **Open**. From then on it opens normally.
+
+If macOS says the app «is damaged and can't be opened», or **Open Anyway** does not appear, remove the quarantine flag in Terminal and open it again:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Muninn.app
 ```
 
-ffmpeg and the other helper programs are inside the DMG.
+ffmpeg, tsMuxeR, whisper.cpp and the Blu-ray authoring tools are inside the DMG. Offline voices (Piper) are not available on macOS in this release.
 
 ## System requirements
 
-- 64-bit Linux, Windows 10/11 or a current macOS (Intel or Apple Silicon). The installers are about 400 MB.
+- 64-bit Linux, Windows 10/11, or macOS 14 or later on Apple Silicon. The installers are 300 to 450 MB.
 - 8 GB of RAM is comfortable; 16 GB for large libraries or 4K. About 10 GB of free disk for caches, plus the AI models if you install them (a few GB).
 - A GPU is optional. Without one everything works, only slower.
   - Video encoding: NVIDIA NVENC and VAAPI (Intel, AMD) on Linux; NVENC, Intel QSV and AMD AMF on Windows; VideoToolbox on macOS. Muninn tests each encoder and falls back to the CPU. Discs always use the CPU encoders (x264, x265), which keep to the disc rules.
@@ -136,12 +143,12 @@ Muninn is a first release. Read [the release notes](docs/releases/v1.0.0.md) for
 
 ## Build from source
 
-You need the .NET SDK 10 and Node.js 24 or later with npm.
+You need the .NET SDK 10 and Node.js 26 with npm (the version CI uses). `npm run app:dist` also needs, on Windows, Python 3 with pip; on macOS, the Xcode command-line tools, cmake and Python 3 with pip. It downloads the bundled programs itself (pinned, SHA-256 checked).
 
 ```bash
 npm install
 npm run build          # renderer bundle + dotnet build -c Release
-npm test               # vitest (renderer, app) + xUnit
+npm test               # vitest (renderer, app) + xUnit, without the tests that need the AI models
 npm run app:dev        # the app with hot reload
 npm run app:dist       # installer for the OS you are on, in out/dist/
 ```
