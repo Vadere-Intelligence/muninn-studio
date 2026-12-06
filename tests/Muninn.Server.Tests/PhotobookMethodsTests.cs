@@ -230,4 +230,37 @@ public sealed class PhotobookMethodsTests : IDisposable
         var ids = plan["layout"]!["pages"]!.AsArray().SelectMany(p => p!["slots"]!.AsArray()).Select(s => s!["photoId"]!.GetValue<string>()).ToList();
         Assert.DoesNotContain("c003", ids);
     }
+
+    [Fact]
+    public async Task PlanTakesTheSavedCoverDesignAndIgnoresABrokenFile()
+    {
+        var project = MakeProject(8);
+        var hero = project.Films[0].Tracks.Visual[0].Source;
+        var design = new Muninn.Core.Covers.CoverDesign
+        {
+            Font = "playfair",
+            Title = "Otoño en Asturias",
+            Subtitle = "Asturias",
+            Hero = new Muninn.Core.Covers.CoverImage { Path = hero, Width = 450, Height = 300 },
+            Palette = new Muninn.Core.Covers.CoverPalette { Bg = "#102030" },
+        };
+        var coverPath = Path.Combine(_dir, "Asturias.cover.json");
+        File.WriteAllText(coverPath, Muninn.Core.Model.ProjectJson.Serialize(design));
+        var options = (JsonObject)Opts("booklet-cd", 8, 8, 0.5, false);
+        options["coverPath"] = coverPath;
+        var plan = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options.DeepClone() }));
+        var layout = plan["layout"]!;
+        Assert.Equal("Otoño en Asturias", layout["title"]!.GetValue<string>());
+        Assert.Equal("playfair", layout["theme"]!["titleFont"]!.GetValue<string>());
+        Assert.Equal("#102030", layout["theme"]!["bg"]!.GetValue<string>());
+        Assert.Equal("cover-hero", layout["pages"]![0]!["slots"]![0]!["photoId"]!.GetValue<string>());
+        // the layout the app sends back still draws with the cover's look
+        var preview = Ok(await Call("photobook.preview", new JsonObject { ["layout"] = layout.DeepClone(), ["pages"] = new JsonArray(1), ["width"] = 300 }));
+        Assert.True(File.Exists(preview["path"]!.GetValue<string>()));
+
+        File.WriteAllText(coverPath, "not json at all");
+        var again = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options }));
+        Assert.Null(again["layout"]!["theme"]);
+        Assert.NotEqual("Otoño en Asturias", again["layout"]!["title"]!.GetValue<string>());
+    }
 }

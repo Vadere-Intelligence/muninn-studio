@@ -26,8 +26,14 @@ public static class BookLayoutEngine
             chapters.Add(new BookChapter { Title = string.Empty, PhotoIds = loose });
         }
 
-        var title = !string.IsNullOrWhiteSpace(options.Title) ? options.Title!.Trim() : !string.IsNullOrWhiteSpace(input.Title) ? input.Title.Trim() : Loc.T(format.Family == BookFamily.Booklet ? "photobook.booklet.defaultTitle" : "photobook.defaultTitle");
-        var subtitle = options.Subtitle is not null ? options.Subtitle.Trim() : input.Subtitle;
+        var cover = BookCover.Load(options.CoverPath);
+        if (cover?.Hero is { } hero)
+        {
+            photos[hero.Id] = hero;
+        }
+
+        var title = !string.IsNullOrWhiteSpace(options.Title) ? options.Title!.Trim() : cover?.Title is { } coverTitle ? coverTitle : !string.IsNullOrWhiteSpace(input.Title) ? input.Title.Trim() : Loc.T(format.Family == BookFamily.Booklet ? "photobook.booklet.defaultTitle" : "photobook.defaultTitle");
+        var subtitle = options.Subtitle is not null ? options.Subtitle.Trim() : cover?.Subtitle ?? input.Subtitle;
         var layout = new BookLayout
         {
             Format = format.Id,
@@ -41,6 +47,7 @@ public static class BookLayoutEngine
             Language = Loc.Current,
             Seed = options.Seed,
             Family = format.Family,
+            Theme = cover?.Theme,
             Photos = photos,
             Stops = input.Stops,
             Track = input.Track,
@@ -299,6 +306,11 @@ public static class BookLayoutEngine
 
         private string? CoverPhoto(IEnumerable<string> ids)
         {
+            if (_layout.Theme?.HeroPhotoId is { } hero && Photos.ContainsKey(hero))
+            {
+                return hero;
+            }
+
             return ids.OrderByDescending(id => CoverScore(Photos[id])).ThenBy(id => id, StringComparer.Ordinal).FirstOrDefault();
         }
 
@@ -511,12 +523,14 @@ public static class BookLayoutEngine
             return groups;
         }
 
-        private static void Flush(List<string> segment, double ppp, List<BookGroup> groups)
+        private void Flush(List<string> segment, double ppp, List<BookGroup> groups)
         {
             if (segment.Count == 0)
             {
                 return;
             }
+
+            var first = groups.Count;
 
             var pages = Math.Max(1, (int)Math.Round(segment.Count / ppp));
             pages = Math.Max(pages, (int)Math.Ceiling(segment.Count / 4.0));
@@ -530,7 +544,52 @@ public static class BookLayoutEngine
                 taken = upTo;
             }
 
+            JoinLonePortraits(groups, first);
             segment.Clear();
+        }
+
+        /// <summary>
+        /// A single upright picture on a landscape or square page ends up small and alone: it joins the page before or after it (of the same run) when the two fit on one.
+        /// </summary>
+        private void JoinLonePortraits(List<BookGroup> groups, int first)
+        {
+            if (_format.Portrait)
+            {
+                return;
+            }
+
+            for (var i = first; i < groups.Count; i++)
+            {
+                var g = groups[i];
+                if (g.Kind != PageKinds.Photos || g.Template == "hero" || g.PhotoIds.Count != 1 || Aspect(Photos[g.PhotoIds[0]]) >= 0.9)
+                {
+                    continue;
+                }
+
+                var next = i + 1 < groups.Count ? i + 1 : -1;
+                var prev = i - 1 >= first ? i - 1 : -1;
+                var target = -1;
+                var best = int.MaxValue;
+                foreach (var j in new[] { prev, next })
+                {
+                    if (j >= 0 && groups[j].Kind == PageKinds.Photos && groups[j].Template != "hero" && groups[j].PhotoIds.Count + 1 <= 4 && groups[j].PhotoIds.Count < best)
+                    {
+                        best = groups[j].PhotoIds.Count;
+                        target = j;
+                    }
+                }
+
+                if (target < 0)
+                {
+                    continue;
+                }
+
+                var ids = target < i ? groups[target].PhotoIds.Concat(g.PhotoIds) : g.PhotoIds.Concat(groups[target].PhotoIds);
+                groups[target] = groups[target] with { PhotoIds = ids.ToList() };
+                groups.RemoveAt(i);
+                i = Math.Min(i, target) - 1;
+                i = Math.Max(i, first - 1);
+            }
         }
 
         private string? MapSubtitle()
@@ -592,10 +651,13 @@ public static class BookLayoutEngine
                 pick = chapter.PhotoIds.Where(pick.Contains).ToList();
                 var caption = pick.Select(id => Photos[id].Caption).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
                 var places = chapter.PhotoIds.Select(id => Photos[id].Place).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal).Take(5).ToList();
-                var body = caption ?? (places.Count > 1 ? Loc.T("photobook.booklet.journalFallback", ("places", string.Join(", ", places!))) : null);
                 var days = chapter.PhotoIds.Where(id => Photos[id].TakenAt is not null).Select(id => Photos[id].TakenAt!.Value.DateTime.Date).ToList();
                 var title = !string.IsNullOrWhiteSpace(chapter.Title) ? chapter.Title : (places.Count > 0 ? places[0]! : _title);
-                inner.Add(new BookGroup { Kind = PageKinds.Journal, Title = title, Subtitle = chapter.Subtitle ?? Muninn.Core.Directing.IntroText.Date(days), Body = body, PhotoIds = pick });
+                var pageSubtitle = chapter.Subtitle ?? Muninn.Core.Directing.IntroText.Date(days);
+                // «Places: Oviedo, León» only when it says something the line above does not
+                var repeated = places.Count > 0 && pageSubtitle is not null && places.Any(p => pageSubtitle.Contains(p!, StringComparison.OrdinalIgnoreCase));
+                var body = caption ?? (places.Count > 1 && !repeated ? Loc.T("photobook.booklet.journalFallback", ("places", string.Join(", ", places!))) : null);
+                inner.Add(new BookGroup { Kind = PageKinds.Journal, Title = title, Subtitle = pageSubtitle, Body = body, PhotoIds = pick });
             }
 
             if (hasTracks)

@@ -62,9 +62,27 @@ internal sealed record EffectivePhoto(BookPhoto Photo, double Aspect, double Pix
 /// <summary>Makes the pages of a book from its groups: picks the template of each, crops the pictures and sets the text.</summary>
 internal sealed class BookComposer
 {
-    private const string Ink = "#26231f";
-    private const string Muted = "#6f6a62";
-    private const string White = "#ffffff";
+    /// <summary>Nothing printed is smaller than this (points).</summary>
+    public const double MinPt = 7;
+
+    private string Ink => _layout.Theme?.Ink ?? "#26231f";
+
+    private string Muted => _layout.Theme?.Muted ?? "#5f5a52";
+
+    private string White => _layout.Theme?.Light ?? "#ffffff";
+
+    /// <summary>Secondary text on the dark pages.</summary>
+    private string Soft => _layout.Theme is { } t ? t.Light : "#d8d3c9";
+
+    /// <summary>A small line in the cover's accent colour when it reads on white, else the quiet ink.</summary>
+    private string AccentOnPaper => _layout.Theme?.Accent is { } a && BookColors.Contrast(a, "#ffffff") >= 4.5 ? a : Muted;
+
+    private string AccentOnDark => _layout.Theme?.Accent is { } a && BookColors.Contrast(a, _layout.Theme!.Bg) >= 4.5 ? a : Soft;
+
+    private string Serif(string weight)
+    {
+        return _layout.Theme?.TitleFont is { } id ? BookFonts.Cover(id, weight) : "Serif-" + weight;
+    }
 
     private readonly BookFormat _format;
     private readonly BookLayout _layout;
@@ -173,9 +191,9 @@ internal sealed class BookComposer
         return EffectivePhoto.Of(_layout.Photos[id]);
     }
 
-    private static BookText Text(string role, string text, RectMm box, string font, double pt, string color = Ink, string align = "left", double tracking = 0, bool upper = false, bool bottom = false, double lineHeight = 1.3, double opacity = 1)
+    private BookText Text(string role, string text, RectMm box, string font, double pt, string? color = null, string align = "left", double tracking = 0, bool upper = false, bool bottom = false, double lineHeight = 1.3, double opacity = 1, bool shadow = false)
     {
-        return new BookText { Role = role, Text = text, X = Math.Round(box.X, 2), Y = Math.Round(box.Y, 2), W = Math.Round(box.W, 2), H = Math.Round(box.H, 2), Font = font, SizePt = Math.Round(pt, 2), Color = color, Align = align, Tracking = tracking, Uppercase = upper, BottomAnchor = bottom, LineHeight = lineHeight, Opacity = opacity };
+        return new BookText { Role = role, Text = text, X = Math.Round(box.X, 2), Y = Math.Round(box.Y, 2), W = Math.Round(box.W, 2), H = Math.Round(box.H, 2), Font = font, SizePt = Math.Round(Math.Max(MinPt, pt), 2), Color = color ?? Ink, Align = align, Tracking = tracking, Uppercase = upper, BottomAnchor = bottom, LineHeight = lineHeight, Opacity = opacity, Shadow = shadow };
     }
 
     // ---------- fixed pages ----------
@@ -183,7 +201,7 @@ internal sealed class BookComposer
     private BookPage Cover(BookGroup group, int index)
     {
         var g = Geo(index);
-        var page = new BookPage { Index = index, Kind = PageKinds.Cover, TemplateId = Booklet ? "bk-cover" : "hero", Scrim = 0.62 };
+        var page = new BookPage { Index = index, Kind = PageKinds.Cover, TemplateId = Booklet ? "bk-cover" : "hero", Scrim = 0.78 };
         var slots = new List<BookSlot>();
         if (group.PhotoIds.Count > 0)
         {
@@ -202,11 +220,11 @@ internal sealed class BookComposer
         var subtitleBox = new RectMm(g.L, bottom - (6 * ts), g.LW, 6 * ts);
         if (!string.IsNullOrWhiteSpace(group.Subtitle))
         {
-            texts.Add(Text("subtitle", group.Subtitle!, subtitleBox, "Sans-Regular", subtitleSize, White, "left", 0.2, true, false, 1.2));
+            texts.Add(Text("subtitle", group.Subtitle!, subtitleBox, "Sans-Regular", subtitleSize, White, "left", 0.2, true, false, 1.2, 1, true));
         }
 
         var titleBox = new RectMm(g.L, bottom - (12 * ts) - (g.H * 0.34), g.LW * (Booklet ? 1 : 0.8), g.H * 0.34);
-        texts.Add(Text("title", group.Title ?? string.Empty, titleBox, "Serif-Bold", titleSize, White, "left", 0, false, true, 1.08));
+        texts.Add(Text("title", group.Title ?? string.Empty, titleBox, Serif("Bold"), titleSize, White, "left", 0, false, true, 1.08, 1, true));
         return page with { Slots = slots, Texts = texts };
     }
 
@@ -218,21 +236,21 @@ internal sealed class BookComposer
         var y = g.T + (g.H * 0.12);
         if (!string.IsNullOrWhiteSpace(group.Title))
         {
-            texts.Add(Text("title", group.Title!, new RectMm(g.L, y, g.LW, 30 * ts), "Serif-Bold", (Booklet ? 15 : 24) * ts, White, "left", 0, false, false, 1.15));
+            texts.Add(Text("title", group.Title!, new RectMm(g.L, y, g.LW, 30 * ts), Serif("Bold"), (Booklet ? 15 : 24) * ts, White, "left", 0, false, false, 1.15));
         }
 
         if (!string.IsNullOrWhiteSpace(group.Subtitle))
         {
-            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(g.L, y + ((Booklet ? 17 : 22) * ts), g.LW, 8 * ts), "Sans-Regular", (Booklet ? 7 : 8.5) * ts, "#d8d3c9", "left", 0.16, true, false, 1.2));
+            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(g.L, y + ((Booklet ? 17 : 22) * ts), g.LW, 8 * ts), "Sans-Regular", (Booklet ? 7 : 8.5) * ts, AccentOnDark, "left", 0.16, true, false, 1.2));
         }
 
         if (group.Lines.Count > 0)
         {
             var top = y + ((Booklet ? 30 : 42) * ts);
-            texts.Add(Text("credits", string.Join('\n', group.Lines), new RectMm(g.L, top, g.LW * (Booklet ? 1 : 0.62), g.B - top - (10 * ts)), "Sans-Regular", (Booklet ? 7.5 : 8.5) * ts, "#d8d3c9", "left", 0, false, false, 1.5));
+            texts.Add(Text("credits", string.Join('\n', group.Lines), new RectMm(g.L, top, g.LW * (Booklet ? 1 : 0.62), g.B - top - (10 * ts)), "Sans-Regular", (Booklet ? 7.5 : 8.5) * ts, Soft, "left", 0, false, false, 1.5));
         }
 
-        texts.Add(Text("footer", Loc.T("photobook.madeWith"), new RectMm(g.L, g.B - (4 * ts), g.LW, 4 * ts), "Sans-Regular", 6.5 * ts, "#a39d92", "left", 0.14, true, false, 1.2));
+        texts.Add(Text("footer", Loc.T("photobook.madeWith"), new RectMm(g.L, g.B - (4 * ts), g.LW, 4 * ts), "Sans-Regular", MinPt * Math.Max(1, ts), Soft, "left", 0.14, true, false, 1.2));
         return new BookPage { Index = index, Kind = PageKinds.Back, Background = "ink", Texts = texts };
     }
 
@@ -242,7 +260,7 @@ internal sealed class BookComposer
         var ts = g.Ts;
         var texts = new List<BookText>
         {
-            Text("title", group.Title ?? Loc.T("photobook.map"), new RectMm(g.L, g.T, g.LW, 14 * ts), "Serif-Regular", (Booklet ? 15 : 22) * ts, Ink, "left", 0, false, false, 1.1),
+            Text("title", group.Title ?? Loc.T("photobook.map"), new RectMm(g.L, g.T, g.LW, 14 * ts), Serif("Regular"), (Booklet ? 15 : 22) * ts, Ink, "left", 0, false, false, 1.1),
         };
         if (!string.IsNullOrWhiteSpace(group.Subtitle))
         {
@@ -261,7 +279,7 @@ internal sealed class BookComposer
         var size = (Booklet ? 8 : 9) * ts;
         var texts = new List<BookText>
         {
-            Text("title", group.Title ?? Loc.T("photobook.soundtrack"), new RectMm(g.L, g.T, g.LW, 14 * ts), "Serif-Regular", (Booklet ? 15 : 22) * ts, Ink, "left", 0, false, false, 1.1),
+            Text("title", group.Title ?? Loc.T("photobook.soundtrack"), new RectMm(g.L, g.T, g.LW, 14 * ts), Serif("Regular"), (Booklet ? 15 : 22) * ts, Ink, "left", 0, false, false, 1.1),
         };
         var y = g.T + ((Booklet ? 17 : 24) * ts);
         if (group.Lines.Count > 0)
@@ -286,7 +304,7 @@ internal sealed class BookComposer
         var ts = g.Ts;
         var texts = new List<BookText>
         {
-            Text("title", Loc.T("photobook.notes"), new RectMm(g.L, g.T, g.LW, 10 * ts), "Serif-Regular", (Booklet ? 13 : 18) * ts, Ink, "left", 0, false, false, 1.1),
+            Text("title", Loc.T("photobook.notes"), new RectMm(g.L, g.T, g.LW, 10 * ts), Serif("Regular"), (Booklet ? 13 : 18) * ts, Ink, "left", 0, false, false, 1.1),
         };
         return new BookPage { Index = index, Kind = PageKinds.Notes, Texts = texts, Ruled = true };
     }
@@ -331,15 +349,15 @@ internal sealed class BookComposer
         var texts = new List<BookText>();
         if (group.Number > 0)
         {
-            texts.Add(Text("number", group.Number.ToString("D2", CultureInfo.InvariantCulture), new RectMm(area.X, area.Y, area.W, 8 * ts), "Serif-Italic", 13 * ts, Muted, "left", 0.06, false, false, 1.1));
+            texts.Add(Text("number", group.Number.ToString("D2", CultureInfo.InvariantCulture), new RectMm(area.X, area.Y, area.W, 8 * ts), Serif("Italic"), 13 * ts, AccentOnPaper, "left", 0.06, false, false, 1.1));
         }
 
         var titleTop = area.Y + (group.Number > 0 ? 10 * ts : 0);
         var titleHeight = Math.Max(14 * ts, area.H - (group.Number > 0 ? 10 * ts : 0) - (Subtitle(group) ? 14 * ts : 0));
-        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, titleTop, area.W, titleHeight), "Serif-Bold", 36 * ts, Ink, "left", 0, false, false, 1.1));
+        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, titleTop, area.W, titleHeight), Serif("Bold"), 36 * ts, Ink, "left", 0, false, false, 1.1));
         if (Subtitle(group))
         {
-            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, area.Bottom - (11 * ts), area.W, 11 * ts), "Sans-Regular", 8.5 * ts, Muted, "left", 0.16, true, true, 1.3));
+            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, area.Bottom - (11 * ts), area.W, 11 * ts), "Sans-Regular", 8.5 * ts, AccentOnPaper, "left", 0.16, true, true, 1.3));
         }
 
         _ = pageAspect;
@@ -362,7 +380,7 @@ internal sealed class BookComposer
         {
             var plain = new List<BookText>
             {
-                Text("title", group.Title ?? string.Empty, new RectMm(g.L, g.T, g.LW, 14 * ts), "Serif-Bold", 14 * ts, Ink, "left", 0, false, false, 1.1),
+                Text("title", group.Title ?? string.Empty, new RectMm(g.L, g.T, g.LW, 14 * ts), Serif("Bold"), 14 * ts, Ink, "left", 0, false, false, 1.1),
                 Text("caption", group.Body ?? string.Empty, new RectMm(g.L, g.T + (16 * ts), g.LW, g.LH - (16 * ts)), "Sans-Regular", 8 * ts, Ink, "left", 0, false, false, 1.45),
             };
             return new BookPage { Index = index, Kind = PageKinds.Journal, Texts = plain };
@@ -392,11 +410,11 @@ internal sealed class BookComposer
         var area = geo.TextArea!;
         var texts = new List<BookText>();
         var titleH = 11 * ts;
-        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, area.Y, area.W, titleH), "Serif-Bold", 15 * ts, Ink, "left", 0, false, false, 1.1));
+        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, area.Y, area.W, titleH), Serif("Bold"), 15 * ts, Ink, "left", 0, false, false, 1.1));
         var y = area.Y + titleH + (0.5 * ts);
         if (Subtitle(group))
         {
-            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, y, area.W, 5 * ts), "Sans-Regular", 7 * ts, Muted, "left", 0.12, true, false, 1.2));
+            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, y, area.W, 5 * ts), "Sans-Regular", 7 * ts, AccentOnPaper, "left", 0.12, true, false, 1.2));
             y += 7 * ts;
         }
 
@@ -435,8 +453,9 @@ internal sealed class BookComposer
         var ranked = new List<(BookTemplate Template, int[] Order, double Cost)>();
         foreach (var t in candidates)
         {
-            if (t.Hero)
+            if (t.Hero || (t.Id == "one-inset" && group.Template != t.Id))
             {
+                // a framed picture with a wide white margin is only used when a person picks it
                 continue;
             }
 
@@ -482,7 +501,7 @@ internal sealed class BookComposer
         var hero2 = chosen.Template.Hero;
         if (hasCaption && geometry.Caption is { } box)
         {
-            texts.Add(Text("caption", captionText!, box, "Sans-Regular", 9 * ts, hero2 ? White : Ink, "left", 0, false, false, 1.4));
+            texts.Add(Text("caption", captionText!, box, "Sans-Regular", 9 * ts, hero2 ? White : Ink, "left", 0, false, false, 1.4, 1, hero2));
         }
 
         if (!hero2)
@@ -500,7 +519,7 @@ internal sealed class BookComposer
             Index = index,
             Kind = PageKinds.Photos,
             TemplateId = chosen.Template.Id,
-            Scrim = hero2 && hasCaption ? 0.4 : 0,
+            Scrim = hero2 && hasCaption ? 0.55 : 0,
             Slots = slots,
             Texts = texts,
             Alternatives = candidates.Where(t => !t.Hero || t.Id == chosen.Template.Id || ids.Count == 1).Select(t => t.Id).ToList(),
@@ -513,7 +532,7 @@ internal sealed class BookComposer
         var left = g.LeftPage;
         var text = line is null ? index.ToString(CultureInfo.InvariantCulture) : (left ? $"{index}    {line}" : $"{line}    {index}");
         var box = new RectMm(g.L, _format.HeightMm - (g.T * 0.62) - (3.2 * ts), g.LW, 4 * ts);
-        yield return Text("footer", text, box, "Sans-Regular", 6.5 * ts, Muted, left ? "left" : "right", 0.1, false, false, 1.2);
+        yield return Text("footer", text, box, "Sans-Regular", MinPt * Math.Max(1, ts), Muted, left ? "left" : "right", 0.1, false, false, 1.2);
     }
 
     /// <summary>«Gijón · 12 de agosto de 2025»: the place and the date of the pictures on the page, as far as they agree.</summary>
@@ -587,6 +606,18 @@ internal sealed class BookComposer
                 if (made.Dpi < _layout.Dpi)
                 {
                     cost += Math.Min(2, (_layout.Dpi - made.Dpi) / _layout.Dpi * 2.5);
+                }
+
+                if (n == 1 && !t.Hero)
+                {
+                    // a picture alone on a page should fill it: no white band, no small print lost in the page
+                    var page = g.Area;
+                    var covered = Math.Min(1, w * h / Math.Max(1, page.W * page.H));
+                    cost += 1.6 * (1 - covered);
+                    if (e.Aspect < 0.9 && w < g.W * 0.45)
+                    {
+                        cost += 2;
+                    }
                 }
 
                 if (n > 1 && totalArea > 0)

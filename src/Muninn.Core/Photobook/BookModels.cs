@@ -171,6 +171,34 @@ public sealed record BookOptions
 
     /// <summary>Changes the choices that are a matter of taste; the same seed always gives the same book.</summary>
     public int Seed { get; init; }
+
+    /// <summary>Absolute path of the saved cover design (<c>&lt;project&gt;.cover.json</c>). When it can be read, the book takes its palette, title font, hero picture, title and subtitle. A missing or broken file is ignored.</summary>
+    public string? CoverPath { get; init; }
+}
+
+/// <summary>The look the book takes from a saved cover design. Colours are hex strings; the font is a book font name (see <see cref="BookFonts"/>).</summary>
+public sealed record BookTheme
+{
+    /// <summary>Dark pages (back cover, covers without a picture).</summary>
+    public string Bg { get; init; } = "#1d1b18";
+
+    /// <summary>Text on the dark pages and over pictures.</summary>
+    public string Light { get; init; } = "#ffffff";
+
+    /// <summary>Text on the white pages.</summary>
+    public string Ink { get; init; } = "#26231f";
+
+    /// <summary>Quiet text on the white pages (always readable on white).</summary>
+    public string Muted { get; init; } = "#5f5a52";
+
+    /// <summary>The cover's accent colour, used for small lines of text where it is readable.</summary>
+    public string? Accent { get; init; }
+
+    /// <summary>Id of the title face (<c>jakarta</c>, <c>playfair</c>...), null for the book's own serif.</summary>
+    public string? TitleFont { get; init; }
+
+    /// <summary>Id of the hero picture in <see cref="BookLayout.Photos"/>, when the cover design has one.</summary>
+    public string? HeroPhotoId { get; init; }
 }
 
 public static class PageKinds
@@ -225,6 +253,9 @@ public sealed record BookText
     public bool Uppercase { get; init; }
     public bool BottomAnchor { get; init; }
     public double Opacity { get; init; } = 1;
+
+    /// <summary>A soft dark shadow under the letters, for light text over a picture.</summary>
+    public bool Shadow { get; init; }
 }
 
 public sealed record BookMapSpec(double X, double Y, double W, double H, List<BookStop> Stops, List<double[]>? Track, bool Dark);
@@ -293,6 +324,9 @@ public sealed record BookLayout
     public string Language { get; init; } = "es";
     public int Seed { get; init; }
     public BookFamily Family { get; init; }
+
+    /// <summary>What the book took from a saved cover design (null: the book's own look).</summary>
+    public BookTheme? Theme { get; init; }
     public List<BookGroup> Groups { get; init; } = new();
     public List<BookPage> Pages { get; init; } = new();
     public List<BookStop> Stops { get; init; } = new();
@@ -305,4 +339,194 @@ public sealed record BookLayout
 
     /// <summary>Photos taken out by hand: they stay out when the book is laid out again.</summary>
     public List<string> Excluded { get; init; } = new();
+}
+
+/// <summary>Colour helpers of the book (hex strings, WCAG contrast).</summary>
+public static class BookColors
+{
+    public static bool TryParse(string? hex, out (double R, double G, double B) rgb)
+    {
+        rgb = default;
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return false;
+        }
+
+        var h = hex.Trim().TrimStart('#');
+        if (h.Length == 3)
+        {
+            h = string.Concat(h.Select(c => new string(c, 2)));
+        }
+
+        if (h.Length != 6 || !int.TryParse(h, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var v))
+        {
+            return false;
+        }
+
+        rgb = (((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0);
+        return true;
+    }
+
+    public static string ToHex((double R, double G, double B) c)
+    {
+        static int B(double x)
+        {
+            return (int)Math.Round(Math.Clamp(x, 0, 1) * 255);
+        }
+
+        return $"#{B(c.R):x2}{B(c.G):x2}{B(c.B):x2}";
+    }
+
+    private static double Lin(double c)
+    {
+        return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    public static double Luminance(string hex)
+    {
+        return TryParse(hex, out var c) ? (0.2126 * Lin(c.R)) + (0.7152 * Lin(c.G)) + (0.0722 * Lin(c.B)) : 0;
+    }
+
+    /// <summary>WCAG contrast ratio between two colours (1..21).</summary>
+    public static double Contrast(string a, string b)
+    {
+        var la = Luminance(a);
+        var lb = Luminance(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    /// <summary>The colour moved toward black (or white) in small steps until it reads on the background with at least <paramref name="ratio"/>.</summary>
+    public static string Readable(string hex, string background, double ratio = 4.5)
+    {
+        if (!TryParse(hex, out var c))
+        {
+            return hex;
+        }
+
+        var darkBackground = Luminance(background) < 0.4;
+        var target = darkBackground ? 1.0 : 0.0;
+        var current = c;
+        for (var i = 0; i < 40 && Contrast(ToHex(current), background) < ratio; i++)
+        {
+            current = (current.R + ((target - current.R) * 0.1), current.G + ((target - current.G) * 0.1), current.B + ((target - current.B) * 0.1));
+        }
+
+        return ToHex(current);
+    }
+}
+
+/// <summary>Reads a saved cover design (<c>covers.save</c>) and turns it into what the book takes from it.</summary>
+public static class BookCover
+{
+    public const string HeroId = "cover-hero";
+
+    public sealed record Loaded(BookTheme Theme, BookPhoto? Hero, string? Title, string? Subtitle);
+
+    /// <summary>Null when there is no path, no file, or the file is not a cover design: the book then keeps its own look.</summary>
+    public static Loaded? Load(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var design = Muninn.Core.Model.ProjectJson.Deserialize<Muninn.Core.Covers.CoverDesign>(File.ReadAllText(path));
+            if (design is null)
+            {
+                return null;
+            }
+
+            var p = design.Palette ?? new Muninn.Core.Covers.CoverPalette();
+            string Pick(string? hex, string fallback)
+            {
+                return BookColors.TryParse(hex, out _) ? hex!.Trim() : fallback;
+            }
+
+            var bg = Pick(p.Bg, "#1d1b18");
+            var light = BookColors.Readable(Pick(p.Ink, "#ffffff"), bg, 7);
+            var ink = BookColors.Readable(Pick(p.PaperInk, "#26231f"), "#ffffff", 9);
+            var accent = BookColors.TryParse(p.Accent, out _) ? p.Accent.Trim() : null;
+            var theme = new BookTheme
+            {
+                Bg = bg,
+                Light = light,
+                Ink = ink,
+                Muted = BookColors.Readable(Muted(ink), "#ffffff", 5),
+                Accent = accent,
+                TitleFont = Muninn.Core.Covers.CoverFonts.Exists(design.Font) && !string.Equals(design.Font, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? Muninn.Core.Covers.CoverFonts.Find(design.Font).Id
+                    : Muninn.Core.Covers.CoverStyles.Exists(design.Style) ? Muninn.Core.Covers.CoverStyles.Find(design.Style).DefaultFont : null,
+            };
+            var hero = HeroOf(design.Hero);
+            if (hero is not null)
+            {
+                theme = theme with { HeroPhotoId = HeroId };
+            }
+
+            return new Loaded(theme, hero, string.IsNullOrWhiteSpace(design.Title) ? null : design.Title.Trim(), string.IsNullOrWhiteSpace(design.Subtitle) ? null : design.Subtitle.Trim());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string Muted(string ink)
+    {
+        // the ink, lightened a little: still dark enough for small text on white (Readable fixes the rest)
+        if (!BookColors.TryParse(ink, out var c))
+        {
+            return "#5f5a52";
+        }
+
+        return BookColors.ToHex((c.R + ((0.45 - c.R) * 0.5), c.G + ((0.43 - c.G) * 0.5), c.B + ((0.4 - c.B) * 0.5)));
+    }
+
+    private static BookPhoto? HeroOf(Muninn.Core.Covers.CoverImage? image)
+    {
+        if (image is null || string.IsNullOrWhiteSpace(image.Path) || !File.Exists(image.Path))
+        {
+            return null;
+        }
+
+        int w = image.Width, h = image.Height;
+        if (w <= 0 || h <= 0)
+        {
+            using var codec = SkiaSharp.SKCodec.Create(image.Path);
+            if (codec is null)
+            {
+                return null;
+            }
+
+            w = codec.Info.Width;
+            h = codec.Info.Height;
+            if (codec.EncodedOrigin is SkiaSharp.SKEncodedOrigin.LeftTop or SkiaSharp.SKEncodedOrigin.RightTop or SkiaSharp.SKEncodedOrigin.RightBottom or SkiaSharp.SKEncodedOrigin.LeftBottom)
+            {
+                (w, h) = (h, w);
+            }
+        }
+
+        BoxN Box(Muninn.Core.Covers.NRect r)
+        {
+            return new BoxN(r.X, r.Y, r.W, r.H);
+        }
+
+        return new BookPhoto
+        {
+            Id = HeroId,
+            Path = image.Path,
+            Width = w,
+            Height = h,
+            Importance = 1,
+            Faces = image.Faces?.Select(Box).ToList() ?? new List<BoxN>(),
+            Subject = image.Subject is null ? null : Box(image.Subject),
+        };
+    }
 }
