@@ -1,13 +1,12 @@
 import { AudioLines, Loader2 } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { choiceClass, Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
-import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import {
   canSeparate,
@@ -19,7 +18,6 @@ import {
   presetOf,
   SEPARATION_PARTS,
   SEPARATION_PRESETS,
-  separationKey,
   separationOf,
   separationRange,
   setSeparation,
@@ -28,7 +26,8 @@ import {
   type SeparationLevels,
   type SeparationPartId,
 } from '@/lib/soundSeparation';
-import type { Clip, Progress } from '@/lib/types';
+import type { StemWork } from '@/lib/stemRuns';
+import type { Clip } from '@/lib/types';
 import { MODEL_PACKS, packBytes } from '@shared/models';
 
 interface SeparateInfo {
@@ -36,7 +35,7 @@ interface SeparateInfo {
   gpu: boolean;
 }
 
-type Work = { state: 'idle' } | { state: 'working'; fraction: number } | { state: 'ready' } | { state: 'failed'; message: string };
+type Work = StemWork;
 
 /** What the engine says about the separation model and where it would run (asked once per run of the app). */
 let infoCache: Promise<SeparateInfo> | null = null;
@@ -69,50 +68,9 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
   const info = useSeparateInfo(ready);
   const levels = separationOf(clip);
   const wants = wantsSeparation(clip);
-  const key = separationKey(clip);
   const [draft, setDraft] = useState<Partial<Record<SeparationPartId, number>>>({});
-  const [work, setWork] = useState<Work>({ state: 'idle' });
-  const call = useRef<CallHandle<unknown> | null>(null);
-  const clipRef = useRef(clip);
-  clipRef.current = clip;
-
-  // The stems of the scene are made as soon as it asks for them (and again when the trim reaches outside what was separated). Cached ones answer at once.
-  useEffect(() => {
-    if (!wants || ready !== true) {
-      setWork({ state: 'idle' });
-      return;
-    }
-    let alive = true;
-    setWork({ state: 'working', fraction: 0 });
-    const handle = rpc<{ cached: boolean }>('sound.separate', { clip: clipRef.current }, (p: Progress) => {
-      if (alive && p.task === 'separate' && p.total > 0) {
-        setWork({ state: 'working', fraction: p.done / p.total });
-      }
-    });
-    call.current = handle;
-    void handle.promise
-      .then((r) => {
-        if (!alive) {
-          return;
-        }
-        setWork({ state: 'ready' });
-        if (!r.cached) {
-          session.refreshAudio();
-        }
-      })
-      .catch((e: unknown) => {
-        if (alive && !isCancelled(e)) {
-          setWork({ state: 'failed', message: friendlyError(e) });
-        } else if (alive) {
-          setWork({ state: 'idle' });
-        }
-      });
-    return () => {
-      // the stretch changed or the scene is no longer selected: the answer is of no interest here (the engine finishes a run that is under way, so the work is not lost)
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wants, ready, key]);
+  // The stems are made by the session as soon as any scene asks for them (and again when the trim reaches outside what was separated); cached ones answer at once.
+  const work: Work = wants && ready === true ? (session.stems[clip.id] ?? { state: 'idle' }) : { state: 'idle' };
 
   if (!canSeparate(clip)) {
     return null;
@@ -187,7 +145,7 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status" data-testid="separate-progress">
           <Loader2 className="size-3.5 shrink-0 animate-spin" />
           <span className="min-w-0 flex-1">{t('inspector.separate.working', { percent: f.percent(work.fraction, 0) })}</span>
-          <Button type="button" variant="ghost" className="h-7 px-2" onClick={() => call.current?.cancel()}>
+          <Button type="button" variant="ghost" className="h-7 px-2" onClick={() => session.cancelStems(clip.id)}>
             {t('inspector.separate.cancel')}
           </Button>
         </div>
@@ -200,6 +158,11 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
       {work.state === 'failed' ? (
         <p className="text-xs text-danger" role="alert">
           {t('inspector.separate.failed')} {work.message}
+        </p>
+      ) : null}
+      {wants && ready === true && work.state === 'idle' ? (
+        <p className="text-xs text-muted-foreground" data-testid="separate-not-yet">
+          {t('inspector.separate.notYet')}
         </p>
       ) : null}
       {info && ready === true && work.state !== 'working' && work.state !== 'ready' ? (

@@ -4,7 +4,9 @@ import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, ty
 import { merge3 } from './merge';
 import { errorCode } from './errors';
 import { t } from './i18n';
+import { useModelFeature } from './modelFeatures';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
+import { createStemRunner, type StemRunner, type StemWork } from './stemRuns';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
 export type SaveState = 'saved' | 'working' | 'saving' | 'error';
@@ -119,6 +121,10 @@ export interface Session {
   flush: () => Promise<boolean>;
   /** Builds the sound of the preview again for the present project (used when the stems of «Separar sonido» have just been made); the picture and the playhead stay. */
   refreshAudio: () => void;
+  /** «Separar sonido» of every scene that asks for it, by scene id (made in the background whichever scene is selected). */
+  stems: Record<string, StemWork>;
+  /** Cancels the separation that is running for a scene. */
+  cancelStems: (clipId: string) => void;
 }
 
 let openEditorFlush: (() => Promise<boolean>) | null = null;
@@ -178,6 +184,25 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const revision = useRef(0);
   const saveChain = useRef<Promise<void>>(Promise.resolve());
   const saveSequence = useRef(0);
+
+  // «Separar sonido»: the stems of every scene that asks for them are made after each settle (not only for the scene that is selected), so the
+  // preview mix follows the same rule as the export; when they are made the sound of the preview is built again.
+  const separationReady = useModelFeature('sound-separation');
+  const [stems, setStems] = useState<Record<string, StemWork>>({});
+  const refreshAudioRef = useRef<() => void>(() => undefined);
+  const stemRunner = useRef<StemRunner | null>(null);
+  stemRunner.current ??= createStemRunner({
+    start: (clip, onProgress) => rpc<{ cached: boolean }>('sound.separate', { clip }, onProgress),
+    onWork: (id, work) =>
+      setStems((old) => {
+        if (work === null) {
+          const { [id]: _gone, ...rest } = old;
+          return rest;
+        }
+        return { ...old, [id]: work };
+      }),
+    onMade: () => refreshAudioRef.current(),
+  });
 
   const setPresentHistory = useCallback((h: History<Project>) => {
     historyRef.current = h;
@@ -350,6 +375,17 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         }
       });
   }, [followAudio]);
+
+  refreshAudioRef.current = refreshAudio;
+
+  // Looks for scenes that need stems at the start and after every settle (`version` grows with each one).
+  useEffect(() => {
+    if (separationReady === true) {
+      stemRunner.current?.sync(historyRef.current.present);
+    }
+  }, [separationReady, version]);
+
+  const cancelStems = useCallback((clipId: string): void => stemRunner.current?.cancel(clipId), []);
 
   /**
    * Brings the present to the server: runs what is still pending on the newest project (a quick second edit restarts this with both
@@ -540,6 +576,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     () => () => {
       sequence.current++;
       audioSequence.current++;
+      stemRunner.current?.cancelAll();
       running.current?.cancel();
       audioJob.current?.cancel();
       photoJob.current?.cancel();
@@ -572,7 +609,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       undoAction,
       flush,
       refreshAudio,
+      stems,
+      cancelStems,
     }),
-    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush, refreshAudio],
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush, refreshAudio, stems, cancelStems],
   );
 }

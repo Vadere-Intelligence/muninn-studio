@@ -474,6 +474,7 @@
   "inspector.separate.cancel": "Cancel",
   "inspector.separate.ready": "Sound separated. What you hear already has these levels.",
   "inspector.separate.failed": "Couldn’t separate the sound.",
+  "inspector.separate.notYet": "Not separated yet: the sound plays as filmed until it is.",
   "inspector.separate.modelMissing": "The model for separating sound is missing ({size}). Download it in Settings, under AI models.",
   "inspector.separate.estimateGpu": "The first time it takes about {time} on the graphics card. After that it is kept.",
   "inspector.separate.estimateCpu": "This computer does it on the processor, so the first time takes about {time}. After that it is kept.",
