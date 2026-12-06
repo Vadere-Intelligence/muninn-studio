@@ -35,6 +35,7 @@ public static class Program
         root.Subcommands.Add(SelectCommand.Build());
         root.Subcommands.Add(PerspectiveCommand.Build());
         root.Subcommands.Add(VideoEraseCommand.Build());
+        root.Subcommands.Add(HighlightsCommand.Build());
         foreach (var command in VideoCommand.Build())
         {
             root.Subcommands.Add(command);

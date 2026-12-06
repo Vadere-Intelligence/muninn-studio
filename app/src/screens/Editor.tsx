@@ -42,6 +42,7 @@ import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
+import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -988,6 +989,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
         session.adopt(reply.project, base);
         toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
+        void autoTrimAdded(session, base, reply.project);
       } catch (e) {
         toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
       }
@@ -1845,6 +1847,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         onAdded={(p, n, base) => {
           session.adopt(p, base);
           toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
+          void autoTrimAdded(session, base, p);
         }}
         onAddFiles={() => {
           setExcludedOpen(false);
