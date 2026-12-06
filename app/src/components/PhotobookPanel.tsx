@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BookOpen, CheckCircle2, FolderOpen, Shuffle, X } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, CheckCircle2, FolderOpen, Shuffle, Undo2, X } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelShell, type DialogHeader } from '@/components/ExportShell';
@@ -15,10 +15,18 @@ import { f, t, useT } from '@/lib/i18n';
 import {
   BOOK_FORMATS,
   DEFAULT_PAGES,
+  MAX_PAGES,
   changeablePages,
+  commitPageText,
+  defaultFileName,
+  impositionPairs,
+  popUndo,
+  pushUndo,
+  spreadSignature,
   dpiProblems,
   familyOf,
   normalisePages,
+  overallProgress,
   pageStep,
   slotBox,
   spreadLabel,
@@ -53,8 +61,15 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function PageInput({ value, onChange, label, family }: { value: number; onChange: (n: number) => void; label: string; family: BookFamily }): React.JSX.Element {
-  return <Input type="number" aria-label={label} className="w-24" min={4} max={400} step={pageStep(family)} value={value} onChange={(e) => onChange(Number(e.target.value))} onBlur={() => onChange(value)} />;
+/** A page-count field: the typed text is kept as typed and only turned into a number on blur or Enter. */
+function PageInput({ value, onCommit, label, family }: { value: number; onCommit: (text: string) => void; label: string; family: BookFamily }): React.JSX.Element {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = (): void => {
+    onCommit(text);
+    setText(String(value));
+  };
+  return <Input type="number" inputMode="numeric" aria-label={label} className="w-24" min={4} max={MAX_PAGES} step={pageStep(family)} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => (e.key === 'Enter' ? commit() : undefined)} />;
 }
 
 /** One spread: the picture the server drew, with a button over every photo to select it (swap) or take it out. */
@@ -62,6 +77,12 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
   const label = spreadLabel(spread);
   const name = label.kind === 'cover' ? t('photobook.spread.cover') : label.kind === 'back' ? (layout.family === 'booklet' ? t('photobook.spread.backPage') : t('photobook.spread.back')) : t('photobook.spread.pages', { from: label.from, to: label.to });
   const canChange = changeablePages(layout, spread).length > 0;
+  const slotLabel = (on: boolean, page: number, slot: number, count: number): string => {
+    if (count > 1) {
+      return t(on ? 'photobook.photo.selectedOf' : 'photobook.photo.selectOf', { slot, count, page });
+    }
+    return t(on ? 'photobook.photo.selected' : 'photobook.photo.select', { page });
+  };
   return (
     <figure className="space-y-2" data-testid="photobook-spread">
       <div className="flex h-8 items-center justify-between gap-2">
@@ -75,19 +96,19 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
       <div className={cn('relative overflow-hidden rounded-lg bg-raised shadow-sm ring-1 ring-border', spread.length === 1 && 'w-1/2')} style={{ aspectRatio: `${layout.widthMm * spread.length} / ${layout.heightMm}` }}>
         {image ? <img src={fileUrl(image)} alt="" className="absolute inset-0 size-full object-contain" draggable={false} /> : <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">{t('photobook.loading')}</div>}
         {spread.map((n, position) =>
-          (layout.pages[n - 1]?.slots ?? []).map((slot, i) => {
+          (layout.pages[n - 1]?.slots ?? []).map((slot, i, all) => {
             const on = selected?.page === n && selected.slot === i;
             return (
               <div key={`${n}-${i}`} className="group absolute" style={slotBox(slot, layout, position, spread.length)}>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !image}
                   aria-pressed={on}
-                  aria-label={on ? t('photobook.photo.selected', { page: n }) : t('photobook.photo.select', { page: n })}
+                  aria-label={slotLabel(on, n, i + 1, all.length)}
                   onClick={() => onSelect(n, i)}
                   className={cn('absolute inset-0 rounded-[2px] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent', on ? 'bg-accent/20 shadow-[inset_0_0_0_3px_var(--accent)]' : 'hover:bg-foreground/10')}
                 />
-                <button type="button" disabled={busy} aria-label={t('photobook.photo.remove')} onClick={() => onRemove(slot.photoId)} className="absolute right-1 top-1 grid size-7 place-items-center rounded-md bg-background/90 text-foreground opacity-0 shadow transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
+                <button type="button" disabled={busy || !image} aria-label={all.length > 1 ? t('photobook.photo.removeOf', { slot: i + 1, count: all.length, page: n }) : t('photobook.photo.remove')} onClick={() => onRemove(slot.photoId)} className="absolute right-1 top-1 grid size-7 place-items-center rounded-md bg-background/90 text-foreground opacity-0 shadow transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
                   <X className="size-4" />
                 </button>
               </div>
@@ -99,7 +120,7 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
   );
 }
 
-export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHeader }: { project: Project; projectPath?: string | null; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void }): React.JSX.Element {
+export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHeader, guardRef }: { project: Project; projectPath?: string | null; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** The dialog asks this before it closes or switches tab; false keeps the preview open. */ guardRef?: React.MutableRefObject<(() => boolean) | null> }): React.JSX.Element {
   const { t } = useT();
   const [kind, setKind] = useState<BookFamily>('photobook');
   const [bookFormat, setBookFormat] = useState<string>('a4-landscape');
@@ -108,6 +129,8 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
   const [density, setDensity] = useState(0.5);
   const [title, setTitle] = useState('');
   const [saved, setSaved] = useState<{ title: string; subtitle: string } | null>(null);
+  const [coverPath, setCoverPath] = useState<string | null>(null);
+  const [rangeTouched, setRangeTouched] = useState(false);
   const [marks, setMarks] = useState(false);
   const [imposed, setImposed] = useState(false);
   const [formats, setFormats] = useState<BookFormatInfo[]>([]);
@@ -116,6 +139,10 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
   const [images, setImages] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<{ page: number; slot: number } | null>(null);
+  const [history, setHistory] = useState<BookPlan[]>([]);
+  const [announce, setAnnounce] = useState('');
+  const drawn = useRef<Record<string, string>>({});
+  const previewCall = useRef<{ cancel: () => void } | null>(null);
   const call = useRef<{ cancel: () => void } | null>(null);
   const revision = useRef(0);
   const format = kind === 'booklet' ? caseFormat : bookFormat;
@@ -127,27 +154,60 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     // The booklet picks up the title of the cover design saved beside the project, so the case and the booklet match.
     const side = sidecarPath(projectPath);
     if (!side) {
+      setCoverPath(null);
       return;
     }
     void rpc<{ design: { title?: string; subtitle?: string } | null }>('covers.load', { path: side })
-      .promise.then((r) => setSaved(r.design?.title?.trim() ? { title: r.design.title.trim(), subtitle: r.design.subtitle?.trim() ?? '' } : null))
+      .promise.then((r) => {
+        setSaved(r.design?.title?.trim() ? { title: r.design.title.trim(), subtitle: r.design.subtitle?.trim() ?? '' } : null);
+        setCoverPath(r.design ? side : null);
+      })
       .catch(() => undefined);
   }, [projectPath]);
   useEffect(() => setBusy(phase.name === 'planning' || phase.name === 'saving'), [phase.name, setBusy]);
-  useEffect(() => () => call.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      // Closing the dialog stops the planning or export call and the loop of preview calls.
+      revision.current += 1;
+      call.current?.cancel();
+      previewCall.current?.cancel();
+    },
+    [],
+  );
   useEffect(() => {
-    setHeader(phase.name === 'preview' ? { title: t('photobook.title'), wide: true, hideTabs: true } : phase.name === 'done' ? { title: kind === 'booklet' ? t('photobook.done.booklet') : t('photobook.done.book'), hideTabs: true } : null);
+    const title = kind === 'booklet' ? t('photobook.titleBooklet') : t('photobook.title');
+    setHeader(phase.name === 'preview' ? { title, wide: true, hideTabs: true } : phase.name === 'done' ? { title: kind === 'booklet' ? t('photobook.done.booklet') : t('photobook.done.book'), hideTabs: true } : { title: t('photobook.tab'), description: t('photobook.dialog.description') });
   }, [phase.name, kind, setHeader, t]);
+  useEffect(() => () => setHeader(null), [setHeader]);
+  const dirty = phase.name === 'preview' && history.length > 0;
+  useEffect(() => {
+    if (!guardRef) {
+      return;
+    }
+    guardRef.current = () => !dirty || window.confirm(t('photobook.leave.confirm'));
+    return () => {
+      guardRef.current = null;
+    };
+  }, [guardRef, dirty, t]);
 
   const changeKind = (next: BookFamily): void => {
     setKind(next);
     setPages(DEFAULT_PAGES[next]);
+    setRangeTouched(false);
     setImposed(false);
+  };
+
+  const commitPages = (which: 'min' | 'max', text: string): void => {
+    const next = commitPageText(which, text, pages, kind);
+    if (next.min !== pages.min || next.max !== pages.max) {
+      setRangeTouched(true);
+      setPages(next);
+    }
   };
 
   const options = (): BookOptions => {
     const range = normalisePages(pages.min, pages.max, kind);
-    return { format, minPages: range.min, maxPages: range.max, density, title: title.trim() || (kind === 'booklet' ? saved?.title : undefined) || undefined, subtitle: !title.trim() && kind === 'booklet' ? saved?.subtitle || undefined : undefined, cropMarks: marks, imposed: kind === 'booklet' && imposed };
+    return { format, minPages: range.min, maxPages: range.max, density, title: title.trim() || (kind === 'booklet' ? saved?.title : undefined) || undefined, subtitle: !title.trim() && kind === 'booklet' ? saved?.subtitle || undefined : undefined, cropMarks: marks, imposed: kind === 'booklet' && imposed, coverPath: kind === 'booklet' && coverPath ? coverPath : undefined };
   };
 
   const stageText = (stage: string): string => {
@@ -155,18 +215,25 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     return ['stills', 'faces', 'subjects', 'layout', 'pages'].includes(stage) ? t(key as 'photobook.stage.layout') : t('photobook.stage.layout');
   };
 
-  // The pictures of the spreads are drawn by the server; they are asked for in turn and kept until the layout changes.
+  // The pictures of the spreads are drawn by the server; they are asked for in turn and kept (by what is drawn on them) until it changes.
   const drawSpreads = useCallback(async (layout: BookLayout, spreads: number[][], mine: number): Promise<void> => {
     for (const spread of spreads) {
       if (mine !== revision.current) {
         return;
       }
+      const key = spreadSignature(layout, spread);
+      if (drawn.current[key]) {
+        continue;
+      }
       try {
-        const r = await rpc<{ path: string }>('photobook.preview', { layout, pages: spread, width: spread.length === 1 ? 520 : 1000 }).promise;
+        const handle = rpc<{ path: string }>('photobook.preview', { layout, pages: spread, width: spread.length === 1 ? 520 : 1000 });
+        previewCall.current = handle;
+        const r = await handle.promise;
         if (mine !== revision.current) {
           return;
         }
-        setImages((prev) => ({ ...prev, [spread.join('-')]: r.path }));
+        drawn.current[key] = r.path;
+        setImages((prev) => ({ ...prev, [key]: r.path }));
       } catch {
         // a spread that fails to draw stays as the loading box; the PDF is still made
       }
@@ -175,6 +242,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
 
   const show = useCallback(
     (next: BookPlan): void => {
+      previewCall.current?.cancel();
       revision.current += 1;
       setPlan(next);
       setSelected(null);
@@ -183,13 +251,53 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     [drawSpreads],
   );
 
+  /** Puts a new plan on screen, keeping the one it replaces so «Deshacer» can bring it back. */
+  const replacePlan = (next: BookPlan, message: string): void => {
+    if (plan) {
+      setHistory((h) => pushUndo(h, plan));
+    }
+    setAnnounce(message);
+    show(next);
+  };
+
+  const undo = (): void => {
+    if (editing) {
+      return;
+    }
+    const top = popUndo(history);
+    if (!top) {
+      return;
+    }
+    setHistory(top.rest);
+    setAnnounce(t('photobook.announce.undone'));
+    show(top.plan);
+  };
+
+  useEffect(() => {
+    if (phase.name !== 'preview') {
+      return;
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))) {
+        e.preventDefault();
+        undo();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
   const start = async (): Promise<void> => {
     setPhase({ name: 'planning', stage: 'layout', fraction: 0.02 });
     try {
-      const handle = rpc<BookPlan>('photobook.plan', { project, options: options() }, (p: ProgressEvent) => setPhase({ name: 'planning', stage: p.stage, fraction: p.total > 0 ? Math.min(0.98, p.done / p.total) : 0.05 }));
+      const handle = rpc<BookPlan>('photobook.plan', { project, options: options() }, (p: ProgressEvent) => setPhase((prev) => ({ name: 'planning', stage: p.stage, fraction: overallProgress(p.stage, p.done, p.total, prev.name === 'planning' ? prev.fraction : 0) })));
       call.current = handle;
       const next = await handle.promise;
       setImages({});
+      drawn.current = {};
+      setHistory([]);
+      setPlan(null);
       show(next);
       setPhase({ name: 'preview' });
     } catch (e) {
@@ -204,7 +312,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     setEditing(true);
     try {
       const r = await rpc<{ layout: BookLayout; spreads: number[][] }>('photobook.edit', { layout: plan.layout, op }).promise;
-      show({ ...plan, layout: r.layout, spreads: r.spreads });
+      replacePlan({ ...plan, layout: r.layout, spreads: r.spreads }, op.kind === 'swap' ? t('photobook.announce.swapped') : t('photobook.announce.removed'));
     } catch (e) {
       setPhase({ name: 'error', message: friendlyError(e) });
     } finally {
@@ -225,7 +333,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
         layout = r.layout;
         spreads = r.spreads;
       }
-      show({ ...plan, layout, spreads });
+      replacePlan({ ...plan, layout, spreads }, t('photobook.announce.layout'));
     } catch (e) {
       setPhase({ name: 'error', message: friendlyError(e) });
     } finally {
@@ -247,8 +355,8 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     if (!plan) {
       return;
     }
-    const base = (title.trim() || project.name || t('photobook.title')).replace(/[\\/:*?"<>|]+/g, ' ').trim();
-    const out = await window.muninn.pickSaveAs(base, 'pdf', t('photobook.title'));
+    const heading = kind === 'booklet' ? t('photobook.titleBooklet') : t('photobook.title');
+    const out = await window.muninn.pickSaveAs(defaultFileName(title, project.name ?? '', kind === 'booklet' ? t('photobook.kind.booklet') : t('photobook.kind.book')), 'pdf', heading);
     if (!out) {
       return;
     }
@@ -297,7 +405,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
           </>
         }
       >
-        <p className="text-sm text-destructive select-text">{t('photobook.failed', { message: phase.message })}</p>
+        <p className="text-sm text-destructive select-text">{t(kind === 'booklet' ? 'photobook.failedBooklet' : 'photobook.failed', { message: phase.message })}</p>
       </PanelShell>
     );
   }
@@ -352,7 +460,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
       notes.push(t('photobook.warn.dropped', { count: dropped }));
     }
     if (few) {
-      notes.push(t('photobook.warn.fewPages', { pages: few.value, min: few.count }));
+      notes.push(rangeTouched ? t('photobook.warn.fewPages', { pages: few.value, min: few.count }) : t('photobook.warn.fewPagesDefault', { pages: few.value }));
     }
     if (plan.skipped > 0) {
       notes.push(t('photobook.warn.skipped', { count: plan.skipped }));
@@ -362,8 +470,11 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
         className="pt-0.5"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setPhase({ name: 'config' })}>
+            <Button variant="ghost" onClick={() => (!dirty || window.confirm(t('photobook.leave.confirm'))) && setPhase({ name: 'config' })}>
               {t('photobook.back')}
+            </Button>
+            <Button variant="ghost" disabled={editing || history.length === 0} onClick={undo}>
+              <Undo2 /> {t('photobook.undo')}
             </Button>
             <Button variant="primary" disabled={editing} onClick={() => void save()}>
               {t('photobook.save')}
@@ -380,6 +491,9 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
               <ArrowLeftRight className="size-3.5" /> {t('photobook.help')}
             </p>
           </div>
+          <p className="sr-only" aria-live="polite">
+            {announce}
+          </p>
           {notes.length > 0 ? (
             <div className="space-y-1 rounded-lg border border-border px-3 py-2 text-xs text-accent-text" aria-live="polite">
               {notes.map((n) => (
@@ -401,7 +515,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
           ) : null}
           <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
             {plan.spreads.map((spread) => (
-              <SpreadCard key={spread.join('-')} layout={layout} spread={spread} image={images[spread.join('-')]} busy={editing} selected={selected} onSelect={pick} onRemove={(id) => void edit({ kind: 'remove', photoId: id })} onAnother={() => void anotherLayout(spread)} />
+              <SpreadCard key={spread.join('-')} layout={layout} spread={spread} image={images[spreadSignature(layout, spread)]} busy={editing} selected={selected} onSelect={pick} onRemove={(id) => void edit({ kind: 'remove', photoId: id })} onAnother={() => void anotherLayout(spread)} />
             ))}
           </div>
         </div>
@@ -421,7 +535,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     >
       <div className="space-y-5">
         <div>
-          <h3 className="font-display text-lg font-semibold tracking-tight">{t('photobook.title')}</h3>
+          <h3 className="font-display text-lg font-semibold tracking-tight">{kind === 'booklet' ? t('photobook.titleBooklet') : t('photobook.title')}</h3>
           <p className="text-xs text-muted-foreground">{t('photobook.intro')}</p>
         </div>
         <Row label={t('photobook.kind.label')}>
@@ -439,9 +553,9 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
         <Row label={t('photobook.pages.label')} hint={family === 'booklet' ? t('photobook.pages.hint.booklet') : t('photobook.pages.hint.book')}>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             {t('photobook.pages.from')}
-            <PageInput label={t('photobook.pages.from')} family={family} value={pages.min} onChange={(n) => setPages(normalisePages(n, Math.max(n, pages.max), family))} />
+            <PageInput label={t('photobook.pages.from')} family={family} value={pages.min} onCommit={(text) => commitPages('min', text)} />
             {t('photobook.pages.to')}
-            <PageInput label={t('photobook.pages.to')} family={family} value={pages.max} onChange={(n) => setPages(normalisePages(Math.min(pages.min, n), n, family))} />
+            <PageInput label={t('photobook.pages.to')} family={family} value={pages.max} onCommit={(text) => commitPages('max', text)} />
           </div>
         </Row>
         <Row label={t('photobook.density.label')} hint={t('photobook.density.hint')}>
@@ -467,7 +581,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
               {t('photobook.imposed.label')}
               <Switch checked={imposed} onCheckedChange={setImposed} aria-label={t('photobook.imposed.label')} />
             </label>
-            <p className="text-xs text-muted-foreground">{t('photobook.imposed.hint')}</p>
+            <p className="text-xs text-muted-foreground">{t('photobook.imposed.hint', { pages: normalisePages(pages.min, pages.max, 'booklet').min, pairs: impositionPairs(normalisePages(pages.min, pages.max, 'booklet').min) })}</p>
           </div>
         ) : null}
       </div>

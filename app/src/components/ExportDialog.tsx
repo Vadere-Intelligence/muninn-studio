@@ -760,7 +760,14 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
   ];
   const [busy, setBusy] = useState(false);
   const [header, setHeader] = useState<DialogHeader | null>(null);
-  const close = (): void => onOpenChange(false);
+  // A panel with unsaved edits (the photobook preview) registers a guard that asks before the dialog closes or changes tab.
+  const guard = useRef<(() => boolean) | null>(null);
+  const allowed = (): boolean => guard.current === null || guard.current();
+  const close = (): void => {
+    if (allowed()) {
+      onOpenChange(false);
+    }
+  };
   const wide = header?.wide === true;
   const inFlow = (header?.step ?? 1) > 1 || header?.hideTabs === true;
   useKeepAwake('export', busy);
@@ -769,7 +776,7 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
     return () => markBusy('export', null);
   }, [busy]);
   return (
-    <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onOpenChange(o))}>
+    <Dialog open={open} onOpenChange={(o) => (busy || (!o && !allowed()) ? undefined : onOpenChange(o))}>
       <DialogContent
         title={header?.title ?? t('export.dialog.title')}
         description={busy || header ? header?.description : t('export.dialog.description')}
@@ -778,10 +785,10 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
         bodyClassName="flex min-h-0 flex-1 flex-col"
         className={cn('flex flex-col transition-[width] duration-200 motion-reduce:transition-none', wide ? 'h-[min(820px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))]' : 'h-[min(640px,calc(100vh-48px))] w-[min(580px,calc(100vw-48px))]')}
       >
-        {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={setTab} options={tabs} /> : null}
+        {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={(next) => (allowed() ? setTab(next) : undefined)} options={tabs} /> : null}
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
         {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
-        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
+        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} /> : null}
         {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
         {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
         {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}
