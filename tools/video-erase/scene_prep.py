@@ -22,6 +22,20 @@ import cv2
 import numpy as np
 import torch
 
+
+def imread(path, flags=cv2.IMREAD_COLOR):
+    """cv2.imread cannot open non-ASCII paths on Windows: decode the bytes instead."""
+    data = np.fromfile(path, np.uint8)
+    return cv2.imdecode(data, flags) if data.size else None
+
+
+def imwrite(path, image):
+    """cv2.imwrite cannot write non-ASCII paths on Windows: encode, then write the bytes."""
+    ok, buffer = cv2.imencode(os.path.splitext(path)[1] or ".png", image)
+    if not ok:
+        raise IOError("Cannot encode " + path)
+    buffer.tofile(path)
+
 PERSON_THRESHOLD = 0.30
 
 
@@ -76,7 +90,7 @@ def detect_people(files, detector_dir, device):
     person_id = [k for k, v in model.config.id2label.items() if v == "person"][0]
     boxes = []
     for f in files:
-        image = cv2.cvtColor(cv2.imread(f), cv2.COLOR_BGR2RGB)
+        image = cv2.cvtColor(imread(f), cv2.COLOR_BGR2RGB)
         inputs = processor(images=image, return_tensors="pt").to(device)
         if device == "cuda":
             inputs["pixel_values"] = inputs["pixel_values"].half()
@@ -102,7 +116,7 @@ def cut_people(files, boxes, checkpoint, device, out_dir):
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
     os.makedirs(out_dir, exist_ok=True)
     for i, f in enumerate(files):
-        image = cv2.cvtColor(cv2.imread(f), cv2.COLOR_BGR2RGB)
+        image = cv2.cvtColor(imread(f), cv2.COLOR_BGR2RGB)
         h, w = image.shape[:2]
         label = np.zeros((h, w), np.uint8)
         # Big people first: whoever is in front (usually the lower, bigger box) is written last.
@@ -120,7 +134,7 @@ def cut_people(files, boxes, checkpoint, device, out_dir):
                         cv2.ellipse(m, (int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2)), (max(1, int((box[2] - box[0]) / 2.4)), max(1, int((box[3] - box[1]) / 2.1))), 0, 0, 360, 1, -1)
                         m = m > 0
                     label[m] = min(255, k + 1)
-        cv2.imwrite(os.path.join(out_dir, "%05d.png" % i), label)
+        imwrite(os.path.join(out_dir, "%05d.png" % i), label)
     del predictor
     if device == "cuda":
         torch.cuda.empty_cache()
@@ -173,14 +187,14 @@ def estimate_homographies(files, persons_dir, exclude_dir, ref):
     feats = []
     size = None
     for i, f in enumerate(files):
-        gray = cv2.imread(f, cv2.IMREAD_GRAYSCALE)
+        gray = imread(f, cv2.IMREAD_GRAYSCALE)
         size = gray.shape[1], gray.shape[0]
         keep = np.full(gray.shape, 255, np.uint8)
-        label = cv2.imread(os.path.join(persons_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
+        label = imread(os.path.join(persons_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
         if label is not None:
             keep[cv2.dilate((label > 0).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0] = 0
         if exclude_dir:
-            obj = cv2.imread(os.path.join(exclude_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
+            obj = imread(os.path.join(exclude_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
             if obj is not None:
                 keep[cv2.dilate((obj > 127).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0] = 0
         feats.append(features(gray, keep, sift))
@@ -241,7 +255,7 @@ def drop_static_people(files, persons_dir, result, ref):
     used = 0
     labels = []
     for i in range(n):
-        label = cv2.imread(os.path.join(persons_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
+        label = imread(os.path.join(persons_dir, "%05d.png" % i), cv2.IMREAD_GRAYSCALE)
         labels.append(label)
         if not result["frames"][i]["ok"]:
             continue
@@ -261,7 +275,7 @@ def drop_static_people(files, persons_dir, result, ref):
         hit = (static > 0) & (label > 0)
         if hit.any():
             label[hit] = 0
-            cv2.imwrite(os.path.join(persons_dir, "%05d.png" % i), label)
+            imwrite(os.path.join(persons_dir, "%05d.png" % i), label)
             removed += 1
     return removed
 

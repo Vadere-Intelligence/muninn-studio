@@ -17,6 +17,20 @@ import torch
 from sam2.build_sam import build_sam2_video_predictor
 
 
+def imread(path, flags=cv2.IMREAD_COLOR):
+    """cv2.imread cannot open non-ASCII paths on Windows: decode the bytes instead."""
+    data = np.fromfile(path, np.uint8)
+    return cv2.imdecode(data, flags) if data.size else None
+
+
+def imwrite(path, image):
+    """cv2.imwrite cannot write non-ASCII paths on Windows: encode, then write the bytes."""
+    ok, buffer = cv2.imencode(os.path.splitext(path)[1] or ".png", image)
+    if not ok:
+        raise IOError("Cannot encode " + path)
+    buffer.tofile(path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", required=True)
@@ -37,7 +51,7 @@ def main():
     with torch.inference_mode(), torch.autocast(device, dtype=dtype, enabled=device == "cuda"):
         state = predictor.init_state(video_path=args.frames, offload_video_to_cpu=True, offload_state_to_cpu=True)
         for k in keys:
-            m = cv2.imread(k["mask"], cv2.IMREAD_GRAYSCALE)
+            m = imread(k["mask"], cv2.IMREAD_GRAYSCALE)
             predictor.add_new_mask(state, frame_idx=int(k["frame"]), obj_id=1, mask=torch.from_numpy(m > 127))
         first = int(keys[0]["frame"])
         for reverse in (False, True):
@@ -46,8 +60,8 @@ def main():
     for i in range(len(names)):
         m = results.get(i)
         if m is None:
-            m = np.zeros(cv2.imread(os.path.join(args.frames, names[0]), cv2.IMREAD_GRAYSCALE).shape, dtype=bool)
-        cv2.imwrite(os.path.join(args.out, "%05d.png" % i), (m.astype(np.uint8)) * 255)
+            m = np.zeros(imread(os.path.join(args.frames, names[0]), cv2.IMREAD_GRAYSCALE).shape, dtype=bool)
+        imwrite(os.path.join(args.out, "%05d.png" % i), (m.astype(np.uint8)) * 255)
 
 
 if __name__ == "__main__":

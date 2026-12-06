@@ -36,6 +36,20 @@ from diffusers.models.transformers.transformer_wan import WanRotaryPosEmbed
 from diffusers.schedulers import UniPCMultistepScheduler
 
 
+def imread(path, flags=cv2.IMREAD_COLOR):
+    """cv2.imread cannot open non-ASCII paths on Windows: decode the bytes instead."""
+    data = np.fromfile(path, np.uint8)
+    return cv2.imdecode(data, flags) if data.size else None
+
+
+def imwrite(path, image):
+    """cv2.imwrite cannot write non-ASCII paths on Windows: encode, then write the bytes."""
+    ok, buffer = cv2.imencode(os.path.splitext(path)[1] or ".png", image)
+    if not ok:
+        raise IOError("Cannot encode " + path)
+    buffer.tofile(path)
+
+
 class Attention(nn.Module):
     """Multi-head self-attention with RMS-normalised queries and keys (the norm runs across all heads)."""
 
@@ -256,8 +270,8 @@ def job(remover, frames_dir, masks_dir, out_dir, sizes, lengths, steps, iteratio
     mask_files = sorted(glob.glob(os.path.join(masks_dir, "*.png")))
     if not files or len(files) != len(mask_files):
         return "mismatch"
-    frames = [cv2.cvtColor(cv2.imread(f), cv2.COLOR_BGR2RGB) for f in files]
-    masks = [cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in mask_files]
+    frames = [cv2.cvtColor(imread(f), cv2.COLOR_BGR2RGB) for f in files]
+    masks = [imread(f, cv2.IMREAD_GRAYSCALE) for f in mask_files]
     height, width = frames[0].shape[:2]
     os.makedirs(out_dir, exist_ok=True)
     # Only the part of the picture around the hole goes through the model: faster, and the same number of pixels covers less picture, so it is sharper.
@@ -281,7 +295,7 @@ def job(remover, frames_dir, masks_dir, out_dir, sizes, lengths, steps, iteratio
         up = cv2.resize(f, (cw, ch), interpolation=cv2.INTER_CUBIC)
         canvas = frames[i].copy()
         canvas[y0:y1, x0:x1] = up
-        cv2.imwrite(os.path.join(out_dir, "%05d.png" % i), cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
+        imwrite(os.path.join(out_dir, "%05d.png" % i), cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR))
     return "ok"
 
 
