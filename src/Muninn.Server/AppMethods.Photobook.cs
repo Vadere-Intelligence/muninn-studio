@@ -12,7 +12,8 @@ using SkiaSharp;
 namespace Muninn.Server;
 
 /// <param name="FilmId">The film to print (default: the first one).</param>
-public sealed record BookPlanParams(Project Project, BookOptions? Options = null, string? FilmId = null);
+/// <param name="ProjectPath">The project file: a cover design is only read from beside it (<see cref="BookOptions.CoverPath"/>).</param>
+public sealed record BookPlanParams(Project Project, BookOptions? Options = null, string? FilmId = null, string? ProjectPath = null);
 
 /// <param name="Kind"><c>template</c> (another template on <c>page</c>; the next one when <c>templateId</c> is empty), <c>swap</c> (slot <c>slot</c> of <c>page</c> with slot <c>slot2</c> of <c>page2</c>) or <c>remove</c> (the picture <c>photoId</c>).</param>
 public sealed record BookEditOp(string Kind, int Page = 0, string? TemplateId = null, int Slot = 0, int Page2 = 0, int Slot2 = 0, string? PhotoId = null);
@@ -55,6 +56,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<BookPlanParams>();
         var options = p.Options ?? new BookOptions();
+        options = options with { CoverPath = CoverBesideProject(options.CoverPath, p.ProjectPath) };
         if (BookFormats.TryFind(options.Format) is null)
         {
             throw new RpcException(-32602, $"Unknown book format '{options.Format}'.");
@@ -71,6 +73,38 @@ public sealed partial class AppMethods
         var layout = await Task.Run(() => BookLayoutEngine.Create(input, options), ctx.Cancellation).ConfigureAwait(false);
         BookProgress(ctx, "layout", 1, 1);
         return new { layout, spreads = BookPdf.Spreads(layout), skipped };
+    }
+
+    /// <summary>
+    /// The cover design the book may read: a file named <c>*.cover.json</c> in the same folder as the project file, no bigger than
+    /// <see cref="BookCover.MaxBytes"/>. Anything else is ignored (null): the book keeps its own look.
+    /// </summary>
+    internal static string? CoverBesideProject(string? coverPath, string? projectPath)
+    {
+        if (string.IsNullOrWhiteSpace(coverPath) || string.IsNullOrWhiteSpace(projectPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var cover = Path.GetFullPath(coverPath);
+            var coverDir = Path.GetDirectoryName(cover);
+            var projectDir = Path.GetDirectoryName(Path.GetFullPath(projectPath));
+            var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (coverDir is null || projectDir is null || !string.Equals(Path.TrimEndingDirectorySeparator(coverDir), Path.TrimEndingDirectorySeparator(projectDir), comparison)
+                || !Path.GetFileName(cover).EndsWith(BookCover.Suffix, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(cover).Length <= BookCover.Suffix.Length)
+            {
+                return null;
+            }
+
+            var info = new FileInfo(cover);
+            return info.Exists && info.Length <= BookCover.MaxBytes ? cover : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The film as the layout reads it: the pictures that exist, the stills of the videos and what the analysis knows of each.</summary>

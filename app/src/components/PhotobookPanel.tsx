@@ -291,7 +291,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
   const start = async (): Promise<void> => {
     setPhase({ name: 'planning', stage: 'layout', fraction: 0.02 });
     try {
-      const handle = rpc<BookPlan>('photobook.plan', { project, options: options() }, (p: ProgressEvent) => setPhase((prev) => ({ name: 'planning', stage: p.stage, fraction: overallProgress(p.stage, p.done, p.total, prev.name === 'planning' ? prev.fraction : 0) })));
+      const handle = rpc<BookPlan>('photobook.plan', { project, options: options(), projectPath: projectPath ?? undefined }, (p: ProgressEvent) => setPhase((prev) => ({ name: 'planning', stage: p.stage, fraction: overallProgress(p.stage, p.done, p.total, prev.name === 'planning' ? prev.fraction : 0) })));
       call.current = handle;
       const next = await handle.promise;
       setImages({});

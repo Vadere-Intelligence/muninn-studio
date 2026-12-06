@@ -1183,7 +1183,15 @@ public sealed class PhotobookTests : IDisposable
         File.WriteAllText(broken, "{ this is not json");
         var wrongShape = Path.Combine(_dir, "wrong.cover.json");
         File.WriteAllText(wrongShape, "[1, 2, 3]");
-        foreach (var bad in new[] { broken, wrongShape, Path.Combine(_dir, "missing.cover.json"), "   " })
+        // any JSON object would read as a design with defaults: one with neither a style nor a hero is not a cover design
+        var noDesign = Path.Combine(_dir, "settings.cover.json");
+        File.WriteAllText(noDesign, "{\"theme\":\"dark\",\"volume\":3}");
+        // a real design under another name, and one padded past the size limit
+        var otherName = Path.Combine(_dir, "design.json");
+        File.WriteAllText(otherName, ProjectJson.Serialize(SampleCover()));
+        var huge = Path.Combine(_dir, "huge.cover.json");
+        File.WriteAllText(huge, ProjectJson.Serialize(SampleCover() with { Synopsis = new string('x', (int)BookCover.MaxBytes) }));
+        foreach (var bad in new[] { broken, wrongShape, noDesign, otherName, huge, Path.Combine(_dir, "missing.cover.json"), "   " })
         {
             var layout = BookLayoutEngine.Create(Input(10, 2), options with { CoverPath = bad });
             Assert.Null(layout.Theme);

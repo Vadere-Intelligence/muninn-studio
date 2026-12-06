@@ -295,7 +295,8 @@ public sealed class PhotobookMethodsTests : IDisposable
         File.WriteAllText(coverPath, Muninn.Core.Model.ProjectJson.Serialize(design));
         var options = (JsonObject)Opts("booklet-cd", 8, 8, 0.5, false);
         options["coverPath"] = coverPath;
-        var plan = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options.DeepClone() }));
+        var projectPath = Path.Combine(_dir, "Asturias.muninn.json");
+        var plan = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options.DeepClone(), ["projectPath"] = projectPath }));
         var layout = plan["layout"]!;
         Assert.Equal("Otoño en Asturias", layout["title"]!.GetValue<string>());
         Assert.Equal("playfair", layout["theme"]!["titleFont"]!.GetValue<string>());
@@ -305,9 +306,47 @@ public sealed class PhotobookMethodsTests : IDisposable
         var preview = Ok(await Call("photobook.preview", new JsonObject { ["layout"] = layout.DeepClone(), ["pages"] = new JsonArray(1), ["width"] = 300 }));
         Assert.True(File.Exists(preview["path"]!.GetValue<string>()));
 
+        // without the project file, or with the design anywhere but beside it, the design is not read
+        var noProject = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options.DeepClone() }));
+        Assert.Null(noProject["layout"]!["theme"]);
+        var elsewhere = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options.DeepClone(), ["projectPath"] = Path.Combine(_dir, "other", "Asturias.muninn.json") }));
+        Assert.Null(elsewhere["layout"]!["theme"]);
+
         File.WriteAllText(coverPath, "not json at all");
-        var again = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options }));
+        var again = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(project), ["options"] = options, ["projectPath"] = projectPath }));
         Assert.Null(again["layout"]!["theme"]);
         Assert.NotEqual("Otoño en Asturias", again["layout"]!["title"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void OnlyACoverDesignBesideTheProjectIsAccepted()
+    {
+        var project = Path.Combine(_dir, "Trip.muninn.json");
+        var beside = Path.Combine(_dir, "Trip.cover.json");
+        File.WriteAllText(beside, "{\"style\":\"poster\"}");
+        Assert.Equal(Path.GetFullPath(beside), AppMethods.CoverBesideProject(beside, project));
+        Assert.Null(AppMethods.CoverBesideProject(beside, null));
+        Assert.Null(AppMethods.CoverBesideProject(null, project));
+
+        // another folder, a climb out of the folder, another name, a file that is not there
+        Directory.CreateDirectory(Path.Combine(_dir, "sub"));
+        var below = Path.Combine(_dir, "sub", "Trip.cover.json");
+        File.WriteAllText(below, "{\"style\":\"poster\"}");
+        Assert.Null(AppMethods.CoverBesideProject(below, project));
+        Assert.Null(AppMethods.CoverBesideProject(Path.Combine(_dir, "sub", "..", "..", "Trip.cover.json"), project));
+        var other = Path.Combine(_dir, "notes.json");
+        File.WriteAllText(other, "{\"style\":\"poster\"}");
+        Assert.Null(AppMethods.CoverBesideProject(other, project));
+        Assert.Null(AppMethods.CoverBesideProject(Path.Combine(_dir, ".cover.json"), project));
+        Assert.Null(AppMethods.CoverBesideProject(Path.Combine(_dir, "Gone.cover.json"), project));
+
+        // a file over the size limit is not read at all
+        var huge = Path.Combine(_dir, "Huge.cover.json");
+        using (var stream = File.Create(huge))
+        {
+            stream.SetLength(Muninn.Core.Photobook.BookCover.MaxBytes + 1);
+        }
+
+        Assert.Null(AppMethods.CoverBesideProject(huge, project));
     }
 }

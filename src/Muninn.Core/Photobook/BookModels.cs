@@ -422,22 +422,41 @@ public static class BookCover
 
     public sealed record Loaded(BookTheme Theme, BookPhoto? Hero, string? Title, string? Subtitle);
 
-    /// <summary>Null when there is no path, no file, or the file is not a cover design: the book then keeps its own look.</summary>
+    /// <summary>The name every saved cover design ends with (<c>Film.cover.json</c> beside <c>Film.muninn.json</c>).</summary>
+    public const string Suffix = ".cover.json";
+
+    /// <summary>Largest cover design read: a real one is a few kilobytes.</summary>
+    public const long MaxBytes = 1024 * 1024;
+
+    /// <summary>
+    /// Null when there is no path, no file, a file whose name does not end in <see cref="Suffix"/>, one over <see cref="MaxBytes"/>, or one that is not a
+    /// cover design (a JSON object with a <c>style</c> or a <c>hero</c>): the book then keeps its own look.
+    /// </summary>
     public static Loaded? Load(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path))
+        if (string.IsNullOrWhiteSpace(path) || !path.Trim().EndsWith(Suffix, StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
 
         try
         {
-            if (!File.Exists(path))
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > MaxBytes)
             {
                 return null;
             }
 
-            var design = Muninn.Core.Model.ProjectJson.Deserialize<Muninn.Core.Covers.CoverDesign>(File.ReadAllText(path));
+            var text = File.ReadAllText(path);
+            using (var doc = System.Text.Json.JsonDocument.Parse(text))
+            {
+                if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object || !doc.RootElement.EnumerateObject().Any(p => p.Name.Equals("style", StringComparison.OrdinalIgnoreCase) || p.Name.Equals("hero", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return null;
+                }
+            }
+
+            var design = Muninn.Core.Model.ProjectJson.Deserialize<Muninn.Core.Covers.CoverDesign>(text);
             if (design is null)
             {
                 return null;
