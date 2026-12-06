@@ -81,12 +81,12 @@ test.describe('erase objects', () => {
     test.skip((await quality.count()) === 0, 'the high quality model is not installed here');
     await quality.click();
     // The other journeys run in parallel and use the graphics card too: on an 8 GB card Stable Diffusion can find it full and the dialog says so
-    // («Se ha acabado la memoria…», as a person would see it). A person tries again once the card is free; so does the test, up to three times.
+    // («Se ha acabado la memoria…», as a person would see it). A person tries again («Reintentar») once the card is free; so does the test, up to three times.
     // Any other error fails at once instead of waiting out the timeout.
     const variants = page.getByTestId('erase-variants');
     const error = page.getByTestId('erase-error');
     for (let attempt = 1; ; attempt++) {
-      await page.getByTestId('erase-run').click();
+      await page.getByTestId(attempt === 1 ? 'erase-run' : 'erase-retry').click();
       await expect(page.getByTestId('erase-progress')).toContainText('calidad alta');
       await expect(variants.or(error)).toBeVisible({ timeout: 480000 });
       if (await variants.isVisible()) {

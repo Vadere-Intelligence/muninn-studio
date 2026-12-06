@@ -152,6 +152,8 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const touchedQuality = useRef(false);
   const running = useRef<CallHandle<unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // the last error came from the fill itself (not the selection): the person can run it again from the message
+  const [fillFailed, setFillFailed] = useState(false);
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
   const ticket = useRef(0);
@@ -295,6 +297,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     }
     setBusy('fill');
     setError(null);
+    setFillFailed(false);
     setFraction(0);
     try {
       if (quality === 'high' && info?.high) {
@@ -316,6 +319,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     } catch (e) {
       if (!isCancelled(e)) {
         setError(friendlyError(e));
+        setFillFailed(true);
       }
     } finally {
       running.current = null;
@@ -400,7 +404,18 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               {warning}
             </p>
           ) : null}
-          {error ? <p className="text-sm text-destructive" data-testid="erase-error">{error}</p> : null}
+          {error ? (
+            <div className="flex items-center gap-3">
+              <p className="text-sm text-destructive" data-testid="erase-error">
+                {error}
+              </p>
+              {fillFailed ? (
+                <Button className="h-9 shrink-0" variant="outline" onClick={() => void fill()} disabled={!hasSelection || busy !== null} data-testid="erase-retry">
+                  {t('common.retry')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {!pair ? (
             <div className="flex flex-wrap items-center gap-3">
