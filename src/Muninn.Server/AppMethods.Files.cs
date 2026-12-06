@@ -151,6 +151,12 @@ public sealed partial class AppMethods
                 return false;
             }
 
+            if (StartedAfter(process, owner.Since))
+            {
+                // the number was reused after a crash: a process that started after the lock was written cannot have written it
+                return false;
+            }
+
             if (!Muninn.Core.Platforms.Platform.IsLinux)
             {
                 // No /proc: a live process that is not ours is taken as the other instance.
@@ -161,6 +167,19 @@ public sealed partial class AppMethods
             return !File.Exists(cmdline) || File.ReadAllText(cmdline).Contains("muninn", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool StartedAfter(System.Diagnostics.Process process, DateTimeOffset since)
+    {
+        try
+        {
+            // a little slack for clocks and for the time between starting and writing the lock
+            return new DateTimeOffset(process.StartTime) > since + TimeSpan.FromSeconds(5);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
             return false;
         }
