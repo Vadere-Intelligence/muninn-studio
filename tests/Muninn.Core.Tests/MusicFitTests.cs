@@ -303,14 +303,13 @@ public class MusicFitTests
     [Theory]
     [InlineData(FitScopes.Both)]
     [InlineData(FitScopes.Transitions)]
-    public void HardCutsAndLockedTransitionsKeepTheirLengthOnEveryFit(string scope)
+    public void LockedHardCutsStayCutsOnEveryFit(string scope)
     {
         var song = Song("a", 300);
         var project = FitOn(WithSongSeconds(Generate(12, 0, Song("a", 120)), 100), scope);
         var film = project.Films[0];
         var visual = film.Tracks.Visual.ToList();
         visual[3] = visual[3] with { Transition = visual[3].Transition! with { Duration = 0, Locked = true } };
-        visual[5] = visual[5] with { Transition = visual[5].Transition! with { Duration = 1.2, Locked = true } };
         project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
 
         var current = project;
@@ -321,12 +320,35 @@ public class MusicFitTests
             current = Retimer.Retime(WithSongSeconds(current, seconds), Lookup(song));
             var fitted = current.Films[0].Tracks.Visual;
             Assert.Equal(0, fitted[3].Transition!.Duration);
-            Assert.Equal(1.2, fitted[5].Transition!.Duration, 2);
             if (scope == FitScopes.Both)
             {
                 Assert.Equal(seconds, TimelineResolver.TotalDuration(current.Films[0]), 1);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(FitScopes.Both)]
+    [InlineData(FitScopes.Transitions)]
+    public void ALockedTransitionStillScalesUnlessItsLengthWasTyped(string scope)
+    {
+        var song = Song("a", 300);
+        var first = Retimer.Retime(FitOn(WithSongSeconds(Generate(12, 0, Song("a", 120)), 100), scope), Lookup(song));
+        var film = first.Films[0];
+        var before = film.Tracks.Visual.Select(c => c.Transition?.Duration ?? 0).ToArray();
+
+        // a name picked by hand locks the transition but must not freeze its length
+        var picked = film.Tracks.Visual.ToList();
+        picked[4] = picked[4] with { Transition = picked[4].Transition! with { Name = "wipe-left", Locked = true } };
+        var longer = Retimer.Retime(WithSongSeconds(first with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = picked } } } }, 160), Lookup(song)).Films[0];
+        Assert.NotEqual(before[4], longer.Tracks.Visual[4].Transition!.Duration, 2);
+
+        // a typed length keeps its proportion: weight = typed / factor
+        var typed = film.Tracks.Visual.ToList();
+        typed[4] = typed[4] with { Transition = typed[4].Transition! with { Duration = 1.8, Locked = true } };
+        var refit = Retimer.Retime(first with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = typed } } } }, Lookup(song)).Films[0];
+        var t = refit.Tracks.Visual[4].Transition!;
+        Assert.Equal(1.8 / film.Timing.FitTransitionFactor!.Value, t.FitWeight!.Value, 2);
     }
 
     [Fact]

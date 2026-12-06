@@ -47,7 +47,7 @@ public static class MusicFit
     /// <param name="introHalf">Half of the opening slide's transition (it lies over the first clip and never scales).</param>
     /// <param name="available">Music length minus the lead.</param>
     /// <param name="fixedPart">Per clip, optional: seconds at the start of a scalable scene that never scale (the clip of a motion photo that goes on to hold the still). Its weight is then only the still part.</param>
-    /// <param name="fixedTransitions">Per transition, optional: true for one that never scales (a hard cut, or a length set by hand); its entry in <paramref name="transitionWeights"/> is its length.</param>
+    /// <param name="fixedTransitions">Per transition, optional: true for a hard cut, which never scales and stays 0.</param>
     public static Plan Solve(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> transitionWeights, double introHalf, double available, string scope, IReadOnlyList<double>? fixedPart = null, IReadOnlyList<bool>? fixedTransitions = null)
     {
         var n = weights.Count;

@@ -42,7 +42,7 @@ public static class Retimer
 
     /// <summary>
     /// What a fit depends on, as a short text: the timing settings (not the scope, which only says how the next fit is made), the playlist (files, start points, lengths, crossfade),
-    /// the lead, the scenes in order, and the lengths nothing but a person or a video edit sets (a hand-set scene or transition, a video, a motion photo that keeps its clip).
+    /// the lead, the scenes in order, and the lengths nothing but a person or a video edit sets (a hand-set scene, a hard cut, a video, a motion photo that keeps its clip).
     /// The lengths the fit itself decides (the photos and the transitions it scales) are left out, so the fit's own result matches. Stored in <see cref="Timing.FitStamp"/>.
     /// </summary>
     internal static string FitSignature(Film film, Timing timing)
@@ -72,7 +72,7 @@ public static class Retimer
                 text.Append(',').Append(clip.DurationLocked ? 'L' : 'F').Append(N(visible[i]));
             }
 
-            if (clip.Transition is { } transition && (transition.Locked || transition.Duration <= 0.001))
+            if (clip.Transition is { } transition && transition.Duration <= 0.001)
             {
                 text.Append(",t").Append(N(transition.Duration));
             }
@@ -472,22 +472,41 @@ public static class Retimer
                 : clips[i].FitWeight is > 0 ? clips[i].FitWeight!.Value : meanClip > 0 ? meanClip : Math.Max(0.1, visible[i] - fixedPart[i]);
         }
 
-        // A hard cut stays a hard cut and a transition fixed by hand keeps its length: a locked one (its length was typed, or carried over by the freeze-frame still),
-        // or one the fit already saw at 0 seconds (weight 0). Neither is scaled, and neither counts for the average weight of the others.
+        // A hard cut stays a hard cut: a locked transition of 0 seconds (the freeze-frame still makes them) or one the fit already saw at weight 0 is never scaled
+        // and does not count for the average weight of the others. A locked transition of some length scales like the others (Locked also means "the name was picked"),
+        // unless its length was typed since the last fit: it then takes typed / factor as its weight, as the clips do. Unlocked ones follow the normal path.
         var fixedTransition = new bool[Math.Max(0, n - 1)];
+        var typedWeight = new double?[Math.Max(0, n - 1)];
+        var previousFactor = timing.FitTransitionFactor is > 0 ? timing.FitTransitionFactor.Value : (double?)null;
         for (var k = 0; k < fixedTransition.Length; k++)
         {
-            fixedTransition[k] = clips[k].Transition is { } t0 && (t0.Locked || t0.FitWeight == 0);
+            if (clips[k].Transition is not { } t0)
+            {
+                continue;
+            }
+
+            fixedTransition[k] = t0.FitWeight == 0 || (t0.Locked && t0.Duration <= 0.001);
+            if (!fixedTransition[k] && t0.Locked)
+            {
+                if (t0.FitWeight is > 0 && previousFactor is { } factor0)
+                {
+                    typedWeight[k] = Math.Abs(t0.Duration - (t0.FitWeight.Value * factor0)) > 0.05 ? t0.Duration / factor0 : null;
+                }
+                else
+                {
+                    typedWeight[k] = t0.Duration;
+                }
+            }
         }
 
-        var knownTransitions = Enumerable.Range(0, Math.Max(0, n - 1)).Where(k => !fixedTransition[k] && clips[k].Transition?.FitWeight is > 0).Select(k => clips[k].Transition!.FitWeight!.Value).ToList();
+        var knownTransitions = Enumerable.Range(0, Math.Max(0, n - 1)).Where(k => !fixedTransition[k] && typedWeight[k] is null && clips[k].Transition?.FitWeight is > 0).Select(k => clips[k].Transition!.FitWeight!.Value).ToList();
         var meanTransition = established && knownTransitions.Count > 0 ? knownTransitions.Average() : 0;
         var fallback = Directing.Director.Round((style.TransitionSeconds.Min + style.TransitionSeconds.Max) / 2);
         var transitionWeights = new double[Math.Max(0, n - 1)];
         for (var k = 0; k < transitionWeights.Length; k++)
         {
             var t = clips[k].Transition;
-            transitionWeights[k] = fixedTransition[k] ? (t!.Locked ? t.Duration : 0) : t?.FitWeight is > 0 ? t.FitWeight.Value : meanTransition > 0 ? meanTransition : t is not null ? t.Duration : fallback;
+            transitionWeights[k] = fixedTransition[k] ? 0 : typedWeight[k] is { } typed ? typed : t?.FitWeight is > 0 ? t.FitWeight.Value : meanTransition > 0 ? meanTransition : t is not null ? t.Duration : fallback;
         }
 
         var introHalf = film.Intro is { Active: true } intro ? (intro.Transition?.Duration ?? 0) / 2 : 0;
