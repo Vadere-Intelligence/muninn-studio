@@ -19,6 +19,9 @@ public static class RetimeCommand
         var photoSeconds = new Option<string?>("--photo-seconds") { Description = "auto | seconds per photo (replaces films[].timing.photoSeconds)." };
         var transitionSeconds = new Option<string?>("--transition-seconds") { Description = "auto | seconds per transition, 0 = cut (replaces films[].timing.transitionSeconds)." };
         var noSnap = new Option<bool>("--no-snap-to-beat") { Description = "Do not nudge the cuts to the beat when the photo time is fixed." };
+        var fitMusic = new Option<bool>("--fit-music") { Description = "Fit to the music: make the film exactly as long as its music by scaling photos and transitions proportionally (videos never change). Stays on in the project (films[].timing.fitToMusic) so later edits keep it fitted." };
+        var noFitMusic = new Option<bool>("--no-fit-music") { Description = "Turn the fit to the music off (the times stay as they are)." };
+        var fitScope = new Option<string?>("--fit-scope") { Description = "What the fit scales: both (default) | photos | transitions." };
         var target = new Option<double?>("--target-duration") { Description = "Wanted film length in seconds (rebuilds the music to it)." };
         var beats = new Option<string[]>("--beats") { Description = "Beat analysis JSON per distinct song (order of first appearance). Default: ONNX beat analysis (cached).", AllowMultipleArgumentsPerToken = true };
         var aiCache = new Option<string?>("--ai-cache") { Description = "Analysis cache folder (default ~/.cache/photostory/analysis)." };
@@ -27,7 +30,7 @@ public static class RetimeCommand
 
         var cmd = new Command("retime", "Re-fit photo and transition times (films[].timing, locked clips and transitions) to the music, keeping everything else.");
         cmd.Arguments.Add(projectArg);
-        foreach (Option o in new Option[] { output, photoSeconds, transitionSeconds, noSnap, target, beats, aiCache, cpu, noAi })
+        foreach (Option o in new Option[] { output, photoSeconds, transitionSeconds, noSnap, fitMusic, noFitMusic, fitScope, target, beats, aiCache, cpu, noAi })
         {
             cmd.Options.Add(o);
         }
@@ -36,7 +39,20 @@ public static class RetimeCommand
         {
             var path = parse.GetValue(projectArg)!;
             var project = Project.Load(path);
-            var overrides = parse.GetValue(photoSeconds) is not null || parse.GetValue(transitionSeconds) is not null || parse.GetValue(noSnap);
+            var fitScopeValue = parse.GetValue(fitScope);
+            if (fitScopeValue is not null && !new[] { FitScopes.Both, FitScopes.Photos, FitScopes.Transitions }.Contains(fitScopeValue.Trim().ToLowerInvariant()))
+            {
+                Console.Error.WriteLine($"--fit-scope must be {FitScopes.Both}, {FitScopes.Photos} or {FitScopes.Transitions}.");
+                return 2;
+            }
+
+            if (parse.GetValue(fitMusic) && parse.GetValue(noFitMusic))
+            {
+                Console.Error.WriteLine("--fit-music and --no-fit-music cannot be used together.");
+                return 2;
+            }
+
+            var overrides = parse.GetValue(photoSeconds) is not null || parse.GetValue(transitionSeconds) is not null || parse.GetValue(noSnap) || parse.GetValue(fitMusic) || parse.GetValue(noFitMusic) || fitScopeValue is not null;
             Timing? timing = null;
             if (overrides)
             {
@@ -46,6 +62,8 @@ public static class RetimeCommand
                     PhotoSeconds = parse.GetValue(photoSeconds) is { } p ? TimeSetting.Parse(p) : current.PhotoSeconds,
                     TransitionSeconds = parse.GetValue(transitionSeconds) is { } t ? TimeSetting.Parse(t) : current.TransitionSeconds,
                     SnapToBeat = parse.GetValue(noSnap) ? false : current.SnapToBeat,
+                    FitToMusic = parse.GetValue(fitMusic) ? true : parse.GetValue(noFitMusic) ? false : current.FitToMusic,
+                    FitScope = fitScopeValue is not null ? FitScopes.Normalize(fitScopeValue) : current.FitScope,
                 };
             }
 
@@ -92,6 +110,12 @@ public static class RetimeCommand
                 var photoTimes = visual.Select((c, i) => (c, i)).Where(x => x.c.Kind == ClipKind.Photo && !x.c.DurationLocked).Select(x => visible[x.i]).ToList();
                 var average = photoTimes.Count > 0 ? photoTimes.Average() : 0;
                 var transitions = visual.Where(c => c.Transition is not null).Select(c => c.Transition!.Duration).ToList();
+                if (film.Timing.FitToMusic)
+                {
+                    var report = MusicFit.Report(film);
+                    Console.WriteLine($"{film.Id}: fit to the music ({report.Scope}): film {report.FilmSeconds:F2} s, music {report.MusicSeconds:F2} s, difference {report.Miss:+0.00;-0.00;0.00} s{(report.Problem == MusicFit.Problem.None ? string.Empty : $" ({report.Problem})")}");
+                }
+
                 Console.WriteLine($"{film.Id}: {visual.Count} clips, {TimelineResolver.TotalDuration(film):F1} s; photos {photos.Count} (average {average:F2} s); transitions average {(transitions.Count > 0 ? transitions.Average() : 0):F2} s; timing photoSeconds={film.Timing.PhotoSeconds}, transitionSeconds={film.Timing.TransitionSeconds}, snapToBeat={film.Timing.SnapToBeat}");
             }
 

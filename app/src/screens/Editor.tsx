@@ -16,6 +16,7 @@ import { CombinedLane } from '@/components/CombinedLane';
 import { FullOverlay } from '@/components/FullOverlay';
 import { MissingBanner } from '@/components/MissingBanner';
 import { Inspector } from '@/components/Inspector';
+import { FitToMusic } from '@/components/FitToMusic';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
 import { ShortcutsSheet } from '@/components/ShortcutsSheet';
@@ -1660,6 +1661,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   <span className="shrink-0 text-sm tabular text-muted-foreground">
                     <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
                   </span>
+                  <FitToMusic session={session} onAddSongs={() => void addSongs()} />
                   {inlineSuggestion ? inlineOffer : <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">{chapter ? t('editor.scrubber.chapter', { title: chapter }) : ''}</p>}
                   <MuteButton muted={muted} onClick={toggleMuted} />
                   <ModeToggle mode={mode} onChange={setMode} />
@@ -1697,7 +1699,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               <div />
               <div className="flex h-8 items-center justify-between gap-3">
                 {inlineSuggestion ? inlineOffer : <p className="min-w-0 truncate text-xs text-muted-foreground" aria-live="off">{chapter ? t('editor.scrubber.chapter', { title: chapter }) : ''}</p>}
-                <ModeToggle mode={mode} onChange={setMode} />
+                <div className="flex shrink-0 items-center gap-2">
+                  <FitToMusic session={session} onAddSongs={() => void addSongs()} />
+                  <ModeToggle mode={mode} onChange={setMode} />
+                </div>
               </div>
               <div className="flex h-10 items-center gap-2">
                 <Tip label={playing ? t('common.pause') : t('common.play')} shortcut={t('editor.shortcuts.playKeys')}>

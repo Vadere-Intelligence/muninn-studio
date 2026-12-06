@@ -16,9 +16,12 @@ export interface UpdateOptions {
   style?: string;
   /** Film theme to apply first (`none` takes the current one off). */
   theme?: string;
+  /** Fit the film to its music once, even when the fit mode is off («Ajustar a la música»). */
+  fitNow?: boolean;
 }
 
-export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing };
+/** `fitNow` on a retime: the same one-off fit as in `UpdateOptions`. */
+export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing; fitNow?: boolean };
 
 export function hasOptions(options: UpdateOptions | undefined): boolean {
   return !!options && Object.values(options).some((v) => v !== undefined);
@@ -36,7 +39,7 @@ export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
     return a;
   }
   if (a.kind === 'retime' && b.kind === 'retime') {
-    return b;
+    return a.fitNow || b.fitNow ? { ...b, fitNow: true } : b;
   }
   const oa = a.kind === 'update' ? (a.options ?? {}) : {};
   const ob = b.kind === 'update' ? (b.options ?? {}) : {};
@@ -53,6 +56,9 @@ export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
   last('shuffleTransitions');
   last('style');
   last('theme');
+  if ((a.kind === 'retime' ? a.fitNow : oa.fitNow) || (b.kind === 'retime' ? b.fitNow : ob.fitNow)) {
+    options.fitNow = true;
+  }
   return hasOptions(options) ? { kind: 'update', options } : { kind: 'update' };
 }
 
@@ -340,7 +346,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         const handle =
           step.kind === 'update'
             ? rpc<EditReply>('project.update', { project: next, includePlan: false, ...(step.options ?? {}) })
-            : rpc<EditReply>('project.retime', { project: next, timing: step.timing, includePlan: false });
+            : rpc<EditReply>('project.retime', { project: next, timing: step.timing, includePlan: false, ...(step.fitNow ? { fitNow: true } : {}) });
         running.current = handle;
         project = (await handle.promise).project;
         if (mine !== sequence.current) {

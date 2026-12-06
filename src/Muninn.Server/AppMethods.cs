@@ -36,7 +36,7 @@ public sealed record ListParams(string Folder);
 
 public sealed record SaveParams(string Path, Project Project);
 
-public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true);
+public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true, bool FitNow = false);
 
 public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
 
@@ -325,7 +325,7 @@ public sealed partial class AppMethods
     private async Task<object?> Retime(RpcContext ctx)
     {
         var p = ctx.Get<RetimeParams>();
-        var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation).ConfigureAwait(false);
+        var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
         return Reply(AutoText.Refresh(project), p.IncludePlan);
     }
 

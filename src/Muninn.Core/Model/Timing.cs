@@ -90,6 +90,40 @@ public sealed record Timing
     /// <summary>"auto" (style and tempo) or fixed seconds (0 = hard cut), never more than half of the shorter adjacent clip.</summary>
     public TimeSetting TransitionSeconds { get; init; } = TimeSetting.Auto;
 
+    /// <summary>
+    /// «Ajustar a la música»: while on, the film is exactly as long as its music (the playlist as played) and the pictures follow the music
+    /// (the music is never trimmed to the pictures). Every edit is fitted again from the clips' <c>fitWeight</c>s. Off: the times stay as they are.
+    /// </summary>
+    public bool FitToMusic { get; init; }
+
+    /// <summary>What the fit stretches or shrinks: <c>both</c> (photos and transitions, default), <c>photos</c> or <c>transitions</c>. Videos never change.</summary>
+    public string FitScope { get; init; } = FitScopes.Both;
+
+    /// <summary>Factor the fit last applied to the photos (visible seconds = <c>fitWeight</c> x factor). Used to turn a time typed by hand back into a weight. Null when the fit is off.</summary>
+    public double? FitFactor { get; init; }
+
+    /// <summary>Factor the fit last applied to the transitions. Null when the fit is off.</summary>
+    public double? FitTransitionFactor { get; init; }
+
     [JsonIgnore]
     public double? FixedPhoto => PhotoSeconds.Seconds is { } s && s > 0 ? s : null;
+}
+
+/// <summary>Values of <see cref="Timing.FitScope"/>.</summary>
+public static class FitScopes
+{
+    public const string Both = "both";
+    public const string Photos = "photos";
+    public const string Transitions = "transitions";
+
+    /// <summary>Unknown or empty values fall back to <see cref="Both"/>.</summary>
+    public static string Normalize(string? scope)
+    {
+        return scope?.Trim().ToLowerInvariant() switch
+        {
+            Photos => Photos,
+            Transitions => Transitions,
+            _ => Both,
+        };
+    }
 }

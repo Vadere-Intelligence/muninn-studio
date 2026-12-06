@@ -4,10 +4,19 @@ export type { CollageSpec, Look, MapSpec, OverlayItem, TextItem };
 
 export type TimeSetting = 'auto' | number;
 
+/** What «Ajustar a la música» stretches or shrinks: videos never change. */
+export type FitScope = 'both' | 'photos' | 'transitions';
+
 export interface Timing {
   photoSeconds: TimeSetting;
   snapToBeat: boolean;
   transitionSeconds: TimeSetting;
+  /** Fit to the music: the film is exactly as long as its music while this is on (the music is never trimmed to the pictures). */
+  fitToMusic?: boolean;
+  fitScope?: FitScope;
+  /** Written by the engine: the factor last applied to the photos / transitions. */
+  fitFactor?: number | null;
+  fitTransitionFactor?: number | null;
 }
 
 export interface Rect {
@@ -39,6 +48,8 @@ export interface Transition {
   duration: number;
   params?: Record<string, unknown>;
   locked?: boolean;
+  /** Fit to the music: base length of the transition (written by the engine). */
+  fitWeight?: number | null;
 }
 
 export interface VideoEdit {
@@ -151,6 +162,8 @@ export interface Clip {
   freeze?: boolean;
   locked?: boolean;
   durationLocked?: boolean;
+  /** Fit to the music: base visible seconds of the scene; its time is this times the film's factor (written by the engine, never for videos). */
+  fitWeight?: number | null;
   why?: string[];
   /** Map clips only. */
   map?: MapSpec | null;

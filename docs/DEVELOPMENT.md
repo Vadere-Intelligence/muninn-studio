@@ -128,7 +128,7 @@ By default the director fits everything to the music (`auto`: cuts on downbeats,
 ./muninn auto ... --photo-seconds 4 --transition-seconds 1.5     # every photo ~4 s, every transition 1.5 s
 ./muninn auto ... --photo-seconds 4 --no-snap-to-beat            # exact 4 s, cuts not nudged to the beat
 ./muninn auto ... --transition-seconds 0                         # hard cuts
-./muninn retime out/p.json [--photo-seconds auto|N] [--transition-seconds auto|N] [--target-duration S] --out out/p2.json
+./muninn retime out/p.json [--photo-seconds auto|N] [--transition-seconds auto|N] [--target-duration S] [--fit-music [--fit-scope both|photos|transitions]] [--no-fit-music] --out out/p2.json
 ```
 
 * `films[].timing` in the project JSON: `{ "photoSeconds": "auto" | 4, "snapToBeat": true, "transitionSeconds": "auto" | 1.2 }`. `muninn auto` writes it; a UI edits it and calls `muninn retime`.
@@ -136,6 +136,7 @@ By default the director fits everything to the music (`auto`: cuts on downbeats,
 * `--min-photo-seconds` only applies to `auto` (density); with a fixed time the fixed time is the density.
 * **Fixed transition time** (0 = cut) applies to all transitions, clamped to half of the shorter neighbouring clip.
 * **Per clip**: `"durationLocked": true` on a clip keeps its `duration` (the visible time is `duration` minus half of each adjacent transition); `"transition": { "locked": true }` keeps name, params and length (still clamped to half of the shorter neighbour). Both survive `--lock-from previous.json` and `retime`; the other clips are scaled to take the rest of the music and their cuts go back to the beat. Clip `locked` (framing) is independent.
+* `--fit-music` (`films[].timing.fitToMusic`) makes the film exactly as long as its music by scaling photos and / or transitions in proportion, never videos; see «Fit to the music» in `docs/APP_API.md`.
 * `muninn render` renders durations as written and warns when film and music lengths differ by more than 1 s: run `muninn retime` after editing `timing` or locks. `retime` keeps clips, order, framing and transition names; songs trimmed away by an earlier fixed run do not come back (re-run `auto`).
 
 ### Blu-ray disc
