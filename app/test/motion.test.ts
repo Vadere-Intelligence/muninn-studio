@@ -5,6 +5,7 @@ import {
   isMotionPhoto,
   minVisibleSeconds,
   motionModeOf,
+  motionStillReason,
   setFilmMotionMode,
   setMotionMode,
   setMotionSound,
@@ -54,6 +55,30 @@ describe('motion photos', () => {
     expect(motionModeOf(film(setFilmMotionMode(p, 'motion-still')), a)).toBe('motion-still');
     expect(motionModeOf(film(setFilmMotionMode(p, 'motion-still')), b)).toBe('motion');
     expect(motionModeOf(film(setFilmMotionMode(p, 'motion')), c)).toBe('still');
+  });
+
+  it('a photo with edits that only live on the still frame stays a still', () => {
+    const p = setFilmMotionMode(project([photo('a', spec({ mode: 'motion' }))]), 'motion');
+    const base = film(p).tracks.visual[0] as Clip;
+    expect(motionStillReason(base)).toBeNull();
+    expect(motionModeOf(film(p), base)).toBe('motion');
+    const face = { enabled: true, style: 'blur', strength: 1, margin: 0.3, scope: 'all', people: [], removed: [], manual: [] } as unknown as Clip['faceBlur'];
+    const cases: [string, Partial<Clip>][] = [
+      ['faceBlur', { faceBlur: face }],
+      ['erase', { look: { erase: [{ id: 'e', maskWidth: 4, maskHeight: 4, mask: '1,2' }] } }],
+      ['spots', { look: { spots: [{ id: 's', kind: 'heal', points: [{ x: 0.5, y: 0.5 }], radius: 0.01 }] } }],
+      ['portrait', { look: { portrait: { enabled: true } } }],
+      ['backgroundBlur', { look: { backgroundBlur: { enabled: true } } }],
+      ['aiMask', { look: { masks: [{ id: 'm', kind: 'subject', raster: { width: 2, height: 2, data: 'AAAA' } }] } }],
+    ];
+    for (const [reason, extra] of cases) {
+      const clip = { ...base, ...extra } as Clip;
+      expect(motionStillReason(clip)).toBe(reason);
+      expect(motionModeOf(film(p), clip)).toBe('still');
+    }
+    // switched off or empty edits do not count
+    const off = { ...base, faceBlur: { ...face!, enabled: false }, look: { erase: [{ id: 'e', enabled: false, maskWidth: 4, maskHeight: 4, mask: '1,2' }], portrait: { enabled: false } } } as Clip;
+    expect(motionStillReason(off)).toBeNull();
   });
 
   it('a scene can go back to following the film', () => {

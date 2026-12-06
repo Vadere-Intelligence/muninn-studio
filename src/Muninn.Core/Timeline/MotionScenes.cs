@@ -1,3 +1,4 @@
+using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 
@@ -27,10 +28,66 @@ public static class MotionScenes
     /// <summary>The part of the clip that plays: where it starts, how long it is, and the blend into the still (0 when the scene is the clip alone).</summary>
     public sealed record Window(double Start, double Seconds, double Blend);
 
-    /// <summary>How the scene shows its motion: <c>still</c> for a plain photo, a photo without a clip, or when the person chose so.</summary>
-    public static string ModeOf(Film film, Clip clip)
+    /// <summary>Why a photo cannot play its clip (see <see cref="StillReason"/>).</summary>
+    public static class StillReasons
+    {
+        public const string FaceBlur = "faceBlur";
+        public const string Erase = "erase";
+        public const string Spots = "spots";
+        public const string Portrait = "portrait";
+        public const string BackgroundBlur = "backgroundBlur";
+        public const string AiMask = "aiMask";
+    }
+
+    /// <summary>
+    /// What keeps a photo with a clip a still, or null when it can play the clip. Hidden faces, removed objects, healed spots and retouched portraits are made on the
+    /// still frame and the blur of the background and the AI selections are rasters of it; the clip is the raw video and cannot carry them, and a hidden face must never
+    /// show. So a photo with any of them stays a still, in the preview, the export and the plan (the inspector says why; <c>app/src/lib/motion.ts</c> mirrors this).
+    /// </summary>
+    public static string? StillReason(Clip clip)
     {
         if (clip.Kind != ClipKind.Photo || clip.Motion is null)
+        {
+            return null;
+        }
+
+        if (clip.FaceBlur is { Enabled: true })
+        {
+            return StillReasons.FaceBlur;
+        }
+
+        if (ErasePolicy.Wants(clip))
+        {
+            return StillReasons.Erase;
+        }
+
+        if (RetouchPolicy.WantsSpots(clip))
+        {
+            return StillReasons.Spots;
+        }
+
+        if (RetouchPolicy.WantsPortrait(clip))
+        {
+            return StillReasons.Portrait;
+        }
+
+        if (clip.Look?.BackgroundBlur is { Enabled: true })
+        {
+            return StillReasons.BackgroundBlur;
+        }
+
+        if (clip.Look?.Masks?.Any(m => m.Enabled != false && m.Raster is not null) == true)
+        {
+            return StillReasons.AiMask;
+        }
+
+        return null;
+    }
+
+    /// <summary>How the scene shows its motion: <c>still</c> for a plain photo, a photo without a clip, a photo with edits the clip cannot carry (<see cref="StillReason"/>), or when the person chose so.</summary>
+    public static string ModeOf(Film film, Clip clip)
+    {
+        if (clip.Kind != ClipKind.Photo || clip.Motion is null || StillReason(clip) is not null)
         {
             return MotionModes.Still;
         }

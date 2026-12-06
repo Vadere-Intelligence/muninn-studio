@@ -7,7 +7,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { useT } from '@/lib/i18n';
-import { isMotionPhoto, minVisibleSeconds, motionModeOf, setMotionMode, setMotionSound, setMotionStabilize } from '@/lib/motion';
+import { isMotionPhoto, minVisibleSeconds, motionModeOf, motionStillReason, type MotionStillReason, setMotionMode, setMotionSound, setMotionStabilize } from '@/lib/motion';
 import type { Session } from '@/lib/session';
 import type { Clip, Film, MotionMode } from '@/lib/types';
 import type { TKey } from '@/locales';
@@ -16,6 +16,15 @@ export const MOTION_LABEL: Record<MotionMode, TKey> = {
   still: 'inspector.motion.still',
   motion: 'inspector.motion.motion',
   'motion-still': 'inspector.motion.motionStill',
+};
+
+export const MOTION_BLOCKED: Record<MotionStillReason, TKey> = {
+  faceBlur: 'inspector.motion.blocked.faceBlur',
+  erase: 'inspector.motion.blocked.erase',
+  spots: 'inspector.motion.blocked.spots',
+  portrait: 'inspector.motion.blocked.portrait',
+  backgroundBlur: 'inspector.motion.blocked.backgroundBlur',
+  aiMask: 'inspector.motion.blocked.aiMask',
 };
 
 function Switchy({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }): React.JSX.Element {
@@ -50,6 +59,7 @@ export function MotionSection({ session, film, clips }: { session: Session; film
   const stabilised = playing.length > 0 && playing.every((c) => c.motion?.stabilize);
   const atLeast = Math.max(0, ...playing.map((c) => minVisibleSeconds(film, c)));
   const edit = session.edit;
+  const blocked = [...new Set(motion.map(motionStillReason).filter((r): r is MotionStillReason => r !== null))];
 
   return (
     <Section title={t('inspector.motion.title')} hint={t('inspector.motion.hint')}>
@@ -78,6 +88,11 @@ export function MotionSection({ session, film, clips }: { session: Session; film
           </Button>
         )}
       </div>
+      {blocked.length > 0 ? (
+        <p className="text-xs text-muted-foreground" role="note">
+          {t('inspector.motion.blocked', { reasons: blocked.map((r) => t(MOTION_BLOCKED[r])).join(', '), count: motion.filter((c) => motionStillReason(c) !== null).length })}
+        </p>
+      ) : null}
       {playing.length > 0 ? (
         <>
           <p className="text-xs text-muted-foreground">{t('inspector.motion.atLeast', { value: f.number(atLeast, 1) })}</p>

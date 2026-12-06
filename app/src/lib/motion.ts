@@ -20,9 +20,50 @@ function normalise(mode: string | null | undefined): MotionMode {
   return mode === 'motion' || mode === 'motion-still' ? mode : 'still';
 }
 
-/** What the scene really does: its own choice, else the film's, else a still. Always a still for a photo without a clip. */
-export function motionModeOf(film: Film, clip: Clip): MotionMode {
+/** Why a photo cannot play its clip: the edit that only lives on the still frame (mirror of `MotionScenes.StillReason`). */
+export type MotionStillReason = 'faceBlur' | 'erase' | 'spots' | 'portrait' | 'backgroundBlur' | 'aiMask';
+
+function unit(value: number | null | undefined, fallback: number): number {
+  return Math.min(1, Math.max(0, value ?? fallback));
+}
+
+/**
+ * What keeps a photo with a clip a still, or null. Hidden faces, removed objects, healed spots and retouched portraits are made on the still frame and the
+ * blur of the background and the AI selections are rasters of it; the clip is the raw video and cannot carry them, and a hidden face must never show.
+ */
+export function motionStillReason(clip: Clip): MotionStillReason | null {
   if (!isMotionPhoto(clip)) {
+    return null;
+  }
+  const look = clip.look;
+  if (clip.faceBlur?.enabled) {
+    return 'faceBlur';
+  }
+  if (look?.erase?.some((o) => o.enabled !== false && o.maskWidth > 0 && o.maskHeight > 0 && o.mask.length > 0)) {
+    return 'erase';
+  }
+  if (look?.spots?.some((o) => o.enabled !== false && o.points.length > 0 && o.radius > 0 && (o.kind === 'heal' || (o.kind === 'clone' && !!o.source)))) {
+    return 'spots';
+  }
+  const portrait = look?.portrait;
+  if (portrait?.enabled === true) {
+    const master = unit(portrait.amount, 0.6);
+    if (master * (unit(portrait.skin, 1) + unit(portrait.eyes, 1) + unit(portrait.teeth, 1)) > 0.001) {
+      return 'portrait';
+    }
+  }
+  if (look?.backgroundBlur?.enabled === true) {
+    return 'backgroundBlur';
+  }
+  if (look?.masks?.some((m) => m.enabled !== false && !!m.raster)) {
+    return 'aiMask';
+  }
+  return null;
+}
+
+/** What the scene really does: its own choice, else the film's, else a still. Always a still for a photo without a clip or with edits the clip cannot carry. */
+export function motionModeOf(film: Film, clip: Clip): MotionMode {
+  if (!isMotionPhoto(clip) || motionStillReason(clip) !== null) {
     return 'still';
   }
   return normalise(clip.motion?.mode ?? film.motionPhotos);

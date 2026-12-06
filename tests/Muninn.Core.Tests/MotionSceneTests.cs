@@ -51,6 +51,49 @@ public sealed class MotionSceneTests : IDisposable
         return TimelineResolver.Resolve(film, Output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight), extra);
     }
 
+    // ---- edits that only live on the still frame ----
+
+    public static IEnumerable<object[]> StillOnlyEdits()
+    {
+        yield return new object[] { MotionScenes.StillReasons.FaceBlur, (Func<Clip, Clip>)(c => c with { FaceBlur = new FaceBlurSpec { Enabled = true } }) };
+        yield return new object[] { MotionScenes.StillReasons.Erase, (Func<Clip, Clip>)(c => c with { Look = new Look { Erase = new List<EraseOp> { new() { Id = "e", MaskWidth = 4, MaskHeight = 4, Mask = "1,2" } } } }) };
+        yield return new object[] { MotionScenes.StillReasons.Spots, (Func<Clip, Clip>)(c => c with { Look = new Look { Spots = new List<SpotOp> { new() { Id = "s", Kind = "heal", Points = [new CurvePoint(0.5, 0.5)] } } } }) };
+        yield return new object[] { MotionScenes.StillReasons.Portrait, (Func<Clip, Clip>)(c => c with { Look = new Look { Portrait = new PortraitRetouch { Enabled = true } } }) };
+        yield return new object[] { MotionScenes.StillReasons.BackgroundBlur, (Func<Clip, Clip>)(c => c with { Look = new Look { BackgroundBlur = new BackgroundBlur { Enabled = true } } }) };
+        yield return new object[] { MotionScenes.StillReasons.AiMask, (Func<Clip, Clip>)(c => c with { Look = new Look { Masks = new List<LocalMask> { new() { Id = "m", Kind = "subject", Raster = new MaskRaster(2, 2, "AAAA") } } } }) };
+    }
+
+    [Theory]
+    [MemberData(nameof(StillOnlyEdits))]
+    public void APhotoWithAnEditTheClipCannotCarryStaysAStillEverywhere(string reason, Func<Clip, Clip> edit)
+    {
+        var plain = Photo("a", 5, Spec(3, 2.0, MotionModes.Motion));
+        var film = FilmOf(MotionModes.MotionStill, plain);
+        Assert.Null(MotionScenes.StillReason(plain));
+        Assert.NotNull(MotionScenes.TimingFor(film, plain, 125, 25));
+
+        var edited = edit(plain);
+        var editedFilm = FilmOf(MotionModes.MotionStill, edited);
+        Assert.Equal(reason, MotionScenes.StillReason(edited));
+        Assert.Equal(MotionModes.Still, MotionScenes.ModeOf(editedFilm, edited));
+        Assert.Null(MotionScenes.TimingFor(editedFilm, edited, 125, 25));
+        Assert.False(MotionScenes.IsRigid(editedFilm, edited));
+        Assert.Equal(0, MotionScenes.MinVisible(editedFilm, edited));
+        Assert.Null(Plan(editedFilm, _ => new ResolvedAsset("/cache/motion/x.mp4", 1440, 1080)).Clips.Single(c => c.Intro is null).Motion);
+    }
+
+    [Fact]
+    public void SwitchedOffEditsDoNotKeepTheClipFromPlaying()
+    {
+        var clip = Photo("a", 5, Spec(3, 2.0, MotionModes.Motion)) with
+        {
+            FaceBlur = new FaceBlurSpec { Enabled = false },
+            Look = new Look { Erase = new List<EraseOp> { new() { Id = "e", Enabled = false, MaskWidth = 4, MaskHeight = 4, Mask = "1,2" } }, Portrait = new PortraitRetouch { Enabled = false } },
+        };
+        Assert.Null(MotionScenes.StillReason(clip));
+        Assert.NotNull(MotionScenes.TimingFor(FilmOf(null, clip), clip, 125, 25));
+    }
+
     // ---- the part of the clip that plays ----
 
     [Fact]
