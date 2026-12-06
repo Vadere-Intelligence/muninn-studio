@@ -191,8 +191,9 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
               {trimmable ? null : <p className="text-xs text-muted-foreground">{t('highlights.unavailable')}</p>}
               <div className="sticky bottom-0 -mx-1 bg-surface px-1 pb-1 pt-1.5">
                 <Button
-                  variant="primary"
-                  className="w-full disabled:bg-raised disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none disabled:ring-1 disabled:ring-border"
+                  // a disabled primary button fades to a pale accent with faint text; the plain secondary look reads better until it can be pressed
+                  variant={busy || reply.segments.length === 0 || !trimmable ? 'secondary' : 'primary'}
+                  className="w-full disabled:text-muted-foreground disabled:opacity-100 disabled:ring-1 disabled:ring-border"
                   onClick={apply}
                   disabled={busy || reply.segments.length === 0 || !trimmable}
                   data-testid="best-moments-apply"
