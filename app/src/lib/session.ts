@@ -147,7 +147,6 @@ export async function flushPresent(dirty: { current: boolean }, save: () => Prom
   return !dirty.current;
 }
 
-/** Saves the project open in the editor (if any) as it is now. True when there is nothing left unsaved. */
 /** Wraps an action of the session so that it does nothing once the editor is gone (a late answer must never edit or save a project nobody has open). */
 export function whenOpen<A extends unknown[]>(closed: { current: boolean }, action: (...args: A) => void): (...args: A) => void {
   return (...args: A) => {
@@ -157,6 +156,7 @@ export function whenOpen<A extends unknown[]>(closed: { current: boolean }, acti
   };
 }
 
+/** Saves the project open in the editor (if any) as it is now. True when there is nothing left unsaved. */
 export function flushEditor(): Promise<boolean> {
   return openEditorFlush ? openEditorFlush() : Promise.resolve(true);
 }
