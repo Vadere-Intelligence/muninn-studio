@@ -89,6 +89,8 @@ export const RPC_METHODS = [
   'videoErase.select',
   'videoErase.propagate',
   'videoErase.run',
+  'videoErase.status',
+  'videoErase.cleanup',
   'sound.separateInfo',
   'sound.separate',
   'overlay.stickers',

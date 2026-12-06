@@ -125,5 +125,7 @@
   "core.theme.viaje.blurb": "Ritmo ágil, mapa y rótulos de lugar.",
   "core.theme.viaje.closing": "Fin",
   "core.theme.viaje.name": "Viaje",
+  "core.videoErase.missing": "El borrado de objetos de «{file}» ya no tiene resultado (se vació la caché o cambió el archivo o los ajustes). Abre el clip, ve a Borrar objetos y vuelve a ejecutarlo antes de exportar.",
+  "core.videoErase.outOfDate": "El borrado de objetos de «{file}» se hizo para otro tramo distinto del que muestra el clip ahora (se alargó, se ralentizó o se movió). Abre el clip, ve a Borrar objetos y vuelve a ejecutarlo antes de exportar.",
   "core.voiceover.label": "Voz en off"
 }

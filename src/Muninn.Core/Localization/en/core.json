@@ -125,5 +125,7 @@
   "core.theme.viaje.blurb": "Brisk pace, a map and place titles.",
   "core.theme.viaje.closing": "The End",
   "core.theme.viaje.name": "Travel",
+  "core.videoErase.missing": "The object removal of \"{file}\" has no result any more (the cache was cleared, or the file or settings changed). Open the clip, go to Remove objects and run it again before exporting.",
+  "core.videoErase.outOfDate": "The object removal of \"{file}\" was made for a different stretch than the clip shows now (it was lengthened, slowed down or moved). Open the clip, go to Remove objects and run it again before exporting.",
   "core.voiceover.label": "Voice-over"
 }

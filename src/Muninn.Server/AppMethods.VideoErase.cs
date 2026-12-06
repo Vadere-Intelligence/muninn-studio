@@ -17,6 +17,9 @@ public sealed record VideoEraseTrackParams(string Source, VideoEraseOp Op, int? 
 /// <param name="Removals">All the removals of the clip; the ones that are switched on are filled together.</param>
 public sealed record VideoEraseRunParams(string Source, List<VideoEraseOp> Removals);
 
+/// <param name="Clip">The clip as it is in the film now (its source, in point, length, speed and removals).</param>
+public sealed record VideoEraseStatusParams(Clip Clip);
+
 /// <summary>Methods of "Borrar objetos del vídeo": the optional ProPainter pack, marking an object on a frame, following it and filling the hole (docs/APP_API.md).</summary>
 public sealed partial class AppMethods
 {
@@ -29,6 +32,34 @@ public sealed partial class AppMethods
         rpc.Register("videoErase.select", VideoEraseSelect);
         rpc.Register("videoErase.propagate", VideoEraseTrack);
         rpc.Register("videoErase.run", VideoEraseRun);
+        rpc.Register("videoErase.status", VideoEraseStatus);
+        rpc.Register("videoErase.cleanup", VideoEraseCleanup);
+    }
+
+    /// <summary><c>{ state }</c> for a clip with removals: <c>none</c> (nothing switched on), <c>ready</c>, <c>missing</c> (never run, or the cache no longer has the result) or <c>outOfDate</c> (the clip now shows a stretch the result does not cover). The preview marks the last two and the export stops on them.</summary>
+    private Task<object?> VideoEraseStatus(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoEraseStatusParams>();
+        var state = VideoEraseResult.StateOf(p.Clip, _cacheDir);
+        return Task.FromResult<object?>(new { state = state switch { VideoEraseState.Ready => "ready", VideoEraseState.Missing => "missing", VideoEraseState.OutOfDate => "outOfDate", _ => "none" } });
+    }
+
+    /// <summary>Deletes the temporary frames of removals that were followed but never filled (the dialog was closed). Skipped while a job is running.</summary>
+    private async Task<object?> VideoEraseCleanup(RpcContext ctx)
+    {
+        if (await VideoEraseGate.WaitAsync(0, ctx.Cancellation).ConfigureAwait(false))
+        {
+            try
+            {
+                await Task.Run(() => VideoEraser.SweepOrphans(_cacheDir), ctx.Cancellation).ConfigureAwait(false);
+            }
+            finally
+            {
+                VideoEraseGate.Release();
+            }
+        }
+
+        return new { ok = true };
     }
 
     /// <summary><c>{ pack, select, device, licence, cached? }</c>: whether the ProPainter pack and SAM 2 are installed, the device PyTorch uses  and the licence line to show.</summary>
@@ -42,6 +73,7 @@ public sealed partial class AppMethods
             device = pack ? VideoErasePack.CachedDevice() : null,
             licence = VideoErasePack.LicenceNote,
             workWidth = VideoEraseSettings.WorkWidth,
+            maxSeconds = VideoEraseSettings.MaxSeconds,
             largeCoverage = VideoEraseSettings.LargeCoverage,
         });
     }
@@ -120,6 +152,8 @@ public sealed partial class AppMethods
         await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
         try
         {
+            // A new follow replaces the previous one: its frames are no use any more (nothing else runs while the gate is held).
+            VideoEraser.SweepOrphans(_cacheDir, VideoEraseResult.Key(p.Source, ops));
             masks = await Task.Run(() => VideoEraserInstance.Value.TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
         }
         finally

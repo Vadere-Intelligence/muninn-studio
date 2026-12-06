@@ -8,6 +8,27 @@ namespace Muninn.Core.Media;
 /// <summary>A cleaned copy of part of a clip's source (objects removed): read it instead of the original, starting <see cref="Offset"/> seconds later than the clip's in point.</summary>
 public sealed record ErasedSource(string File, double Offset, string Key);
 
+/// <summary>What there is for the removals of a clip: nothing to do, a usable result, no result at all, or one that no longer covers what the clip shows.</summary>
+public enum VideoEraseState
+{
+    None,
+    Ready,
+    Missing,
+    OutOfDate,
+}
+
+/// <summary>The removals of a clip are switched on but their result is not there (or no longer fits), so the film would show the object. Never swallowed: the export stops.</summary>
+public sealed class VideoEraseResultException : Exception
+{
+    public VideoEraseResultException(string message, VideoEraseState state)
+        : base(message)
+    {
+        State = state;
+    }
+
+    public VideoEraseState State { get; }
+}
+
 /// <summary>Where the result of a video removal lives and how a clip finds it. The same file feeds the preview proxy and the export, so they match.</summary>
 public static class VideoEraseResult
 {
@@ -56,26 +77,38 @@ public static class VideoEraseResult
     /// <summary>The cleaned file for a clip, when its removals were run and the file covers the part of the source the clip shows.</summary>
     public static ErasedSource? Find(Clip clip, string cacheDir)
     {
+        return Resolve(clip, cacheDir).Source;
+    }
+
+    /// <summary>Whether the removals of a clip have a usable result: none to look for, ready, never run (or the file is gone), or run for a different stretch than the clip shows now.</summary>
+    public static VideoEraseState StateOf(Clip clip, string cacheDir)
+    {
+        return Resolve(clip, cacheDir).State;
+    }
+
+    /// <summary>The cleaned file and the state of the removals of a clip in one look (the file is only set when the state is <see cref="VideoEraseState.Ready"/>).</summary>
+    public static (ErasedSource? Source, VideoEraseState State) Resolve(Clip clip, string cacheDir)
+    {
         if (clip.Kind != ClipKind.Video || !File.Exists(clip.Source))
         {
-            return null;
+            return (null, VideoEraseState.None);
         }
 
         var ops = Active(clip);
         if (Range(ops) is not { } range)
         {
-            return null;
+            return (null, VideoEraseState.None);
         }
 
         var key = Key(clip.Source, ops);
         var file = FilePath(cacheDir, key);
         if (!File.Exists(file))
         {
-            return null;
+            return (null, VideoEraseState.Missing);
         }
 
         var end = clip.In + (clip.Duration * VideoFx.SpeedOf(clip));
-        return clip.In >= range.Start - 0.001 && end <= range.End + Tolerance ? new ErasedSource(file, clip.In - range.Start, key) : null;
+        return clip.In >= range.Start - 0.001 && end <= range.End + Tolerance ? (new ErasedSource(file, clip.In - range.Start, key), VideoEraseState.Ready) : (null, VideoEraseState.OutOfDate);
     }
 
     private static string F(double v)

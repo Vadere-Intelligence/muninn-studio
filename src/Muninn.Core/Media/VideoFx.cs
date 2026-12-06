@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
 
@@ -12,7 +13,8 @@ namespace Muninn.Core.Media;
 /// <param name="StabilizeFile">Motion analysis (vid.stab <c>.trf</c>) of the clip's part of the source, when it is stabilised.</param>
 /// <param name="Erased">The copy of the source without the removed objects, when the clip has removals that were run.</param>
 /// <param name="StageFile">Picture of the clip up to the scale step, already retimed by RIFE (see <see cref="MotionInterpolation"/>); the rest of the chain starts from it.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null)
+/// <param name="EraseMissing">Preview only: the clip has removals switched on but no usable result, so the picture is marked instead of pretending the object is gone.</param>
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null, bool EraseMissing = false)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -359,6 +361,15 @@ public static class VideoFx
     /// <summary>The whole ffmpeg <c>-vf</c> chain of an edited video clip (HDR to SDR, stabilise, clean up, turn, change speed, constant frame rate, scale, pad).</summary>
     public static string BuildFilter(Clip clip, OutputSettings output, VideoPrep? prep = null, bool stageOnly = false)
     {
+        var chain = BuildChain(clip, output, prep, stageOnly);
+        return prep is { EraseMissing: true } && !stageOnly ? chain + "," + EraseMissingMarker : chain;
+    }
+
+    /// <summary>A red frame around a preview of a clip whose removal result is missing: the object is still there, and the picture says so.</summary>
+    public const string EraseMissingMarker = "drawbox=x=0:y=0:w=iw:h=ih:color=0xE5484D@0.9:t=10";
+
+    private static string BuildChain(Clip clip, OutputSettings output, VideoPrep? prep, bool stageOnly)
+    {
         prep ??= VideoPrep.None;
         var edit = EditOf(clip);
         if (prep.StageFile is not null && !stageOnly)
@@ -568,7 +579,8 @@ public static class VideoFx
     }
 
     /// <summary>Makes what the clip needs before its picture is built: interlace check and, for a stabilised clip, the (cached) motion analysis.</summary>
-    public static async Task<VideoPrep> PrepareAsync(Clip clip, string cacheDir, CancellationToken ct)
+    /// <param name="markMissingErase">Preview: a missing or out-of-date removal result is marked on the picture. Export (the default): it stops with <see cref="VideoEraseResultException"/>, never exports the object the user removed.</param>
+    public static async Task<VideoPrep> PrepareAsync(Clip clip, string cacheDir, CancellationToken ct, bool markMissingErase = false)
     {
         if (clip.Kind != ClipKind.Video)
         {
@@ -618,6 +630,14 @@ public static class VideoFx
             }
         }
 
-        return new VideoPrep(interlaced, trf, VideoEraseResult.Find(clip, cacheDir));
+        var (erased, eraseState) = VideoEraseResult.Resolve(clip, cacheDir);
+        var eraseLost = eraseState is VideoEraseState.Missing or VideoEraseState.OutOfDate;
+        if (eraseLost && !markMissingErase)
+        {
+            var name = Path.GetFileName(clip.Source);
+            throw new VideoEraseResultException(Loc.T(eraseState == VideoEraseState.Missing ? "core.videoErase.missing" : "core.videoErase.outOfDate", ("file", name)), eraseState);
+        }
+
+        return new VideoPrep(interlaced, trf, erased, EraseMissing: eraseLost);
     }
 }

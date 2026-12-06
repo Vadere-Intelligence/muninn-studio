@@ -123,6 +123,9 @@ public sealed partial class AppMethods
                 {
                     Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir);
                 }
+
+                // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.
+                Muninn.Analysis.Erase.Video.VideoEraser.SweepOrphans(cacheDir, null, TimeSpan.FromHours(1));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -236,7 +236,7 @@ public static class PreviewBuilder
     {
         var dir = System.IO.Path.Combine(cacheDir, "video-proxies");
         Directory.CreateDirectory(dir);
-        var prep = await VideoFx.PrepareAsync(clip, cacheDir, ct).ConfigureAwait(false);
+        var prep = await VideoFx.PrepareAsync(clip, cacheDir, ct, markMissingErase: true).ConfigureAwait(false);
         prep = await MotionInterpolation.PrepareAsync(clip, preview, frames, cacheDir, prep, ct).ConfigureAwait(false);
         var filter = VideoNormalizer.BuildFilter(clip, preview, prep);
         // The key does not hold the length: a clip that gets shorter or longer after an edit reuses a proxy that already has enough frames.

@@ -9,7 +9,7 @@ import { friendlyError } from '@/lib/errors';
 import { f, useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
-import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, newVideoEraseId, removalLabel, trackWarning, withKey } from '@/lib/videoErase';
+import { activeErases, clipWindow, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newVideoEraseId, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
 
 const DRAG_PIXELS = 8;
 /** Same as VideoEraseSettings.DefaultGrow on the server. */
@@ -24,6 +24,7 @@ export interface VideoEraseInfo {
   select: boolean;
   device: string | null;
   licence: string;
+  maxSeconds?: number;
 }
 
 interface Selection {
@@ -67,7 +68,24 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
   const [info, setInfo] = useState<VideoEraseInfo | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [state, setState] = useState<EraseState>('none');
   const running = useRef<CallHandle<unknown> | null>(null);
+  const applied = useRef(false);
+  // Does the cache still hold the result of this clip's removals? Asked again whenever the clip, its removals or a run change.
+  const statusKey = JSON.stringify([clip.source, clip.in, clip.duration, clip.speed, clip.video?.speed, clip.video?.freeze, ops.map((o) => [o.id, o.enabled, o.start, o.end]), job === null]);
+  useEffect(() => {
+    if (ops.length === 0 || job !== null) {
+      setState('none');
+      return;
+    }
+    let alive = true;
+    void rpc<{ state: EraseState }>('videoErase.status', { clip }).promise.then((r) => alive && setState(r.state)).catch(() => alive && setState('none'));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusKey]);
   useEffect(() => {
     let alive = true;
     void rpc<VideoEraseInfo>('videoErase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ pack: false, select: false, device: null, licence: t('tools.videoErase.licenceNote') }));
@@ -79,12 +97,16 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
   /** Fills the new set of removals (instant when it was done before) and only then puts it in the film, so the preview already finds the file. */
   const apply = async (next: VideoEraseOp[]): Promise<void> => {
     setError(null);
+    setNotice(null);
+    // A new set replaces the one still running (its result would be for the old key).
+    running.current?.cancel();
     if (activeErases(next).length > 0) {
       setJob({ stage: t('tools.videoErase.preparing'), fraction: 0, eta: null });
       try {
-        const call = rpc<unknown>('videoErase.run', { source: clip.source, removals: next }, (p) => setJob({ stage: p.stage, fraction: p.done / Math.max(1, p.total), eta: p.eta ?? null }));
+        const call = rpc<{ warning?: string | null }>('videoErase.run', { source: clip.source, removals: next }, (p) => setJob({ stage: p.stage, fraction: p.done / Math.max(1, p.total), eta: p.eta ?? null }));
         running.current = call;
-        await call.promise;
+        const reply = await call.promise;
+        setNotice(reply.warning ?? null);
       } catch (e) {
         if (!isCancelled(e)) {
           setError(friendlyError(e));
@@ -97,7 +119,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
     }
     onChange(next.length > 0 ? next : null);
   };
-  const stale = ops.length > 0 && !coversClip(ops, clip);
+  const problem = needsRun(state, ops, clip);
 
   return (
     <div className="space-y-3" data-testid="video-erase-panel">
@@ -122,7 +144,15 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
           ))}
         </ul>
       ) : null}
-      {stale ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.stale')}</p> : null}
+      {problem ? (
+        <div className="space-y-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive" role="alert" data-testid="video-erase-stale">
+          <p>{problem === 'stale' ? t('tools.videoErase.stale') : t('tools.videoErase.missing')}</p>
+          <Button variant="secondary" className="h-8 w-full" disabled={job !== null} onClick={() => void apply(refitToClip(ops, clip))} data-testid="video-erase-rerun">
+            {t('tools.videoErase.runAgain')}
+          </Button>
+        </div>
+      ) : null}
+      {notice ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive" role="status" data-testid="video-erase-notice">{notice}</p> : null}
       {job ? (
         <div className="space-y-1.5" data-testid="video-erase-job">
           <div className="h-2 overflow-hidden rounded-full bg-raised">
@@ -140,16 +170,32 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
       <Button variant="secondary" className="h-9 w-full" disabled={!info?.select || job !== null} onClick={() => setOpen(true)} data-testid="video-erase-open">
         <Eraser /> {ops.length > 0 ? t('tools.videoErase.eraseAnother') : t('tools.videoErase.eraseObjects')}
       </Button>
-      {open ? <VideoEraseDialog clip={clip} onClose={() => setOpen(false)} onDone={(op) => void apply([...ops, op])} /> : null}
+      {open ? (
+        <VideoEraseDialog
+          clip={clip}
+          maxSeconds={info?.maxSeconds ?? MAX_SECONDS}
+          onClose={() => {
+            setOpen(false);
+            if (!applied.current) {
+              // Followed but never filled: its temporary frames are of no use.
+              void rpc('videoErase.cleanup', {}).promise.catch(() => undefined);
+            }
+            applied.current = false;
+          }}
+          onDone={(op) => {
+            applied.current = true;
+            void apply([...ops, op]);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEraseOp[]; onClose: () => void; onDone: (op: VideoEraseOp) => void }): React.JSX.Element {
+function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; maxSeconds: number; onClose: () => void; onDone: (op: VideoEraseOp) => void }): React.JSX.Element {
   const { t } = useT();
   const span = clipWindow(clip);
   const [time, setTime] = useState(span.start + Math.min(0.5, (span.end - span.start) / 4));
-  const [range, setRange] = useState<[number, number]>([span.start, span.end]);
   const [frame, setFrame] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<string | null>(null);
   const [aspect, setAspect] = useState(16 / 9);
@@ -169,6 +215,9 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
   const ticket = useRef(0);
   const call = useRef<CallHandle<unknown> | null>(null);
   const source = clip.source;
+  // The whole clip window is filled (one removal covers at most `maxSeconds`): a narrower stretch would leave the object showing in the rest.
+  const tooLong = span.end - span.start > maxSeconds + 0.3;
+  useEffect(() => () => call.current?.cancel(), []);
 
   const load = async (t: number, next: Selection): Promise<void> => {
     const mine = ++ticket.current;
@@ -264,7 +313,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
     setSel(EMPTY);
     setPast([]);
   };
-  const draft = (): VideoEraseOp => ({ id: newVideoEraseId(), start: range[0], end: range[1], keys, grow: grow === DEFAULT_GROW ? null : grow });
+  const draft = (): VideoEraseOp => ({ id: newVideoEraseId(), start: span.start, end: span.end, keys, grow: grow === DEFAULT_GROW ? null : grow });
   const follow = async (): Promise<void> => {
     setBusy('track');
     setError(null);
@@ -331,10 +380,10 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
             <span className="text-sm text-muted-foreground">{t('tools.videoErase.moment')}</span>
             <Slider aria-label={t('tools.videoErase.momentLabel')} min={span.start} max={Math.max(span.start + 0.1, span.end - 0.04)} step={0.04} value={[time]} onValueChange={([v]) => v !== undefined && setTime(v)} disabled={job !== null} />
             <span className="text-right text-xs tabular">{clock(time)}</span>
-            <span className="text-sm text-muted-foreground">{t('tools.videoErase.range')}</span>
-            <Slider aria-label={t('tools.videoErase.rangeLabel')} min={span.start} max={span.end} step={0.04} minStepsBetweenThumbs={5} value={range} onValueChange={(v) => v.length === 2 && setRange([v[0] ?? span.start, v[1] ?? span.end])} disabled={job !== null} />
-            <span className="text-right text-xs tabular">{clock(range[1] - range[0])}</span>
           </div>
+          <p className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="video-erase-limit">
+            {tooLong ? t('tools.videoErase.tooLong', { seconds: Math.round(span.end - span.start), max: maxSeconds }) : t('tools.videoErase.limit', { max: maxSeconds })}
+          </p>
 
           {keys.length > 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="video-erase-keys">
@@ -406,7 +455,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
               </Button>
             )}
             {!track ? (
-              <Button className="h-9" onClick={() => void follow()} disabled={keys.length === 0 || busy !== null} data-testid="video-erase-follow">
+              <Button className="h-9" onClick={() => void follow()} disabled={keys.length === 0 || busy !== null || tooLong} data-testid="video-erase-follow">
                 {busy === 'track' ? <Loader2 className="animate-spin" /> : null} {t('tools.videoErase.follow')}
               </Button>
             ) : (

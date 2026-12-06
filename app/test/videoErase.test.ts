@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Clip, Project, VideoEraseOp } from '../src/lib/types';
 import { isDefaultEdit, setVideoEdit } from '../src/lib/video';
-import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, removalLabel, trackWarning, withKey } from '../src/lib/videoErase';
+import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, needsRun, refitToClip, removalLabel, trackWarning, withKey } from '../src/lib/videoErase';
 
 const key = (t: number, mask = '0,10,0') => ({ t, maskWidth: 10, maskHeight: 1, mask });
 const op = (over: Partial<VideoEraseOp> = {}): VideoEraseOp => ({ id: 'a', start: 2, end: 8, keys: [key(3)], ...over });
@@ -22,6 +22,15 @@ describe('video removal helpers', () => {
     expect(coversClip([op()], clip({ in: 1 }))).toBe(false);
     expect(coversClip([op()], clip({ duration: 9 }))).toBe(false);
     expect(coversClip([op({ enabled: false })], clip({ in: 1 }))).toBe(true);
+  });
+
+  it('the removals are refitted to the whole clip window and a missing result is reported', () => {
+    expect(refitToClip([op()], clip({ in: 1, duration: 9 }))).toMatchObject([{ start: 1, end: 10 }]);
+    expect(needsRun('ready', [op()], clip())).toBeNull();
+    expect(needsRun('missing', [op()], clip())).toBe('missing');
+    expect(needsRun('outOfDate', [op()], clip())).toBe('missing');
+    expect(needsRun('ready', [op()], clip({ duration: 9 }))).toBe('stale');
+    expect(needsRun('missing', [op({ enabled: false })], clip())).toBeNull();
   });
 
   it('marked frames stay sorted and the same moment is replaced', () => {

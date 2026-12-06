@@ -40,4 +40,10 @@ public static class VideoEraseSettings
 
     /// <summary>Share of the frame above which a mask is "large" (nothing behind it to recover).</summary>
     public const double LargeCoverage = 0.30;
+
+    /// <summary>Longest stretch of video (seconds) one removal can cover: the tracker holds every frame in memory (about 12.6 MB each) and the run writes them raw.</summary>
+    public const double MaxSeconds = 15;
+
+    /// <summary>The same limit in frames, for high frame rates.</summary>
+    public const int MaxFrames = 600;
 }

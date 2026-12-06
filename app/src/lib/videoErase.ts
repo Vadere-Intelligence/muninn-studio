@@ -36,6 +36,29 @@ export function coversClip(ops: VideoEraseOp[], clip: Pick<Clip, 'in' | 'duratio
   return w.start >= start - 0.001 && w.end <= end + 0.25;
 }
 
+/** What the server says about the result of a clip's removals (`videoErase.status`). */
+export type EraseState = 'none' | 'ready' | 'missing' | 'outOfDate';
+
+/** Same limit as `VideoEraseSettings.MaxSeconds` on the server (the server's `videoErase.info` also reports it). */
+export const MAX_SECONDS = 15;
+
+/** The removals refitted to what the clip shows now: the filled stretch is always the whole clip window. */
+export function refitToClip(ops: VideoEraseOp[], clip: Pick<Clip, 'in' | 'duration' | 'video' | 'speed' | 'freeze' | 'stabilize'>): VideoEraseOp[] {
+  const w = clipWindow(clip);
+  return ops.map((o) => ({ ...o, start: w.start, end: w.end }));
+}
+
+/** Does the removal's result need running again, by the server's word or because the clip left the filled stretch? */
+export function needsRun(state: EraseState, ops: VideoEraseOp[], clip: Pick<Clip, 'in' | 'duration' | 'video' | 'speed' | 'freeze' | 'stabilize'>): 'missing' | 'stale' | null {
+  if (activeErases(ops).length === 0) {
+    return null;
+  }
+  if (!coversClip(ops, clip)) {
+    return 'stale';
+  }
+  return state === 'missing' || state === 'outOfDate' ? 'missing' : null;
+}
+
 /** Adds or replaces the marked frame at (almost) the same moment. Keys stay sorted by time. */
 export function withKey(keys: VideoEraseKey[], key: VideoEraseKey, epsilon = 0.04): VideoEraseKey[] {
   return [...keys.filter((k) => Math.abs(k.t - key.t) > epsilon), key].sort((a, b) => a.t - b.t);
