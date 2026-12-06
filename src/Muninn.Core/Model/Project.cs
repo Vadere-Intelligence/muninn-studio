@@ -466,6 +466,9 @@ public sealed record Clip
     /// <summary>Video only: how loud the music plays while this scene is on screen (0..1). Null = as the film says (<see cref="Film.MusicUnderVideo"/>).</summary>
     public double? MusicUnderVideo { get; init; }
 
+    /// <summary>Video only: «Separar sonido», the levels of the voices, the music and the noise of the scene's own sound (null or all at 1 = as filmed).</summary>
+    public SoundSeparation? Separation { get; init; }
+
     /// <summary>
     /// Legacy flat fields of lot 6d (speed, stabilise, freeze). Everything about the picture and speed of a video now lives in <see cref="Video"/>; these are only read
     /// from older project files and moved into <see cref="Video"/> the next time the project is normalised (<c>VideoFx.EditOf</c> reads through them meanwhile).

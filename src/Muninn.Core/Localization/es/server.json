@@ -66,6 +66,8 @@
   "server.skipped.songUnreadable": "la canción está dañada o no se puede leer",
   "server.skipped.tooShort": "dura demasiado poco",
   "server.skipped.unreadable": "está dañado o no es una foto ni un vídeo",
+  "server.sound.modelMissing": "Falta el modelo para separar el sonido. Descárgalo en Ajustes, en Modelos de IA.",
+  "server.sound.noSound": "Esta escena no tiene sonido propio que separar.",
   "server.style.modelMissing": "Falta el modelo de este estilo en este equipo.",
   "server.theme.unknown": "No conozco el estilo «{name}».",
   "server.video.chooseScene": "Elige una escena de vídeo.",

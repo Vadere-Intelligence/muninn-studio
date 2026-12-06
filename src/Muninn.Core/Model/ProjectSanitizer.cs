@@ -51,12 +51,13 @@ public static class ProjectSanitizer
             : clip.Video;
         var volume = Range(clip.Volume, 0, 8, 1);
         double? under = clip.MusicUnderVideo is { } u ? Range(u, 0, 1, 1) : null;
-        if (!changed && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
+        var separation = clip.Separation is { } sep ? (sep.Clamped() is { IsIdentity: false } clamped ? (clamped == sep ? sep : clamped) : null) : null;
+        if (!changed && separation == clip.Separation && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
         {
             return clip;
         }
 
-        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under };
+        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under, Separation = separation };
     }
 
     private static AudioTrack SanitizeTrack(AudioTrack track)

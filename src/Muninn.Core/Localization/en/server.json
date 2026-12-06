@@ -66,6 +66,8 @@
   "server.skipped.songUnreadable": "the song is damaged or can’t be read",
   "server.skipped.tooShort": "is too short",
   "server.skipped.unreadable": "is damaged, or isn’t a photo or video",
+  "server.sound.modelMissing": "The sound separation model is missing. Download it in Settings, under AI models.",
+  "server.sound.noSound": "This scene has no sound of its own to separate.",
   "server.style.modelMissing": "The model for this style is missing on this computer.",
   "server.theme.unknown": "Unknown style “{name}”.",
   "server.video.chooseScene": "Choose a video scene.",

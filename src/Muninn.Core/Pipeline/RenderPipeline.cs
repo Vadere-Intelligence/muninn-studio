@@ -291,6 +291,10 @@ public static class RenderPipeline
             return list;
         }
 
+        // «Separar sonido»: the scenes that ask for it get their stems made now (cached ones cost nothing); without the model they keep their sound as filmed.
+        SoundStems.CacheRoot = cacheDir;
+        await SoundStems.EnsureAsync(film.Tracks.Visual, cacheDir, SoundSeparators.Default, log, null, ct).ConfigureAwait(false);
+
         var stats = new RendererStats();
         await LinkedTasks.RunTogetherAsync(
             token => AudioMixer.MixTwoPassAsync(film, plan, audioPath, options.Loudness ?? LoudnessSpec.File, token, AudioMix.Full, log),

@@ -14,6 +14,7 @@ import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
 import { CanvasSection, canvasOf } from '@/components/inspector/CanvasSection';
 import { JoinPanorama } from '@/components/inspector/JoinPanorama';
 import { FaceBlurSection } from '@/components/inspector/FaceBlurSection';
+import { SoundSeparationSection } from '@/components/inspector/SoundSeparationSection';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
@@ -219,6 +220,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       </Section>
       <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
       {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
+      <SoundSeparationSection key={`separate-${first.id}`} session={session} clip={first} />
     </>
   ) : (
     <>

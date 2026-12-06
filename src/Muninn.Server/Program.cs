@@ -32,6 +32,7 @@ Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceResto
 Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
 Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
 Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
+Muninn.Core.Media.SoundSeparators.Default = new Muninn.Analysis.Audio.DemucsSeparator();
 ServerLog.Configure(cacheDir);
 var rpc = new RpcDispatcher(line =>
 {
