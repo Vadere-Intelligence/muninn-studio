@@ -18,6 +18,7 @@ import es_data from './es/data.json';
 import es_errors from './es/errors.json';
 import es_tools from './es/tools.json';
 import es_models from './es/models.json';
+import es_memories from './es/memories.json';
 import en_common from './en/common.json';
 import en_start from './en/start.json';
 import en_library from './en/library.json';
@@ -36,6 +37,7 @@ import en_data from './en/data.json';
 import en_errors from './en/errors.json';
 import en_tools from './en/tools.json';
 import en_models from './en/models.json';
+import en_memories from './en/memories.json';
 
 export const es = {
   ...es_common,
@@ -56,6 +58,7 @@ export const es = {
   ...es_errors,
   ...es_tools,
   ...es_models,
+  ...es_memories,
 };
 
 export const en: { [K in keyof typeof es]: string } = {
@@ -77,6 +80,7 @@ export const en: { [K in keyof typeof es]: string } = {
   ...en_errors,
   ...en_tools,
   ...en_models,
+  ...en_memories,
 };
 
 type Base<K> = K extends `${infer B}_${'zero' | 'one' | 'two' | 'few' | 'many' | 'other'}` ? B : K;

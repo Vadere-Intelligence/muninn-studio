@@ -1,8 +1,9 @@
 import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
+import { MemoriesHeader, MemoriesHint, MemoryCard, MemoryRow } from '@/components/MemoryCards';
 import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
 import { playlistLibrarySongs, useMusicSuggest, type MatchSong, type MusicSuggestReply } from '@/lib/musicMatch';
 import { RecentCard } from '@/components/RecentProjects';
@@ -18,7 +19,8 @@ import { getLocale, useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { createFilm as stageMemory, themeFor, useMemories, type Memory } from '@/lib/memories';
+import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
 import { estimateFilmSeconds, moodForTheme, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
@@ -37,6 +39,8 @@ interface Props {
   prefillFolder?: string | null;
   /** Songs chosen before (the analysis was cancelled): they come back with the folder. */
   prefillSongs?: string[];
+  /** The theme a suggestion of «Recuerdos» chose: it starts selected and can be changed here. */
+  prefillTheme?: string | null;
   onLibrary: () => void;
   onImport: () => void;
 }
@@ -82,13 +86,27 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, onLibrary, onImport }: Props): React.JSX.Element {
+export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
   const { setCleanOpen } = useJobs();
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS, theme: prefillTheme });
   const themes = useThemes();
+  const memories = useMemories(0);
+  const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void rpc<{ counts: { items: number } }>('library.status', {})
+      .promise.then((s) => alive && setLibraryItems(s.counts.items))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const themeNames = useMemo(() => Object.fromEntries(themes.map((th) => [th.id, th.name])), [themes]);
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
   const [musicMode, setMusicMode] = useState<MusicMode | null>(null);
   const [fromLibrary, setFromLibrary] = useState<Record<string, LibrarySong>>({});
@@ -263,6 +281,25 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     return files;
   };
 
+  /** «Crear película» of a suggestion: its photos become the folder of this film and its theme starts selected; music and the rest stay as they are. */
+  const startFromMemory = async (m: Memory): Promise<void> => {
+    setMemoryBusy(m.key);
+    try {
+      const r = await stageMemory(m.key);
+      setFolder(r.folder);
+      // a theme this build does not know is left out: the picker keeps its default
+      setSettings((s) => ({ ...s, theme: themes.length > 0 ? themeFor({ theme: r.theme }, themes) : r.theme }));
+      toast(t('memories.ready', { title: r.name }), { description: t('memories.ready.hint') });
+    } catch (e) {
+      toast.error(t('memories.error.create'), { description: errorMessage(e) });
+    } finally {
+      setMemoryBusy(null);
+    }
+  };
+  const dismissMemory = (m: Memory): void => {
+    void memories.hide(m.key).then(() => toast(t('memories.dismissed'), { description: m.title }));
+  };
+
   const create = async (): Promise<void> => {
     if (!folder || creating) {
       return;
@@ -340,6 +377,34 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               </PopoverContent>
             </Popover>
           ) : null}
+          {memories.items.length > 0 ? (
+            <Popover open={memoriesOpen} onOpenChange={setMemoriesOpen}>
+              <Tip label={t('memories.button.tip')}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className="[@media(min-height:900px)]:hidden" data-testid="memories-button">
+                    <Sparkles /> {t('memories.button')}
+                  </Button>
+                </PopoverTrigger>
+              </Tip>
+              <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-[min(680px,calc(100vw-64px))] overflow-y-auto p-3">
+                <div className="grid grid-cols-2 gap-3" data-testid="memories-popover">
+                  {memories.items.map((m) => (
+                    <MemoryCardInPopover
+                      key={m.key}
+                      memory={m}
+                      themeNames={themeNames}
+                      busyKey={memoryBusy}
+                      onCreate={(x) => {
+                        setMemoriesOpen(false);
+                        void startFromMemory(x);
+                      }}
+                      onDismiss={dismissMemory}
+                    />
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
           <Tip label={t('start.openProject.tip')} shortcut="Ctrl+O">
             <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))}>
               <FolderOpen /> {t('start.openProject.button')}
@@ -355,8 +420,19 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           <p className="mt-2 text-base text-muted-foreground">{t('start.hero.subtitle')}</p>
         </div>
 
+        {memories.items.length > 0 ? (
+          <section aria-label={t('memories.list.label')} data-testid="memories-start" className="hidden min-w-0 [@media(min-height:900px)]:block">
+            <MemoriesHeader count={memories.items.length} />
+            <MemoryRow items={memories.items} themeNames={themeNames} busyKey={memoryBusy} layout="wide" compact cardClass="w-[392px]" onCreate={(m) => void startFromMemory(m)} onDismiss={dismissMemory} />
+          </section>
+        ) : memories.loaded && libraryItems === 0 ? (
+          <div className="hidden [@media(min-height:900px)]:block">
+            <MemoriesHint onAddFolder={onLibrary} />
+          </div>
+        ) : null}
+
         <div className="grid min-h-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6">
-          <FolderScreen folder={folder} listing={listing} thumbs={thumbs} active={dropTarget === 'folder'} onChoose={() => void chooseFolder()} />
+          <FolderScreen folder={folder} listing={listing} thumbs={thumbs} short={memories.items.length > 0} active={dropTarget === 'folder'} onChoose={() => void chooseFolder()} />
           {mode ? (
             <MusicPanel
               mode={mode}
@@ -430,7 +506,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   );
 }
 
-function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: string[]; active: boolean; onChoose: () => void }): React.JSX.Element {
+function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: string[]; active: boolean; short: boolean; onChoose: () => void }): React.JSX.Element {
   const { t } = useT();
   return (
     <section aria-label={t('start.folder.label')} className="relative">
@@ -445,6 +521,7 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
         aria-label={folder ? t('start.folder.change') : t('start.folder.choose')}
         className={cn(
           'group relative block aspect-video max-h-[38vh] w-full overflow-hidden rounded-2xl border bg-surface text-left transition-[border-color,box-shadow] duration-200',
+          short && '[@media(min-height:900px)]:max-h-[28vh]',
           folder ? 'border-border' : 'border-dashed border-border hover:border-accent',
           active && 'border-accent shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]',
         )}
@@ -490,4 +567,8 @@ function FolderScreen({ folder, listing, thumbs, active, onChoose }: { folder: s
       </button>
     </section>
   );
+}
+
+function MemoryCardInPopover({ memory, themeNames, busyKey, onCreate, onDismiss }: { memory: Memory; themeNames: Record<string, string>; busyKey: string | null; onCreate: (m: Memory) => void; onDismiss: (m: Memory) => void }): React.JSX.Element {
+  return <MemoryCard memory={memory} themeName={themeNames[memory.theme] ?? null} busy={busyKey === memory.key} compact onCreate={onCreate} onDismiss={onDismiss} />;
 }

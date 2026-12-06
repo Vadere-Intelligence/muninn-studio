@@ -27,7 +27,7 @@ import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null; prefillSongs?: string[] } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string; request?: NewProjectRequest } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
+type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null; prefillSongs?: string[]; prefillTheme?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string; request?: NewProjectRequest } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
 
 /** What the «Recientes» poster needs: the first picture that has a thumbnail, and how long the film is. */
 function recentCard(loaded: Loaded | null): { cover: string | null; seconds: number | null } {
@@ -226,9 +226,9 @@ export function App(): React.JSX.Element {
             toggleTheme={toggle}
             onBack={() => setScreen({ name: 'start' })}
             onImport={() => setScreen({ name: 'import', from: 'library' })}
-            onNewFilm={(folder, count) => {
+            onNewFilm={(folder, count, theme) => {
               toast(t('misc.app.filesReady', { count }), { description: t('misc.app.filesReadyHint') });
-              setScreen({ name: 'start', prefill: folder });
+              setScreen({ name: 'start', prefill: folder, prefillTheme: theme ?? null });
             }}
           />
         );
@@ -248,6 +248,7 @@ export function App(): React.JSX.Element {
             key={screen.prefill ?? 'start'}
             prefillFolder={screen.prefill ?? null}
             prefillSongs={screen.prefillSongs}
+            prefillTheme={screen.prefillTheme ?? null}
             onLibrary={() => setScreen({ name: 'library' })}
             onImport={() => setScreen({ name: 'import', from: 'start' })}
             theme={theme}
