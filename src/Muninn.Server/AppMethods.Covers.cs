@@ -8,6 +8,7 @@ using Muninn.Analysis.Video;
 using Muninn.Core.Covers;
 using Muninn.Core.Localization;
 using Muninn.Core.Model;
+using Muninn.Core.Processing;
 
 namespace Muninn.Server;
 
@@ -155,6 +156,15 @@ public sealed partial class AppMethods
         return Task.FromResult<object?>(new { palettes = bitmap is null ? new List<CoverPalette> { new() } : CoverAnalysis.PaletteVariants(bitmap) });
     }
 
+    /// <summary>Bounds of the preview and still caches (each folder): typing a title letter by letter writes a preview per keystroke and format.</summary>
+    private const long PreviewCacheBytes = 256L * 1024 * 1024;
+
+    private const int PreviewCacheEntries = 600;
+
+    private const long StillCacheBytes = 512L * 1024 * 1024;
+
+    private const int StillCacheEntries = 2000;
+
     private Task<object?> CoversPreviewCall(RpcContext ctx)
     {
         var p = ctx.Get<CoversPreviewParams>();
@@ -176,17 +186,32 @@ public sealed partial class AppMethods
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, $"{p.Format}-{key}.png");
         var warningsFile = file + ".warnings.json";
-        string[] warnings;
+        string[]? warnings = null;
         if (File.Exists(file) && File.Exists(warningsFile))
         {
-            warnings = JsonSerializer.Deserialize<string[]>(File.ReadAllText(warningsFile)) ?? Array.Empty<string>();
+            try
+            {
+                warnings = JsonSerializer.Deserialize<string[]>(File.ReadAllText(warningsFile)) ?? Array.Empty<string>();
+                CacheFile.Touch(file);
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                warnings = null;
+            }
         }
-        else
+
+        if (warnings is null)
         {
             var (png, w) = CoverExporter.Preview(p.Design, format, options, maxSide, CoverGeo.Load(null), p.Guides);
-            File.WriteAllBytes(file, png);
             warnings = w.ToArray();
-            File.WriteAllText(warningsFile, JsonSerializer.Serialize(warnings));
+            // both files are written under a temporary name and moved: a second identical request never reads a half-written one
+            var partPng = CacheFile.TempPath(file);
+            var partWarnings = CacheFile.TempPath(warningsFile);
+            File.WriteAllBytes(partPng, png);
+            File.WriteAllText(partWarnings, JsonSerializer.Serialize(warnings));
+            CacheFile.Commit(partWarnings, warningsFile);
+            CacheFile.Commit(partPng, file);
+            CacheFile.Prune(dir, PreviewCacheBytes, PreviewCacheEntries);
         }
 
         var spec = CoverFormats.Get(format, options);
@@ -299,6 +324,7 @@ public sealed partial class AppMethods
     /// <summary>The pictures of the film a cover can be made of: photos, and the best still of each video (the sharpest of a few, found here: it does not need any other helper).</summary>
     private List<CoverImage> CoverCandidates(Project project, CancellationToken ct)
     {
+        CacheFile.Prune(Path.Combine(_cacheDir, "covers", "frames"), StillCacheBytes, StillCacheEntries);
         var film = FirstFilm(project);
         var clips = film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video && !string.IsNullOrEmpty(c.Source) && File.Exists(c.Source)).ToList();
         var photos = clips.Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
@@ -416,6 +442,7 @@ public sealed partial class AppMethods
         }
 
         var cache = new AnalysisCache(_aiCache);
+        var index = PhotoFocusService.HashIndex(_aiCache);
         var list = new List<CoverImage>();
         foreach (var path in photos)
         {
@@ -429,7 +456,7 @@ public sealed partial class AppMethods
             PhotoRaw? raw = null;
             try
             {
-                raw = cache.TryGetPhoto(AnalysisCache.HashFile(path));
+                raw = cache.TryGetPhoto(index?.GetOrCompute(path, AnalysisCache.HashFile) ?? AnalysisCache.HashFile(path));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -465,6 +492,8 @@ public sealed partial class AppMethods
 
             list.Add(new CoverImage { Path = path, Width = size.Value.Width, Height = size.Value.Height, Aesthetic = aesthetic, Sharpness = sharp, Faces = faces, Subject = subject });
         }
+
+        PhotoFocusService.SaveQuietly(index);
 
         // The subject mask (ISNet) only for the most promising few: it is the slow step.
         if (SubjectSegmenter.ModelInstalled)

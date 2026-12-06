@@ -750,8 +750,99 @@ public sealed class PhotobookTests : IDisposable
         Assert.Single(input.Photos["c0"].Faces);
         Assert.Equal(2, input.Stops.Count);
         // a video with its still is printed
-        var withStill = BookInputBuilder.Build(project, film, new Dictionary<string, PhotoFacts> { [video.Source] = new() { StillPath = MakeJpeg("still", 640, 360, 200), Width = 1920, Height = 1080 } });
+        var withStill = BookInputBuilder.Build(project, film, new Dictionary<string, PhotoFacts> { [BookInputBuilder.FactsKey(video)] = new() { StillPath = MakeJpeg("still", 640, 360, 200), Width = 1920, Height = 1080 } });
         Assert.True(withStill.Photos["v1"].IsVideo);
+    }
+
+    [Fact]
+    public void TwoPiecesOfOneVideoPrintTheirOwnStills()
+    {
+        // a video cut into two best moments: each piece has its own still (before, the last piece's still was printed twice)
+        var source = Path.Combine(_dir, "long.mp4");
+        var first = new Clip { Id = "v1", Kind = ClipKind.Video, Source = source, In = 10, Duration = 5 };
+        var second = new Clip { Id = "v2", Kind = ClipKind.Video, Source = source, In = 200, Duration = 5 };
+        var film = new Film { Id = "f1", Name = "Moments", Tracks = new FilmTracks { Visual = new List<Clip> { first, second } } };
+        var project = new Project { Name = "Moments", Films = new List<Film> { film } };
+        var facts = new Dictionary<string, PhotoFacts>
+        {
+            [BookInputBuilder.FactsKey(first)] = new() { StillPath = MakeJpeg("still-a", 640, 360, 50), Width = 1920, Height = 1080 },
+            [BookInputBuilder.FactsKey(second)] = new() { StillPath = MakeJpeg("still-b", 640, 360, 200), Width = 1920, Height = 1080 },
+        };
+        var input = BookInputBuilder.Build(project, film, facts);
+        Assert.NotEqual(input.Photos["v1"].Path, input.Photos["v2"].Path);
+    }
+
+    [Fact]
+    public void TextBeyondLatin1IsDrawnWithAFaceThatHasIt()
+    {
+        var primary = BookFonts.Get("Sans-Regular");
+        // the embedded face holds Latin-1 only: Ł, İ, Greek and Han come from a wider bundled or installed face when this machine has one
+        foreach (var ch in new[] { 0x141, 0x130, 0x3B5, 0x6771 })
+        {
+            if (SKFontManager.Default.MatchCharacter(ch) is not { } any || !any.ContainsGlyph(ch))
+            {
+                continue;
+            }
+
+            Assert.False(primary.ContainsGlyph(ch));
+            Assert.True(Muninn.Core.Text.FallbackText.FaceFor(primary, ch).ContainsGlyph(ch), $"U+{ch:X4} has a face");
+        }
+
+        Assert.Same(primary, Muninn.Core.Text.FallbackText.FaceFor(primary, 'ó'));
+        using var font = new SKFont(primary, 10);
+        var shaped = Muninn.Core.Text.FallbackText.Shape("Łódź 👍", font);
+        Assert.Equal(6, shaped.Count);
+        Assert.All(shaped, g => Assert.True(g.Advance >= 0));
+
+        // a whole page with such names (chapter titles, map labels, a caption) goes through the PDF writer
+        var input = Input(12, 3, placePrefix: "Łódź · İstanbul · Ελλάδα · 東京");
+        input.Stops[0] = input.Stops[0] with { Label = "Łódź" };
+        input.Stops[1] = input.Stops[1] with { Label = "Ελλάδα" };
+        input.Stops[2] = input.Stops[2] with { Label = "東京" };
+        var layout = BookLayoutEngine.Create(input, new BookOptions { Format = "a4-landscape", MinPages = 8, MaxPages = 20 });
+        var cover = layout.Pages[0];
+        cover.Texts.Add(new BookText { Role = "caption", Text = "Łódź · İstanbul · Ελλάδα · Москва · 東京 · 😀", X = 20, Y = 20, W = 250, H = 30, Font = "Serif-Bold", SizePt = 30, Color = "#ffffff" });
+        var pdf = BookPdf.ToBytes(layout, new FileBookImages());
+        Assert.True(pdf.Length > 1000);
+        if (Environment.GetEnvironmentVariable("MUNINN_FALLBACK_OUT") is { Length: > 0 } outDir)
+        {
+            Directory.CreateDirectory(outDir);
+            File.WriteAllBytes(Path.Combine(outDir, "fallback-text.pdf"), pdf);
+        }
+    }
+
+    [Fact]
+    public void AWordWiderThanItsBoxIsBrokenInsteadOfRunningIntoTheBleed()
+    {
+        var layout = BookLayoutEngine.Create(Input(6, 1), new BookOptions { Format = "booklet-cd", MinPages = 4, MaxPages = 8 });
+        var index = layout.Pages.Count - 2;
+        layout.Pages[index] = layout.Pages[index] with
+        {
+            Kind = PageKinds.Journal,
+            Background = "paper",
+            Scrim = 0,
+            Ruled = false,
+            Map = null,
+            Slots = new List<BookSlot>(),
+            Texts = new List<BookText> { new() { Role = "caption", Text = "https://www.example.org/a/very/long/address/that/never/fits", X = 10, Y = 10, W = 40, H = 60, Font = "Sans-Regular", SizePt = 12 } },
+        };
+        var png = BookPdf.PreviewPng(layout, new FileBookImages(), new[] { index + 1 }, 4);
+        using var bitmap = SKBitmap.Decode(png);
+        // nothing is drawn right of the box (it ends at 50 mm) along its height, where the long word ran before
+        var darkRight = 0;
+        for (var y = 8 * 4; y < 75 * 4 && y < bitmap.Height; y++)
+        {
+            for (var x = 60 * 4; x < bitmap.Width; x++)
+            {
+                var c = bitmap.GetPixel(x, y);
+                if (c.Red + c.Green + c.Blue < 300)
+                {
+                    darkRight++;
+                }
+            }
+        }
+
+        Assert.Equal(0, darkRight);
     }
 
     [Fact]

@@ -280,7 +280,7 @@ public static class CoverPainter
                 foreach (var word in words)
                 {
                     var next = line.Length == 0 ? word : line + " " + word;
-                    if (line.Length > 0 && font.MeasureText(next) > w)
+                    if (line.Length > 0 && CoverText.Measure(font, next, 0) > w)
                     {
                         wrapped.Add(line);
                         line = word;
@@ -305,7 +305,7 @@ public static class CoverPainter
             using var paint = new SKPaint { Color = muted, IsAntialias = true };
             for (var i = 0; i < maxLines; i++)
             {
-                canvas.DrawText(wrapped[i], x, by, SKTextAlign.Left, font, paint);
+                CoverText.DrawText(canvas, wrapped[i], x, by, SKTextAlign.Left, font, paint);
                 by += lineH;
             }
 
@@ -411,12 +411,12 @@ public static class CoverPainter
             var cx = x + (col * (colW + gap));
             var by = y + (row * line) + size;
             var number = (i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
-            c.Canvas.DrawText(number, cx, by, SKTextAlign.Left, numFont, accentPaint);
-            var timeW = font.MeasureText(chapters[i].Time);
+            CoverText.DrawText(c.Canvas, number, cx, by, SKTextAlign.Left, numFont, accentPaint);
+            var timeW = CoverText.Measure(font, chapters[i].Time, 0);
             var titleW = colW - (size * 2.4f) - timeW - (size * 0.8f);
             var t = CoverText.Ellipsize(font, chapters[i].Title, titleW, 0);
-            c.Canvas.DrawText(t, cx + (size * 2.4f), by, SKTextAlign.Left, font, inkPaint);
-            c.Canvas.DrawText(chapters[i].Time, cx + colW, by, SKTextAlign.Right, font, mutedPaint);
+            CoverText.DrawText(c.Canvas, t, cx + (size * 2.4f), by, SKTextAlign.Left, font, inkPaint);
+            CoverText.DrawText(c.Canvas, chapters[i].Time, cx + colW, by, SKTextAlign.Right, font, mutedPaint);
             c.Canvas.DrawLine(cx, by + (size * 0.45f), cx + colW, by + (size * 0.45f), rule);
         }
     }

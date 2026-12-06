@@ -325,6 +325,62 @@ public sealed class CoverRenderTests : IDisposable
         return (double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 72 * 25.4, double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) / 72 * 25.4);
     }
 
+    [Fact]
+    public void ACoverInAnyScriptIsDrawnWithFallbackFaces()
+    {
+        var design = Design() with { Title = "Łódź · İstanbul · Ελλάδα · 東京", Subtitle = "Москва · Plzeň · Šibenik", Route = new() { new(51.76, 19.46, "Łódź"), new(41.0, 28.97, "İstanbul") } };
+        var path = Path.Combine(Environment.GetEnvironmentVariable("MUNINN_FALLBACK_OUT") is { Length: > 0 } dir ? dir : _out, "fallback-cover-bluray.png");
+        var result = CoverExporter.Png(design, CoverFormat.BluRayCase, null, path, 72, bleed: false);
+        Assert.True(result.Bytes > 1000);
+    }
+
+    [Fact]
+    public void TheSecondSpineOfTheTrayCardIsTheFirstTurnedHalfRound()
+    {
+        // the right spine is declared mirrored: it is drawn as the left one turned 180°, not the same way (before, both read alike)
+        var path = Path.Combine(_out, "tray.png");
+        CoverExporter.Png(Design(), CoverFormat.CdBack, null, path, 300, bleed: false);
+        using var sheet = SKBitmap.Decode(path);
+        var pxPerMm = sheet.Width / CoverFormats.Get(CoverFormat.CdBack).TrimW;
+        var spineW = (int)Math.Floor(CoverFormats.CdTraySpine * pxPerMm) - 2;
+        var left = Crop(sheet, 1, spineW);
+        var right = Crop(sheet, sheet.Width - 1 - spineW, spineW);
+        var turned = Turn(right);
+        Assert.True(Difference(left, turned) < Difference(left, right) * 0.5, $"turned {Difference(left, turned):0.0} vs as is {Difference(left, right):0.0}");
+
+        static SKBitmap Crop(SKBitmap source, int x, int w)
+        {
+            var b = new SKBitmap(w, source.Height);
+            source.ExtractSubset(b, new SKRectI(x, 0, x + w, source.Height));
+            return b.Copy();
+        }
+
+        static SKBitmap Turn(SKBitmap source)
+        {
+            var b = new SKBitmap(source.Width, source.Height);
+            using var c = new SKCanvas(b);
+            c.RotateDegrees(180, source.Width / 2f, source.Height / 2f);
+            c.DrawBitmap(source, 0, 0);
+            return b;
+        }
+
+        static double Difference(SKBitmap a, SKBitmap b)
+        {
+            double sum = 0;
+            for (var y = 0; y < a.Height; y++)
+            {
+                for (var x = 0; x < a.Width; x++)
+                {
+                    var p = a.GetPixel(x, y);
+                    var q = b.GetPixel(x, y);
+                    sum += Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue);
+                }
+            }
+
+            return sum / (a.Width * a.Height);
+        }
+    }
+
     [Theory]
     [InlineData(CoverFormat.BluRayCase, 269 + 6, 148 + 6)]
     [InlineData(CoverFormat.DvdCase, 273 + 6, 183 + 6)]

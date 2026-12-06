@@ -6,6 +6,7 @@ using Muninn.Core.Localization;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Photobook;
+using Muninn.Core.Processing;
 using SkiaSharp;
 
 namespace Muninn.Server;
@@ -113,6 +114,7 @@ public sealed partial class AppMethods
             }
         }
 
+        CacheFile.Prune(Path.Combine(work, "stills"), StillCacheBytes, StillCacheEntries / 2);
         var analysed = PhotoPrintFacts.Analyze(paths, _aiCache, Path.Combine(work, "subjects"), (stage, done, total) => BookProgress(ctx, stage, done, total), null, ctx.Cancellation);
         var facts = new Dictionary<string, PhotoFacts>(StringComparer.Ordinal);
         foreach (var clip in clips)
@@ -131,7 +133,7 @@ public sealed partial class AppMethods
             {
                 var f = analysed.GetValueOrDefault(still) ?? new PhotoFacts();
                 var size = SizeOf(still);
-                facts[clip.Source] = f with { StillPath = still, Width = size.Width, Height = size.Height };
+                facts[BookInputBuilder.FactsKey(clip)] = f with { StillPath = still, Width = size.Width, Height = size.Height };
             }
         }
 
@@ -162,6 +164,7 @@ public sealed partial class AppMethods
         var best = Path.Combine(folder, "best.jpg");
         if (File.Exists(best))
         {
+            CacheFile.Touch(best);
             return best;
         }
 
@@ -280,6 +283,11 @@ public sealed partial class AppMethods
             var part = file + ".part";
             await File.WriteAllBytesAsync(part, bytes, ctx.Cancellation).ConfigureAwait(false);
             File.Move(part, file, true);
+            CacheFile.Prune(dir, PreviewCacheBytes, PreviewCacheEntries);
+        }
+        else
+        {
+            CacheFile.Touch(file);
         }
 
         return new { path = file };

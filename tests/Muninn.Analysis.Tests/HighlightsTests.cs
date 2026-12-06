@@ -326,6 +326,46 @@ public class HighlightsTests
     }
 
     [Fact]
+    public void TheBestStillOfAPieceIsChosenInsideThatPiece()
+    {
+        var s = Make(300, x =>
+        {
+            x.Samples[20].Face = 1;
+            x.Samples[20].Sharp = 1;
+            x.Samples[20].Aesthetic = 1;
+            x.Samples[203].Face = 0.7;
+            x.Samples[203].Sharp = 0.9;
+        });
+        // the best of the whole video is at 20.5 s; for the piece 200..206 s the best inside it is taken, not thrown away
+        Assert.Equal(20.5, HighlightScorer.BestFrame(s), 2);
+        Assert.Equal(203.5, HighlightScorer.BestFrame(s, 200, 206)!.Value, 2);
+        Assert.Null(HighlightScorer.BestFrame(s, 400, 410));
+    }
+
+    [Fact]
+    public void AStillWithoutCachedMeasuresAnalysesNothing()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-highlight-none-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // not even a real video: with no cached measures nothing is decoded, the answer is simply «unknown»
+            var file = Path.Combine(dir, "clip.mp4");
+            File.WriteAllText(file, "not a video");
+            Assert.Null(VideoHighlights.CachedBestFrame(file, dir, 0, 10));
+            Assert.DoesNotContain(Directory.EnumerateFiles(dir), f => f.EndsWith(".highlights.json", StringComparison.Ordinal));
+            // once measured (cached), the best moment inside the piece comes back
+            var hash = new Muninn.Analysis.Pipeline.FileHashIndex(dir).GetOrCompute(file, Muninn.Analysis.Pipeline.AnalysisCache.HashFile);
+            new HighlightCache(dir).Put(hash, Make(30, x => x.Samples[5].Face = 1));
+            Assert.Equal(5.5, VideoHighlights.CachedBestFrame(file, dir, 2, 8)!.Value, 2);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void TruncatedFilesAreCutAtTheirLastReadableSecond()
     {
         var s = Make(60, x =>
