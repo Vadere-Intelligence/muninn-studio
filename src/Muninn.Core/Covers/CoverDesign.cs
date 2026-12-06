@@ -60,6 +60,9 @@ public sealed record CoverImage
 
     /// <summary>Second of the video this still comes from; null for photos.</summary>
     public double? VideoAt { get; init; }
+
+    /// <summary>The video file this still comes from (null for photos). With <see cref="VideoAt"/> it lets the still be drawn again when its cache file is gone.</summary>
+    public string? VideoSource { get; init; }
 }
 
 /// <summary>The colours of a design. Hex strings (#rrggbb).</summary>
