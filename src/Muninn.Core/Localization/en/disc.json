@@ -4,6 +4,7 @@
   "disc.audio.original": "Original sound only",
   "disc.audio.withMusic": "With music",
   "disc.avchd.isoToolMissing": "genisoimage or xorriso is needed to create the image (on Arch: sudo pacman -S cdrtools).",
+  "disc.avchd.mixedRates": "The films have different frame rates (for example 25 and 30 frames per second), and an AVCHD disc plays them all at one rate. Make them at the same rate, or choose Blu-ray or DVD.",
   "disc.avchd.musicTrackOnly": "It only carries the \"With music\" track. It hasn't been tested on a real AVCHD player.",
   "disc.avchd.noMenus": "AVCHD has no menus: the player shows its own list of films and chapters are skipped with the remote.",
   "disc.avchd.xorrisoNoUdf": "The image was created with xorriso, which can't write UDF. For a more faithful AVCHD, install cdrtools or cdrkit.",

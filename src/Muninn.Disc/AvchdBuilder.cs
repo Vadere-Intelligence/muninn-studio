@@ -63,6 +63,13 @@ public static class AvchdBuilder
         var work = Path.GetFullPath(options.WorkDirectory ?? Path.Combine(Path.GetDirectoryName(isoPath)!, "disc-work"));
         Directory.CreateDirectory(work);
         var title = options.Title ?? sources[0].Project.Name;
+
+        // the films are joined into one stream at the first film's rate: refuse, before encoding, films made at different rates
+        if (sources.Select(s => BluRayEncoding.ChooseFormat(s.Project.Output.Fps).FpsValue).Distinct().Count() > 1)
+        {
+            throw new InvalidOperationException(Loc.T("disc.avchd.mixedRates"));
+        }
+
         var plan = DiscBuilder.PlanFor(sources, options with { Format = DiscFormat.Avchd });
         log($"[disc] {plan.Media.Name}: video budget {plan.BudgetKbps / 1000.0:F1} Mbit/s, cap {plan.CapKbps / 1000.0:F1} Mbit/s");
         if (!plan.Fits)
@@ -178,7 +185,7 @@ public static class AvchdBuilder
             return Burning.MacIso.Args(folder, isoPath, volume, "2.50");
         }
 
-        if (isoTool.EndsWith("xorriso", StringComparison.Ordinal))
+        if (isoTool.EndsWith("xorriso", StringComparison.Ordinal) || isoTool.EndsWith("xorriso.exe", StringComparison.OrdinalIgnoreCase))
         {
             return new List<string> { "-as", "mkisofs", "-iso-level", "3", "-V", volume, "-o", isoPath, folder };
         }
@@ -208,8 +215,8 @@ public static class AvchdBuilder
 
     private static string? FindIsoTool()
     {
-        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return new[] { "genisoimage", "mkisofs", "xorriso", "hdiutil" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n + Muninn.Core.Platforms.Platform.ExeSuffix))).FirstOrDefault(File.Exists);
+        // found like ffmpeg: MUNINN_<NAME>, the bundled folder, the tools folder, then PATH (.exe on Windows)
+        return new[] { "genisoimage", "mkisofs", "xorriso", "hdiutil" }.Select(Muninn.Core.Platforms.ToolLocator.Find).FirstOrDefault(f => f is not null);
     }
 
     /// <summary>ffprobe of the muxed stream: H.264 1080, AC-3, the length of the films, and an overall rate AVCHD allows (24 Mbit/s).</summary>

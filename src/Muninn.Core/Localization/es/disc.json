@@ -4,6 +4,7 @@
   "disc.audio.original": "Solo sonido original",
   "disc.audio.withMusic": "Con música",
   "disc.avchd.isoToolMissing": "Hace falta genisoimage o xorriso para crear la imagen (en Arch: sudo pacman -S cdrtools).",
+  "disc.avchd.mixedRates": "Las películas tienen distinta velocidad de imagen (por ejemplo, 25 y 30 fotogramas por segundo) y un disco AVCHD las reproduce todas a la misma. Hazlas a la misma velocidad o elige Blu-ray o DVD.",
   "disc.avchd.musicTrackOnly": "Solo lleva la pista «Con música». No se ha probado en un reproductor AVCHD real.",
   "disc.avchd.noMenus": "AVCHD no tiene menús: el reproductor enseña su propia lista de películas y los capítulos se saltan con el mando.",
   "disc.avchd.xorrisoNoUdf": "La imagen se ha creado con xorriso, que no sabe escribir UDF. Para un AVCHD más fiel instala cdrtools o cdrkit.",

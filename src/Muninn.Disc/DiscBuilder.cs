@@ -300,6 +300,19 @@ public sealed class DiscBuilder
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
     }
 
+    /// <summary>The record of a finished encode, or null when there is none or it is unreadable (cut short): then the film is encoded again.</summary>
+    private static FilmMeta? ReadMeta(string metaPath)
+    {
+        try
+        {
+            return File.Exists(metaPath) ? JsonSerializer.Deserialize<FilmMeta>(File.ReadAllText(metaPath)) : null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Best-effort removal of work folders: what is left is logged and swept later, never turned into a failed build.</summary>
     internal static void CleanUp(IEnumerable<string> folders, Action<string> log)
     {
@@ -463,10 +476,10 @@ public sealed class DiscBuilder
         double renderSeconds = 0;
         double encodeSeconds = 0;
         FilmMeta meta;
-        if (!options.Rebuild && File.Exists(metaPath))
+        if (!options.Rebuild && ReadMeta(metaPath) is { } cached)
         {
             log($"[{id}] reusing the encode of '{film.Name}' ({Path.GetFileName(dir)})");
-            meta = JsonSerializer.Deserialize<FilmMeta>(File.ReadAllText(metaPath))!;
+            meta = cached;
         }
         else
         {
@@ -525,7 +538,10 @@ public sealed class DiscBuilder
 
             encodeSeconds = watch.Elapsed.TotalSeconds;
             meta = new FilmMeta(plan.Duration, format.FrameRate, format.FakeInterlaced, format.Gop, format.Label, hasOriginal);
-            File.WriteAllText(metaPath, JsonSerializer.Serialize(meta));
+            // written last and atomically: it says the encode is complete
+            var metaPart = CacheFile.TempPath(metaPath);
+            File.WriteAllText(metaPart, JsonSerializer.Serialize(meta));
+            File.Move(metaPart, metaPath, overwrite: true);
             CleanUp(new[] { renderDir }, log);
             OutputFiles.TryDelete(Path.Combine(dir, "film.mp4"));
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");

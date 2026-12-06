@@ -26,5 +26,14 @@ public class AvchdIsoArgsTests
         var args = AvchdBuilder.IsoArgs("/usr/bin/xorriso", false, "VOL", "/o/a.iso", "/w/avchd");
         Assert.DoesNotContain("-udf", args);
         Assert.Equal(new[] { "-as", "mkisofs", "-iso-level", "3" }, args.Take(4));
+        // the Windows build of xorriso is xorriso.exe
+        Assert.Equal(args, AvchdBuilder.IsoArgs(@"C:\tools\xorriso.exe", false, "VOL", "/o/a.iso", "/w/avchd"));
+    }
+
+    [Fact]
+    public void AFolderWithAPercentSignIsNotReadAsAPattern()
+    {
+        var args = OutputExtras.FramesArgs("film.mp4", Path.Combine("out", "100% fotos"), 1, "jpg");
+        Assert.Equal(Path.Combine("out", "100%% fotos", "frame_%05d.jpg"), args[^1]);
     }
 }

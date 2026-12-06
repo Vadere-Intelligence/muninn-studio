@@ -51,7 +51,8 @@ public static class OutputExtras
             args.AddRange(new[] { "-q:v", "2" });
         }
 
-        args.Add(Path.Combine(folder, $"frame_%05d.{format}"));
+        // the image muxer reads % in the whole name as a pattern: a folder such as "100% fotos" must be written as "100%% fotos"
+        args.Add(Path.Combine(folder.Replace("%", "%%", StringComparison.Ordinal), $"frame_%05d.{format}"));
         return args;
     }
 
