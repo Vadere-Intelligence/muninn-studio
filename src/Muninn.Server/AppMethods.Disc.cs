@@ -204,7 +204,8 @@ public sealed partial class AppMethods
         OpenBdAuthTools tools;
         try
         {
-            tools = OpenBdAuthTools.Locate();
+            // each format needs only its own tools: a DVD uses dvdauthor and an ISO tool, AVCHD tsMuxeR, Blu-ray and UHD OpenBDAuth too
+            tools = OpenBdAuthTools.Locate(format: format);
             if (format == DiscFormat.Dvd)
             {
                 _ = DvdTools.Locate();

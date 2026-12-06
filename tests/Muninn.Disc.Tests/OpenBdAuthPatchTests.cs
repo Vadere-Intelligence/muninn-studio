@@ -60,4 +60,22 @@ public sealed class OpenBdAuthPatchTests : IDisposable
         var tools = Installed("MUXOPT --no-pcr-on-video-pid --new-audio-pes --vbr");
         Assert.Same(tools, tools.WithDemuxPatch(Path.Combine(_dir, "cache")));
     }
+
+    [Fact]
+    public void EachDiscFormatRequiresOnlyTheToolsItUses()
+    {
+        var nowhere = Path.Combine(_dir, "nowhere");
+        var mux = Path.Combine(_dir, "mux");
+        Directory.CreateDirectory(mux);
+        File.WriteAllText(Path.Combine(mux, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix), string.Empty);
+
+        // a DVD needs neither OpenBDAuth, nor its Python, nor tsMuxeR
+        OpenBdAuthTools.Locate(nowhere, Path.Combine(nowhere, "python"), nowhere, DiscFormat.Dvd);
+        // AVCHD needs tsMuxeR only
+        OpenBdAuthTools.Locate(nowhere, Path.Combine(nowhere, "python"), mux, DiscFormat.Avchd);
+        Assert.Throws<FileNotFoundException>(() => OpenBdAuthTools.Locate(nowhere, Path.Combine(nowhere, "python"), nowhere, DiscFormat.Avchd));
+        // Blu-ray and UHD need everything
+        Assert.Throws<FileNotFoundException>(() => OpenBdAuthTools.Locate(nowhere, Path.Combine(nowhere, "python"), mux, DiscFormat.Bd));
+        Assert.Throws<FileNotFoundException>(() => OpenBdAuthTools.Locate(nowhere, Path.Combine(nowhere, "python"), mux, DiscFormat.Uhd));
+    }
 }

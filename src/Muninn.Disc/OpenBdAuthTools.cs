@@ -29,7 +29,8 @@ public sealed class OpenBdAuthTools
 
     public string BlurayDir => Path.GetDirectoryName(ScriptsDir)!;
 
-    public static OpenBdAuthTools Locate(string? openBdAuth = null, string? python = null, string? tsMuxerDir = null)
+    /// <summary>Where the Blu-ray tools are. <paramref name="format"/> decides what must be there: everything for Blu-ray and UHD, only tsMuxeR for AVCHD, nothing for DVD.</summary>
+    public static OpenBdAuthTools Locate(string? openBdAuth = null, string? python = null, string? tsMuxerDir = null, DiscFormat format = DiscFormat.Bd)
     {
         var root = (Environment.GetEnvironmentVariable("MUNINN_TOOLS") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TOOLS"));
         if (string.IsNullOrEmpty(root))
@@ -58,8 +59,27 @@ public sealed class OpenBdAuthTools
             TsMuxerDir = Path.GetFullPath(tsMuxerDir ?? (Environment.GetEnvironmentVariable("MUNINN_TSMUXER_DIR") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TSMUXER_DIR")) ?? bundledMux ?? Path.Combine(root, "tsMuxer", "bin")),
             ScriptsDir = Path.Combine(repo, "bluray", "openbdauth"),
         };
-        tools.Validate();
+        switch (format)
+        {
+            case DiscFormat.Dvd:
+                break;
+            case DiscFormat.Avchd:
+                tools.ValidateTsMuxer();
+                break;
+            default:
+                tools.Validate();
+                break;
+        }
+
         return tools;
+    }
+
+    public void ValidateTsMuxer()
+    {
+        if (!File.Exists(Path.Combine(TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)))
+        {
+            throw new FileNotFoundException($"tsMuxeR not found in {TsMuxerDir} (set MUNINN_TSMUXER_DIR or --tsmuxer).");
+        }
     }
 
     public void Validate()
@@ -74,10 +94,7 @@ public sealed class OpenBdAuthTools
             throw new FileNotFoundException($"Python for OpenBDAuth not found at {Python} (a venv with only Pillow is enough; set MUNINN_OBDA_PYTHON or --python).");
         }
 
-        if (!File.Exists(Path.Combine(TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)))
-        {
-            throw new FileNotFoundException($"tsMuxeR not found in {TsMuxerDir} (set MUNINN_TSMUXER_DIR or --tsmuxer).");
-        }
+        ValidateTsMuxer();
     }
 
     public string Version()

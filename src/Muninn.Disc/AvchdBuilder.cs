@@ -56,7 +56,8 @@ public static class AvchdBuilder
 
     public static async Task<DiscResult> BuildAsync(IReadOnlyList<DiscBuilder.FilmSource> sources, DiscOptions options, Action<string> log, CancellationToken ct)
     {
-        var tools = options.Tools ?? OpenBdAuthTools.Locate();
+        // AVCHD only needs tsMuxeR (and an ISO tool), not OpenBDAuth or its Python
+        var tools = options.Tools ?? OpenBdAuthTools.Locate(format: DiscFormat.Avchd);
         var total = Stopwatch.StartNew();
         var isoPath = Path.GetFullPath(options.OutputIso);
         var work = Path.GetFullPath(options.WorkDirectory ?? Path.Combine(Path.GetDirectoryName(isoPath)!, "disc-work"));
