@@ -173,6 +173,21 @@ public class ScaleTests
     }
 
     [Fact]
+    public void A_component_bigger_than_the_dense_cap_is_clustered_in_slices_and_joined_again()
+    {
+        // two tight people, 700 and 300 faces, clustered with an exact part capped at 200 faces
+        var rng = new Random(11);
+        var a = RandomUnit(rng, 128);
+        var b = RandomUnit(rng, 128);
+        var faces = Enumerable.Range(0, 700).Select(_ => Perturb(rng, a, 0.08)).Concat(Enumerable.Range(0, 300).Select(_ => Perturb(rng, b, 0.08))).ToList();
+        var labels = FaceClustering.Cluster(faces, 0.45, denseCap: 200);
+        Assert.Single(labels.Take(700).Distinct());
+        Assert.Single(labels.Skip(700).Distinct());
+        Assert.NotEqual(labels[0], labels[700]);
+        Assert.Equal(0, labels[0]); // the biggest cluster comes first
+    }
+
+    [Fact]
     public void Face_clustering_handles_no_faces_and_one_face()
     {
         Assert.Empty(FaceClustering.Cluster(Array.Empty<float[]>()));

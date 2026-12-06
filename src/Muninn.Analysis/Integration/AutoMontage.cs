@@ -130,7 +130,7 @@ public static class AutoMontage
             {
                 doc = await Task.Run(() => Analyze(factory.Mode), ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsOutOfMemory(ex) && factory.Mode != ComputeMode.Cpu)
+            catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsGpuOutOfMemory(ex) && factory.Mode != ComputeMode.Cpu)
             {
                 // the GPU is full (another program, a bigger model): the same analysis on the CPU is slower but works; what is cached stays
                 log?.Invoke($"analysis ran out of GPU memory ({ex.Message.Split('\n')[0]}); trying again on the CPU");
