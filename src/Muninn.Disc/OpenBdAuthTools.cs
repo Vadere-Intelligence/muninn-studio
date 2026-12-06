@@ -88,23 +88,81 @@ public sealed class OpenBdAuthTools
         return i < 0 ? "unknown" : constants[(i + marker.Length)..].Split('"')[0];
     }
 
+    private const string DemuxOld = "--no-pcr-on-video-pid --new-audio-pes --demux --vbr";
+    private const string DemuxNew = "--no-pcr-on-video-pid --new-audio-pes --vbr";
+
     /// <summary>
     /// OpenBDAuth writes <c>--demux --blu-ray</c> in the tsMuxer meta of its menu clips and the tsMuxer fork (4.0.0) rejects that pair
-    /// (OpenBDAuth then falls back to ffmpeg). The one-word patch removes <c>--demux</c>. Idempotent; returns whether the file was changed.
+    /// (OpenBDAuth then falls back to ffmpeg). The one-word patch removes <c>--demux</c>; the installers apply it at build time.
+    /// When the copy in use still needs it, it is patched in a copy under <paramref name="cacheDir"/>: the installed copy (inside a signed,
+    /// perhaps read-only app bundle) is never written. Returns the tools to use: these, or the same ones pointing at the patched copy.
     /// </summary>
-    public bool ApplyDemuxPatch()
+    public OpenBdAuthTools WithDemuxPatch(string cacheDir, Action<string>? log = null)
     {
         var file = Path.Combine(OpenBdAuthDir, "modules", "menu_author.py");
-        var text = File.ReadAllText(file);
-        const string Old = "--no-pcr-on-video-pid --new-audio-pes --demux --vbr";
-        const string New = "--no-pcr-on-video-pid --new-audio-pes --vbr";
-        if (!text.Contains(Old, StringComparison.Ordinal))
+        string text;
+        try
         {
-            return false;
+            text = File.ReadAllText(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return this;
         }
 
-        File.WriteAllText(file, text.Replace(Old, New, StringComparison.Ordinal));
-        return true;
+        if (!text.Contains(DemuxOld, StringComparison.Ordinal))
+        {
+            return this;
+        }
+
+        var info = new FileInfo(file);
+        var stamp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{OpenBdAuthDir}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..16].ToLowerInvariant();
+        var copy = Path.Combine(Path.GetFullPath(cacheDir), "openbdauth-patched", stamp);
+        try
+        {
+            if (!File.Exists(Path.Combine(copy, "modules", "menu_author.py")))
+            {
+                var part = $"{copy}.{Guid.NewGuid():N}.part";
+                CopyTree(OpenBdAuthDir, part);
+                File.WriteAllText(Path.Combine(part, "modules", "menu_author.py"), text.Replace(DemuxOld, DemuxNew, StringComparison.Ordinal));
+                try
+                {
+                    Directory.Move(part, copy);
+                }
+                catch (IOException) when (Directory.Exists(copy))
+                {
+                    // another build made the same copy first
+                    Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(part);
+                }
+
+                log?.Invoke($"patched a copy of OpenBDAuth in {copy} (removed '--demux' from its tsMuxeR meta, see bluray/EVALUATION.md)");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // no room or no right in the cache: OpenBDAuth still works unpatched (its menus go through ffmpeg)
+            log?.Invoke($"warning: could not patch a copy of OpenBDAuth ({ex.Message}); using it unpatched");
+            return this;
+        }
+
+        return new OpenBdAuthTools { OpenBdAuthDir = copy, Python = Python, TsMuxerDir = TsMuxerDir, ScriptsDir = ScriptsDir };
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
+        {
+            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+        }
+
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            File.Copy(file, target, overwrite: true);
+            // the installed files may be read-only (a signed bundle): the copy must be writable to be patched and cleaned
+            File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
+        }
     }
 
     private Dictionary<string, string> Environment_(string tempDir, UhdExport? uhd = null)

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { applyDemuxPatch } from './win-deps.mjs';
 
 function sh(cmd, args, cwd) {
   console.log(`$ ${cmd} ${args.join(' ')}`);
@@ -104,9 +105,11 @@ export async function bundleMac(root, arch) {
   sh('cmake', ['--build', path.join(wdir, 'build'), '--config', 'Release', '-j', '4', '--target', 'whisper-cli']);
   put(findFile(path.join(wdir, 'build'), 'whisper-cli'), 'whisper-cli');
 
-  // OpenBDAuth: a separate program, shipped whole and unchanged (LICENSE, THIRD_PARTY_LICENSES.md, licenses/ included); Muninn runs it as an external Python process.
+  // OpenBDAuth: a separate program, shipped whole (LICENSE, THIRD_PARTY_LICENSES.md, licenses/ included); Muninn runs it as an external Python process.
+  // The one-word tsMuxeR patch is applied here, as on Windows: the app never writes inside its signed bundle.
   const obdaDir = extract(await download(m.openbdauth, cache), path.join(work, 'obda'));
   cpSync(path.join(obdaDir, readdirSync(obdaDir)[0]), path.join(out, 'openbdauth'), { recursive: true });
+  console.log(applyDemuxPatch(path.join(out, 'openbdauth')) ? 'patched OpenBDAuth (--demux removed)' : 'OpenBDAuth already patched');
   for (const f of ['LICENSE', 'THIRD_PARTY_LICENSES.md']) {
     if (!existsSync(path.join(out, 'openbdauth', f))) {
       throw new Error(`OpenBDAuth ${f} is missing from the archive; it must ship with the program.`);

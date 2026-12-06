@@ -119,16 +119,11 @@ public sealed class DiscBuilder
         }
 
         var total = Stopwatch.StartNew();
-        var tools = options.Tools ?? OpenBdAuthTools.Locate();
+        var tools = (options.Tools ?? OpenBdAuthTools.Locate()).WithDemuxPatch(options.CacheDir, log);
         var version = tools.Version();
         if (version != ObdaProject.SupportedVersion)
         {
             log($"warning: OpenBDAuth {version} found, the project writer targets {ObdaProject.SupportedVersion}; check the result carefully");
-        }
-
-        if (tools.ApplyDemuxPatch())
-        {
-            log("patched OpenBDAuth (removed '--demux' from its tsMuxeR meta, see bluray/EVALUATION.md)");
         }
 
         var isoPath = Path.GetFullPath(options.OutputIso);

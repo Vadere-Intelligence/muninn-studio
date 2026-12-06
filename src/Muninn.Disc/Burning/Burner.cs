@@ -44,7 +44,8 @@ public static class BurnCommands
         return tool switch
         {
             // macOS: `drutil -drive <n> burn` writes a ready-made image (ISO/UDF); Muninn does the read-back itself, so drutil's own verify is off.
-            "drutil" => new BurnCommand(tool, "drutil", new[] { "-drive", device, "burn", "-noverify" }.Concat(speed > 0 ? new[] { "-speed", s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
+            // drutil ejects after burning unless told to mount the disc: -mount keeps it in the drive for the read-back (Muninn ejects afterwards).
+            "drutil" => new BurnCommand(tool, "drutil", new[] { "-drive", device, "burn", "-noverify", "-mount" }.Concat(speed > 0 ? new[] { "-speed", s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
             "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
