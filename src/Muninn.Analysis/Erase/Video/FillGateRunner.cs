@@ -42,6 +42,9 @@ public sealed class GateSource
 
     /// <summary>Runs the second engine for the chunks that cover these frames; false when there is none or it failed.</summary>
     public required Func<IReadOnlyList<int>, Task<bool>> RunAlternate { get; init; }
+
+    /// <summary>Whether specks are looked for and painted over (off in the pipeline, see <see cref="FillQuality.Stats"/>).</summary>
+    public bool FindSpecks { get; init; }
 }
 
 /// <summary>
@@ -72,7 +75,7 @@ public static class FillGateRunner
             {
                 peopleOf[f] = source.Persons?.Invoke(f)!;
                 palette[f] = FillQuality.Palette(region, source.Width, peopleOf[f]);
-                current[f] = FillQuality.Stats(region, palette[f], source.Width, source.Height, peopleOf[f]);
+                current[f] = FillQuality.Stats(region, palette[f], source.Width, source.Height, peopleOf[f], source.FindSpecks);
             }
         }
 
@@ -104,7 +107,7 @@ public static class FillGateRunner
                 ct.ThrowIfCancellationRequested();
                 if (source.Alternate(f) is { } region)
                 {
-                    alternate[f] = FillQuality.Stats(region, palette[f] ?? FillQuality.Palette(region, source.Width, peopleOf[f]), source.Width, source.Height, peopleOf[f]);
+                    alternate[f] = FillQuality.Stats(region, palette[f] ?? FillQuality.Palette(region, source.Width, peopleOf[f]), source.Width, source.Height, peopleOf[f], source.FindSpecks);
                 }
             }
 
@@ -174,9 +177,18 @@ public static class FillGateRunner
 
             if (changed)
             {
-                Spread(wAlt, cx, cy, 1f);
-                Spread(wSoft, cx, cy, 1f);
-                Spread(wSoft, cx, cy, 0.5f);
+                if (Toggles.Off("spread"))
+                {
+                    Spread(wAlt, cx, cy, 0.6f);
+                    Spread(wSoft, cx, cy, 0.6f);
+                    Spread(wSoft, cx, cy, 0.6f);
+                }
+                else
+                {
+                    Spread(wAlt, cx, cy, 1f);
+                    Spread(wSoft, cx, cy, 1f);
+                    Spread(wSoft, cx, cy, 0.5f);
+                }
             }
 
             var share = scored == 0 ? 0 : bad / (double)scored;

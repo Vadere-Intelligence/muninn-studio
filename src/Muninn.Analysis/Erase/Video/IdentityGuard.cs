@@ -95,7 +95,7 @@ public static class IdentityGuard
     }
 
     /// <summary>Most the carried-over mask of a given-up frame is grown, in pixels of the working picture.</summary>
-    public const double BridgeGrowMax = 80;
+    public const double BridgeGrowMax = 24;
 
     /// <summary>Longest gap of empty masks between two accepted frames that is bridged (a tracker that loses the object for a moment).</summary>
     public const int BridgeGap = 12;
@@ -119,7 +119,7 @@ public static class IdentityGuard
         var cache = new Dictionary<(int, int), byte[]>();
         byte[] Carry(byte[] mask, int key, int distance)
         {
-            var radius = (int)Math.Round(Math.Min(BridgeGrowMax, 6 + (3.0 * distance)));
+            var radius = (int)Math.Round(Math.Min(BridgeGrowMax, 4 + (1.5 * distance)));
             if (!cache.TryGetValue((key, radius), out var grown))
             {
                 grown = MaskOps.Dilate(mask, w, h, radius);

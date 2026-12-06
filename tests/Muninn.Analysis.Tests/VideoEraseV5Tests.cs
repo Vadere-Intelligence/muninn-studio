@@ -122,11 +122,11 @@ public sealed class VideoEraseV5Tests
     {
         var fleck = Fill((x, y) => x is >= 30 and < 38 && y is >= 30 and < 38 ? (byte)40 : (byte)150);
         var palette = FillQuality.Palette(fleck, 80, null);
-        var stats = FillQuality.Stats(fleck, palette, 80, 80);
+        var stats = FillQuality.Stats(fleck, palette, 80, 80, null, true);
         Assert.True(stats.Specks.Sum() >= FillQuality.SpeckMin, $"{stats.Specks.Sum()} speck pixels");
         // Leaves, graffiti: a busy fill has no calm ring around its blobs.
         var texture = Fill((x, y) => (byte)(((x / 3) + (y / 3)) % 2 == 0 ? 60 : 200));
-        var tStats = FillQuality.Stats(texture, FillQuality.Palette(texture, 80, null), 80, 80);
+        var tStats = FillQuality.Stats(texture, FillQuality.Palette(texture, 80, null), 80, 80, null, true);
         Assert.Equal(0, tStats.Specks.Sum());
     }
 
@@ -143,6 +143,7 @@ public sealed class VideoEraseV5Tests
             Current = _ => region,
             Alternate = _ => null,
             RunAlternate = _ => Task.FromResult(false),
+            FindSpecks = true,
         };
         var selection = FillGateRunner.RunAsync(source, CancellationToken.None).GetAwaiter().GetResult();
         Assert.NotNull(selection[0]);
@@ -168,7 +169,7 @@ public sealed class VideoEraseV5Tests
 
         var share = Enumerable.Repeat((byte)60, region.Status.Length).ToArray();
         var thin = region with { Share = share };
-        var stats = FillQuality.Stats(thin, FillQuality.Palette(thin, 80, null), 80, 80);
+        var stats = FillQuality.Stats(thin, FillQuality.Palette(thin, 80, null), 80, 80, null, true);
         Assert.NotNull(stats.SpeckPixels);
         FillGateRunner.RemoveSpecks(thin, stats.SpeckPixels!);
         Assert.InRange(thin.Rgb[((34 * 80) + 34) * 3], 140, 160);

@@ -439,7 +439,7 @@ public sealed class CleanPlate
         // Sources: every frame that is not entirely under the object or a person, chosen so that rare reveals are not lost (see ChooseSources).
         var usable = Enumerable.Range(0, frames).Where(f => _warp.Usable(f) && MaskOps.Count(SampleMask(f)) < _w * _h).ToList();
         var indices = ChooseSources(usable, near, gx0, gy0, gw, gh);
-        if (_options.RefineAlignment && _referenceFrame >= 0 && !_warp.IsIdentity)
+        if (_options.RefineAlignment && !Toggles.Off("tile") && _referenceFrame >= 0 && !_warp.IsIdentity)
         {
             BuildRefinement(indices, gx0, gy0, gw, gh, near);
         }
@@ -933,7 +933,7 @@ public sealed class CleanPlate
     /// <summary>Aligns the target frame <paramref name="t"/> as well (its pixels are looked up in the plate), once.</summary>
     private void EnsureRefinement(int t)
     {
-        if (!_options.RefineAlignment || _referenceFrame < 0 || _refineBox.W == 0)
+        if (!_options.RefineAlignment || Toggles.Off("tile") || _referenceFrame < 0 || _refineBox.W == 0)
         {
             return;
         }
@@ -1435,7 +1435,7 @@ public sealed class CleanPlate
             {
                 var q = (ry * rw) + rx;
                 var p = ((y0 + ry) * _w) + x0 + rx;
-                if (hole[q] && people[p] != 0 && (coreNear[p] == 0 || edge[q] == 0))
+                if (hole[q] && people[p] != 0 && (coreNear[p] == 0 || (edge[q] == 0 && !Toggles.Off("keep"))))
                 {
                     keep[q] = 1;
                 }
@@ -1457,7 +1457,7 @@ public sealed class CleanPlate
             }
         }
 
-        var cleaned = MaskOps.Components(keep, rw, rh, 400);
+        var cleaned = MaskOps.Components(keep, rw, rh, Toggles.Off("keep") ? 150 : 400);
         foreach (var component in cleaned)
         {
             var near = MaskOps.Dilate(component, rw, rh, 3);
@@ -1467,7 +1467,7 @@ public sealed class CleanPlate
                 joins = near[q] != 0 && outside[q] != 0;
             }
 
-            if (!joins)
+            if (!joins && !Toggles.Off("keep"))
             {
                 continue;
             }

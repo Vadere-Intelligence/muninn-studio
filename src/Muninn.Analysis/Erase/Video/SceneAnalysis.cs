@@ -153,6 +153,36 @@ public sealed class SceneModel
         return MaskOps.Resize(grown, _scene.Width, _scene.Height, _fullW, _fullH);
     }
 
+    /// <summary>Every person of store frame <paramref name="frame"/> as its own working-size mask (people under 150 analysis pixels are left out).</summary>
+    public List<byte[]> PeopleWork(int frame, int w, int h)
+    {
+        var label = _scene.Labels[_toAnalysis[frame]];
+        var area = new int[256];
+        foreach (var id in label)
+        {
+            area[id]++;
+        }
+
+        var result = new List<byte[]>();
+        for (var id = 1; id < 256; id++)
+        {
+            if (area[id] < 150)
+            {
+                continue;
+            }
+
+            var mask = new byte[label.Length];
+            for (var p = 0; p < label.Length; p++)
+            {
+                mask[p] = label[p] == id ? (byte)1 : (byte)0;
+            }
+
+            result.Add(MaskOps.Resize(mask, _scene.Width, _scene.Height, w, h));
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// The people of store frame <paramref name="frame"/> other than the removed one, at the full size: every person who is not mostly inside the hole
     /// (<paramref name="core"/>, the removed object's grown mask, full size). Somebody who walks with the removed person is in the hole and goes with them; somebody who only overlaps its edge stays.

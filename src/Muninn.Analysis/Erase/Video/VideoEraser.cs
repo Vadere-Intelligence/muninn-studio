@@ -388,6 +388,119 @@ public sealed class VideoEraser
                     Console.Error.WriteLine($"camera travel {travel:0.0}px of {probe.Width}; clean plate {(useSamples ? "on" : "off")}; scene model {(model is not null ? "on" : "off")}; extra frames {extras.Count}");
                 }
 
+                // Frames the identity check gave up: the guess of the object's mask must never cover somebody else. The people next to the object on the last accepted frame
+                // are followed through the run by their detected cut-outs (the cut-out that overlaps the previous place of each most, a big person moves little from frame to
+                // frame) and taken out of the hole: the object hides behind them, what shows of him is all there is to erase.
+                if (model is not null && masks.Flagged is { } givenUp && givenUp.Any(x => x))
+                {
+                    var f0 = 0;
+                    while (f0 < frames)
+                    {
+                        if (!givenUp[f0])
+                        {
+                            f0++;
+                            continue;
+                        }
+
+                        var f1 = f0;
+                        while (f1 + 1 < frames && givenUp[f1 + 1])
+                        {
+                            f1++;
+                        }
+
+                        int anchor;
+                        IEnumerable<int> order;
+                        if (f0 > 0 && !givenUp[f0 - 1] && MaskOps.Count(masks.Frames[f0 - 1]) > 0)
+                        {
+                            anchor = f0 - 1;
+                            order = Enumerable.Range(f0, f1 - f0 + 1);
+                        }
+                        else if (f1 + 1 < frames && !givenUp[f1 + 1] && MaskOps.Count(masks.Frames[f1 + 1]) > 0)
+                        {
+                            anchor = f1 + 1;
+                            order = Enumerable.Range(f0, f1 - f0 + 1).Reverse();
+                        }
+                        else
+                        {
+                            f0 = f1 + 1;
+                            continue;
+                        }
+
+                        var strangers = new List<byte[]>();
+                        foreach (var person in model.PeopleWork(anchor, w, h))
+                        {
+                            var size = 0;
+                            var overlap = 0;
+                            for (var p = 0; p < person.Length; p++)
+                            {
+                                if (person[p] != 0)
+                                {
+                                    size++;
+                                    overlap += masks.Frames[anchor][p] != 0 ? 1 : 0;
+                                }
+                            }
+
+                            if (size >= 400 && overlap < 0.4 * size)
+                            {
+                                strangers.Add(person);
+                            }
+                        }
+
+                        foreach (var f in order)
+                        {
+                            var labels = model.PeopleWork(f, w, h);
+                            var cleared = (byte[])grown[f].Clone();
+                            var core = (byte[])masks.Frames[f].Clone();
+                            for (var k = 0; k < strangers.Count; k++)
+                            {
+                                byte[]? best = null;
+                                var bestIou = 0.25;
+                                var previousSize = MaskOps.Count(strangers[k]);
+                                foreach (var label in labels)
+                                {
+                                    var inter = 0;
+                                    var labelSize = 0;
+                                    for (var p = 0; p < label.Length; p++)
+                                    {
+                                        if (label[p] != 0)
+                                        {
+                                            labelSize++;
+                                            inter += strangers[k][p] != 0 ? 1 : 0;
+                                        }
+                                    }
+
+                                    var iou = inter / (double)Math.Max(1, previousSize + labelSize - inter);
+                                    if (iou > bestIou)
+                                    {
+                                        bestIou = iou;
+                                        best = label;
+                                    }
+                                }
+
+                                if (best is not null)
+                                {
+                                    strangers[k] = best;
+                                }
+
+                                var keep = MaskOps.Dilate(strangers[k], w, h, 2);
+                                for (var p = 0; p < keep.Length; p++)
+                                {
+                                    if (keep[p] != 0)
+                                    {
+                                        cleared[p] = 0;
+                                        core[p] = 0;
+                                    }
+                                }
+                            }
+
+                            grown[f] = cleared;
+                            masks.Frames[f] = core;
+                        }
+
+                        f0 = f1 + 1;
+                    }
+                }
+
                 var plate = new CleanPlate(
                     store,
                     i => MaskOps.Resize(grown[i], w, h, probe.Width, probe.Height),

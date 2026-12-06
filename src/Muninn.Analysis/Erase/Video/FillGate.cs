@@ -138,7 +138,7 @@ public static class FillQuality
     }
 
     /// <summary>The cell statistics of the pixels the engine filled (status 0 or 2) of a region.</summary>
-    public static GridStats Stats(PlateRegion region, bool[] palette, int fullW, int fullH, byte[]? exclude = null)
+    public static GridStats Stats(PlateRegion region, bool[] palette, int fullW, int fullH, byte[]? exclude = null, bool findSpecks = false)
     {
         var (cx, cy) = Grid(fullW, fullH);
         var stats = new GridStats(cx, cy);
@@ -238,8 +238,17 @@ public static class FillQuality
             }
         }
 
-        MarkDarkResidue(region, stats, ring, ringCount, fullW, exclude);
-        MarkSpecks(region, stats, fullW);
+        // The dark-residue rule sent cells next to people to the soft fill and left beige smears on clip c: off unless asked for (MUNINN_RESIDUE=1).
+        if (Environment.GetEnvironmentVariable("MUNINN_RESIDUE") == "1")
+        {
+            MarkDarkResidue(region, stats, ring, ringCount, fullW, exclude);
+        }
+
+        // Painting specks over from their surroundings left beige blocks on the hedge of clip c and smeared streaks in the wall of clip a: off unless asked for.
+        if (findSpecks)
+        {
+            MarkSpecks(region, stats, fullW);
+        }
         return stats;
     }
 

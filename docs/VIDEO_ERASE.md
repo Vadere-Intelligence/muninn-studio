@@ -74,6 +74,15 @@ Steps 1 to 4 and 7 to 10 are unchanged from v2 (marking with SAM 2, tracking wit
 * **b, d, e, f, the hard street and a: no visible change against v4** (a has a faint pale patch at the lower right corner of the picture in the crop).
 * **Known bad choices of the quality gate that were tried and dropped:** colour or speck score replacing whole cells in textured areas (it smoothed the ground of c), a global "far from every real cell" test (false positives next to trees), following the hidden man by person cut-outs and appearance histograms (it picked the wrong man and erased the head of the one in front), and a plate on the 1000 px pan (parallax patches).
 
+## v6 changes (regressions of v5 fixed)
+
+Bisect on `c` and `a` with `MUNINN_OFF` switches (`tile`, `speck`, `residue`, `seam`, `spread`, `keep`; for comparisons only), against a build of the v4 commit:
+
+* **The beige block on the hedge of `c` (frame 100) and the smeared streaks in the wall at the lower right of `a` (frame 150) came from painting specks over** (`RemoveSpecks`, onion peel from the neighbours): with it off both clips equal v4. Tile alignment (`notile`) and the seam and spread changes (`noseam`) did not remove either. **Speck painting is now off in the pipeline** (`FillQuality.Stats(..., findSpecks: false)`; the code and its tests stay for later). The one fleck of the hedge that v5 removed is back, as in v4.
+* **Street, frame 30 (torn patches around the right bicycle): not new.** The v4 build gives the same patches; left as in v4.
+* **Snow, frames 58 to 82.** The grey haze over the head of the man in front came from the hole covering him (the tracker's cut-out of the hidden man includes part of the man in front) and the fill painting over it. Now the people next to the object on the last accepted frame are followed through the run by their detected cut-outs (the cut-out that overlaps the previous place of each most) and taken out of the hole and of the cut-out: the man in front keeps his head and shoulder. The carried-over fallback mask grows 4 px plus 1.5 px per frame, at most 24 px (v5: 6 + 3 per frame, 80 px). A ProPainter run on the same clip gave the same haze (it comes from the gate's soft fill over the wrongly covered pixels, not from the engine) and a dark smoke at frame 40, so MiniMax stays.
+* Cache version `ve8`.
+
 ## Measured v4 (RTX 4060 Laptop 8 GB, 1080p sources, MiniMax engine with weights loaded once; the machine was shared with other jobs at times)
 
 | Clip | Range | Total run | Per second of video | Camera travel / plate | Extra frames |

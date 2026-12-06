@@ -186,7 +186,7 @@ public static class VideoFinish
                 inner[(i * 4) + 2] = region.Rgb[(i * 3) + 2] + offset[2];
                 inner[(i * 4) + 3] = 1;
             }
-            else if (fill[i] == 0 && outside[i] <= 3 && outside[i] > 0 && (people is null || people[((region.Y0 + (i / rw)) * fullW) + region.X0 + (i % rw)] == 0))
+            else if (fill[i] == 0 && outside[i] <= 3 && outside[i] > 0 && (people is null || Toggles.Off("seam") || people[((region.Y0 + (i / rw)) * fullW) + region.X0 + (i % rw)] == 0))
             {
                 outer[i * 4] = real[i * 3];
                 outer[(i * 4) + 1] = real[(i * 3) + 1];
@@ -212,7 +212,7 @@ public static class VideoFinish
             }
 
             // What the engine invented has no evidence of its own tone, so the correction reaches further into it than into what the plate rebuilt from real frames.
-            var engine = region.Status[i] is 0 or 2;
+            var engine = region.Status[i] is 0 or 2 && !Toggles.Off("seam");
             var decay = Math.Exp(-depth[i] / (engine ? EngineReach : SeamReach));
             var limit = engine ? EngineLimit : SeamLimit;
             for (var c = 0; c < 3; c++)
