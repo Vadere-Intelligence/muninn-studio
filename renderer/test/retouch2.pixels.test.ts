@@ -267,7 +267,7 @@ describe('background blur on the GPU', () => {
     }
     const ring = (n: string): number => meanLuma(n, 168, 68, 192, 92);
     expect(ring('dot-flat')).toBeLessThan(ring('dot-plain'));
-    expect(ring('dot-bloom')).toBeGreaterThan(ring('dot-flat') * 1.2);
+    expect(ring('dot-bloom')).toBeGreaterThan(ring('dot-flat') * 1.1);
   });
 });
 

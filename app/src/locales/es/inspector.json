@@ -441,7 +441,7 @@
   "inspector.perspective.hint": "Endereza edificios que se cierran hacia arriba, nivela la imagen o corrige una lente curva. La foto corregida se amplía un poco para que no queden esquinas vacías.",
   "inspector.perspective.vertical": "Vertical",
   "inspector.perspective.horizontal": "Horizontal",
-  "inspector.perspective.distortion": "Distorsión de la lente",
+  "inspector.perspective.distortion": "Distorsión",
   "inspector.perspective.auto": "Automático",
   "inspector.perspective.reset": "Quitar la perspectiva",
   "inspector.perspective.foundKeystone": "Verticales enderezadas y foto nivelada. Se ha restablecido el recorte.",

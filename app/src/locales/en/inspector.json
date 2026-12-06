@@ -441,7 +441,7 @@
   "inspector.perspective.hint": "Straighten buildings that lean in, level the picture or correct a curved lens. The corrected photo is enlarged a little so no empty corners show.",
   "inspector.perspective.vertical": "Vertical",
   "inspector.perspective.horizontal": "Horizontal",
-  "inspector.perspective.distortion": "Lens distortion",
+  "inspector.perspective.distortion": "Distortion",
   "inspector.perspective.auto": "Automatic",
   "inspector.perspective.reset": "Remove perspective",
   "inspector.perspective.foundKeystone": "Straightened the vertical lines and levelled the picture. The crop was reset.",
