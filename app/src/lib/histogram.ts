@@ -67,3 +67,10 @@ export function plotHeights(bins: Uint32Array): number[] {
   }
   return Array.from(bins, (v) => Math.min(1, v / peak));
 }
+
+
+/** Pixel size of the small copy the histogram is measured on: the whole picture (its own shape, not a 16:9 crop of it), `width` px wide. */
+export function histogramSize(aspect: number, width = 312): { width: number; height: number } {
+  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+  return { width, height: Math.min(416, Math.max(56, Math.round(width / a))) };
+}

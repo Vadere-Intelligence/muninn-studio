@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clippingView, computeHistogram, plotHeights } from '../src/lib/histogram';
+import { clippingView, computeHistogram, histogramSize, plotHeights } from '../src/lib/histogram';
 
 const px = (...p: number[][]): number[] => p.flatMap(([r, g, b]) => [r as number, g as number, b as number, 255]);
 
@@ -33,5 +33,15 @@ describe('histogram', () => {
     expect(heights[100]).toBe(1);
     expect(heights[101]).toBe(0.5);
     expect(heights[0]).toBe(1);
+  });
+});
+
+describe('histogram picture', () => {
+  it('is measured on the whole picture in its own shape, not a 16:9 crop', () => {
+    expect(histogramSize(16 / 9).height).toBe(176);
+    expect(histogramSize(3 / 4).height).toBe(416);
+    expect(histogramSize(3 / 2).height).toBe(208);
+    expect(histogramSize(40).height).toBe(56);
+    expect(histogramSize(Number.NaN)).toEqual({ width: 312, height: 176 });
   });
 });

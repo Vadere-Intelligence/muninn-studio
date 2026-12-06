@@ -56,6 +56,8 @@ export interface LookEditorProps {
   onImportLut: () => void;
   /** Clip only: the photo is smaller than the film's frame needs. */
   smallPhoto?: { width: number; height: number; available: boolean } | null;
+  /** Clip only: the film-wide look the photo is drawn under (the histogram measures the picture as the film shows it). */
+  filmLook?: Look | null;
   /** Clip only: the film's picture size (the retouching preview is made at the size the export uses for it). */
   output?: { width: number; height: number };
   /** Clip only: path of the photo (for the red-eye editor) and what the server found in it (faces, eyes, red pupils). */
@@ -260,7 +262,7 @@ const mattes = (): { label: string; color: string | null }[] => [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, output, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, output, filmLook, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const { t } = useT();
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
@@ -436,7 +438,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       <>
       {scope === 'clip' && !video && thumb ? (
         <Fold title={t('inspector.look.histogram')} hint={t('inspector.look.histogramHint')} open={fold.histogram} onOpenChange={toggleFold('histogram')}>
-          {fold.histogram ? <HistogramPanel thumb={thumb} luts={luts} look={draft} /> : null}
+          {fold.histogram ? <HistogramPanel thumb={thumb} luts={luts} look={draft} filmLook={filmLook} aspect={pictureAspect} /> : null}
         </Fold>
       ) : null}
       <Fold title={t('inspector.look.fine')} hint={t('inspector.look.fineHint')} open={fold.fine} onOpenChange={toggleFold('fine')} badge={fineChanged}>

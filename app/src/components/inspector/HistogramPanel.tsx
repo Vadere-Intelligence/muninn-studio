@@ -4,21 +4,24 @@ import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
-import { clippingView, computeHistogram, plotHeights, type Histogram } from '@/lib/histogram';
+import { maskPictureLook } from '@/lib/develop';
+import { clippingView, computeHistogram, histogramSize, plotHeights, type Histogram } from '@/lib/histogram';
 import { useT } from '@/lib/i18n';
 import { LookPreviewer } from '@/lib/lookPreview';
 
 const W = 312;
-const H = 176;
 type Channel = 'rgb' | 'luma';
 
 /**
  * The histogram of the photo as it is drawn with the current look (the real renderer, a small copy), in RGB or luminance, with the share of clipped
  * highlights and shadows; the switch shows them on the picture (highlights red, shadows blue).
  */
-export function HistogramPanel({ thumb, luts, look }: { thumb: string; luts: Record<string, PlanLut> | null | undefined; look: Look | null }): React.JSX.Element {
+export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16 / 9 }: { thumb: string; luts: Record<string, PlanLut> | null | undefined; look: Look | null; filmLook?: Look | null; aspect?: number }): React.JSX.Element {
   const { t, f } = useT();
-  const previewer = useMemo(() => new LookPreviewer(thumb, luts, W, H), [thumb, luts]);
+  // The whole picture in its own shape (no crop, turn or perspective), with the film-wide look under the photo's own, as the film shows it.
+  const H = histogramSize(aspect, W).height;
+  const whole = useMemo(() => maskPictureLook(look), [look]);
+  const previewer = useMemo(() => new LookPreviewer(thumb, luts, W, H), [thumb, luts, H]);
   useEffect(() => () => previewer.dispose(), [previewer]);
   const source = useRef<HTMLCanvasElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
@@ -35,7 +38,7 @@ export function HistogramPanel({ thumb, luts, look }: { thumb: string; luts: Rec
       if (!ctx) {
         return;
       }
-      void previewer.draw(look, ctx).then(() => {
+      void previewer.draw(whole, ctx, undefined, filmLook).then(() => {
         if (!alive) {
           return;
         }
@@ -48,7 +51,7 @@ export function HistogramPanel({ thumb, luts, look }: { thumb: string; luts: Rec
       alive = false;
       clearTimeout(timer);
     };
-  }, [previewer, look]);
+  }, [previewer, whole, filmLook, H]);
 
   useEffect(() => {
     const ctx = picture.current?.getContext('2d');
@@ -131,7 +134,7 @@ export function HistogramPanel({ thumb, luts, look }: { thumb: string; luts: Rec
         <span>{t('tools.histogram.showClipping')}</span>
         <Switch checked={warn} onCheckedChange={setWarn} aria-label={t('tools.histogram.showClipping')} data-testid="histogram-warn" />
       </label>
-      <canvas ref={picture} width={W} height={H} className="block aspect-video w-full rounded-lg ring-1 ring-border" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
+      <canvas ref={picture} width={W} height={H} style={{ aspectRatio: `${W} / ${H}` }} className="block w-full rounded-lg ring-1 ring-border" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
       {warn ? <p className="text-xs text-muted-foreground">{t('tools.histogram.legend')}</p> : null}
     </div>
   );

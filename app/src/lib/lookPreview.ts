@@ -50,8 +50,8 @@ export class LookPreviewer {
     return this.renderer;
   }
 
-  /** Draws the thumbnail with `look` into `target`. Resolves when it is on the canvas. */
-  draw(look: Look | null, target: CanvasRenderingContext2D, view?: { maskOverlay?: string | null; split?: number | null }): Promise<void> {
+  /** Draws the thumbnail with `look` (and, under it, the film-wide `film` look) into `target`. Resolves when it is on the canvas. */
+  draw(look: Look | null, target: CanvasRenderingContext2D, view?: { maskOverlay?: string | null; split?: number | null }, film: Look | null = null): Promise<void> {
     const job = this.queue.then(async () => {
       if (this.disposed) {
         return;
@@ -60,7 +60,7 @@ export class LookPreviewer {
       if (!renderer) {
         return;
       }
-      renderer.setLookOverrides({ film: null, clips: { a: look } });
+      renderer.setLookOverrides({ film, clips: { a: look } });
       renderer.setDevelopView(view ?? {});
       const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
       try {

@@ -184,6 +184,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       onImportLut={() => void importLut()}
       source={singleSource}
       output={project.output}
+      filmLook={ids ? (film.look ?? null) : null}
       faces={singleSource && faces?.source === singleSource ? faces.info : null}
       onRestorePreview={singleSource ? restorePreview : undefined}
       colorInfo={singleSource && color?.source === singleSource ? color.info : null}
