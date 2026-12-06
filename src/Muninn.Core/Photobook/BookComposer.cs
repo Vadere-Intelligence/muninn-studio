@@ -414,6 +414,12 @@ internal sealed class BookComposer
         }
 
         var geo = template.Build(g, effective.Select(e => e.Aspect).ToList(), false);
+        var titleH = 11 * ts;
+        if (template.Id is "bk-1" or "bk-2")
+        {
+            geo = FillJournal(template.Id, g, geo, effective, JournalTextHeight(group, g, titleH));
+        }
+
         var slots = new List<BookSlot>();
         for (var i = 0; i < effective.Count; i++)
         {
@@ -422,7 +428,6 @@ internal sealed class BookComposer
 
         var area = geo.TextArea!;
         var texts = new List<BookText>();
-        var titleH = 11 * ts;
         texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, area.Y, area.W, titleH), Serif("Bold"), 15 * ts, Ink, "left", 0, false, false, 1.1));
         var y = area.Y + titleH + (0.5 * ts);
         if (Subtitle(group))
@@ -437,6 +442,66 @@ internal sealed class BookComposer
         }
 
         return new BookPage { Index = index, Kind = PageKinds.Journal, TemplateId = template.Id, Slots = slots, Texts = texts, Alternatives = candidates.Select(t => t.Id).ToList() };
+    }
+
+    /// <summary>Height the title, the place line and the text of a journal page need under the pictures.</summary>
+    private static double JournalTextHeight(BookGroup group, PageGeo g, double titleH)
+    {
+        var ts = g.Ts;
+        var need = titleH + (0.5 * ts) + (Subtitle(group) ? 7 * ts : 0);
+        if (!string.IsNullOrWhiteSpace(group.Body))
+        {
+            // the text is never given less than a third of the live height: a long one still shrinks to fit its box as before
+            need += Math.Min(g.LH / 3, Math.Max(8, BookRenderer.TextHeightMm(group.Body!, "Sans-Regular", 8.5 * ts, g.LW, 1.45)));
+        }
+
+        return need;
+    }
+
+    /// <summary>
+    /// A journal page inside the margins uses the whole live height: the pictures grow into the room the text below them does not need, as long as that
+    /// shows more of them (a slot wider than its picture gets taller until the shapes match; one already narrower is not cropped further). Whatever room is
+    /// left is shared above and below the pictures and the text (two parts above, three below), so no empty band stays at the foot of the page.
+    /// </summary>
+    private static TemplateGeometry FillJournal(string id, PageGeo g, TemplateGeometry geo, IReadOnlyList<EffectivePhoto> photos, double textNeed)
+    {
+        var start = geo.Slots.Max(s => s.Bottom) - g.T;
+        var most = g.LH - g.Gap - textNeed;
+        double Shown(double h)
+        {
+            var slots = BookTemplates.JournalSlots(id, g, h);
+            var sum = 0.0;
+            for (var i = 0; i < slots.Count && i < photos.Count; i++)
+            {
+                var s = slots[i].Aspect;
+                var p = Math.Max(0.05, photos[i].Aspect);
+                sum += Math.Min(s / p, p / s);
+            }
+
+            return sum;
+        }
+
+        var best = start;
+        if (most > start + 0.5)
+        {
+            var bestShown = Shown(start);
+            for (var h = start + 0.5; h <= most + 1e-6; h += 0.5)
+            {
+                var shown = Shown(h);
+                if (shown >= bestShown - 1e-4)
+                {
+                    // as much of the pictures as before or more: the taller the better
+                    best = h;
+                    bestShown = Math.Max(bestShown, shown);
+                }
+            }
+        }
+
+        var room = Math.Max(0, g.LH - best - g.Gap - textNeed);
+        var shift = room * 0.4;
+        var placed = BookTemplates.JournalSlots(id, g, best).Select(r => r with { Y = r.Y + shift }).ToList();
+        var top = placed.Max(r => r.Bottom) + g.Gap;
+        return geo with { Slots = placed, TextArea = new RectMm(g.L, top, g.LW, g.B - top) };
     }
 
     // ---------- photo pages ----------

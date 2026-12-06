@@ -211,9 +211,9 @@ public static class BookTemplates
             new("bk-cover", 1, "cover", (g, a, cap) => new TemplateGeometry(new() { new RectMm(0, 0, g.W, g.H) }, null, new RectMm(g.L, g.T, g.LW, g.LH), true), Hero: true),
             new("bk-1", 1, "journal", (g, a, cap) =>
             {
-                var photoH = g.LH * JournalPhotoShare;
-                var slot = new RectMm(g.L, g.T, g.LW, photoH);
-                return new TemplateGeometry(new() { slot }, null, new RectMm(g.L, slot.Bottom + g.Gap, g.LW, g.B - slot.Bottom - g.Gap));
+                var slots = JournalSlots("bk-1", g, g.LH * JournalPhotoShare);
+                var bottom = slots[0].Bottom;
+                return new TemplateGeometry(slots, null, new RectMm(g.L, bottom + g.Gap, g.LW, g.B - bottom - g.Gap));
             }),
             new("bk-1-bleed", 1, "journal", (g, a, cap) =>
             {
@@ -224,12 +224,22 @@ public static class BookTemplates
             {
                 var tall = g.H > g.W * 1.2;
                 var photosH = g.LH * (tall ? JournalPhotoShare + 0.02 : JournalPhotoShare);
-                var box = new RectMm(g.L, g.T, g.LW, photosH);
-                var slots = Split(box, !tall, g.Gap, 1, 1);
-                return new TemplateGeometry(slots, null, new RectMm(g.L, box.Bottom + g.Gap, g.LW, g.B - box.Bottom - g.Gap));
+                var slots = JournalSlots("bk-2", g, photosH);
+                var bottom = slots.Max(s => s.Bottom);
+                return new TemplateGeometry(slots, null, new RectMm(g.L, bottom + g.Gap, g.LW, g.B - bottom - g.Gap));
             }),
         };
         return list;
+    }
+
+    /// <summary>
+    /// The pictures of a booklet journal page inside the margins (<c>bk-1</c>, <c>bk-2</c>), taking <paramref name="photosH"/> of height from the top
+    /// margin: one picture across the live width, or two side by side (stacked on a tall page).
+    /// </summary>
+    public static List<RectMm> JournalSlots(string id, PageGeo g, double photosH)
+    {
+        var box = new RectMm(g.L, g.T, g.LW, photosH);
+        return id == "bk-2" ? Split(box, !(g.H > g.W * 1.2), g.Gap, 1, 1) : new List<RectMm> { box };
     }
 
     /// <summary>Share of the live height that the pictures of a booklet page take (about 60-65 % of the page): the text below needs the rest.</summary>

@@ -895,6 +895,28 @@ public sealed class PhotobookTests : IDisposable
     }
 
     [Theory]
+    [InlineData("booklet-cd")]
+    [InlineData("booklet-dvd")]
+    [InlineData("booklet-bluray")]
+    public void BookletPagesInsideTheMarginsLeaveNoBandAtTheFoot(string format)
+    {
+        // before, two-photo pages ended at about 80 % of the height: 23 mm empty on a CD page, 38 mm on a DVD one
+        var layout = BookLayoutEngine.Create(Input(12, 4), new BookOptions { Format = format, MinPages = 8, MaxPages = 16 });
+        var journal = layout.Pages.Where(p => p.Kind == PageKinds.Journal && p.TemplateId is "bk-1" or "bk-2").ToList();
+        Assert.NotEmpty(journal);
+        var margin = BookFormats.MarginMm(BookFormats.Find(format));
+        foreach (var page in journal)
+        {
+            var head = page.Slots.Min(s => s.Y);
+            var end = page.Slots.Select(s => s.Y + s.H).Concat(page.Texts.Select(t => t.Y + t.H)).Max();
+            var foot = layout.HeightMm - end;
+            Assert.True(head >= margin - 0.01, $"{format} page {page.Index}: the pictures start at {head:0.0} mm, inside the {margin:0.0} mm margin");
+            Assert.True(foot >= margin - 0.01, $"{format} page {page.Index}: the content ends {foot:0.0} mm from the foot, inside the margin");
+            Assert.True(foot <= (1.6 * head) + 1, $"{format} page {page.Index}: {foot:0.0} mm empty at the foot for {head:0.0} mm at the head");
+        }
+    }
+
+    [Theory]
     [InlineData("a4-landscape")]
     [InlineData("a4-portrait")]
     [InlineData("square-21")]

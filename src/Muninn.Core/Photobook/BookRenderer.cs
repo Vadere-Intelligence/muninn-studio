@@ -248,6 +248,19 @@ public sealed class BookRenderer
         }
     }
 
+    /// <summary>Height a text takes at its size when wrapped in its width (lines × line height, in millimetres), before any shrinking to fit its box.</summary>
+    internal static double TextHeightMm(string text, string fontName, double sizePt, double widthMm, double lineHeight, double tracking = 0)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return 0;
+        }
+
+        var size = MmOf(sizePt);
+        using var font = new SKFont(BookFonts.Get(fontName), size) { Subpixel = true, LinearMetrics = true, Hinting = SKFontHinting.None };
+        return Wrap(text, font, tracking, (float)widthMm).Count * size * lineHeight;
+    }
+
     /// <summary>
     /// Width of a line at the size of the font, with the tracking between letters and a little more after each space when the line is tracked. The characters the
     /// embedded face lacks are measured (and drawn) in a face that has them (<see cref="Muninn.Core.Text.FallbackText"/>).
