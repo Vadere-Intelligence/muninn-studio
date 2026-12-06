@@ -16,10 +16,10 @@ export function pasteParts(): { id: PastePart; label: string; hint: string }[] {
   ];
 }
 
-/** Look fields by what they are for. Red eyes are about one picture, so they never travel. */
-const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten'];
+/** Look fields by what they are for. Red eyes, spot strokes and the background blur (its subject selection is this picture's) are about one picture, so they never travel. */
+const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten', 'perspective'];
 const EFFECT_LOOK: (keyof Look)[] = ['vignette', 'grain', 'glow', 'blur', 'leak', 'leakAmount', 'restore', 'restoreAmount', 'colorize', 'colorizeAmount', 'artStyle', 'artStyleAmount', 'upscale', 'portrait'];
-const NEVER: (keyof Look)[] = ['redEye', 'spots'];
+const NEVER: (keyof Look)[] = ['redEye', 'spots', 'backgroundBlur'];
 
 function partOf(key: keyof Look): PastePart | null {
   if (NEVER.includes(key)) {

@@ -157,6 +157,7 @@ public sealed partial class AppMethods
         RegisterErase(rpc);
         RegisterRetouch(rpc);
         RegisterMasks(rpc);
+        RegisterPerspective(rpc);
         RegisterVideoErase(rpc);
         RegisterSoundSeparation(rpc);
         RegisterStyle(rpc);

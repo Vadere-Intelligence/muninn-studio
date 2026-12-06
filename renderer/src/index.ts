@@ -15,6 +15,8 @@ export { default as TEXT_TEMPLATES } from './text-templates.json';
 export { setTileProvider, planTiles, MAX_TILES, type TileProvider } from './map/tiles.js';
 export * from './look.js';
 export * from './develop.js';
+export { KV_SCALE, KH_SCALE, KD_SCALE, resolveGeometry, geometryIsNeutral, geometryZoom, warpToSource, warpToOutput, straightenZoomOnly, NO_GEOMETRY } from './geometry.js';
+export { backdropMap, distanceToSubject, radiusShare, resolveBackdrop, hasRaster, edgeSigma, MAX_RADIUS as BACKDROP_MAX_RADIUS, MAX_DISTANCE as BACKDROP_MAX_DISTANCE, DEFAULT_AMOUNT as BACKDROP_DEFAULT_AMOUNT, DEFAULT_SOFTNESS as BACKDROP_DEFAULT_SOFTNESS, type BackdropMap } from './backdrop.js';
 export { planetView, planetSample, type PlanetMode, type PlanetView } from './planet.js';
 export type { OverlayItem, OverlayMask, OverlayKey, OverlayMotion, OverlayAnimation, OverlayBlend, OverlayKind, PlanOverlay, ActiveOverlay, CollageSpec, PlanCollage } from './plan.js';
 export { overlayPose, overlayBox, overlayDraw, collageDraws, collageSlots, collageTemplate, COLLAGE_TEMPLATES, STICKER_CATALOG, STICKER_GROUPS, SHAPES, boxAspect, refHeight, parseColor, type OverlayDraw, type CollageTemplate, type Slot, type StickerEntry, type Pose } from './overlay.js';

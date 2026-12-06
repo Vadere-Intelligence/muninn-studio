@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CurveEditor } from '@/components/inspector/CurveEditor';
 import { GradingPanel } from '@/components/inspector/GradingPanel';
 import { HslPanel } from '@/components/inspector/HslPanel';
+import { BackdropPanel } from '@/components/inspector/BackdropPanel';
 import { MaskPanel } from '@/components/inspector/MaskPanel';
+import { PerspectivePanel } from '@/components/inspector/PerspectivePanel';
 import { StylePanel } from '@/components/inspector/StylePanel';
 import { DEFAULT_STYLE_AMOUNT, chooseStyle, styleAmountPatch } from '@/lib/artStyle';
 import { ColorizePanel, type ColorInfo } from '@/components/inspector/ColorizePanel';
@@ -184,7 +186,7 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
   const [draft, setDraft] = useState<Rect | null>(null);
   const crop = draft ?? look?.crop ?? FULL;
   const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
-  const geometry = useMemo<Look>(() => ({ rotate: look?.rotate ?? 0, straighten: look?.straighten ?? 0 }), [look?.rotate, look?.straighten]);
+  const geometry = useMemo<Look>(() => ({ rotate: look?.rotate ?? 0, straighten: look?.straighten ?? 0, perspective: look?.perspective ?? null }), [look?.rotate, look?.straighten, look?.perspective]);
   const previewer = useMemo(() => new LookPreviewer(thumb, luts, 312, Math.round(312 / frameAspect)), [thumb, luts, frameAspect]);
   useEffect(() => () => previewer.dispose(), [previewer]);
   useEffect(() => {
@@ -553,7 +555,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showCrop && !video && scope === 'clip' && thumb ? (
-        <Fold title={t('inspector.look.crop')} hint={t('inspector.look.cropHint')} open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten}>
+        <Fold title={t('inspector.look.crop')} hint={t('inspector.look.cropHint')} open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten || !!draft?.perspective}>
           <div className="flex items-center gap-2">
             <Tip label={t('inspector.look.rotateLeft')}>
               <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateLeft')} onClick={() => commit({ rotate: (rotate + 270) % 360, crop: null })}>
@@ -569,9 +571,10 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
               <Tweak def={{ key: 'straighten', label: t('inspector.look.straighten'), min: -15, max: 15, step: 0.1 }} value={draft?.straighten ?? 0} onLive={(v) => live({ straighten: v })} onCommit={(v) => commit({ straighten: v })} />
             </div>
           </div>
+          <PerspectivePanel source={source} look={draft} onLive={live} onCommit={commit} />
           <CropEditor thumb={thumb} luts={luts} frameAspect={frameAspect} look={draft} onChange={(crop) => commit({ crop })} />
-          {draft?.crop || draft?.rotate || draft?.straighten ? (
-            <Button variant="ghost" className="h-9" onClick={() => commit({ crop: null, rotate: null, straighten: null })}>
+          {draft?.crop || draft?.rotate || draft?.straighten || draft?.perspective ? (
+            <Button variant="ghost" className="h-9" onClick={() => commit({ crop: null, rotate: null, straighten: null, perspective: null })}>
               {t('inspector.look.removeCrop')}
             </Button>
           ) : null}
@@ -609,6 +612,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.retouch')} hint={t('inspector.look.retouchHint')} open={fold.retouch} onOpenChange={toggleFold('retouch')} badge={(draft?.spots?.length ?? 0) > 0 || draft?.portrait?.enabled === true}>
           <RetouchPanel source={source} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
+        </Fold>
+      ) : null}
+
+      {showMore && !video && scope === 'clip' && source ? (
+        <Fold title={t('inspector.look.backdrop')} hint={t('inspector.look.backdropHint')} open={fold.backdrop} onOpenChange={toggleFold('backdrop')} badge={draft?.backgroundBlur?.enabled === true}>
+          <BackdropPanel source={source} blur={draft?.backgroundBlur ?? null} masks={draft?.masks ?? null} onLive={(blur) => live({ backgroundBlur: blur })} onCommit={(blur) => commit({ backgroundBlur: blur })} />
         </Fold>
       ) : null}
 

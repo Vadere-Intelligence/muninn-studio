@@ -408,5 +408,14 @@
   "tools.videoErase.flaggedConfirm_one": "Queda {count} fotograma sin resolver: en él se borrará la última posición conocida del objeto y puede no quedar bien. Si aun así quieres borrar, pulsa «Borrar igualmente».",
   "tools.videoErase.flaggedConfirm_other": "Quedan {count} fotogramas sin resolver: en ellos se borrará la última posición conocida del objeto y puede no quedar bien. Si aun así quieres borrar, pulsa «Borrar igualmente».",
   "tools.videoErase.flagged_one": "Aquí puede haber cambiado de persona: revísalo. Desde {time} Muninn ha dejado de seguir al objeto para no borrar a otra persona (es {count} fotograma) y en él borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale.",
-  "tools.videoErase.flagged_other": "Aquí puede haber cambiado de persona: revísalo. Desde {time} Muninn ha dejado de seguir al objeto para no borrar a otra persona (son {count} fotogramas) y en ellos borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale."
+  "tools.videoErase.flagged_other": "Aquí puede haber cambiado de persona: revísalo. Desde {time} Muninn ha dejado de seguir al objeto para no borrar a otra persona (son {count} fotogramas) y en ellos borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale.",
+  "tools.backdrop.switch": "Desenfoque de fondo",
+  "tools.backdrop.hint": "Mantiene nítido al sujeto y suaviza lo que hay detrás, más cuanto más lejos esté.",
+  "tools.backdrop.amount": "Cantidad",
+  "tools.backdrop.softness": "Suavidad del borde",
+  "tools.backdrop.bloom": "Luces brillantes",
+  "tools.backdrop.noModel": "Hace falta el modelo de selección del sujeto, que no está instalado.",
+  "tools.backdrop.nothingFound": "No se ha encontrado un sujeto claro en esta foto.",
+  "tools.backdrop.failed": "No se ha podido desenfocar el fondo. {message}",
+  "tools.backdrop.working": "Buscando al sujeto"
 }

@@ -470,5 +470,20 @@
   "inspector.separate.estimateGpu": "The first time it takes about {time} on the graphics card. After that it is kept.",
   "inspector.separate.estimateCpu": "This computer does it on the processor, so the first time takes about {time}. After that it is kept.",
   "inspector.separate.slow": "That is slow: a graphics card makes it several times faster.",
-  "inspector.separate.note": "At 100 % for all three the sound stays exactly as it was recorded."
+  "inspector.separate.note": "At 100 % for all three the sound stays exactly as it was recorded.",
+  "inspector.look.backdrop": "Background blur",
+  "inspector.look.backdropHint": "Blurs what is behind the subject, like portrait mode. The original is never touched.",
+  "inspector.perspective.title": "Perspective",
+  "inspector.perspective.hint": "Straighten buildings that lean in, level the picture or correct a curved lens. The corrected photo is enlarged a little so no empty corners show.",
+  "inspector.perspective.vertical": "Vertical",
+  "inspector.perspective.horizontal": "Horizontal",
+  "inspector.perspective.distortion": "Distortion",
+  "inspector.perspective.auto": "Automatic",
+  "inspector.perspective.reset": "Remove perspective",
+  "inspector.perspective.foundKeystone": "Straightened the vertical lines and levelled the picture. The crop was reset.",
+  "inspector.perspective.foundRoll": "Levelled the picture. The crop was reset.",
+  "inspector.perspective.alreadyStraight": "The lines in this photo are already straight.",
+  "inspector.perspective.noLines": "There are no clear straight lines in this photo.",
+  "inspector.perspective.unsure": "Couldn’t tell what to correct here. Try the sliders.",
+  "inspector.perspective.failed": "Couldn’t analyse the photo. {message}"
 }

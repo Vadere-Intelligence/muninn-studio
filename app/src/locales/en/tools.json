@@ -408,5 +408,14 @@
   "tools.videoErase.flaggedConfirm_one": "{count} frame is unresolved: in it the object’s last known position will be erased and it may not look right. If you still want to remove it, press “Remove anyway”.",
   "tools.videoErase.flaggedConfirm_other": "{count} frames are unresolved: in them the object’s last known position will be erased and it may not look right. If you still want to remove it, press “Remove anyway”.",
   "tools.videoErase.flagged_one": "It may have switched to another person here: check it. From {time} Muninn stopped following the object so as not to erase someone else ({count} frame) and in it it erases the last known position. Click the frame marked in red and mark it again, or carry on if the object no longer appears.",
-  "tools.videoErase.flagged_other": "It may have switched to another person here: check it. From {time} Muninn stopped following the object so as not to erase someone else ({count} frames) and in them it erases the last known position. Click the frame marked in red and mark it again, or carry on if the object no longer appears."
+  "tools.videoErase.flagged_other": "It may have switched to another person here: check it. From {time} Muninn stopped following the object so as not to erase someone else ({count} frames) and in them it erases the last known position. Click the frame marked in red and mark it again, or carry on if the object no longer appears.",
+  "tools.backdrop.switch": "Background blur",
+  "tools.backdrop.hint": "Keeps the subject sharp and softens what is behind it, more the further away it is.",
+  "tools.backdrop.amount": "Amount",
+  "tools.backdrop.softness": "Edge softness",
+  "tools.backdrop.bloom": "Bright spots",
+  "tools.backdrop.noModel": "This needs the subject selection model, which isn’t installed.",
+  "tools.backdrop.nothingFound": "No clear subject was found in this photo.",
+  "tools.backdrop.failed": "Couldn’t blur the background. {message}",
+  "tools.backdrop.working": "Finding the subject"
 }

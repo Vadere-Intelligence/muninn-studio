@@ -1,5 +1,7 @@
 import type { Look } from 'muninn-renderer';
+import { tidyBackdrop } from './backdrop';
 import { cleanCurve, cleanGrading, cleanHsl, cleanMasks } from './develop';
+import { tidyPerspective } from './perspective';
 import { mapClip } from './edit';
 import { f, t } from './i18n';
 import type { Film, Project } from './types';
@@ -54,6 +56,20 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     }
     if (k === 'curve' || k === 'hsl' || k === 'grading' || k === 'masks') {
       const cleaned = k === 'curve' ? cleanCurve(v as never) : k === 'hsl' ? cleanHsl(v as never) : k === 'grading' ? cleanGrading(v as never) : cleanMasks(v as never);
+      if (cleaned) {
+        out[k] = cleaned;
+      }
+      continue;
+    }
+    if (k === 'perspective') {
+      const cleaned = tidyPerspective(v as never);
+      if (cleaned) {
+        out[k] = cleaned;
+      }
+      continue;
+    }
+    if (k === 'backgroundBlur') {
+      const cleaned = tidyBackdrop(v as never);
       if (cleaned) {
         out[k] = cleaned;
       }

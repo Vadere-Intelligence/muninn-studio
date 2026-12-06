@@ -470,5 +470,20 @@
   "inspector.separate.estimateGpu": "La primera vez tarda unos {time} con la tarjeta gráfica. Después queda guardado.",
   "inspector.separate.estimateCpu": "Este equipo lo hace con el procesador, así que la primera vez tarda unos {time}. Después queda guardado.",
   "inspector.separate.slow": "Es lento: con una tarjeta gráfica va varias veces más rápido.",
-  "inspector.separate.note": "Con las tres partes al 100 %, el sonido queda tal y como se grabó."
+  "inspector.separate.note": "Con las tres partes al 100 %, el sonido queda tal y como se grabó.",
+  "inspector.look.backdrop": "Desenfoque de fondo",
+  "inspector.look.backdropHint": "Desenfoca lo que hay detrás del sujeto, como el modo retrato. El original no se toca.",
+  "inspector.perspective.title": "Perspectiva",
+  "inspector.perspective.hint": "Endereza edificios que se cierran hacia arriba, nivela la imagen o corrige una lente curva. La foto corregida se amplía un poco para que no queden esquinas vacías.",
+  "inspector.perspective.vertical": "Vertical",
+  "inspector.perspective.horizontal": "Horizontal",
+  "inspector.perspective.distortion": "Distorsión",
+  "inspector.perspective.auto": "Automático",
+  "inspector.perspective.reset": "Quitar la perspectiva",
+  "inspector.perspective.foundKeystone": "Verticales enderezadas y foto nivelada. Se ha restablecido el recorte.",
+  "inspector.perspective.foundRoll": "Foto nivelada. Se ha restablecido el recorte.",
+  "inspector.perspective.alreadyStraight": "Las líneas de esta foto ya están rectas.",
+  "inspector.perspective.noLines": "En esta foto no hay líneas rectas claras.",
+  "inspector.perspective.unsure": "No se ha podido saber qué corregir aquí. Prueba con los deslizadores.",
+  "inspector.perspective.failed": "No se ha podido analizar la foto. {message}"
 }

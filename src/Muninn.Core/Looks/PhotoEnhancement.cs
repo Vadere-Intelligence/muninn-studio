@@ -34,6 +34,14 @@ public static class UpscalePolicy
         var rotated = look?.Rotate is { } r && (r / 90) % 2 != 0;
         double w = rotated ? assetHeight : assetWidth;
         double h = rotated ? assetWidth : assetHeight;
+        if (look?.Perspective is { } fix && !PerspectiveMath.IsNeutral(fix))
+        {
+            // The corrected picture is enlarged to fill the frame: fewer source pixels cover it.
+            var fitZoom = PerspectiveMath.Zoom(look.Straighten ?? 0, PerspectiveMath.Resolve(fix), w, h);
+            w /= fitZoom;
+            h /= fitZoom;
+        }
+
         if (look?.Crop is { } crop)
         {
             w *= Math.Clamp(crop.W, 0.02, 1);
