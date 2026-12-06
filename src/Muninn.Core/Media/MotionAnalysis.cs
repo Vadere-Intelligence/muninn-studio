@@ -238,7 +238,7 @@ public static class MotionAnalysis
         List<byte[]> frames;
         try
         {
-            frames = await DecodeAsync(video, cancellationToken).ConfigureAwait(false);
+            frames = await DecodeAsync(video, System.IO.Path.Combine(cacheDir, "motion"), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -295,9 +295,8 @@ public static class MotionAnalysis
         }
     }
 
-    internal static async Task<List<byte[]>> DecodeAsync(string video, CancellationToken cancellationToken)
+    internal static async Task<List<byte[]>> DecodeAsync(string video, string dir, CancellationToken cancellationToken)
     {
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "muninn-motion");
         Directory.CreateDirectory(dir);
         var raw = System.IO.Path.Combine(dir, $"{Guid.NewGuid():N}.raw");
         try
