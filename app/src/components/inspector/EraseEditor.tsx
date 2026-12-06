@@ -400,7 +400,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               {warning}
             </p>
           ) : null}
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {error ? <p className="text-sm text-destructive" data-testid="erase-error">{error}</p> : null}
 
           {!pair ? (
             <div className="flex flex-wrap items-center gap-3">
