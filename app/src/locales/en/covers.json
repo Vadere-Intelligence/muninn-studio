@@ -46,6 +46,8 @@
   "covers.preview.sizePx": "{w} × {h} px",
   "covers.preview.guides": "Show folds and trim",
   "covers.preview.lowRes": "Low resolution for printing",
+  "covers.preview.testLabel": "Before using your labels, print a test on plain paper and hold it against the sheet: label positions and hole sizes vary by brand.",
+  "covers.preview.testDisc": "Print a test on plain paper first and check it against your printer's disc tray: the printable inner diameter varies from disc to disc.",
   "covers.export.pdf": "PDF for printing at actual size",
   "covers.export.png": "PNG",
   "covers.export.marks": "Crop marks and fold guides",

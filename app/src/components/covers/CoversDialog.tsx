@@ -648,6 +648,7 @@ function FormatTile({ info, design, measures, guides, included, onToggle, onWarn
         {preview.loading && preview.png ? <Loader2 className="absolute right-2 top-2 size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('covers.preview.loading')} /> : null}
       </div>
       {preview.failed ? <PreviewFailed onRetry={preview.retry} className="flex-row justify-center" /> : null}
+      {info.id === 'disc-label' || info.id === 'disc-print' ? <p className="text-xs text-muted-foreground">{t(info.id === 'disc-label' ? 'covers.preview.testLabel' : 'covers.preview.testDisc')}</p> : null}
       {preview.warnings.length > 0 ? (
         <p className="flex items-center gap-1.5 text-xs text-accent-text">
           <AlertTriangle className="size-3.5" /> {t('covers.preview.lowRes')}
