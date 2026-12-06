@@ -49,6 +49,9 @@ Muninn.Core.Media.MotionInterpolation.Progress += (clipId, fraction) => rpc.Noti
 var methods = new AppMethods(cacheDir, libraryPath);
 methods.Register(rpc);
 
+// interactive models leave the graphics card after a few idle minutes
+Muninn.Analysis.Runtime.IdleModels.Start();
+
 // When the app goes (window closed, Electron killed, SIGTERM) nothing may keep running for nobody: cancel every request and kill every
 // ffmpeg, renderer and helper this server started (they would otherwise run to the end of a two-hour film without a window).
 void Shutdown(string why)

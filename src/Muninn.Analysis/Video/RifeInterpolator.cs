@@ -19,13 +19,14 @@ public sealed class RifeInterpolator : IMotionInterpolator
     public const string ModelFile = "rife_v425lite.onnx";
 
     private readonly OnnxRuntimeFactory _factory;
-    private readonly object _gate = new();
     private readonly SemaphoreSlim _one = new(1, 1);
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
 
     public RifeInterpolator(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile);
@@ -84,14 +85,6 @@ public sealed class RifeInterpolator : IMotionInterpolator
     private static string F(double v)
     {
         return v.ToString("F3", CultureInfo.InvariantCulture);
-    }
-
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
     }
 
     private static Process StartFfmpeg(IEnumerable<string> args, bool input)
@@ -185,7 +178,8 @@ public sealed class RifeInterpolator : IMotionInterpolator
             Kill(encoder);
         });
 
-        var session = Session();
+        using var lease = _model.Use();
+        var session = lease.Value;
         var tiles = RifeMath.Tiles(width, height);
         var size = width * height * 3;
         var input = decoder.StandardOutput.BaseStream;

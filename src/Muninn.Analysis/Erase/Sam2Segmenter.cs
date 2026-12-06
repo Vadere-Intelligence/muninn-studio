@@ -10,7 +10,7 @@ namespace Muninn.Analysis.Erase;
 /// click on an object (positive and negative points, optionally a box) and get its mask. The image is encoded once and the embedding kept, so each
 /// further click only runs the small decoder.
 /// </summary>
-public sealed class Sam2Segmenter
+public sealed class Sam2Segmenter : IIdleReleasable
 {
     public const string EncoderFile = "sam2_small_encoder.onnx";
     public const string DecoderFile = "sam2_small_decoder.onnx";
@@ -26,10 +26,12 @@ public sealed class Sam2Segmenter
     private readonly List<(string Key, Embedding Value)> _cache = new();
     private InferenceSession? _encoder;
     private InferenceSession? _decoder;
+    private long _lastUsed = Environment.TickCount64;
 
     public Sam2Segmenter(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        IdleModels.Register(this);
     }
 
     public static bool ModelsInstalled => ModelLocator.HasModel(EncoderFile) && ModelLocator.HasModel(DecoderFile);
@@ -70,6 +72,7 @@ public sealed class Sam2Segmenter
         lock (_gate)
         {
             _encoder ??= _factory.Create(ModelLocator.Model(EncoderFile));
+            _lastUsed = Environment.TickCount64;
             using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, ImageSize, ImageSize });
             using var run = new RunOptions();
             using var result = _encoder.Run(run, new[] { "image" }, new[] { input }, new[] { "high_res_feats_0", "high_res_feats_1", "image_embed" });
@@ -123,6 +126,7 @@ public sealed class Sam2Segmenter
         lock (_gate)
         {
             _decoder ??= _factory.Create(ModelLocator.Model(DecoderFile), allowGpu: false);
+            _lastUsed = Environment.TickCount64;
             var high0 = (float[])embedding.HighRes0.Clone();
             var high1 = (float[])embedding.HighRes1.Clone();
             var image = (float[])embedding.Image.Clone();
@@ -256,6 +260,21 @@ public sealed class Sam2Segmenter
             var pts = s.Points.Where(p => p.Length >= 2).Select(p => (p[0] * width, p[1] * height)).ToList();
             MaskOps.Stroke(mask, width, height, pts, s.Radius * longSide, s.Add ? (byte)1 : (byte)0);
         }
+    }
+
+    /// <summary>Frees the models after <paramref name="idle"/> without a click (every use holds the same lock, so none is running now).</summary>
+    public bool ReleaseIfIdle(TimeSpan idle)
+    {
+        lock (_gate)
+        {
+            if ((_encoder is null && _decoder is null) || Environment.TickCount64 - _lastUsed < idle.TotalMilliseconds)
+            {
+                return false;
+            }
+        }
+
+        Release();
+        return true;
     }
 
     /// <summary>Frees the models and the cached embeddings (and their graphics memory); the next use loads them again. For jobs that need the card for something else, like the video fill.</summary>

@@ -216,6 +216,7 @@ public sealed partial class AppMethods
             var indexed = 0;
             if (p.Index)
             {
+                FreeIdleModels();
                 using var indexer = new LibraryIndexer(store, _aiCache);
                 var result = await Task.Run(() => indexer.Run(pr => Report(pr.Stage, pr.Done, pr.Total, pr.Current), cts.Token), cts.Token).ConfigureAwait(false);
                 indexed = result.Metadata + result.Analysed;

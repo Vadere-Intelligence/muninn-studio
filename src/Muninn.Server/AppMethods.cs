@@ -85,6 +85,15 @@ public sealed partial class AppMethods
         SweepStaleWork(cacheDir);
     }
 
+    /// <summary>
+    /// Before an export or an analysis: frees the interactive models (erase, select, upscale, slow motion...) that are not in use right now, so the
+    /// graphics memory is there for the big job. They load again on their next use.
+    /// </summary>
+    internal static void FreeIdleModels()
+    {
+        Muninn.Analysis.Runtime.IdleModels.ReleaseIdle(TimeSpan.Zero);
+    }
+
     /// <summary>How old a render or disc work folder must be before start-up removes it (another window may be using a younger one).</summary>
     internal static readonly TimeSpan StaleWorkAge = TimeSpan.FromHours(12);
 
@@ -232,6 +241,7 @@ public sealed partial class AppMethods
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };
+        FreeIdleModels();
         var result = await AutoMontage.BuildWithReportAsync(
             request,
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
@@ -658,6 +668,7 @@ public sealed partial class AppMethods
             }
 
             CheckWritable(p.Out);
+            FreeIdleModels();
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
 
             // Intermediate files go to the app cache and are removed afterwards: the person's folder only ever gets the film.

@@ -194,6 +194,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<DiscStartParams>();
         var format = ParseFormat(p.Format);
+        FreeIdleModels();
         if (string.IsNullOrWhiteSpace(p.Out))
         {
             throw new RpcException(-32602, "Missing the output path of the ISO.");

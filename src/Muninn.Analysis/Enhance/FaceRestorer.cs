@@ -26,12 +26,14 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
 
     private readonly OnnxRuntimeFactory _factory;
     private readonly object _gate = new();
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
     private FaceService? _faces;
 
     public FaceRestorer(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile) && ModelLocator.HasModel("yunet.onnx") && ModelLocator.HasModel("sface.onnx");
@@ -146,14 +148,6 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
         encoded.SaveTo(file);
     }
 
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
-    }
-
     private FaceService Faces()
     {
         lock (_gate)
@@ -252,7 +246,8 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
         var size = FaceAlignment.CropSize;
         using var input = OrtValue.CreateTensorValueFromMemory(crop, new long[] { 1, 3, size, size });
         using var run = new RunOptions();
-        using var result = Session().Run(run, new[] { "face" }, new[] { input }, new[] { "restored" });
+        using var lease = _model.Use();
+        using var result = lease.Value.Run(run, new[] { "face" }, new[] { input }, new[] { "restored" });
         return result[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
@@ -363,7 +358,7 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
 
     public void Dispose()
     {
-        _session?.Dispose();
+        _model.ReleaseIfIdle(TimeSpan.Zero);
         _faces?.Dispose();
     }
 }
