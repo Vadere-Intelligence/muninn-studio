@@ -34,6 +34,8 @@ public static partial class ErrorCatalog
     public const string DiscBurningUnavailable = "disc-burning-unavailable";
     public const string ProcessingFailed = "processing-failed";
     public const string OutOfMemory = "out-of-memory";
+    public const string OutputInUse = "output-in-use";
+    public const string OutputKept = "output-kept";
     public const string InvalidParams = "invalid-params";
     public const string Failed = "failed";
     public const string Internal = "internal";
@@ -41,7 +43,7 @@ public static partial class ErrorCatalog
     private static readonly string[] Codes =
     {
         Cancelled, UnreadableFile, MissingFile, MissingFiles, MissingFolder, MissingSong, UnreadableSong, NoMedia, NoUsableMedia, NoSongs, CannotWrite, DiskFull, NameTooLong,
-        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, InvalidParams, Failed, Internal,
+        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, OutputInUse, OutputKept, InvalidParams, Failed, Internal,
     };
 
     /// <summary>Every code with its message template in the current language (for the docs and the tests).</summary>
@@ -90,6 +92,10 @@ public static partial class ErrorCatalog
                 return new RpcException(-32000, Message(NoSongs), new ErrorData(NoSongs, detail, null, n.Skipped.Select(s => s.File).ToList()));
             case Muninn.Disc.DiscDoesNotFitException big:
                 return new RpcException(-32000, big.PersonMessage, new ErrorData(DiscTooBig, detail, null, null));
+            case Muninn.Core.Pipeline.OutputKeptException kept:
+                code = OutputKept;
+                file = kept.KeptAt;
+                break;
             case Muninn.Core.Media.UnusableMediaException u:
                 code = UnreadableFile;
                 file = u.FilePath;

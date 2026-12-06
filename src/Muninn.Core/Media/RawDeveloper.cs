@@ -77,7 +77,7 @@ public static class RawDeveloper
             }
 
             var tool = Tool() ?? throw new InvalidOperationException(Loc.T("core.raw.noTool", ("name", info.Name)));
-            var partial = output + ".part.jpg";
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
             var ok = tool switch
             {
                 "dcraw_emu" => DevelopWithLibRaw(source, partial),
@@ -102,11 +102,14 @@ public static class RawDeveloper
         return codec is null ? (0, 0) : (codec.Info.Width, codec.Info.Height);
     }
 
-    private static bool DevelopWithLibRaw(string source, string outputJpeg)
+    /// <summary>The longest a RAW developer may take for one photo; past that it is stopped and the photo reported as not developed.</summary>
+    public static TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(3);
+
+    internal static bool DevelopWithLibRaw(string source, string outputJpeg, string? developer = null)
     {
-        // -w camera white balance, -H 2 blend the clipped highlights, -q 3 AHD demosaic, -o 1 sRGB, -Z - the picture (P6 PPM) on stdout.
-        // Without -W the picture is brightened automatically; without -t the camera orientation is applied.
-        var psi = new ProcessStartInfo("dcraw_emu") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        // -w camera white balance, -H 2 blend the clipped highlights, -q 3 AHD demosaic, -o 1 sRGB, -Z - the picture (PPM) on stdout:
+        // P6 for colour, P5 for a monochrome sensor. Without -W the picture is brightened automatically; without -t the camera orientation is applied.
+        var psi = new ProcessStartInfo(developer ?? Muninn.Core.Platforms.ToolLocator.Resolve("dcraw_emu")) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in new[] { "-w", "-H", "2", "-q", "3", "-o", "1", "-Z", "-", source })
         {
             psi.ArgumentList.Add(a);
@@ -120,27 +123,65 @@ public static class RawDeveloper
 
         var errors = process.StandardError.ReadToEndAsync();
         using var stdout = process.StandardOutput.BaseStream;
-        var ok = WritePpmAsJpeg(stdout, outputJpeg);
-        process.WaitForExit();
-        _ = errors.Result;
+        // A developer that stalls never holds the probe (and the lock of this photo) for good: the timer kills it, which ends the read below.
+        using var watchdog = new Timer(_ => Kill(process), null, Timeout, System.Threading.Timeout.InfiniteTimeSpan);
+        bool ok;
+        try
+        {
+            ok = WritePpmAsJpeg(stdout, outputJpeg);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException)
+        {
+            // cut short (EndOfStreamException) or unreadable: reported below as "could not develop"
+            ok = false;
+        }
+
+        if (!ok)
+        {
+            // An output we do not read is never drained: stop the developer before waiting, or it blocks on a full pipe.
+            Kill(process);
+        }
+
+        if (!process.WaitForExit((int)Timeout.TotalMilliseconds))
+        {
+            Kill(process);
+            process.WaitForExit(5000);
+            return false;
+        }
+
+        _ = errors.Wait(5000) ? errors.Result : null;
         return ok && process.ExitCode == 0;
     }
 
-    private static bool WritePpmAsJpeg(Stream ppm, string outputJpeg)
+    private static void Kill(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            // already gone
+        }
+    }
+
+    /// <summary>Writes a binary PPM (P6, colour) or PGM (P5, grey: monochrome sensors) from <paramref name="ppm"/> as a JPEG; false for anything else.</summary>
+    internal static bool WritePpmAsJpeg(Stream ppm, string outputJpeg)
     {
         var magic = ReadToken(ppm);
-        if (magic != "P6")
+        if (magic is not ("P6" or "P5"))
         {
             return false;
         }
 
+        var channels = magic == "P6" ? 3 : 1;
         if (!int.TryParse(ReadToken(ppm), out var width) || !int.TryParse(ReadToken(ppm), out var height) || !int.TryParse(ReadToken(ppm), out var max) || width <= 0 || height <= 0 || max is not (255 or 65535))
         {
             return false;
         }
 
         var bytesPerSample = max > 255 ? 2 : 1;
-        var row = new byte[width * 3 * bytesPerSample];
+        var row = new byte[width * channels * bytesPerSample];
         using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
         var pixels = bitmap.GetPixelSpan();
         for (var y = 0; y < height; y++)
@@ -149,7 +190,15 @@ public static class RawDeveloper
             var o = y * width * 4;
             for (var x = 0; x < width; x++)
             {
-                if (bytesPerSample == 1)
+                if (channels == 1)
+                {
+                    // grey: the high byte of a 16 bit sample (big endian in a PGM)
+                    var v = row[x * bytesPerSample];
+                    pixels[o] = v;
+                    pixels[o + 1] = v;
+                    pixels[o + 2] = v;
+                }
+                else if (bytesPerSample == 1)
                 {
                     pixels[o] = row[x * 3];
                     pixels[o + 1] = row[(x * 3) + 1];
@@ -200,7 +249,7 @@ public static class RawDeveloper
 
     private static bool Run(string tool, IEnumerable<string> args)
     {
-        var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(Muninn.Core.Platforms.ToolLocator.Resolve(tool)) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args)
         {
             psi.ArgumentList.Add(a);
@@ -214,7 +263,13 @@ public static class RawDeveloper
 
         _ = process.StandardOutput.ReadToEndAsync();
         _ = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        if (!process.WaitForExit((int)Timeout.TotalMilliseconds))
+        {
+            Kill(process);
+            process.WaitForExit(5000);
+            return false;
+        }
+
         return process.ExitCode == 0;
     }
 

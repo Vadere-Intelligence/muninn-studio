@@ -38,14 +38,8 @@ public static class MediaMetadata
                 if (sub.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dt) ||
                     sub.TryGetDateTime(ExifDirectoryBase.TagDateTimeDigitized, out dt))
                 {
-                    var offset = TimeSpan.Zero;
-                    var off = sub.GetString(ExifDirectoryBase.TagTimeZoneOriginal);
-                    if (!string.IsNullOrEmpty(off) && TimeSpan.TryParse(off.Replace("+", string.Empty), CultureInfo.InvariantCulture, out var o))
-                    {
-                        offset = off.StartsWith('-') ? -o.Duration() : o;
-                    }
-
-                    taken = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Unspecified), offset);
+                    // the EXIF wall clock is Muninn's capture clock (see CaptureClock); OffsetTimeOriginal does not move it
+                    taken = Muninn.Core.Media.CaptureClock.Wall(dt);
                 }
             }
 
@@ -54,7 +48,7 @@ public static class MediaMetadata
                 var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
                 if (ifd0 != null && ifd0.TryGetDateTime(ExifDirectoryBase.TagDateTime, out var dt2))
                 {
-                    taken = new DateTimeOffset(DateTime.SpecifyKind(dt2, DateTimeKind.Unspecified), TimeSpan.Zero);
+                    taken = Muninn.Core.Media.CaptureClock.Wall(dt2);
                 }
             }
 
@@ -77,7 +71,7 @@ public static class MediaMetadata
         taken = Muninn.Core.Media.CaptureDates.Plausible(taken);
         if (taken == null)
         {
-            taken = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            taken = Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
             source = TakenAtSources.Mtime;
         }
 
@@ -187,16 +181,27 @@ public static class MediaMetadata
         Gps? gps = null;
         if (root.TryGetProperty("format", out var f2) && f2.TryGetProperty("tags", out var tags))
         {
+            (DateTimeOffset Instant, TimeSpan? Offset)? utcDate = null, localDate = null;
             foreach (var t in tags.EnumerateObject())
             {
-                if (t.NameEquals("creation_time") && DateTimeOffset.TryParse(t.Value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var c))
+                if (t.NameEquals("creation_time") && t.Value.ValueKind == JsonValueKind.String)
                 {
-                    created = c;
+                    utcDate = Muninn.Core.Media.CaptureClock.ParseContainerDate(t.Value.GetString());
+                }
+                else if (t.NameEquals("com.apple.quicktime.creationdate") && t.Value.ValueKind == JsonValueKind.String)
+                {
+                    localDate = Muninn.Core.Media.CaptureClock.ParseContainerDate(t.Value.GetString());
                 }
                 else if (t.Name.Contains("location", StringComparison.OrdinalIgnoreCase))
                 {
                     gps = ParseIso6709(t.Value.GetString());
                 }
+            }
+
+            // Same rule as MediaProbe: the QuickTime date carries the local offset; creation_time is UTC and gets this machine's zone.
+            if ((localDate ?? utcDate) is { } date)
+            {
+                created = date.Offset is not null ? Muninn.Core.Media.CaptureClock.Wall(date.Instant.DateTime) : Muninn.Core.Media.CaptureClock.FromUtc(date.Instant);
             }
         }
 
@@ -204,7 +209,7 @@ public static class MediaMetadata
         created = Muninn.Core.Media.CaptureDates.Plausible(created);
         if (created == null)
         {
-            created = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            created = Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
             createdSource = TakenAtSources.Mtime;
         }
 

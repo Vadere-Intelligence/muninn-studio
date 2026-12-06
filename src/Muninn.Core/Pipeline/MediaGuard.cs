@@ -209,7 +209,7 @@ public static class MediaGuard
         canvas.DrawText(label, (PlaceholderWidth - width) / 2, PlaceholderHeight / 2f + 22, font, text);
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        var partial = file + "." + Environment.ProcessId + ".part";
+        var partial = CacheFile.TempPath(file);
         using (var stream = File.Create(partial))
         {
             data.SaveTo(stream);
@@ -228,7 +228,7 @@ public static class MediaGuard
             return file;
         }
 
-        var partial = file + "." + Environment.ProcessId + ".part.mp4";
+        var partial = CacheFile.TempPath(file);
         var token = ct;
         try
         {

@@ -99,4 +99,19 @@ public class CacheConcurrencyTests : IDisposable
         Assert.Single(Directory.GetFiles(Path.Combine(cache, "video-proxies"), "*.mp4"));
         Assert.DoesNotContain(Directory.GetFiles(cache, "*", SearchOption.AllDirectories), f => f.Contains(".part"));
     }
+
+    [Fact]
+    public async Task TwoMissingClipsOnAFirstPreviewMakeTheirPlaceholdersSideBySide()
+    {
+        var cache = Path.Combine(_dir, "placeholders-cache");
+        var photos = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => MediaGuard.PlaceholderPhotoAsync(cache, CancellationToken.None))));
+        Assert.All(photos, p => Assert.True(File.Exists(p)));
+        if (HasFfmpeg())
+        {
+            var videos = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Task.Run(() => MediaGuard.PlaceholderVideoAsync(photos[0], cache, CancellationToken.None))));
+            Assert.All(videos, v => Assert.True(File.Exists(v)));
+        }
+
+        Assert.Empty(Directory.GetFiles(Path.Combine(cache, "placeholders"), "*.part*"));
+    }
 }

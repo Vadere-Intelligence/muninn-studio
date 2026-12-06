@@ -88,7 +88,7 @@ public sealed class LamaEraser : IPhotoEraser
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        var partial = output + ".part.png";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
         try
         {
             await Task.Run(
@@ -135,7 +135,8 @@ public sealed class LamaEraser : IPhotoEraser
 
         using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
         Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Png, 100);
+        using var snapshot = SKImage.FromBitmap(bitmap);
+        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
         using var file = File.Create(path);
         encoded.SaveTo(file);
     }

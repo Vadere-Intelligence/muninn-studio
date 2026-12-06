@@ -16,4 +16,8 @@
     <ProjectReference Include="..\Muninn.Disc\Muninn.Disc.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Muninn.Server.Tests" />
+  </ItemGroup>
+
 </Project>

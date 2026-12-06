@@ -86,7 +86,7 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         }
 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output)!);
-        var partial = output + ".part.png";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
         try
         {
             await Task.Run(
@@ -130,7 +130,7 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         }
 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output)!);
-        var partial = output + ".part.jpg";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
         try
         {
             await Task.Run(
@@ -173,7 +173,7 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
             ct.ThrowIfCancellationRequested();
             var painted = Paint(style, reduced);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            var partial = path + ".part.png";
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(path);
             FaceRestorer.SavePng(painted, partial);
             File.Move(partial, path, overwrite: true);
             return painted;

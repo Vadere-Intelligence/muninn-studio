@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Muninn.Core.Processing;
 
+using Muninn.Core.Localization;
+
 namespace Muninn.Core.Media;
 
 /// <summary>
@@ -356,18 +358,29 @@ public static class HeifDecoder
         {
             Directory.CreateDirectory(CacheDirectory);
             var temp = System.IO.Path.Combine(CacheDirectory, key + ".tmp.jpg");
-            var r = await ProcessRunner.RunAsync("heif-convert", new[] { "-q", "92", source, temp }).ConfigureAwait(false);
-            if (r.ExitCode != 0)
+            string? produced = null;
+            try
             {
-                throw new InvalidOperationException($"Cannot decode {source}: heif-convert is missing or failed (install libheif tools).");
+                var r = await ProcessRunner.RunAsync("heif-convert", new[] { "-q", "92", source, temp }).ConfigureAwait(false);
+                // Files with several images (e.g. spatial photos) are written as name-1.jpg, name-2.jpg: the first is the primary image.
+                var numbered = System.IO.Path.ChangeExtension(temp, null) + "-1.jpg";
+                produced = r.ExitCode != 0 ? null : File.Exists(temp) ? temp : File.Exists(numbered) ? numbered : null;
+            }
+            catch (FileNotFoundException)
+            {
+                // libheif's tools are not installed (they are not bundled on Windows and macOS)
             }
 
-            // Files with several images (e.g. spatial photos) are written as name-1.jpg, name-2.jpg: the first is the primary image.
-            var numbered = System.IO.Path.ChangeExtension(temp, null) + "-1.jpg";
-            var produced = File.Exists(temp) ? temp : File.Exists(numbered) ? numbered : null;
             if (produced is null)
             {
-                throw new InvalidOperationException($"Cannot decode {source}: heif-convert produced no picture.");
+                // ffmpeg (bundled) decodes HEIF and AVIF too, tile grids and rotation included
+                var f = await ProcessRunner.RunAsync("ffmpeg", new[] { "-v", "error", "-y", "-i", source, "-frames:v", "1", "-q:v", "2", temp }).ConfigureAwait(false);
+                produced = f.ExitCode == 0 && File.Exists(temp) ? temp : null;
+            }
+
+            if (produced is null)
+            {
+                throw new InvalidOperationException(Loc.T("core.heif.failed", ("name", System.IO.Path.GetFileName(source))));
             }
 
             File.Move(produced, output, overwrite: true);

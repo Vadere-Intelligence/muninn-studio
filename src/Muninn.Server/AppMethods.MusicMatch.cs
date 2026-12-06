@@ -65,8 +65,13 @@ public sealed partial class AppMethods
         }
 
         using var loader = new PhotoSignalLoader(_aiCache);
-        var sample = PhotoSignalLoader.Sample(photos, MoodSample);
-        var signals = loader.Load(sample, ctx.Cancellation).ToDictionary(s => s.Path, s => s.Signal, StringComparer.Ordinal);
+        // the same photo can be in the film twice ("duplicate scene"): it counts once
+        var sample = PhotoSignalLoader.Sample(photos.Distinct(StringComparer.Ordinal).ToList(), MoodSample);
+        var signals = new Dictionary<string, PhotoSignal>(StringComparer.Ordinal);
+        foreach (var s in loader.Load(sample, ctx.Cancellation))
+        {
+            signals[s.Path] = s.Signal;
+        }
         using var text = new ClipTextEncoder(new OnnxRuntimeFactory(ComputeMode.Cpu));
         var analyzer = PhotoMoodAnalyzer.Create(text);
         var videoFraction = videos;

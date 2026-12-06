@@ -192,8 +192,7 @@ public static class RenderPipeline
     /// <summary>Unique temporary name next to the export, keeping the extension (<c>film.1a2b3c4d.part.mp4</c>).</summary>
     public static string PartPath(string outputFull)
     {
-        var dir = System.IO.Path.GetDirectoryName(outputFull) ?? "";
-        return System.IO.Path.Combine(dir, $"{System.IO.Path.GetFileNameWithoutExtension(outputFull)}.{Guid.NewGuid().ToString("N")[..8]}.part{System.IO.Path.GetExtension(outputFull)}");
+        return OutputFiles.PartPath(outputFull);
     }
 
     private static async Task<RenderResult> RenderFilmCoreAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct, string outputFull, string cacheDir, string workDir)
@@ -312,14 +311,13 @@ public static class RenderPipeline
                 "ffmpeg",
                 muxArgs,
                 cancellationToken: ct).ConfigureAwait(false);
-            File.Move(partPath, outputFull, overwrite: true);
+            OutputFiles.Publish(partPath, outputFull);
         }
-        finally
+        catch (Exception ex) when (ex is not OutputKeptException)
         {
-            if (File.Exists(partPath))
-            {
-                File.Delete(partPath);
-            }
+            // a failed or cancelled mux leaves nothing behind; a finished film that could not take its name is kept (OutputKeptException)
+            OutputFiles.TryDelete(partPath);
+            throw;
         }
 
         subtitles.Cleanup();

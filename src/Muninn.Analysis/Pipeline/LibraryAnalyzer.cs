@@ -78,9 +78,8 @@ public sealed class LibraryAnalyzer : IDisposable
     {
         var sw = Stopwatch.StartNew();
         var root = Path.GetFullPath(mediaDir);
-        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Where(f => !Path.GetFileName(f).StartsWith('.'))
-            .Where(f => !Path.GetRelativePath(root, f).Split(Path.DirectorySeparatorChar).Any(seg => seg is "work" or ".git" or "node_modules" || seg.StartsWith('.')))
+        // Same walk as the library and "new film": unreadable subfolders, hidden entries and folder links are skipped.
+        var files = Muninn.Core.Media.MediaProbe.EnumerateFolder(root)
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToList();
         var photoFiles = files.Where(ImageLoader.IsPhoto).ToList();
@@ -304,7 +303,7 @@ public sealed class LibraryAnalyzer : IDisposable
                     var cached = _options.UseCache ? _cache.TryGetVideo(hashes[f]) : null;
                     if (cached == null)
                     {
-                        cached = _videoAnalyzer.Analyze(f, hashes[f]);
+                        cached = _videoAnalyzer.Analyze(f, hashes[f], CancellationToken);
                         _cache.PutVideo(cached);
                     }
 
@@ -392,7 +391,8 @@ public sealed class LibraryAnalyzer : IDisposable
 
         try
         {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            // the file time is UTC: on the capture clock (wall clock) like every other date
+            return Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

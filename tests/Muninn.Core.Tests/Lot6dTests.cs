@@ -377,9 +377,68 @@ public class Lot6dTests
     }
 
     [Fact]
-    public void WindowsFilterPathsUseForwardSlashesAndAQuotedEscapedColon()
+    public async Task FilterPathsWithApostrophesColonsAndCommasReachFfmpegIntact()
     {
-        Assert.Equal("'C\\:/Users/a b/it'\\''s.trf'", VideoFx.QuoteFilterPath("C:\\Users\\a b\\it's.trf"));
+        // both ffmpeg parsers see the value: the option parser (\ ' :) and the filtergraph parser (\ ' [ ] , ;)
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(@"/c/O\\\'Br\\:ien\,\[1\].trf", VideoFx.EscapeFilterPath("/c/O'Br:ien,[1].trf"));
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "muninn-filterpath-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, OperatingSystem.IsWindows() ? "O'Brien, [x]" : "O'Br:ien, [x];y");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var trf = Path.Combine(folder, "a.trf");
+            await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[]
+            {
+                "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:d=0.5", "-vf", $"format=yuv420p,vidstabdetect=shakiness=6:result={VideoFx.EscapeFilterPath(trf)}", "-f", "null", "-",
+            });
+            Assert.True(File.Exists(trf));
+        }
+        finally
+        {
+            TestFiles.DeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task TrackingAVideoWhileReadingItGivesWhatTrackingAllItsFramesGives()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-trackvideo-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            // a textured square crossing a dark gradient at 40 px/s for 6 s, at the tracker's own width
+            var video = Path.Combine(dir, "moving.mp4");
+            await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[]
+            {
+                "-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=480x270:r=25:d=6:c0=0x202020:c1=0x404060:speed=0", "-f", "lavfi", "-i", "testsrc2=s=48x48:r=25:d=6",
+                "-filter_complex", "[0][1]overlay=x='20+t*40':y=111", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "25", video,
+            });
+            const double Fps = 20;
+            const int Start = 70; // 3.5 s: two backward windows and a forward stream
+            var box = (X: (20 + 3.5 * 40) / 480.0, Y: 111 / 270.0, W: 48 / 480.0, H: 48 / 270.0);
+            var frames = await FrameReader.ReadAsync(video, 0, 6, Fps, 480, 270, CancellationToken.None);
+            var whole = ObjectTracker.Track(frames, Start, box, Fps);
+            var (streamed, count) = await ObjectTracker.TrackVideoAsync(video, 0, 6, Fps, 480, 270, Start, box, CancellationToken.None);
+            Assert.InRange(count, frames.Count - 1, frames.Count + 1);
+            Assert.Equal(count, streamed.Keyframes.Count);
+            for (var i = 0; i < Math.Min(count, frames.Count); i++)
+            {
+                Assert.InRange(Math.Abs(streamed.Keyframes[i].X - whole.Keyframes[i].X), 0, 0.02);
+            }
+
+            // and it really follows the square both ways
+            var centreAt = (double t) => (20 + (t * 40) + 24) / 480.0;
+            Assert.InRange(streamed.Keyframes[10].X, centreAt(0.5) - 0.03, centreAt(0.5) + 0.03);
+            Assert.InRange(streamed.Keyframes[110].X, centreAt(5.5) - 0.03, centreAt(5.5) + 0.03);
+        }
+        finally
+        {
+            TestFiles.DeleteDirectory(dir);
+        }
     }
 
     [Fact]

@@ -11,7 +11,7 @@ namespace Muninn.Analysis.Erase;
 /// (about 10 s per variant on an RTX 4060 laptop) but it invents believable content for big holes where LaMa smears. The models are an optional
 /// download in <c>sd15-inpaint/</c> of the models folder; the CLIP tokeniser files are shared with the search feature.
 /// </summary>
-public sealed class SdInpainter
+public sealed class SdInpainter : IIdleReleasable
 {
     public const string Folder = "sd15-inpaint";
     public static readonly string[] Files =
@@ -34,10 +34,13 @@ public sealed class SdInpainter
     private readonly object _gate = new();
     private InferenceSession? _unet;
     private Half[]? _embeddings;
+    private int _users;
+    private long _lastUsed = Environment.TickCount64;
 
     public SdInpainter(OnnxRuntimeFactory? factory = null, int steps = 25, float guidance = 7.5f)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        IdleModels.Register(this);
         Steps = steps;
         Guidance = guidance;
     }
@@ -65,7 +68,7 @@ public sealed class SdInpainter
             throw new ArgumentException($"Stable Diffusion works on {Size}x{Size} pictures.");
         }
 
-        EnsureLoaded();
+        using var hold = Hold();
         ct.ThrowIfCancellationRequested();
 
         // Masked picture in -1..1 (the hole blanked to grey) and the mask at the latent's size (any hole pixel in the 8x8 block counts).
@@ -267,6 +270,52 @@ public sealed class SdInpainter
         }
 
         return new RgbImage(Size, Size, data);
+    }
+
+    /// <summary>Frees the UNet (the biggest model Muninn runs) when no picture is being painted and none was for <paramref name="idle"/>.</summary>
+    public bool ReleaseIfIdle(TimeSpan idle)
+    {
+        lock (_gate)
+        {
+            if (_unet is null || _users > 0 || Environment.TickCount64 - _lastUsed < idle.TotalMilliseconds)
+            {
+                return false;
+            }
+
+            _unet.Dispose();
+            _unet = null;
+            _embeddings = null;
+            return true;
+        }
+    }
+
+    /// <summary>Loads the models if needed and keeps them loaded until the returned value is disposed.</summary>
+    private IDisposable Hold()
+    {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            _users++;
+        }
+
+        return new Release(this);
+    }
+
+    private sealed class Release(SdInpainter owner) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                lock (owner._gate)
+                {
+                    owner._users--;
+                    owner._lastUsed = Environment.TickCount64;
+                }
+            }
+        }
     }
 
     private void EnsureLoaded()

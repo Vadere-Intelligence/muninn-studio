@@ -74,8 +74,10 @@ public sealed partial class AppMethods
             found = LoadFaceCache(key);
             if (found is null)
             {
-                var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, FaceFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation, FaceFrameWidth).ConfigureAwait(false);
-                found = await Task.Run(() => DetectVideoFaces(restorer, frames, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+                // faces are looked for frame by frame as the video is read: the frames are never all in memory
+                var detected = new List<(double T, List<FaceBox> Faces)>();
+                await FrameReader.ForEachAsync(clip.Source, clip.In, length, FaceFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation, (i, frame) => detected.Add(DetectFrameFaces(restorer, frame, i)), FaceFrameWidth).ConfigureAwait(false);
+                found = detected;
                 SaveFaceCache(key, found);
             }
 
@@ -88,21 +90,13 @@ public sealed partial class AppMethods
         return new { items, faces = tracks.Count };
     }
 
-    private static List<(double T, List<FaceBox> Faces)> DetectVideoFaces(FaceRestorer restorer, List<TrackFrame> frames, CancellationToken ct)
+    private static (double T, List<FaceBox> Faces) DetectFrameFaces(FaceRestorer restorer, TrackFrame frame, int i)
     {
-        var result = new List<(double T, List<FaceBox> Faces)>();
-        for (var i = 0; i < frames.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var frame = frames[i];
-            var image = new RgbImage(frame.Width, frame.Height, frame.Rgb);
-            var faces = restorer.DetectFaces(image)
-                .Select(f => new FaceBox(i / FaceFps, f.X + (f.W / 2), f.Y + (f.H / 2), f.W, f.H))
-                .ToList();
-            result.Add((i / FaceFps, faces));
-        }
-
-        return result;
+        var image = new RgbImage(frame.Width, frame.Height, frame.Rgb);
+        var faces = restorer.DetectFaces(image)
+            .Select(f => new FaceBox(i / FaceFps, f.X + (f.W / 2), f.Y + (f.H / 2), f.W, f.H))
+            .ToList();
+        return (i / FaceFps, faces);
     }
 
     private string FaceCacheKey(Clip clip, double length)
@@ -172,9 +166,9 @@ public sealed partial class AppMethods
         var speed = Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 1 : Muninn.Core.Media.VideoFx.SpeedOf(clip);
         var wanted = (p.Seconds ?? clip.Duration) * speed;
         var length = Math.Clamp(wanted, 0.5, TrackLimitSeconds);
-        var frames = await FrameReader.ReadAsync(clip.Source, clip.In, length, TrackFps, clip.SourceWidth, clip.SourceHeight, ctx.Cancellation).ConfigureAwait(false);
         var startIndex = (int)Math.Round(Math.Clamp(p.At * speed, 0, length) * TrackFps);
-        var result = await Task.Run(() => ObjectTracker.Track(frames, startIndex, (p.Box.X, p.Box.Y, p.Box.W, p.Box.H), TrackFps, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        // tracked while the video is read, so only a few seconds of frames are ever in memory
+        var (result, frameCount) = await ObjectTracker.TrackVideoAsync(clip.Source, clip.In, length, TrackFps, clip.SourceWidth, clip.SourceHeight, startIndex, (p.Box.X, p.Box.Y, p.Box.W, p.Box.H), ctx.Cancellation).ConfigureAwait(false);
         var track = new TrackSpec
         {
             ClipId = clip.Id,
@@ -184,6 +178,6 @@ public sealed partial class AppMethods
             BoxH = p.Box.H,
             LostAt = result.LostAt,
         };
-        return new { track, frames = frames.Count, fps = TrackFps };
+        return new { track, frames = frameCount, fps = TrackFps };
     }
 }

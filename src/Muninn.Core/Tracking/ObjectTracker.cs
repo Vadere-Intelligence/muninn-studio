@@ -42,21 +42,107 @@ public static class ObjectTracker
 
         start = Math.Clamp(start, 0, frames.Count - 1);
         var first = frames[start];
-        var cx = (box.X + box.W / 2) * first.Width;
-        var cy = (box.Y + box.H / 2) * first.Height;
-        var bw = Math.Clamp((int)Math.Round(box.W * first.Width), 8, first.Width - 2);
-        var bh = Math.Clamp((int)Math.Round(box.H * first.Height), 8, first.Height - 2);
+        var (cx, cy, bw, bh) = Box(first, box);
         var xs = new double[frames.Count];
         var ys = new double[frames.Count];
         xs[start] = cx;
         ys[start] = cy;
 
-        var lostForward = Run(frames, start, +1, cx, cy, bw, bh, xs, ys, ct);
-        var lostBackward = Run(frames, start, -1, cx, cy, bw, bh, xs, ys, ct);
-        var keyframes = new List<TrackKeyframe>(frames.Count);
-        for (var i = 0; i < frames.Count; i++)
+        var forward = new Walker(first, cx, cy, bw, bh);
+        for (var i = start + 1; i < frames.Count; i++)
         {
-            keyframes.Add(new TrackKeyframe { T = Math.Round(i / fps, 4), X = Math.Round(xs[i] / frames[i].Width, 5), Y = Math.Round(ys[i] / frames[i].Height, 5) });
+            ct.ThrowIfCancellationRequested();
+            (xs[i], ys[i]) = forward.Step(forward.GaveUp ? null : frames[i], i);
+        }
+
+        var backward = new Walker(first, cx, cy, bw, bh);
+        for (var i = start - 1; i >= 0; i--)
+        {
+            ct.ThrowIfCancellationRequested();
+            (xs[i], ys[i]) = backward.Step(backward.GaveUp ? null : frames[i], i);
+        }
+
+        return Result(xs, ys, first.Width, first.Height, fps, forward.LostAt, backward.LostAt, box);
+    }
+
+    /// <summary>
+    /// <see cref="Track(IReadOnlyList{TrackFrame}, int, ValueTuple{double, double, double, double}, double, CancellationToken)"/> on a stretch of a
+    /// video, read while tracking: forwards from the start frame in one stream, backwards in short windows. Only a few seconds of frames are ever in
+    /// memory, however long the stretch (a five-minute vertical clip would otherwise need gigabytes).
+    /// </summary>
+    public static async Task<(TrackResult Result, int Frames)> TrackVideoAsync(
+        string source, double from, double seconds, double fps, int sourceWidth, int sourceHeight, int start, (double X, double Y, double W, double H) box, CancellationToken ct, int frameWidth = FrameReader.TrackWidth)
+    {
+        var total = Math.Max(1, (int)Math.Round(seconds * fps));
+        start = Math.Clamp(start, 0, total - 1);
+        var xs = new List<double>();
+        var ys = new List<double>();
+        TrackFrame? first = null;
+        Walker? forward = null;
+        double cx = 0, cy = 0;
+        int bw = 0, bh = 0;
+
+        // forwards: the start frame, then every frame after it
+        await FrameReader.ForEachAsync(source, from + (start / fps), seconds - (start / fps), fps, sourceWidth, sourceHeight, ct, (k, frame) =>
+        {
+            if (k == 0)
+            {
+                first = frame;
+                (cx, cy, bw, bh) = Box(frame, box);
+                forward = new Walker(frame, cx, cy, bw, bh);
+                xs.Add(cx);
+                ys.Add(cy);
+                return;
+            }
+
+            var (x, y) = forward!.Step(forward.GaveUp ? null : frame, start + k);
+            xs.Add(x);
+            ys.Add(y);
+        }, frameWidth).ConfigureAwait(false);
+
+        // backwards: windows of a few seconds read whole and walked from their end
+        var before = new double[start];
+        var beforeY = new double[start];
+        var backward = new Walker(first!, cx, cy, bw, bh);
+        var window = Math.Max(1, (int)Math.Round(BackwardWindowSeconds * fps));
+        for (var end = start; end > 0; end -= window)
+        {
+            var begin = Math.Max(0, end - window);
+            IReadOnlyList<TrackFrame> frames = backward.GaveUp
+                ? Array.Empty<TrackFrame>()
+                : await FrameReader.ReadAsync(source, from + (begin / fps), (end - begin) / fps, fps, sourceWidth, sourceHeight, ct, frameWidth).ConfigureAwait(false);
+            for (var i = end - 1; i >= begin; i--)
+            {
+                ct.ThrowIfCancellationRequested();
+                var j = i - begin;
+                var frame = backward.GaveUp || frames.Count == 0 ? null : frames[Math.Min(j, frames.Count - 1)];
+                (before[i], beforeY[i]) = backward.Step(frame, i);
+            }
+        }
+
+        var allX = before.Concat(xs).ToArray();
+        var allY = beforeY.Concat(ys).ToArray();
+        return (Result(allX, allY, first!.Width, first.Height, fps, forward!.LostAt, backward.LostAt, box), allX.Length);
+    }
+
+    /// <summary>Length of the windows read when tracking backwards through a video.</summary>
+    public const double BackwardWindowSeconds = 3;
+
+    private static (double Cx, double Cy, int Bw, int Bh) Box(TrackFrame frame, (double X, double Y, double W, double H) box)
+    {
+        var cx = (box.X + box.W / 2) * frame.Width;
+        var cy = (box.Y + box.H / 2) * frame.Height;
+        var bw = Math.Clamp((int)Math.Round(box.W * frame.Width), 8, frame.Width - 2);
+        var bh = Math.Clamp((int)Math.Round(box.H * frame.Height), 8, frame.Height - 2);
+        return (cx, cy, bw, bh);
+    }
+
+    private static TrackResult Result(double[] xs, double[] ys, int width, int height, double fps, int? lostForward, int? lostBackward, (double X, double Y, double W, double H) box)
+    {
+        var keyframes = new List<TrackKeyframe>(xs.Length);
+        for (var i = 0; i < xs.Length; i++)
+        {
+            keyframes.Add(new TrackKeyframe { T = Math.Round(i / fps, 4), X = Math.Round(xs[i] / width, 5), Y = Math.Round(ys[i] / height, 5) });
         }
 
         // Report the earliest moment (in time order) where the object was lost.
@@ -74,57 +160,66 @@ public static class ObjectTracker
         return new TrackResult(keyframes, lostAt, box.W, box.H);
     }
 
-    /// <summary>Walks from <paramref name="start"/> in one direction. Returns the index where the object was lost (null = it never was).</summary>
-    private static int? Run(IReadOnlyList<TrackFrame> frames, int start, int step, double cx, double cy, int bw, int bh, double[] xs, double[] ys, CancellationToken ct)
+    /// <summary>Walks from the start frame in one direction, one frame at a time.</summary>
+    private sealed class Walker
     {
-        var model = Patch(frames[start], cx, cy, bw, bh);
-        var x = cx;
-        var y = cy;
-        var vx = 0.0;
-        var vy = 0.0;
-        var lostRun = 0;
-        int? lostAt = null;
-        var gaveUp = false;
-        for (var i = start + step; i >= 0 && i < frames.Count; i += step)
+        private readonly int _bw;
+        private readonly int _bh;
+        private float[] _model;
+        private double _x;
+        private double _y;
+        private double _vx;
+        private double _vy;
+        private int _lostRun;
+
+        public Walker(TrackFrame start, double cx, double cy, int bw, int bh)
         {
-            ct.ThrowIfCancellationRequested();
-            xs[i] = x;
-            ys[i] = y;
-            if (gaveUp)
-            {
-                continue;
-            }
-
-            var frame = frames[i];
-            var radius = Math.Max(10, (int)Math.Round(Math.Max(bw, bh) * 0.7)) + lostRun * 4;
-            var (fx, fy, score) = Search(frame, Prepare(model, bw, bh, 2), Prepare(model, bw, bh, 1), x + vx, y + vy, bw, bh, radius);
-            if (score >= LostScore)
-            {
-                vx = 0.6 * vx + 0.4 * (fx - x);
-                vy = 0.6 * vy + 0.4 * (fy - y);
-                x = fx;
-                y = fy;
-                lostRun = 0;
-                lostAt = null;
-                if (score > 0.8)
-                {
-                    model = Blend(model, Patch(frame, x, y, bw, bh), 0.12f);
-                }
-
-                xs[i] = x;
-                ys[i] = y;
-            }
-            else
-            {
-                lostAt ??= i;
-                lostRun++;
-                vx *= 0.5;
-                vy *= 0.5;
-                gaveUp = lostRun >= GiveUpAfter;
-            }
+            _bw = bw;
+            _bh = bh;
+            _model = Patch(start, cx, cy, bw, bh);
+            _x = cx;
+            _y = cy;
         }
 
-        return lostAt;
+        /// <summary>The index where the object was lost (null = it never was, or it came back).</summary>
+        public int? LostAt { get; private set; }
+
+        /// <summary>Lost for too long: the position is held from here on and the frames are no longer needed.</summary>
+        public bool GaveUp { get; private set; }
+
+        /// <summary>The position in frame <paramref name="index"/>; a null frame (after giving up) holds the last position.</summary>
+        public (double X, double Y) Step(TrackFrame? frame, int index)
+        {
+            if (GaveUp || frame is null)
+            {
+                return (_x, _y);
+            }
+
+            var radius = Math.Max(10, (int)Math.Round(Math.Max(_bw, _bh) * 0.7)) + _lostRun * 4;
+            var (fx, fy, score) = Search(frame, Prepare(_model, _bw, _bh, 2), Prepare(_model, _bw, _bh, 1), _x + _vx, _y + _vy, _bw, _bh, radius);
+            if (score >= LostScore)
+            {
+                _vx = 0.6 * _vx + 0.4 * (fx - _x);
+                _vy = 0.6 * _vy + 0.4 * (fy - _y);
+                _x = fx;
+                _y = fy;
+                _lostRun = 0;
+                LostAt = null;
+                if (score > 0.8)
+                {
+                    _model = Blend(_model, Patch(frame, _x, _y, _bw, _bh), 0.12f);
+                }
+
+                return (_x, _y);
+            }
+
+            LostAt ??= index;
+            _lostRun++;
+            _vx *= 0.5;
+            _vy *= 0.5;
+            GaveUp = _lostRun >= GiveUpAfter;
+            return (_x, _y);
+        }
     }
 
     /// <summary>The colour patch of a frame centred on (cx, cy): bw by bh samples, three channels interleaved (edges repeat).</summary>

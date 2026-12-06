@@ -661,6 +661,59 @@ public class SoundTests
     }
 
     [Fact]
+    public async Task AMixWithHundredsOfClipsPassesItsGraphThroughAFile()
+    {
+        if (!Ffmpeg.Available)
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        var tone = Path.Combine(dir.Path, "tone.wav");
+        await Ffmpeg.RunAsync("-f", "lavfi", "-i", "sine=f=440:d=1", tone);
+        var clips = Enumerable.Range(0, 160).Select(i => new AudioClip { Id = $"e{i}", File = tone, Start = i * 0.5, Duration = 0.5 }).ToList();
+        var film = SmallFilm(new[] { new AudioTrack { Id = "fx", Kind = AudioTrackKind.Effects, Clips = clips } }, new Ducking(), 81);
+        Assert.True(Graph(film).Length > 4 * Processing.FfmpegFilterScripts.Threshold, "the graph must be long enough to need a file");
+        var output = Path.Combine(dir.Path, "many.wav");
+        await AudioMixer.MixAsync(film, Plan(film), output, CancellationToken.None);
+        Assert.InRange(await Ffmpeg.DurationAsync(output), 80.9, 81.1);
+        Assert.DoesNotContain(Directory.GetFiles(Path.GetTempPath(), "muninn-graph-*.txt"), f => File.GetLastWriteTimeUtc(f) > DateTime.UtcNow.AddMinutes(-1));
+    }
+
+    [Fact]
+    public void LongGraphsAreMovedToAFileAndShortOnesStay()
+    {
+        var args = new List<string> { "-i", "a.wav", "-filter_complex", new string('x', 50), "-af", "volume=1", "-map", "[out]", "o.wav" };
+        var files = Processing.FfmpegFilterScripts.Externalise(args, "ffmpeg-not-installed", threshold: 10);
+        try
+        {
+            var file = Assert.Single(files);
+            Assert.Equal("-/filter_complex", args[2]);
+            Assert.Equal(file, args[3]);
+            Assert.Equal(new string('x', 50), File.ReadAllText(file));
+            Assert.Equal("-af", args[4]);
+            Assert.Equal("volume=1", args[5]);
+        }
+        finally
+        {
+            files.ForEach(File.Delete);
+        }
+
+        Assert.Equal(9, Processing.FfmpegFilterScripts.MajorVersion("ffmpeg version n9.0.1 Copyright (c) 2000-2026 the FFmpeg developers"));
+        Assert.Equal(6, Processing.FfmpegFilterScripts.MajorVersion("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers"));
+        Assert.Null(Processing.FfmpegFilterScripts.MajorVersion("ffmpeg version N-118000-g1234abcd Copyright (c) 2000-2025"));
+    }
+
+    [Fact]
+    public async Task AToolThatCannotStartIsNotReportedAsMissingUnlessItIsMissing()
+    {
+        await Assert.ThrowsAsync<FileNotFoundException>(() => Processing.ProcessRunner.RunAsync(Path.Combine(Path.GetTempPath(), "no-such-tool-" + Guid.NewGuid().ToString("N")), Array.Empty<string>()));
+        Assert.True(Processing.ProcessRunner.IsNotFound(new System.ComponentModel.Win32Exception(2)));
+        Assert.False(Processing.ProcessRunner.IsNotFound(new System.ComponentModel.Win32Exception(206))); // ERROR_FILENAME_EXCED_RANGE: command line too long
+        Assert.False(Processing.ProcessRunner.IsNotFound(new System.ComponentModel.Win32Exception(7))); // E2BIG
+    }
+
+    [Fact]
     public async Task ALoopedSongFillsItsLengthWithoutGaps()
     {
         if (!Ffmpeg.Available)

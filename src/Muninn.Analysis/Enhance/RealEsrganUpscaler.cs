@@ -21,12 +21,13 @@ public sealed class RealEsrganUpscaler : IPhotoEnhancer
     private const int Pad = 12;
 
     private readonly OnnxRuntimeFactory _factory;
-    private readonly object _gate = new();
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
 
     public RealEsrganUpscaler(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile);
@@ -78,14 +79,6 @@ public sealed class RealEsrganUpscaler : IPhotoEnhancer
         return PhotoNormalizer.ReadPngSize(output);
     }
 
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
-    }
-
     /// <summary>Runs the network over the whole photo and writes the 4x result as raw RGB24. Returns its size.</summary>
     private (int Width, int Height) RunModel(string path, string rawPath, CancellationToken ct)
     {
@@ -96,7 +89,8 @@ public sealed class RealEsrganUpscaler : IPhotoEnhancer
         var oh = h * 4;
         using var raw = new FileStream(rawPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 20);
         raw.SetLength((long)ow * oh * 3);
-        var session = Session();
+        using var lease = _model.Use();
+        var session = lease.Value;
         var row = new byte[Tile * 4 * 3];
         for (var ty = 0; ty < h; ty += Tile)
         {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Muninn.Core.Beats;
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Localization;
 
@@ -144,7 +145,7 @@ public static partial class Director
         }
 
         var sorted = candidates
-            .OrderBy(m => m.CapturedAt ?? m.Modified)
+            .OrderBy(m => CaptureClock.OrFileTime(m.CapturedAt, m.Modified))
             .ThenBy(m => m.Path, StringComparer.Ordinal)
             .ToList();
 

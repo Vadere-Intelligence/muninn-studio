@@ -22,7 +22,7 @@ public static class TimelineResolver
             return null;
         }
 
-        var points = Gpx.FromPairs(stored);
+        var points = Gpx.OnCaptureClock(Gpx.FromPairs(stored));
         (double Lat, double Lon)? from = null;
         (double Lat, double Lon)? to = null;
         if (clip.TakenAt is { } taken)

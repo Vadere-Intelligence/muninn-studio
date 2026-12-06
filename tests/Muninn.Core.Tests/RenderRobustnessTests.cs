@@ -7,6 +7,16 @@ namespace Muninn.Core.Tests;
 public class RenderRobustnessTests
 {
     [Fact]
+    public void OnlyAGraphicsOutOfMemoryIsWorthARetryOnTheCpu()
+    {
+        Assert.True(Muninn.Core.Processing.Failures.IsGpuOutOfMemory(new InvalidOperationException("[ErrorCode:RuntimeException] BFCArena::AllocateRawInternal Failed to allocate memory")));
+        Assert.False(Muninn.Core.Processing.Failures.IsGpuOutOfMemory(new OutOfMemoryException("Array dimensions exceeded supported range.")));
+        Assert.False(Muninn.Core.Processing.Failures.IsGpuOutOfMemory(new AggregateException(new OutOfMemoryException())));
+        Assert.False(Muninn.Core.Processing.Failures.IsGpuOutOfMemory(new InvalidOperationException("no")));
+        Assert.True(Muninn.Core.Processing.Failures.IsOutOfMemory(new OutOfMemoryException()));
+    }
+
+    [Fact]
     public async Task WhenOneSideFailsTheOtherIsCancelledAndTheRealErrorSurfaces()
     {
         var siblingCancelled = false;

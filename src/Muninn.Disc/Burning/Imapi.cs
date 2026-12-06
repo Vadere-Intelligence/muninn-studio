@@ -219,7 +219,7 @@ public sealed class ImapiBurnRunner : IBurnRunner
             // Close the disc so any player reads it; a rewritable disc is overwritten.
             format.ForceMediaToBeClosed = true;
             format.ForceOverwrite = true;
-            if (ImapiMapping.WriteSpeed(speed) is var sectors and > 0)
+            if (ImapiMapping.WriteSpeed(speed, (int)format.CurrentPhysicalMediaType) is var sectors and > 0)
             {
                 format.SetWriteSpeed(sectors, false);
             }

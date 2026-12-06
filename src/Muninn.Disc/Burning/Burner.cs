@@ -44,7 +44,8 @@ public static class BurnCommands
         return tool switch
         {
             // macOS: `drutil -drive <n> burn` writes a ready-made image (ISO/UDF); Muninn does the read-back itself, so drutil's own verify is off.
-            "drutil" => new BurnCommand(tool, "drutil", new[] { "-drive", device, "burn", "-noverify" }.Concat(speed > 0 ? new[] { "-speed", s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
+            // drutil ejects after burning unless told to mount the disc: -mount keeps it in the drive for the read-back (Muninn ejects afterwards).
+            "drutil" => new BurnCommand(tool, "drutil", new[] { "-drive", device, "burn", "-noverify", "-mount" }.Concat(speed > 0 ? new[] { "-speed", s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "growisofs" => new BurnCommand(tool, "growisofs", new[] { "-dvd-compat" }.Concat(speed > 0 ? new[] { "-speed=" + s } : Array.Empty<string>()).Concat(new[] { "-Z", device + "=" + iso }).ToList()),
             "xorriso" => new BurnCommand(tool, "xorriso", new[] { "-as", "cdrecord", "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
             "cdrecord" => new BurnCommand(tool, "cdrecord", new[] { "-v", "dev=" + device }.Concat(speed > 0 ? new[] { "speed=" + s } : Array.Empty<string>()).Concat(new[] { iso }).ToList()),
@@ -140,7 +141,8 @@ public sealed class DryRunBurnRunner : IBurnRunner
     }
 }
 
-public sealed record BurnRequest(string Iso, OpticalDrive Drive, int Speed = 0, bool Verify = true);
+/// <param name="Kind">What the image is (it decides the media it can go on); null reads it from the image.</param>
+public sealed record BurnRequest(string Iso, OpticalDrive Drive, int Speed = 0, bool Verify = true, DiscImageKind? Kind = null);
 
 public sealed record BurnResult(bool DryRun, bool Verified, double Seconds, string Tool, IReadOnlyList<string>? Warnings = null);
 
@@ -168,10 +170,13 @@ public sealed class DiscBurner
 
     public bool DryRun => _runner is DryRunBurnRunner;
 
-    /// <summary>Why this disc cannot be burned, in plain Spanish; null when it can.</summary>
-    public static string? CheckMedia(OpticalDrive drive, long isoBytes)
+    /// <summary>
+    /// Why this disc cannot take the image, in the person's language; null when it can. A Blu-ray image needs a BD-R or BD-RE, a DVD-Video image a
+    /// recordable DVD (DVD players cannot read it from a Blu-ray disc) and an AVCHD image either.
+    /// </summary>
+    public static string? CheckMedia(OpticalDrive drive, long isoBytes, DiscImageKind kind = DiscImageKind.BluRay)
     {
-        if (!drive.WritesBluRay)
+        if (kind == DiscImageKind.BluRay && !drive.WritesBluRay)
         {
             return Loc.T("disc.burn.noBluRay");
         }
@@ -182,9 +187,20 @@ public sealed class DiscBurner
             return Loc.T("disc.burn.noDisc");
         }
 
-        if (!media.IsBluRay)
+        var kindName = media.Kind ?? Loc.T("disc.burn.unknownKind");
+        var isDvd = media.Kind is not null && media.Kind.StartsWith("DVD", StringComparison.Ordinal);
+        switch (kind)
         {
-            return Loc.T("disc.burn.notBluRay", ("kind", media.Kind ?? Loc.T("disc.burn.unknownKind")));
+            case DiscImageKind.BluRay when !media.IsBluRay:
+                return Loc.T("disc.burn.notBluRay", ("kind", kindName));
+            case DiscImageKind.Dvd when media.IsBluRay:
+                return Loc.T("disc.burn.dvdOnBluRay", ("kind", kindName));
+            case DiscImageKind.Dvd when !isDvd:
+                return Loc.T("disc.burn.notDvd", ("kind", kindName));
+            case DiscImageKind.Avchd when media.IsBluRay && !drive.WritesBluRay:
+                return Loc.T("disc.burn.noBluRay");
+            case DiscImageKind.Avchd when !media.IsBluRay && !isDvd:
+                return Loc.T("disc.burn.notDvdOrBluRay", ("kind", kindName));
         }
 
         if (media.Kind == "BD-ROM")
@@ -192,9 +208,14 @@ public sealed class DiscBurner
             return Loc.T("disc.burn.bdRom");
         }
 
+        if (media.Kind == "DVD-ROM")
+        {
+            return Loc.T("disc.burn.dvdRom");
+        }
+
         if (!media.IsBlank && !media.IsRewritable)
         {
-            return Loc.T("disc.burn.hasData");
+            return Loc.T(media.IsBluRay ? "disc.burn.hasData" : "disc.burn.hasDataDvd");
         }
 
         if (!media.CapacityIsNominal && media.CapacityBytes is { } capacity && isoBytes > capacity)
@@ -224,7 +245,7 @@ public sealed class DiscBurner
             throw new FileNotFoundException(Loc.T("disc.burn.noImage"), request.Iso);
         }
 
-        if (CheckMedia(request.Drive, iso.Length) is { } problem)
+        if (CheckMedia(request.Drive, iso.Length, request.Kind ?? DiscImage.Resolve(iso.FullName)) is { } problem)
         {
             throw new InvalidOperationException(problem);
         }

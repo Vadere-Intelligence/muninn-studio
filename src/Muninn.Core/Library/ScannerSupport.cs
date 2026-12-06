@@ -141,6 +141,12 @@ public static class ScannerSupport
             {
             }
 
+            if (!ct.IsCancellationRequested)
+            {
+                // our own time limit, not the person's cancel: say so instead of ending in silence
+                throw new TimeoutException(Loc.T("core.scanner.timeout", ("tool", tool), ("seconds", timeoutSeconds)));
+            }
+
             throw;
         }
 

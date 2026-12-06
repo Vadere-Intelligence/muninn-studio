@@ -358,6 +358,12 @@ public static class CameraImport
                 failed++;
                 TryDelete(System.IO.Path.Combine(folder, file.Name + ".part"));
             }
+            catch (OperationCanceledException)
+            {
+                // a cancelled copy leaves no half-written file in the person's Pictures folder
+                TryDelete(System.IO.Path.Combine(folder, file.Name + ".part"));
+                throw;
+            }
 
             done++;
         }

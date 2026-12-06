@@ -26,12 +26,13 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
     private const string CacheVersion = "dd1";
 
     private readonly OnnxRuntimeFactory _factory;
-    private readonly object _gate = new();
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
 
     public DdColorizer(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile);
@@ -117,18 +118,10 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
         var ab = Infer(ChromaTransfer.ModelInput(lightness, image.Width, image.Height, ModelSize, ModelSize));
         var raw = new byte[ab.Length * sizeof(float)];
         Buffer.BlockCopy(ab, 0, raw, 0, raw.Length);
-        var partial = path + ".part";
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(path);
         File.WriteAllBytes(partial, raw);
         File.Move(partial, path, overwrite: true);
         return ab;
-    }
-
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
     }
 
     /// <summary>Runs the network: grey picture (planar RGB 0..1, 512 x 512) in, Lab a and b planes (512 x 512 each) out.</summary>
@@ -136,12 +129,13 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
     {
         using var input = OrtValue.CreateTensorValueFromMemory(gray, new long[] { 1, 3, ModelSize, ModelSize });
         using var run = new RunOptions();
-        using var result = Session().Run(run, new[] { "gray" }, new[] { input }, new[] { "ab" });
+        using var lease = _model.Use();
+        using var result = lease.Value.Run(run, new[] { "gray" }, new[] { input }, new[] { "ab" });
         return result[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
     public void Dispose()
     {
-        _session?.Dispose();
+        _model.ReleaseIfIdle(TimeSpan.Zero);
     }
 }

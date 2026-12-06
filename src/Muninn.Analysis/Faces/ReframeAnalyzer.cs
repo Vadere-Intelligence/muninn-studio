@@ -197,7 +197,7 @@ public sealed class ReframeAnalyzer
             }
 
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            var partial = path + "." + Environment.ProcessId + ".tmp";
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(path);
             File.WriteAllText(partial, JsonSerializer.Serialize(data));
             File.Move(partial, path, overwrite: true);
         }

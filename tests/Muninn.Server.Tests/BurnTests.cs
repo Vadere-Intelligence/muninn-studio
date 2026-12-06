@@ -70,6 +70,83 @@ public sealed class BurnTests : IDisposable
         await Assert.ThrowsAsync<RpcException>(() => Service(rom).BurnAsync(new BurnStartParams(iso, "/dev/sr0"), (_, _) => { }, CancellationToken.None));
     }
 
+    /// <summary>A minimal ISO 9660 image whose root holds the given folders (enough for the image-kind check).</summary>
+    private string IsoWithRoot(string name, params string[] folders)
+    {
+        const int Sector = 2048;
+        var image = new byte[Sector * 24];
+        // primary volume descriptor at sector 16, terminator at 17, root directory at 18
+        image[16 * Sector] = 1;
+        System.Text.Encoding.ASCII.GetBytes("CD001").CopyTo(image, (16 * Sector) + 1);
+        image[17 * Sector] = 255;
+        System.Text.Encoding.ASCII.GetBytes("CD001").CopyTo(image, (17 * Sector) + 1);
+        var records = new List<byte[]>();
+        byte[] Record(byte[] id)
+        {
+            var length = 33 + id.Length + (id.Length % 2 == 0 ? 1 : 0);
+            var r = new byte[length];
+            r[0] = (byte)length;
+            BitConverter.GetBytes(18u).CopyTo(r, 2);
+            BitConverter.GetBytes((uint)Sector).CopyTo(r, 10);
+            r[25] = 2;
+            r[32] = (byte)id.Length;
+            id.CopyTo(r, 33);
+            return r;
+        }
+
+        records.Add(Record(new byte[] { 0 }));
+        records.Add(Record(new byte[] { 1 }));
+        records.AddRange(folders.Select(f => Record(System.Text.Encoding.ASCII.GetBytes(f))));
+        Record(new byte[] { 0 }).CopyTo(image, (16 * Sector) + 156);
+        var pos = 18 * Sector;
+        foreach (var r in records)
+        {
+            r.CopyTo(image, pos);
+            pos += r.Length;
+        }
+
+        var path = Path.Combine(_dir, name);
+        File.WriteAllBytes(path, image);
+        return path;
+    }
+
+    [Fact]
+    public async Task ADvdImageGoesOnADvdAndIsRefusedOnABluRay()
+    {
+        var dvdIso = IsoWithRoot("dvd.iso", "AUDIO_TS", "VIDEO_TS");
+        Assert.Equal(DiscImageKind.Dvd, DiscImage.Resolve(dvdIso));
+        Assert.Equal(DiscImageKind.BluRay, DiscImage.Resolve(IsoWithRoot("bd.iso", "BDMV", "CERTIFICATE")));
+        Assert.Equal(DiscImageKind.BluRay, DiscImage.Resolve(Iso()));
+        var blankDvd = new OpticalDrive("/dev/sr0", "Fake", false, new DriveMedia("DVD-R", "blank", UdevParser.NominalDvd, true));
+        Assert.Null(Service(blankDvd).Check("/dev/sr0", dvdIso));
+        Assert.Contains("DVD virgen", Service(FakeDriveProbe.BlankBluRay()).Check("/dev/sr0", dvdIso));
+        var cd = new OpticalDrive("/dev/sr0", "Fake", false, new DriveMedia("CD-R", "blank", UdevParser.NominalCd, true));
+        Assert.Contains("no es un DVD grabable", Service(cd).Check("/dev/sr0", dvdIso));
+        var usedDvd = new OpticalDrive("/dev/sr0", "Fake", false, new DriveMedia("DVD+R", "complete", UdevParser.NominalDvd, true));
+        Assert.Contains("DVD-R o DVD+R virgen", Service(usedDvd).Check("/dev/sr0", dvdIso));
+
+        // AVCHD (named by the app) goes on a DVD or a Blu-ray, never on a CD
+        var avchd = Iso();
+        Assert.Null(Service(blankDvd).Check("/dev/sr0", avchd, "avchd"));
+        Assert.Null(Service(FakeDriveProbe.BlankBluRay()).Check("/dev/sr0", avchd, "avchd"));
+        Assert.Contains("no sirve para esta imagen", Service(cd).Check("/dev/sr0", avchd, "avchd"));
+
+        // the whole burn takes the DVD (a simulation: no program runs and no device is opened)
+        var runner = new DryRunBurnRunner { Step = TimeSpan.Zero };
+        var result = await Service(blankDvd, runner).BurnAsync(new BurnStartParams(dvdIso, "/dev/sr0"), (_, _) => { }, CancellationToken.None);
+        Assert.True(result.Verified);
+        Assert.Single(runner.Commands);
+        await Assert.ThrowsAsync<RpcException>(() => Service(FakeDriveProbe.BlankBluRay()).BurnAsync(new BurnStartParams(dvdIso, "/dev/sr0"), (_, _) => { }, CancellationToken.None));
+    }
+
+    [Fact]
+    public void ImapiTakesTheDvdSpeedForADvd()
+    {
+        Assert.Equal(4 * ImapiMapping.DvdSectorsPerSecondAt1x, ImapiMapping.WriteSpeed(4, 9));
+        Assert.Equal(4 * ImapiMapping.BluRaySectorsPerSecondAt1x, ImapiMapping.WriteSpeed(4, 18));
+        Assert.Equal(-1, ImapiMapping.WriteSpeed(0, 9));
+    }
+
     [Fact]
     public async Task WithoutAnyToolARealBurnExplainsHowToInstallOne()
     {

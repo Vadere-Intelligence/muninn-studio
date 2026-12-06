@@ -330,50 +330,30 @@ public static class VideoFx
     }
 
     /// <summary>
-    /// A file path as an ffmpeg filter option value, safe on every OS: forward slashes on Windows, the whole value in single quotes
-    /// (so the filtergraph parser leaves the backslash of the escaped colon alone) and the colon escaped for the option parser: <c>'C\:/dir/a.trf'</c>.
+    /// A file path as an ffmpeg filter option value, safe on every OS. ffmpeg parses it twice: the filter's option parser (where <c>\ ' :</c> are
+    /// special) and then the filtergraph parser (where <c>\ ' [ ] , ;</c> are), so it is escaped for the first and the result again for the second.
+    /// Backslashes become forward slashes on Windows, which ffmpeg accepts. Works with <c>C:\Users\O'Brien</c> and with <c>:</c> on Linux and macOS.
     /// </summary>
     public static string EscapeFilterPath(string path)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            var plain = new StringBuilder();
-            foreach (var c in path)
-            {
-                if (c is '\\' or ':' or '\'' or ',' or '[' or ']' or ';' or '=')
-                {
-                    plain.Append('\\');
-                }
-
-                plain.Append(c);
-            }
-
-            return plain.ToString();
-        }
-
-        return QuoteFilterPath(path);
+        var p = OperatingSystem.IsWindows() ? path.Replace('\\', '/') : path;
+        return EscapeLevel(EscapeLevel(p, "\\':"), "\\'[],;");
     }
 
-    public static string QuoteFilterPath(string path)
+    private static string EscapeLevel(string text, string special)
     {
-        var sb = new StringBuilder("'");
-        foreach (var ch in path.Replace('\\', '/'))
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
         {
-            switch (ch)
+            if (special.Contains(c))
             {
-                case '\'':
-                    sb.Append("'\\''");
-                    break;
-                case ':':
-                    sb.Append("\\:");
-                    break;
-                default:
-                    sb.Append(ch);
-                    break;
+                sb.Append('\\');
             }
+
+            sb.Append(c);
         }
 
-        return sb.Append('\'').ToString();
+        return sb.ToString();
     }
 
     /// <summary>The whole ffmpeg <c>-vf</c> chain of an edited video clip (HDR to SDR, stabilise, clean up, turn, change speed, constant frame rate, scale, pad).</summary>

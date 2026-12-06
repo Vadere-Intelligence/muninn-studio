@@ -1,3 +1,4 @@
+using Muninn.Core.Media;
 using Muninn.Core.Library;
 
 namespace Muninn.Core.Tests;
@@ -216,11 +217,18 @@ public sealed class LibraryTests : IDisposable
     {
         var key = CameraImport.KeyOf("IMG_0001.JPG", 1234, 1_700_000_000);
         Assert.False(_store.WasImported(key));
-        _store.MarkImported(key, "abc", "/dest/IMG_0001.JPG");
+        var dest = Photo("dest", "IMG_0001.JPG");
+        _store.MarkImported(key, "abc", dest);
         Assert.True(_store.WasImported(key));
         Assert.True(_store.WasImported("other|1|1", "abc"));
         Assert.False(_store.WasImported("other|1|1", "zzz"));
         Assert.Contains(key, _store.ImportedKeys());
+
+        // the copy is gone (folder deleted, disk lost): the ledger no longer counts, so the next import copies it again
+        File.Delete(dest);
+        Assert.False(_store.WasImported(key));
+        Assert.False(_store.WasImported("other|1|1", "abc"));
+        Assert.DoesNotContain(key, _store.ImportedKeys());
     }
 
     [Fact]
@@ -383,9 +391,115 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void ReimportCopiesAgainWhenTheEarlierCopyWasDeleted()
+    {
+        Card("media", "EOS", "DCIM/100CANON/IMG_0001.JPG", "DCIM/100CANON/IMG_0002.JPG");
+        var device = CameraImport.Detect(new[] { Path.Combine(_dir, "media") }, "").Single();
+        var folder = Path.Combine(_dir, "pictures", "2026-12-02");
+        var first = CameraImport.Copy(CameraImport.ListFiles(device, _store.ImportedKeys()), folder, (k, h) => _store.WasImported(k, h), (f, h, d) => _store.MarkImported(f.Key, h, d));
+        Assert.Equal(2, first.Copied);
+
+        Directory.Delete(Path.Combine(_dir, "pictures"), true);
+        var files = CameraImport.ListFiles(device, _store.ImportedKeys());
+        Assert.All(files, f => Assert.True(f.IsNew));
+        var again = CameraImport.Copy(files, folder, (k, h) => _store.WasImported(k, h), (f, h, d) => _store.MarkImported(f.Key, h, d));
+        Assert.Equal(2, again.Copied);
+        Assert.Equal(0, again.Skipped);
+        Assert.Equal(0, again.Duplicates);
+    }
+
+    [Fact]
+    public void NestedWatchedFoldersKeepOneOwnerAndStillSeeEditsAndDeletes()
+    {
+        Photo("pics", "outer.jpg");
+        var inner = Photo(Path.Combine("pics", "Muninn"), "inner.jpg");
+        var outerId = Folder("pics");
+        var innerId = Folder(Path.Combine("pics", "Muninn"));
+
+        // scanning again in any order adds nothing and flips nothing
+        Assert.Equal(0, _store.ScanFolder(outerId).Added);
+        Assert.Equal(0, _store.ScanFolder(innerId).Added);
+        Assert.Equal(0, _store.ScanFolder(outerId).Added);
+        Assert.Equal(2, _store.Counts().Items);
+        var folders = _store.Folders();
+        Assert.Equal(1, folders.Single(f => f.Id == innerId).Items);
+        Assert.Equal(1, folders.Single(f => f.Id == outerId).Items);
+
+        // an edit under the inner folder is seen by the outer scan
+        Photo(Path.Combine("pics", "Muninn"), "inner.jpg", 300);
+        Assert.Equal(1, _store.ScanFolder(outerId).Changed);
+
+        // a deleted file under the inner folder is marked missing by the outer scan
+        File.Delete(inner);
+        Assert.Equal(1, _store.ScanFolder(outerId).Missing);
+        Assert.Equal(1, _store.Counts().Items);
+    }
+
+    [UnixFact]
+    public void AnUnreadableSubfolderIsSkippedNotFatal()
+    {
+        var ok = Photo("card", "ok.jpg");
+        var lockedDir = Path.Combine(_dir, "card", "System Volume Information");
+        Directory.CreateDirectory(lockedDir);
+        File.WriteAllBytes(Path.Combine(lockedDir, "hidden.jpg"), new byte[] { 1, 2, 3 });
+        File.SetUnixFileMode(lockedDir, UnixFileMode.None);
+        try
+        {
+            Assert.Equal(new[] { ok }, MediaProbe.FindMedia(Path.Combine(_dir, "card")).ToArray());
+            var id = Folder("card");
+            Assert.Equal(1, _store.Counts().Items);
+
+            // the folder itself becomes unreadable: nothing is marked missing
+            File.SetUnixFileMode(Path.Combine(_dir, "card"), UnixFileMode.None);
+            try
+            {
+                var scan = _store.ScanFolder(id);
+                Assert.Equal(0, scan.Missing);
+                Assert.Equal(1, _store.Counts().Items);
+            }
+            finally
+            {
+                File.SetUnixFileMode(Path.Combine(_dir, "card"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(lockedDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [UnixFact]
+    public void FolderLinksAndHiddenFoldersAreNotWalked()
+    {
+        var root = Path.Combine(_dir, "home");
+        var photo = Photo("home", "a.jpg");
+        Photo(Path.Combine("home", ".thumbnails"), "t.jpg");
+        Photo(Path.Combine("home", "work"), "w.jpg");
+        Directory.CreateSymbolicLink(Path.Combine(root, "loop"), root);
+        var found = MediaProbe.FindMedia(root).ToList();
+        Assert.Equal(new[] { photo, Path.Combine(root, "work", "w.jpg") }, found);
+    }
+
+    [Fact]
+    public void PendingAnalysisCanLeaveOutPhotosToRetryLater()
+    {
+        Photo("a", "one.jpg");
+        Photo("a", "two.jpg");
+        Folder("a");
+        var pending = _store.PendingMetadata(10);
+        _store.SetMetadata(pending.Select(p => new LibraryStore.Metadata(p.Id, 1_700_000_000, "exif", 100, 80, 0, null, null, null, null)));
+        var ai = _store.PendingAi(10);
+        Assert.Equal(2, ai.Count);
+        var left = _store.PendingAi(10, new[] { ai[0].Id });
+        Assert.Equal(ai[1].Id, Assert.Single(left).Id);
+    }
+
+    [Fact]
     public void FoldRemovesAccents()
     {
         Assert.Equal("a coruna", TextFold.Fold("A Coruña"));
         Assert.Equal("malaga", TextFold.Fold("MÁLAGA"));
+        Assert.Equal("cancion", TextFold.Fold("cancio\u0301n")); // decomposed, as macOS writes file names
+        Assert.Equal("cancion", Muninn.Core.Audio.AudioLibrary.Fold("Canción"));
     }
 }

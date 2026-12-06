@@ -247,7 +247,7 @@ public sealed partial class AppMethods
         }
         else
         {
-            var partial = Path.Combine(dir, key + ".part.jpg");
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(output);
             var result = await PanoramaStitcher.StitchAsync(chosen.Select(c => c.Source).ToList(), partial, ctx.Cancellation).ConfigureAwait(false);
             if (!result.Ok)
             {

@@ -191,7 +191,7 @@ public sealed class FaceBlurAnalyzer : IDisposable
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var partial = path + "." + Environment.ProcessId + ".tmp";
+            var partial = Muninn.Core.Processing.CacheFile.TempPath(path);
             File.WriteAllText(partial, JsonSerializer.Serialize(analysis, ProjectJson.Options));
             File.Move(partial, path, overwrite: true);
         }

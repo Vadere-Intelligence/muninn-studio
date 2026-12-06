@@ -51,7 +51,8 @@ public static class ModelLocator
         var env = (Environment.GetEnvironmentVariable(CudaLibsEnv) ?? Environment.GetEnvironmentVariable(CudaLibsEnv.Replace("MUNINN_", "PHOTOSTORY_")));
         if (!string.IsNullOrWhiteSpace(env))
         {
-            foreach (var d in env.Split(':', StringSplitOptions.RemoveEmptyEntries))
+            // ';' on Windows (C:\ has a colon), ':' elsewhere
+            foreach (var d in env.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
                 yield return d;
             }

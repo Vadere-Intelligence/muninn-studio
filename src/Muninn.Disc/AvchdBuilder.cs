@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
 using Muninn.Core.Localization;
 
@@ -55,12 +56,20 @@ public static class AvchdBuilder
 
     public static async Task<DiscResult> BuildAsync(IReadOnlyList<DiscBuilder.FilmSource> sources, DiscOptions options, Action<string> log, CancellationToken ct)
     {
-        var tools = options.Tools ?? OpenBdAuthTools.Locate();
+        // AVCHD only needs tsMuxeR (and an ISO tool), not OpenBDAuth or its Python
+        var tools = options.Tools ?? OpenBdAuthTools.Locate(format: DiscFormat.Avchd);
         var total = Stopwatch.StartNew();
         var isoPath = Path.GetFullPath(options.OutputIso);
         var work = Path.GetFullPath(options.WorkDirectory ?? Path.Combine(Path.GetDirectoryName(isoPath)!, "disc-work"));
         Directory.CreateDirectory(work);
         var title = options.Title ?? sources[0].Project.Name;
+
+        // the films are joined into one stream at the first film's rate: refuse, before encoding, films made at different rates
+        if (sources.Select(s => BluRayEncoding.ChooseFormat(s.Project.Output.Fps).FpsValue).Distinct().Count() > 1)
+        {
+            throw new InvalidOperationException(Loc.T("disc.avchd.mixedRates"));
+        }
+
         var plan = DiscBuilder.PlanFor(sources, options with { Format = DiscFormat.Avchd });
         log($"[disc] {plan.Media.Name}: video budget {plan.BudgetKbps / 1000.0:F1} Mbit/s, cap {plan.CapKbps / 1000.0:F1} Mbit/s");
         if (!plan.Fits)
@@ -108,40 +117,49 @@ public static class AvchdBuilder
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
-        if (File.Exists(isoPath))
-        {
-            File.Delete(isoPath);
-        }
-
         var volume = ObdaProject.SafeName(title).ToUpperInvariant();
         volume = volume.Length > 32 ? volume[..32] : volume;
-        if (OperatingSystem.IsWindows() && FindIsoTool() is null)
+
+        // Written beside the target and renamed at the end, as for the DVD: never a truncated x.iso, never the earlier one deleted first.
+        var partIso = OutputFiles.PartPath(isoPath);
+        try
         {
-            // Windows has no genisoimage: IMAPI2FS writes the UDF 2.50 image.
-            Muninn.Disc.Burning.WindowsIsoImage.Create(folder, volume, isoPath, ct);
-        }
-        else
-        {
-            var iso = FindIsoTool() ?? throw new FileNotFoundException(Loc.T("disc.avchd.isoToolMissing"));
-            var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
-            var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
-            var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
-            if (isXorriso)
+            if (OperatingSystem.IsWindows() && FindIsoTool() is null)
             {
-                warnings.Add(Loc.T("disc.avchd.xorrisoNoUdf"));
+                // Windows has no genisoimage: IMAPI2FS writes the UDF 2.50 image.
+                Muninn.Disc.Burning.WindowsIsoImage.Create(folder, volume, partIso, ct);
+            }
+            else
+            {
+                var iso = FindIsoTool() ?? throw new FileNotFoundException(Loc.T("disc.avchd.isoToolMissing"));
+                var isXorriso = iso.EndsWith("xorriso", StringComparison.Ordinal) || iso.EndsWith("xorriso.exe", StringComparison.Ordinal);
+                var isHdiutil = iso.EndsWith("hdiutil", StringComparison.Ordinal);
+                var limited = !isXorriso && !isHdiutil && await SupportsAllowLimitedSizeAsync(iso, ct).ConfigureAwait(false);
+                if (isXorriso)
+                {
+                    warnings.Add(Loc.T("disc.avchd.xorrisoNoUdf"));
+                }
+
+                var args = IsoArgs(iso, limited, volume, partIso, folder);
+                await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
+                Burning.MacIso.Finish(partIso);
             }
 
-            var args = IsoArgs(iso, limited, volume, isoPath, folder);
-            await ProcessRunner.RunCheckedAsync(iso, args, cancellationToken: ct).ConfigureAwait(false);
-            Burning.MacIso.Finish(isoPath);
+            var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+            if (new FileInfo(partIso).Length < folderBytes)
+            {
+                throw new InvalidOperationException(Loc.T("disc.image.tooSmall"));
+            }
+
+            OutputFiles.Publish(partIso, isoPath);
+        }
+        catch (Exception ex) when (ex is not OutputKeptException)
+        {
+            OutputFiles.TryDelete(partIso);
+            OutputFiles.TryDelete(partIso + ".iso");
+            throw;
         }
 
-        var folderBytes = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
-        if (new FileInfo(isoPath).Length < folderBytes)
-        {
-            File.Delete(isoPath);
-            throw new InvalidOperationException(Loc.T("disc.image.tooSmall"));
-        }
         var authoringSeconds = watch.Elapsed.TotalSeconds;
         log($"[disc] {isoPath} ({new FileInfo(isoPath).Length / 1_000_000.0:F0} MB) in {authoringSeconds:F1} s");
 
@@ -154,14 +172,7 @@ public static class AvchdBuilder
         var verifySeconds = watch.Elapsed.TotalSeconds;
         var estimate = new FileInfo(isoPath).Length;
         var media = DiscSizing.Choose(DiscFormat.Avchd, estimate) ?? DiscSizing.MediaFor(DiscFormat.Avchd)[^1];
-        if (options.CleanWork)
-        {
-            Directory.Delete(work, true);
-        }
-        else
-        {
-            Directory.Delete(folder, true);
-        }
+        DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings);
     }
@@ -174,7 +185,7 @@ public static class AvchdBuilder
             return Burning.MacIso.Args(folder, isoPath, volume, "2.50");
         }
 
-        if (isoTool.EndsWith("xorriso", StringComparison.Ordinal))
+        if (isoTool.EndsWith("xorriso", StringComparison.Ordinal) || isoTool.EndsWith("xorriso.exe", StringComparison.OrdinalIgnoreCase))
         {
             return new List<string> { "-as", "mkisofs", "-iso-level", "3", "-V", volume, "-o", isoPath, folder };
         }
@@ -204,8 +215,8 @@ public static class AvchdBuilder
 
     private static string? FindIsoTool()
     {
-        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        return new[] { "genisoimage", "mkisofs", "xorriso", "hdiutil" }.SelectMany(n => dirs.Select(d => Path.Combine(d, n + Muninn.Core.Platforms.Platform.ExeSuffix))).FirstOrDefault(File.Exists);
+        // found like ffmpeg: MUNINN_<NAME>, the bundled folder, the tools folder, then PATH (.exe on Windows)
+        return new[] { "genisoimage", "mkisofs", "xorriso", "hdiutil" }.Select(Muninn.Core.Platforms.ToolLocator.Find).FirstOrDefault(f => f is not null);
     }
 
     /// <summary>ffprobe of the muxed stream: H.264 1080, AC-3, the length of the films, and an overall rate AVCHD allows (24 Mbit/s).</summary>

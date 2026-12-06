@@ -194,6 +194,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<DiscStartParams>();
         var format = ParseFormat(p.Format);
+        FreeIdleModels();
         if (string.IsNullOrWhiteSpace(p.Out))
         {
             throw new RpcException(-32602, "Missing the output path of the ISO.");
@@ -203,7 +204,8 @@ public sealed partial class AppMethods
         OpenBdAuthTools tools;
         try
         {
-            tools = OpenBdAuthTools.Locate();
+            // each format needs only its own tools: a DVD uses dvdauthor and an ISO tool, AVCHD tsMuxeR, Blu-ray and UHD OpenBDAuth too
+            tools = OpenBdAuthTools.Locate(format: format);
             if (format == DiscFormat.Dvd)
             {
                 _ = DvdTools.Locate();
@@ -315,16 +317,8 @@ public sealed partial class AppMethods
                 _disc = null;
             }
 
-            try
-            {
-                if (Directory.Exists(work))
-                {
-                    Directory.Delete(work, true);
-                }
-            }
-            catch (IOException)
-            {
-            }
+            // best effort: a leftover is swept at the next start, never the result of the build
+            DeleteQuietly(work);
         }
     }
 

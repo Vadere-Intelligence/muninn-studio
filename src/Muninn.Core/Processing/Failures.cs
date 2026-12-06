@@ -23,6 +23,28 @@ public static class Failures
         return false;
     }
 
+    /// <summary>
+    /// Out of graphics memory (ONNX Runtime, CUDA): worth trying again on the CPU. A managed <see cref="OutOfMemoryException"/> is the process itself
+    /// (a huge array), which the CPU would hit again.
+    /// </summary>
+    public static bool IsGpuOutOfMemory(Exception? ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is OutOfMemoryException)
+            {
+                return false;
+            }
+
+            if (e is AggregateException aggregate && aggregate.InnerExceptions.Any(inner => !IsGpuOutOfMemory(inner) && IsOutOfMemory(inner)))
+            {
+                return false;
+            }
+        }
+
+        return IsOutOfMemory(ex);
+    }
+
     private static bool Has(string? text, string what)
     {
         return text is not null && text.Contains(what, StringComparison.OrdinalIgnoreCase);

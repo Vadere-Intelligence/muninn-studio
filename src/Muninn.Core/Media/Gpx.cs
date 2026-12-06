@@ -279,6 +279,15 @@ public static class Gpx
             : new[] { Math.Round(p.Lat, 5), Math.Round(p.Lon, 5) }).ToList();
     }
 
+    /// <summary>
+    /// The track with its times (UTC in GPX) moved to Muninn's capture clock, the wall clock clips are dated with (see <see cref="CaptureClock"/>):
+    /// each point gets this machine's time zone at its own date, or <paramref name="zone"/>. Compare clip times only with these.
+    /// </summary>
+    public static List<GpxPoint> OnCaptureClock(IReadOnlyList<GpxPoint> points, TimeZoneInfo? zone = null)
+    {
+        return points.Select(p => p.Time is { } t ? p with { Time = CaptureClock.FromUtc(t, null, zone) } : p).ToList();
+    }
+
     /// <summary>The stored points back as track points (a missing time stays missing).</summary>
     public static List<GpxPoint> FromPairs(IReadOnlyList<double[]> pairs)
     {

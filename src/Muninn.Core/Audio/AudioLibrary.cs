@@ -116,17 +116,18 @@ public sealed class AudioLibrary
     /// <summary>Lower case without accents.</summary>
     public static string Fold(string text)
     {
+        // The server runs with invariant globalization, where Normalize leaves "canción" as it is: TextFold folds the common accents itself.
         var d = text.Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder(d.Length);
         foreach (var c in d)
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
             {
-                sb.Append(char.ToLowerInvariant(c));
+                sb.Append(c);
             }
         }
 
-        return sb.ToString();
+        return Muninn.Core.Library.TextFold.Fold(sb.ToString());
     }
 
     /// <summary>The clip a library effect becomes on a track.</summary>

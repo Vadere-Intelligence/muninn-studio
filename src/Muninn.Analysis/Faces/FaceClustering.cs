@@ -12,6 +12,12 @@ public static class FaceClustering
     /// </remarks>
     public static int[] Cluster(IReadOnlyList<float[]> embeddings, double minSimilarity = 0.40)
     {
+        return Cluster(embeddings, minSimilarity, DenseCap);
+    }
+
+    /// <summary><see cref="Cluster(IReadOnlyList{float[]}, double)"/> with another cap on the exact part (the tests use a small one).</summary>
+    internal static int[] Cluster(IReadOnlyList<float[]> embeddings, double minSimilarity, int denseCap)
+    {
         var n = embeddings.Count;
         if (n == 0)
         {
@@ -89,10 +95,8 @@ public static class FaceClustering
                 continue;
             }
 
-            var sub = comp.Select(i => embeddings[i]).ToList();
-            foreach (var local in ClusterDense(sub, minSimilarity))
+            foreach (var members in comp.Count > denseCap ? ClusterLarge(comp, embeddings, minSimilarity, denseCap) : ClusterComponent(comp, embeddings, minSimilarity))
             {
-                var members = local.Select(m => comp[m]).ToList();
                 clusters.Add((members.Min(), members));
             }
         }
@@ -112,8 +116,84 @@ public static class FaceClustering
         return labels;
     }
 
-    /// <summary>Exact clustering of one group of faces with a full similarity matrix; returns the clusters as lists of indices into <paramref name="embeddings"/>.</summary>
-    private static List<List<int>> ClusterDense(IReadOnlyList<float[]> embeddings, double minSimilarity)
+    /// <summary>
+    /// The biggest group of faces clustered exactly with a full matrix (4000 faces: 128 MB). Single-link components chain relatives and look-alikes,
+    /// so a big folder can make one component of tens of thousands of faces, whose matrix would not fit in memory (above 46,340 it cannot even be made).
+    /// </summary>
+    public const int DenseCap = 4000;
+
+    private static IEnumerable<List<int>> ClusterComponent(List<int> comp, IReadOnlyList<float[]> embeddings, double minSimilarity)
+    {
+        var sub = comp.Select(i => embeddings[i]).ToList();
+        return ClusterDense(sub, minSimilarity).Select(local => local.Select(m => comp[m]).ToList());
+    }
+
+    /// <summary>
+    /// A component above <see cref="DenseCap"/>: ordered along its mean direction (similar faces end up close), clustered exactly in slices of
+    /// <see cref="DenseCap"/>, then the clusters of all slices are joined with the same average linkage, computed on their sums (the average similarity
+    /// of two groups of unit vectors is the dot product of their sums over the product of their sizes).
+    /// </summary>
+    private static List<List<int>> ClusterLarge(List<int> comp, IReadOnlyList<float[]> embeddings, double minSimilarity, int denseCap)
+    {
+        var dim = embeddings[comp[0]].Length;
+        var mean = new double[dim];
+        foreach (var i in comp)
+        {
+            var e = embeddings[i];
+            for (var k = 0; k < dim; k++)
+            {
+                mean[k] += e[k];
+            }
+        }
+
+        var ordered = comp.OrderByDescending(i =>
+        {
+            double d = 0;
+            var e = embeddings[i];
+            for (var k = 0; k < dim; k++)
+            {
+                d += mean[k] * e[k];
+            }
+
+            return d;
+        }).ThenBy(i => i).ToList();
+
+        var pieces = new List<List<int>>();
+        for (var at = 0; at < ordered.Count; at += denseCap)
+        {
+            pieces.AddRange(ClusterComponent(ordered.GetRange(at, Math.Min(denseCap, ordered.Count - at)), embeddings, minSimilarity));
+        }
+
+        if (pieces.Count > denseCap)
+        {
+            // too many to join exactly as well: keep the clusters of the slices
+            return pieces;
+        }
+
+        var sums = pieces.Select(members =>
+        {
+            var sum = new float[dim];
+            foreach (var i in members)
+            {
+                var e = embeddings[i];
+                for (var k = 0; k < dim; k++)
+                {
+                    sum[k] += e[k];
+                }
+            }
+
+            return sum;
+        }).ToList();
+        return ClusterDense(sums, minSimilarity, pieces.Select(p => p.Count).ToList())
+            .Select(group => group.SelectMany(g => pieces[g]).ToList())
+            .ToList();
+    }
+
+    /// <summary>
+    /// Exact clustering of one group with a full similarity matrix; returns the clusters as lists of indices into <paramref name="embeddings"/>.
+    /// With <paramref name="sizes"/>, each entry stands for that many faces and its embedding is their sum.
+    /// </summary>
+    private static List<List<int>> ClusterDense(IReadOnlyList<float[]> embeddings, double minSimilarity, IReadOnlyList<int>? sizes = null)
     {
         var n = embeddings.Count;
         var s = new double[n, n];
@@ -134,7 +214,7 @@ public static class FaceClustering
             }
         });
 
-        var size = Enumerable.Repeat(1, n).ToArray();
+        var size = sizes?.ToArray() ?? Enumerable.Repeat(1, n).ToArray();
         var alive = Enumerable.Repeat(true, n).ToArray();
         var members = Enumerable.Range(0, n).Select(i => new List<int> { i }).ToArray();
         var bestSim = new double[n];

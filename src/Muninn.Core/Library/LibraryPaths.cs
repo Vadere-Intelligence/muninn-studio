@@ -63,6 +63,12 @@ public static class TextFold
         var sb = new System.Text.StringBuilder(text.Length);
         foreach (var c in text.ToLowerInvariant())
         {
+            if (c is >= '\u0300' and <= '\u036F')
+            {
+                // a decomposed accent (macOS file names, some sidecars): the letter before it is already there
+                continue;
+            }
+
             var at = Accented.IndexOf(c, StringComparison.Ordinal);
             sb.Append(at >= 0 ? Plain[at] : c);
         }

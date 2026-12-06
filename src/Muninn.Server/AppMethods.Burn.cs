@@ -4,7 +4,8 @@ using Muninn.Disc.Burning;
 
 namespace Muninn.Server;
 
-public sealed record BurnStartParams(string Iso, string Device, int Speed = 0, bool Verify = true, bool DryRun = false);
+/// <param name="Format">What the image is (<c>bluray</c>, <c>uhd</c>, <c>dvd</c>, <c>avchd</c>); without it a DVD-Video image is recognised by its VIDEO_TS folder and anything else is taken as a Blu-ray.</param>
+public sealed record BurnStartParams(string Iso, string Device, int Speed = 0, bool Verify = true, bool DryRun = false, string? Format = null);
 
 /// <summary>
 /// Burning a disc from the app. Drives are read from the udev database (nothing is sent to the hardware). Setting <c>MUNINN_BURN_DRYRUN=1</c> makes
@@ -85,7 +86,7 @@ public sealed class BurnService
     }
 
     /// <summary>Why this image cannot go on the disc in this drive right now (plain Spanish), or null.</summary>
-    public string? Check(string device, string iso)
+    public string? Check(string device, string iso, string? format = null)
     {
         var drive = _probe.List().FirstOrDefault(d => d.Path == device);
         if (drive is null)
@@ -100,7 +101,7 @@ public sealed class BurnService
             return Loc.T("server.burn.noImage");
         }
 
-        return DiscBurner.CheckMedia(drive, new FileInfo(iso).Length);
+        return DiscBurner.CheckMedia(drive, new FileInfo(iso).Length, DiscImage.Resolve(iso, format));
     }
 
     public async Task<BurnResult> BurnAsync(BurnStartParams p, Action<string, double> progress, CancellationToken ct)
@@ -136,7 +137,7 @@ public sealed class BurnService
             // Verifying a simulation reads the image itself: no device is ever opened.
             var verify = dry ? ((_, _) => (Stream)File.OpenRead(p.Iso)) : _verifyStream;
             var burner = new DiscBurner(runner, tools, verify, dry ? null : _eject);
-            return await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify), progress, cts.Token).ConfigureAwait(false);
+            return await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify, DiscImage.Resolve(p.Iso, p.Format)), progress, cts.Token).ConfigureAwait(false);
         }
         catch (DiscBurningUnavailableException ex)
         {

@@ -120,7 +120,7 @@ public class MacDrutilTests
     {
         var command = BurnCommands.Build("drutil", "1", "/tmp/x.iso", 4);
         Assert.Equal("drutil", command.FileName);
-        Assert.Equal(new[] { "-drive", "1", "burn", "-noverify", "-speed", "4", "/tmp/x.iso" }, command.Arguments);
+        Assert.Equal(new[] { "-drive", "1", "burn", "-noverify", "-mount", "-speed", "4", "/tmp/x.iso" }, command.Arguments);
         Assert.Equal(0.45, BurnCommands.ParseProgress("Burning Track 1: [=====     ] 45%"));
         Assert.Null(BurnCommands.ParseProgress("Preparing..."));
         Assert.Equal("drutil", new BurnTools(false, false, false, Drutil: true).Preferred);

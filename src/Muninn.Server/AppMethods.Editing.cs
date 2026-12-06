@@ -184,7 +184,8 @@ public sealed partial class AppMethods
             var pairs = bytes / 2;
             for (var i = 0; i < pairs; i++)
             {
-                var v = Math.Abs(BitConverter.ToInt16(buffer, i * 2)) / 32768.0;
+                // widened first: Math.Abs(short.MinValue) overflows, and clipped material is full of -32768
+                var v = Math.Abs((int)BitConverter.ToInt16(buffer, i * 2)) / 32768.0;
                 var bucket = (int)Math.Min(buckets - 1, sample * buckets / total);
                 if (v > peaks[bucket])
                 {
@@ -332,11 +333,11 @@ public sealed partial class AppMethods
         try
         {
             var probed = await MediaProbe.ProbeAsync(path, _cacheDir, ct).ConfigureAwait(false);
-            return probed.CapturedAt ?? probed.Modified;
+            return CaptureClock.OrFileTime(probed.CapturedAt, probed.Modified);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+            return CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
         }
     }
 

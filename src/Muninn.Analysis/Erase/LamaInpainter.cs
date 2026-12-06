@@ -14,12 +14,13 @@ public sealed class LamaInpainter : IInpainter
     private const int Size = 512;
 
     private readonly OnnxRuntimeFactory _factory;
-    private readonly object _gate = new();
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
 
     public LamaInpainter(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
     }
 
     public static bool ModelInstalled => ModelLocator.HasModel(ModelFile);
@@ -50,7 +51,8 @@ public sealed class LamaInpainter : IInpainter
         }
 
         ct.ThrowIfCancellationRequested();
-        var session = Session();
+        using var lease = _model.Use();
+        var session = lease.Value;
         using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, Size, Size });
         using var holeInput = OrtValue.CreateTensorValueFromMemory(hole, new long[] { 1, 1, Size, Size });
         using var run = new RunOptions();
@@ -65,14 +67,6 @@ public sealed class LamaInpainter : IInpainter
         }
 
         return new RgbImage(Size, Size, data);
-    }
-
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
     }
 
     private static byte ToByte(float v)

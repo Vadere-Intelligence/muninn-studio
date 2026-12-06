@@ -21,7 +21,9 @@ public sealed record ProbedMedia(
     DateTimeOffset Modified,
     bool Hdr,
     double Fps,
-    int Orientation);
+    int Orientation,
+    TimeSpan? CaptureOffset = null,
+    DateTimeOffset? CapturedUtc = null);
 
 public sealed record AudioTags(string? Title, string? Artist, double Duration);
 
@@ -75,11 +77,51 @@ public static class MediaProbe
 
     public static IEnumerable<string> FindMedia(string directory)
     {
-        // Same rule as the analysis: skip hidden entries and the work/.git/node_modules folders, so both see the same library.
-        return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Where(f => !System.IO.Path.GetRelativePath(directory, f).Split(System.IO.Path.DirectorySeparatorChar).Any(seg => seg.StartsWith('.') || seg is "work" or "node_modules"))
+        return EnumerateFolder(directory)
             .Where(f => IsPhoto(f) || IsVideo(f))
             .OrderBy(f => f, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every file under <paramref name="directory"/>, walked the same way by the library, the analysis and "new film":
+    /// <list type="bullet">
+    /// <item>subfolders that cannot be read (<c>System Volume Information</c>, <c>lost+found</c>, a protected library) are skipped, not fatal;</item>
+    /// <item>hidden entries (names starting with a dot) and <c>node_modules</c> folders are left out, and pruned before they are walked;</item>
+    /// <item>folder links (symlinks, junctions) are not followed, so a link to <c>/</c> or a loop cannot make the walk endless.</item>
+    /// </list>
+    /// Only the root itself may throw (it does not exist or cannot be read).
+    /// </summary>
+    public static IEnumerable<string> EnumerateFolder(string directory)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            // No attribute filter: the default skips Hidden and System, which hides ordinary files on Windows. The rules are explicit below.
+            AttributesToSkip = 0,
+            ReturnSpecialDirectories = false,
+        };
+
+        // Fail on an unreadable root instead of returning nothing: the caller must not take "cannot read" for "empty".
+        using (var probe = Directory.EnumerateFileSystemEntries(directory).GetEnumerator())
+        {
+            probe.MoveNext();
+        }
+
+        return new System.IO.Enumeration.FileSystemEnumerable<string>(
+            directory,
+            (ref System.IO.Enumeration.FileSystemEntry entry) => entry.ToFullPath(),
+            options)
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory && !IsSkippedName(entry.FileName),
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                !IsSkippedName(entry.FileName) && entry.FileName is not "node_modules" && (entry.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+    }
+
+    private static bool IsSkippedName(ReadOnlySpan<char> name)
+    {
+        return name.Length > 0 && name[0] == '.';
     }
 
     public static MediaItem ToMediaItem(ProbedMedia p)
@@ -329,13 +371,21 @@ public static class MediaProbe
             duration = 0;
         }
 
-        var created = CaptureDates.Plausible(ReadCreationTime(root, video));
-        return new ProbedMedia(path, ClipKind.Video, width, height, duration, hasAudio, created, modified, hdr, fps, 1);
+        if (ReadCreationTime(root, video) is { } date && CaptureDates.Plausible(date.Instant) is not null)
+        {
+            // With its own offset (iPhone) the local time is the wall clock; plain creation_time is UTC and gets this machine's zone for now,
+            // which CaptureClock.Harmonise refines with the offsets of the other shots of the import.
+            var wall = date.Offset is not null ? CaptureClock.Wall(date.Instant.DateTime) : CaptureClock.FromUtc(date.Instant);
+            return new ProbedMedia(path, ClipKind.Video, width, height, duration, hasAudio, wall, modified, hdr, fps, 1, date.Offset, date.Offset is null ? date.Instant : null);
+        }
+
+        return new ProbedMedia(path, ClipKind.Video, width, height, duration, hasAudio, null, modified, hdr, fps, 1);
     }
 
     private static async Task<ProbedMedia> ProbePhotoAsync(string path, DateTimeOffset modified, string cacheDir, CancellationToken cancellationToken)
     {
         DateTimeOffset? captured = null;
+        TimeSpan? offset = null;
         var orientation = 1;
         int? exifWidth = null;
         int? exifHeight = null;
@@ -346,7 +396,9 @@ public static class MediaProbe
             var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal)) ?? directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             if (subIfd is not null && subIfd.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dto))
             {
-                captured = new DateTimeOffset(DateTime.SpecifyKind(dto, DateTimeKind.Utc));
+                // EXIF is the wall clock where the photo was taken: that is Muninn's capture clock (see CaptureClock)
+                captured = CaptureClock.Wall(dto);
+                offset = CaptureClock.ParseExifOffset(subIfd.GetString(ExifDirectoryBase.TagTimeZoneOriginal));
             }
 
             var ifd0 = directories.OfType<ExifIfd0Directory>().FirstOrDefault();
@@ -422,7 +474,8 @@ public static class MediaProbe
             }
         }
 
-        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, CaptureDates.Plausible(captured), modified, false, 0, orientation);
+        captured = CaptureDates.Plausible(captured);
+        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation, captured is null ? null : offset);
     }
 
     private static async Task<JsonDocument> FfprobeAsync(string path, CancellationToken cancellationToken)
@@ -484,19 +537,19 @@ public static class MediaProbe
         return null;
     }
 
-    private static DateTimeOffset? ReadCreationTime(JsonElement root, JsonElement video)
+    /// <summary>The capture date of a video: <c>com.apple.quicktime.creationdate</c> first (it carries the local offset), then <c>creation_time</c> (UTC).</summary>
+    internal static (DateTimeOffset Instant, TimeSpan? Offset)? ReadCreationTime(JsonElement root, JsonElement video)
     {
-        foreach (var holder in new[] { root.TryGetProperty("format", out var f) ? f : default, video })
+        var holders = new[] { root.TryGetProperty("format", out var f) ? f : default, video };
+        foreach (var key in new[] { "com.apple.quicktime.creationdate", "creation_time" })
         {
-            if (holder.ValueKind == JsonValueKind.Object && holder.TryGetProperty("tags", out var tags))
+            foreach (var holder in holders)
             {
-                foreach (var key in new[] { "creation_time", "com.apple.quicktime.creationdate" })
+                if (holder.ValueKind == JsonValueKind.Object && holder.TryGetProperty("tags", out var tags)
+                    && tags.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
+                    && CaptureClock.ParseContainerDate(v.GetString()) is { } parsed)
                 {
-                    if (tags.TryGetProperty(key, out var v)
-                        && DateTimeOffset.TryParse(v.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
-                    {
-                        return parsed;
-                    }
+                    return parsed;
                 }
             }
         }

@@ -122,8 +122,9 @@ public sealed class AnalysisCache
             var raw = JsonSerializer.Deserialize<PhotoRaw>(File.ReadAllBytes(path), AnalysisJson.Compact);
             return raw is { } r && r.Schema == Schema ? r : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
+            // damaged, or held for a moment by a scanner on Windows: a cache miss, never a failed analysis
             return null;
         }
     }
@@ -150,8 +151,9 @@ public sealed class AnalysisCache
             var wrapper = JsonSerializer.Deserialize<VideoCacheEntry>(File.ReadAllBytes(path), AnalysisJson.Compact);
             return wrapper is { Schema: Schema } w ? w.Video : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
+            // damaged, or held for a moment by a scanner on Windows: a cache miss, never a failed analysis
             return null;
         }
     }

@@ -82,6 +82,47 @@ public sealed partial class AppMethods
 
         _aiCache = Path.Combine(cacheDir, "analysis");
         Directory.CreateDirectory(cacheDir);
+        SweepStaleWork(cacheDir);
+    }
+
+    /// <summary>
+    /// Before an export or an analysis: frees the interactive models (erase, select, upscale, slow motion...) that are not in use right now, so the
+    /// graphics memory is there for the big job. They load again on their next use.
+    /// </summary>
+    internal static void FreeIdleModels()
+    {
+        Muninn.Analysis.Runtime.IdleModels.ReleaseIdle(TimeSpan.Zero);
+    }
+
+    /// <summary>How old a render or disc work folder must be before start-up removes it (another window may be using a younger one).</summary>
+    internal static readonly TimeSpan StaleWorkAge = TimeSpan.FromHours(12);
+
+    /// <summary>
+    /// Removes the work folders that an earlier run could not delete (a crash, or a file held by a scanner on Windows): <c>disc-work-*</c> and
+    /// <c>render-work/*</c> older than <see cref="StaleWorkAge"/>. Best effort, in the background.
+    /// </summary>
+    internal static Task SweepStaleWork(string cacheDir)
+    {
+        return Task.Run(() =>
+        {
+            try
+            {
+                var limit = DateTime.UtcNow - StaleWorkAge;
+                var renderWork = Path.Combine(cacheDir, "render-work");
+                var stale = Directory.EnumerateDirectories(cacheDir, "disc-work-*")
+                    .Concat(Directory.Exists(renderWork) ? Directory.EnumerateDirectories(renderWork) : Enumerable.Empty<string>())
+                    .Where(d => Directory.GetLastWriteTimeUtc(d) < limit)
+                    .ToList();
+                foreach (var dir in stale)
+                {
+                    Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // the next start tries again
+            }
+        });
     }
 
     public void Register(RpcDispatcher rpc)
@@ -200,6 +241,7 @@ public sealed partial class AppMethods
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };
+        FreeIdleModels();
         var result = await AutoMontage.BuildWithReportAsync(
             request,
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
@@ -626,6 +668,7 @@ public sealed partial class AppMethods
             }
 
             CheckWritable(p.Out);
+            FreeIdleModels();
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
 
             // Intermediate files go to the app cache and are removed afterwards: the person's folder only ever gets the film.

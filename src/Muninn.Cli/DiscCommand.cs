@@ -116,7 +116,7 @@ public static class DiscCommand
                 Rebuild = parse.GetValue(rebuild),
                 CleanWork = parse.GetValue(clean),
                 Verify = !parse.GetValue(noVerify),
-                Tools = OpenBdAuthTools.Locate(parse.GetValue(obda), parse.GetValue(python), parse.GetValue(tsmuxer)),
+                Tools = OpenBdAuthTools.Locate(parse.GetValue(obda), parse.GetValue(python), parse.GetValue(tsmuxer), discFormat),
                 Font = parse.GetValue(font),
                 Menu = menu,
                 DvdSystem = parse.GetValue(dvdSystem),

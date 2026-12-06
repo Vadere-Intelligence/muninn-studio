@@ -217,15 +217,44 @@ public sealed class LibraryStore : IDisposable
             return new ScanResult(0, 0, 0, 0);
         }
 
-        var known = new Dictionary<string, (long Id, long Size, long Mtime, bool Missing)>(StringComparer.Ordinal);
+        // Watched folders can be nested (~/Pictures and the camera import's ~/Pictures/Muninn). The items are loaded by path, not
+        // by owner, so both scans see the same rows, and each item belongs to the innermost watched folder that holds it.
+        var prefix = WithSeparator(folderPath);
+        var watched = new List<(long Id, string Prefix)>();
         using (var cmd = c.CreateCommand())
         {
-            cmd.CommandText = "SELECT id, path, size, mtime, missing FROM items WHERE folder_id=@f";
-            cmd.Parameters.AddWithValue("@f", folderId);
+            cmd.CommandText = "SELECT id, path FROM folders";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
-                known[r.GetString(1)] = (r.GetInt64(0), r.GetInt64(2), r.GetInt64(3), r.GetInt32(4) != 0);
+                watched.Add((r.GetInt64(0), WithSeparator(r.GetString(1))));
+            }
+        }
+
+        long OwnerOf(string file)
+        {
+            var owner = (Id: folderId, Length: prefix.Length);
+            foreach (var w in watched)
+            {
+                if (w.Prefix.Length > owner.Length && file.StartsWith(w.Prefix, StringComparison.Ordinal))
+                {
+                    owner = (w.Id, w.Prefix.Length);
+                }
+            }
+
+            return owner.Id;
+        }
+
+        var known = new Dictionary<string, (long Id, long Size, long Mtime, bool Missing, long Folder)>(StringComparer.Ordinal);
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, path, size, mtime, missing, folder_id FROM items WHERE folder_id=@f OR substr(path, 1, length(@pre))=@pre";
+            cmd.Parameters.AddWithValue("@f", folderId);
+            cmd.Parameters.AddWithValue("@pre", prefix);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                known[r.GetString(1)] = (r.GetInt64(0), r.GetInt64(2), r.GetInt64(3), r.GetInt32(4) != 0, r.IsDBNull(5) ? -1 : r.GetInt64(5));
             }
         }
 
@@ -233,8 +262,14 @@ public sealed class LibraryStore : IDisposable
         int added = 0, changed = 0;
         if (Directory.Exists(folderPath))
         {
+            // A folder that exists but cannot be read is not an empty folder: leave its items as they are.
+            if (SafeFindMedia(folderPath) is not { } found)
+            {
+                return new ScanResult(0, 0, 0, known.Count(k => !k.Value.Missing));
+            }
+
             using var tx = c.BeginTransaction();
-            foreach (var file in SafeFindMedia(folderPath))
+            foreach (var file in found)
             {
                 ct.ThrowIfCancellationRequested();
                 FileInfo info;
@@ -253,8 +288,14 @@ public sealed class LibraryStore : IDisposable
 
                 seen.Add(file);
                 var mtime = new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero).ToUnixTimeSeconds();
+                var owner = OwnerOf(file);
                 if (known.TryGetValue(file, out var was))
                 {
+                    if (was.Folder != owner)
+                    {
+                        Run(c, "UPDATE items SET folder_id=@f WHERE id=@i", ("@f", owner), ("@i", was.Id));
+                    }
+
                     if (was.Size != info.Length || was.Mtime != mtime)
                     {
                         Run(c, "UPDATE items SET size=@s, mtime=@m, meta=0, ai=0, hash=NULL, embedding=NULL, missing=0 WHERE id=@i", ("@s", info.Length), ("@m", mtime), ("@i", was.Id));
@@ -272,7 +313,7 @@ public sealed class LibraryStore : IDisposable
                 Run(
                     c,
                     "INSERT INTO items(path, folder_id, kind, size, mtime, added_at) VALUES(@p, @f, @k, @s, @m, @t) ON CONFLICT(path) DO UPDATE SET folder_id=@f, missing=0",
-                    ("@p", file), ("@f", folderId), ("@k", MediaProbe.IsVideo(file) ? "video" : "photo"), ("@s", info.Length), ("@m", mtime), ("@t", DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+                    ("@p", file), ("@f", owner), ("@k", MediaProbe.IsVideo(file) ? "video" : "photo"), ("@s", info.Length), ("@m", mtime), ("@t", DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
                 added++;
             }
 
@@ -295,7 +336,15 @@ public sealed class LibraryStore : IDisposable
         return new ScanResult(added, changed, gone.Count, seen.Count);
     }
 
-    private static IEnumerable<string> SafeFindMedia(string folder)
+    private static string WithSeparator(string folder)
+    {
+        return folder.EndsWith(System.IO.Path.DirectorySeparatorChar) || folder.EndsWith(System.IO.Path.AltDirectorySeparatorChar)
+            ? folder
+            : folder + System.IO.Path.DirectorySeparatorChar;
+    }
+
+    /// <summary>The media under <paramref name="folder"/>, or null when the folder itself cannot be read (unreadable subfolders are skipped).</summary>
+    private static List<string>? SafeFindMedia(string folder)
     {
         try
         {
@@ -303,7 +352,7 @@ public sealed class LibraryStore : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Array.Empty<string>();
+            return null;
         }
     }
 
@@ -315,9 +364,16 @@ public sealed class LibraryStore : IDisposable
     }
 
     /// <summary>Photos that still need their CLIP embedding and faces (<c>ai=0</c>).</summary>
-    public IReadOnlyList<PendingItem> PendingAi(int limit)
+    /// <param name="skip">Items to leave out (those that failed for a passing reason earlier in this run; they stay pending for the next one).</param>
+    public IReadOnlyList<PendingItem> PendingAi(int limit, IReadOnlyCollection<long>? skip = null)
     {
-        return Pending("meta=1 AND ai=0 AND kind='photo'", limit);
+        var where = "meta=1 AND ai=0 AND kind='photo'";
+        if (skip is { Count: > 0 })
+        {
+            where += " AND id NOT IN (" + string.Join(',', skip.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))) + ")";
+        }
+
+        return Pending(where, limit);
     }
 
     private IReadOnlyList<PendingItem> Pending(string where, int limit)
@@ -980,27 +1036,50 @@ public sealed class LibraryStore : IDisposable
 
     // ---------- camera import ledger ----------
 
+    // A ledger entry counts only while its copy is still there: a destination that was deleted or lost must not make the
+    // next import skip the files ("0 new") of a card the person may then format.
+
     public bool WasImported(string key, string? hash = null)
     {
         using var c = Open();
-        if (Scalar(c, "SELECT 1 FROM imported WHERE key=@k", ("@k", key)) is not null)
+        if (Scalar(c, "SELECT dest FROM imported WHERE key=@k", ("@k", key)) is string dest && File.Exists(dest))
         {
             return true;
         }
 
-        return hash is not null && Scalar(c, "SELECT 1 FROM imported WHERE hash=@h LIMIT 1", ("@h", hash)) is not null;
+        if (hash is null)
+        {
+            return false;
+        }
+
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT dest FROM imported WHERE hash=@h AND dest IS NOT NULL";
+        cmd.Parameters.AddWithValue("@h", hash);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            if (File.Exists(r.GetString(0)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public HashSet<string> ImportedKeys()
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT key FROM imported";
+        cmd.CommandText = "SELECT key, dest FROM imported";
         using var r = cmd.ExecuteReader();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         while (r.Read())
         {
-            keys.Add(r.GetString(0));
+            if (!r.IsDBNull(1) && File.Exists(r.GetString(1)))
+            {
+                keys.Add(r.GetString(0));
+            }
         }
 
         return keys;
