@@ -10,6 +10,7 @@ import { LanguageSelect } from '@/components/LanguageSelect';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
 import type { Style, TimeSetting } from '@/lib/types';
 import { X } from 'lucide-react';
+import { ModelsSection } from '@/components/ModelsPanel';
 import { LICENCE_URL, NOTICES_URL } from '@/lib/about';
 
 export interface Settings {
@@ -135,8 +136,15 @@ function AboutSection(): React.JSX.Element {
       alive = false;
     };
   }, []);
-  const link = (url: string, label: string): React.JSX.Element => (
-    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => window.muninn.openExternal(url)}>
+  // The copy shipped with the app first (it matches this build); the repository's web copy when there is none.
+  const open = async (name: 'LICENSE' | 'THIRD_PARTY_NOTICES.md', url: string): Promise<void> => {
+    const opened = await window.muninn.openLegal(name).catch(() => false);
+    if (!opened) {
+      window.muninn.openExternal(url);
+    }
+  };
+  const link = (name: 'LICENSE' | 'THIRD_PARTY_NOTICES.md', url: string, label: string): React.JSX.Element => (
+    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void open(name, url)}>
       {label}
     </button>
   );
@@ -146,8 +154,8 @@ function AboutSection(): React.JSX.Element {
       <p>{t('settings.about.version', { version: version || '1.0.0' })}</p>
       <p>{t('settings.about.licence')}</p>
       <p className="flex flex-wrap gap-x-3">
-        {link(LICENCE_URL, t('settings.about.licenceLink'))}
-        {link(NOTICES_URL, t('settings.about.noticesLink'))}
+        {link('LICENSE', LICENCE_URL, t('settings.about.licenceLink'))}
+        {link('THIRD_PARTY_NOTICES.md', NOTICES_URL, t('settings.about.noticesLink'))}
       </p>
     </div>
   );
@@ -186,6 +194,10 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
       <div className="space-y-2">
         <div className="text-sm font-medium">{t('settings.language.label')}</div>
         <LanguageSelect />
+      </div>
+      <div className="space-y-2 border-t border-border pt-4">
+        <div className="text-sm font-medium">{t('models.title')}</div>
+        <ModelsSection />
       </div>
       <AboutSection />
     </div>

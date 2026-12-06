@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "build": "npm run build -w renderer && dotnet build Muninn.sln -c Release",
-    "test": "npm test -w renderer && npm test -w app && dotnet test Muninn.sln -c Release",
+    "test": "npm test -w renderer && npm test -w app && dotnet test Muninn.sln -c Release --filter \"Requires!=Models\"",
     "app:dev": "npm run dev -w app",
     "app:build": "npm run build -w renderer && dotnet build src/Muninn.Server -c Release && npm run build -w app",
     "app:dist": "node scripts/dist.mjs",

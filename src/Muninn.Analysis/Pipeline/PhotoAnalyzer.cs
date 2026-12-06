@@ -11,17 +11,19 @@ public sealed class PhotoAnalyzer : IDisposable
 {
     public const int WorkingSide = 1024;
     private readonly ClipService _clip;
-    private readonly FaceService _faces;
+    private readonly FaceService? _faces;
 
     public PhotoAnalyzer(OnnxRuntimeFactory factory)
     {
         _clip = new ClipService(factory);
-        _faces = new FaceService(factory);
+        // The face models are optional (the in-app downloader fetches them): without them photos are analysed with no faces.
+        _faces = FaceService.ModelsInstalled ? new FaceService(factory) : null;
     }
 
     public ClipService Clip => _clip;
 
-    public FaceService Faces => _faces;
+    /// <summary>The face models, or null when they are not installed.</summary>
+    public FaceService? Faces => _faces;
 
     /// <summary>CPU-side work for one photo; the CLIP tensor is filled in so the GPU can be fed in batches.</summary>
     public sealed class Prepared
@@ -66,7 +68,7 @@ public sealed class PhotoAnalyzer : IDisposable
         var q = QualityAnalyzer.Analyze(image);
         Add(2, t);
         t = Now();
-        var faces = _faces.Analyze(image);
+        var faces = _faces?.Analyze(image) ?? new List<DetectedFace>();
         Add(3, t);
         t = Now();
         var focus = FocusRegionEstimator.Estimate(image, faces);
@@ -132,6 +134,6 @@ public sealed class PhotoAnalyzer : IDisposable
     public void Dispose()
     {
         _clip.Dispose();
-        _faces.Dispose();
+        _faces?.Dispose();
     }
 }

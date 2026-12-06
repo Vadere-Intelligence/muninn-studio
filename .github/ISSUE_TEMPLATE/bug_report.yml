@@ -37,7 +37,6 @@ body:
         - Linux
         - Windows
         - macOS (Apple Silicon)
-        - macOS (Intel)
     validations:
       required: true
   - type: input

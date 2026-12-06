@@ -82,7 +82,7 @@
   "editor.drawer.showNamed": "Ver {name} en la película",
   "editor.drawer.show": "Ver",
   "editor.drawer.searching": "Buscando…",
-  "editor.drawer.noTextModel": "Solo se entienden palabras sueltas muy comunes: falta el modelo de lenguaje de las fotos.",
+  "editor.drawer.noTextModel": "Solo se entienden palabras sueltas muy comunes. Descarga el modelo de búsqueda en Ajustes, en Modelos de IA.",
   "editor.drawer.withFilters": "Con: {filters}",
   "editor.drawer.noMatch": "No hay ninguna foto así.",
   "editor.drawer.tryAnother": "Prueba con otra palabra, un sitio o un mes.",

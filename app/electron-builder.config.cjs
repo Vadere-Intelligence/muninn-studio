@@ -1,4 +1,4 @@
-// Packaging: Linux AppImage, Windows NSIS installer, macOS dmg (run through `npm run app:dist` at the repository root, on each OS).
+// Packaging: Linux AppImage, Windows NSIS installer, macOS dmg for Apple Silicon (run through `npm run app:dist` at the repository root, on each OS).
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
@@ -7,15 +7,15 @@ const stage = path.join(root, 'out', 'dist', 'stage');
 module.exports = {
   appId: 'ai.vadere.muninn',
   productName: 'Muninn',
-  executableName: 'muninn',
   icon: path.join(__dirname, 'build', 'icons', 'icon'),
   directories: { output: path.join(root, 'out', 'dist'), buildResources: path.join(__dirname, 'build') },
-  // The Electron that is already installed in node_modules (same version the exporter was tested with): nothing is downloaded.
-  electronDist: path.join(root, 'node_modules', 'electron', 'dist'),
+  // The Electron of the target architecture is downloaded (and its checksum verified) by electron-builder, at the version installed in node_modules
+  // (the one the exporter was tested with). Pointing electronDist at node_modules would pack the build machine's own Electron and Electron's sample app.
   electronVersion: require(path.join(root, 'node_modules', 'electron', 'package.json')).version,
   npmRebuild: false,
   nodeGypRebuild: false,
-  files: ['dist/**/*', 'dist-electron/**/*', 'package.json'],
+  // The main process and the interface are bundled (esbuild, Vite): no runtime dependency is loaded from node_modules, so none is packed.
+  files: ['dist/**/*', 'dist-electron/**/*', 'package.json', '!**/node_modules{,/**/*}'],
   extraResources: [
     { from: path.join(stage, 'server'), to: 'server' },
     { from: path.join(stage, 'renderer', 'dist'), to: 'renderer/dist' },
@@ -23,10 +23,15 @@ module.exports = {
     { from: path.join(stage, 'fonts'), to: 'fonts' },
     // The panorama stitcher (tools/stitch/stitch.py): the server looks for it under MUNINN_ROOT; without it "Join as a panorama" is never offered.
     { from: path.join(stage, 'tools'), to: 'tools' },
+    // Muninn's licence and the third-party notices (Settings, About opens these local copies).
+    { from: path.join(stage, 'LICENSE'), to: 'LICENSE' },
+    { from: path.join(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
     // Binaries of each OS (ffmpeg, ffprobe, tsMuxeR...), found by the server through MUNINN_BIN. app/bin/<os>-<arch>/ is filled by the port of each system.
     { from: 'bin/${os}-${arch}', to: 'bin/${os}-${arch}', filter: ['**/*'] },
   ],
   linux: { artifactName: 'Muninn-${version}-x86_64.AppImage', target: [{ target: 'AppImage', arch: ['x64'] }], category: 'AudioVideo',
+    // Lower-case program name on Linux only (the convention there); Windows and macOS use the product name (Muninn.exe, Muninn.app).
+    executableName: 'muninn',
     maintainer: 'Pedro Manso',
     synopsis: 'Photos, videos and music turned into a film',
     description: 'Photos, videos and music turned into a film',
@@ -60,9 +65,14 @@ module.exports = {
     },
     // The Spanish (and English) texts of those prompts: macOS reads Resources/<lang>.lproj/InfoPlist.strings in the system language.
     extraResources: [{ from: path.join(__dirname, 'build', 'mac'), to: '.', filter: ['*.lproj/InfoPlist.strings'] }],
-    target: [{ target: 'dmg', arch: ['x64', 'arm64'] }],
+    // Apple Silicon only: ONNX Runtime 1.30 has no macOS x86_64 library. macOS 14 is the real floor (.NET 10, the ONNX Runtime library).
+    target: [{ target: 'dmg', arch: ['arm64'] }],
+    minimumSystemVersion: '14.0',
     category: 'public.app-category.video',
-    identity: null,
+    // Ad-hoc signature (no Apple Developer ID): the bundle is sealed and consistent, so macOS offers "Open Anyway" instead of "damaged".
+    // Hardened runtime is only needed for notarisation, and with an ad-hoc signature it would break library loading.
+    identity: '-',
+    hardenedRuntime: false,
     artifactName: 'Muninn-${version}-mac-${arch}.${ext}',
   },
   compression: 'normal',

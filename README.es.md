@@ -56,7 +56,7 @@ El nombre viene del cuervo de la memoria de Odín.
 **Privacidad**
 
 - Todo se analiza y se renderiza en tu equipo. Sin cuenta, sin telemetría, sin comprobar actualizaciones por su cuenta, sin créditos de nube.
-- El único uso de red es opcional: las teselas de mapa detallado de OpenStreetMap, si las activas en una película.
+- El único uso de red es opcional: los modelos de IA, cuando decides descargarlos, y las teselas de mapa detallado de OpenStreetMap, si las activas en una película.
 
 ## Descarga
 
@@ -66,8 +66,9 @@ Elige el instalador de tu sistema en la [última versión](../../releases/latest
 |---|---|
 | Linux (x86-64) | `Muninn-<versión>-x86_64.AppImage` |
 | Windows 10 u 11 (x64) | `Muninn-<versión>-win-x64.exe` |
-| macOS, Apple Silicon | `Muninn-<versión>-mac-arm64.dmg` |
-| macOS, Intel | `Muninn-<versión>-mac-x64.dmg` |
+| macOS 14 o posterior, Apple Silicon | `Muninn-<versión>-mac-arm64.dmg` |
+
+No hay versión para Mac con procesador Intel: el motor de IA que usa Muninn (ONNX Runtime 1.30) ya no se publica para ellos.
 
 Cada versión incluye las sumas SHA-256 en `SHA256SUMS`. Los instaladores **no están firmados** todavía, así que tu sistema avisará la primera vez (más abajo).
 
@@ -88,18 +89,24 @@ Ejecuta el instalador. SmartScreen dirá que ha protegido tu equipo porque el ar
 
 ### macOS
 
-Abre el DMG y arrastra Muninn a Aplicaciones. La aplicación no está firmada ni notarizada, así que la primera vez usa **clic derecho, Abrir, Abrir**, o quita la marca de cuarentena:
+Apple Silicon (M1 o posterior) y macOS 14 Sonoma o posterior. Abre el DMG y arrastra Muninn a Aplicaciones. La aplicación no tiene Apple Developer ID ni está notarizada, así que macOS la bloquea la primera vez:
+
+1. Abre Muninn desde Aplicaciones. macOS dirá que no puede verificar al desarrollador: pulsa **Aceptar** (o **OK**).
+2. Abre **Ajustes del Sistema** y entra en **Privacidad y seguridad**. Casi al final, junto al aviso sobre Muninn, pulsa **Abrir igualmente** y confirma con tu contraseña.
+3. Vuelve a abrir Muninn y elige **Abrir**. A partir de ahí se abre con normalidad.
+
+Si macOS dice que la aplicación «está dañada y no se puede abrir», o no aparece **Abrir igualmente**, quita la marca de cuarentena desde el Terminal y vuelve a abrirla:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Muninn.app
 ```
 
-ffmpeg y el resto de programas auxiliares vienen dentro del DMG.
+ffmpeg, tsMuxeR, whisper.cpp y las herramientas de Blu-ray vienen dentro del DMG. Las voces sin conexión (Piper) no están disponibles en macOS en esta versión.
 
 ## Requisitos del sistema
 
-- Linux, Windows 10/11 o un macOS actual de 64 bits (Intel o Apple Silicon). Los instaladores pesan unos 400 MB.
-- 8 GB de RAM son suficientes; 16 GB para bibliotecas grandes o 4K. Unos 10 GB libres en disco para cachés, más los modelos de IA si los instalas (unos pocos GB).
+- Linux de 64 bits, Windows 10/11, o macOS 14 o posterior en Apple Silicon. Los instaladores pesan entre 300 y 450 MB.
+- 8 GB de RAM son suficientes; 16 GB para bibliotecas grandes o 4K. Unos 10 GB libres en disco para cachés, más los modelos de IA si los descargas (unos 2 GB, 4 GB con el borrado de objetos de alta calidad).
 - La GPU es opcional. Sin ella todo funciona, solo que más despacio.
   - Codificación de vídeo: NVIDIA NVENC y VAAPI (Intel, AMD) en Linux; NVENC, Intel QSV y AMD AMF en Windows; VideoToolbox en macOS. Muninn prueba cada codificador y vuelve a la CPU si falla. Los discos usan siempre los codificadores de CPU (x264, x265), que respetan las reglas del disco.
   - Modelos de IA: se ejecutan en la CPU por defecto. En Linux con una NVIDIA pueden usar CUDA (`MUNINN_CUDA_LIBS`). La versión de macOS usa el paquete de ONNX Runtime para CPU.
@@ -107,28 +114,29 @@ ffmpeg y el resto de programas auxiliares vienen dentro del DMG.
 
 ## Descargas opcionales
 
-Nada de esto va dentro de los instaladores. La aplicación indica lo que falta en su pantalla del primer arranque.
+Nada de esto va dentro de los instaladores. Muninn arranca y hace películas sin ninguno; la pantalla del primer arranque y los Ajustes dicen qué añade cada uno.
 
-**Modelos de IA** (unos pocos GB, licencias MIT, Apache-2.0 y BSD, listados en [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md)). Sin ellos Muninn sigue haciendo películas, pero sin encuadre según las caras, análisis de ritmo con el modelo, búsqueda por contenido, ampliación y el resto de funciones de IA. Hacen falta `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/):
+**Modelos de IA.** Abre **Ajustes, Modelos de IA** (o **Descargar modelos de IA** en la pantalla del primer arranque) para descargarlos desde la propia aplicación: detección y reconocimiento de caras, detección de voz, búsqueda por palabras, cámara lenta con IA, borrar objetos en fotos y descripciones de fotos para sugerir títulos. Cada archivo se comprueba con su SHA-256, una descarga interrumpida continúa donde se quedó y los archivos van a la carpeta de modelos de la aplicación. Licencias: MIT y Apache-2.0, salvo el borrado de objetos de alta calidad (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2,1 GB), que es una descarga aparte con su licencia indicada. La lista completa: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
+
+Algunos modelos aún no se pueden descargar, porque los exportan los propios scripts de Muninn y nadie aloja el resultado: la puntuación y las etiquetas de las fotos (codificador de imagen CLIP y predictor estético), el modelo de ritmo, la ampliación, la restauración de caras, el coloreado y los estilos artísticos. Sin ellos la aplicación elige las fotos por fecha, usa una rejilla de ritmo fija y oculta esas herramientas. Para generarlos tú necesitas una copia del repositorio, `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/) (Linux o macOS; en Windows, Git Bash no está probado):
 
 ```bash
 git clone <este repositorio> && cd <carpeta>
 tools/export-models/setup_models.sh ~/muninn-tools
-export MUNINN_TOOLS=~/muninn-tools
 ```
 
-En Windows ejecútalo desde Git Bash o WSL y apunta `MUNINN_TOOLS` a esa carpeta.
+Después, en la aplicación, elige esa carpeta `models` (**Elegir carpeta** en la pantalla del primer arranque), o define `MUNINN_MODELS=~/muninn-tools/models` (o `MUNINN_TOOLS=~/muninn-tools`, de donde Muninn lee `models/` y `geonames/`). Un `export` solo llega a las aplicaciones abiertas desde ese terminal, no desde el Dock, el Finder ni el menú Inicio.
 
-**Sonido y voz**: `tools/setup-audio.sh` (voces Piper, whisper.cpp, RNNoise) y `tools/setup-audio-library.sh` (unos 120 sonidos y canciones CC0 y CC BY, con créditos).
+**Sonido y voz** (solo Linux): `tools/setup-audio.sh` (voces Piper, whisper.cpp, RNNoise) y `tools/setup-audio-library.sh` (unos 120 sonidos y canciones CC0 y CC BY, con créditos). En Windows el instalador ya trae Piper y whisper.cpp; los modelos de voz y de habla aún no tienen forma de descargarse en Windows ni en macOS.
 
 **Paquetes con licencia propia**
 
 | Paquete | Para qué | Licencia | Léelo |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Borrar objetos del vídeo | S-Lab License 1.0: **solo uso no comercial** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| Stable Diffusion 1.5 inpainting (`setup_models.sh`, modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Stable Diffusion 1.5 inpainting (Ajustes, Modelos de IA; modo de alta calidad de borrar objetos en fotos) | Borrar objetos en fotos | CreativeML OpenRAIL-M: uso comercial permitido, con restricciones de uso | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
-Nunca se incluyen en los instaladores ni se descargan solos, y Muninn los ejecuta como programas aparte. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.
+Nunca se incluyen en los instaladores ni se descargan si no los pides. La interfaz marca los de uso no comercial. Si necesitas uso comercial, no los instales; el resto de Muninn no depende de ellos.
 
 ## Limitaciones conocidas
 
@@ -136,12 +144,12 @@ Muninn está en su primera versión. Lee [las notas de la versión](docs/release
 
 ## Compilar desde el código
 
-Necesitas el SDK de .NET 10 y Node.js 24 o posterior con npm.
+Necesitas el SDK de .NET 10 y Node.js 26 con npm (la versión que usa la CI). `npm run app:dist` necesita además, en Windows, Python 3 con pip; en macOS, las herramientas de línea de órdenes de Xcode, cmake y Python 3 con pip. Descarga por su cuenta los programas que incluye (fijados y con su SHA-256 comprobado).
 
 ```bash
 npm install
 npm run build          # paquete del renderizador + dotnet build -c Release
-npm test               # vitest (renderizador, app) + xUnit
+npm test               # vitest (renderizador, app) + xUnit, sin las pruebas que necesitan los modelos de IA
 npm run app:dev        # la aplicación con recarga en caliente
 npm run app:dist       # instalador del sistema en el que estés, en out/dist/
 ```

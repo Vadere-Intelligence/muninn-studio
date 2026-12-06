@@ -1,6 +1,6 @@
 # Bundled fonts
 
-All fonts are licensed under the SIL Open Font License 1.1 (OFL). Files are the Latin subset (covers Spanish) of the Fontsource packages, copied on 01/12/2026.
+All fonts are licensed under the SIL Open Font License 1.1 (OFL), except Special Elite, which is licensed under the Apache License 2.0. The full texts ship next to the fonts: `OFL-1.1-text.txt` and `Apache-2.0-text.txt`. Files are the Latin subset (covers Spanish) of the Fontsource packages, copied on 01/12/2026.
 
 ## @fontsource-variable/plus-jakarta-sans
     Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) PlusJakartaSans-Italic[wght].ttf: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
@@ -43,9 +43,9 @@ All fonts are licensed under the SIL Open Font License 1.1 (OFL). Files are the 
     This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
 ## @fontsource/special-elite
-                                     Apache License
-                               Version 2.0, January 2004
-                            http://www.apache.org/licenses/
+    Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved.
+
+    Licensed under the Apache License, Version 2.0 (full text: `Apache-2.0-text.txt`).
 
 Full OFL 1.1 text: https://openfontlicense.org/open-font-license-official-text/ (also in each package LICENSE file of Fontsource).
 

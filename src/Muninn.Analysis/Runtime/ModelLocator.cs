@@ -1,10 +1,24 @@
 namespace Muninn.Analysis.Runtime;
 
+/// <summary>A model file that is not installed. A <see cref="FileNotFoundException"/> so the callers that fall back to a plain way keep working; the server turns it into a sentence that points to the downloader.</summary>
+public sealed class ModelMissingException : FileNotFoundException
+{
+    public ModelMissingException(string fileName, string directory, string path)
+        : base($"Model '{fileName}' not found in '{directory}'. Download it in Settings, under AI models, or see tools/export-models/MODELS.md.", path)
+    {
+        ModelFile = fileName;
+    }
+
+    /// <summary>The file name inside the models folder.</summary>
+    public string ModelFile { get; }
+}
+
 /// <summary>Finds model files and the optional CUDA 13 libraries on disk.</summary>
 public static class ModelLocator
 {
     public const string ModelsEnv = "MUNINN_MODELS";
     public const string CudaLibsEnv = "MUNINN_CUDA_LIBS";
+    public const string ToolsEnv = "MUNINN_TOOLS";
 
     public static string ModelsDirectory()
     {
@@ -12,6 +26,13 @@ public static class ModelLocator
         if (!string.IsNullOrWhiteSpace(env))
         {
             return env;
+        }
+
+        // the folder the setup scripts fill (<tools>/models)
+        var tools = Environment.GetEnvironmentVariable(ToolsEnv);
+        if (!string.IsNullOrWhiteSpace(tools))
+        {
+            return Path.Combine(tools, "models");
         }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -36,8 +57,7 @@ public static class ModelLocator
         var path = Path.Combine(ModelsDirectory(), fileName);
         if (!File.Exists(path))
         {
-            throw new FileNotFoundException(
-                $"Model '{fileName}' not found in '{ModelsDirectory()}'. See tools/export-models/MODELS.md to regenerate it.", path);
+            throw new ModelMissingException(fileName, ModelsDirectory(), path);
         }
 
         return path;

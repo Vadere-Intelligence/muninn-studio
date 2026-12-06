@@ -56,7 +56,7 @@ The name comes from Odin's raven of memory.
 **Privacy**
 
 - Everything is analysed and rendered on your machine. No account, no telemetry, no automatic update checks, no cloud credits.
-- The only network use is opt-in: detailed map tiles from OpenStreetMap, if you switch them on for a film.
+- The only network use is opt-in: the AI models, when you choose to download them, and detailed map tiles from OpenStreetMap, if you switch them on for a film.
 
 ## Download
 
@@ -66,8 +66,9 @@ Get the installer for your system from the [latest release](../../releases/lates
 |---|---|
 | Linux (x86-64) | `Muninn-<version>-x86_64.AppImage` |
 | Windows 10 or 11 (x64) | `Muninn-<version>-win-x64.exe` |
-| macOS, Apple Silicon | `Muninn-<version>-mac-arm64.dmg` |
-| macOS, Intel | `Muninn-<version>-mac-x64.dmg` |
+| macOS 14 or later, Apple Silicon | `Muninn-<version>-mac-arm64.dmg` |
+
+There is no build for Intel Macs: the AI runtime Muninn uses (ONNX Runtime 1.30) no longer ships for them.
 
 Each release lists the SHA-256 sums in `SHA256SUMS`. The builds are **not code-signed** yet, so your system will warn you the first time (see below).
 
@@ -88,18 +89,24 @@ Run the installer. SmartScreen will say it protected your PC because the file is
 
 ### macOS
 
-Open the DMG and drag Muninn to Applications. The app is unsigned and not notarised, so the first time use **right-click, Open, Open**, or remove the quarantine flag:
+Apple Silicon (M1 or later) and macOS 14 Sonoma or later. Open the DMG and drag Muninn to Applications. The app has no Apple Developer ID and is not notarised, so macOS blocks it the first time:
+
+1. Open Muninn from Applications. macOS says it cannot verify the developer: click **Done** (or **OK**).
+2. Open **System Settings**, then **Privacy & Security**. Near the bottom, next to the message about Muninn, click **Open Anyway** and confirm with your password.
+3. Open Muninn again and choose **Open**. From then on it opens normally.
+
+If macOS says the app «is damaged and can't be opened», or **Open Anyway** does not appear, remove the quarantine flag in Terminal and open it again:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Muninn.app
 ```
 
-ffmpeg and the other helper programs are inside the DMG.
+ffmpeg, tsMuxeR, whisper.cpp and the Blu-ray authoring tools are inside the DMG. Offline voices (Piper) are not available on macOS in this release.
 
 ## System requirements
 
-- 64-bit Linux, Windows 10/11 or a current macOS (Intel or Apple Silicon). The installers are about 400 MB.
-- 8 GB of RAM is comfortable; 16 GB for large libraries or 4K. About 10 GB of free disk for caches, plus the AI models if you install them (a few GB).
+- 64-bit Linux, Windows 10/11, or macOS 14 or later on Apple Silicon. The installers are 300 to 450 MB.
+- 8 GB of RAM is comfortable; 16 GB for large libraries or 4K. About 10 GB of free disk for caches, plus the AI models if you download them (about 2 GB, 4 GB with the high-quality object removal).
 - A GPU is optional. Without one everything works, only slower.
   - Video encoding: NVIDIA NVENC and VAAPI (Intel, AMD) on Linux; NVENC, Intel QSV and AMD AMF on Windows; VideoToolbox on macOS. Muninn tests each encoder and falls back to the CPU. Discs always use the CPU encoders (x264, x265), which keep to the disc rules.
   - AI models: run on the CPU by default. On Linux with an NVIDIA card they can use CUDA (`MUNINN_CUDA_LIBS`). The macOS build uses the CPU package of ONNX Runtime.
@@ -107,28 +114,29 @@ ffmpeg and the other helper programs are inside the DMG.
 
 ## Optional downloads
 
-None of these are inside the installers. The app tells you what is missing on its first-run screen.
+None of these are inside the installers. Muninn starts and makes films without any of them; the first-run screen and Settings say what each one adds.
 
-**AI models** (a few GB, MIT, Apache-2.0 and BSD licences, listed in [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md)). Without them Muninn still makes films, but without face-aware framing, beat analysis from the model, search by content, upscaling and the other AI features. Needs `bash`, `curl` and [`uv`](https://docs.astral.sh/uv/):
+**AI models.** Open **Settings, AI models** (or **Download AI models** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
+
+Some models are not downloadable yet, because they are exported by Muninn's own scripts and nobody hosts the result: photo scoring and tags (CLIP image encoder and aesthetic predictor), the beat model, upscaling, face restoration, colourising and the art styles. Without them the app picks photos in date order, uses a fixed beat grid and hides those tools. To build them yourself you need a clone of the repository, `bash`, `curl` and [`uv`](https://docs.astral.sh/uv/) (Linux or macOS; on Windows, Git Bash is untested):
 
 ```bash
 git clone <this repository> && cd <folder>
 tools/export-models/setup_models.sh ~/muninn-tools
-export MUNINN_TOOLS=~/muninn-tools
 ```
 
-On Windows run it from Git Bash or WSL and point `MUNINN_TOOLS` at the folder.
+Then, in the app, choose that `models` folder (**Choose folder** on the first-run screen), or set `MUNINN_MODELS=~/muninn-tools/models` (or `MUNINN_TOOLS=~/muninn-tools`, from which Muninn reads `models/` and `geonames/`). An `export` only reaches apps started from that shell, not from the Dock, Finder or the Start menu.
 
-**Sound and voice**: `tools/setup-audio.sh` (Piper voices, whisper.cpp, RNNoise) and `tools/setup-audio-library.sh` (about 120 CC0 and CC BY sounds and songs, with credits).
+**Sound and voice** (Linux only): `tools/setup-audio.sh` (Piper voices, whisper.cpp, RNNoise) and `tools/setup-audio-library.sh` (about 120 CC0 and CC BY sounds and songs, with credits). On Windows the installer already carries Piper and whisper.cpp; the voice and speech models have no download route on Windows or macOS yet.
 
 **Packs with their own licences**
 
 | Pack | What for | Licence | Read this |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Removing objects from video | S-Lab License 1.0: **non-commercial use only** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| Stable Diffusion 1.5 inpainting (`setup_models.sh`, high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Stable Diffusion 1.5 inpainting (Settings, AI models; high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
-They are never bundled, never downloaded for you, and Muninn runs them as separate programs. The interface marks the non-commercial ones. If you need commercial use, do not install them; the rest of Muninn does not depend on them.
+They are never bundled and never downloaded unless you ask for them. The interface marks the non-commercial ones. If you need commercial use, do not install them; the rest of Muninn does not depend on them.
 
 ## Known limits
 
@@ -136,12 +144,12 @@ Muninn is a first release. Read [the release notes](docs/releases/v1.0.0.md) for
 
 ## Build from source
 
-You need the .NET SDK 10 and Node.js 24 or later with npm.
+You need the .NET SDK 10 and Node.js 26 with npm (the version CI uses). `npm run app:dist` also needs, on Windows, Python 3 with pip; on macOS, the Xcode command-line tools, cmake and Python 3 with pip. It downloads the bundled programs itself (pinned, SHA-256 checked).
 
 ```bash
 npm install
 npm run build          # renderer bundle + dotnet build -c Release
-npm test               # vitest (renderer, app) + xUnit
+npm test               # vitest (renderer, app) + xUnit, without the tests that need the AI models
 npm run app:dev        # the app with hot reload
 npm run app:dist       # installer for the OS you are on, in out/dist/
 ```

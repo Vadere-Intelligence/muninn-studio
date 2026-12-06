@@ -64,6 +64,8 @@ export interface LibStatus {
   counts: LibCounts;
   scan: { running: boolean; stage: string; done: number; total: number };
   aiAvailable: boolean;
+  /** The face models are installed too (people are only found when they are). */
+  facesAvailable?: boolean;
   textModel: boolean;
   importDestination: string;
 }

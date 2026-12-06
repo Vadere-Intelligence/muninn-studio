@@ -57,7 +57,7 @@ public sealed class PhotoSignalLoader : IDisposable
         }
 
         var missing = found.Where(f => f.Signal is null).ToList();
-        if (missing.Count > 0 && ModelLocator.HasModel("clip_vit_l14_image.onnx"))
+        if (missing.Count > 0 && ModelLocator.HasModel("clip_vit_l14_image.onnx") && ModelLocator.HasModel("aesthetic_l14.onnx"))
         {
             _clip ??= new ClipService(new OnnxRuntimeFactory(ComputeMode.Auto));
             var plane = 3 * ClipService.Size * ClipService.Size;

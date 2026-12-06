@@ -36,6 +36,7 @@ export const RPC_METHODS = [
   'burn.start',
   'burn.cancel',
   'system.check',
+  'models.status',
   'text.templates',
   'text.create',
   'text.suggest',
@@ -181,6 +182,36 @@ export interface AppInfo {
   debugHooks: boolean;
 }
 
+/** One pack of AI models as it is on disk (the list of packs itself is shared/models.ts). */
+export interface ModelPackState {
+  id: string;
+  status: 'installed' | 'partial' | 'missing';
+  /** Bytes already on disk for what is still missing (a download that can resume). */
+  bytesOnDisk: number;
+}
+
+export interface ModelsSnapshot {
+  /** The folder the engine reads the models from (the downloader writes there). */
+  dir: string;
+  packs: ModelPackState[];
+  /** The download running now (also one started from another screen), with its last progress; null when idle. */
+  download: { ids: string[]; progress: ModelsProgress | null } | null;
+}
+
+export interface ModelsProgress {
+  packId: string;
+  file: string;
+  packDone: number;
+  packTotal: number;
+  overallDone: number;
+  overallTotal: number;
+}
+
+export type ModelsDownloadResult =
+  | { ok: true }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled: false; code: 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url' | 'busy' | 'invalid'; file: string };
+
 export interface MuninnApi {
   /** Calls the .NET server. `callId` identifies the call so it can be cancelled. */
   call<T = unknown>(method: RpcMethod, params: unknown, callId: number): Promise<T>;
@@ -222,8 +253,21 @@ export interface MuninnApi {
   pickFile(kind: 'image' | 'video' | 'audio'): Promise<string | null>;
   /** Asks for the folder with the AI models, keeps it in the app settings and restarts the server with it. Null when cancelled. */
   pickModelsFolder(): Promise<string | null>;
+  /** The AI models that can be downloaded from inside the app. The page only sends pack ids: the addresses and checksums are bundled with the app. */
+  models: {
+    /** What is on disk, pack by pack, in the folder the engine uses. */
+    states(): Promise<ModelsSnapshot>;
+    /** Downloads these packs (and the ones they need). One download at a time; resumes what a previous try left. */
+    download(ids: string[]): Promise<ModelsDownloadResult>;
+    cancel(): void;
+    onProgress(listener: (progress: ModelsProgress) => void): () => void;
+    /** Called when a download ends, whichever screen started it. */
+    onFinished(listener: (result: ModelsDownloadResult) => void): () => void;
+  };
   /** Opens an https page in the default browser. */
   openExternal(url: string): void;
+  /** Opens the copy of the licence or the notices shipped with the app; false when there is none (the caller opens the web copy). */
+  openLegal(name: 'LICENSE' | 'THIRD_PARTY_NOTICES.md'): Promise<boolean>;
   /** Size in bytes of a file (0 when it does not exist). */
   fileSize(path: string): Promise<number>;
   /** Saves what the microphone recorded (WebM/Opus) in the app folder and returns its path. */

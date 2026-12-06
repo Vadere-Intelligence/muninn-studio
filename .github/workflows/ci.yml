@@ -1,11 +1,17 @@
 name: CI
 
+# Pull requests (also from forks) run the Linux and Windows tests with a read-only token. Pushes run them too; the macOS tests and the three
+# installers run only on main and by hand (workflow_dispatch), never for a pull request.
 on:
   push:
+  pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -19,16 +25,20 @@ env:
 jobs:
   matrix:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       os: ${{ steps.pick.outputs.os }}
+      dist: ${{ steps.pick.outputs.dist }}
     steps:
       - id: pick
-        # The macOS minutes cost ten times as much on private repositories: only on main and by hand.
+        # The macOS minutes cost ten times as much on private repositories: only on main and by hand. Same for the installers.
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && { [ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; }; then
             echo 'os=["ubuntu-latest","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
+            echo 'dist=true' >> "$GITHUB_OUTPUT"
           else
             echo 'os=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+            echo 'dist=false' >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -44,9 +54,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
           cache: true
@@ -54,17 +66,17 @@ jobs:
             **/*.csproj
             Directory.Build.props
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Tools the tests call (Linux)
+      - name: ffmpeg and the tools the tests call (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq dvdauthor genisoimage fonts-dejavu-core
+          sudo apt-get install -y -qq ffmpeg dvdauthor genisoimage fonts-dejavu-core
           echo "MUNINN_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" >> "$GITHUB_ENV"
 
       - name: Font for the disc menus (Windows)
@@ -75,27 +87,30 @@ jobs:
         if: runner.os == 'macOS'
         run: echo "MUNINN_FONT=/System/Library/Fonts/Supplemental/Arial.ttf" >> "$GITHUB_ENV"
 
-      - uses: FedericoCarboni/setup-ffmpeg@v3
-        if: runner.os != 'macOS'
+      - name: Cache the pinned ffmpeg (Windows, macOS)
+        if: runner.os != 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ff/downloads
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/win-deps.json', 'scripts/mac-bundle.json') }}
 
-      - name: ffmpeg and dvdauthor (macOS)
-        # setup-ffmpeg has no arm64 build and Homebrew's ffmpeg lacks vidstab: use the pinned static build the DMGs ship.
-        if: runner.os == 'macOS'
+      - name: ffmpeg (Windows, macOS)
+        # The same pinned builds the installers bundle, checked against the SHA-256 of scripts/win-deps.json and scripts/mac-bundle.json
+        # (setup-ffmpeg is gone: it was a third-party action that needed the token).
+        if: runner.os != 'Linux'
         run: |
-          mkdir -p "$RUNNER_TEMP/ff"
-          for t in ffmpeg ffprobe; do
-            url=$(node -p "require('./scripts/mac-bundle.json').ffmpeg.arm64.$t.url")
-            curl -fsSL "$url" -o "$RUNNER_TEMP/ff/$t.zip"
-            unzip -oq "$RUNNER_TEMP/ff/$t.zip" -d "$RUNNER_TEMP/ff"
-          done
-          chmod +x "$RUNNER_TEMP/ff/ffmpeg" "$RUNNER_TEMP/ff/ffprobe"
+          node scripts/ci-ffmpeg.mjs "$RUNNER_TEMP/ff"
           echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
-          brew install dvdauthor || true
+
+      - name: dvdauthor (macOS)
+        if: runner.os == 'macOS'
+        run: brew install dvdauthor || true
 
       - name: Install npm packages
         run: npm ci --no-audit --no-fund
+
+      - name: Versions agree
+        run: node scripts/check-version.mjs
 
       - name: Build (.NET)
         run: dotnet build Muninn.sln -c Release
@@ -116,29 +131,47 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: npm run app:build
 
+  dist-linux:
+    name: AppImage (linux)
+    needs: matrix
+    if: ${{ needs.matrix.outputs.dist == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-installer
+        with:
+          name: muninn-linux-appimage
+
   dist-windows:
     name: installer (windows)
     # The installer is big (it bundles ffmpeg, OpenBDAuth and its Python...): only on main and by hand.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: matrix
+    if: ${{ needs.matrix.outputs.dist == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-installer
         with:
           name: muninn-windows-installer
           python: '3.12'
 
   dist-mac:
-    # DMGs for Intel and Apple Silicon (unsigned). macOS minutes cost ten times as much: only on main and by hand.
+    # DMG for Apple Silicon (ad-hoc signed). macOS minutes cost ten times as much: only on main and by hand.
     name: dmg (macOS)
     needs: matrix
-    if: ${{ contains(needs.matrix.outputs.os, 'macos') }}
+    if: ${{ needs.matrix.outputs.dist == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-installer
         with:
           name: muninn-macos-dmg
-          archs: arm64 x64

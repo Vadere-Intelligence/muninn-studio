@@ -2,6 +2,8 @@
 
 The long-form reference for building, running and driving Muninn from the command line. For an overview and downloads, see the [README](../README.md).
 
+This guide was written on Linux (Arch): package commands use `pacman`, the timings are from one machine, and the `tools/*.sh` setup scripts are Linux-only unless their header says otherwise. On other systems use your own package manager; the installers' build (`npm run app:dist`) and its prerequisites per system are in the README, «Build from source».
+
 Muninn is named after one of Odin's two ravens, the one of memory.
 
 

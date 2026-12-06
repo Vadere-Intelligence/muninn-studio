@@ -1,0 +1,47 @@
+{
+  "_comment": "Files every installer needs, whatever the OS (downloaded by scripts/dist-common.mjs at dist time, never committed). Every download is checked against its SHA-256.",
+  "fonts": {
+    "_note": "Noto Sans and Noto Serif (SIL OFL 1.1; OFL.txt is the licence file of that same commit) for the disc menus. Bundled on every system so the menus never depend on the fonts the machine happens to have.",
+    "files": {
+      "NotoSans-Regular.ttf": {
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf",
+        "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+      },
+      "NotoSans-Bold.ttf": {
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf",
+        "sha256": "1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913"
+      },
+      "NotoSerif-Regular.ttf": {
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSerif/hinted/ttf/NotoSerif-Regular.ttf",
+        "sha256": "19e72cd8d595fae5bd74a5206f5d938512e1183d4fed7abb1ec1be1d7efa5f88"
+      },
+      "NotoSerif-Bold.ttf": {
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSerif/hinted/ttf/NotoSerif-Bold.ttf",
+        "sha256": "96656aa5cec8f1d6fd0e804c1fad397e1a1cfa082e6642124e0bda68cd8363ce"
+      },
+      "OFL.txt": {
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/LICENSE",
+        "sha256": "f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8"
+      }
+    }
+  },
+  "licenses": {
+    "_note": "Licence texts of bundled programs whose archives do not carry one. Pinned to a tag or commit of the upstream repository.",
+    "ffmpeg-COPYING.GPLv3.txt": {
+      "url": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.1/COPYING.GPLv3",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    "whisper.cpp-LICENSE.txt": {
+      "url": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/b5907/LICENSE",
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    },
+    "piper-LICENSE.txt": {
+      "url": "https://raw.githubusercontent.com/rhasspy/piper/2023.11.14-2/LICENSE.md",
+      "sha256": "4cd71dece7037f1d6d93cce7570c57ab75ea9ac566fd4990be2f3ab08d15b47f"
+    },
+    "espeak-ng-COPYING.txt": {
+      "url": "https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    }
+  }
+}

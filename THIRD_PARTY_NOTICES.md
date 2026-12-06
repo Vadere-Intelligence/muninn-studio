@@ -14,7 +14,7 @@ detailed, authoritative list for that folder.
 |---|---|---|---|
 | gl-transitions (125 GLSL transitions, various authors) | `src/Muninn.Core/Data/transitions.json`, `renderer/src` | MIT | Author of each transition kept in the catalogue entry |
 | Muninn's own transitions (3D `M3d*`, xfade-style `X*`), luma masks, stickers | `renderer/scripts`, `src/Muninn.Core/Data/lumas/`, `renderer/stickers/` | GPL-3.0-or-later (code); masks and stickers CC0 | See `lumas/CREDITS.md`, `stickers/LICENSES.md` |
-| Fonts (Plus Jakarta Sans, Playfair Display, Cormorant Garamond, Oswald, …) | `renderer/fonts/` | SIL Open Font License 1.1 | See `renderer/fonts/LICENSES.md` |
+| Fonts (Plus Jakarta Sans, Playfair Display, Cormorant Garamond, Oswald, Special Elite, …) | `renderer/fonts/` | SIL Open Font License 1.1, except Special Elite: Apache-2.0 | See `renderer/fonts/LICENSES.md`; both licence texts ship next to the fonts |
 | Natural Earth vector data | `renderer/geo/` | Public domain | See `renderer/geo/LICENSES.md` |
 | GeoNames place names | `renderer/geo/` | CC BY 4.0 | Attribution: «Place names: GeoNames, https://www.geonames.org/, licensed under CC BY 4.0.» |
 
@@ -35,6 +35,14 @@ detailed, authoritative list for that folder.
 | @fontsource-variable fonts (interface: Space Grotesk; text layer: see renderer/fonts/LICENSES.md) | OFL-1.1 |
 
 Development-only tools (TypeScript, Vite, Vitest, Playwright, xUnit, esbuild…) are not distributed.
+
+## Licence texts in the installers
+
+Every installer carries Muninn's `LICENSE` and this file in its resources folder (Settings, About opens them). Next to the bundled
+programs, `bin/<system>/licenses/` holds the licence text of each one whose archive has none of its own (ffmpeg, whisper.cpp, Piper,
+espeak-ng, ONNX Runtime) and copies those that do (tsMuxeR); the fonts carry `OFL.txt` and, for the text layer, `LICENSES.md`,
+`OFL-1.1-text.txt` and `Apache-2.0-text.txt`. Electron's and Chromium's licences sit next to the program (`LICENSE.electron.txt`,
+`LICENSES.chromium.html`).
 
 ## Images in the documentation
 
@@ -69,14 +77,16 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 
 | Program | Licence | Notes |
 |---|---|---|
-| FFmpeg / ffprobe | LGPL-2.1+ or GPL-2.0+ depending on the build (the builds used include x264, x265 and vid.stab, so GPL) | Source: https://ffmpeg.org/download.html |
-| x264, x265, vid.stab (inside FFmpeg) | GPL-2.0-or-later | |
-| tsMuxeR | Apache-2.0 | |
-| Piper TTS | MIT (uses espeak-ng, GPL-3.0) | |
-| whisper.cpp | MIT | |
+| FFmpeg / ffprobe | GPL-3.0-or-later (both bundled builds are configured with `--enable-gpl --enable-version3`) | Windows: gyan.dev release build 9.1 "full" (https://github.com/GyanD/codexffmpeg/releases/tag/9.1), FFmpeg source https://github.com/FFmpeg/FFmpeg/commit/74e4393595; its `README.txt` (configuration and the version of every library linked in) ships as `licenses/ffmpeg-BUILD-README.txt`. macOS: martin-riedl.de static release build 9.1, FFmpeg source https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, build scripts https://git.martin-riedl.de/ffmpeg/build-script, configuration and library versions in `licenses/ffmpeg-versions.txt`. Linux: the distribution's ffmpeg, not bundled. |
+| x264, x265, vid.stab, SVT-AV1 and the other libraries linked into those builds | GPL-2.0-or-later and compatible licences | Listed per build in the files above. The macOS build has no vid.stab. |
+| tsMuxeR 4.0.0 (teaching-droid fork of justdan96/tsMuxer), command-line program only | Apache-2.0 | Windows and macOS installers, with its `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.txt` and `licenses/` |
+| Piper TTS (Windows installer only) | MIT; it uses espeak-ng (GPL-3.0) and ONNX Runtime (MIT) | The three licence texts ship in `licenses/` |
+| whisper.cpp | MIT | Windows: release b5907; macOS: built from tag v1.9.6 |
+| Python (CPython) and Pillow, for OpenBDAuth | PSF License; Pillow: MIT-CMU | Windows: python.org embeddable 3.12.8; macOS: python-build-standalone 3.12.16. Their licence files ship with them |
+| Noto Sans, Noto Serif (disc menus) | SIL Open Font License 1.1 | Bundled in `fonts/` with `OFL.txt` |
 | dvdauthor, spumux | GPL-2.0 | |
 | xorriso / growisofs / cdrtools | GPL / CDDL | Linux disc burning |
-| OpenBDAuth | Apache-2.0 with the Commons Clause and an additional condition of its licensor | Blu-ray menu authoring. On Linux it is installed separately; the Windows and macOS installers bundle it in its own folder with its `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.md`. It always runs as a separate program and is never linked into Muninn. Its licence allows free redistribution but **forbids selling it, alone or bundled**: anyone who wants to sell a build of Muninn must remove OpenBDAuth from it. |
+| OpenBDAuth | Apache-2.0 with the Commons Clause and an additional condition of its licensor | Blu-ray menu authoring. On Linux it is installed separately; the Windows and macOS installers bundle version 1.40.1 in its own folder with its `LICENSE`, `THIRD_PARTY_LICENSES.md` and `licenses/` (upstream has no `NOTICE` file). One line is changed at build time: `--demux` is removed from a tsMuxer option line in `modules/menu_author.py`, so the bundled tsMuxeR accepts the menu clips; the file carries a comment saying so and `MUNINN-CHANGES.txt` next to its `LICENSE` describes the change. It always runs as a separate program and is never linked into Muninn. Its licence allows free redistribution but **forbids selling it, alone or bundled**: anyone who wants to sell a build of Muninn must remove OpenBDAuth from it. |
 | ProPainter (S-Lab, Nanyang Technological University; https://github.com/sczhou/ProPainter) | **S-Lab License 1.0: non-commercial use only** | "Borrar objetos del vídeo". **Optional pack the user installs with `tools/video-erase/setup.sh`; never bundled in the installers, never in this repository.** The script downloads the source at a pinned commit and its weights (checked by SHA256) into the tools folder and Muninn runs it as a separate Python process. The interface says «Uso no comercial» wherever the feature is offered. See `docs/VIDEO_ERASE.md`. |
 | PyTorch / torchvision (downloaded by the same script, inside its own virtual environment) | BSD-3-Clause | |
 

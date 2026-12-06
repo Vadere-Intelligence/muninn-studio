@@ -18,7 +18,7 @@ public sealed record IndexResult(int Metadata, int Analysed, int Failed, bool Ai
 /// </summary>
 public sealed class LibraryIndexer : IDisposable
 {
-    private static readonly string[] AiModels = { "clip_vit_l14_image.onnx", "aesthetic_l14.onnx", "yunet.onnx", "sface.onnx" };
+    private static readonly string[] AiModels = { "clip_vit_l14_image.onnx", "aesthetic_l14.onnx" };
 
     private readonly LibraryStore _store;
     private readonly string _aiCache;

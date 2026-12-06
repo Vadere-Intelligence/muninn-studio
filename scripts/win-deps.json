@@ -1,47 +1,41 @@
 {
-  "_comment": "Windows x64 programs bundled by scripts/dist.mjs into app/bin/win-x64/ at dist time (never committed). Every download is checked against its SHA-256. To update one: change url + sha256 + the pinned name here, run `node scripts/dist.mjs` and test.",
+  "_comment": "Windows x64 programs bundled by scripts/dist.mjs into app/bin/win-x64/ at dist time (never committed). Every download is checked against its SHA-256. The disc-menu fonts and the licence texts shared by every OS are in scripts/shared-deps.json. To update one: change url + sha256 + the pinned name here, run `node scripts/dist.mjs` and test.",
   "ffmpeg": {
-    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-04-12-45/ffmpeg-n8.1.4-3-gdda796fddf-win64-gpl-8.1.zip",
-    "sha256": "1e8a2b702892332a99e28836a97610080e72286e982809b4130829571af087ea",
-    "note": "BtbN GPL build of ffmpeg 8.1.4 (NVENC, QSV, AMF, libx264, libx265, vid.stab). GPL: its licence text is shipped next to it."
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.zip",
+    "sha256": "f9a83be8f97b8989a223a15e4af234accd0842bacf7c126af5a3aae759785e48",
+    "folder": "ffmpeg-9.1-full_build",
+    "source": "https://github.com/FFmpeg/FFmpeg/commit/74e4393595",
+    "note": "gyan.dev release build of FFmpeg 9.1, \"full\" flavour (libx264, libx265, libsvtav1, vid.stab, NVENC, QSV, AMF), mirrored on the tagged GitHub release GyanD/codexffmpeg 9.1, which is kept (unlike BtbN daily autobuilds). GPL-3.0: its LICENSE and README.txt (exact configuration and the version of every library linked in) are shipped in licenses/."
   },
   "tsmuxer": {
     "url": "https://github.com/teaching-droid/tsMuxer/releases/download/v4.0.0/tsMuxeR-4.0.0-windows-x64-standalone.zip",
     "sha256": "719eb9307dd0c60afed3f6898778ed873bceb809a9c0d6cc40ae0cc2bfd93241",
-    "note": "tsMuxeR 4.0.0 (the fork Muninn pins; it accepts the menu clips without --demux). LGPL/GPL: licence files shipped."
+    "note": "tsMuxeR 4.0.0 (the fork Muninn pins; it accepts the menu clips without --demux). Apache-2.0 (Qt parts of the GUI: LGPL-3.0); its LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt and licenses/ are shipped. Only the command-line tsMuxeR.exe is bundled."
   },
   "whisper": {
     "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
     "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
-    "note": "whisper.cpp b5907, CPU build (whisper-cli.exe + ggml DLLs). The CUDA build stays optional: MUNINN_WHISPER_CUDA."
+    "note": "whisper.cpp b5907, CPU build: whisper-cli.exe with whisper.dll and the ggml DLLs it loads (the other programs of the zip are left out). MIT. The CUDA build stays optional: MUNINN_WHISPER_CUDA."
   },
   "piper": {
     "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
     "sha256": "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea",
-    "note": "Piper 2023.11.14-2 (piper.exe, espeak-ng-data, onnxruntime)."
+    "note": "Piper 2023.11.14-2 (piper.exe, espeak-ng-data, onnxruntime). MIT; espeak-ng is GPL-3.0, ONNX Runtime MIT: the three licence texts are shipped in licenses/."
   },
   "python": {
     "url": "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip",
     "sha256": "8d3f33be9eb810f23c102f08475af2854e50484b8e4e06275e937be61ce3d2fb",
     "pythonVersion": "3.12",
     "pillow": "11.3.0",
-    "note": "Embeddable CPython for OpenBDAuth, with Pillow installed into Lib/site-packages (pip --platform win_amd64, binary wheels only)."
+    "note": "Embeddable CPython for OpenBDAuth, with Pillow installed into Lib/site-packages (pip --platform win_amd64, binary wheel only, checked against pillowSha256 with --require-hashes).",
+    "pillowSha256": [
+      "a6444696fce635783440b7f7a9fc24b3ad10a9ea3f0ab66c5905be1c19ccf17d"
+    ]
   },
   "openbdauth": {
     "url": "https://github.com/ZClassified/OpenBDAuth/archive/refs/tags/v1.40.1.zip",
     "sha256": "ea84cd3da707010e2dfa70487b8ba0dc3a210114bf1316d6e95bb77f2143aacc",
     "folder": "OpenBDAuth-1.40.1",
-    "note": "OpenBDAuth 1.40.1 (Apache-2.0 + Commons Clause + licensor condition: free redistribution allowed, Muninn is never sold). Shipped as a separate program run as its own Python process; LICENSE, NOTICE and THIRD_PARTY_LICENSES.md are kept unchanged. Its code is never merged into Muninn."
-  },
-  "fonts": {
-    "regular": {
-      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf",
-      "sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
-    },
-    "bold": {
-      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf",
-      "sha256": "1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913"
-    },
-    "note": "Noto Sans (SIL OFL 1.1) for the disc menus."
+    "note": "OpenBDAuth 1.40.1 (Apache-2.0 + Commons Clause + licensor condition: free redistribution allowed, Muninn is never sold). Shipped as a separate program run as its own Python process, with its LICENSE, THIRD_PARTY_LICENSES.md and licenses/ (upstream has no NOTICE file). One line of modules/menu_author.py is changed at build time (--demux removed); the file says so and MUNINN-CHANGES.txt next to LICENSE describes the change."
   }
 }

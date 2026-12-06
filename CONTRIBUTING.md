@@ -12,7 +12,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). By contri
 
 ## Setting up
 
-You need the .NET SDK 10 and Node.js 24 or later (the CI uses 26) with npm. ffmpeg and ffprobe on your `PATH` are needed to run the app and some tests. For the disc tests on Linux, also `dvdauthor` and `genisoimage` or `xorriso`.
+You need the .NET SDK 10 and Node.js 26 with npm (what the CI uses; older versions are not tested). ffmpeg and ffprobe on your `PATH` are needed to run the app and some tests. For the disc tests on Linux, also `dvdauthor` and `genisoimage` or `xorriso`.
 
 ```bash
 git clone <the repository> && cd <folder>

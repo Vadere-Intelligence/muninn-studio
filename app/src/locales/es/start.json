@@ -63,8 +63,6 @@
   "start.check.item.ffprobe.missing": "Falta el programa que lee las fotos y los vídeos.",
   "start.check.item.renderer.label": "Dibujo de la película",
   "start.check.item.renderer.missing": "Falta una parte de Muninn. Vuelve a instalarlo.",
-  "start.check.item.models.label": "Modelos de IA",
-  "start.check.item.models.missing": "Faltan los modelos de IA. Sin ellos Muninn no puede elegir las mejores fotos.",
   "start.check.item.gpu-encode.label": "Tarjeta gráfica para guardar más rápido",
   "start.check.item.gpu-ai.label": "Tarjeta gráfica para la IA",
   "start.check.item.places.label": "Nombres de lugares sin conexión",

@@ -115,7 +115,12 @@ public static class FaceBlurWorkflow
         var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
         var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, aiCache, null, ct), ct).ConfigureAwait(false);
         Dictionary<string, ReframeSpec>? paths = null;
-        if (chosen == ReframeModes.Smart)
+        if (chosen == ReframeModes.Smart && !FaceService.ModelsInstalled)
+        {
+            // Following the subject needs the face models; without them the videos are centred.
+            log?.Invoke("face models not installed: videos are centred instead of following the subject");
+        }
+        else if (chosen == ReframeModes.Smart)
         {
             paths = new Dictionary<string, ReframeSpec>(StringComparer.Ordinal);
             var outputAspect = (double)target.Width / target.Height;

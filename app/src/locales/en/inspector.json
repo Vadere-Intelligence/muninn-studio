@@ -403,7 +403,7 @@
   "inspector.look.marks_one": "{count} mark applied.",
   "inspector.look.marks_other": "{count} marks applied.",
   "inspector.look.redEyeDetected": "Red eyes were detected.",
-  "inspector.look.noFaceModel": "The face model is missing on this computer: mark the eyes by hand.",
+  "inspector.look.noFaceModel": "The face models aren’t installed: mark the eyes by hand. Download them in Settings, under AI models.",
   "inspector.look.noRedEyes": "No red eyes to be seen.",
   "inspector.look.noFaces": "No faces to be seen in this photo.",
   "inspector.look.markByHand": "Mark by hand…",
@@ -419,7 +419,7 @@
   "inspector.look.upscale": "Upscale with AI",
   "inspector.look.upscaleHint": "For small photos: the AI on this computer redraws them with more detail when exporting. No internet needed.",
   "inspector.look.smallPhotoAuto": "This photo is small ({width}×{height}) for the size of the film. It is upscaled automatically when exporting.",
-  "inspector.look.smallPhotoMissing": "This photo is small ({width}×{height}) for the size of the film. The AI model is missing on this computer.",
+  "inspector.look.smallPhotoMissing": "This photo is small ({width}×{height}) for the size of the film. The enlarging model isn’t installed, and it can’t be downloaded from Muninn yet.",
   "inspector.look.always": "Always",
   "inspector.look.never": "Never",
   "inspector.look.removeAll": "Remove the whole look"
