@@ -99,7 +99,7 @@ public sealed partial class AppMethods
         return list;
     }
 
-    /// <summary>A clock sent by the app, checked: an offset beyond twenty years or a drift beyond an hour a day is a damaged value, never a clock.</summary>
+    /// <summary>A clock sent by the app, checked: an offset beyond <see cref="DeviceClock.MaxOffsetSeconds"/> (sixty years) or a drift beyond an hour a day is a damaged value, never a clock.</summary>
     private static DeviceClockInput Checked(DeviceClockInput c)
     {
         if (string.IsNullOrEmpty(c.Key) || Math.Abs(c.OffsetSeconds) > DeviceClock.MaxOffsetSeconds || !double.IsFinite(c.DriftSecondsPerDay) || Math.Abs(c.DriftSecondsPerDay) > DeviceClock.MaxDriftSecondsPerDay)

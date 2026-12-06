@@ -295,6 +295,26 @@ public sealed class DevicesMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task ACameraOnItsFactoryDateCanBeEstimatedSavedAndStaged()
+    {
+        // Ben's camera was never set: it says 2000-01-01 for photos taken in 2026, more than twenty-six years behind
+        var behind = Start - new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var ids = Seed(behind, devices: true);
+        var r = Ok(await Call("devices.align", new JsonObject { ["ids"] = Ids(ids), ["reference"] = "ana" }));
+        var ben = r["devices"]!.AsArray().Single(d => d!["key"]!.GetValue<string>() == "ben")!;
+        Assert.Equal("aligned", ben["status"]!.GetValue<string>());
+        var estimate = ben["offsetSeconds"]!.GetValue<long>();
+        Assert.InRange(estimate, behind - 60, behind + 60);
+
+        // what the dialog sends back is exactly what the server estimated: it is stored, not refused
+        var applied = Ok(await Call("devices.apply", new JsonObject { ["ids"] = Ids(ids), ["clocks"] = new JsonArray(new JsonObject { ["key"] = "ben", ["offsetSeconds"] = estimate }) }));
+        Assert.Equal(1, applied["stored"]!.GetValue<int>());
+        var staged = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ids), ["name"] = "Factory date" }));
+        // the film's clocks keep it too (before, the library stored it and the film turned it into zero)
+        Assert.Equal(estimate, DeviceClockSet.Load(staged["folder"]!.GetValue<string>()).Find("ben")!.OffsetSeconds);
+    }
+
+    [Fact]
     public async Task AnAbsurdClockFromTheAppIsRefused()
     {
         var ids = Seed(7200, devices: true);

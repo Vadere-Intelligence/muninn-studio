@@ -1,4 +1,5 @@
 using System.Numerics;
+using Muninn.Core.Media;
 
 namespace Muninn.Core.Library;
 
@@ -182,6 +183,13 @@ public static class ClockAlignment
 
             var last = Link(pair, from[i], i)!;
             var direct = hops == 1;
+            if (Math.Abs(offset) > DeviceClock.MaxEstimateSeconds || (direct && (!double.IsFinite(last.Drift) || Math.Abs(last.Drift) > DeviceClock.MaxDriftSecondsPerDay)))
+            {
+                // beyond what a clock can be: never offer an estimate the clocks would refuse to store
+                result.Add(new DeviceAlignment(g.Key, NameOf(g.Key), g.Items.Count, "none", 0, 0, 0, 0, 0, false, null, Array.Empty<AlignPair>()));
+                continue;
+            }
+
             result.Add(new DeviceAlignment(
                 g.Key, NameOf(g.Key), g.Items.Count, "aligned", offset, direct ? last.Drift : 0, direct ? last.Anchor : 0,
                 Math.Round(best[i], 3), last.Matches, last.Snapped && direct, direct ? null : judged[from[i]].Key, last.Evidence));

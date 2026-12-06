@@ -18,8 +18,17 @@ namespace Muninn.Core.Media;
 /// <param name="ToUnix">Last capture time the clock is valid for; null: no upper bound.</param>
 public sealed record DeviceClock(string Key, string Name, long OffsetSeconds = 0, double DriftSecondsPerDay = 0, long AnchorUnix = 0, bool Reference = false, string Origin = "auto", long? FromUnix = null, long? ToUnix = null)
 {
-    /// <summary>Largest offset accepted (twenty years): a camera reset to its factory date is about that far off; anything more is a damaged value.</summary>
-    public const long MaxOffsetSeconds = 20L * 366 * 86400;
+    /// <summary>
+    /// Largest offset accepted (sixty years). A camera reset to its factory date (2000-01-01, or even the 1970 epoch) can be
+    /// that far off and <see cref="Muninn.Core.Library.ClockAlignment"/> may estimate it; anything more is a damaged value.
+    /// </summary>
+    public const long MaxOffsetSeconds = 60L * 366 * 86400;
+
+    /// <summary>
+    /// Largest offset an automatic estimate may have: a day less than <see cref="MaxOffsetSeconds"/>, so the dialog's stepper
+    /// (up to a day around the estimate) can never send a value the server refuses.
+    /// </summary>
+    public const long MaxEstimateSeconds = MaxOffsetSeconds - 86400;
 
     /// <summary>Largest drift accepted: an hour a day.</summary>
     public const double MaxDriftSecondsPerDay = 3600;

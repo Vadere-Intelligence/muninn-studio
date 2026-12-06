@@ -110,6 +110,32 @@ public sealed class ClockAlignmentTests
     }
 
     [Fact]
+    public void ACameraOnItsFactoryDateIsEstimatedWithinWhatTheClocksKeep()
+    {
+        // a camera left on 2000-01-01: over twenty-six years behind. The estimate is offered and survives the clock checks
+        var behind = Day0 - new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds() + 1234;
+        var (a, b) = Trip(30, behind, seed: 11, jitter: 20);
+        var d = Of(ClockAlignment.Align(a.Concat(b).ToList()), "b");
+        Assert.Equal("aligned", d.Status);
+        Assert.InRange(d.OffsetSeconds, behind - 60, behind + 60);
+        Assert.True(Math.Abs(d.OffsetSeconds) <= Muninn.Core.Media.DeviceClock.MaxEstimateSeconds);
+        var clock = new Muninn.Core.Media.DeviceClock("b", "B", d.OffsetSeconds);
+        Assert.Equal(d.OffsetSeconds, clock.Sanitized().OffsetSeconds);
+        Assert.Equal(d.OffsetSeconds, new Muninn.Core.Media.DeviceClockSet(new[] { clock }).Find("b")!.OffsetSeconds);
+    }
+
+    [Fact]
+    public void AnOffsetNoClockCanHaveIsNotOffered()
+    {
+        // seventy years: beyond any factory date, a damaged value. The device is left as it is instead of getting an estimate nobody could save
+        var behind = 70L * 366 * 86400;
+        var (a, b) = Trip(30, behind, seed: 12, jitter: 20);
+        var d = Of(ClockAlignment.Align(a.Concat(b).ToList()), "b");
+        Assert.Equal("none", d.Status);
+        Assert.Equal(0, d.OffsetSeconds);
+    }
+
+    [Fact]
     public void TwoClocksThatAgreeGiveAZeroOffsetAndStillCountAsAligned()
     {
         var (a, b) = Trip(30, behind: 0);
