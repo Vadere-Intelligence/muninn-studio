@@ -99,6 +99,7 @@ public sealed partial class AppMethods
         rpc.Register("library.albumUpdate", LibraryAlbumUpdate);
         rpc.Register("library.albumDelete", LibraryAlbumDelete);
         rpc.Register("library.stage", LibraryStage);
+        RegisterMemories(rpc);
         rpc.Register("import.devices", ImportDevices);
         rpc.Register("import.start", ImportStart);
         rpc.Register("import.destination", ImportDestination);
@@ -224,6 +225,7 @@ public sealed partial class AppMethods
             }
 
             Report("done", 1, 1, null);
+            InvalidateMemories();
             return new { running = false, added, changed, missing, indexed, folders = folders.Count };
         }
         finally

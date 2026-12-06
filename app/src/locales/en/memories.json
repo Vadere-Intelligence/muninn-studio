@@ -1,0 +1,23 @@
+{
+  "memories.title": "Memories",
+  "memories.subtitle": "Films Muninn suggests from your photos. Everything is worked out on this computer.",
+  "memories.create": "Create film",
+  "memories.dismiss": "Not interested",
+  "memories.dismissed": "Done: we won't suggest it again.",
+  "memories.theme": "{name} theme",
+  "memories.kind.trip": "Trip",
+  "memories.kind.ago": "This week",
+  "memories.kind.day": "Big day",
+  "memories.kind.person": "People",
+  "memories.kind.season": "Season",
+  "memories.show": "Show memories",
+  "memories.hide": "Hide memories",
+  "memories.hint": "Add a photo folder to the library and Muninn will suggest films that are ready to go: trips, big days, a year with someone.",
+  "memories.hint.action": "Add a folder",
+  "memories.ready": "“{title}” is ready to put together",
+  "memories.ready.hint": "Choose music and a theme if you like, then press “Create film”.",
+  "memories.error.create": "Couldn't prepare the film",
+  "memories.button": "Memories",
+  "memories.button.tip": "Films Muninn suggests from your library",
+  "memories.list.label": "Memories: suggested films"
+}

@@ -22,9 +22,9 @@ public sealed record LibraryCounts(int Items, int Photos, int Videos, int People
 /// CLIP embeddings, faces and people, user tags, stars, albums and the camera-import ledger. Every call opens its own pooled connection, so the
 /// background indexer and the requests of the UI never share one.
 /// </summary>
-public sealed class LibraryStore : IDisposable
+public sealed partial class LibraryStore : IDisposable
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly string _connectionString;
 
     public LibraryStore(string path)
@@ -70,7 +70,7 @@ public sealed class LibraryStore : IDisposable
               taken_at INTEGER, taken_source TEXT, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0,
               lat REAL, lon REAL, place TEXT, place_norm TEXT, country TEXT,
               rating INTEGER NOT NULL DEFAULT 0, hash TEXT, meta INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0,
-              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0, description TEXT, takeout INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0);
+              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0, description TEXT, takeout INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0, aesthetic REAL);
             CREATE INDEX IF NOT EXISTS items_taken ON items(taken_at);
             CREATE INDEX IF NOT EXISTS items_folder ON items(folder_id);
             CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
@@ -92,6 +92,8 @@ public sealed class LibraryStore : IDisposable
             CREATE TABLE IF NOT EXISTS imported(key TEXT PRIMARY KEY, hash TEXT, dest TEXT, imported_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS imported_hash ON imported(hash);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS memory_dismissed(
+              key TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT, from_day TEXT NOT NULL, to_day TEXT NOT NULL, dismissed_at INTEGER NOT NULL);
             """);
         if (version == 1)
         {
@@ -105,6 +107,12 @@ public sealed class LibraryStore : IDisposable
             // motion photos (Samsung, Google, Live Photos) are told apart when the metadata is read: the photos read again once
             Run(c, "ALTER TABLE items ADD COLUMN motion INTEGER NOT NULL DEFAULT 0;");
             Run(c, "UPDATE items SET meta=0 WHERE kind='photo' AND missing=0;");
+        }
+
+        if (version is 1 or 2 or 3)
+        {
+            // the aesthetic score of each photo (what «Recuerdos» ranks and picks covers with); filled in later from the analysis cache
+            Run(c, "ALTER TABLE items ADD COLUMN aesthetic REAL;");
         }
 
         Run(c, $"PRAGMA user_version = {SchemaVersion};");
@@ -305,7 +313,7 @@ public sealed class LibraryStore : IDisposable
 
                     if (was.Size != info.Length || was.Mtime != mtime)
                     {
-                        Run(c, "UPDATE items SET size=@s, mtime=@m, meta=0, ai=0, hash=NULL, embedding=NULL, missing=0 WHERE id=@i", ("@s", info.Length), ("@m", mtime), ("@i", was.Id));
+                        Run(c, "UPDATE items SET size=@s, mtime=@m, meta=0, ai=0, hash=NULL, embedding=NULL, aesthetic=NULL, missing=0 WHERE id=@i", ("@s", info.Length), ("@m", mtime), ("@i", was.Id));
                         Run(c, "DELETE FROM faces WHERE item_id=@i", ("@i", was.Id));
                         changed++;
                     }

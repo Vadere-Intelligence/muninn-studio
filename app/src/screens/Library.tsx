@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Brand } from '@/components/Brand';
+import { MemoriesHeader, MemoryRow } from '@/components/MemoryCards';
 import { Stars } from '@/components/library/bits';
 import { DetailPanel } from '@/components/library/DetailPanel';
 import { PhotoGrid } from '@/components/library/PhotoGrid';
@@ -33,7 +34,9 @@ import {
   type LibStatus,
   type SelectionState,
 } from '@/lib/library';
+import { createFilm as stageMemory, useMemories, type Memory } from '@/lib/memories';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
+import { useThemes } from '@/lib/themes';
 import type { Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -43,7 +46,7 @@ interface Props {
   onBack: () => void;
   onImport: () => void;
   /** Starts a new film from a folder of links (the same flow as dropping a folder on the start screen). */
-  onNewFilm: (folder: string, count: number) => void;
+  onNewFilm: (folder: string, count: number, theme?: string | null) => void;
 }
 
 const EMPTY_FACETS: LibFacets = { places: [], tags: [], years: [], people: [], albums: [] };
@@ -67,6 +70,10 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   const [scanning, setScanning] = useState(false);
   const [creating, setCreating] = useState(false);
   const lastCounts = useRef('');
+  const themes = useThemes();
+  const memories = useMemories(tick);
+  const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
+  const [memoriesFolded, setMemoriesFolded] = useState<boolean>(() => readFolded());
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
@@ -236,6 +243,35 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     }
   }, [ids, album, onNewFilm]);
 
+  const createMemory = useCallback(
+    async (m: Memory) => {
+      setMemoryBusy(m.key);
+      try {
+        const r = await stageMemory(m.key);
+        onNewFilm(r.folder, r.count, r.theme);
+      } catch (e) {
+        fail(t('memories.error.create'))(e);
+      } finally {
+        setMemoryBusy(null);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onNewFilm],
+  );
+  const dismissMemory = useCallback(
+    (m: Memory) => {
+      void memories.hide(m.key).then(() => toast(t('memories.dismissed'), { description: m.title }));
+    },
+    [memories],
+  );
+  const themeNames = useMemo(() => Object.fromEntries(themes.map((th) => [th.id, th.name])), [themes]);
+  const toggleMemories = (): void => {
+    setMemoriesFolded((v) => {
+      writeFolded(!v);
+      return !v;
+    });
+  };
+
   const filterCount = activeFilterCount(filter);
   const scanText = status ? scanLabel(status.scan) : null;
   const counts = status?.counts;
@@ -315,6 +351,12 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
             <EmptyLibrary hasFolders={hasFolders} working={scanning || (status?.scan.running ?? false)} onAddFolder={() => void addFolder()} onImport={onImport} />
           ) : (
             <>
+              {memories.items.length > 0 ? (
+                <section aria-label={t('memories.list.label')} data-testid="memories-library" className="flex flex-col gap-2">
+                  <MemoriesHeader count={memories.items.length} collapsed={memoriesFolded} onToggle={toggleMemories} />
+                  {memoriesFolded ? null : <MemoryRow items={memories.items} themeNames={themeNames} busyKey={memoryBusy} layout="wide" compact cardClass="w-[392px]" onCreate={(m) => void createMemory(m)} onDismiss={dismissMemory} />}
+                </section>
+              ) : null}
               <div className="flex flex-col gap-2" role="search">
               <div className="flex items-center gap-2">
                 <div className="relative min-w-0 flex-1">
@@ -426,6 +468,29 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
       </div>
     </div>
   );
+}
+
+const FOLDED_KEY = 'muninn.memories.folded';
+
+/** The row starts open on a tall window and folded on a short one, until the person chooses. */
+function readFolded(): boolean {
+  try {
+    const saved = window.localStorage.getItem(FOLDED_KEY);
+    if (saved === '1' || saved === '0') {
+      return saved === '1';
+    }
+  } catch {
+    // no storage: the default below
+  }
+  return window.innerHeight < 860;
+}
+
+function writeFolded(folded: boolean): void {
+  try {
+    window.localStorage.setItem(FOLDED_KEY, folded ? '1' : '0');
+  } catch {
+    // the choice is not remembered
+  }
 }
 
 async function addToAlbum(target: number | 'new', ids: number[], run: (m: Parameters<typeof rpc>[0], p: unknown, title: string) => Promise<boolean>, facets: LibFacets): Promise<void> {

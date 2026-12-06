@@ -365,6 +365,32 @@ The library is one SQLite file shared by every project: `--library <file>`, else
 
 Not done on purpose: `gphoto2` (a camera that only `gphoto2` can reach is not listed; gvfs already speaks PTP and MTP without extra tools), importing straight from a phone over Wi-Fi.
 
+## Memories («Recuerdos»)
+
+The library proposes ready-made films, offline: `Muninn.Core.Library.MemoryEngine` looks through the library index (capture date, GPS, offline place names, faces and people, tags, aesthetic score) and returns at most 8 suggestions. Nothing is sent anywhere and the GPS never leaves the machine.
+
+| Method | Params | Result |
+|---|---|---|
+| `memories.list` | none | `{ items: [{ key, kind, title, reason, from, to, photos, videos, theme, score, cover: { id, path }, thumbs: [{ id, path }] }] }`, best first. Without a library file it answers `{ items: [] }` and creates nothing |
+| `memories.dismiss` | `{ key }` | `{ dismissed, items[] }`: «No me interesa». The suggestion is stored in the library database (`memory_dismissed`) and never comes back; `items` is the list again, so the next one fills the gap. -32602 for a key that is not one of ours |
+| `memories.create` | `{ key, theme? }` | `{ folder, count, photos, videos, name, theme }`: the same as `library.stage` (the photos and videos of the suggestion, in capture order, as links in a new folder under `<library folder>/selections/<title>`), plus the `theme` to preselect (the one asked for, otherwise the suggestion's own). The app starts the film from there exactly like a dropped folder (`project.new` with `mediaFolder`: auto montage, music, culling of blurry photos and duplicates). -32602 `server.memories.gone` when the library changed and the suggestion is no longer there |
+
+**Kinds and rules** (constants in `MemoryEngine`):
+
+* `trip`: home is the most common place name of the whole library (the median coordinates of its photos; at least 20 located photos are needed, so a library without GPS has no trips). Photos more than 50 km from home form a trip, cut where two of them are more than 36 h apart, or more than 400 km apart with more than 18 h between them; photos without GPS taken in that span join it. At least 12 photos and videos (8 good), at most 60 days. Title «Viaje a Lisboa · mayo 2025» / "Trip to Lisbon · May 2025" from the commonest place (45 % of the photos), else «Viaje por Italia y Francia · agosto 2025» from the two commonest countries, else «Viaje · mayo 2025». Names come from the offline GeoNames dump and a short table of well-known cities and countries translates them into Spanish.
+* `ago` («Hace un año» / "A year ago", «Hace 2 años»): the calendar week of today (Monday to Sunday) in each past year; at least 15 photos and videos, 8 of them good.
+* `day`: a day with at least 30 photos and at least 4 times the median day of the library, with photos in at least 3 different hours. Wedding, party and Christmas show in the title («Una boda · 14 de junio de 2025»).
+* `person`: «Un año con Ana · 2025» for a **named** person with at least 40 photos in a calendar year, in at least 5 different months.
+* `season`: «El verano de 2025» / "Summer 2025" (meteorological seasons, turned round in the southern hemisphere; winter is «El invierno de 2024-25»): at least 40 photos and videos in at least 6 different weeks of a season that is over or at least 60 days under way.
+
+A photo is **good** when it is a video, has 4 or more stars, has no aesthetic score yet, or scores at least 4.8. Ranking (0..1): 35 % how many good photos against a target per kind (trip 60, week 40, day 80, person 120, season 150), 20 % how well they spread over the span (12 slices), 15 % faces, 30 % the mean aesthetic score of the best 30; times a prior per kind (trip 1, person 0.95, week 0.92, day 0.9, season 0.8). A suggestion that is mostly the same photos as a better one (Jaccard 0.6) is dropped; at most 3 of each kind first, then the rest fill the row up to 8; one per person.
+
+* **Cover and thumbnails**: the cover is the photo with the best aesthetic score (stars and one to three faces add a little; videos count less); the other 2 or 3 thumbnails are the best of the other parts of the span. A film starts with at most 400 items (the best ones, in date order).
+* **Theme** (ids of `theme.list`): wedding labels (CLIP zero-shot `wedding` in at least 25 % of a sample, or a tag such as «boda») give `boda`; at least 60 % of the photos between 20 December and 6 January give `navidad`; party labels or tags («cumpleaños») give `cumpleanos`; otherwise trips `viaje`, weeks `retro` and the rest `familia`. The labels are computed on the fly from the CLIP embeddings the library already stores (`clip_tags.json`); without that file only tags and dates count.
+* **Keys** are stable: `kind[:subject]:from..to` with ISO days (`trip:2025-05-10..2025-05-14`, `person:7:2025-01-01..2025-12-31`, `season:2025-06-01..2025-08-31`). A hidden suggestion also stays hidden when a rescan moves its edges: the same kind and person over at least half of the same days count as the same suggestion.
+* **Cache**: the list is kept in memory and recomputed when the library fingerprint (`LibraryStore.Revision()`), the language or the day change, and when a scan ends. The aesthetic score is copied from the analysis cache into `items.aesthetic` (library schema 4) in the background the first time the list is asked for.
+* **Text**: titles and reasons come from the server catalogue (`memories.json`, English and Spanish); month names follow the language chosen with `app.setLocale`. The app formats the date range itself.
+
 ## Video tools (lot 6a, unified with lot 6d)
 
 A video scene carries every hand edit in `clips[].video` (absent = as filmed; the app removes it when every field is back to its default). It is the only set of fields: the flat `Clip.speed` / `Clip.stabilize` / `Clip.freeze` of the first lot-6d projects are read through (`VideoFx.EditOf`, `editOf` in the app) and moved into `video` by `ProjectEditor.Normalize` and by the first edit. The client sets the fields and sends the project through `project.update`.

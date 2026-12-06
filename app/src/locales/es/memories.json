@@ -1,0 +1,23 @@
+{
+  "memories.title": "Recuerdos",
+  "memories.subtitle": "Películas que Muninn te propone con tus fotos. Todo se calcula en este equipo.",
+  "memories.create": "Crear película",
+  "memories.dismiss": "No me interesa",
+  "memories.dismissed": "Hecho: no te lo volveremos a proponer.",
+  "memories.theme": "tema {name}",
+  "memories.kind.trip": "Viaje",
+  "memories.kind.ago": "Esta semana",
+  "memories.kind.day": "Gran día",
+  "memories.kind.person": "Personas",
+  "memories.kind.season": "Estación",
+  "memories.show": "Mostrar los recuerdos",
+  "memories.hide": "Ocultar los recuerdos",
+  "memories.hint": "Añade una carpeta de fotos a la biblioteca y Muninn te propondrá películas ya pensadas: viajes, grandes días, un año con alguien.",
+  "memories.hint.action": "Añadir una carpeta",
+  "memories.ready": "«{title}» está lista para montar",
+  "memories.ready.hint": "Elige música y tema si quieres y pulsa «Crear película».",
+  "memories.error.create": "No se ha podido preparar la película",
+  "memories.button": "Recuerdos",
+  "memories.button.tip": "Películas que Muninn te propone con tu biblioteca",
+  "memories.list.label": "Recuerdos: películas sugeridas"
+}
