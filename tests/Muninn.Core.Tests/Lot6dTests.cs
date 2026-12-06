@@ -377,9 +377,30 @@ public class Lot6dTests
     }
 
     [Fact]
-    public void WindowsFilterPathsUseForwardSlashesAndAQuotedEscapedColon()
+    public async Task FilterPathsWithApostrophesColonsAndCommasReachFfmpegIntact()
     {
-        Assert.Equal("'C\\:/Users/a b/it'\\''s.trf'", VideoFx.QuoteFilterPath("C:\\Users\\a b\\it's.trf"));
+        // both ffmpeg parsers see the value: the option parser (\ ' :) and the filtergraph parser (\ ' [ ] , ;)
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(@"/c/O\\\'Br\\:ien\,\[1\].trf", VideoFx.EscapeFilterPath("/c/O'Br:ien,[1].trf"));
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "muninn-filterpath-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, OperatingSystem.IsWindows() ? "O'Brien, [x]" : "O'Br:ien, [x];y");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var trf = Path.Combine(folder, "a.trf");
+            await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[]
+            {
+                "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:d=0.5", "-vf", $"format=yuv420p,vidstabdetect=shakiness=6:result={VideoFx.EscapeFilterPath(trf)}", "-f", "null", "-",
+            });
+            Assert.True(File.Exists(trf));
+        }
+        finally
+        {
+            TestFiles.DeleteDirectory(root);
+        }
     }
 
     [Fact]
