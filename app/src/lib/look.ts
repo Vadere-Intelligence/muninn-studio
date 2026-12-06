@@ -1,4 +1,4 @@
-import type { Look } from 'muninn-renderer';
+import type { Look, LocalMask } from 'muninn-renderer';
 import { tidyBackdrop } from './backdrop';
 import { cleanCurve, cleanGrading, cleanHsl, cleanMasks } from './develop';
 import { tidyPerspective } from './perspective';
@@ -136,6 +136,50 @@ export function tidyLook(look: Look | null | undefined): Look | null {
 
 export function patchLook(look: Look | null | undefined, patch: Partial<Look>): Look | null {
   return tidyLook({ ...(look ?? {}), ...patch });
+}
+
+/** Look fields that describe one picture (its own faces, pixels or silhouette). A multi-selection edit can clear them but never copies them from one photo to another. */
+export const PER_PICTURE_KEYS: (keyof Look)[] = ['spots', 'portrait', 'backgroundBlur', 'redEye', 'erase'];
+
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const isRasterMask = (m: { raster?: unknown }): boolean => !!m.raster;
+
+/**
+ * What a multi-selection edit does to one clip: the user's change (the difference between the look the editor started from, `base`, and
+ * the one it ended with, `next`) applied on that clip's own look. Per-picture data (spots, portrait, red eyes, erasures, background
+ * blur, AI-selection masks) are never copied from the editor's photo; clearing them is passed on.
+ */
+export function applyLookChange(own: Look | null | undefined, base: Look | null | undefined, next: Look | null | undefined): Look | null {
+  const out: Record<string, unknown> = { ...(own ?? {}) };
+  const b = (base ?? {}) as Record<string, unknown>;
+  const n = (next ?? {}) as Record<string, unknown>;
+  const keys = new Set([...Object.keys(b), ...Object.keys(n)]);
+  for (const k of keys) {
+    if (sameValue(b[k], n[k])) {
+      continue;
+    }
+    if (k === 'masks') {
+      const incoming = ((n[k] as LocalMask[] | null | undefined) ?? []).filter((m) => !isRasterMask(m));
+      const kept = ((out[k] as LocalMask[] | null | undefined) ?? []).filter(isRasterMask);
+      const merged = [...incoming, ...kept];
+      if (merged.length > 0) {
+        out[k] = merged;
+      } else {
+        delete out[k];
+      }
+      continue;
+    }
+    const nullish = n[k] === null || n[k] === undefined;
+    if (PER_PICTURE_KEYS.includes(k as keyof Look) && !nullish) {
+      continue;
+    }
+    if (nullish) {
+      delete out[k];
+    } else {
+      out[k] = structuredClone(n[k]);
+    }
+  }
+  return tidyLook(out as Look);
 }
 
 export function setClipLooks(project: Project, ids: string[], change: (look: Look | null) => Look | null): Project {

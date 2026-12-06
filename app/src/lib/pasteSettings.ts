@@ -1,4 +1,4 @@
-import type { Look } from 'muninn-renderer';
+import { RASTER_KINDS, type LocalMask, type Look, type PortraitRetouch } from 'muninn-renderer';
 import { mapClip } from './edit';
 import { tidyLook } from './look';
 import { t } from './i18n';
@@ -16,7 +16,7 @@ export function pasteParts(): { id: PastePart; label: string; hint: string }[] {
   ];
 }
 
-/** Look fields by what they are for. Red eyes, spot strokes and the background blur (its subject selection is this picture's) are about one picture, so they never travel. */
+/** Look fields by what they are for. Red eyes, spot strokes and the background blur (its subject selection is this picture's) are about one picture, so they never travel. The same goes for the AI selections (rasters) inside the masks and for the choice of faces of the portrait: the target keeps its own. */
 const FRAME_LOOK: (keyof Look)[] = ['crop', 'rotate', 'straighten', 'perspective'];
 const EFFECT_LOOK: (keyof Look)[] = ['vignette', 'grain', 'glow', 'blur', 'leak', 'leakAmount', 'restore', 'restoreAmount', 'colorize', 'colorizeAmount', 'artStyle', 'artStyleAmount', 'upscale', 'portrait'];
 const NEVER: (keyof Look)[] = ['redEye', 'spots', 'backgroundBlur'];
@@ -31,10 +31,28 @@ function partOf(key: keyof Look): PastePart | null {
   return EFFECT_LOOK.includes(key) ? 'effects' : 'look';
 }
 
+const isRasterMask = (m: LocalMask): boolean => !!m.raster || RASTER_KINDS.includes(m.kind);
+
+/** What of a scene's look can be copied: no AI selections (their baked raster is this picture's silhouette) and no choice of faces. */
+function portable(k: string, v: unknown): unknown {
+  if (k === 'masks') {
+    const kept = ((v as LocalMask[] | null) ?? []).filter((m) => !isRasterMask(m));
+    return kept.length > 0 ? kept : undefined;
+  }
+  if (k === 'portrait' && v && typeof v === 'object') {
+    return { ...(v as PortraitRetouch), faces: null };
+  }
+  return v;
+}
+
 function pickLook(look: Look | null | undefined, part: PastePart): Partial<Look> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(look ?? {})) {
-    if (partOf(k as keyof Look) === part && v !== undefined) {
+  for (const [k, raw] of Object.entries(look ?? {})) {
+    if (partOf(k as keyof Look) !== part || raw === undefined) {
+      continue;
+    }
+    const v = portable(k, raw);
+    if (v !== undefined) {
       out[k] = structuredClone(v);
     }
   }
@@ -115,7 +133,22 @@ function applyTo(clip: Clip, s: SettingsSnapshot, parts: PastePart[]): Clip {
     }
   }
   if (look !== null) {
-    next = { ...next, look: tidyLook(look as Look) };
+    // The target keeps what belongs to its own picture: its AI selections and its choice of faces.
+    const merged = look as Record<string, unknown>;
+    const own = clip.look;
+    if (parts.includes('look') && s.kind === 'photo') {
+      const ownRaster = (own?.masks ?? []).filter(isRasterMask);
+      const masks = [...((merged.masks as LocalMask[] | undefined) ?? []), ...ownRaster];
+      if (masks.length > 0) {
+        merged.masks = masks;
+      } else {
+        delete merged.masks;
+      }
+    }
+    if (parts.includes('effects') && s.kind === 'photo' && merged.portrait && typeof merged.portrait === 'object') {
+      merged.portrait = { ...(merged.portrait as PortraitRetouch), faces: own?.portrait?.faces ?? null };
+    }
+    next = { ...next, look: tidyLook(merged as Look) };
   }
   if (parts.includes('frame') && sameKind && (clip.kind === 'photo' || clip.kind === 'video')) {
     next = { ...next, kenBurns: structuredClone(s.kenBurns), fit: s.fit, locked: true };

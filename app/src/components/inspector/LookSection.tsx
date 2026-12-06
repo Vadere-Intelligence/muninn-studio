@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { LookEditor, type FaceInfo } from '@/components/inspector/LookEditor';
 import type { ColorInfo } from '@/components/inspector/ColorizePanel';
 import type { RestorePair } from '@/components/inspector/RestorePanel';
-import { patchLook, setClipLooks, setFilmLook } from '@/lib/look';
+import { applyLookChange, patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
@@ -113,10 +113,12 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
   const small = ids && targets.length === 1 ? (upscale?.items.find((i) => i.clipId === first?.id) ?? null) : null;
 
   const apply = (next: Look | null): void => {
-    edit((p) => (ids ? setClipLooks(p, targetIds, () => next) : setFilmLook(p, next)), { kind: 'none' });
+    // Several photos: each keeps its own per-picture data; only what the user changed reaches it.
+    edit((p) => (ids ? setClipLooks(p, targetIds, (own) => (targets.length > 1 ? applyLookChange(own, look, next) : next)) : setFilmLook(p, next)), { kind: 'none' });
   };
   const onLive = (next: Look | null): void => {
-    live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, next])) } : { film: next });
+    const own = new Map(targets.map((c) => [c.id, c.look ?? null]));
+    live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, targets.length > 1 ? applyLookChange(own.get(id), look, next) : next])) } : { film: next });
   };
   const auto = async (): Promise<void> => {
     const tid = toast.loading(t('inspector.lookSection.looking'));
