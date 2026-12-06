@@ -40,7 +40,7 @@ function portable(k: string, v: unknown): unknown {
     return kept.length > 0 ? kept : undefined;
   }
   if (k === 'portrait' && v && typeof v === 'object') {
-    return { ...(v as PortraitRetouch), faces: null };
+    return { ...(v as PortraitRetouch), faces: null, centers: null };
   }
   return v;
 }
@@ -146,7 +146,7 @@ function applyTo(clip: Clip, s: SettingsSnapshot, parts: PastePart[]): Clip {
       }
     }
     if (parts.includes('effects') && s.kind === 'photo' && merged.portrait && typeof merged.portrait === 'object') {
-      merged.portrait = { ...(merged.portrait as PortraitRetouch), faces: own?.portrait?.faces ?? null };
+      merged.portrait = { ...(merged.portrait as PortraitRetouch), faces: own?.portrait?.faces ?? null, centers: own?.portrait?.centers ?? null };
     }
     next = { ...next, look: tidyLook(merged as Look) };
   }

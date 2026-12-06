@@ -86,4 +86,14 @@ describe('Pegar ajustes does not carry one picture\'s data', () => {
     expect(lookOf(r.project, 't')?.portrait?.faces ?? null).toBeNull();
     expect(lookOf(r.project, 't')?.portrait?.enabled).toBe(true);
   });
+
+  it('never carries the chosen face positions, and keeps the target\'s own', () => {
+    const source: Look = { portrait: { enabled: true, amount: 0.5, centers: [{ x: 0.2, y: 0.3 }] } };
+    const snap = copySettings(photo('s', source));
+    expect(JSON.stringify(snap)).not.toContain('"x":0.2');
+    const own: Look = { portrait: { enabled: true, centers: [{ x: 0.7, y: 0.4 }] } };
+    const r = pasteSettings(project([photo('s', source), photo('t', own), photo('u')]), ['t', 'u'], snap, ['effects']);
+    expect(lookOf(r.project, 't')?.portrait?.centers).toEqual([{ x: 0.7, y: 0.4 }]);
+    expect(lookOf(r.project, 'u')?.portrait?.centers ?? null).toBeNull();
+  });
 });
