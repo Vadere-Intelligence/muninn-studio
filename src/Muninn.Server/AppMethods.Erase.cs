@@ -204,9 +204,15 @@ public sealed partial class AppMethods
         var watch = Stopwatch.StartNew();
         var asset = await PhotoNormalizer.NormalizeAsync(source, 3840, _cacheDir, ct).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(source, 1600, _cacheDir, ct, jpeg: true).ConfigureAwait(false);
-        File.Copy(original.Path, before, overwrite: true);
+        // both pictures are written under a temporary name and renamed: a crash or a second request never leaves a cut-short file that the
+        // File.Exists check above would then serve for good
+        var beforePart = Muninn.Core.Processing.CacheFile.TempPath(before);
+        File.Copy(original.Path, beforePart, overwrite: true);
+        File.Move(beforePart, before, overwrite: true);
         var erased = await PhotoErasers.Default!.EraseAsync(asset, removals, _cacheDir, ct, progress).ConfigureAwait(false);
-        FaceRestorer.SaveJpeg(ImageLoader.Load(erased.Path, 1600), after, 92);
+        var afterPart = Muninn.Core.Processing.CacheFile.TempPath(after);
+        FaceRestorer.SaveJpeg(ImageLoader.Load(erased.Path, 1600), afterPart, 92);
+        File.Move(afterPart, after, overwrite: true);
         return (before, after, Math.Round(watch.Elapsed.TotalSeconds, 1));
     }
 

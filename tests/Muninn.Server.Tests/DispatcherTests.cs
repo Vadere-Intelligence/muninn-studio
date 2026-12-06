@@ -127,6 +127,16 @@ public sealed class DispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancel_notification_also_stops_a_request_with_a_text_id()
+    {
+        var running = _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":"job-7","method":"test.wait"}""");
+        await Task.Delay(100);
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","method":"$/cancel","params":{"id":"job-7"}}""");
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(-32800, Assert.Single(Sent())["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Server_info_lists_the_methods_of_the_contract()
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"server.info"}""");

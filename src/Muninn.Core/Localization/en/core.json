@@ -73,6 +73,7 @@
   "core.scanner.nothing": "The scanner returned nothing. Check that it is switched on and that no other program is using it.",
   "core.scanner.start": "{tool} couldn't be started.",
   "core.scanner.test": "Test scanner",
+  "core.scanner.timeout": "The scanner didn't answer in {seconds} seconds. Check that it is switched on and that no other program is using it.",
   "core.shader.defaultName": "My effect",
   "core.shader.empty": "The file is empty.",
   "core.shader.image.flat": "The image is almost a single tone: it won't work as a wipe.",

@@ -73,6 +73,7 @@
   "core.scanner.nothing": "El escáner no ha devuelto nada. Comprueba que está encendido y que no lo usa otro programa.",
   "core.scanner.start": "{tool} no se ha podido iniciar.",
   "core.scanner.test": "Escáner de prueba",
+  "core.scanner.timeout": "El escáner no ha respondido en {seconds} segundos. Comprueba que está encendido y que ningún otro programa lo está usando.",
   "core.shader.defaultName": "Mi efecto",
   "core.shader.empty": "El fichero está vacío.",
   "core.shader.image.flat": "La imagen es casi de un solo tono: no sirve de cortinilla.",

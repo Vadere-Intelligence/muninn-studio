@@ -194,7 +194,8 @@ public sealed class RpcDispatcher
 
         if (method == "$/cancel")
         {
-            var target = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("id", out var t) ? t.ToString() : null;
+            // the same form as the in-flight key (the id's JSON text: 7 or "abc"), so text ids match too
+            var target = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("id", out var t) ? t.GetRawText() : null;
             lock (_lock)
             {
                 if (target is not null && _inFlight.TryGetValue(target, out var cts))

@@ -499,5 +499,7 @@ public sealed class LibraryTests : IDisposable
     {
         Assert.Equal("a coruna", TextFold.Fold("A Coruña"));
         Assert.Equal("malaga", TextFold.Fold("MÁLAGA"));
+        Assert.Equal("cancion", TextFold.Fold("cancio\u0301n")); // decomposed, as macOS writes file names
+        Assert.Equal("cancion", Muninn.Core.Audio.AudioLibrary.Fold("Canción"));
     }
 }
