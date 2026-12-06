@@ -249,6 +249,56 @@ public sealed class CoversMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadNeverWritesAStillOutsideTheFramesCache()
+    {
+        var video = Path.Combine(_dir, "clip-out.mp4");
+        var info = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=3", "-pix_fmt", "yuv420p", "-c:v", "libx264", video })
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using (var proc = System.Diagnostics.Process.Start(info)!)
+        {
+            proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+        }
+
+        var design = await FirstDesign();
+        var frames = Path.Combine(_dir, "cache", "covers", "frames");
+        var outside = Path.Combine(_dir, "planted", "deep", "still.jpg");
+        var climbing = frames + Path.DirectorySeparatorChar + ".." + Path.DirectorySeparatorChar + ".." + Path.DirectorySeparatorChar + "climbed" + Path.DirectorySeparatorChar + "still.jpg";
+        var lookalike = frames + "-evil" + Path.DirectorySeparatorChar + "still.jpg";
+        foreach (var target in new[] { outside, climbing, lookalike })
+        {
+            var hero = design.Hero! with { Path = target, VideoAt = 1.5, VideoSource = video };
+            var path = Path.Combine(_dir, "Planted.cover.json");
+            Ok(await Call("covers.save", new JsonObject { ["design"] = Node(design with { Hero = hero }), ["path"] = path }));
+            var r = Ok(await Call("covers.load", new JsonObject { ["path"] = path }));
+            Assert.True(r["heroMissing"]!.GetValue<bool>(), target);
+            Assert.False(File.Exists(target), target);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(target))), target);
+        }
+    }
+
+    [Fact]
+    public void OnlyPathsInsideTheFolderCountAsInside()
+    {
+        var frames = Path.Combine(_dir, "cache", "covers", "frames");
+        Assert.True(AppMethods.IsInsideFolder(Path.Combine(frames, "a.jpg"), frames));
+        Assert.True(AppMethods.IsInsideFolder(Path.Combine(frames, "sub", "a.jpg"), frames + Path.DirectorySeparatorChar));
+        Assert.False(AppMethods.IsInsideFolder(frames, frames));
+        Assert.False(AppMethods.IsInsideFolder(Path.Combine(frames, "..", "a.jpg"), frames));
+        Assert.False(AppMethods.IsInsideFolder(frames + "2" + Path.DirectorySeparatorChar + "a.jpg", frames));
+        Assert.False(AppMethods.IsInsideFolder("", frames));
+        Assert.False(AppMethods.IsInsideFolder(null, frames));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(AppMethods.IsInsideFolder(Path.Combine(frames, "a.jpg").ToUpperInvariant().Replace('\\', '/'), frames));
+        }
+    }
+
+    [Fact]
     public async Task ExportCanAskBeforeOverwriting()
     {
         var design = await FirstDesign();

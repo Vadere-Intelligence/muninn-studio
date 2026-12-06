@@ -355,7 +355,7 @@ public sealed partial class AppMethods
         try
         {
             var design = ProjectJson.Deserialize<CoverDesign>(File.ReadAllText(p.Path));
-            design = CheckDesignPictures(design, ctx.Cancellation, out var missing, out var heroMissing);
+            design = CheckDesignPictures(design, Path.Combine(_cacheDir, "covers", "frames"), ctx.Cancellation, out var missing, out var heroMissing);
             return Task.FromResult<object?>(new { design, identity = design.Identity(), missing, heroMissing });
         }
         catch (JsonException)
@@ -367,8 +367,10 @@ public sealed partial class AppMethods
     /// <summary>
     /// Makes sure the pictures of a saved design are there. A video still whose cache file is gone is taken from the video again; a picture that cannot be found is
     /// reported in <paramref name="missing"/> and, unless it is the hero, dropped from the design so nothing is drawn as a grey box.
+    /// A still is only drawn again inside <paramref name="framesDir"/>: the path comes from the design file, which may have been
+    /// sent by someone else, so it never chooses where a folder or a file is written.
     /// </summary>
-    internal static CoverDesign CheckDesignPictures(CoverDesign design, CancellationToken ct, out List<string> missing, out bool heroMissing)
+    internal static CoverDesign CheckDesignPictures(CoverDesign design, string framesDir, CancellationToken ct, out List<string> missing, out bool heroMissing)
     {
         var lost = new List<string>();
         bool Available(CoverImage? image)
@@ -383,7 +385,7 @@ public sealed partial class AppMethods
                 return true;
             }
 
-            if (image.VideoSource is { Length: > 0 } source && image.VideoAt is { } at && File.Exists(source))
+            if (image.VideoSource is { Length: > 0 } source && image.VideoAt is { } at && File.Exists(source) && IsInsideFolder(image.Path, framesDir))
             {
                 try
                 {
@@ -413,6 +415,33 @@ public sealed partial class AppMethods
         missing = lost;
         heroMissing = !heroOk;
         return design with { ThumbHero = thumbOk ? design.ThumbHero : null, Images = images };
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> names a file strictly inside <paramref name="folder"/> (or below it), after both are made
+    /// full paths: «..» cannot climb out, and on Windows case and separators do not matter.
+    /// </summary>
+    internal static bool IsInsideFolder(string? path, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(folder))
+        {
+            return false;
+        }
+
+        string full;
+        string root;
+        try
+        {
+            full = Path.GetFullPath(path);
+            root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            return false;
+        }
+
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return full.Length > root.Length && full.StartsWith(root, comparison);
     }
 
     // ---------------- candidates ----------------
