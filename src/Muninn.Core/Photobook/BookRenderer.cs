@@ -233,63 +233,47 @@ public sealed class BookRenderer
         }
     }
 
-    private static readonly Dictionary<SKTypeface, SKFont> Reference = new();
-
-    /// <summary>Advance widths of the glyphs of a line at the size of the font. Measured on a big copy of the font and scaled: at the small sizes of a page in millimetres the widths would come back rounded.</summary>
-    private static float[] Advances(string line, SKFont font, double tracking)
-    {
-        SKFont reference;
-        lock (Reference)
-        {
-            if (!Reference.TryGetValue(font.Typeface, out reference!))
-            {
-                reference = new SKFont(font.Typeface, 1000) { Subpixel = true, LinearMetrics = true, Hinting = SKFontHinting.None };
-                Reference[font.Typeface] = reference;
-            }
-        }
-
-        var glyphs = reference.GetGlyphs(line);
-        var widths = reference.GetGlyphWidths(glyphs);
-        var k = font.Size / 1000f;
-        var result = new float[widths.Length];
-        for (var i = 0; i < widths.Length; i++)
-        {
-            result[i] = (widths[i] * k) + (float)(tracking * font.Size) + (line[i] == ' ' && tracking > 0 ? (float)(0.14 * font.Size) : 0);
-        }
-
-        return result;
-    }
-
+    /// <summary>
+    /// Width of a line at the size of the font, with the tracking between letters and a little more after each space when the line is tracked. The characters the
+    /// embedded face lacks are measured (and drawn) in a face that has them (<see cref="Muninn.Core.Text.FallbackText"/>).
+    /// </summary>
     private static float Measure(string line, SKFont font, double tracking)
     {
-        if (line.Length == 0)
-        {
-            return 0;
-        }
-
-        var advances = Advances(line, font, tracking);
-        return advances.Sum() - (float)(tracking * font.Size);
+        return Muninn.Core.Text.FallbackText.Measure(line, font, (float)(tracking * font.Size), tracking > 0 ? (float)(0.14 * font.Size) : 0);
     }
 
     private static void DrawLine(SKCanvas canvas, string line, float x, float y, SKFont font, double tracking, SKPaint paint)
     {
-        if (line.Length == 0)
+        Muninn.Core.Text.FallbackText.Draw(canvas, line, x, y, font, paint, (float)(tracking * font.Size), tracking > 0 ? (float)(0.14 * font.Size) : 0);
+    }
+
+    /// <summary>A word wider than the box on its own (a long name, a web address) in pieces that fit, so it never runs past the margin into the bleed.</summary>
+    private static IEnumerable<string> Split(string word, SKFont font, double tracking, float width)
+    {
+        if (width <= 0 || Measure(word, font, tracking) <= width)
         {
-            return;
+            yield return word;
+            yield break;
         }
 
-        var advances = Advances(line, font, tracking);
-        var glyphs = font.GetGlyphs(line);
-        var positions = new SKPoint[glyphs.Length];
-        var at = x;
-        for (var i = 0; i < glyphs.Length; i++)
+        var piece = new System.Text.StringBuilder();
+        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(word);
+        while (elements.MoveNext())
         {
-            positions[i] = new SKPoint(at, y);
-            at += advances[i];
+            var element = elements.GetTextElement();
+            if (piece.Length > 0 && Measure(piece + element, font, tracking) > width)
+            {
+                yield return piece.ToString();
+                piece.Clear();
+            }
+
+            piece.Append(element);
         }
 
-        using var blob = SKTextBlob.CreatePositioned(line, font, positions);
-        canvas.DrawText(blob, 0, 0, paint);
+        if (piece.Length > 0)
+        {
+            yield return piece.ToString();
+        }
     }
 
     private static List<string> Wrap(string text, SKFont font, double tracking, float width)
@@ -304,7 +288,7 @@ public sealed class BookRenderer
             }
 
             var current = string.Empty;
-            foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(w => Split(w, font, tracking, width)))
             {
                 var trial = current.Length == 0 ? word : current + " " + word;
                 if (Measure(trial, font, tracking) <= width || current.Length == 0)

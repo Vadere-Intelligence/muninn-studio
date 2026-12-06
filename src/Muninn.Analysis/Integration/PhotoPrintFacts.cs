@@ -23,6 +23,8 @@ public static class PhotoPrintFacts
         // fills the cache (faces, focus, aesthetic) for the photos that are not in it yet
         PhotoFocusService.Analyze(distinct, aiCache, log, ct);
         var cache = new AnalysisCache(aiCache);
+        // path + size + date → content hash: a plan or a change of format does not read every photo again
+        var index = PhotoFocusService.HashIndex(aiCache);
         SubjectSegmenter? segmenter = null;
         var measured = 0;
         try
@@ -34,7 +36,7 @@ public static class PhotoPrintFacts
                 string hash;
                 try
                 {
-                    hash = AnalysisCache.HashFile(path);
+                    hash = index?.GetOrCompute(path, AnalysisCache.HashFile) ?? AnalysisCache.HashFile(path);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -47,8 +49,9 @@ public static class PhotoPrintFacts
                 BoxN? subject = null;
                 if (faces.Count == 0 && measured < SubjectLimit && SubjectSegmenter.ModelInstalled)
                 {
-                    subject = ReadSubject(subjectCacheDir, hash);
-                    if (subject is null)
+                    var (known, box) = ReadSubject(subjectCacheDir, hash);
+                    subject = box;
+                    if (!known)
                     {
                         try
                         {
@@ -82,17 +85,19 @@ public static class PhotoPrintFacts
         finally
         {
             segmenter?.Dispose();
+            PhotoFocusService.SaveQuietly(index);
         }
 
         progress?.Invoke("faces", distinct.Count, distinct.Count);
         return result;
     }
 
-    private static BoxN? ReadSubject(string? dir, string hash)
+    /// <summary>The subject measured before: <c>Known</c> is true when the photo was measured, even if no subject was found (an empty list on disk).</summary>
+    private static (bool Known, BoxN? Box) ReadSubject(string? dir, string hash)
     {
         if (dir is null)
         {
-            return null;
+            return (false, null);
         }
 
         var file = Path.Combine(dir, hash + ".subject.json");
@@ -100,21 +105,21 @@ public static class PhotoPrintFacts
         {
             if (!File.Exists(file))
             {
-                return null;
+                return (false, null);
             }
 
             var values = JsonSerializer.Deserialize<double[]>(File.ReadAllText(file));
-            return values is { Length: 4 } ? new BoxN(values[0], values[1], values[2], values[3]) : null;
+            return values is { Length: 4 } ? (true, new BoxN(values[0], values[1], values[2], values[3])) : (values is { Length: 0 }, null);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            return null;
+            return (false, null);
         }
     }
 
     private static void WriteSubject(string? dir, string hash, BoxN? box)
     {
-        if (dir is null || box is null)
+        if (dir is null)
         {
             return;
         }
@@ -122,7 +127,8 @@ public static class PhotoPrintFacts
         try
         {
             Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, hash + ".subject.json"), JsonSerializer.Serialize(new[] { box.X, box.Y, box.W, box.H }));
+            // no subject found is remembered too (an empty list), so the photo is not segmented again on every plan
+            File.WriteAllText(Path.Combine(dir, hash + ".subject.json"), JsonSerializer.Serialize(box is null ? Array.Empty<double>() : new[] { box.X, box.Y, box.W, box.H }));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

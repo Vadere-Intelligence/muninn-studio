@@ -164,6 +164,39 @@ public sealed class LibraryDeviceTests : IDisposable
     }
 
     [Fact]
+    public void ASelectionAcrossTwoStretchesCarriesBothClocksOfTheDevice()
+    {
+        Seed();
+        // Ben's clock was two hours off in the morning and right in the afternoon: the film needs both, not the one that covers most photos
+        _store.SetDeviceClocks(new[]
+        {
+            new DeviceClockRow("ben", "Ben's phone", At(2026, 7, 14, 0), At(2026, 7, 14, 10), 7200, 0, 0, false, "auto"),
+            new DeviceClockRow("ben", "Ben's phone", At(2026, 7, 14, 10, 30), At(2026, 7, 14, 23), 0, 0, 0, false, "manual"),
+        });
+        var used = _store.ClocksFor(_items.Select(i => i.Id));
+        Assert.Equal(2, used.Count);
+        Assert.Equal(new long[] { 7200, 0 }, used.OrderBy(c => c.From).Select(c => c.OffsetSeconds));
+    }
+
+    [Fact]
+    public void TheAutomaticPathNeverReplacesAClockThePersonTyped()
+    {
+        Seed();
+        var manual = new DeviceClockRow("ben", "Ben's phone", At(2026, 7, 13), At(2026, 7, 15), 7200, 0, 0, false, "manual");
+        _store.SetDeviceClocks(new[] { manual });
+        // a later automatic estimate over a wider stretch overlaps it: it is left out and the typed clock stays
+        _store.SetDeviceClocks(new[] { new DeviceClockRow("ben", "Ben's phone", At(2026, 1, 1), At(2026, 12, 31), 60, 0, 0, false, "auto") }, keepManual: true);
+        var kept = Assert.Single(_store.DeviceClocks());
+        Assert.Equal(("manual", 7200L), (kept.Origin, kept.OffsetSeconds));
+        // an automatic estimate that does not touch it is stored
+        _store.SetDeviceClocks(new[] { new DeviceClockRow("ben", "Ben's phone", At(2026, 9, 1), At(2026, 9, 2), 60, 0, 0, false, "auto") }, keepManual: true);
+        Assert.Equal(2, _store.DeviceClocks().Count);
+        // the person, in the dialog, still replaces it
+        _store.SetDeviceClocks(new[] { manual with { OffsetSeconds = 3600 } });
+        Assert.Contains(_store.DeviceClocks(), c => c.Origin == "manual" && c.OffsetSeconds == 3600);
+    }
+
+    [Fact]
     public void AnOldLibraryFileGainsTheDeviceColumnsWithoutLosingAnything()
     {
         var file = Path.Combine(_dir, "v4.db");

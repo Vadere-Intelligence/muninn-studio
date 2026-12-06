@@ -36,6 +36,14 @@ public static class BookInputBuilder
         return film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video);
     }
 
+    /// <summary>
+    /// The key of a clip in the facts the server hands over: the file for a photo, the clip for a video (two pieces of one video have two different stills).
+    /// </summary>
+    public static string FactsKey(Clip clip)
+    {
+        return clip.Kind == ClipKind.Video ? "clip:" + clip.Id : clip.Source;
+    }
+
     public static double ImportanceOf(PhotoFacts? facts)
     {
         if (facts is null)
@@ -63,7 +71,7 @@ public static class BookInputBuilder
                 continue;
             }
 
-            facts.TryGetValue(clip.Source, out var f);
+            facts.TryGetValue(FactsKey(clip), out var f);
             var video = clip.Kind == ClipKind.Video;
             var path = video ? f?.StillPath : clip.Source;
             if (string.IsNullOrEmpty(path))
@@ -205,7 +213,8 @@ public static class BookInputBuilder
 
     private static List<double[]>? TrackOf(Film film)
     {
-        var track = film.Map.Track;
+        // a point with fewer than two numbers (a hand-edited project) is left out
+        var track = film.Map.Track?.Where(p => p is { Length: >= 2 }).ToList();
         if (track is null || track.Count < 2)
         {
             return null;

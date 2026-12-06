@@ -21,7 +21,10 @@ public sealed class CoverGeo
     private static readonly object Gate = new();
     private static readonly Dictionary<string, CoverGeo?> Loaded = new(StringComparer.Ordinal);
 
-    /// <summary>Finds the data folder: the given one, <c>MUNINN_GEO_DIR</c>, or <c>renderer/geo</c> up from the program or the working folder.</summary>
+    /// <summary>
+    /// Finds a data folder: the given one or <c>MUNINN_GEO_DIR</c>. Without either the land comes from the copy embedded in this assembly (the same one the book
+    /// map uses), so nothing depends on where the app runs and no file is read from an arbitrary parent folder.
+    /// </summary>
     public static string? FindDirectory(string? given = null)
     {
         var candidates = new List<string>();
@@ -36,27 +39,14 @@ public sealed class CoverGeo
             candidates.Add(env);
         }
 
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-        {
-            var dir = new DirectoryInfo(start);
-            for (var i = 0; i < 9 && dir is not null; i++, dir = dir.Parent)
-            {
-                candidates.Add(Path.Combine(dir.FullName, "renderer", "geo"));
-                candidates.Add(Path.Combine(dir.FullName, "geo"));
-                candidates.Add(Path.Combine(dir.FullName, "resources", "renderer", "geo"));
-            }
-        }
-
         return candidates.FirstOrDefault(c => File.Exists(Path.Combine(c, "land.json")));
     }
 
+    private const string Embedded = "embedded:photobook/geo/land.json";
+
     public static CoverGeo? Load(string? directory)
     {
-        var dir = FindDirectory(directory);
-        if (dir is null)
-        {
-            return null;
-        }
+        var dir = FindDirectory(directory) ?? Embedded;
 
         lock (Gate)
         {
@@ -68,7 +58,9 @@ public sealed class CoverGeo
             CoverGeo? geo = null;
             try
             {
-                using var stream = File.OpenRead(Path.Combine(dir, "land.json"));
+                using var stream = dir == Embedded
+                    ? typeof(CoverGeo).Assembly.GetManifestResourceStream("photobook/geo/land.json") ?? throw new InvalidOperationException("Map data land is missing.")
+                    : File.OpenRead(Path.Combine(dir, "land.json"));
                 using var doc = JsonDocument.Parse(stream);
                 var q = doc.RootElement.GetProperty("q").EnumerateArray().Select(e => e.GetDouble()).ToArray();
                 var lods = new List<Polygon[]>();

@@ -28,7 +28,14 @@ public sealed class CoverImageCache : IDisposable
 
             var target = codec.GetScaledDimensions(scale);
             var info = new SKImageInfo(target.Width, target.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-            var bitmap = new SKBitmap(info);
+            // a picture too big for the memory left is «cannot be read», never a failed export
+            var bitmap = new SKBitmap();
+            if (!bitmap.TryAllocPixels(info))
+            {
+                bitmap.Dispose();
+                return null;
+            }
+
             var result = codec.GetPixels(info, bitmap.GetPixels());
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {

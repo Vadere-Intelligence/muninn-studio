@@ -71,7 +71,7 @@ public sealed class DevicesMethodsTests : IDisposable
     /// Twenty scenes shot by Ana (right clock) and Ben (clock <paramref name="behind"/> seconds behind), in two folders; Ben also took six photos nobody else saw.
     /// Scene 0 and 1 are shot by both at almost the same second. With <paramref name="devices"/> false the library does not know the device of anything yet.
     /// </summary>
-    private List<long> Seed(long behind = 7200, bool devices = false)
+    private List<long> Seed(long behind = 7200, bool devices = false, long soloLater = 0)
     {
         var plan = new List<(string Folder, string Name, long Taken, int Scene)>();
         var noise = new Random(5);
@@ -84,7 +84,7 @@ public sealed class DevicesMethodsTests : IDisposable
 
         for (var k = 0; k < 6; k++)
         {
-            plan.Add(("ben", $"solo{k}.jpg", Start + 40_000 + k * 600 - behind, 500 + k));
+            plan.Add(("ben", $"solo{k}.jpg", Start + 40_000 + soloLater + k * 600 - behind, 500 + k));
         }
 
         foreach (var p in plan)
@@ -252,6 +252,56 @@ public sealed class DevicesMethodsTests : IDisposable
         Ok(await Call("devices.reset"));
         var third = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ids), ["name"] = "Auto" }));
         Assert.True(third["aligned"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task TheSidecarNamesTheDeviceOfEveryStagedFileSoACopyKeepsItsClock()
+    {
+        var ids = Seed(7200, devices: true);
+        var staged = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ids), ["name"] = "Keys" }));
+        var folder = staged["folder"]!.GetValue<string>();
+        var clocks = DeviceClockSet.Load(folder);
+        // the film looks the device up by staged file, not by the folder of the link (a copy or a hard link has lost it)
+        Assert.Equal("ana", clocks.KeyOf(Path.Combine(folder, "ana00.jpg")));
+        Assert.Equal("ben", clocks.KeyOf(Path.Combine(folder, "solo3.jpg")));
+        Assert.Equal(ids.Count, clocks.Files.Count);
+    }
+
+    [Fact]
+    public async Task StagingStoresOneClockPerTripNotForTheMonthsBetween()
+    {
+        // Ben's six solo photos are ten days after the shared ones: two stretches, two rows, nothing stored for the days between
+        var ids = Seed(7200, devices: true, soloLater: 10 * 86400);
+        var staged = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ids), ["name"] = "Two trips" }));
+        Assert.True(staged["aligned"]!.GetValue<bool>());
+        using var store = new LibraryStore(_libraryFile);
+        var ben = store.DeviceClocks().Where(c => c.Device == "ben").OrderBy(c => c.From).ToList();
+        Assert.Equal(2, ben.Count);
+        Assert.True(ben[0].To < ben[1].From - 5 * 86400);
+    }
+
+    [Fact]
+    public async Task ASelectionLongerThanATripIsNotLinedUpOnItsOwn()
+    {
+        // a «best of the year»: Ben's solo photos are three months later. Nothing is stored; the dialog can still do it
+        var ids = Seed(7200, devices: true, soloLater: 90L * 86400);
+        var staged = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ids), ["name"] = "Year" }));
+        Assert.Equal(2, staged["devices"]!.GetValue<int>());
+        Assert.False(staged["aligned"]!.GetValue<bool>());
+        using var store = new LibraryStore(_libraryFile);
+        Assert.Empty(store.DeviceClocks());
+        var clocks = DeviceClockSet.Load(staged["folder"]!.GetValue<string>());
+        Assert.All(clocks.All, c => Assert.True(c.IsIdentity));
+    }
+
+    [Fact]
+    public async Task AnAbsurdClockFromTheAppIsRefused()
+    {
+        var ids = Seed(7200, devices: true);
+        var reply = await Call("devices.apply", new JsonObject { ["ids"] = Ids(ids), ["clocks"] = new JsonArray(new JsonObject { ["key"] = "ben", ["offsetSeconds"] = long.MaxValue / 2 }) });
+        Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
+        reply = await Call("devices.groups", new JsonObject { ["ids"] = Ids(ids), ["clocks"] = new JsonArray(new JsonObject { ["key"] = "ben", ["offsetSeconds"] = 0, ["driftSecondsPerDay"] = 1e9 }) });
+        Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
     }
 
     [Fact]

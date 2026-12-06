@@ -187,7 +187,10 @@ test.describe('several phones', () => {
     const selections = path.join(m.dir, 'library', 'selections');
     const staged = readdirSync(selections).map((n) => path.join(selections, n)).filter((p) => existsSync(path.join(p, '.muninn-devices.json')));
     expect(staged.length).toBe(1);
-    const clocks = JSON.parse(readFileSync(path.join(staged[0]!, '.muninn-devices.json'), 'utf8')) as { key: string; offsetSeconds: number; reference: boolean }[];
+    // the sidecar holds the clocks and the device of every staged file (a copy or a hard link has lost the folder it came from)
+    const sidecar = JSON.parse(readFileSync(path.join(staged[0]!, '.muninn-devices.json'), 'utf8')) as { clocks: { key: string; offsetSeconds: number; reference: boolean }[]; files: Record<string, string> };
+    const clocks = sidecar.clocks;
+    expect(Object.keys(sidecar.files).length).toBeGreaterThan(0);
     expect(clocks.map((c) => c.offsetSeconds).sort((a, b) => a - b)).toEqual([-3600, 0, 7200]);
     expect(clocks.find((c) => c.reference)?.key).toBe('apple|iphone 14');
 

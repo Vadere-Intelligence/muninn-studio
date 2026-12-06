@@ -263,7 +263,7 @@ public static class BookMap
                 continue;
             }
 
-            var width = font.MeasureText(s.Label);
+            var width = Muninn.Core.Text.FallbackText.Measure(s.Label, font);
             var height = font.Size;
             var options = new[]
             {
@@ -281,8 +281,8 @@ public static class BookMap
             taken.Add(spot);
             using var outline = new SKPaint { Color = SKColors.White.WithAlpha(235), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.9f, StrokeJoin = SKStrokeJoin.Round };
             using var ink = new SKPaint { Color = SKColor.Parse("#26231f"), IsAntialias = true };
-            canvas.DrawText(s.Label, spot.Left, spot.Bottom - (height * 0.25f), SKTextAlign.Left, font, outline);
-            canvas.DrawText(s.Label, spot.Left, spot.Bottom - (height * 0.25f), SKTextAlign.Left, font, ink);
+            Muninn.Core.Text.FallbackText.Draw(canvas, s.Label, spot.Left, spot.Bottom - (height * 0.25f), font, outline);
+            Muninn.Core.Text.FallbackText.Draw(canvas, s.Label, spot.Left, spot.Bottom - (height * 0.25f), font, ink);
         }
 
         canvas.Restore();

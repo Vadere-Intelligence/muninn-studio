@@ -10,6 +10,34 @@ namespace Muninn.Analysis.Integration;
 /// </summary>
 public static class PhotoFocusService
 {
+    /// <summary>The index of content hashes by path, size and date (shared with the other analyses), or null when the cache folder cannot be made.</summary>
+    public static FileHashIndex? HashIndex(string? aiCache)
+    {
+        try
+        {
+            var dir = aiCache ?? AnalysisCache.DefaultDirectory();
+            Directory.CreateDirectory(dir);
+            return new FileHashIndex(dir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Saves the index; a failure only means the hashes are worked out again next time.</summary>
+    public static void SaveQuietly(FileHashIndex? index)
+    {
+        try
+        {
+            index?.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // worked out again next time
+        }
+    }
+
     /// <summary>Analyses the photos (cache first) and returns an insight with the focus region and faces per path. Photos that fail to load are left out.</summary>
     public static IReadOnlyDictionary<string, PhotoInsight> Analyze(IReadOnlyList<string> photos, string? aiCache, Action<string>? log = null, CancellationToken ct = default)
     {
@@ -20,6 +48,7 @@ public static class PhotoFocusService
         }
 
         var cache = new AnalysisCache(aiCache);
+        var index = HashIndex(aiCache);
         PhotoAnalyzer? analyzer = null;
         try
         {
@@ -29,7 +58,7 @@ public static class PhotoFocusService
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var hash = AnalysisCache.HashFile(path);
+                    var hash = index?.GetOrCompute(path, AnalysisCache.HashFile) ?? AnalysisCache.HashFile(path);
                     if (cache.TryGetPhoto(hash) is { } hit)
                     {
                         result[path] = ToInsight(path, hit);
@@ -82,6 +111,7 @@ public static class PhotoFocusService
         finally
         {
             analyzer?.Dispose();
+            SaveQuietly(index);
         }
 
         return result;

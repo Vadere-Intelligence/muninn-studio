@@ -100,6 +100,9 @@ public sealed partial class LibraryStore : IDisposable
             CREATE TABLE IF NOT EXISTS memory_dismissed(
               key TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT, from_day TEXT NOT NULL, to_day TEXT NOT NULL, dismissed_at INTEGER NOT NULL);
             """);
+        // the steps of an upgrade and the new version go in together: a crash halfway leaves the old version and none of its columns, never a half-done
+        // schema that fails with «duplicate column name» at the next start
+        using var upgrade = c.BeginTransaction();
         if (version == 1)
         {
             // library of the first schema: the Google Takeout columns are new
@@ -129,6 +132,7 @@ public sealed partial class LibraryStore : IDisposable
 
         Run(c, "CREATE INDEX IF NOT EXISTS items_device ON items(device);");
         Run(c, $"PRAGMA user_version = {SchemaVersion};");
+        upgrade.Commit();
     }
 
     // ---------- plumbing ----------

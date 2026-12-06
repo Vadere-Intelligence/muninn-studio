@@ -114,4 +114,34 @@ public class CacheConcurrencyTests : IDisposable
 
         Assert.Empty(Directory.GetFiles(Path.Combine(cache, "placeholders"), "*.part*"));
     }
+
+    [Fact]
+    public void A_preview_cache_is_pruned_oldest_first_and_keeps_files_being_written()
+    {
+        var dir = Path.Combine(_dir, "preview");
+        Directory.CreateDirectory(dir);
+        var start = DateTime.UtcNow.AddHours(-1);
+        for (var i = 0; i < 10; i++)
+        {
+            var file = Path.Combine(dir, $"p{i}.png");
+            File.WriteAllBytes(file, new byte[1000]);
+            File.SetLastWriteTimeUtc(file, start.AddMinutes(i));
+        }
+
+        var stills = Path.Combine(dir, "still-folder");
+        Directory.CreateDirectory(stills);
+        File.WriteAllBytes(Path.Combine(stills, "best.jpg"), new byte[1000]);
+        File.SetLastWriteTimeUtc(Path.Combine(stills, "best.jpg"), start.AddMinutes(-5));
+        File.WriteAllBytes(Path.Combine(dir, "p99.png.123.abc.part.png"), new byte[1000]);
+        // eleven entries of 1 kB against a bound of 8: back under three quarters (6), the oldest first, the folder (oldest of all) included
+        CacheFile.Prune(dir, 1_000_000, 8);
+        Assert.False(Directory.Exists(stills));
+        Assert.False(File.Exists(Path.Combine(dir, "p0.png")));
+        Assert.True(File.Exists(Path.Combine(dir, "p9.png")));
+        Assert.True(File.Exists(Path.Combine(dir, "p99.png.123.abc.part.png")));
+        Assert.Equal(6, Directory.GetFileSystemEntries(dir).Count(e => !e.Contains(".part", StringComparison.Ordinal)));
+        // within bounds: nothing goes
+        CacheFile.Prune(dir, 1_000_000, 8);
+        Assert.Equal(6, Directory.GetFileSystemEntries(dir).Count(e => !e.Contains(".part", StringComparison.Ordinal)));
+    }
 }

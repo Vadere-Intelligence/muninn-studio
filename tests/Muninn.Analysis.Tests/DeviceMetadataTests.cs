@@ -105,6 +105,61 @@ public sealed class DeviceMetadataTests : IDisposable
     }
 
     [Fact]
+    public async Task ACopiedFolderWithoutCameraTagsUsesTheDevicesTheLibraryRecorded()
+    {
+        // staging by copy (Windows without Developer Mode): the files carry no camera tags and all sit in the staging folder, so reading them again
+        // would make one device of both phones. The sidecar names the device of each file, as the library knew it from the original folders.
+        var folder = P("copied");
+        var files = new Dictionary<string, string>();
+        for (var i = 0; i < 3; i++)
+        {
+            ExifJpeg.Write(Path.Combine(folder, $"ana{i}.jpg"), null, null, null, new DateTime(2026, 7, 14, 9 + 2 * i, 0, 30), i);
+            ExifJpeg.Write(Path.Combine(folder, $"ben{i}.jpg"), null, null, null, new DateTime(2026, 7, 14, 7 + 2 * i, 1, 0), i + 5);
+            files[$"ana{i}.jpg"] = "folder:/photos/ana";
+            files[$"ben{i}.jpg"] = "folder:/photos/ben";
+        }
+
+        DeviceClockSet.Save(folder, new[]
+        {
+            new DeviceClock("folder:/photos/ana", "ana", 0, 0, 0, true, "auto"),
+            new DeviceClock("folder:/photos/ben", "ben", 7200, 0, 0, false, "auto"),
+        }, files);
+        var request = new AutoRequest { MediaFolder = folder, Songs = Array.Empty<string>(), UseAi = false, CacheDir = P("cache"), Intro = "off" };
+        var project = (await AutoMontage.BuildWithReportAsync(request, null, null, CancellationToken.None)).Project;
+        var order = project.Films[0].Tracks.Visual.Select(c => Path.GetFileName(c.Source)).ToList();
+        Assert.Equal(new[] { "ana0.jpg", "ben0.jpg", "ana1.jpg", "ben1.jpg", "ana2.jpg", "ben2.jpg" }, order);
+        // the project keeps the device of each file for later edits (adding a photo, the excluded list)
+        Assert.Equal(6, project.DeviceFiles.Count);
+        Assert.Equal("folder:/photos/ben", new DeviceClockSet(project.Devices, project.DeviceFiles).KeyOf(Path.Combine(folder, "ben1.jpg")));
+    }
+
+    [Fact]
+    public void AnUnreadableFileFallsBackToItsFolder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var path = ExifJpeg.Write(P("locked", "a.jpg"), "Apple", "iPhone 14", null, new DateTime(2026, 1, 1));
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        try
+        {
+            if (Environment.UserName == "root")
+            {
+                return;
+            }
+
+            var d = MediaMetadata.ReadDevice(path);
+            Assert.True(d.FromFolder);
+        }
+        finally
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
     public async Task WithoutTheSidecarTheOrderIsTheFilesOrder()
     {
         var folder = P("plain");

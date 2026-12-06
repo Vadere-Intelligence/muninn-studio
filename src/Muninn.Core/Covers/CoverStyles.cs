@@ -615,8 +615,8 @@ public sealed class MapStyle : CoverStyle
             var right = i % 2 == 0;
             var tx = right ? q.X + (2f * c.U * 0.7f) : q.X - (2f * c.U * 0.7f);
             var align = right ? SKTextAlign.Left : SKTextAlign.Right;
-            canvas.DrawText(pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, halo2);
-            canvas.DrawText(pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, text);
+            CoverText.DrawText(canvas, pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, halo2);
+            CoverText.DrawText(canvas, pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, text);
         }
 
         canvas.Restore();

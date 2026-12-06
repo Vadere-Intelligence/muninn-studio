@@ -153,6 +153,11 @@ public sealed class CoversMethodsTests : IDisposable
         Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
         var noHero = await Call("covers.preview", new JsonObject { ["design"] = Node(design with { Hero = null }), ["format"] = "dvd-case" });
         Assert.NotNull(noHero["error"]);
+        // an export to a relative folder (it would land in the engine's working folder) or with an unknown style is refused, as the preview does
+        var relative = await Call("covers.export", new JsonObject { ["design"] = Node(design), ["outDir"] = "covers-out", ["formats"] = new JsonArray("dvd-case") });
+        Assert.Equal(-32602, relative["error"]!["code"]!.GetValue<int>());
+        var style = await Call("covers.export", new JsonObject { ["design"] = Node(design with { Style = "bogus" }), ["outDir"] = Path.Combine(Path.GetTempPath(), "never-written"), ["formats"] = new JsonArray("dvd-case") });
+        Assert.Equal(-32602, style["error"]!["code"]!.GetValue<int>());
     }
 
     [Fact]

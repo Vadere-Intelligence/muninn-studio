@@ -21,7 +21,13 @@ public static class ProjectSanitizer
 
     public static Project Sanitize(Project project)
     {
-        return project with { Films = project.Films.Select(SanitizeFilm).ToList() };
+        return project with
+        {
+            Films = project.Films.Select(SanitizeFilm).ToList(),
+            // a clock offset of centuries or a NaN drift (hand-edited file) would throw when a capture time is corrected
+            Devices = (project.Devices ?? new List<DeviceClock>()).Where(d => d is not null && !string.IsNullOrEmpty(d.Key)).Select(d => d.Sanitized()).ToList(),
+            DeviceFiles = (project.DeviceFiles ?? new List<DeviceFile>()).Where(f => f is not null && !string.IsNullOrEmpty(f.Path) && !string.IsNullOrEmpty(f.Key)).ToList(),
+        };
     }
 
     private static Film SanitizeFilm(Film film)

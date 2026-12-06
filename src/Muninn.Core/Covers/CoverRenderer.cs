@@ -73,6 +73,13 @@ public static class CoverRenderer
                     CoverPainter.Back(ctx, style.LightBack);
                     break;
                 default:
+                    if (panel.Mirrored)
+                    {
+                        // the second spine of the CD tray card reads the other way: the same spine turned half round, its bleed kept where it is
+                        canvas.RotateDegrees(180, (float)r.W / 2, (float)r.H / 2);
+                        ctx = Context(canvas, d, images, settings, panel.Role, (float)r.W, (float)r.H, new SKRect((float)r.W - outer.Right, (float)r.H - outer.Bottom, (float)r.W - outer.Left, (float)r.H - outer.Top), round: false, hole: 0);
+                    }
+
                     CoverPainter.Spine(ctx, style.SpineColour(ctx), style.SpineInk(ctx), ctx.Accent, panel.Mirrored);
                     break;
             }
