@@ -30,8 +30,11 @@ public static class IdleModels
         }
     }
 
-    /// <summary>Frees every registered model unused for at least <paramref name="idle"/> (zero: every model not in use right now). Returns how many were freed.</summary>
-    public static int ReleaseIdle(TimeSpan idle)
+    /// <summary>
+    /// Frees every registered model unused for at least <paramref name="idle"/> (zero: every model not in use right now), except <paramref name="keep"/>
+    /// (the model about to run, so it is not loaded again). Returns how many were freed.
+    /// </summary>
+    public static int ReleaseIdle(TimeSpan idle, IIdleReleasable? keep = null)
     {
         List<IIdleReleasable> alive;
         lock (Gate)
@@ -42,6 +45,11 @@ public static class IdleModels
         var freed = 0;
         foreach (var holder in alive)
         {
+            if (ReferenceEquals(holder, keep))
+            {
+                continue;
+            }
+
             try
             {
                 if (holder.ReleaseIfIdle(idle))

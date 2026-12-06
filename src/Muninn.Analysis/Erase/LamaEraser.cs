@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Imaging;
+using Muninn.Analysis.Runtime;
 using Muninn.Core.Looks;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
@@ -100,12 +101,19 @@ public sealed class LamaEraser : IPhotoEraser
                     var high = removals.FirstOrDefault(ErasePolicy.IsHigh);
                     IInpainter engine = _inpainter;
                     int index = 0, count = 1;
+                    var settings = new EraseSettings { GrowPixels = grow };
+                    RgbImage result;
                     if (high is not null && HighQualityAvailable)
                     {
-                        engine = (_diffusion ??= new SdInpainter()).Variant(high.Seed ?? 0, f => progress?.Invoke(Math.Min(1.0, (index + f) / count)));
+                        var diffusion = _diffusion ??= new SdInpainter();
+                        engine = diffusion.Variant(high.Seed ?? 0, f => progress?.Invoke(Math.Min(1.0, (index + f) / count)));
+                        result = FillWithRoom(diffusion, () => EraseEngine.Fill(image, mask, engine, settings, ct, (i, n) => { index = i; count = n; }));
+                    }
+                    else
+                    {
+                        result = EraseEngine.Fill(image, mask, engine, settings, ct, (i, n) => { index = i; count = n; });
                     }
 
-                    var result = EraseEngine.Fill(image, mask, engine, new EraseSettings { GrowPixels = grow }, ct, (i, n) => { index = i; count = n; });
                     SavePng(result, partial);
                 },
                 ct).ConfigureAwait(false);
@@ -120,6 +128,25 @@ public sealed class LamaEraser : IPhotoEraser
         }
 
         return PhotoNormalizer.ReadPngSize(output);
+    }
+
+    /// <summary>
+    /// Runs a fill with the diffusion engine, the biggest model Muninn has: the other interactive models that are idle (the selection, LaMa,
+    /// upscaling...) give their graphics memory back first, and when the card still runs out the fill is tried once more after freeing everything idle.
+    /// The diffusion model itself is kept between variants (it is never freed while it paints: see <see cref="IdleModels"/>).
+    /// </summary>
+    internal static RgbImage FillWithRoom(IIdleReleasable diffusion, Func<RgbImage> fill)
+    {
+        IdleModels.ReleaseIdle(TimeSpan.Zero, keep: diffusion);
+        try
+        {
+            return fill();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsGpuOutOfMemory(ex))
+        {
+            IdleModels.ReleaseIdle(TimeSpan.Zero);
+            return fill();
+        }
     }
 
     public static void SavePng(RgbImage image, string path)
