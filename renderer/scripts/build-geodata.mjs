@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One-shot build of the offline map data (Natural Earth + GeoNames) into renderer/geo/.
 // Usage: node scripts/build-geodata.mjs [--min-pop 30000]
-// No npm dependencies. Downloads are cached in ~/projects/photostory-tools/dl/naturalearth.
+// No npm dependencies. Downloads are cached in $MUNINN_TOOLS/dl/naturalearth (dev fallback ~/projects/photostory-tools).
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, '..', 'geo');
-const CACHE = join(homedir(), 'projects/photostory-tools/dl/naturalearth');
-const GEONAMES = join(homedir(), 'projects/photostory-tools/geonames/cities1000.txt');
+const CACHE = join(process.env.MUNINN_TOOLS || join(homedir(), "projects/photostory-tools"), "dl/naturalearth");
+const TOOLS = process.env.MUNINN_TOOLS || join(homedir(), "projects/photostory-tools");
+const GEONAMES = join(TOOLS, "geonames/cities1000.txt");
 const BASE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
 const FILES = [
   'ne_50m_land', 'ne_10m_land', 'ne_50m_lakes', 'ne_10m_lakes', 'ne_50m_admin_0_countries',

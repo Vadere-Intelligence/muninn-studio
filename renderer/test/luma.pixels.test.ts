@@ -9,7 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `luma-pixels-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `luma-pixels-${process.pid}`);
 const W = 320;
 const H = 180;
 

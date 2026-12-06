@@ -117,6 +117,16 @@ ffmpeg, tsMuxeR, whisper.cpp y las herramientas de Blu-ray vienen dentro del DMG
 
 Nada de esto va dentro de los instaladores. Muninn arranca y hace películas sin ninguno; la pantalla del primer arranque y los Ajustes dicen qué añade cada uno.
 
+**Dónde van las cosas.** Los modelos van en `<datos>/models` y los paquetes opcionales (voces, whisper.cpp, OpenBDAuth, GeoNames, el paquete de borrado en vídeo) en `<datos>/tools`, donde `<datos>` es:
+
+| Sistema | `<datos>` | Caché |
+|---|---|---|
+| Linux | `$XDG_DATA_HOME/muninn` (por defecto `~/.local/share/muninn`) | `$XDG_CACHE_HOME/muninn` (por defecto `~/.cache/muninn`) |
+| Windows | `%LOCALAPPDATA%\Muninn` | `%LOCALAPPDATA%\Muninn` |
+| macOS | `~/Library/Application Support/Muninn` | `~/Library/Caches/Muninn` |
+
+`MUNINN_MODELS` y `MUNINN_TOOLS` los sustituyen. Los scripts de instalación de `tools/` usan las mismas carpetas.
+
 **Modelos de IA.** Abre **Ajustes, Modelos de IA** (o **Descargar modelos de IA** en la pantalla del primer arranque) para descargarlos desde la propia aplicación: detección y reconocimiento de caras, detección de voz, búsqueda por palabras, cámara lenta con IA, borrar objetos en fotos y descripciones de fotos para sugerir títulos. Cada archivo se comprueba con su SHA-256, una descarga interrumpida continúa donde se quedó y los archivos van a la carpeta de modelos de la aplicación. Licencias: MIT y Apache-2.0, salvo el borrado de objetos de alta calidad (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2,1 GB), que es una descarga aparte con su licencia indicada. La lista completa: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
 
 Algunos modelos aún no se pueden descargar, porque los exportan los propios scripts de Muninn y nadie aloja el resultado: la puntuación y las etiquetas de las fotos (codificador de imagen CLIP y predictor estético), el modelo de ritmo, la ampliación, la restauración de caras, el coloreado y los estilos artísticos. Sin ellos la aplicación elige las fotos por fecha, usa una rejilla de ritmo fija y oculta esas herramientas. Para generarlos tú necesitas una copia del repositorio, `bash`, `curl` y [`uv`](https://docs.astral.sh/uv/) (Linux o macOS; en Windows, Git Bash no está probado):

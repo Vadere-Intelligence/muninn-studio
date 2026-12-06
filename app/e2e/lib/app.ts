@@ -3,7 +3,7 @@ import type { ElectronApplication, Locator, Page, TestInfo } from '@playwright/t
 import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { appDir, baseProject, cacheDir, runDir } from './env';
+import { appDir, baseProject, cacheDir, devToolsEnv, runDir } from './env';
 import { ensureMedia } from './media';
 import type { Media } from './media';
 
@@ -57,6 +57,7 @@ export class Muninn {
     mkdirSync(projectsDir, { recursive: true });
     mkdirSync(cacheDir(), { recursive: true });
     const env: Record<string, string> = {
+      ...devToolsEnv(),
       ...(process.env as Record<string, string>),
       MUNINN_USER_DATA: userData,
       MUNINN_APP_CACHE: cacheDir(),

@@ -28,16 +28,36 @@ Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/
 
 * Linux with `ffmpeg`/`ffprobe` (libx264, zscale/tonemap, sidechaincompress, loudnorm) and `heif-convert` (libheif) for HEIC.
 * .NET SDK 10.
-* Node.js 24+ and npm. If there is no system npm, use the local one:
+* Node.js 24+ and npm. If there is no system npm, put one on the PATH (the maintainer keeps a copy in his own tools folder, see below):
 
   ```bash
-  export PATH=$HOME/projects/photostory-tools/node/bin:$PATH
+  export PATH=/path/to/node/bin:$PATH
   ```
+
+## Tools, models and caches (where the app looks)
+
+Shipped code never mentions a developer folder. The defaults are per system (`PlatformPaths` in `Muninn.Core`, mirrored in `app/electron/platformPaths.ts` and `renderer/src/host/toolPath.ts`):
+
+| | data (`<data>`) | cache |
+|---|---|---|
+| Linux | `$XDG_DATA_HOME/muninn` (default `~/.local/share/muninn`) | `$XDG_CACHE_HOME/muninn` |
+| Windows | `%LOCALAPPDATA%\Muninn` (library and shaders stay in `%APPDATA%\Muninn`) | `%LOCALAPPDATA%\Muninn` |
+| macOS | `~/Library/Application Support/Muninn` | `~/Library/Caches/Muninn` |
+
+Models: `MUNINN_MODELS`, else `$MUNINN_TOOLS/models`, else `<data>/models` (an older `~/.local/share/photostory/models` is still read when the new one does not exist). Optional packs (piper, whisper, OpenBDAuth, GeoNames, `video-erase`, `cuda13-libs`): `MUNINN_TOOLS`, else `<data>/tools`. The setup scripts in `tools/` read the same variables and share `tools/paths.sh`; the in-app model downloader and the system check use `ModelLocator`, so they agree.
+
+**Developer machine.** The maintainer's own tools folder is `~/projects/photostory-tools`. Nothing in the shipped code falls back to it; point to it yourself:
+
+```bash
+export MUNINN_TOOLS=$HOME/projects/photostory-tools
+```
+
+`npm run app:dev` and the e2e runs (`app/scripts/devTools.mjs`, `app/e2e/lib/env.ts`) set `MUNINN_TOOLS` to that folder when it exists and the variable is not set. Run the .NET tests that need models (`tests/Muninn.Analysis.Tests`) with the variable exported. A test (`ShippedCodeHasNoDevPathTests`, `renderer/test/noDevPath.test.ts`) fails if shipped source mentions the folder.
 
 ## Install and build
 
 ```bash
-export PATH=$HOME/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
+export PATH=/path/to/node/bin:$PATH   # only if npm is not installed system-wide
 npm install            # installs Electron, esbuild, vitest, gl-transitions in the root workspace
 npm run build          # renderer bundle (renderer/dist) + dotnet build -c Release
 npm test               # vitest (renderer) + xUnit (core)
@@ -52,7 +72,7 @@ Muninn speaks British English and Spanish (Spain): the app follows the system la
 ## Desktop app
 
 ```bash
-export PATH=$HOME/projects/photostory-tools/node/bin:$PATH   # only if npm is not installed system-wide
+export PATH=/path/to/node/bin:$PATH   # only if npm is not installed system-wide
 ./muninn-app            # builds what is missing, then opens the app
 npm run app:dev         # development: Vite with hot reload + Electron
 npm run app:build       # renderer bundle, .NET server (Release) and the app
@@ -108,7 +128,7 @@ python3 scripts/make-fixtures.py fixtures            # optional test media
 * **Ken Burns toward faces.** The move aims at the centre of the analysis `focusRegion`; the faces (main faces plus room for hair and chin) must stay inside the window at both ends of the move, so they stay in frame the whole time. Zoom in, zoom out or pan, all measured in the renderer's layout space (cover or blurred-contain, see `FocusKenBurns`). When the faces fill the frame the photo stays still; for saliency regions without faces a still-too-big region falls back to the random move.
 * **Videos.** Each video enters at its best analysed segment (score; +0.20 when it overlaps speech and `--no-prefer-speech` is not given), widened to whole spoken phrases. The cut is the beat-grid cell, and the in-point is centred on the segment (speech: at its start). The original sound is kept (volume 1, the music ducks under it) for speech segments and muted otherwise.
 * **Chapters.** Several songs: one chapter per song, titled by content (dominant Spanish tags plus the date range from real capture dates; mtime-only dates are never used; fallback "Parte N"). A single song: the analysis' suggested chapters (day / place / theme), each placed where its first photo appears, at least 10 s apart (closer ones merge into the previous one); the first one always starts at 0.
-* **Opening slide.** The film starts with a slide of its own (not an overlay on the first photo): the first selected photo heavily blurred and darkened, the town large and the date smaller in Spanish ("Gijón" / "12–15 de agosto de 2025"), with a fade-in and then a random transition into the first clip. The town is the most frequent place of the selected media with GPS, found **offline** (GeoNames `cities1000`, CC-BY 4.0, installed by `tools/export-models/setup_models.sh` into `~/projects/photostory-tools/geonames`, or `MUNINN_GEONAMES`; photo coordinates never leave the machine). Without a clear majority: "A · B" for two towns, else the region. The date comes only from real capture dates (mtime is never shown). No place and no date: no slide. It lasts about 4.5 s and ends on a downbeat while the music already plays, so the cuts stay on the beat and the film still ends with the music; the first chapter still starts at 0. The slide is `films[].intro` in the project JSON (`enabled`, `place`, `date`, `duration`, `backdrop`, `transition`, `locked`): edit it by hand, and `"locked": true` keeps it when the director is re-run. If the GeoNames data is missing a one-line warning is printed and no town is shown.
+* **Opening slide.** The film starts with a slide of its own (not an overlay on the first photo): the first selected photo heavily blurred and darkened, the town large and the date smaller in Spanish ("Gijón" / "12–15 de agosto de 2025"), with a fade-in and then a random transition into the first clip. The town is the most frequent place of the selected media with GPS, found **offline** (GeoNames `cities1000`, CC-BY 4.0, installed by `tools/export-models/setup_models.sh` into `<tools>/geonames`, or `MUNINN_GEONAMES`; photo coordinates never leave the machine). Without a clear majority: "A · B" for two towns, else the region. The date comes only from real capture dates (mtime is never shown). No place and no date: no slide. It lasts about 4.5 s and ends on a downbeat while the music already plays, so the cuts stay on the beat and the film still ends with the music; the first chapter still starts at 0. The slide is `films[].intro` in the project JSON (`enabled`, `place`, `date`, `duration`, `backdrop`, `transition`, `locked`): edit it by hand, and `"locked": true` keeps it when the director is re-run. If the GeoNames data is missing a one-line warning is printed and no town is shown.
 * **Beats** come from the ONNX beat_this analysis (cached by audio hash in `<cache>/beats`); the fixed 100 BPM grid is only used with `--no-ai` or when the model is missing. `--beats` still overrides.
 * Everything is deterministic: same inputs + seed give an identical project JSON.
 
@@ -162,7 +182,7 @@ Every film of every project becomes a title. Steps: render the film (GPU rendere
 ./muninn disc-art film.project.json --template cine --case bd|dvd [--bleed] --out out/art                  # label.png/pdf, cover.png/pdf
 ```
 
-Templates: `cine`, `viaje`, `familia`, `boda`, `navidad`, `minimal`, `elegante`, `verano` (`MenuThemes`). `--animated` loops 16 s of the film (cross-faded so the join is invisible) or a slow zoom of the photo behind the main menu, encoded Blu-ray compliant with the menu texts baked in, plus the song as an AC-3 loop; OpenBDAuth plays both behind the button graphics (Blu-ray 1080 only: DVD and UHD menus stay still). DVD: ffmpeg MPEG-2 + AC-3, menu stills with spumux highlights, one dvdauthor titleset (play-all is a register, no film is stored twice); needs `dvdauthor` (`sudo pacman -S dvdauthor cdrtools`, or unpack the package into `photostory-tools/dl/dvdauthor`, or set `MUNINN_DVDAUTHOR_DIR`). The DVD is verified by `bluray/dvd_click.py` (libdvdnav through ctypes) and the AVCHD by ffprobe. Nothing here has been tested in a physical player.
+Templates: `cine`, `viaje`, `familia`, `boda`, `navidad`, `minimal`, `elegante`, `verano` (`MenuThemes`). `--animated` loops 16 s of the film (cross-faded so the join is invisible) or a slow zoom of the photo behind the main menu, encoded Blu-ray compliant with the menu texts baked in, plus the song as an AC-3 loop; OpenBDAuth plays both behind the button graphics (Blu-ray 1080 only: DVD and UHD menus stay still). DVD: ffmpeg MPEG-2 + AC-3, menu stills with spumux highlights, one dvdauthor titleset (play-all is a register, no film is stored twice); needs `dvdauthor` (`sudo pacman -S dvdauthor cdrtools`, or unpack the package into `<tools>/dl/dvdauthor`, or set `MUNINN_DVDAUTHOR_DIR`). The DVD is verified by `bluray/dvd_click.py` (libdvdnav through ctypes) and the AVCHD by ffprobe. Nothing here has been tested in a physical player.
 
 ### Ultra HD Blu-ray (4K)
 
@@ -173,7 +193,7 @@ Templates: `cine`, `viaje`, `familia`, `boda`, `navidad`, `minimal`, `elegante`,
 
 `--format uhd` renders at 3840x2160, encodes **HEVC Main 10 SDR (BT.709)** with x265 `--uhd-bd` (closed GOP of one second, VBV cap 60 Mbit/s) plus the same two AC-3 tracks, and authors an unencrypted UHD BDMV (BD-ROM version 3) with the same HDMV menus. The frame rate snaps to 23.976 / 24 / 25 / 29.97 / 50 / 59.94 progressive (no fake interlacing, no halving). The medium is the smallest of BD-25 / 50 / 66 / 100 that holds the streams; a warning is printed when the streams do not fit `--disc-size` or when a BD-R XL (66/100 GB) is needed. OpenBDAuth itself only writes version 2 / H.264; `bluray/openbdauth/uhd_patch.py` converts its menu files at run time and checks the result (versions, ffprobe of every clip). **Default stays `bd`**: the UHD menus pass the simulator, libbluray and mpv but have not been seen on a real player. Speeds on this machine: render ~21 fps, x265 `medium` ~7 fps. Details, limits and sources: `bluray/UHD.md` (Spanish). Python tests of the converters: `python3 bluray/test_uhd_patch.py`.
 
-* **OpenBDAuth** is driven through its own JSON project (`bdauthmax-disc-graph`, schema 2, version 1.40.1 pinned: other versions give a warning). `muninn disc` applies the one-word `--demux` patch to the local OpenBDAuth copy (idempotent) so the tsMuxeR fork 4.0.0 accepts its menu clips. Tools are found through `MUNINN_TOOLS` (default `~/projects/photostory-tools`: `OpenBDAuth/`, `obda-venv-lite/bin/python` with Pillow only, `tsMuxer/bin/tsMuxeR`) or `--obda`, `--python`, `--tsmuxer`. Its temporary files go to the work folder (not `/tmp`).
+* **OpenBDAuth** is driven through its own JSON project (`bdauthmax-disc-graph`, schema 2, version 1.40.1 pinned: other versions give a warning). `muninn disc` applies the one-word `--demux` patch to the local OpenBDAuth copy (idempotent) so the tsMuxeR fork 4.0.0 accepts its menu clips. Tools are found through `MUNINN_TOOLS` (default `<data>/tools`: `OpenBDAuth/`, `obda-venv-lite/bin/python` with Pillow only, `tsMuxer/bin/tsMuxeR`) or `--obda`, `--python`, `--tsmuxer`. Its temporary files go to the work folder (not `/tmp`).
 * **Reuse.** Encoded streams live in `--work` (default `disc-work` next to the ISO) under a key made of the film, the output settings and the media files (size and time); the next run reuses them (`--rebuild` forces, `--clean-work` deletes). Menu font: Noto Sans (`--font` or `MUNINN_FONT`).
 * Nothing is verified on real hardware yet: see `bluray/EVALUATION.md`.
 
@@ -215,7 +235,7 @@ Artistic style (lot 6g): the Look editor of a photo has an "Estilo artístico" s
 
 ```bash
 tools/export-models/setup_models.sh            # now also fetches the CLIP text encoder (search by content)
-python -m venv ~/projects/photostory-tools/stitch-env && ~/projects/photostory-tools/stitch-env/bin/pip install opencv-python-headless   # panoramas
+python -m venv "$MUNINN_TOOLS/stitch-env" && "$MUNINN_TOOLS/stitch-env/bin/pip" install opencv-python-headless   # panoramas
 node app/scripts/verify-lot6f-export.mjs       # real 8K / HDR10 / canvas exports checked with ffprobe
 node app/scripts/review-lot6f.mjs              # UI pass with screenshots (needs the RAW and panorama samples of out/lot6f)
 ```
@@ -228,7 +248,7 @@ Muninn is measured with 5,000-photo libraries and 2-hour films: see [docs/PERFOR
 
 ## Naming note
 
-The project was called Photostory before. The old `PHOTOSTORY_*` environment variables still work as a fallback for the `MUNINN_*` ones. The cache and data folders keep their old names so existing caches are reused: `~/.cache/photostory/analysis`, `~/.local/share/photostory/` (models, CUDA libs, GeoNames), and the external `~/projects/photostory-tools` / `photostory-media` folders.
+The project was called Photostory before. The old `PHOTOSTORY_*` environment variables still work as a fallback for the `MUNINN_*` ones. Some cache and data folders keep their old names so existing caches are reused: `~/.cache/photostory/analysis` and, as a fallback when the new folder does not exist, `~/.local/share/photostory/` (models, CUDA libs, GeoNames). `photostory-media` and `photostory-tools` are the maintainer's own folders and are only used by dev scripts, through `MUNINN_TOOLS`.
 
 ## Licence
 

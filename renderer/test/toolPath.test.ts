@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locateTool, resolveTool, toolEnvName, type ToolEnv } from '../src/host/toolPath.js';
+import { defaultToolsRoot, locateTool, resolveTool, toolEnvName, type ToolEnv } from '../src/host/toolPath.js';
 
 const env = (platform: NodeJS.Platform, vars: Record<string, string>, files: string[], home = platform === 'win32' ? 'C:\\Users\\ana' : '/home/ana'): ToolEnv => ({
   platform,
@@ -40,8 +40,15 @@ describe('the exporter finds ffmpeg like the server does (ToolLocator)', () => {
     expect(locateTool('ffmpeg', env('darwin', { MUNINN_BIN: bin, PATH: '/usr/bin:/bin' }, [`${bin}/ffmpeg`]))).toBe(`${bin}/ffmpeg`);
   });
 
-  it('falls back to the default tools folder in the home', () => {
-    expect(locateTool('ffmpeg', env('linux', { PATH: '' }, ['/home/ana/projects/photostory-tools/ffmpeg']))).toBe('/home/ana/projects/photostory-tools/ffmpeg');
+  it('falls back to the tools folder of the app data', () => {
+    expect(locateTool('ffmpeg', env('linux', { PATH: '' }, ['/home/ana/.local/share/muninn/tools/ffmpeg']))).toBe('/home/ana/.local/share/muninn/tools/ffmpeg');
+    expect(locateTool('ffmpeg', env('linux', { PATH: '', XDG_DATA_HOME: '/data' }, ['/data/muninn/tools/bin/ffmpeg']))).toBe('/data/muninn/tools/bin/ffmpeg');
+    expect(defaultToolsRoot(env('win32', { LOCALAPPDATA: 'C:\\L' }, []))).toBe('C:\\L\\Muninn\\tools');
+    expect(defaultToolsRoot(env('darwin', {}, [], '/Users/ana'))).toBe('/Users/ana/Library/Application Support/Muninn/tools');
+  });
+
+  it('does not use the developer layout any more', () => {
+    expect(locateTool('ffmpeg', env('linux', { PATH: '' }, ['/home/ana/projects/photostory-tools/ffmpeg']))).toBeNull();
   });
 
   it('keeps a path and returns the bare name when nothing is found', () => {

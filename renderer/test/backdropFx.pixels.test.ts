@@ -11,7 +11,7 @@ import { encodeMaskRaster } from '../src/develop.js';
 import type { Look } from '../src/look.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `backdrop-fx-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `backdrop-fx-${process.pid}`);
 const SW = 256;
 const SH = 144;
 const W = 192;

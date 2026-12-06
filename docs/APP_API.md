@@ -230,7 +230,7 @@ Methods:
 | `audio.export` | `{ project, out, format?, loudness? }` (`wav`, `mp3`, `flac`; `file`, `online`, `disc`) | `{ path, seconds, bytes }`; the same mix and two-pass loudness as the film |
 
 * The mic is the only permission the app grants (audio only). The UI records with `MediaRecorder`, hands the bytes to the main process (`saveRecording`, written to `<cache>/recordings`) and calls `audio.fromRecording`.
-* Optional parts live in `MUNINN_TOOLS` (default `~/projects/photostory-tools`): `piper/` (Piper 2023.11.14-2 and the `es_ES` voices), `whisper/` (`whisper-cli` and `ggml-*.bin`), `models/rnnoise-bd.rnnn` (neural noise reduction; without it `afftdn` is used), `library/` (`manifest.json` and the files). `tools/setup-audio.sh` and `tools/setup-audio-library.sh` install them. `system.check` lists them as optional items.
+* Optional parts live in `MUNINN_TOOLS` (default `<data>/tools`, see `docs/DEVELOPMENT.md`): `piper/` (Piper 2023.11.14-2 and the `es_ES` voices), `whisper/` (`whisper-cli` and `ggml-*.bin`), `models/rnnoise-bd.rnnn` (neural noise reduction; without it `afftdn` is used), `library/` (`manifest.json` and the files). `tools/setup-audio.sh` and `tools/setup-audio-library.sh` install them. `system.check` lists them as optional items.
 * CLI: `muninn say "text" --out voz.wav`, `muninn voiceover project.json --text "..." --at 12.5 [--clear-voice]`, `muninn subtitles project.json [--srt f.srt] [--write] [--burn] [--highlight]`, `muninn audio project.json --out mix.mp3 [--loudness online]`.
 
 ## Discs, menus and output extras (lot 5)

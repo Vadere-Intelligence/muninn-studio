@@ -78,7 +78,7 @@ public sealed class ReverseGeocoder
 
     public int Count => _grid.Values.Sum(l => l.Count);
 
-    /// <summary>Folder with the GeoNames files: <c>MUNINN_GEONAMES</c>, <c>$MUNINN_TOOLS/geonames</c>, or <c>~/projects/photostory-tools/geonames</c>.</summary>
+    /// <summary>Folder with the GeoNames files: <c>MUNINN_GEONAMES</c>, <c>$MUNINN_TOOLS/geonames</c>, or <c>&lt;tools&gt;/geonames</c>.</summary>
     public static string DataDirectory()
     {
         var env = (Environment.GetEnvironmentVariable(DirectoryEnv) ?? Environment.GetEnvironmentVariable(DirectoryEnv.Replace("MUNINN_", "PHOTOSTORY_")));
@@ -94,12 +94,9 @@ public sealed class ReverseGeocoder
         }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var candidates = new[]
-        {
-            Path.Combine(home, ".local", "share", "photostory", "geonames"),
-            Path.Combine(home, "projects", "photostory-tools", "geonames"),
-        };
-        return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
+        var older = Path.Combine(home, ".local", "share", "photostory", "geonames");
+        var current = Path.Combine(Muninn.Core.Platforms.PlatformPaths.ToolsRoot(), "geonames");
+        return !Directory.Exists(current) && Directory.Exists(older) ? older : current;
     }
 
     /// <summary>Loads the dump from <paramref name="directory"/> (default: <see cref="DataDirectory"/>). Null when cities1000.txt is missing.</summary>

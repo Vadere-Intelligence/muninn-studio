@@ -16,7 +16,7 @@ Muninn is GPL-3.0-or-later and the rest of its pipeline is permissive, so ProPai
 
 Order: `setup.sh` (ProPainter and SAM 2, the base), then optionally `setup_minimax.sh` (the MiniMax-Remover weights; it runs `setup_scene.sh`) or `setup_scene.sh` alone (people and camera analysis, permissive licences only).
 
-`tools/video-erase/setup.sh` (Linux first; `MUNINN_TOOLS` picks the folder, default `~/projects/photostory-tools`; about 3 GB):
+`tools/video-erase/setup.sh` (Linux first; `MUNINN_TOOLS` picks the folder, default the `tools` folder of the app data, see `docs/DEVELOPMENT.md`; about 3 GB):
 
 1. unpacks ProPainter at the pinned commit `326782529a63d997cab80ab21439b92ed422b3d3` into `<tools>/video-erase/src`;
 2. creates `<tools>/video-erase/env` (uses `uv` when present, else `python3 -m venv`; Python 3.10 to 3.12) with PyTorch 2.5.1 / torchvision 0.20.1, the CUDA 12.4 wheels when `nvidia-smi` sees a GPU and the CPU wheels otherwise, plus the small dependencies;

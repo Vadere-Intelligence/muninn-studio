@@ -1,6 +1,6 @@
 // Finds the external programs the exporter starts (ffmpeg, ffprobe). Mirrors Muninn.Core/Platforms/ToolLocator so the exporter uses the same
 // binary as the server: 1. MUNINN_<NAME> when it points at a file; 2. the bundled folder MUNINN_BIN (the installers carry ffmpeg there);
-// 3. MUNINN_TOOLS (or PHOTOSTORY_TOOLS, default ~/projects/photostory-tools): bin/<name>, then <name>; 4. PATH. `.exe` is added on Windows.
+// 3. MUNINN_TOOLS (or PHOTOSTORY_TOOLS, default the `tools` folder of the app data, see defaultToolsRoot): bin/<name>, then <name>; 4. PATH. `.exe` is added on Windows.
 // When nothing is found the bare name comes back, so starting the process fails with the error it always had.
 import { statSync } from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,18 @@ export interface ToolEnv {
 /** The variable that overrides a tool: `whisper-cli` gives `MUNINN_WHISPER_CLI`. */
 export function toolEnvName(tool: string): string {
   return 'MUNINN_' + tool.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
+}
+
+/** `<data>/tools` like PlatformPaths.ToolsRoot: Linux `$XDG_DATA_HOME/muninn`, Windows `%LOCALAPPDATA%\\Muninn`, macOS `~/Library/Application Support/Muninn`. */
+export function defaultToolsRoot(e: ToolEnv): string {
+  const nonEmpty = (v: string | undefined): string | undefined => (v && v.trim() ? v : undefined);
+  if (e.platform === 'win32') {
+    return path.win32.join(nonEmpty(e.env.LOCALAPPDATA) ?? path.win32.join(e.home, 'AppData', 'Local'), 'Muninn', 'tools');
+  }
+  if (e.platform === 'darwin') {
+    return path.posix.join(e.home, 'Library', 'Application Support', 'Muninn', 'tools');
+  }
+  return path.posix.join(nonEmpty(e.env.XDG_DATA_HOME) ?? path.posix.join(e.home, '.local', 'share'), 'muninn', 'tools');
 }
 
 /** Full path of the tool, or null when it is in none of the places above. */
@@ -39,7 +51,7 @@ export function locateTool(name: string, e: ToolEnv): string | null {
   if (bundled) {
     return bundled;
   }
-  const root = value('MUNINN_TOOLS') ?? value('PHOTOSTORY_TOOLS') ?? p.join(e.home, 'projects', 'photostory-tools');
+  const root = value('MUNINN_TOOLS') ?? value('PHOTOSTORY_TOOLS') ?? defaultToolsRoot(e);
   const inTools = candidate(p.join(root, 'bin')) ?? candidate(root);
   if (inTools) {
     return inTools;

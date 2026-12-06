@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MOTION_SUFFIX, motionStillClip, motionVideoClip, sceneIdOf, type PlanClip } from '../src/plan.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `motion-pixels-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `motion-pixels-${process.pid}`);
 const W = 320;
 const H = 180;
 const run = promisify(execFile);

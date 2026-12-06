@@ -1,7 +1,7 @@
 # Models used by Muninn.Analysis
 
 All models run through ONNX Runtime from .NET. Python is used only once, to export them (isolated `uv` environment, CPU torch).
-Files live in `$MUNINN_MODELS` (default `~/.local/share/photostory/models`, dev machine: `~/projects/photostory-tools/models`).
+Files live in `$MUNINN_MODELS` (default `<data>/models`: Linux `~/.local/share/muninn/models`, macOS `~/Library/Application Support/Muninn/models`, Windows `%LOCALAPPDATA%\Muninn\models`; with `MUNINN_TOOLS` set, `$MUNINN_TOOLS/models`).
 Reproduce everything with `tools/export-models/setup_models.sh [TOOLS_DIR]`. Hashes below were taken on 01/12/2026.
 
 | File | What | Source | Licence | Size | SHA256 |

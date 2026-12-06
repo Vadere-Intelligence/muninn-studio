@@ -7,7 +7,7 @@ namespace Muninn.Core.Platforms;
 /// Finds external executables (ffmpeg, ffprobe, tsMuxeR, xorriso, piper, whisper-cli, nvidia-smi...). Order:
 /// 1. the explicit variable <c>MUNINN_&lt;NAME&gt;</c> (<c>MUNINN_FFMPEG</c>, <c>MUNINN_WHISPER_CLI</c>) when it points at a file;
 /// 2. the bundled folder <c>MUNINN_BIN</c> (Electron passes <c>&lt;resources&gt;/bin/&lt;os&gt;-&lt;arch&gt;</c>);
-/// 3. <c>MUNINN_TOOLS</c> (or <c>PHOTOSTORY_TOOLS</c>, default <c>~/projects/photostory-tools</c>): <c>bin/&lt;name&gt;</c>, then <c>&lt;name&gt;</c>;
+/// 3. <c>MUNINN_TOOLS</c> (or <c>PHOTOSTORY_TOOLS</c>, default the <c>tools</c> folder of the app data, see <see cref="PlatformPaths.ToolsRoot()"/>): <c>bin/&lt;name&gt;</c>, then <c>&lt;name&gt;</c>;
 /// 4. <c>PATH</c>.
 /// <c>.exe</c> is added on Windows. When nothing is found the bare name comes back, so the failure of starting the process is the one it always was.
 /// </summary>
@@ -95,7 +95,7 @@ public sealed class ToolLocator
             return bundled;
         }
 
-        var root = Env("MUNINN_TOOLS") ?? Env("PHOTOSTORY_TOOLS") ?? Path.Combine(_home, "projects", "photostory-tools");
+        var root = PlatformPaths.ToolsRoot(_os, _env, _home);
         var inTools = Candidate(Path.Combine(root, "bin"), file) ?? Candidate(root, file);
         if (inTools is not null)
         {

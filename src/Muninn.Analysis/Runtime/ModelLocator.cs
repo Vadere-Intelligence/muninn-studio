@@ -35,21 +35,11 @@ public static class ModelLocator
             return Path.Combine(tools, "models");
         }
 
+        // Older installs keep the models where they were downloaded; new ones go to <data>/models.
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var candidates = new[]
-        {
-            Path.Combine(home, ".local", "share", "photostory", "models"),
-            Path.Combine(home, "projects", "photostory-tools", "models"),
-        };
-        foreach (var c in candidates)
-        {
-            if (Directory.Exists(c))
-            {
-                return c;
-            }
-        }
-
-        return candidates[0];
+        var older = Path.Combine(home, ".local", "share", "photostory", "models");
+        var current = Muninn.Core.Platforms.PlatformPaths.DefaultModelsDirectory(Muninn.Core.Platforms.Platform.Current, Environment.GetEnvironmentVariable, home);
+        return !Directory.Exists(current) && Directory.Exists(older) ? older : current;
     }
 
     public static string Model(string fileName)
@@ -81,8 +71,8 @@ public static class ModelLocator
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var roots = new[]
         {
+            Path.Combine(Muninn.Core.Platforms.PlatformPaths.ToolsRoot(), "cuda13-libs"),
             Path.Combine(home, ".local", "share", "photostory", "cuda13-libs"),
-            Path.Combine(home, "projects", "photostory-tools", "cuda13-libs"),
         };
         foreach (var r in roots)
         {

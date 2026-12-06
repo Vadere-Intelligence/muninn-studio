@@ -7,7 +7,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work');
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work');
 mkdirSync(work, { recursive: true });
 const bundle = path.join(work, `fx-${process.pid}.mjs`);
 await build({ entryPoints: [path.join(here, '..', 'src', 'effects.ts')], outfile: bundle, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });

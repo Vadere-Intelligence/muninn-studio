@@ -44,7 +44,8 @@ public static class AudioFx
             dirs.Add(env);
         }
 
-        dirs.Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "photostory-tools", "models"));
+        dirs.Add(System.IO.Path.Combine(Muninn.Core.Platforms.PlatformPaths.ToolsRoot(), "models"));
+        dirs.Add(Muninn.Core.Platforms.PlatformPaths.DefaultModelsDirectory(Muninn.Core.Platforms.Platform.Current, Environment.GetEnvironmentVariable, Muninn.Core.Platforms.PlatformPaths.Home));
         foreach (var dir in dirs)
         {
             var path = System.IO.Path.Combine(dir, "rnnoise-bd.rnnn");

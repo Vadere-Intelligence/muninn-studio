@@ -26,7 +26,7 @@ if (!photoA || !photoB || !out || !namesArg) {
   process.exit(2);
 }
 const names = namesArg.split(',');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `transheet-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `transheet-${process.pid}`);
 mkdirSync(work, { recursive: true });
 const prep = (src, name) => {
   const png = path.join(work, name);

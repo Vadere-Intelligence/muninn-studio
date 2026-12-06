@@ -5,13 +5,7 @@ public static class AudioTools
 {
     public static string Root()
     {
-        var root = Environment.GetEnvironmentVariable("MUNINN_TOOLS") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TOOLS");
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "photostory-tools");
-        }
-
-        return root;
+        return Muninn.Core.Platforms.PlatformPaths.ToolsRoot();
     }
 
     public static string PiperDirectory()

@@ -4,8 +4,9 @@
 # (zoom, rotation, perspective) with a homography from SIFT + RANSAC (OpenCV, Apache-2.0). Everything here is permissively licensed; nothing is bundled with Muninn, this script
 # downloads the weights on the user's machine into $MUNINN_TOOLS/video-erase/models/rtdetr. Run tools/video-erase/setup.sh first. About 170 MB. Idempotent, no root.
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/paths.sh"
 
-ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/video-erase"
+ROOT="$(muninn_tools_dir)/video-erase"
 PY="$ROOT/env/bin/python"
 [ -x "$PY" ] || { echo "Run tools/video-erase/setup.sh first."; exit 1; }
 REVISION="df939e661d8c52e80608d1ec566561aabd25a4e7"          # huggingface.co/PekingU/rtdetr_r50vd (Apache-2.0)

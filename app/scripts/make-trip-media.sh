@@ -2,7 +2,7 @@
 set -e
 # Builds a 16-photo trip (Gijón, Oviedo, León, Madrid, Valencia, Barcelona) with GPS and dates written in EXIF from ~/projects/photostory-media/photos, to review the travel map.
 # Usage: bash app/scripts/make-trip-media.sh [folder]   (needs exiv2)
-dest=${1:-$HOME/projects/photostory-tools/work/trip}
+dest=${1:-${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/work/trip}
 mkdir -p $dest; rm -f $dest/*.jpg
 places=("43.5322 -5.6611 2026:08:10" "43.5322 -5.6611 2026:08:10" "43.5410 -5.6700 2026:08:10" "43.3603 -5.8448 2026:08:11" "43.3603 -5.8448 2026:08:11" "42.5987 -5.5671 2026:08:12" "42.5987 -5.5671 2026:08:12" "40.4168 -3.7038 2026:08:13" "40.4168 -3.7038 2026:08:13" "40.4530 -3.6883 2026:08:14" "39.4699 -0.3763 2026:08:15" "39.4699 -0.3763 2026:08:15" "41.3874 2.1686 2026:08:17" "41.3874 2.1686 2026:08:17" "41.4036 2.1744 2026:08:18" "41.3851 2.1734 2026:08:18")
 i=0

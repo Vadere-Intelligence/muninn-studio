@@ -47,6 +47,32 @@ public static class PlatformPaths
         }
     }
 
+    /// <summary>
+    /// Root of the big downloads (models, optional packs). Linux and macOS use <see cref="DataRoot(OsKind, Func{string, string?}, string)"/>;
+    /// Windows uses <c>%LOCALAPPDATA%\Muninn</c> so gigabytes of models do not roam with the profile.
+    /// </summary>
+    public static string LocalDataRoot(OsKind os, Func<string, string?> env, string home)
+    {
+        return os == OsKind.Windows ? CacheRoot(os, env, home) : DataRoot(os, env, home);
+    }
+
+    /// <summary>The folder of the optional packs (piper, whisper, OpenBDAuth, GeoNames...): <c>MUNINN_TOOLS</c> (or <c>PHOTOSTORY_TOOLS</c>), else <c>&lt;data&gt;/tools</c>.</summary>
+    public static string ToolsRoot()
+    {
+        return ToolsRoot(Platform.Current, Env, Home);
+    }
+
+    public static string ToolsRoot(OsKind os, Func<string, string?> env, string home)
+    {
+        return NonEmpty(env("MUNINN_TOOLS")) ?? NonEmpty(env("PHOTOSTORY_TOOLS")) ?? Path.Combine(LocalDataRoot(os, env, home), "tools");
+    }
+
+    /// <summary>The models folder: <c>MUNINN_MODELS</c> (or <c>PHOTOSTORY_MODELS</c>), else <c>&lt;data&gt;/models</c>. The caller decides what else counts (<c>MUNINN_TOOLS/models</c>, older folders).</summary>
+    public static string DefaultModelsDirectory(OsKind os, Func<string, string?> env, string home)
+    {
+        return NonEmpty(env("MUNINN_MODELS")) ?? NonEmpty(env("PHOTOSTORY_MODELS")) ?? Path.Combine(LocalDataRoot(os, env, home), "models");
+    }
+
     /// <summary>The server's app cache: <c>MUNINN_APP_CACHE</c>, else <c>CacheRoot/app</c>.</summary>
     public static string AppCache()
     {

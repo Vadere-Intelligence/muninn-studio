@@ -12,7 +12,7 @@ import { gradeColor, resolveLook, type Look } from '../src/look.js';
 import { encodeMaskRaster } from '../src/develop.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `develop-pixels-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `develop-pixels-${process.pid}`);
 const W = 96;
 const H = 54;
 let SRC: [number, number, number] = [180, 120, 60];

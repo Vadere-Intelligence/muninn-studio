@@ -21,7 +21,7 @@ const want = (name) => only.length === 0 || only.includes(name);
 const media = path.join(os.homedir(), 'projects/photostory-media');
 const songs = readdirSync(path.join(media, 'music')).filter((f) => f.endsWith('.mp3')).sort().map((f) => path.join(media, 'music', f));
 const base = path.join(os.homedir(), '.cache', 'muninn-lot6c');
-const trip = path.join(os.homedir(), 'projects/photostory-tools/work/trip6c');
+const trip = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work/trip6c');
 mkdirSync(base, { recursive: true });
 mkdirSync(outDir, { recursive: true });
 

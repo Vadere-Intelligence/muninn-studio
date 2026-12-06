@@ -117,6 +117,16 @@ ffmpeg, tsMuxeR, whisper.cpp and the Blu-ray authoring tools are inside the DMG.
 
 None of these are inside the installers. Muninn starts and makes films without any of them; the first-run screen and Settings say what each one adds.
 
+**Where things go.** Models live in `<data>/models` and the optional packs (voices, whisper.cpp, OpenBDAuth, GeoNames, the video-removal pack) in `<data>/tools`, where `<data>` is:
+
+| System | `<data>` | Cache |
+|---|---|---|
+| Linux | `$XDG_DATA_HOME/muninn` (default `~/.local/share/muninn`) | `$XDG_CACHE_HOME/muninn` (default `~/.cache/muninn`) |
+| Windows | `%LOCALAPPDATA%\Muninn` | `%LOCALAPPDATA%\Muninn` |
+| macOS | `~/Library/Application Support/Muninn` | `~/Library/Caches/Muninn` |
+
+`MUNINN_MODELS` and `MUNINN_TOOLS` override them. The setup scripts under `tools/` use the same folders.
+
 **AI models.** Open **Settings, AI models** (or **Download AI models** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
 
 Some models are not downloadable yet, because they are exported by Muninn's own scripts and nobody hosts the result: photo scoring and tags (CLIP image encoder and aesthetic predictor), the beat model, upscaling, face restoration, colourising and the art styles. Without them the app picks photos in date order, uses a fixed beat grid and hides those tools. To build them yourself you need a clone of the repository, `bash`, `curl` and [`uv`](https://docs.astral.sh/uv/) (Linux or macOS; on Windows, Git Bash is untested):

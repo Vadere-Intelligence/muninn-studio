@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,3 +29,16 @@ export const mediaDir = path.join(e2eRoot, '_media');
 export const cacheDir = (): string => path.join(runDir(), '_cache');
 /** Project written by the "create" spec; the other specs open a copy of it. */
 export const baseProject = (): string => path.join(runDir(), '_base', 'base.muninn.json');
+
+/**
+ * Developer convenience, never shipped: without MUNINN_TOOLS the e2e runs use the developer's own tools folder (models, piper, whisper...) when it exists.
+ * Set MUNINN_TOOLS yourself to use another one.
+ */
+export function devToolsEnv(): Record<string, string> {
+  const own = process.env.MUNINN_TOOLS;
+  if (own && own.trim()) {
+    return {};
+  }
+  const folder = path.join(home, 'projects', 'photostory-tools');
+  return existsSync(folder) ? { MUNINN_TOOLS: folder } : {};
+}

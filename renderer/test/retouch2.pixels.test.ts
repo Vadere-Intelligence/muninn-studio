@@ -12,7 +12,7 @@ import { geometryFit, resolveGeometry, warpToOutput } from '../src/geometry.js';
 import type { Look } from '../src/look.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `retouch2-pixels-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `retouch2-pixels-${process.pid}`);
 const W = 240;
 const H = 160;
 

@@ -101,4 +101,64 @@ public class PlatformTests
         Assert.Equal("MUNINN_WHISPER_CLI", ToolLocator.EnvName("whisper-cli"));
         Assert.Equal("MUNINN_DVD_RW_MEDIAINFO", ToolLocator.EnvName("dvd+rw-mediainfo"));
     }
+
+    [Fact]
+    public void ToolsAndModelsGoToTheAppDataFolderOfEachSystem()
+    {
+        Assert.Equal(Path.Combine("/h", ".local", "share", "muninn", "tools"), PlatformPaths.ToolsRoot(OsKind.Linux, Env(), "/h"));
+        Assert.Equal(Path.Combine("/d", "muninn", "models"), PlatformPaths.DefaultModelsDirectory(OsKind.Linux, Env(("XDG_DATA_HOME", "/d")), "/h"));
+        Assert.Equal(Path.Combine("/h", "Library", "Application Support", "Muninn", "tools"), PlatformPaths.ToolsRoot(OsKind.MacOS, Env(), "/h"));
+        Assert.Equal(Path.Combine("/h", "Library", "Application Support", "Muninn", "models"), PlatformPaths.DefaultModelsDirectory(OsKind.MacOS, Env(), "/h"));
+        Assert.Equal(Path.Combine("L", "Muninn", "tools"), PlatformPaths.ToolsRoot(OsKind.Windows, Env(("LOCALAPPDATA", "L")), "C:/u"));
+        Assert.Equal(Path.Combine("L", "Muninn", "models"), PlatformPaths.DefaultModelsDirectory(OsKind.Windows, Env(("LOCALAPPDATA", "L")), "C:/u"));
+    }
+
+    [Fact]
+    public void TheEnvironmentOverridesWin()
+    {
+        Assert.Equal("/t", PlatformPaths.ToolsRoot(OsKind.Linux, Env(("MUNINN_TOOLS", "/t"), ("PHOTOSTORY_TOOLS", "/old")), "/h"));
+        Assert.Equal("/old", PlatformPaths.ToolsRoot(OsKind.Linux, Env(("PHOTOSTORY_TOOLS", "/old")), "/h"));
+        Assert.Equal("/m", PlatformPaths.DefaultModelsDirectory(OsKind.Linux, Env(("MUNINN_MODELS", "/m")), "/h"));
+    }
+
+    [Fact]
+    public void TheToolLocatorLooksInTheAppToolsFolderAndNotInADeveloperFolder()
+    {
+        var own = Path.Combine("/h", ".local", "share", "muninn", "tools", "bin", "ffmpeg");
+        var dev = Path.Combine("/h", "projects", "photostory-tools", "bin", "ffmpeg");
+        Assert.Equal(own, new ToolLocator(OsKind.Linux, Env(("PATH", "")), p => p == own, "/h").TryLocate("ffmpeg"));
+        Assert.Null(new ToolLocator(OsKind.Linux, Env(("PATH", "")), p => p == dev, "/h").TryLocate("ffmpeg"));
+    }
+
+    [Fact]
+    public void ShippedSourceNeverNamesTheDeveloperToolsFolder()
+    {
+        var root = Muninn.Core.Pipeline.RendererLocator.FindRepoRoot();
+        var folders = new[] { "src", Path.Combine("app", "src"), Path.Combine("app", "electron"), Path.Combine("app", "shared"), Path.Combine("renderer", "src") };
+        var found = new List<string>();
+        foreach (var folder in folders)
+        {
+            var dir = Path.Combine(root, folder);
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                var sep = Path.DirectorySeparatorChar;
+                if (file.Contains($"{sep}bin{sep}") || file.Contains($"{sep}obj{sep}") || file.Contains($"{sep}node_modules{sep}"))
+                {
+                    continue;
+                }
+
+                if (File.ReadAllText(file).Contains("photostory-tools", StringComparison.Ordinal))
+                {
+                    found.Add(Path.GetRelativePath(root, file));
+                }
+            }
+        }
+
+        Assert.True(found.Count == 0, "These shipped files name the developer's tools folder: " + string.Join(", ", found));
+    }
 }

@@ -32,11 +32,7 @@ public sealed class OpenBdAuthTools
     /// <summary>Where the Blu-ray tools are. <paramref name="format"/> decides what must be there: everything for Blu-ray and UHD, only tsMuxeR for AVCHD, nothing for DVD.</summary>
     public static OpenBdAuthTools Locate(string? openBdAuth = null, string? python = null, string? tsMuxerDir = null, DiscFormat format = DiscFormat.Bd)
     {
-        var root = (Environment.GetEnvironmentVariable("MUNINN_TOOLS") ?? Environment.GetEnvironmentVariable("PHOTOSTORY_TOOLS"));
-        if (string.IsNullOrEmpty(root))
-        {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "photostory-tools");
-        }
+        var root = Muninn.Core.Platforms.PlatformPaths.ToolsRoot();
 
         var repo = Pipeline.RepoRoot();
         // Packaged app: the installer bundles OpenBDAuth, its Python (relocatable CPython with Pillow) and tsMuxeR in the bin folder the app passes as MUNINN_BIN (<resources>/bin/<os>-<arch>).

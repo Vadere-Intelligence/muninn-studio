@@ -14,7 +14,7 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
 {
     public static string InstallHint => Loc.T("disc.dvd.installHint");
 
-    /// <summary>PATH, then $MUNINN_DVDAUTHOR_DIR, then the unpacked package next to the other tools (<c>photostory-tools/dl/dvdauthor/usr/bin</c>).</summary>
+    /// <summary>PATH, then $MUNINN_DVDAUTHOR_DIR, then the unpacked package next to the other tools (<c>&lt;tools&gt;/dl/dvdauthor/usr/bin</c>).</summary>
     public static DvdTools? TryLocate()
     {
         var dirs = new List<string>();
@@ -24,7 +24,7 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
         }
 
         dirs.AddRange((Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
-        var root = Environment.GetEnvironmentVariable("MUNINN_TOOLS") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "photostory-tools");
+        var root = Muninn.Core.Platforms.PlatformPaths.ToolsRoot();
         dirs.Add(Path.Combine(root, "dl", "dvdauthor", "usr", "bin"));
 
         string? Find(string name)

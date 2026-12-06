@@ -5,7 +5,7 @@
 #   tools/setup-audio-library.sh
 #
 # Environment overrides:
-#   MUNINN_TOOLS  tools folder the app reads (default: $HOME/projects/photostory-tools)
+#   MUNINN_TOOLS  tools folder the app reads (default: the "tools" folder of Muninn's data folder, see tools/paths.sh)
 #   LIB_DIR   output library folder   (default: $MUNINN_TOOLS/library)
 #   DL_DIR    scratch download folder (default: $MUNINN_TOOLS/dl/lot4-lib;
 #                                      deleted at the end unless KEEP_DL=1)
@@ -25,8 +25,9 @@
 # Requires: bash, curl, ffmpeg, ffprobe, python3.
 
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/paths.sh"
 
-TOOLS_DIR="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}"
+TOOLS_DIR="$(muninn_tools_dir)"
 export LIB_DIR="${LIB_DIR:-$TOOLS_DIR/library}"
 export DL_DIR="${DL_DIR:-$TOOLS_DIR/dl/lot4-lib}"
 

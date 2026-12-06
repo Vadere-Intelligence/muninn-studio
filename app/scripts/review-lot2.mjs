@@ -128,7 +128,7 @@ const cleanCheck = async (page) => {
 };
 
 
-const trip = path.join(os.homedir(), 'projects/photostory-tools/work/trip');
+const trip = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work/trip');
 
 async function createProject(s, folder, songList, save) {
   const { page } = s;

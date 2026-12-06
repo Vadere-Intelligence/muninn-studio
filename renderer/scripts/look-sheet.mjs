@@ -40,7 +40,7 @@ if (looksFile) {
   entries = [{ label: 'Original', look: null }, ...PRESETS.map((p) => ({ label: p.label, look: { preset: p.id } }))];
 }
 
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `looksheet-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `looksheet-${process.pid}`);
 mkdirSync(work, { recursive: true });
 const png = path.join(work, 'photo.png');
 const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', photo, '-vf', 'scale=1920:-2', '-frames:v', '1', png]);

@@ -326,6 +326,6 @@ public sealed partial class AppMethods
         var search = Muninn.Analysis.Search.ClipTextEncoder.Available;
         yield return new CheckItem("search-text", Loc.T("check.searchText.label"), false, search, search ? Loc.T("check.ready") : Loc.T("check.searchText.none"), search ? null : Loc.T("check.searchText.hint"));
         var pano = PanoramaStitcher.Available;
-        yield return new CheckItem("panorama", Loc.T("check.panorama.label"), false, pano, pano ? Loc.T("check.ready") : Loc.T("check.notInstalled"), pano ? null : Loc.T("check.panorama.hint"));
+        yield return new CheckItem("panorama", Loc.T("check.panorama.label"), false, pano, pano ? Loc.T("check.ready") : Loc.T("check.notInstalled"), pano ? null : Loc.T("check.panorama.hint", ("dir", Path.Combine(Muninn.Core.Audio.AudioTools.Root(), "stitch-env"))));
     }
 }

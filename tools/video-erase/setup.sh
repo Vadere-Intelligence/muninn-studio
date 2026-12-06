@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Optional pack "Borrar objetos del vídeo": installs ProPainter (S-Lab License 1.0, NON-COMMERCIAL USE ONLY) into $MUNINN_TOOLS/video-erase
-# (default ~/projects/photostory-tools). It is NEVER bundled with Muninn or its installers: the user installs it knowingly, for non-commercial use.
+# (default: the "tools" folder of Muninn's data folder). It is NEVER bundled with Muninn or its installers: the user installs it knowingly, for non-commercial use.
 # Layout: env/ (python venv with pinned PyTorch), src/ (ProPainter at a pinned commit), src/weights/ (checked against SHA256).
 # PyTorch: CUDA 12.4 wheels when an NVIDIA GPU is visible (any driver that supports CUDA 12.4 or newer), otherwise CPU wheels (works, but is
 # very slow: expect 20 to 60 times longer than a GPU). Needs: curl, tar, python 3.10 to 3.12 (or `uv`, which fetches one). No root. Idempotent.
 # Windows: run it from WSL2 or Git Bash, or do by hand what it does (venv, pip install the lines below, unpack the tarball, download the weights)
 # and point MUNINN_VIDEOERASE_ROOT at the folder. macOS: same steps with the default PyTorch wheels (MPS is used when present).
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/paths.sh"
 
-ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/video-erase"
+ROOT="$(muninn_tools_dir)/video-erase"
 COMMIT="326782529a63d997cab80ab21439b92ed422b3d3"
 TORCH="2.5.1"
 TORCHVISION="0.20.1"

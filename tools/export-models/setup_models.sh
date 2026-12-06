@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 # Supported systems: Linux, macOS and Windows (Git Bash); the CUDA step runs on Linux only. Needs: uv, curl, unzip, sha256sum.
 # Reproduce every model Muninn.Analysis needs. Idempotent. No sudo.
-#   tools/export-models/setup_models.sh [TOOLS_DIR]    (default TOOLS_DIR=~/projects/photostory-tools)
+#   tools/export-models/setup_models.sh [TOOLS_DIR]    (default TOOLS_DIR: MUNINN_TOOLS, else the "tools" folder of Muninn's data folder)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TOOLS="${1:-${MUNINN_TOOLS:-$HOME/projects/photostory-tools}}"
-MODELS="$TOOLS/models"
+. "$HERE/../paths.sh"
+TOOLS="${1:-$(muninn_tools_dir)}"
+# Models: MUNINN_MODELS, else <tools>/models when the tools folder was chosen (argument or MUNINN_TOOLS), else <data>/models like the app.
+if [[ -n "${MUNINN_MODELS:-}" ]]; then
+  MODELS="$MUNINN_MODELS"
+elif [[ -n "${1:-}" || -n "${MUNINN_TOOLS:-}" ]]; then
+  MODELS="$TOOLS/models"
+else
+  MODELS="$(dirname "$TOOLS")/models"
+fi
 ENVDIR="$TOOLS/export-env"
 CUDA_LIBS="$TOOLS/cuda13-libs"
 mkdir -p "$MODELS"

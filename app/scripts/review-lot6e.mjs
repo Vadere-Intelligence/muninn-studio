@@ -2,7 +2,7 @@
 // and on every face of a video), soft focus, and copy/paste of a scene with its texts and overlays; then the regression pass (play, reorder, transition,
 // duration lock, filter, sticker, Añadir > Texto, sound panel, timeline view, export of a short MP4 and its frames). Usage:
 //   node app/scripts/review-lot6e.mjs [--out out/review/lot6e] [--only a,b] [--no-export]
-// Needs ~/projects/photostory-tools/work/lot6e/media (a few photos, a 360 picture and a video with faces; see make-lot6e-media.sh).
+// Needs $MUNINN_TOOLS/work/lot6e/media (dev fallback ~/projects/photostory-tools) (a few photos, a 360 picture and a video with faces; see make-lot6e-media.sh).
 
 import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
@@ -19,7 +19,7 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
 const home = os.homedir();
 const outDir = path.resolve(opt('out', path.join(home, 'projects/photostory/out/review/lot6e')));
-const lot = path.join(home, 'projects/photostory-tools/work/lot6e');
+const lot = path.join(process.env.MUNINN_TOOLS || path.join(home, 'projects', 'photostory-tools'), 'work/lot6e');
 const folder = path.join(lot, 'media');
 const faceVideo = path.join(folder, "group-pan.mp4");
 const pano = path.join(lot, 'pano360.jpg');

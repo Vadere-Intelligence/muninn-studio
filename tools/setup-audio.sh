@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # Supported systems: Linux x86_64 only (it downloads the Linux Piper binary and uses nproc); it exits with a message elsewhere.
 # Every download is pinned to an immutable revision and checked against a SHA-256 sum before use.
-# Installs the optional audio parts of Muninn into $MUNINN_TOOLS (default ~/projects/photostory-tools):
+# Installs the optional audio parts of Muninn into $MUNINN_TOOLS (default: the "tools" folder of Muninn's data folder, see tools/paths.sh):
 #   piper/      Piper TTS 2023.11.14-2 (MIT) and the Spanish (Spain) voices es_ES-davefx-medium (CC0) and es_ES-sharvard-medium (CC BY 3.0)
 #   whisper/    whisper.cpp (MIT) built for the CPU and the multilingual "small" model (MIT); WHISPER_MODEL=medium adds the better one
 #   models/     rnnoise-bd.rnnn, the RNNoise model for ffmpeg's arnndn filter (models of rnnoise-nu: no copyright)
 # The sound library is separate: tools/setup-audio-library.sh. Everything is optional and idempotent. Needs: curl, tar, cmake, a C++ compiler.
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/paths.sh"
 
 if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
   echo "tools/setup-audio.sh supports Linux x86_64 only (found $(uname -s) $(uname -m)): it downloads the Linux Piper binary." >&2
   exit 1
 fi
 
-ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}"
+ROOT="$(muninn_tools_dir)"
 WORK="$ROOT/dl/audio"
 mkdir -p "$ROOT/piper" "$ROOT/whisper" "$ROOT/models" "$WORK"
 HF=https://huggingface.co

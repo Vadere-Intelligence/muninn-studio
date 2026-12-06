@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Supported systems: Linux x86_64 with an NVIDIA GPU only (x86_64 wheels, /usr/lib/libcuda.so, nproc). Wheels and source are pinned and checked by SHA-256.
-# Builds whisper.cpp with CUDA, without root and without a CUDA toolkit install, into $MUNINN_TOOLS/whisper-cuda (default ~/projects/photostory-tools).
+# Builds whisper.cpp with CUDA, without root and without a CUDA toolkit install, into $MUNINN_TOOLS/whisper-cuda (default: the "tools" folder of Muninn's data folder).
 # The toolkit pieces come from NVIDIA's PyPI wheels (nvcc, nvvm, crt, cccl); the runtime libraries (cudart, cublas) are the ones of cuda13-libs,
 # which tools/export-models/setup_models.sh already installs for the ONNX models. Muninn uses this build on its own and falls back to the CPU
 # build (tools/setup-audio.sh) when it is missing or fails. Measured on an RTX 4060 Laptop: 2 min of speech, "small" 47 s CPU -> 4 s GPU,
 # "medium" 163 s CPU -> 7 s GPU. Needs: curl, unzip, cmake, a C++ compiler. Idempotent.
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/paths.sh"
 
-ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}"
+ROOT="$(muninn_tools_dir)"
 WORK="$ROOT/dl/whispercuda"
 CUDA="$ROOT/cuda13-root"
 ARCH="${CUDA_ARCH:-89}" # 89 = RTX 40xx; 86 = RTX 30xx; 75 = RTX 20xx

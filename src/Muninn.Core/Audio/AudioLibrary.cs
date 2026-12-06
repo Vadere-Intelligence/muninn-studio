@@ -4,7 +4,7 @@ using Muninn.Core.Model;
 
 namespace Muninn.Core.Audio;
 
-/// <summary>One sound or song of the optional library (<c>~/projects/photostory-tools/library</c>, made by <c>tools/setup-audio-library.sh</c>).</summary>
+/// <summary>One sound or song of the optional library (<c>&lt;tools&gt;/library</c>, made by <c>tools/setup-audio-library.sh</c>).</summary>
 public sealed record LibraryItem
 {
     public required string Id { get; init; }

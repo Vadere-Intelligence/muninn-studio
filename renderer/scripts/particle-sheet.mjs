@@ -23,7 +23,7 @@ const cols = Number(flag('cols', '4'));
 const at = Number(flag('t', '3.2'));
 const [photo, out] = args;
 const styles = ['snow', 'rain', 'confetti', 'sparks', 'bubbles', 'petals', 'dust', 'hearts'];
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `partsheet-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `partsheet-${process.pid}`);
 mkdirSync(work, { recursive: true });
 const png = path.join(work, 'photo.png');
 spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', photo, '-vf', 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720', '-frames:v', '1', png]);

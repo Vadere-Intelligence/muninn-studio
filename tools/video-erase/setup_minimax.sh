@@ -6,8 +6,9 @@
 # Run tools/video-erase/setup.sh first (it creates the Python environment). ProPainter stays as the fallback.
 # Needs about 3 GB of disk and, to be useful, a NVIDIA card with 8 GB (it uses about 6 GB at 768 px). Idempotent, no root.
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/paths.sh"
 
-ROOT="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/video-erase"
+ROOT="$(muninn_tools_dir)/video-erase"
 PY="$ROOT/env/bin/python"
 [ -x "$PY" ] || { echo "Run tools/video-erase/setup.sh first."; exit 1; }
 REVISION="889e41651d903bcef2d2aea307155812b6d326fd"          # huggingface.co/zibojia/minimax-remover

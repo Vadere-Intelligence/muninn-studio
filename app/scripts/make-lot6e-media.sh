@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Media for app/scripts/review-lot6e.mjs: a few photos, a synthetic 360 picture (with the GPano tag) and a video with faces.
 set -euo pipefail
-work="$HOME/projects/photostory-tools/work/lot6e"
+work="${MUNINN_TOOLS:-$HOME/projects/photostory-tools}/work/lot6e"
 media="$HOME/projects/photostory-media"
 mkdir -p "$work/media"
 i=0

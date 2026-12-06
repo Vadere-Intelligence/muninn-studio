@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listTransitions } from '../src/transitionLibrary.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `xfade-pixels-${process.pid}`);
+const work = path.join(process.env.MUNINN_TOOLS || path.join(os.homedir(), 'projects', 'photostory-tools'), 'work', `xfade-pixels-${process.pid}`);
 const W = 320;
 const H = 180;
 const X_NAMES = listTransitions().filter((t) => /^X[A-Z]/.test(t.name)).map((t) => t.name);

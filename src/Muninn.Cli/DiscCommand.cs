@@ -21,7 +21,7 @@ public static class DiscCommand
         var rebuild = new Option<bool>("--rebuild") { Description = "Render and encode again even when a matching encode exists in the work folder." };
         var clean = new Option<bool>("--clean-work") { Description = "Delete the work folder (encoded streams included) when done." };
         var noVerify = new Option<bool>("--no-verify") { Description = "Skip the disc simulator and the click-through." };
-        var obda = new Option<string?>("--obda") { Description = "OpenBDAuth folder (default $MUNINN_OBDA or ~/projects/photostory-tools/OpenBDAuth)." };
+        var obda = new Option<string?>("--obda") { Description = "OpenBDAuth folder (default $MUNINN_OBDA or <tools>/OpenBDAuth (the tools folder is MUNINN_TOOLS or the app data folder))." };
         var python = new Option<string?>("--python") { Description = "Python of the OpenBDAuth venv (Pillow only)." };
         var tsmuxer = new Option<string?>("--tsmuxer") { Description = "Folder with the tsMuxeR binary (fork 4.0.0)." };
         var format = new Option<string>("--format") { Description = "bd = Blu-ray 1080 (H.264, default) | uhd = Ultra HD Blu-ray 2160p (HEVC Main 10, SDR) | dvd = DVD-Video (MPEG-2, menus with dvdauthor) | avchd = AVCHD folder (1080, no menus).", DefaultValueFactory = _ => "bd" };

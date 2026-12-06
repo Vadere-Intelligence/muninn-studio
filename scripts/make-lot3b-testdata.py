@@ -2,7 +2,7 @@
   export-env/.venv/bin/python scripts/make-lot3b-testdata.py [out_dir]     (default ~/projects/photostory/out/lot3b)
 Outputs, per portrait: <name>.old.jpg (downscaled, blurred, noisy, sepia, scratches, dust), <name>.redeye.jpg (red pupils painted on).
 """
-import sys, pathlib, numpy as np
+import os, sys, pathlib, numpy as np
 from PIL import Image, ImageFilter
 import onnxruntime as ort
 
@@ -12,7 +12,7 @@ OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HOME / "projects/photo
 OUT.mkdir(parents=True, exist_ok=True)
 PORTRAITS = ["Smiling_woman_pink_shirt.jpg", "Smiling_woman_The_Gambia_March_2005_.jpg", "Fishmonger_smiling.jpg", "Laotian_man_at_the_temple.jpg", "Tourist_Group_5942728855_.jpg"]
 rng = np.random.default_rng(7)
-yunet = ort.InferenceSession(str(HOME / "projects/photostory-tools/models/yunet.onnx"), providers=["CPUExecutionProvider"])
+yunet = ort.InferenceSession(str(pathlib.Path(os.environ.get("MUNINN_MODELS") or pathlib.Path(os.environ.get("MUNINN_TOOLS") or HOME / "projects/photostory-tools") / "models") / "yunet.onnx"), providers=["CPUExecutionProvider"])
 
 
 def detect(img):
