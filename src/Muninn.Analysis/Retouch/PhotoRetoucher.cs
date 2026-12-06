@@ -47,8 +47,32 @@ public sealed class PhotoRetoucher : IPhotoRetoucher
             return Task.FromResult(source);
         }
 
-        var output = CachePath(source, "spots", RetouchPolicy.SpotKey(ops) + (LamaWanted() ? "L" : ""), cacheDir);
-        return CachedAsync(source, output, () => SpotEngine.Apply(ImageLoader.Load(source.Path, 16384), ops, Inpainter(), ct), ct);
+        var flavour = SpotFlavour;
+        var output = CachePath(source, "spots", RetouchPolicy.SpotKey(ops) + flavour, cacheDir);
+        return CachedAsync(
+            source,
+            output,
+            () =>
+            {
+                // The strokes apply one after the other, so the result of the longest earlier list that is already cached is where this one starts:
+                // adding a stroke only heals that stroke, not every earlier one again.
+                var start = 0;
+                var path = source.Path;
+                for (var k = ops.Count - 1; k >= 1; k--)
+                {
+                    var earlier = CachePath(source, "spots", RetouchPolicy.SpotKey(ops.Take(k).ToList()) + flavour, cacheDir);
+                    if (File.Exists(earlier))
+                    {
+                        start = k;
+                        path = earlier;
+                        break;
+                    }
+                }
+
+                var rest = start == 0 ? ops : ops.Skip(start).ToList();
+                return SpotEngine.Apply(ImageLoader.Load(path, 16384), rest, Inpainter(), ct);
+            },
+            ct);
     }
 
     public Task<NormalizedAsset> PortraitAsync(NormalizedAsset source, PortraitRetouch portrait, string cacheDir, CancellationToken ct)

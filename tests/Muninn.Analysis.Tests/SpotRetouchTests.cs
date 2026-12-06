@@ -286,6 +286,43 @@ public sealed class SpotRetouchTests
         }
     }
 
+    [Fact]
+    public async Task AnotherStrokeStartsFromTheCachedEarlierOnes()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "retouch-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var photo = Path.Combine(dir, "p.png");
+            var dirty = WithDot(WithDot(Clean(200, 150), 60, 60, 4, 5), 140, 90, 4, 250);
+            Muninn.Analysis.Enhance.FaceRestorer.SavePng(dirty, photo);
+            var asset = new NormalizedAsset(photo, 200, 150);
+            var retoucher = new PhotoRetoucher(new CountingInpainter());
+            var one = Spot("heal", 0.3, 0.4, 8 / 200.0);
+            var two = Spot("heal", 0.7, 0.6, 8 / 200.0);
+            var firstOnly = await retoucher.SpotsAsync(asset, [one], dir, CancellationToken.None);
+
+            // A fingerprint planted in the cached result of the first stroke shows up in the two-stroke result only when that one is the start.
+            var planted = Muninn.Analysis.Imaging.ImageLoader.Load(firstOnly.Path, 16384);
+            var data = (byte[])planted.Data.Clone();
+            data[0] = 3;
+            data[1] = 4;
+            data[2] = 5;
+            Muninn.Analysis.Enhance.FaceRestorer.SavePng(new RgbImage(planted.Width, planted.Height, data), firstOnly.Path);
+            var both = await retoucher.SpotsAsync(asset, [one, two], dir, CancellationToken.None);
+            var result = Muninn.Analysis.Imaging.ImageLoader.Load(both.Path, 16384);
+            Assert.Equal(new byte[] { 3, 4, 5 }, result.Data.Take(3).ToArray());
+
+            // and the second stroke did heal its dot
+            var from = ((90 * 200) + 140) * 3;
+            Assert.True(Math.Abs(result.Data[from] - 250) > 60, "the second stroke was applied");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     private sealed class CountingInpainter : IInpainter
     {
         public int Calls;

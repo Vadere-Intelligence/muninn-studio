@@ -135,7 +135,7 @@ public static class SpotEngine
         else
         {
             var offset = shift ?? FindSource(work, w, h, x0, y0, bw, bh, hole, radius);
-            HealFill(work, w, h, x0, y0, bw, bh, hole, offset, result);
+            HealFill(work, w, h, x0, y0, bw, bh, hole, offset, result, ct);
         }
 
         for (var y = 0; y < bh; y++)
@@ -212,7 +212,7 @@ public static class SpotEngine
         return m <= size - 1 ? m : period - m;
     }
 
-    private static void HealFill(byte[] work, int w, int h, int x0, int y0, int bw, int bh, byte[] hole, (double Dx, double Dy)? offset, float[] result)
+    private static void HealFill(byte[] work, int w, int h, int x0, int y0, int bw, int bh, byte[] hole, (double Dx, double Dy)? offset, float[] result, CancellationToken ct)
     {
         var patch = new float[bw * bh * 3];
         if (offset is { } o)
@@ -278,7 +278,7 @@ public static class SpotEngine
             }
         }
 
-        var correction = Membrane.Solve(hole, rim, bw, bh);
+        var correction = Membrane.Solve(hole, rim, bw, bh, ct: ct);
         for (var i = 0; i < hole.Length; i++)
         {
             if (hole[i] == 0)
