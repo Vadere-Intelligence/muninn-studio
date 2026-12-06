@@ -123,15 +123,17 @@ vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
   vec3 c0 = texture(uSrc, tc).rgb;
   float fw = uFaceCount > 0 ? faceCover(suv) : 0.0;
-  if (uLookOn != 0 && uBgOn != 0) {
-    // Portrait-mode blur of what is behind the subject, before anything else looks at the pixel.
-    c0 = backdropBlur(c0, suv, tc);
-  }
   if (uBlurFx > 0.0) {
     // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
     float l = gLod + uBlurFx * 5.5;
     vec2 px = exp2(l) / uTexSize * 0.7;
     c0 = 0.2 * (textureLod(uSrc, tc, l).rgb + textureLod(uSrc, tc + vec2(px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(px.x, -px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, -px.y), l).rgb);
+  }
+  float bd = 0.0;
+  if (uLookOn != 0 && uBgOn != 0) {
+    // Portrait-mode blur of what is behind the subject. It comes after the soft focus (the subject keeps the haze, the background keeps its blur) and holds back the steps below that read the sharp source.
+    c0 = backdropBlur(c0, suv, tc);
+    bd = backdropAmount(suv);
   }
   if (uFaceCount > 0) {
     // Hidden first, so every later operation works on the hidden picture; the ones that look at the unhidden source around the pixel are held back inside a face.
@@ -144,11 +146,11 @@ vec3 photo(vec2 suv) {
   vec3 c = c0;
   if (uDenoise > 0.0) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.3).rgb;
-    c = mix(c, b, uDenoise * (1.0 - fw) * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
+    c = mix(c, b, uDenoise * (1.0 - fw) * (1.0 - bd) * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
   }
   if (uSharpen > 0.0) {
     vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
-    c = clamp(c + uSharpen * 1.5 * (1.0 - fw) * (c - b), 0.0, 1.0);
+    c = clamp(c + uSharpen * 1.5 * (1.0 - fw) * (1.0 - bd) * (c - b), 0.0, 1.0);
   }
   if (uClarity != 0.0 || uTexture != 0.0) {
     float l0 = lkLuma(c);

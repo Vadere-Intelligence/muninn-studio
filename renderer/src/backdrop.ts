@@ -236,6 +236,15 @@ float bgShare(float dn) {
   float t = clamp(dn / 0.35, 0.0, 1.0);
   return ${EDGE_SHARE.toFixed(2)} + ${(1 - EDGE_SHARE).toFixed(2)} * t * t * (3.0 - 2.0 * t);
 }
+// How much of the pixel is blurred background (0 on the subject, 1 well behind it). Sharpen and denoise are held back by it, as they are inside hidden faces, so they do not bring the sharp background back.
+float backdropAmount(vec2 suv) {
+  vec3 mk = texture(uBgTex, suv).rgb;
+  if (mk.r >= 0.999) {
+    return 0.0;
+  }
+  float rpx = uBg.x * bgShare(mk.g) * uTexSize.y;
+  return (1.0 - mk.r) * smoothstep(0.35, 2.0, rpx);
+}
 vec3 backdropBlur(vec3 c0, vec2 suv, vec2 tc) {
   vec3 mk = texture(uBgTex, suv).rgb;
   if (mk.r >= 0.999) {
