@@ -88,6 +88,7 @@ describe('colour tags of the exported MP4 (RB-30)', () => {
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
-    });
+      // A real ffmpeg encode: x265 can take more than the default 5 s to start on a busy Windows runner.
+    }, 30000);
   }
 });
