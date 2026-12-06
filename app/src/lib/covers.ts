@@ -28,6 +28,8 @@ export interface CoverImage {
   lat?: number | null;
   lon?: number | null;
   videoAt?: number | null;
+  /** The video this still comes from, so the server can draw it again when its cache file is gone. */
+  videoSource?: string | null;
 }
 
 export interface CoverPalette {
@@ -148,7 +150,7 @@ export function withCrop(design: CoverDesign, patch: Partial<CoverCrop>): CoverD
   return { ...design, hero: { ...design.hero, crop } };
 }
 
-/** Where the design is saved: next to the project file (`Trip.muninn.json` gives `Trip.muninn.cover.json`), or null when the project has no file yet. */
+/** Where the design is saved: next to the project file (`Trip.muninn.json` gives `Trip.cover.json`), or null when the project has no file yet. */
 export function sidecarPath(projectPath: string | null | undefined): string | null {
   if (!projectPath) {
     return null;
@@ -170,4 +172,52 @@ export function uniquePalettes(list: CoverPalette[]): CoverPalette[] {
     }
   }
   return out;
+}
+
+/** What `covers.load` answers: the saved design with the pictures it could not find (the server already took away the extra ones). */
+export interface CoverLoadReply {
+  design: CoverDesign | null;
+  missing?: string[];
+  heroMissing?: boolean;
+}
+
+export type SavedNotice = 'heroMissing' | 'picturesMissing' | null;
+
+/** The saved design the gallery may offer, and what to tell the person: without its main picture the design is not offered and the proposals are shown. */
+export function resolveSaved(reply: CoverLoadReply): { design: CoverDesign | null; notice: SavedNotice } {
+  if (!reply.design) {
+    return { design: null, notice: null };
+  }
+  if (reply.heroMissing || !reply.design.hero) {
+    return { design: null, notice: 'heroMissing' };
+  }
+  return { design: reply.design, notice: (reply.missing?.length ?? 0) > 0 ? 'picturesMissing' : null };
+}
+
+/** Whether a design differs from the one last written to the sidecar. */
+export function isDirty(design: CoverDesign, lastSaved: CoverDesign | null): boolean {
+  return lastSaved === null || JSON.stringify(design) !== JSON.stringify(lastSaved);
+}
+
+/** What to do when the person asks to close the dialog: never while exporting, ask when the design is not safely saved. */
+export function closeDecision(state: { busy: boolean; unsaved: boolean }): 'block' | 'ask' | 'close' {
+  if (state.busy) {
+    return 'block';
+  }
+  return state.unsaved ? 'ask' : 'close';
+}
+
+/** What an export with these switches would write: nothing (blocked), only the YouTube thumbnail, or everything ticked. */
+export function exportPlan(selected: ReadonlySet<CoverFormatId>, pdf: boolean, png: boolean): 'noFormat' | 'noOutput' | 'thumbnailOnly' | 'ok' {
+  if (selected.size === 0) {
+    return 'noFormat';
+  }
+  const others = Array.from(selected).some((id) => id !== 'youtube');
+  if (!others) {
+    return 'ok';
+  }
+  if (!pdf && !png) {
+    return selected.has('youtube') ? 'thumbnailOnly' : 'noOutput';
+  }
+  return 'ok';
 }
