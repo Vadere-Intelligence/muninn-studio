@@ -152,7 +152,7 @@ describe('path validation', () => {
       expect(isSafeRelativePath(bad), bad).toBe(false);
       expect(() => resolveInside('/tmp/models', bad), bad).toThrow(ModelDownloadError);
     }
-    expect(resolveInside('/tmp/models', 'florence2/vocab.json')).toBe(path.join('/tmp/models', 'florence2', 'vocab.json'));
+    expect(resolveInside('/tmp/models', 'florence2/vocab.json')).toBe(path.resolve('/tmp/models', 'florence2', 'vocab.json'));
   });
 
   it('refuses a manifest entry that would escape', async () => {
