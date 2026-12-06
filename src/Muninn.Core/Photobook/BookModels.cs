@@ -245,6 +245,9 @@ public sealed record BookPage
     public List<BookText> Texts { get; init; } = new();
     public BookMapSpec? Map { get; init; }
 
+    /// <summary>Faint writing lines (a notes page).</summary>
+    public bool Ruled { get; init; }
+
     /// <summary>The templates this page could use instead (same number of pictures).</summary>
     public List<string> Alternatives { get; init; } = new();
 }

@@ -288,7 +288,7 @@ internal sealed class BookComposer
         {
             Text("title", Loc.T("photobook.notes"), new RectMm(g.L, g.T, g.LW, 10 * ts), "Serif-Regular", (Booklet ? 13 : 18) * ts, Ink, "left", 0, false, false, 1.1),
         };
-        return new BookPage { Index = index, Kind = PageKinds.Notes, Texts = texts };
+        return new BookPage { Index = index, Kind = PageKinds.Notes, Texts = texts, Ruled = true };
     }
 
     private BookPage Opener(BookGroup group, int index)
@@ -391,18 +391,18 @@ internal sealed class BookComposer
 
         var area = geo.TextArea!;
         var texts = new List<BookText>();
-        var titleH = 12 * ts;
-        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, area.Y, area.W, titleH), "Serif-Bold", 14 * ts, Ink, "left", 0, false, false, 1.1));
+        var titleH = 11 * ts;
+        texts.Add(Text("title", group.Title ?? string.Empty, new RectMm(area.X, area.Y, area.W, titleH), "Serif-Bold", 15 * ts, Ink, "left", 0, false, false, 1.1));
         var y = area.Y + titleH + (0.5 * ts);
         if (Subtitle(group))
         {
-            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, y, area.W, 5 * ts), "Sans-Regular", 7 * ts, Muted, "left", 0.14, true, false, 1.2));
+            texts.Add(Text("subtitle", group.Subtitle!, new RectMm(area.X, y, area.W, 5 * ts), "Sans-Regular", 7 * ts, Muted, "left", 0.12, true, false, 1.2));
             y += 7 * ts;
         }
 
         if (!string.IsNullOrWhiteSpace(group.Body))
         {
-            texts.Add(Text("caption", group.Body!, new RectMm(area.X, y, area.W, Math.Max(8, area.Bottom - y)), "Sans-Regular", 8 * ts, Ink, "left", 0, false, false, 1.45));
+            texts.Add(Text("caption", group.Body!, new RectMm(area.X, y, area.W, Math.Max(8, area.Bottom - y)), "Sans-Regular", 8.5 * ts, Ink, "left", 0, false, false, 1.45));
         }
 
         return new BookPage { Index = index, Kind = PageKinds.Journal, TemplateId = template.Id, Slots = slots, Texts = texts, Alternatives = candidates.Select(t => t.Id).ToList() };

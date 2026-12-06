@@ -21,6 +21,7 @@ import { ExportFinished } from '@/components/ExportFinished';
 import { elapsedText, PanelShell, remainingFromSeconds, remainingText, StepIndicator, type DialogHeader } from '@/components/ExportShell';
 import { ExtrasPanel } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
+import { PhotobookPanel } from '@/components/PhotobookPanel';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
 import { useThemes } from '@/lib/themes';
@@ -749,11 +750,12 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
 
 export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
-  const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'more'>('mp4');
-  const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'more'; label: string }[] = [
+  const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'>('mp4');
+  const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'; label: string }[] = [
     { value: 'mp4', label: t('export.dialog.tabMp4') },
     { value: 'bluray', label: 'Blu-ray' },
     { value: 'dvd', label: 'DVD' },
+    { value: 'photobook', label: t('photobook.tab') },
     { value: 'more', label: t('common.more') },
   ];
   const [busy, setBusy] = useState(false);
@@ -781,6 +783,7 @@ export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanva
         {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
         {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
         {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
+        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
         {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}
       </DialogContent>
     </Dialog>

@@ -181,19 +181,19 @@ public static class BookTemplates
             new("bk-cover", 1, "cover", (g, a, cap) => new TemplateGeometry(new() { new RectMm(0, 0, g.W, g.H) }, null, new RectMm(g.L, g.T, g.LW, g.LH), true), Hero: true),
             new("bk-1", 1, "journal", (g, a, cap) =>
             {
-                var photoH = g.LH * (g.H > g.W * 1.2 ? 0.5 : 0.52);
+                var photoH = g.LH * (g.H > g.W * 1.2 ? 0.56 : 0.6);
                 var slot = new RectMm(g.L, g.T, g.LW, photoH);
                 return new TemplateGeometry(new() { slot }, null, new RectMm(g.L, slot.Bottom + g.Gap, g.LW, g.B - slot.Bottom - g.Gap));
             }),
             new("bk-1-bleed", 1, "journal", (g, a, cap) =>
             {
-                var slot = new RectMm(0, 0, g.W, g.H * (g.H > g.W * 1.2 ? 0.5 : 0.52));
+                var slot = new RectMm(0, 0, g.W, g.H * (g.H > g.W * 1.2 ? 0.56 : 0.6));
                 return new TemplateGeometry(new() { slot }, null, new RectMm(g.L, slot.Bottom + g.Gap, g.LW, g.B - slot.Bottom - g.Gap));
             }),
             new("bk-2", 2, "journal", (g, a, cap) =>
             {
                 var tall = g.H > g.W * 1.2;
-                var photosH = g.LH * (tall ? 0.56 : 0.5);
+                var photosH = g.LH * (tall ? 0.6 : 0.58);
                 var box = new RectMm(g.L, g.T, g.LW, photosH);
                 var slots = Split(box, !tall, g.Gap, 1, 1);
                 return new TemplateGeometry(slots, null, new RectMm(g.L, box.Bottom + g.Gap, g.LW, g.B - box.Bottom - g.Gap));

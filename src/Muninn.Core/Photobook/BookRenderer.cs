@@ -45,6 +45,16 @@ public sealed class BookRenderer
             canvas.DrawRect(new SKRect(clip.Left, top, clip.Right, bottom), paint);
         }
 
+        if (page.Ruled)
+        {
+            var g = PageGeo.For(_format, page.Index);
+            using var rule = new SKPaint { Color = SKColor.Parse("#ddd8cd"), StrokeWidth = 0.15f, IsAntialias = true, Style = SKPaintStyle.Stroke };
+            for (var y = g.T + (22 * _ts); y <= g.B - (2 * _ts); y += 7.5 * _ts)
+            {
+                canvas.DrawLine((float)g.L, (float)y, (float)g.R, (float)y, rule);
+            }
+        }
+
         if (page.Map is { } map)
         {
             BookMap.Draw(canvas, map, _ts, BookFonts.Get("Sans-Regular"));
