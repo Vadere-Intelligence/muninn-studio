@@ -51,6 +51,17 @@ describe('fit report', () => {
     expect(r.longest).toBeCloseTo(11 + 90);
   });
 
+  it('treats motion photos like the engine: a clip-only scene is fixed, one that holds the still scales after its clip', () => {
+    const motion = { kind: 'google', offset: 0, length: 1, keyTime: 2, seconds: 3, hasAudio: false, width: 10, height: 10, fps: 30, sound: false, volume: 1, stabilize: false } as const;
+    const rigid = clip('m0', 'photo', 4, 1, { motion: { ...motion, mode: 'motion' } });
+    const hybrid = clip('m1', 'photo', 4, 1, { motion: { ...motion, mode: 'motion-still' } });
+    const plain = clip('p0', 'photo', 5, null);
+    const r = fitReport(film([rigid, hybrid, plain], [song('a', 60)]));
+    expect(r.photos).toBe(2); // the clip-only scene is not a free photo
+    expect(r.videoSeconds).toBeCloseTo(3.5 + 2); // the clip-only scene and the clip of the other
+    expect(r.shortest).toBeCloseTo(3.5 + 2 + 0.8 + 1);
+  });
+
   it('names the three impossible cases', () => {
     const videos = film([clip('v0', 'video', 20, 1), clip('v1', 'video', 20, null), clip('p0', 'photo', 5, null)].map((c, i, all) => (i === 2 ? c : c)), [song('a', 15)]);
     expect(fitReport(videos).problem).toBe('videosLongerThanMusic');

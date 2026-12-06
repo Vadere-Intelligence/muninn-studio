@@ -1,7 +1,8 @@
 // «Ajustar a la música»: the film is exactly as long as its music. The engine does the fitting (`Retimer`, `MusicFit`); this file reads what
 // the fit looks like (the same numbers as `MusicFit.Report`) and builds the one-step edits that offer a way out when the limits stop an exact fit.
 import { hasIntroText, musicLength, visibleSeconds } from './edit';
-import type { Film, FitScope, Project, Song, Timing } from './types';
+import { clipSeconds, MIN_STILL_SECONDS, motionModeOf } from './motion';
+import type { Clip, Film, FitScope, Project, Song, Timing } from './types';
 
 /** Shortest and longest time of a photo, a map or a collage, seconds (the same limits as the engine). */
 export const MIN_PHOTO_SECONDS = 1;
@@ -40,6 +41,16 @@ export function isScalable(kind: string): boolean {
   return kind !== 'video';
 }
 
+/** As `isScalable`, knowing what the film does with motion photos (`MusicFit.IsScalable`): a motion photo that is only its clip keeps its length like a video. */
+export function isScalableClip(film: Film, clip: Clip): boolean {
+  return isScalable(clip.kind) && motionModeOf(film, clip) !== 'motion';
+}
+
+/** Seconds at the start of a scalable scene that never scale: the clip of a motion photo that goes on to hold the still (`MusicFit.FixedPart`). */
+export function fixedPartOf(film: Film, clip: Clip): number {
+  return isScalableClip(film, clip) && clip.motion && motionModeOf(film, clip) === 'motion-still' ? clipSeconds(clip.motion, 'motion-still') : 0;
+}
+
 /** Seconds before the first clip's own picture starts (the opening slide). */
 function lead(film: Film): number {
   if (!hasIntroText(film) || !film.intro) {
@@ -54,18 +65,22 @@ export function fitReport(film: Film): FitReport {
   let videos = 0;
   let photos = 0;
   let slots = 0;
+  let floors = 0;
   clips.forEach((c, i) => {
     const visible = visibleSeconds(film, i);
     slots += visible;
-    if (isScalable(c.kind)) {
+    if (isScalableClip(film, c)) {
       photos += 1;
+      const own = fixedPartOf(film, c);
+      videos += own;
+      floors += own > 0 ? Math.min(MIN_PHOTO_SECONDS, MIN_STILL_SECONDS) : MIN_PHOTO_SECONDS;
     } else {
       videos += visible;
     }
   });
   const head = lead(film);
   const filmSeconds = clips.length === 0 ? 0 : head + slots;
-  const shortest = head + videos + photos * MIN_PHOTO_SECONDS;
+  const shortest = head + videos + floors;
   const longest = head + videos + photos * MAX_PHOTO_SECONDS;
   const miss = filmSeconds - music;
   let problem: FitProblem = 'none';
@@ -133,7 +148,12 @@ function songsOf(film: Film): Song[] {
 export function neededSeconds(film: Film): number {
   let sum = lead(film);
   film.tracks.visual.forEach((c, i) => {
-    sum += isScalable(c.kind) ? Math.max(MIN_PHOTO_SECONDS, c.fitWeight ?? visibleSeconds(film, i)) : visibleSeconds(film, i);
+    if (!isScalableClip(film, c)) {
+      sum += visibleSeconds(film, i);
+      return;
+    }
+    const own = fixedPartOf(film, c);
+    sum += own + Math.max(own > 0 ? Math.min(MIN_PHOTO_SECONDS, MIN_STILL_SECONDS) : MIN_PHOTO_SECONDS, c.fitWeight ?? visibleSeconds(film, i) - own);
   });
   return sum;
 }
