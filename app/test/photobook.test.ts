@@ -65,3 +65,73 @@ describe('photobook helpers', () => {
     expect(changeablePages(l, [1])).toEqual([]);
   });
 });
+
+import { MAX_PAGES, commitPageText, defaultFileName, impositionPairs, overallProgress, parsePageText, popUndo, pushUndo, spreadSignature } from '../src/lib/photobook';
+
+describe('photobook page inputs', () => {
+  it('reads typed text without committing half-typed values', () => {
+    expect(parsePageText('')).toBeNull();
+    expect(parsePageText('  ')).toBeNull();
+    expect(parsePageText('32')).toBe(32);
+    expect(parsePageText('abc')).toBeNull();
+  });
+
+  it('commits the whole number typed, so 32 stays 32 and 12 stays 12', () => {
+    expect(commitPageText('min', '32', { min: 24, max: 60 }, 'photobook')).toEqual({ min: 32, max: 60 });
+    expect(commitPageText('min', '12', { min: 8, max: 16 }, 'booklet')).toEqual({ min: 12, max: 16 });
+  });
+
+  it('leaves the range alone for empty text and drags the other end only on commit', () => {
+    expect(commitPageText('min', '', { min: 24, max: 60 }, 'photobook')).toEqual({ min: 24, max: 60 });
+    expect(commitPageText('max', '60', { min: 24, max: 40 }, 'photobook')).toEqual({ min: 24, max: 60 });
+    expect(commitPageText('max', '10', { min: 24, max: 60 }, 'photobook')).toEqual({ min: 10, max: 10 });
+  });
+
+  it('clamps to the declared maximum', () => {
+    expect(commitPageText('max', '9999', { min: 24, max: 60 }, 'photobook')).toEqual({ min: 24, max: MAX_PAGES });
+    expect(normalisePages(1000, 2000, 'booklet')).toEqual({ min: MAX_PAGES, max: MAX_PAGES });
+  });
+});
+
+describe('photobook booklet helpers', () => {
+  it('computes the imposition pairs for any page count', () => {
+    expect(impositionPairs(8)).toBe('8–1, 2–7');
+    expect(impositionPairs(12)).toBe('12–1, 2–11');
+    expect(impositionPairs(16)).toBe('16–1, 2–15');
+    expect(impositionPairs(9)).toBe('12–1, 2–11');
+  });
+
+  it('names the file after the title, the project or the kind, without forbidden characters', () => {
+    expect(defaultFileName(' Asturias ', 'Trip', 'Libreto')).toBe('Asturias');
+    expect(defaultFileName('', 'Trip: 2019', 'Libreto')).toBe('Trip  2019');
+    expect(defaultFileName('', '', 'Libreto')).toBe('Libreto');
+  });
+
+  it('draws one overall progress that never goes back', () => {
+    const a = overallProgress('faces', 5, 10);
+    const b = overallProgress('subjects', 0, 10, a);
+    expect(a).toBeCloseTo(0.3);
+    expect(b).toBeGreaterThan(a);
+    expect(overallProgress('stills', 1, 10, 0.5)).toBe(0.5);
+    expect(overallProgress('pages', 10, 10)).toBe(0.98);
+  });
+});
+
+describe('photobook undo and picture keys', () => {
+  it('keeps a bounded stack and pops the latest plan', () => {
+    let stack: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      stack = pushUndo(stack, i, 3);
+    }
+    expect(stack).toEqual([2, 3, 4]);
+    expect(popUndo(stack)).toEqual({ plan: 4, rest: [2, 3] });
+    expect(popUndo([])).toBeNull();
+  });
+
+  it('changes the picture key when a photo moves, and keeps it when nothing on the spread changed', () => {
+    const slot = (photoId: string) => ({ photoId, x: 0, y: 0, w: 10, h: 10, dpi: 300, bleeds: false });
+    const make = (a: string, b: string): BookLayout => layout({ pages: [{ index: 1, kind: 'cover', slots: [], alternatives: [] }, { index: 2, kind: 'photos', slots: [slot(a)], alternatives: [] }, { index: 3, kind: 'photos', slots: [slot(b)], alternatives: [] }] });
+    expect(spreadSignature(make('a', 'b'), [2, 3])).not.toBe(spreadSignature(make('b', 'a'), [2, 3]));
+    expect(spreadSignature(make('a', 'b'), [1])).toBe(spreadSignature(make('b', 'a'), [1]));
+  });
+});
