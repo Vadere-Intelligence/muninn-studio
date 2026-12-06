@@ -46,6 +46,12 @@ public sealed record AutoRequest
 
     public string? AiCache { get; init; }
     public string CacheDir { get; init; } = "cache";
+
+    /// <summary>
+    /// The clocks of the devices that took the media, when it comes from several phones. Null reads them from the folder (<see cref="Muninn.Core.Media.DeviceClockSet.SidecarName"/>,
+    /// written when the library stages a selection); an empty set means one device.
+    /// </summary>
+    public Muninn.Core.Media.DeviceClockSet? DeviceClocks { get; init; }
 }
 
 /// <summary>A progress step of <see cref="AutoMontage.BuildAsync"/>: stage id, items done / total, and the file being handled.</summary>
@@ -103,6 +109,13 @@ public static class AutoMontage
             progress?.Invoke(new MontageProgress("probing", n, files.Count, files[i]));
         }).ConfigureAwait(false);
         var items = CaptureClock.Harmonise(probed.OfType<ProbedMedia>().ToList()).Select(MediaProbe.ToMediaItem).ToList();
+        // several phones: every capture time goes through the clock of the device that took it (the files keep theirs)
+        var deviceClocks = request.DeviceClocks ?? DeviceClockSet.Load(mediaDir);
+        if (deviceClocks.All.Count > 0)
+        {
+            items = items.Select(i => i with { CapturedAt = deviceClocks.Correct(MediaMetadata.ReadDevice(i.Path).Key, i.CapturedAt) }).ToList();
+        }
+
         var unusable = skipped.OfType<SkippedMedia>().ToList();
 
         // a Live Photo is one memory: keep the photo, leave its short video out (it is listed, not lost)
@@ -125,7 +138,7 @@ public static class AutoMontage
         {
             AnalysisDocument Analyze(ComputeMode mode)
             {
-                using var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = mode, CacheDirectory = request.AiCache })
+                using var analyzer = new LibraryAnalyzer(new AnalysisOptions { Mode = mode, CacheDirectory = request.AiCache, DeviceClocks = deviceClocks })
                 {
                     Log = log,
                     CancellationToken = ct,
@@ -199,6 +212,11 @@ public static class AutoMontage
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
         project = AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
+        if (deviceClocks.All.Count > 0)
+        {
+            project = project with { Devices = deviceClocks.All.ToList() };
+        }
+
         if (FilmThemes.Find(request.Theme) is { } theme)
         {
             project = FilmThemes.Apply(project, theme);

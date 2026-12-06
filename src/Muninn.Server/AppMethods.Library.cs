@@ -399,7 +399,8 @@ public sealed partial class AppMethods
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
         var folder = Stage(Path.Combine(root, Slug(name)), rows);
-        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name });
+        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows);
+        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name, devices = deviceCount, aligned });
     }
 
     private static string Slug(string name)

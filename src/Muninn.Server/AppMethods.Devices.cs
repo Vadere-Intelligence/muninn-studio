@@ -1,0 +1,309 @@
+using Muninn.Analysis.Pipeline;
+using Muninn.Core.Library;
+using Muninn.Core.Media;
+
+namespace Muninn.Server;
+
+/// <param name="Ids">The photos, or leave it out and give <paramref name="AlbumId"/> or a <paramref name="Filter"/>.</param>
+public sealed record DevicesScope(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null);
+
+public sealed record DevicesAlignParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, string? Reference = null);
+
+/// <param name="OffsetSeconds">Seconds added to the device's capture times.</param>
+/// <param name="Origin"><c>auto</c> (estimated), <c>manual</c> (typed by the person) or <c>none</c> (no reliable match, left as it is).</param>
+public sealed record DeviceClockInput(string Key, long OffsetSeconds, double DriftSecondsPerDay = 0, long AnchorUnix = 0, bool Reference = false, string Origin = "auto");
+
+public sealed record DevicesClocksParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, List<DeviceClockInput>? Clocks = null);
+
+public sealed record DevicesResetParams(List<string>? Keys = null);
+
+/// <summary>
+/// «Varios móviles» (<c>devices.*</c>): which devices took the photos of a selection, how far their clocks are from each other (worked out from the photos
+/// that show the same scene), the correction stored in the library (the files are never changed) and the same-moment groups of two devices. Everything is
+/// computed on this machine from what the library already knows. Documented in docs/APP_API.md.
+/// </summary>
+public sealed partial class AppMethods
+{
+    /// <summary>A device with fewer photos than this is not a device of the film (a handful of pictures sent over a chat).</summary>
+    private const int MinDeviceItems = 3;
+
+    /// <summary>Margin added to the stretch of time a stored clock covers.</summary>
+    private static readonly TimeSpan ClockMargin = TimeSpan.FromHours(12);
+
+    private void RegisterDevices(RpcDispatcher rpc)
+    {
+        rpc.Register("devices.list", DevicesList);
+        rpc.Register("devices.align", DevicesAlign);
+        rpc.Register("devices.groups", DevicesGroups);
+        rpc.Register("devices.apply", DevicesApply);
+        rpc.Register("devices.reset", DevicesReset);
+    }
+
+    private List<long> ScopeIds(LibraryStore store, List<long>? ids, long? albumId, LibraryFilter? filter, CancellationToken ct)
+    {
+        if (ids is { Count: > 0 })
+        {
+            return ids.Distinct().ToList();
+        }
+
+        if (albumId is { } id && store.Album(id) is { } album)
+        {
+            return Searching.RunAlbum(store, album, new LibraryFilter { Sort = "date-asc" }, ct).Rows.Select(r => r.Id).ToList();
+        }
+
+        if (filter is not null)
+        {
+            return Searching.Run(store, filter with { Sort = "date-asc" }, ct).Rows.Select(r => r.Id).ToList();
+        }
+
+        throw RpcException.Say(-32602, "server.library.chooseSource");
+    }
+
+    /// <summary>Reads the device of the items that have none yet (libraries made before devices were recorded) and remembers it.</summary>
+    private static List<DeviceItem> WithDevices(LibraryStore store, IReadOnlyList<DeviceItem> items, CancellationToken ct)
+    {
+        var missing = items.Where(i => i.Device is null && File.Exists(i.Path)).ToList();
+        if (missing.Count > 0)
+        {
+            var read = new (long Id, string Key, string Name)[missing.Count];
+            Parallel.For(0, missing.Count, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, i =>
+            {
+                var d = MediaMetadata.ReadDevice(missing[i].Path);
+                read[i] = (missing[i].Id, d.Key, d.Name);
+            });
+            store.SetDevices(read);
+            var byId = read.ToDictionary(r => r.Id, r => r.Key);
+            return items.Select(i => i.Device is null && byId.TryGetValue(i.Id, out var key) ? i with { Device = key } : i).ToList();
+        }
+
+        return items.ToList();
+    }
+
+    /// <summary>The devices of the selection that count: with enough photos, named, and with the clock stored for them when there is one.</summary>
+    private static List<object> DeviceSummary(LibraryStore store, IReadOnlyList<DeviceItem> items, IReadOnlyDictionary<string, string> names)
+    {
+        var clocks = store.ClocksFor(items.Select(i => i.Id));
+        return items.Where(i => i.Device is not null).GroupBy(i => i.Device!)
+            .Where(g => g.Count() >= MinDeviceItems)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (object)new
+            {
+                key = g.Key,
+                name = names.GetValueOrDefault(g.Key) ?? g.Key,
+                items = g.Count(),
+                photos = g.Count(i => i.Kind == "photo"),
+                videos = g.Count(i => i.Kind == "video"),
+                clock = clocks.FirstOrDefault(c => c.Device == g.Key) is { } c ? new { offsetSeconds = c.OffsetSeconds, driftSecondsPerDay = c.DriftSecondsPerDay, reference = c.Reference, origin = c.Origin } : null,
+            }).ToList();
+    }
+
+    /// <summary><c>devices.list</c>: the devices of a selection, an album or a filter. <c>multi</c> says the notice of the library should show (two or more devices).</summary>
+    private Task<object?> DevicesList(RpcContext ctx)
+    {
+        var p = ctx.Get<DevicesScope>();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation), embeddings: false), ctx.Cancellation);
+        var devices = DeviceSummary(store, items, store.DeviceNames());
+        return Task.FromResult<object?>(new { devices, multi = devices.Count >= 2, total = items.Count });
+    }
+
+    /// <summary><c>devices.align</c>: the estimate of every device's clock against the reference, with the pairs of photos that prove it and the same-moment groups it gives.</summary>
+    private Task<object?> DevicesAlign(RpcContext ctx)
+    {
+        var p = ctx.Get<DevicesAlignParams>();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var ids = ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation);
+        var items = WithDevices(store, store.DeviceItems(ids), ctx.Cancellation);
+        var names = store.DeviceNames();
+        var photos = items.Where(i => i.Kind == "photo" && i.Device is not null && i.Taken is not null).ToList();
+        var align = AlignItems(items, names, p.Reference);
+        var byId = items.ToDictionary(i => i.Id);
+        // a handful of photos is not a device of the film (a few pictures sent over a chat): not shown, not corrected
+        var judged = align.Devices.Where(d => d.Items >= MinDeviceItems).ToList();
+        var clocks = judged.Where(d => d.Status == "aligned").Select(d => new DeviceClock(d.Key, d.Name, d.OffsetSeconds, d.DriftSecondsPerDay, d.AnchorUnix)).ToList();
+        var groups = MomentGroups(items, new DeviceClockSet(clocks), names);
+        var stored = store.ClocksFor(ids);
+        return Task.FromResult<object?>(new
+        {
+            reference = align.Reference,
+            embedded = photos.Count(i => i.Embedding is not null),
+            devices = judged.Select(d => new
+            {
+                key = d.Key,
+                name = d.Name,
+                items = d.Items,
+                status = d.Status,
+                offsetSeconds = d.OffsetSeconds,
+                driftSecondsPerDay = d.DriftSecondsPerDay,
+                anchorUnix = d.AnchorUnix,
+                confidence = d.Confidence,
+                matches = d.Matches,
+                snapped = d.Snapped,
+                via = d.Via,
+                viaName = d.Via is null ? null : judged.FirstOrDefault(x => x.Key == d.Via)?.Name ?? names.GetValueOrDefault(d.Via) ?? d.Via,
+                stored = stored.Any(c => c.Device == d.Key),
+                evidence = d.Evidence.Select(e => new
+                {
+                    referencePath = byId.GetValueOrDefault(e.ReferenceItem)?.Path,
+                    otherPath = byId.GetValueOrDefault(e.OtherItem)?.Path,
+                    referenceTaken = byId.GetValueOrDefault(e.ReferenceItem)?.Taken,
+                    otherTaken = byId.GetValueOrDefault(e.OtherItem)?.Taken,
+                    deltaSeconds = e.DeltaSeconds,
+                    similarity = e.Similarity,
+                    metres = e.Metres,
+                }).ToList(),
+            }).ToList(),
+            groups,
+        });
+    }
+
+    private static AlignmentResult AlignItems(IReadOnlyList<DeviceItem> items, IReadOnlyDictionary<string, string> names, string? reference)
+    {
+        return ClockAlignment.Align(
+            items.Where(i => i.Device is not null && i.Taken is not null)
+                .Select(i => i.Kind == "photo" ? new AlignItem(i.Id, i.Device!, i.Taken!.Value, i.Lat, i.Lon, i.Embedding) : new AlignItem(i.Id, i.Device!, i.Taken!.Value)).ToList(),
+            names,
+            reference);
+    }
+
+    /// <summary><c>devices.groups</c>: the same-moment groups for the clocks the person has set (editing an offset changes them).</summary>
+    private Task<object?> DevicesGroups(RpcContext ctx)
+    {
+        var p = ctx.Get<DevicesClocksParams>();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation)), ctx.Cancellation);
+        var names = store.DeviceNames();
+        var set = new DeviceClockSet((p.Clocks ?? new List<DeviceClockInput>()).Select(c => new DeviceClock(c.Key, names.GetValueOrDefault(c.Key) ?? c.Key, c.OffsetSeconds, c.DriftSecondsPerDay, c.AnchorUnix)));
+        return Task.FromResult<object?>(new { groups = MomentGroups(items, set, names) });
+    }
+
+    private static List<object> MomentGroups(IReadOnlyList<DeviceItem> items, DeviceClockSet clocks, IReadOnlyDictionary<string, string> names)
+    {
+        var moment = items.Where(i => i.Kind == "photo" && i.Device is not null && i.Taken is not null && i.Embedding is not null)
+            .Select(i => new MomentItem(i.Id, i.Device!, clocks.Correct(i.Device, DateTimeOffset.FromUnixTimeSeconds(i.Taken!.Value))!.Value.ToUnixTimeSeconds(), i.Embedding, Quality(i))).ToList();
+        var byId = items.ToDictionary(i => i.Id);
+        var time = moment.ToDictionary(m => m.Id, m => m.Taken);
+        return SameMoment.Group(moment).Select(g => (object)new
+        {
+            kept = g.Kept,
+            members = g.Members.Select(id => new
+            {
+                id,
+                path = byId[id].Path,
+                device = byId[id].Device,
+                deviceName = names.GetValueOrDefault(byId[id].Device!) ?? byId[id].Device,
+                taken = time[id],
+                kept = id == g.Kept,
+            }).ToList(),
+        }).ToList();
+    }
+
+    /// <summary>Which photo of a same-moment group stays: the best looking (aesthetic score), then the one with more pixels (an original over a resize).</summary>
+    private static double Quality(DeviceItem i)
+    {
+        return (i.Aesthetic ?? 0) + 0.03 * Math.Min(1.0, i.Width * (double)i.Height / 12_000_000.0);
+    }
+
+    /// <summary>
+    /// <c>devices.apply</c>: stores the clocks for the stretch of time the selection covers. Capture times everywhere (order, chapters, the filters, «Recuerdos»)
+    /// use the corrected time at once; the next film made from these photos carries the clocks too.
+    /// </summary>
+    private Task<object?> DevicesApply(RpcContext ctx)
+    {
+        var p = ctx.Get<DevicesClocksParams>();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation), embeddings: false), ctx.Cancellation);
+        var names = store.DeviceNames();
+        var rows = new List<DeviceClockRow>();
+        foreach (var c in p.Clocks ?? new List<DeviceClockInput>())
+        {
+            var times = items.Where(i => i.Device == c.Key && i.Taken is not null).Select(i => i.Taken!.Value).ToList();
+            if (times.Count == 0)
+            {
+                continue;
+            }
+
+            var margin = (long)ClockMargin.TotalSeconds;
+            rows.Add(new DeviceClockRow(c.Key, names.GetValueOrDefault(c.Key) ?? c.Key, times.Min() - margin, times.Max() + margin, c.OffsetSeconds, c.DriftSecondsPerDay, c.AnchorUnix, c.Reference, c.Origin is "manual" or "none" ? c.Origin : "auto"));
+        }
+
+        store.SetDeviceClocks(rows);
+        InvalidateMemories();
+        return Task.FromResult<object?>(new { devices = DeviceSummary(store, items, names), stored = rows.Count(r => r.Origin != "none") });
+    }
+
+    /// <summary><c>devices.reset</c>: every stored clock (or the ones of the given devices) goes away; the photos are dated by their files again.</summary>
+    private Task<object?> DevicesReset(RpcContext ctx)
+    {
+        var p = ctx.Params.ValueKind is System.Text.Json.JsonValueKind.Object ? ctx.Get<DevicesResetParams>() : new DevicesResetParams();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var keys = p.Keys is { Count: > 0 } ? p.Keys : store.DeviceClocks().Select(c => c.Device).Distinct().ToList();
+        store.ClearDeviceClocks(keys);
+        InvalidateMemories();
+        return Task.FromResult<object?>(new { cleared = keys.Count });
+    }
+
+    /// <summary>
+    /// A staged folder of photos from two or more devices carries the clocks of its devices (<see cref="DeviceClockSet.SidecarName"/>), so the film made from it dates
+    /// every photo by the corrected clock of the phone that took it. When nobody has looked at those clocks yet they are worked out now (only what the photos prove:
+    /// a device without a reliable match is left as it is), stored in the library and shown in the notice of the library. A folder from one device carries nothing.
+    /// Returns how many devices the folder has and whether the hours were lined up just now.
+    /// </summary>
+    private (int Devices, bool Aligned) WriteDeviceClocks(LibraryStore store, string folder, IReadOnlyList<LibraryRow> rows)
+    {
+        try
+        {
+            var ids = rows.Select(r => r.Id).ToList();
+            var items = WithDevices(store, store.DeviceItems(ids), CancellationToken.None);
+            var devices = items.Where(i => i.Device is not null).GroupBy(i => i.Device!).Where(g => g.Count() >= MinDeviceItems).Select(g => g.Key).ToList();
+            if (devices.Count < 2)
+            {
+                return (devices.Count, false);
+            }
+
+            var names = store.DeviceNames();
+            var aligned = false;
+            if (store.ClocksFor(ids).Count == 0)
+            {
+                var align = AlignItems(items, names, null);
+                var rowsToStore = ClockRows(items, align.Devices.Where(d => d.Items >= MinDeviceItems).ToList(), align.Reference);
+                store.SetDeviceClocks(rowsToStore);
+                InvalidateMemories();
+                aligned = rowsToStore.Any(r => r.Origin == "auto" && r.OffsetSeconds != 0);
+            }
+
+            var stored = store.ClocksFor(ids);
+            var list = devices.Select(key => stored.FirstOrDefault(c => c.Device == key) is { } c
+                ? new DeviceClock(key, c.Name, c.OffsetSeconds, c.DriftSecondsPerDay, c.Anchor, c.Reference, c.Origin)
+                : new DeviceClock(key, names.GetValueOrDefault(key) ?? key, 0, 0, 0, false, "none")).ToList();
+            DeviceClockSet.Save(folder, list);
+            return (devices.Count, aligned);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // the film is made without the clocks, as before: never a reason to fail
+            ServerLog.Write("device clocks not written", ex.Message);
+            return (0, false);
+        }
+    }
+
+    /// <summary>The library rows for an estimate: each device's correction for the stretch of time its photos cover (a device nothing proved is stored as <c>none</c>).</summary>
+    private static List<DeviceClockRow> ClockRows(IReadOnlyList<DeviceItem> items, IReadOnlyList<DeviceAlignment> devices, string? reference)
+    {
+        var rows = new List<DeviceClockRow>();
+        var margin = (long)ClockMargin.TotalSeconds;
+        foreach (var d in devices)
+        {
+            var times = items.Where(i => i.Device == d.Key && i.Taken is not null).Select(i => i.Taken!.Value).ToList();
+            if (times.Count == 0)
+            {
+                continue;
+            }
+
+            var found = d.Status == "aligned";
+            rows.Add(new DeviceClockRow(d.Key, d.Name, times.Min() - margin, times.Max() + margin, found ? d.OffsetSeconds : 0, found ? d.DriftSecondsPerDay : 0, found ? d.AnchorUnix : 0, d.Key == reference, found || d.Status == "reference" ? "auto" : "none"));
+        }
+
+        return rows;
+    }
+}

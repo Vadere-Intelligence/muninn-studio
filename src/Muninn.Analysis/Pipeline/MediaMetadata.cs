@@ -7,7 +7,7 @@ using Muninn.Analysis.Contract;
 
 namespace Muninn.Analysis.Pipeline;
 
-public sealed record MediaMeta(DateTimeOffset? TakenAt, string TakenAtSource, Gps? Gps, int? Width, int? Height, Muninn.Core.Library.TakeoutSidecar? Takeout = null);
+public sealed record MediaMeta(DateTimeOffset? TakenAt, string TakenAtSource, Gps? Gps, int? Width, int? Height, Muninn.Core.Library.TakeoutSidecar? Takeout = null, Muninn.Core.Media.DeviceId? Device = null);
 
 /// <summary>Where a capture date came from. <see cref="Mtime"/> is only good for ordering, never for labels.</summary>
 public static class TakenAtSources
@@ -28,9 +28,11 @@ public static class MediaMetadata
         DateTimeOffset? taken = null;
         var source = TakenAtSources.Exif;
         Gps? gps = null;
+        Muninn.Core.Media.DeviceId? device = null;
         try
         {
             var dirs = ImageMetadataReader.ReadMetadata(path);
+            device = PhotoDevice(dirs);
             // a camera RAW file has several sub-IFDs: take the one that carries the capture date
             var sub = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal)) ?? dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             if (sub != null)
@@ -87,7 +89,33 @@ public static class MediaMetadata
             gps ??= SidecarGps(sidecar);
         }
 
-        return new MediaMeta(taken, source, gps, null, null, sidecar);
+        return new MediaMeta(taken, source, gps, null, null, sidecar, device ?? Muninn.Core.Media.DeviceIdentity.FromFolder(path));
+    }
+
+    /// <summary>The camera that wrote the EXIF (make, model and, when the body has one, its serial number), or null when it names none.</summary>
+    internal static Muninn.Core.Media.DeviceId? PhotoDevice(IEnumerable<MetadataExtractor.Directory> dirs)
+    {
+        var ifd0 = dirs.OfType<ExifIfd0Directory>().FirstOrDefault();
+        var sub = dirs.OfType<ExifSubIfdDirectory>().FirstOrDefault();
+        return Muninn.Core.Media.DeviceIdentity.FromTags(ifd0?.GetString(ExifDirectoryBase.TagMake), ifd0?.GetString(ExifDirectoryBase.TagModel), sub?.GetString(ExifDirectoryBase.TagBodySerialNumber));
+    }
+
+    /// <summary>The device of a file: its camera tags, otherwise the folder it sits in. Reads only what is needed (the EXIF of a photo, the container tags of a video).</summary>
+    public static Muninn.Core.Media.DeviceId ReadDevice(string path)
+    {
+        try
+        {
+            if (Muninn.Core.Media.MediaProbe.IsVideo(path))
+            {
+                return ReadVideo(path).Device ?? Muninn.Core.Media.DeviceIdentity.FromFolder(path);
+            }
+
+            return PhotoDevice(ImageMetadataReader.ReadMetadata(path)) ?? Muninn.Core.Media.DeviceIdentity.FromFolder(path);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ImageProcessingException or InvalidOperationException or System.ComponentModel.Win32Exception or KeyNotFoundException or JsonException)
+        {
+            return Muninn.Core.Media.DeviceIdentity.FromFolder(path);
+        }
     }
 
     /// <summary>The place of a Takeout sidecar. Like every other GPS value it stays on this machine: only the offline place lookup uses it.</summary>
@@ -96,7 +124,7 @@ public static class MediaMetadata
         return sidecar is { Lat: { } la, Lon: { } lo } ? new Gps { Lat = la, Lon = lo, Alt = sidecar.Alt } : null;
     }
 
-    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, string CreatedAtSource, Gps? Gps, bool HasAudio, Muninn.Core.Library.TakeoutSidecar? Takeout = null);
+    public sealed record VideoInfo(double Duration, double Fps, int Width, int Height, DateTimeOffset? CreatedAt, string CreatedAtSource, Gps? Gps, bool HasAudio, Muninn.Core.Library.TakeoutSidecar? Takeout = null, Muninn.Core.Media.DeviceId? Device = null);
 
     public static VideoInfo ReadVideo(string path)
     {
@@ -179,11 +207,26 @@ public static class MediaMetadata
 
         DateTimeOffset? created = null;
         Gps? gps = null;
+        string? make = null, model = null;
         if (root.TryGetProperty("format", out var f2) && f2.TryGetProperty("tags", out var tags))
         {
             (DateTimeOffset Instant, TimeSpan? Offset)? utcDate = null, localDate = null;
             foreach (var t in tags.EnumerateObject())
             {
+                if (t.Value.ValueKind == JsonValueKind.String)
+                {
+                    // iPhone (com.apple.quicktime.make/model), Android (com.android.manufacturer/model) and plain tags
+                    var tail = t.Name.ToLowerInvariant();
+                    if (tail is "com.apple.quicktime.make" or "com.android.manufacturer" or "make" or "manufacturer")
+                    {
+                        make ??= t.Value.GetString();
+                    }
+                    else if (tail is "com.apple.quicktime.model" or "com.android.model" or "model")
+                    {
+                        model ??= t.Value.GetString();
+                    }
+                }
+
                 if (t.NameEquals("creation_time") && t.Value.ValueKind == JsonValueKind.String)
                 {
                     utcDate = Muninn.Core.Media.CaptureClock.ParseContainerDate(t.Value.GetString());
@@ -225,7 +268,7 @@ public static class MediaMetadata
             gps ??= SidecarGps(sidecar);
         }
 
-        return new VideoInfo(duration, fps, w, h, created, createdSource, gps, hasAudio, sidecar);
+        return new VideoInfo(duration, fps, w, h, created, createdSource, gps, hasAudio, sidecar, Muninn.Core.Media.DeviceIdentity.FromTags(make, model) ?? Muninn.Core.Media.DeviceIdentity.FromFolder(path));
     }
 
     /// <summary>Parses "+43.5530-005.8482+012.000/" style locations.</summary>

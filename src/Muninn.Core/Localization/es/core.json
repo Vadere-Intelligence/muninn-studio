@@ -53,6 +53,7 @@
   "core.reason.blank": "Está casi en blanco",
   "core.reason.blurry": "Está desenfocada",
   "core.reason.bright": "Tiene zonas quemadas por la luz",
+  "core.reason.otherDevice": "Otro móvil sacó la misma foto en ese momento y la otra salió mejor",
   "core.reason.burst": "Es de una ráfaga y hay otra mejor",
   "core.reason.damaged": "Está dañada o incompleta",
   "core.reason.dark": "Está demasiado oscura",

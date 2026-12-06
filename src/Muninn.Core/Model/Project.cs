@@ -866,6 +866,12 @@ public sealed record Project
 
     public List<Film> Films { get; init; } = new();
 
+    /// <summary>
+    /// The clocks of the devices that took the media (several phones, a camera): how far each one is from the film's clock. Capture times, order,
+    /// chapters and the duplicate check use the corrected time; the files are never changed. Empty for a film from one device.
+    /// </summary>
+    public List<Muninn.Core.Media.DeviceClock> Devices { get; init; } = new();
+
     /// <summary>Reads a project file (see <see cref="ProjectStore"/>: relative paths resolved, absurd values brought into range).</summary>
     public static Project Load(string path)
     {

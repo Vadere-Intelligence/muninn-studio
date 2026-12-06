@@ -53,6 +53,7 @@
   "core.reason.blank": "It is almost blank",
   "core.reason.blurry": "It is out of focus",
   "core.reason.bright": "It has areas burnt out by the light",
+  "core.reason.otherDevice": "Another device shot the same moment and that photo is better",
   "core.reason.burst": "It is from a burst and there is a better one",
   "core.reason.damaged": "It is damaged or incomplete",
   "core.reason.dark": "It is too dark",
