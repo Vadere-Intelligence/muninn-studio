@@ -38,6 +38,46 @@ public static class PerspectiveDetector
     private const double InlierDegrees = 1.0;
     private const double Truncate = 3.0;
 
+    /// <summary>
+    /// The estimate for the picture as the look shows it: the photo is first turned clockwise by <paramref name="rotateDegrees"/> (the look's quarter turns),
+    /// because the sliders work on the turned picture (its verticals are the ones to level), not on the file as it was shot.
+    /// </summary>
+    public static PerspectiveEstimate Analyze(float[] gray, int w, int h, int rotateDegrees)
+    {
+        var (turned, tw, th) = Turn(gray, w, h, rotateDegrees);
+        return Analyze(turned, tw, th);
+    }
+
+    /// <summary>The grey picture turned clockwise by a multiple of 90 degrees (any other value counts as no turn). Returns the new pixels and size.</summary>
+    public static (float[] Gray, int Width, int Height) Turn(float[] gray, int w, int h, int degrees)
+    {
+        var steps = (((degrees % 360) + 360) % 360) / 90;
+        if (degrees % 90 != 0 || steps == 0)
+        {
+            return (gray, w, h);
+        }
+
+        var odd = steps % 2 == 1;
+        var nw = odd ? h : w;
+        var nh = odd ? w : h;
+        var result = new float[gray.Length];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var (tx, ty) = steps switch
+                {
+                    1 => (h - 1 - y, x),
+                    2 => (w - 1 - x, h - 1 - y),
+                    _ => (y, w - 1 - x),
+                };
+                result[(ty * nw) + tx] = gray[(y * w) + x];
+            }
+        }
+
+        return (result, nw, nh);
+    }
+
     public static PerspectiveEstimate Analyze(float[] gray, int w, int h)
     {
         return Estimate(LineDetector.Detect(gray, w, h), w, h);

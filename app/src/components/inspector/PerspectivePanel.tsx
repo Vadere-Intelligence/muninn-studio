@@ -34,7 +34,7 @@ export function PerspectivePanel({ source, look, onLive, onCommit }: { source?: 
     setMessage(null);
     setProblem(null);
     try {
-      const est = await rpc<PerspectiveEstimate>('perspective.detect', { source }).promise;
+      const est = await rpc<PerspectiveEstimate>('perspective.detect', { source, rotate: (((look?.rotate ?? 0) % 360) + 360) % 360 }).promise;
       const patch = autoPatch(look, est);
       if (patch) {
         onCommit(patch);

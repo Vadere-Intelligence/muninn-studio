@@ -5,7 +5,8 @@ using Muninn.Core.Looks;
 namespace Muninn.Server;
 
 /// <param name="Source">The photo.</param>
-public sealed record PerspectiveDetectParams(string Source);
+/// <param name="Rotate">The look's quarter turns in degrees (0, 90, 180, 270): the sliders act on the turned picture, so the lines are searched there.</param>
+public sealed record PerspectiveDetectParams(string Source, int Rotate = 0);
 
 /// <summary>The «Automático» button of the perspective sliders: straight lines found in a small copy of the photo level the converging verticals and the horizon.</summary>
 public sealed partial class AppMethods
@@ -36,7 +37,7 @@ public sealed partial class AppMethods
             () =>
             {
                 var image = ImageLoader.Load(p.Source, PerspectiveSide);
-                return PerspectiveDetector.Analyze(image.ToGray(), image.Width, image.Height);
+                return PerspectiveDetector.Analyze(image.ToGray(), image.Width, image.Height, p.Rotate);
             },
             ctx.Cancellation).ConfigureAwait(false);
         return new

@@ -92,6 +92,37 @@ public class LineDetectionTests
         Assert.True(e.Confidence > 0.6, $"confidence {e.Confidence}");
     }
 
+    [Fact]
+    public void TurnsAGreyPictureClockwise()
+    {
+        // 3 x 2: top row 1 2 3, bottom row 4 5 6
+        float[] g = [1, 2, 3, 4, 5, 6];
+        Assert.Equal(new float[] { 4, 1, 5, 2, 6, 3 }, PerspectiveDetector.Turn(g, 3, 2, 90).Gray);
+        Assert.Equal(new float[] { 6, 5, 4, 3, 2, 1 }, PerspectiveDetector.Turn(g, 3, 2, 180).Gray);
+        Assert.Equal(new float[] { 3, 6, 2, 5, 1, 4 }, PerspectiveDetector.Turn(g, 3, 2, 270).Gray);
+        var (_, w, h) = PerspectiveDetector.Turn(g, 3, 2, 90);
+        Assert.Equal((2, 3), (w, h));
+        Assert.Same(g, PerspectiveDetector.Turn(g, 3, 2, 0).Gray);
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public void LevelsTheVerticalsOfTheTurnedPicture(int rotate)
+    {
+        const double kvTrue = -0.35;
+        var upright = PerspectiveDetector.Analyze(Photo(kvTrue, 0, 0), W, H);
+        // The file as shot is the upright picture turned back, so the look's turn brings it up again.
+        var asShot = PerspectiveDetector.Turn(Photo(kvTrue, 0, 0), W, H, 360 - rotate);
+        var e = PerspectiveDetector.Analyze(asShot.Gray, asShot.Width, asShot.Height, rotate);
+        Assert.True(e.Applicable, e.Reason);
+        Assert.InRange(e.Vertical, upright.Vertical - 0.12, upright.Vertical + 0.12);
+        // without the turn the sign (180) or the whole meaning (90, 270) is wrong
+        var naive = PerspectiveDetector.Analyze(asShot.Gray, asShot.Width, asShot.Height);
+        Assert.False(naive.Applicable && Math.Abs(naive.Vertical - upright.Vertical) < 0.12);
+    }
+
     [Theory]
     [InlineData(3.0)]
     [InlineData(-4.5)]
