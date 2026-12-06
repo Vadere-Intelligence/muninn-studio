@@ -177,6 +177,7 @@ public sealed partial class AppMethods
         RegisterFaceBlur(rpc);
         RegisterLibrary(rpc);
         RegisterFiles(rpc);
+        RegisterPhotobook(rpc);
         RegisterModels(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }
