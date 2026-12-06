@@ -131,6 +131,38 @@ public static class AudioMixer
         }
     }
 
+    /// <summary>
+    /// The stems of a scene at the levels of its «Separar sonido» settings, cut to what the scene plays and summed into one stream (returns its label). A stem at 0 is not read at all;
+    /// when all are 0 the voices stem is read at 0, so the scene is silent but keeps its length.
+    /// </summary>
+    private static string AddStems(List<string> filters, Media.SoundStemSet stems, SoundSeparation separation, double offset, double seconds, Func<string, int> addInput, string name)
+    {
+        var parts = new List<(string File, double Gain, string Kind)> { (stems.Voices, separation.Voices, "v"), (stems.Music, separation.Music, "m"), (stems.Noise, separation.Noise, "n") }
+            .Where(p => p.Gain > 0.0005)
+            .ToList();
+        if (parts.Count == 0)
+        {
+            parts.Add((stems.Voices, 0, "v"));
+        }
+
+        var labels = new List<string>();
+        foreach (var (file, gain, kind) in parts)
+        {
+            var input = addInput(file);
+            var label = parts.Count == 1 ? name : $"{name}{kind}";
+            filters.Add($"[{input}:a]atrim=start={F(Math.Max(0, offset))}:duration={F(seconds)},asetpts=PTS-STARTPTS,volume={F(gain)}[{label}]");
+            labels.Add(label);
+        }
+
+        if (labels.Count == 1)
+        {
+            return labels[0];
+        }
+
+        filters.Add($"{string.Concat(labels.Select(l => $"[{l}]"))}amix=inputs={labels.Count}:normalize=0:duration=longest[{name}]");
+        return name;
+    }
+
     private static string Chain(params string?[] parts)
     {
         return string.Join(',', parts.Where(p => !string.IsNullOrEmpty(p)));
@@ -207,7 +239,6 @@ public static class AudioMixer
             var clean = AudioFx.Clean(originalTrack.Denoise, originalTrack.Enhance, originalTrack.Eq);
             foreach (var (clip, planned) in clips)
             {
-                var input = AddInput(clip.Source);
                 var duration = planned.Frames / fps;
                 var delay = (int)Math.Round(planned.StartFrame / fps * 1000);
                 var volume = clip.Volume * originalTrack.Volume;
@@ -215,8 +246,21 @@ public static class AudioMixer
                 var fade = Math.Min(0.2, duration / 4);
                 var speed = Media.VideoFx.SpeedOf(clip);
                 var tempo = Media.VideoFx.AudioFilter(clip);
+
+                // «Separar sonido»: the stems of the scene mixed at their levels stand in for its sound; a scene at 100 / 100 / 100, or one whose stems are not there yet, reads the file as before.
+                var stems = Media.SoundStems.CacheRoot is { } stemRoot ? Media.SoundStems.Find(clip, stemRoot) : null;
+                string head;
+                if (stems is not null && clip.Separation is { } separation)
+                {
+                    head = $"[{AddStems(filters, stems, separation, clip.In - stems.Start, duration * speed, AddInput, $"sep{labels.Count}")}]";
+                }
+                else
+                {
+                    head = $"[{AddInput(clip.Source)}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,";
+                }
+
                 filters.Add(
-                    $"[{input}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,{(string.IsNullOrEmpty(tempo) ? string.Empty : tempo + ",")}{Normalise},{Chain(clean, $"volume={F(volume)}")}," +
+                    $"{head}{(string.IsNullOrEmpty(tempo) ? string.Empty : tempo + ",")}{Normalise},{Chain(clean, $"volume={F(volume)}")}," +
                     $"afade=t=in:d={F(fade)},afade=t=out:st={F(duration - fade)}:d={F(fade)},adelay={delay}|{delay}[{label}]");
                 labels.Add(label);
             }

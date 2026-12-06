@@ -52,18 +52,19 @@ public static class ProjectSanitizer
             : clip.Video;
         var volume = Range(clip.Volume, 0, 8, 1);
         double? under = clip.MusicUnderVideo is { } u ? Range(u, 0, 1, 1) : null;
+        var separation = clip.Separation is { } sep ? (sep.Clamped() is { IsIdentity: false } clamped ? (clamped == sep ? sep : clamped) : null) : null;
         var motion = SanitizeMotion(clip.Motion);
         if (!ReferenceEquals(motion, clip.Motion))
         {
             changed = true;
         }
 
-        if (!changed && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
+        if (!changed && separation == clip.Separation && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
         {
             return clip;
         }
 
-        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under, Motion = motion };
+        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under, Motion = motion, Separation = separation };
     }
 
     /// <summary>A mode that does not exist is the film's, a level is a sane one, a time is a number (the clip is measured again from the file when its numbers make no sense).</summary>

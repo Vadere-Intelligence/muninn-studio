@@ -36,6 +36,7 @@ const RIFE = 'https://huggingface.co/t9749/rife-4.25-lite-onnx/resolve/8d1488a82
 const LAMA = 'https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444';
 const SAM2 = 'https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/071f58077599431edd0e5d2ac52ecca4c78f1cab';
 const FLORENCE = 'https://huggingface.co/onnx-community/Florence-2-base/resolve/d59e079711c57174f29265539fb4cc9f0f335916';
+const HTDEMUCS = 'https://huggingface.co/smank/htdemucs-onnx/resolve/fb1fd25aa6260c253d86bbb4aa26b73aebc79f10';
 const SD15 = 'https://huggingface.co/RanaLLC/stable-diffusion-v1-5-inpainting-onnx-fp16/resolve/a612b433500340de363966b9305a204e734822f6';
 
 const none = (path: string, sha256: string | null, size: number): ModelFile => ({ path, url: null, sha256, size });
@@ -99,6 +100,12 @@ export const MODEL_PACKS: readonly ModelPack[] = [
       { path: 'florence2/vocab.json', url: `${FLORENCE}/vocab.json`, sha256: 'ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e', size: 798293 },
       { path: 'florence2/merges.txt', url: `${FLORENCE}/merges.txt`, sha256: '1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5', size: 456318 },
     ],
+  },
+  {
+    id: 'sound-separation',
+    licence: 'MIT (Meta HTDemucs)',
+    download: 'free',
+    files: [{ path: 'htdemucs.onnx', url: `${HTDEMUCS}/htdemucs.onnx`, sha256: 'd2b401f322558cd57d67a752ed7be3fa55178a0626011eda8ac7bb74e17280c0', size: 304321552 }],
   },
   {
     id: 'erase-hq',

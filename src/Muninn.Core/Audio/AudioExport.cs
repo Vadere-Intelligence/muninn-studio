@@ -53,6 +53,12 @@ public static class AudioExport
         var mix = Path.Combine(workDir, $"{film.Id}.export-mix.wav");
         try
         {
+            // «Separar sonido»: the scenes that ask for it get their stems first (cached ones cost nothing)
+            if (Muninn.Core.Media.SoundStems.CacheRoot is { } stemRoot)
+            {
+                await Muninn.Core.Media.SoundStems.EnsureAsync(film.Tracks.Visual, stemRoot, Muninn.Core.Media.SoundSeparators.Default, log, null, cancellationToken).ConfigureAwait(false);
+            }
+
             await AudioMixer.MixTwoPassAsync(film, plan, mix, loudness, cancellationToken, AudioMix.Full, log).ConfigureAwait(false);
             await ProcessRunner.RunCheckedAsync("ffmpeg", ConvertArgs(mix, output, format, film), cancellationToken: cancellationToken).ConfigureAwait(false);
         }

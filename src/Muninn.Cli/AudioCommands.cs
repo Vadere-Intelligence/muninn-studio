@@ -143,10 +143,13 @@ public static class AudioCommands
         var loudness = new Option<string>("--loudness") { Description = "file (-16 LUFS), online (-14) or disc (-23).", DefaultValueFactory = _ => "file" };
         var cmd = new Command("audio", "Export only the soundtrack of a project (music, original sound, voice and effects) as WAV, MP3 or FLAC.");
         cmd.Arguments.Add(project);
+        var cache = new Option<string>("--cache") { Description = "Cache folder (where the stems of «Separar sonido» live).", DefaultValueFactory = _ => "cache" };
         cmd.Options.Add(output);
         cmd.Options.Add(loudness);
+        cmd.Options.Add(cache);
         cmd.SetAction(async (parse, ct) =>
         {
+            Muninn.Core.Media.SoundStems.CacheRoot = Path.GetFullPath(parse.GetValue(cache)!);
             var loaded = Project.Load(parse.GetValue(project)!);
             var film = loaded.Films[0];
             var target = Path.GetFullPath(parse.GetValue(output)!);

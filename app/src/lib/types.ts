@@ -138,6 +138,13 @@ export interface FaceBlurSpec {
 
 export type ReframeMode = 'smart' | 'centre' | 'bands';
 
+/** Levels (0 to 1.5) of the three parts the sound of a video scene is split into. */
+export interface SoundSeparation {
+  voices: number;
+  music: number;
+  noise: number;
+}
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video' | 'map' | 'collage';
@@ -154,6 +161,8 @@ export interface Clip {
   volume?: number;
   /** Video only: how loud the music plays while this scene is on screen (0..1). Missing or null = as the film says. */
   musicUnderVideo?: number | null;
+  /** Video only: «Separar sonido», the levels of the voices, the music and the noise of the scene's own sound (1 = as filmed; missing = all at 100 %). */
+  separation?: SoundSeparation | null;
   /** Video only: speed, direction, stabilisation, freeze, turn and clean-up chosen by hand. The one set of video fields. */
   video?: VideoEdit | null;
   /** Legacy flat fields of older project files (lot 6d): read through `editOf`, moved into `video` by the first edit and by the server. */
@@ -491,7 +500,7 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate';
   stage: string;
   done: number;
   total: number;

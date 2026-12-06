@@ -71,6 +71,7 @@ Full table with sources and SHA256 sums: `tools/export-models/MODELS.md`.
 | SAM 2 Hiera-small (Meta; ONNX export by vietanhdev/segment-anything-2-onnx-models), "Borrar objetos" | Apache-2.0 |
 | DDColor tiny | Apache-2.0 (trained on ImageNet, research data) |
 | Fast neural style (ONNX model zoo) | BSD-3-Clause |
+| HTDemucs / Demucs v4 (Meta FAIR, facebookresearch/demucs; ONNX conversion by smank/htdemucs-onnx with the Mixxx Demucs fork), «Separar sonido», optional download | MIT |
 | RNNoise model `bd.rnnn` (GregorR/rnnoise-models) | No copyright claimed by its author |
 | Whisper (whisper.cpp ggml models) | MIT |
 | Piper voices: es_ES-davefx-medium / es_ES-sharvard-medium | CC0 / CC BY 3.0 |

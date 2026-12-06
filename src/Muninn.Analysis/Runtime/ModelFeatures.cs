@@ -34,6 +34,7 @@ public static class ModelFeatures
     public const string Restore = "restore";
     public const string Colorize = "colorize";
     public const string Style = "style";
+    public const string SoundSeparation = "sound-separation";
 
     private static readonly string[] SearchFiles = { "clip_vit_l14_text.onnx", "clip_vocab.json", "clip_merges.txt" };
     private static readonly string[] FaceFiles = { "yunet.onnx", "sface.onnx" };
@@ -56,6 +57,7 @@ public static class ModelFeatures
             new ModelFeature(Restore, FaceFiles.Concat(new[] { FaceRestorer.ModelFile }).ToArray()),
             new ModelFeature(Colorize, new[] { DdColorizer.ModelFile }),
             new ModelFeature(Style, ArtStyles.All.Select(s => s.ModelFile).ToArray()),
+            new ModelFeature(SoundSeparation, new[] { Audio.DemucsSeparator.ModelFile }),
         };
     }
 

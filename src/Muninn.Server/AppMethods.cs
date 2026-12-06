@@ -78,6 +78,7 @@ public sealed partial class AppMethods
         _cacheDir = cacheDir;
         _libraryOption = libraryPath;
         Muninn.Core.Media.RawDeveloper.CacheDirectory = Path.Combine(cacheDir, "raw");
+        Muninn.Core.Media.SoundStems.CacheRoot = cacheDir;
         if (Environment.GetEnvironmentVariable("MUNINN_HEIF_CACHE") is null)
         {
             // the one decode of every HEIC/AVIF lives with the rest of the app cache (cleaned with it)
@@ -157,6 +158,7 @@ public sealed partial class AppMethods
         RegisterRetouch(rpc);
         RegisterMasks(rpc);
         RegisterVideoErase(rpc);
+        RegisterSoundSeparation(rpc);
         RegisterStyle(rpc);
         RegisterLot6f(rpc);
         RegisterGpx(rpc);
@@ -177,7 +179,7 @@ public sealed partial class AppMethods
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), modelsDir = ModelLocator.ModelsDirectory(), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalMaskChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).Concat(OptionalEnhanceChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), modelsDir = ModelLocator.ModelsDirectory(), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalMaskChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).Concat(OptionalEnhanceChecks()).Concat(OptionalSoundSeparationChecks()).ToList() };
     }
 
     /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>

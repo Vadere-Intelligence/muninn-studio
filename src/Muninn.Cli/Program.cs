@@ -19,6 +19,7 @@ public static class Program
         Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
         Muninn.Core.Looks.PhotoRetouchers.Default = new Muninn.Analysis.Retouch.PhotoRetoucher();
         Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
+        Muninn.Core.Media.SoundSeparators.Default = new Muninn.Analysis.Audio.DemucsSeparator();
         var root = new RootCommand("Muninn: turn photos, videos and music into a film.");
         root.Subcommands.Add(AutoCommand.Build());
         foreach (var command in AnalysisCommands.Build())
@@ -49,6 +50,7 @@ public static class Program
             root.Subcommands.Add(command);
         }
 
+        root.Subcommands.Add(SeparateCommand.Build());
         root.Subcommands.Add(BuildTransitions());
         var parse = root.Parse(args);
         try

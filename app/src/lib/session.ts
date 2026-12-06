@@ -117,6 +117,8 @@ export interface Session {
   undoAction: () => () => void;
   /** Saves what the person did at once, without waiting for the server to fit it; true when everything is on disk. */
   flush: () => Promise<boolean>;
+  /** Builds the sound of the preview again for the present project (used when the stems of «Separar sonido» have just been made); the picture and the playhead stay. */
+  refreshAudio: () => void;
 }
 
 let openEditorFlush: (() => Promise<boolean>) | null = null;
@@ -326,6 +328,28 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** The film's sound is built again for the newest project, without touching the picture: what the mix reads (the stems of a scene) changed on disk. */
+  const refreshAudio = useCallback((): void => {
+    const mine = sequence.current;
+    void rpc<PreviewReply>('preview.prepare', { project: historyRef.current.present, width: 960, deferAudio: true })
+      .promise.then((fresh) => {
+        if (mine !== sequence.current) {
+          return;
+        }
+        if (fresh.audioPending) {
+          followAudio(fresh.audioPending);
+        } else if (fresh.audio) {
+          const audio = fresh.audio;
+          setPreview((old) => ({ ...old, audio }));
+        }
+      })
+      .catch((e: unknown) => {
+        if (!isCancelled(e)) {
+          console.debug('[preview] audio refresh', errorMessage(e));
+        }
+      });
+  }, [followAudio]);
 
   /**
    * Brings the present to the server: runs what is still pending on the newest project (a quick second edit restarts this with both
@@ -547,7 +571,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       current,
       undoAction,
       flush,
+      refreshAudio,
     }),
-    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush],
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush, refreshAudio],
   );
 }
