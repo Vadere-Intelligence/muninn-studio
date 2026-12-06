@@ -120,6 +120,17 @@ public static class BookTemplates
                 var caption = cap ? new RectMm(textX, g.B - g.Footer - g.CaptionH, textW, g.CaptionH) : null;
                 return new TemplateGeometry(new() { photo }, caption);
             }),
+            new("one-tall-inner", 1, "photos", (g, a, cap) =>
+            {
+                // the facing-pair form of one-tall: the picture against the spine, the caption on the outer half, so two of them meet in the middle of the spread
+                var w = g.W * 0.56;
+                var photo = g.LeftPage ? new RectMm(g.W - w, 0, w, g.H) : new RectMm(0, 0, w, g.H);
+                var gap = g.W * 0.05;
+                var textX = g.LeftPage ? g.L : w + gap;
+                var textW = g.LeftPage ? g.W - w - g.L - gap : g.R - w - gap;
+                var caption = cap ? new RectMm(textX, g.B - g.Footer - g.CaptionH, textW, g.CaptionH) : null;
+                return new TemplateGeometry(new() { photo }, caption);
+            }),
             new("one-inset", 1, "photos", (g, a, cap) =>
             {
                 var area = g.Area;

@@ -123,6 +123,19 @@ internal sealed class BookComposer
             previous.Add(page.TemplateId ?? page.Kind);
         }
 
+        // Two full-height pictures facing each other would leave the middle of the spread white: they move against the spine and meet there.
+        for (var i = 1; i + 1 < pages.Count; i++)
+        {
+            if (pages[i].Index % 2 == 0 && pages[i].TemplateId == "one-tall" && pages[i + 1].TemplateId == "one-tall" && string.IsNullOrEmpty(groups[i].Template) && string.IsNullOrEmpty(groups[i + 1].Template))
+            {
+                string? line = null;
+                pages[i] = Photos(groups[i] with { Template = "one-tall-inner" }, pages[i].Index, previous.Take(i).ToList(), ref line);
+                line = null;
+                pages[i + 1] = Photos(groups[i + 1] with { Template = "one-tall-inner" }, pages[i + 1].Index, previous.Take(i + 1).ToList(), ref line);
+                i++;
+            }
+        }
+
         foreach (var page in pages)
         {
             foreach (var slot in page.Slots)
@@ -453,9 +466,15 @@ internal sealed class BookComposer
         var ranked = new List<(BookTemplate Template, int[] Order, double Cost)>();
         foreach (var t in candidates)
         {
-            if (t.Hero || (t.Id == "one-inset" && group.Template != t.Id))
+            if (t.Hero || (t.Id is "one-inset" or "one-tall-inner" && group.Template != t.Id))
             {
                 // a framed picture with a wide white margin is only used when a person picks it
+                continue;
+            }
+
+            if (t.Id == "one-framed" && group.Template != t.Id && single && effective[0].Aspect < 0.9 && g.W >= g.H * 0.95)
+            {
+                // a lone upright picture framed on a wide or square page is a small island in white: it takes the full height (one-tall) or the page (one-fill)
                 continue;
             }
 
@@ -463,6 +482,11 @@ internal sealed class BookComposer
             var cost = best.Cost;
             var seen = previous.Count > 0 && previous[^1] == t.Id ? 0.9 : 0;
             seen += previous.Count > 1 && previous[^2] == t.Id ? 0.3 : 0;
+            if (t.Id == "one-tall" && !g.LeftPage)
+            {
+                // two full-height pictures facing each other are a mirrored pair, not a repetition
+                seen = 0;
+            }
             cost += seen + (Jitter(_layout.Seed, index, t.Id) * 0.25);
             ranked.Add((t, best.Order, cost));
         }

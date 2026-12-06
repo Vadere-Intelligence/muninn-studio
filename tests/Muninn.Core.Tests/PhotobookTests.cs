@@ -209,7 +209,7 @@ public sealed class PhotobookTests : IDisposable
                     {
                         Assert.True(s.W > 5 && s.H > 5, $"{t.Id} slot too small");
                         Assert.True(s.X >= -0.01 && s.Y >= -0.01 && s.Right <= f.WidthMm + 0.01 && s.Bottom <= f.HeightMm + 0.01, $"{t.Id} inside the trim");
-                        if (!t.Hero && t.Kind == "photos" && t.Id != "one-tall")
+                        if (!t.Hero && t.Kind == "photos" && t.Id is not ("one-tall" or "one-tall-inner"))
                         {
                             Assert.True(s.X >= g.L - 0.01 && s.Right <= g.R + 0.01 && s.Y >= g.T - 0.01 && s.Bottom <= g.B + 0.01, $"{t.Id} keeps the margins");
                         }
@@ -804,6 +804,66 @@ public sealed class PhotobookTests : IDisposable
                 }
             }
         }
+    }
+
+    [Theory]
+    [InlineData("a4-landscape")]
+    [InlineData("square-21")]
+    public void TwoLoneUprightPicturesInARowBothTakeTheFullHeight(string format)
+    {
+        // mostly upright pictures: after a full-height page the next lone upright one must not fall back to a small framed picture
+        foreach (var count in new[] { 3, 4, 5, 6, 7, 9, 11 })
+        {
+            foreach (var (density, bare) in new[] { (0.1, false), (0.5, false), (0.9, false), (0.5, true) })
+            {
+                var input = Input(count, 2, w: 1067, h: 1600);
+                if (bare)
+                {
+                    // no place and no date: a lone picture has no caption
+                    foreach (var key in input.Photos.Keys.ToList())
+                    {
+                        input.Photos[key] = input.Photos[key] with { Place = null, TakenAt = null };
+                    }
+                }
+
+                var layout = BookLayoutEngine.Create(input, new BookOptions { Format = format, MinPages = 4, MaxPages = 24, Density = density });
+                foreach (var page in layout.Pages.Where(p => p.Kind == PageKinds.Photos && p.Slots.Count == 1))
+                {
+                    var slot = page.Slots[0];
+                    if (layout.Photos[slot.PhotoId].Aspect < 0.9)
+                    {
+                        // full height, or most of the page: never a small framed island
+                        var share = slot.W * slot.H / (layout.WidthMm * layout.HeightMm);
+                        Assert.True(slot.H >= layout.HeightMm * 0.9 || share >= 0.45, $"{format} {count} photos, density {density}, bare {bare}, page {page.Index} ({page.TemplateId}): the lone upright picture is {slot.W:0} x {slot.H:0} mm");
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void TwoFullHeightPicturesOnFacingPagesMeetAtTheSpine()
+    {
+        // all upright: a lone picture on page 2 and another on page 3 would each sit on the outer half and leave the middle of the spread white
+        var input = Input(4, 1, w: 1067, h: 1600);
+        var layout = BookLayoutEngine.Create(input, new BookOptions { Format = "a4-landscape", MinPages = 4, MaxPages = 8 });
+        var uprights = input.Photos.Values.Where(p => p.Aspect < 0.9).Select(p => p.Id).Take(2).ToList();
+        var full = layout with { Photos = input.Photos };
+        var groups = new List<BookGroup>
+        {
+            new() { Kind = PageKinds.Cover, PhotoIds = new List<string> { uprights[0] } },
+            new() { Kind = PageKinds.Photos, PhotoIds = new List<string> { uprights[0] } },
+            new() { Kind = PageKinds.Photos, PhotoIds = new List<string> { uprights[1] } },
+            new() { Kind = PageKinds.Back },
+        };
+        var pages = new BookComposer(BookFormats.Find("a4-landscape"), full).Compose(groups, out _);
+        Assert.Equal("one-tall-inner", pages[1].TemplateId);
+        Assert.Equal("one-tall-inner", pages[2].TemplateId);
+        // left page: the picture ends at the spine; right page: it starts there
+        Assert.True(pages[1].Slots[0].X + pages[1].Slots[0].W >= layout.WidthMm - 0.5, "the left picture reaches the spine");
+        Assert.True(pages[1].Slots[0].X > layout.WidthMm * 0.3, "the left picture leaves the outer half to the caption");
+        Assert.True(pages[2].Slots[0].X <= 0.5, "the right picture starts at the spine");
+        Assert.True(pages[2].Slots[0].X + pages[2].Slots[0].W < layout.WidthMm * 0.7, "the right picture leaves the outer half to the caption");
     }
 
     [Fact]
