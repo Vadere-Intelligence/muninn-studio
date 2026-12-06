@@ -5,7 +5,7 @@ import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
 import { drawMapInset } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
-import { introTextAlpha, textLayout, windowAt } from './plan.js';
+import { introTextAlpha, motionStillClip, motionVideoClip, sceneIdOf, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
@@ -424,6 +424,9 @@ export class FrameRenderer {
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
   private cameraHold: string | null = null;
+  /** Scratch targets of the blend from the clip of a motion photo to its still (made when the first one is drawn). */
+  private motionFrom: Target | null = null;
+  private motionTo: Target | null = null;
   private looksOn = true;
   private maskOverlayId: string | null = null;
   private splitAt = 0;
@@ -569,8 +572,44 @@ export class FrameRenderer {
 
   // ---- drawing ----
 
+  /**
+   * A motion photo: its clip plays from the first frame of the scene; in `motion-still` the picture then blends into the still photo, which keeps the rest of
+   * the scene with its own camera move. Both are drawn as ordinary scenes (looks, faces, inset), so the blend carries the scene's whole look.
+   */
+  private async drawMotion(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+    const m = clip.motion;
+    if (!m) {
+      return;
+    }
+    const video = motionVideoClip(clip);
+    const blend = m.mode === 'motion-still' ? Math.max(0, m.blend ?? 0) : 0;
+    if (m.mode === 'motion' || localFrame < m.frames - blend) {
+      await this.drawLayer(video, Math.min(localFrame, Math.max(0, video.frames - 1)), target, media);
+      return;
+    }
+    const still = motionStillClip(clip);
+    if (localFrame >= m.frames) {
+      await this.drawLayer(still, localFrame - m.frames, target, media);
+      return;
+    }
+    const a = (this.motionFrom ??= this.target(this.width, this.height));
+    const b = (this.motionTo ??= this.target(this.width, this.height));
+    await this.drawLayer(video, localFrame, a, media);
+    await this.drawLayer(still, 0, b, media);
+    this.drawFade((localFrame - (m.frames - blend) + 0.5) / blend, a, b, target);
+  }
+
+  /** The clips a scene owns besides itself: the clip of a motion photo (so they are prefetched, kept and freed with it). */
+  private motionClips(clip: PlanClip): PlanClip[] {
+    return clip.motion ? [motionVideoClip(clip)] : [];
+  }
+
   private async drawLayer(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
     const gl = this.gl;
+    if (clip.motion && clip.kind === 'photo' && !clip.intro) {
+      await this.drawMotion(clip, localFrame, target, media);
+      return;
+    }
     if (clip.intro) {
       await this.drawIntro(clip, clip.intro, localFrame, target, media);
       return;
@@ -584,7 +623,7 @@ export class FrameRenderer {
       return;
     }
     const tex = await this.textureFor(clip, localFrame, media);
-    const win = clip.id === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
+    const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const look = this.lookFor(clip);
     const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
     const outAspect = this.width / this.height;
@@ -1106,17 +1145,17 @@ export class FrameRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private drawFade(progress: number): void {
+  private drawFade(progress: number, from: Target = this.fromTarget, to: Target = this.toTarget, out: Target = this.scene): void {
     const gl = this.gl;
     let program = this.transitionPrograms.get(FADE_FALLBACK.name);
     if (!program) {
       program = this.program(VERTEX_SHADER, buildFragmentShader(FADE_FALLBACK), 'transition fallback');
       this.transitionPrograms.set(FADE_FALLBACK.name, program);
     }
-    this.bindTarget(this.scene);
+    this.bindTarget(out);
     gl.useProgram(program);
-    this.bindTexture(0, this.fromTarget.tex);
-    this.bindTexture(1, this.toTarget.tex);
+    this.bindTexture(0, from.tex);
+    this.bindTexture(1, to.tex);
     gl.uniform1i(this.loc(program, '_from'), 0);
     gl.uniform1i(this.loc(program, '_to'), 1);
     gl.uniform1f(this.loc(program, 'progress'), progress);
@@ -1156,7 +1195,8 @@ export class FrameRenderer {
       return NEUTRAL_LOOK;
     }
     const o = this.lookOverrides;
-    const own = o?.clips && clip.id in o.clips ? o.clips[clip.id] : clip.look;
+    const sceneId = sceneIdOf(clip.id);
+    const own = o?.clips && sceneId in o.clips ? o.clips[sceneId] : clip.look;
     const film = o && 'film' in o ? o.film : this.plan.look;
     return resolveLook(own, film, this.width, this.height);
   }
@@ -1680,7 +1720,7 @@ export class FrameRenderer {
     const fps = this.plan.fps.num / this.plan.fps.den;
     const horizon = state.frame + Math.round(fps * 2);
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming);
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c)]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -1691,7 +1731,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of this.collageClips(clip)) {
+          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip)]) {
             kept.add(owned.id);
           }
         }
@@ -1702,7 +1742,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of this.collageClips(clip)) {
+      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           gl.deleteTexture(cell.tex);
@@ -1731,7 +1771,7 @@ export class FrameRenderer {
     const gl = this.gl;
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
-        for (const owned of [clip, ...this.collageClips(clip)]) {
+        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             gl.deleteTexture(entry.tex);

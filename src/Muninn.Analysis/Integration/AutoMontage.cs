@@ -38,6 +38,9 @@ public sealed record AutoRequest
     /// <summary>End credits ("Fin" and the music credits).</summary>
     public bool Credits { get; init; }
 
+    /// <summary>What the film does with motion photos (Samsung, Google, Live Photos): <c>still</c> (default), <c>motion</c> or <c>motion-still</c>. The director gives the mode to the photos whose clip really moves.</summary>
+    public string MotionPhotos { get; init; } = "still";
+
     /// <summary>"off" (default) or "auto": an animated travel map at the start when the photos come from places far apart.</summary>
     public string Map { get; init; } = "off";
 
@@ -108,6 +111,12 @@ public static class AutoMontage
         if (items.Count == 0)
         {
             throw new NoUsableMediaException(unusable);
+        }
+
+        // motion photos: measure their clips (moving, shaky or static; the second of the still) when the film is to play them
+        if (MotionModes.Normalize(request.MotionPhotos) != MotionModes.Still && items.Any(i => i.Motion is not null))
+        {
+            items = await MotionAnalysis.AnalyseItemsAsync(items, request.CacheDir, ct).ConfigureAwait(false);
         }
 
         DirectorInsights? insights = null;
@@ -185,6 +194,7 @@ public static class AutoMontage
             FilmName = name,
             Insights = insights,
             Intro = request.Intro != "off",
+            MotionPhotos = MotionModes.Normalize(request.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(request.MotionPhotos),
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));

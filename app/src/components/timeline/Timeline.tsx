@@ -1,6 +1,6 @@
 import { PARTICLE_STYLES } from 'muninn-renderer';
 import { speedOf } from '@/lib/clipSpeed';
-import { Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight } from 'lucide-react';
+import { Aperture, Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight } from 'lucide-react';
 import type { PlanOverlay, PlanText, RenderPlan } from 'muninn-renderer';
 import * as React from 'react';
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -8,6 +8,7 @@ import { LABEL, RulerCanvas, WaveCanvas, type WaveItem } from '@/components/time
 import type { Selection } from '@/components/Storyboard';
 import { Tip } from '@/components/ui/tooltip';
 import { TRACK_COLOR } from '@/components/audio/shared';
+import { motionModeOf } from '@/lib/motion';
 import { mapClip, orderClips, seconds1, visibleSeconds } from '@/lib/edit';
 import { baseName } from '@/lib/format';
 import { mediaInfo } from '@/lib/hooks';
@@ -186,6 +187,8 @@ interface SceneSpan {
   /** Seconds it overlaps the previous one. */
   before: number;
   transition: string | null;
+  /** Plays the clip of a motion photo. */
+  motion: boolean;
 }
 
 interface Bar {
@@ -257,6 +260,7 @@ const SceneBlock = memo(function SceneBlock({
         {wide ? (
           <span className={cn('pointer-events-none absolute bottom-1 flex ', span.index > 0 || !clip ? 'left-4' : 'left-1.5')} data-label="scene"><span className="flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10.5px] leading-[18px] tabular text-white">
             {clip?.kind === 'video' ? <FilmIcon className="size-3" /> : null}
+            {span.motion ? <Aperture className="size-3" role="img" aria-label={t('timeline.motionBadge')} /> : null}
             {clip ? span.index + 1 : full ? t('timeline.cover') : ''}
             {full ? <span className="text-white/70">{t('common.seconds_short', { value: seconds1(span.visible) })}</span> : null}
             {full && clip?.durationLocked ? <Lock className="size-2.5 text-white/70" /> : null}
@@ -498,6 +502,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         overlap: next ? Math.max(0, end - next.startFrame / fps) : 0,
         before: k > 0 ? Math.max(0, plan.clips[k - 1]!.startFrame / fps + plan.clips[k - 1]!.frames / fps - start) : 0,
         transition: clip?.transition?.name ?? (p.id === 'intro' ? 'intro' : null),
+        motion: !!clip && motionModeOf(film, clip) !== 'still',
       };
     });
   }, [film, plan.clips, fps, thumbnails]);

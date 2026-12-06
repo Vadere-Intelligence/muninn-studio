@@ -46,18 +46,23 @@ public static class MusicFit
     /// <param name="transitionWeights">Base length of the transition after every clip but the last.</param>
     /// <param name="introHalf">Half of the opening slide's transition (it lies over the first clip and never scales).</param>
     /// <param name="available">Music length minus the lead.</param>
-    public static Plan Solve(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> transitionWeights, double introHalf, double available, string scope)
+    /// <param name="fixedPart">Per clip, optional: seconds at the start of a scalable scene that never scale (the clip of a motion photo that goes on to hold the still). Its weight is then only the still part.</param>
+    public static Plan Solve(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> transitionWeights, double introHalf, double available, string scope, IReadOnlyList<double>? fixedPart = null)
     {
         var n = weights.Count;
         scope = FitScopes.Normalize(scope);
         var slots = new double[n];
         var fixedSum = 0.0;
         var weightSum = 0.0;
+        double Own(int i) => fixedPart is not null && i < fixedPart.Count ? Math.Max(0, fixedPart[i]) : 0;
+        // the shortest the scalable part of a scene can be: a photo needs a second, the still after a clip a little less
+        double Floor(int i) => Own(i) > 0 ? Math.Min(MinPhotoSeconds, Timeline.MotionScenes.MinStillSeconds) : MinPhotoSeconds;
         for (var i = 0; i < n; i++)
         {
             if (scalable[i])
             {
                 weightSum += weights[i];
+                fixedSum += Own(i);
             }
             else
             {
@@ -68,7 +73,7 @@ public static class MusicFit
 
         if (scope == FitScopes.Transitions)
         {
-            return SolveTransitions(weights, scalable, transitionWeights, introHalf, available, slots, fixedSum);
+            return SolveTransitions(weights, scalable, transitionWeights, introHalf, available, slots, fixedSum - Enumerable.Range(0, n).Where(i => scalable[i]).Sum(Own), fixedPart);
         }
 
         double Total(double f)
@@ -78,7 +83,7 @@ public static class MusicFit
             {
                 if (scalable[i])
                 {
-                    sum += Math.Clamp(weights[i] * f, MinPhotoSeconds, MaxPhotoSeconds);
+                    sum += Math.Clamp(weights[i] * f, Floor(i), MaxPhotoSeconds);
                 }
             }
 
@@ -117,12 +122,12 @@ public static class MusicFit
             factor = (lo + hi) / 2;
         }
 
-        var film = fixedSum;
+        var film = fixedSum - Enumerable.Range(0, n).Where(i => scalable[i]).Sum(Own);
         for (var i = 0; i < n; i++)
         {
             if (scalable[i])
             {
-                slots[i] = Math.Clamp(weights[i] * factor, MinPhotoSeconds, MaxPhotoSeconds);
+                slots[i] = Own(i) + Math.Clamp(weights[i] * factor, Floor(i), MaxPhotoSeconds);
                 film += slots[i];
             }
         }
@@ -146,9 +151,11 @@ public static class MusicFit
         return Math.Max(0, Math.Min(Math.Min(wanted, MaxTransitionSeconds), 0.5 * Math.Min(slotA, slotB)));
     }
 
-    private static Plan SolveTransitions(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> u, double introHalf, double available, double[] slots, double fixedSum)
+    private static Plan SolveTransitions(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> u, double introHalf, double available, double[] slots, double fixedSum, IReadOnlyList<double>? fixedPart)
     {
         var n = weights.Count;
+        // the clip of a motion photo takes the transition into the scene: only the half after it moves the still
+        bool Hybrid(int i) => scalable[i] && fixedPart is not null && i < fixedPart.Count && fixedPart[i] > 0;
 
         // Hold of a photo: its base slot minus the halves of its base transitions (never less than a quarter of the slot).
         var hold = new double[n];
@@ -156,7 +163,7 @@ public static class MusicFit
         {
             if (scalable[i])
             {
-                var before = i == 0 ? introHalf : u[i - 1] / 2;
+                var before = Hybrid(i) ? 0 : i == 0 ? introHalf : u[i - 1] / 2;
                 var after = i == n - 1 ? 0 : u[i] / 2;
                 hold[i] = Math.Max(weights[i] - before - after, 0.25 * weights[i]);
             }
@@ -189,9 +196,9 @@ public static class MusicFit
                     continue;
                 }
 
-                var before = i == 0 ? introHalf : Length(i - 1, g) / 2;
+                var before = Hybrid(i) ? 0 : i == 0 ? introHalf : Length(i - 1, g) / 2;
                 var after = i == n - 1 ? 0 : Length(i, g) / 2;
-                var slot = hold[i] + before + after;
+                var slot = hold[i] + before + after + (Hybrid(i) ? fixedPart![i] : 0);
                 if (write)
                 {
                     slots[i] = slot;
@@ -282,11 +289,15 @@ public static class MusicFit
         var filmSeconds = clips.Count == 0 ? 0 : TimelineResolver.TotalDuration(film);
         var videos = 0.0;
         var photos = 0;
+        var floors = 0.0;
         for (var i = 0; i < clips.Count; i++)
         {
-            if (IsScalable(clips[i]))
+            if (IsScalable(film, clips[i]))
             {
                 photos++;
+                var own = FixedPart(film, clips[i]);
+                videos += own;
+                floors += own > 0 ? Math.Min(MinPhotoSeconds, Timeline.MotionScenes.MinStillSeconds) : MinPhotoSeconds;
             }
             else
             {
@@ -294,7 +305,7 @@ public static class MusicFit
             }
         }
 
-        var shortest = lead + videos + (photos * MinPhotoSeconds);
+        var shortest = lead + videos + floors;
         var longest = lead + videos + (photos * MaxPhotoSeconds);
         var miss = filmSeconds - musicSeconds;
         var problem = Problem.None;
@@ -322,5 +333,20 @@ public static class MusicFit
     public static bool IsScalable(Clip clip)
     {
         return clip.Kind != ClipKind.Video;
+    }
+
+    /// <summary>
+    /// As <see cref="IsScalable(Clip)"/>, knowing what the film does with motion photos: a motion photo that is only its clip (<c>motion</c>) keeps its length like a video;
+    /// one that goes on to hold the still scales, but only after its clip (see <see cref="FixedPart"/>).
+    /// </summary>
+    public static bool IsScalable(Film film, Clip clip)
+    {
+        return clip.Kind != ClipKind.Video && !Timeline.MotionScenes.IsRigid(film, clip);
+    }
+
+    /// <summary>Seconds at the start of a scalable scene that never scale: the clip of a motion photo that holds the still afterwards.</summary>
+    public static double FixedPart(Film film, Clip clip)
+    {
+        return IsScalable(film, clip) ? Timeline.MotionScenes.FixedSeconds(film, clip) : 0;
     }
 }

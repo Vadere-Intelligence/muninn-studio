@@ -434,5 +434,22 @@
   "inspector.mask.kind.sky": "Cielo",
   "inspector.mask.kind.background": "Fondo",
   "inspector.look.histogram": "Histograma",
-  "inspector.look.histogramHint": "Cómo se reparte la luz y dónde se pierden altas luces o sombras."
+  "inspector.look.histogramHint": "Cómo se reparte la luz y dónde se pierden altas luces o sombras.",
+  "inspector.motion.title": "Foto en movimiento",
+  "inspector.motion.hint": "Esta foto lleva un clip corto. Elige cómo lo muestra la escena.",
+  "inspector.motion.still": "Foto fija",
+  "inspector.motion.motion": "Movimiento",
+  "inspector.motion.motionStill": "Movimiento y foto",
+  "inspector.motion.follows": "Sigue a la película: {mode}",
+  "inspector.motion.followsMixed": "Sigue a la película",
+  "inspector.motion.own": "Elegido para esta escena",
+  "inspector.motion.followFilm": "Seguir a la película",
+  "inspector.motion.atLeast": "La escena dura como mínimo lo que el clip: {value} s.",
+  "inspector.motion.sound": "Conservar el sonido",
+  "inspector.motion.noSound": "Este clip no tiene sonido.",
+  "inspector.motion.volume": "Volumen del clip",
+  "inspector.motion.stabilize": "Estabilizar",
+  "inspector.motion.stabilizeHint": "Suaviza el pulso de la cámara.",
+  "inspector.settings.motionPhotos": "Fotos en movimiento",
+  "inspector.settings.motionPhotosHint": "Qué hace la película con las fotos que llevan un clip. Cada escena puede elegir lo suyo."
 }

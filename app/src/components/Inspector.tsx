@@ -17,6 +17,7 @@ import { FaceBlurSection } from '@/components/inspector/FaceBlurSection';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
+import { MOTION_LABEL, MotionSection } from '@/components/inspector/MotionSection';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
 import { applyTransitionToAll } from '@/lib/bulk';
@@ -41,6 +42,7 @@ import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
+import { isMotionPhoto, setFilmMotionMode } from '@/lib/motion';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
@@ -132,6 +134,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         <Section title={t('inspector.clip.eachLength')}>
           <SecondsLock label={t('inspector.clip.length')} value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel={t('inspector.clip.auto')} onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
         </Section>
+        <MotionSection session={session} film={film} clips={chosen} />
         <BulkSections session={session} ids={ids} autoKenBurns={autoKenBurns} />
         <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
         <PasteSettings session={session} ids={ids} />
@@ -222,6 +225,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     </>
   ) : (
     <>
+      <MotionSection session={session} film={film} clips={[first]} />
       <Section title={t('inspector.clip.howLong')} hint={t('inspector.clip.howLongHint')}>
         <SecondsLock label={t('inspector.clip.length')} value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
       </Section>
@@ -572,6 +576,23 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
           <TimeRow label={t('inspector.settings.transitionTime')} hint={timing.transitionSeconds === 0 ? t('inspector.settings.transitionTimeCut') : t('inspector.settings.transitionTimeHint')} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
         </SummaryFold>
+        {film.tracks.visual.some(isMotionPhoto) ? (
+          <SummaryFold title={t('inspector.settings.motionPhotos')} summary={film.motionPhotos && film.motionPhotos !== 'still' ? t(MOTION_LABEL[film.motionPhotos]) : t('settings.motion.still')} testId="fold-motion">
+            <Section title={t('inspector.settings.motionPhotos')} hint={t('inspector.settings.motionPhotosHint')}>
+              <Segmented
+                label={t('inspector.settings.motionPhotos')}
+                className="w-full [&>button]:flex-1"
+                value={film.motionPhotos ?? 'still'}
+                onChange={(m) => edit((p) => setFilmMotionMode(p, m), { kind: 'update' })}
+                options={[
+                  { value: 'still', label: t('settings.motion.still') },
+                  { value: 'motion', label: t('inspector.motion.motion') },
+                  { value: 'motion-still', label: t('inspector.motion.motionStill') },
+                ]}
+              />
+            </Section>
+          </SummaryFold>
+        ) : null}
         <SummaryFold title={t('inspector.settings.cover')} summary={portadaOn ? t('inspector.settings.coverWith') : t('inspector.settings.coverWithout')}>
           <label className="flex min-h-10 items-center justify-between gap-4">
             <span>

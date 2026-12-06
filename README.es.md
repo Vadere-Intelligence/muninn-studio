@@ -31,6 +31,7 @@ El nombre viene del cuervo de la memoria de Odín.
 - Montaje con un clic a partir de una carpeta y música: cortes al pulso, transiciones según el tempo (más de 120 de la colección `gl-transitions` y estilos 3D y de fundido propios), una semilla para volver a sortear el resultado y fijar las escenas que te gustan.
 - Las fotos borrosas, mal expuestas, las capturas de pantalla y los casi duplicados se dejan fuera, y Muninn explica el motivo de cada una. «¿Por qué esta foto?» funciona con las que se quedan.
 - Movimientos Ken Burns que mantienen las caras en cuadro; admite panorámicas, fotos de 360°, RAW y HEIC.
+- Fotos en movimiento (Samsung, Google Pixel, Live Photos del iPhone): cada escena puede quedarse en foto, reproducir su clip corto o reproducirlo y quedarse luego en la foto; la película tiene una opción para todas.
 - Guion gráfico y línea de tiempo multipista, vista previa idéntica a la exportación, deshacer y rehacer, proyectos guardados en JSON legible.
 - Capa de texto con 24 plantillas, rótulos, créditos, un mapa animado del viaje sin conexión y subtítulos a partir de la voz.
 - Cuatro pistas de audio (música, sonido original, voz, efectos) con atenuación automática, grabadora de locución, voces sin conexión, reducción de ruido y sonoridad EBU R128.

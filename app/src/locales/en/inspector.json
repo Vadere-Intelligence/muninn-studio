@@ -434,5 +434,22 @@
   "inspector.mask.kind.sky": "Sky",
   "inspector.mask.kind.background": "Background",
   "inspector.look.histogram": "Histogram",
-  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost."
+  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost.",
+  "inspector.motion.title": "Motion photo",
+  "inspector.motion.hint": "This photo has a short clip. Choose how the scene shows it.",
+  "inspector.motion.still": "Still",
+  "inspector.motion.motion": "Motion",
+  "inspector.motion.motionStill": "Motion, then still",
+  "inspector.motion.follows": "Follows the film: {mode}",
+  "inspector.motion.followsMixed": "Follows the film",
+  "inspector.motion.own": "Set for this scene",
+  "inspector.motion.followFilm": "Follow the film",
+  "inspector.motion.atLeast": "The scene lasts at least as long as its clip: {value} s.",
+  "inspector.motion.sound": "Keep the sound",
+  "inspector.motion.noSound": "This clip has no sound.",
+  "inspector.motion.volume": "Volume of the clip",
+  "inspector.motion.stabilize": "Stabilise",
+  "inspector.motion.stabilizeHint": "Smooths out a shaky hand.",
+  "inspector.settings.motionPhotos": "Motion photos",
+  "inspector.settings.motionPhotosHint": "What the film does with photos that carry a clip. Each scene can still choose its own."
 }

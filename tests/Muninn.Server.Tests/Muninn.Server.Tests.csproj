@@ -25,5 +25,6 @@
 
   <ItemGroup>
     <Compile Include="../Shared/TestFiles.cs" Link="Shared/TestFiles.cs" />
+    <Compile Include="../Muninn.Core.Tests/MotionSamples.cs" Link="Shared/MotionSamples.cs" />
   </ItemGroup>
 </Project>

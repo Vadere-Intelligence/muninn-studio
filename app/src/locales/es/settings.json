@@ -41,5 +41,8 @@
   "settings.about.version": "Versión {version}",
   "settings.about.licence": "Software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. Sin garantía.",
   "settings.about.licenceLink": "Licencia",
-  "settings.about.noticesLink": "Avisos de terceros"
+  "settings.about.noticesLink": "Avisos de terceros",
+  "settings.motion.title": "Fotos en movimiento",
+  "settings.motion.still": "Fijas",
+  "settings.motion.hint": "Fotos del móvil que llevan un clip corto. Fijas las deja como fotos; luego puedes cambiar cada escena."
 }

@@ -13,6 +13,8 @@ export interface LibRow {
   duration: number;
   rating: number;
   hasPlace: boolean;
+  /** A photo that carries a clip (Samsung, Google or Apple motion photo). */
+  motion?: boolean;
   score?: number | null;
 }
 
@@ -55,6 +57,8 @@ export interface LibCounts {
   /** Dates and places taken from the Google Takeout sidecars of the library. */
   takeoutDates?: number;
   takeoutPlaces?: number;
+  /** Photos that carry a clip. */
+  motionPhotos?: number;
 }
 
 export interface LibStatus {
@@ -133,6 +137,7 @@ export interface LibDetail {
   tags: string[];
   faces: LibFace[];
   analysed: boolean;
+  motion?: boolean;
 }
 
 export interface LibQueryReply {

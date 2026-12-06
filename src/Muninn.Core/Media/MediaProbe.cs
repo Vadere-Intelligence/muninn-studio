@@ -23,7 +23,8 @@ public sealed record ProbedMedia(
     double Fps,
     int Orientation,
     TimeSpan? CaptureOffset = null,
-    DateTimeOffset? CapturedUtc = null);
+    DateTimeOffset? CapturedUtc = null,
+    MotionSpec? Motion = null);
 
 public sealed record AudioTags(string? Title, string? Artist, double Duration);
 
@@ -126,7 +127,7 @@ public static class MediaProbe
 
     public static MediaItem ToMediaItem(ProbedMedia p)
     {
-        return new MediaItem(p.Path, p.Kind, p.Width, p.Height, p.Duration, p.HasAudio, p.CapturedAt, p.Modified, p.Hdr);
+        return new MediaItem(p.Path, p.Kind, p.Width, p.Height, p.Duration, p.HasAudio, p.CapturedAt, p.Modified, p.Hdr, p.Motion);
     }
 
     /// <summary>Probe results of this run by file, size and date: opening the excluded list or adding photos asks for the same files again and again.</summary>
@@ -389,9 +390,12 @@ public static class MediaProbe
         var orientation = 1;
         int? exifWidth = null;
         int? exifHeight = null;
+        string? contentId = null;
         try
         {
             var directories = ImageMetadataReader.ReadMetadata(path);
+            // The Live Photo content identifier lives in the Apple maker note (content identifier).
+            contentId = directories.OfType<MetadataExtractor.Formats.Exif.Makernotes.AppleMakernoteDirectory>().FirstOrDefault()?.GetString(MetadataExtractor.Formats.Exif.Makernotes.AppleMakernoteDirectory.TagContentIdentifier);
             // a camera RAW file has several sub-IFDs (the raw picture, previews): take the one that carries the capture date
             var subIfd = directories.OfType<ExifSubIfdDirectory>().FirstOrDefault(d => d.ContainsTag(ExifDirectoryBase.TagDateTimeOriginal)) ?? directories.OfType<ExifSubIfdDirectory>().FirstOrDefault();
             if (subIfd is not null && subIfd.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dto))
@@ -475,7 +479,33 @@ public static class MediaProbe
         }
 
         captured = CaptureDates.Plausible(captured);
-        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation, captured is null ? null : offset);
+        var motion = await ProbeMotionAsync(path, contentId, captured, cacheDir, cancellationToken).ConfigureAwait(false);
+        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation, captured is null ? null : offset, null, motion);
+    }
+
+    /// <summary>JPEG and HEIC can carry a clip (Samsung, Google) or have a Live Photo video beside them; everything else is a plain photo.</summary>
+    private static bool CanBeMotionPhoto(string path)
+    {
+        return System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".heic" or ".heif";
+    }
+
+    /// <summary>The moving part of a photo, or null. Never throws: a file that fails any step is a plain photo.</summary>
+    private static async Task<MotionSpec?> ProbeMotionAsync(string path, string? contentId, DateTimeOffset? captured, string cacheDir, CancellationToken cancellationToken)
+    {
+        if (!CanBeMotionPhoto(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await MotionPhotos.ProbeAsync(path, cacheDir, cancellationToken).ConfigureAwait(false)
+                ?? await LivePhotos.PairAsync(path, contentId, captured, cacheDir, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     private static async Task<JsonDocument> FfprobeAsync(string path, CancellationToken cancellationToken)

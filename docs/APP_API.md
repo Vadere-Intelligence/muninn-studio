@@ -467,3 +467,53 @@ Optional and for **non-commercial use only** (ProPainter, S-Lab License 1.0): th
 * Cache: `<cache>/video-erase/<key>.mp4` where `key` hashes the file (path, size, mtime), the removals (range, marks, grow; not ids) and `VideoEraseSettings.Version`/`WorkWidth` (`VideoEraseResult.Key`); `<key>.masks` keeps the followed masks. Temporary frames live in `<cache>/video-erase/work-<key>/` and are removed at the end or on cancel (`MUNINN_KEEP_WORK=1` keeps them for debugging).
 * Preview = export: `VideoFx.PrepareAsync` looks the file up (`VideoPrep.Erased`) and `VideoFx.InputArgs` reads it instead of the source, with the clip's in point moved by `Offset`; the file's key joins the keys of the preview proxy and the normalised scene. A clip whose window is no longer inside the filled range reads the original (the app tells the user to run it again). The app runs `videoErase.run` first and only then writes the removals into the film, so the preview already finds the file; switching a removal off or on, or deleting it, runs the new set (instant when it was done before).
 * CLI: `muninn video-erase <video> --start s --end s --key t:x,y [--key t:x,y,w,h ...] --out file [--overlays dir] [--mask-only]`.
+
+## Motion photos («Fotos en movimiento»)
+
+Samsung Motion Photos, Google / Pixel Motion Photos and Apple Live Photos. A motion photo is still a photo by default: a project that never touches the option renders exactly as before.
+
+### Formats and how they are found
+
+| Phone | File | How the clip is found |
+| --- | --- | --- |
+| Samsung | JPEG or HEIC with an MP4 after the picture | the XMP container (`GCamera:MotionPhoto`, `Container:Directory` item lengths) when it is there (a HEIC keeps its XMP after the picture data, so a file that ends in the SEF trailer is searched whole); else the SEF trailer (`SEFH` directory + `SEFT`, entry `MotionPhoto_Data`); else the marker text `MotionPhoto_Data` followed by the MP4. A file that ends with `SEFT` is the Samsung kind, whatever its XMP says (One UI writes Google's namespace) |
+| Google / Pixel | `MVIMG_*.jpg` and `PXL_*.MP.jpg` | `GCamera:MicroVideo` + `MicroVideoOffset` (bytes from the end of the file), or the Motion Photo container (the last item with `Item:Semantic="MotionPhoto"`) |
+| Apple | `IMG_0001.HEIC` (or JPG) + `IMG_0001.MOV` | same folder and base name; they pair when both content identifiers are known and equal (`com.apple.quicktime.content.identifier` in the MOV, the Apple maker note in the photo); when one has none, the MOV must be at most 3.6 s and, if both capture times are known, within 2 s |
+
+* Detection is part of the probe (`MediaProbe.ProbeAsync` → `ProbedMedia.Motion`, `MediaItem.Motion`). Nothing is extracted by the probe: the clip is measured with ffprobe straight from the photo (`subfile` protocol), so a library of thousands of motion photos costs no disk. The clip is cut out once, when a film plays it, into `<cache>/motion/<hash of the photo>.mp4`; `Offset` and `Length` stay in the project so it is cut out again if the cache is cleared.
+* Every offset is checked: the bytes at it must be an MP4 (`ftyp`, then `moov` and `mdat` as top-level boxes; its length is measured by walking the boxes, so a trailer after the clip is not part of it). A file that fails any step is a plain photo; a damaged file never throws.
+* The `.MOV` of a Live Photo is not a scene of its own when its photo is used: `LivePhotos.CompanionVideos` leaves it out (listed in the film's `excluded` with reason `live-photo`), by name or by the pairing above.
+
+### Project JSON
+
+`clip.motion` (photos only; null = a plain photo):
+
+```json
+{ "kind": "samsung|google|apple", "offset": 0, "length": 0, "companion": null, "video": "<extracted mp4 or the MOV>", "hash": "...",
+  "keyTime": 2.9, "seconds": 3.0, "hasAudio": true, "width": 1440, "height": 1080, "fps": 30, "moving": true,
+  "mode": null, "sound": false, "volume": 1, "stabilize": false }
+```
+
+* The first block is what the probe found. `keyTime` is the second of the clip that shows the still photo (XMP presentation timestamp; when the file does not say, found by matching the photo with the frames of the clip; for a Live Photo the middle of the clip); -1 = unknown. `moving` is the result of the frame differencing (null = not measured).
+* `mode` is the scene's choice: `still` (Ken Burns on the photo, as always), `motion` (the clip plays at the scene's place) or `motion-still` (the clip, then the still photo with a gentle Ken Burns). Null = what `film.motionPhotos` says (null there = `still`). `sound` keeps the clip's own sound (default off), `volume` is its level, `stabilize` is the video stabiliser.
+* `film.motionPhotos`: the default mode of every motion photo of the film (`still`, `motion`, `motion-still`; null = still).
+* `project.new` takes `motionPhotos` (same values; default still). With it on, the director measures every clip (cheap frame differencing: ten grey 48 x 32 frames per second; each frame is compared with the one before it after the best shift of the picture, in half-pixel steps up to 5 px, so a shaking hand cancels out; what is left counts only where it is more than the local detail of the picture explains; a clip is moving when more than 0.8 % of its pixels change that way, or when the picture drifts by more than 6 px in total, a pan) and gives the mode to the photos whose clip really moves and whose scene is long enough; the others get `mode: "still"` and a line in `why`. `project.addMedia` does the same for the photos it adds when the film plays motion photos. CLI: `muninn auto --motion-photos still|motion|motion-still`.
+
+### What the scene does
+
+`MotionScenes` (Core/Timeline) holds the rules:
+
+* The part of the clip that plays is at most 3 s. In `motion-still` with a known key moment of at least 1 s the clip ends on that frame (the still is that very frame, so the hold continues without a jump; blend 0.2 s); otherwise the clip plays from its start for up to 3 s and blends into the still over 0.4 s. In `motion` the whole clip plays (around the key moment when it is longer than 3 s).
+* The scene's visible time is never shorter than the clip in `motion` (`MinVisible` = clip) and never shorter than the clip plus 0.8 s in `motion-still`: `ProjectEditor.Normalize` lifts a scene that is shorter, `Retimer` treats a `motion` scene like a video (rigid, never below the clip) and the director leaves a scene a still when it is too short to play its clip.
+* The render plan keeps one plan clip per scene (the editor's mapping of scenes to plan clips does not change). `plan.clips[].motion = { mode, asset, assetWidth, assetHeight, frames, blend, source, in }` (`source` and `in` are the mixer's: the file the clip comes from, with its sound, and where the played part starts): `asset` is the clip normalised like a video (output fps, SDR, the same fit as the photo, stabilised when asked; exactly `frames` frames) and the plan clip's own `asset` is the still. The renderer draws the clip as a scene of its own (id `<scene>~m`, so the textures, the decoder and the look follow that scene), blends into the still over the last `blend` frames, and draws the still with its camera move starting when the clip ends. `motion` mode: `frames` is the whole scene and the last frame is held if the scene is longer.
+* Sound: with `sound` on, the clip is heard as the film's «original» track would hear a video of the clip's length (volume, ducking of the music, music under video, the second audio track of a disc); the project gets that track when it has none.
+* Fit to the music: `motion` scenes are fixed like videos. A `motion-still` scene has a fixed part (the clip) and a scalable part (the still, at least 0.8 s): the weight of the scene (`fitWeight`) is the still part only, the clip is added on top, and the report's shortest and longest film count it that way.
+* Preview, export, disc and CLI all go through the same normalisation (`OverlayAssets.NormalizeAsync` makes the clip of every scene that plays one, with proxies in the preview), including stabilisation.
+
+### Library
+
+`library.items` rows, `library.item` details and `library.counts` carry `motion` (and `motionPhotos` in the counts): true for a JPEG or HEIC with a clip appended, or with a `.MOV` of the same name beside it. The flag is set when the metadata is read; a library made before this feature reads its photos once more.
+
+### Tests
+
+`MotionPhotoParserTests` (synthetic samples built with ffmpeg: Samsung trailer, Google MicroVideo and container, every malformed case), `MotionPhotoPairingTests` (Live Photos and the library flag), `MotionSceneTests` (timeline, plan, music fit, director, editor, sound), `MotionAnalysisTests` (moving, static, shaky, pan; the key moment), `MotionPipelineTests` (the real preview builder and the real exporter, with sound), `MotionPhotoMethodsTests` (the JSON-RPC methods), `renderer/test/motion.pixels.test.ts` (through the exporter), `app/test/motion.test.ts` and the e2e spec `37-motion-photos` (library badges, inspector, film default, preview, export; the clip has a cyan block the photo does not, so the screenshots say which of the two is on screen). Real files from the public domain test assets of Immich (<https://github.com/immich-app/test-assets>, `formats/motionphoto`: Pixel 6 Pro, Pixel 8a, Samsung One UI 5 and 6, JPEG and HEIC; 3.7 to 8.2 MB each, so they are not committed) are checked when `MUNINN_MOTION_SAMPLES` points at a folder that holds them.

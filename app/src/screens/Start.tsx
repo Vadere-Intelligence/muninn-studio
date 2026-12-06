@@ -286,6 +286,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       seed: settings.seed,
       timing: { photoSeconds: settings.photoSeconds, transitionSeconds: settings.transitionSeconds, snapToBeat: true },
       intro: settings.intro ? 'auto' : 'off',
+      motionPhotos: settings.motionPhotos,
     });
   };
 

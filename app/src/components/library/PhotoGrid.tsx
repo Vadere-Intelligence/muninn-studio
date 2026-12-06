@@ -1,4 +1,4 @@
-import { Check, Play } from 'lucide-react';
+import { Aperture, Check, Play } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { baseName, clock } from '@/lib/format';
@@ -171,6 +171,11 @@ const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item
       {item.kind === 'video' ? (
         <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white" aria-label={t('library.grid.video')}>
           <Play className="size-3 fill-current" />
+        </span>
+      ) : null}
+      {item.motion && item.kind === 'photo' ? (
+        <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white" role="img" aria-label={t('library.grid.motion')}>
+          <Aperture className="size-3.5" />
         </span>
       ) : null}
       <span

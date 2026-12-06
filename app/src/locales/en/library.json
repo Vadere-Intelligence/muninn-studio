@@ -174,5 +174,10 @@
   "library.sidebar.folderRow": "Folder {name}",
   "library.sidebar.notConnected": "{path} (not connected)",
   "library.sidebar.unwatchTip": "Stop watching (the files aren’t touched)",
-  "library.sidebar.unwatch": "Stop watching {name}"
+  "library.sidebar.unwatch": "Stop watching {name}",
+  "library.grid.motion": "Motion photo",
+  "library.detail.motion": "Motion photo",
+  "library.detail.motionValue": "Motion photo, with a short clip",
+  "library.counts.motion_one": "{count} motion photo",
+  "library.counts.motion_other": "{count} motion photos"
 }

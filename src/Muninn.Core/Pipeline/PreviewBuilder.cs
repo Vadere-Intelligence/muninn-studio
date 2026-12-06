@@ -53,6 +53,7 @@ public static class PreviewBuilder
         await MediaGuard.EnsureSilentTracksAsync(film, ct).ConfigureAwait(false);
         var missing = MediaGuard.Missing(film);
         film = await MediaGuard.PlayableAsync(film, missing, cacheDir, ct).ConfigureAwait(false);
+        film = await MotionAnalysis.PrepareAsync(film, cacheDir, ct).ConfigureAwait(false);
         var unreadable = new List<string>();
         var preview = PreviewOutput(output, previewWidth);
         var draft = SourcePlan(film, preview);

@@ -8,7 +8,7 @@ import { TRANSITION_FAMILIES, transitionLabel } from '@/lib/edit';
 import { t, useT } from '@/lib/i18n';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
-import type { Style, TimeSetting } from '@/lib/types';
+import type { MotionMode, Style, TimeSetting } from '@/lib/types';
 import { X } from 'lucide-react';
 import { ModelsSection } from '@/components/ModelsPanel';
 import { LICENCE_URL, NOTICES_URL } from '@/lib/about';
@@ -21,9 +21,11 @@ export interface Settings {
   seed: number;
   /** Film theme id (Viaje, Boda...), or null to let Muninn choose. */
   theme: string | null;
+  /** What the film does with its motion photos. */
+  motionPhotos: MotionMode;
 }
 
-export const DEFAULT_SETTINGS: Settings = { style: 'soft', photoSeconds: 'auto', transitionSeconds: 'auto', intro: true, seed: 1, theme: null };
+export const DEFAULT_SETTINGS: Settings = { style: 'soft', photoSeconds: 'auto', transitionSeconds: 'auto', intro: true, seed: 1, theme: null, motionPhotos: 'still' };
 
 function TimeField({ label, value, onChange, hint, fixedDefault }: { label: string; value: TimeSetting; onChange: (v: TimeSetting) => void; hint: string | null; fixedDefault: number }): React.JSX.Element {
   const { t } = useT();
@@ -191,6 +193,21 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
         </span>
         <Switch checked={value.intro} onCheckedChange={(v) => set('intro', v)} aria-label={t('settings.intro.title')} />
       </label>
+      <div className="space-y-2">
+        <div className="text-sm font-medium">{t('settings.motion.title')}</div>
+        <Segmented
+          label={t('settings.motion.title')}
+          className="w-full [&>button]:flex-1"
+          value={value.motionPhotos}
+          onChange={(v) => set('motionPhotos', v)}
+          options={[
+            { value: 'still', label: t('settings.motion.still') },
+            { value: 'motion', label: t('inspector.motion.motion') },
+            { value: 'motion-still', label: t('inspector.motion.motionStill') },
+          ]}
+        />
+        <p className="text-xs text-muted-foreground">{t('settings.motion.hint')}</p>
+      </div>
       <div className="space-y-2">
         <div className="text-sm font-medium">{t('settings.language.label')}</div>
         <LanguageSelect />

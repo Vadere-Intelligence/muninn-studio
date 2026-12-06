@@ -69,7 +69,7 @@ public static class AudioMixer
     public static bool HasOriginalSound(Film film)
     {
         var audible = Audible(film).ToList();
-        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && (film.Tracks.Visual.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0 && Media.VideoFx.AudioFilter(c) is not null) || film.Overlays.Any(o => IsAudibleOverlay(o, "original"))))
+        return (audible.Any(t => t.Kind == AudioTrackKind.Original) && (film.Tracks.Visual.Any(c => (c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0 && Media.VideoFx.AudioFilter(c) is not null) || (c.Motion is { Sound: true, HasAudio: true } && MotionScenes.IsActive(film, c))) || film.Overlays.Any(o => IsAudibleOverlay(o, "original"))))
             || (audible.Any(t => t.Kind == AudioTrackKind.Effects) && film.Overlays.Any(o => IsAudibleOverlay(o, "effects")))
             || audible.Any(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0);
     }
@@ -141,6 +141,9 @@ public static class AudioMixer
     public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath, AudioMix kind = AudioMix.Full, LoudnessSpec? loudness = null, bool measureOnly = false)
     {
         loudness ??= new LoudnessSpec(TargetLufs);
+
+        // a motion photo whose clip keeps its sound is a video scene as long as the clip, for everything below
+        (film, plan) = MotionScenes.ForAudio(film, plan);
         var fps = plan.Fps.Value;
         var total = plan.TotalFrames / fps;
         var inputs = new List<string>();

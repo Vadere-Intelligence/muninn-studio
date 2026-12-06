@@ -73,9 +73,14 @@ public static class Retimer
             {
                 items.Add(new CutItem(visible[i], CutKind.Rigid));
             }
+            else if (MotionScenes.IsRigid(film, clip))
+            {
+                // a motion photo that is only its clip keeps its length like a video, and is never shorter than the clip
+                items.Add(new CutItem(Math.Max(visible[i], MotionScenes.MinVisible(film, clip)), CutKind.Rigid));
+            }
             else
             {
-                items.Add(new CutItem(timing.FixedPhoto ?? visible[i], CutKind.Flexible));
+                items.Add(new CutItem(Math.Max(timing.FixedPhoto ?? visible[i], MotionScenes.MinVisible(film, clip)), CutKind.Flexible));
             }
         }
 
@@ -159,6 +164,7 @@ public static class Retimer
 
             var total = MusicPlaylist.Total(entries);
             ends = TimingCutter.Cut(items, lead, total, BeatGrid.FromPlaylist(entries), true, out _);
+            EnforceMotionMinimums(film, clips, lead, ends);
         }
 
         var totalDuration = MusicPlaylist.Total(entries);
@@ -246,7 +252,7 @@ public static class Retimer
                     : new Transition { Name = catalog.All.First().Name, Duration = lengths[i], FitWeight = weight };
             }
 
-            newClips.Add(clips[i] with { Duration = duration, Transition = transition, FitWeight = fitted is not null && MusicFit.IsScalable(clips[i]) ? fitted.ClipWeights[i] : null });
+            newClips.Add(clips[i] with { Duration = duration, Transition = transition, FitWeight = fitted is not null && MusicFit.IsScalable(film, clips[i]) ? fitted.ClipWeights[i] : null });
         }
 
         // Chapters: one per song (several songs) take their title from the pictures that now play during the song, so reordering,
@@ -296,6 +302,41 @@ public static class Retimer
         };
     }
 
+    /// <summary>
+    /// A scene that plays the clip of a motion photo is never shorter than the clip (and a short hold on the still): the cutter may shorten any scene a little to land on a beat,
+    /// so a scene below its minimum takes the time from the scenes after it, as far as they can give it.
+    /// </summary>
+    internal static void EnforceMotionMinimums(Film film, IReadOnlyList<Clip> clips, double lead, double[] ends)
+    {
+        var floors = clips.Select(c => c.Kind == ClipKind.Video ? 0.5 : Math.Max(0.5, MotionScenes.MinVisible(film, c))).ToArray();
+        for (var i = 0; i < clips.Count - 1; i++)
+        {
+            var minimum = MotionScenes.MinVisible(film, clips[i]);
+            if (minimum <= 0)
+            {
+                continue;
+            }
+
+            var start = i == 0 ? lead : ends[i - 1];
+            var need = minimum - (ends[i] - start);
+            if (need <= 1e-6)
+            {
+                continue;
+            }
+
+            ends[i] += need;
+            for (var j = i + 1; j < clips.Count - 1; j++)
+            {
+                if (ends[j] - ends[j - 1] >= floors[j])
+                {
+                    break;
+                }
+
+                ends[j] = ends[j - 1] + floors[j];
+            }
+        }
+    }
+
     /// <summary>What the fit decided: where every clip ends, the transitions it scales (null = the normal rule), the weights to keep and the factors.</summary>
     private sealed record FitState(double[] Ends, double[]? Transitions, double[] ClipWeights, double[] TransitionWeights, double PhotoFactor, double TransitionFactor, double Miss);
 
@@ -303,7 +344,8 @@ public static class Retimer
     private static FitState FitFilm(Film film, IReadOnlyList<Clip> clips, double[] visible, double lead, StyleProfile style, Timing timing, double musicTotal)
     {
         var n = clips.Count;
-        var scalable = clips.Select(MusicFit.IsScalable).ToArray();
+        var scalable = clips.Select(c => MusicFit.IsScalable(film, c)).ToArray();
+        var fixedPart = clips.Select(c => MusicFit.FixedPart(film, c)).ToArray();
         var known = Enumerable.Range(0, n).Where(i => scalable[i] && clips[i].FitWeight is > 0).Select(i => clips[i].FitWeight!.Value).ToList();
         // A scene without a weight (added after the fit started) takes the average one; before any fit has run, it keeps the time it has.
         var established = timing.FitFactor is not null;
@@ -311,7 +353,9 @@ public static class Retimer
         var weights = new double[n];
         for (var i = 0; i < n; i++)
         {
-            weights[i] = !scalable[i] ? visible[i] : clips[i].FitWeight is > 0 ? clips[i].FitWeight!.Value : meanClip > 0 ? meanClip : Math.Max(0.1, visible[i]);
+            weights[i] = !scalable[i]
+                ? Math.Max(visible[i], clips[i].Kind == ClipKind.Video ? 0 : MotionScenes.MinVisible(film, clips[i]))
+                : clips[i].FitWeight is > 0 ? clips[i].FitWeight!.Value : meanClip > 0 ? meanClip : Math.Max(0.1, visible[i] - fixedPart[i]);
         }
 
         var knownTransitions = Enumerable.Range(0, Math.Max(0, n - 1)).Where(k => clips[k].Transition?.FitWeight is > 0).Select(k => clips[k].Transition!.FitWeight!.Value).ToList();
@@ -325,7 +369,7 @@ public static class Retimer
         }
 
         var introHalf = film.Intro is { Active: true } intro ? (intro.Transition?.Duration ?? 0) / 2 : 0;
-        var plan = MusicFit.Solve(weights, scalable, transitionWeights, introHalf, musicTotal - lead, timing.FitScope);
+        var plan = MusicFit.Solve(weights, scalable, transitionWeights, introHalf, musicTotal - lead, timing.FitScope, fixedPart);
         var ends = new double[n];
         var cursor = lead;
         for (var i = 0; i < n; i++)

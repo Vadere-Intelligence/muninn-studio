@@ -270,5 +270,7 @@
   "editor.fit.dropPhotos_one": "Leave out {count} photo",
   "editor.fit.dropPhotos_other": "Leave out {count} photos",
   "editor.fit.musicEndsFirst": "Let the music end first",
-  "editor.fit.leaveAsIs": "Leave it"
+  "editor.fit.leaveAsIs": "Leave it",
+  "editor.storyboard.motionBadge": "Plays its clip",
+  "editor.storyboard.motionStillBadge": "Plays its clip, then the photo"
 }

@@ -31,6 +31,7 @@ The name comes from Odin's raven of memory.
 - One-click montage from a folder and some music: beat-synced cuts, tempo-aware transitions (over 120 from the `gl-transitions` collection plus Muninn's own 3D and cross-fade styles), a seed so you can re-roll the result and lock the scenes you like.
 - Photos that are blurred, badly exposed, screenshots or near-duplicates are left out, and Muninn says why for each one. «Why this photo?» works for the ones it kept.
 - Ken Burns moves that keep faces in frame; panoramas, 360° photos, RAW files and HEIC are handled.
+- Motion photos (Samsung, Google Pixel, iPhone Live Photos): each scene can stay a photo, play its short clip, or play the clip and then hold on the photo; the film has a default for all of them.
 - Storyboard and multitrack timeline, live preview that matches the export, undo and redo, saved projects in readable JSON.
 - Text layer with 24 templates, lower thirds, credits, an offline animated travel map, subtitles from speech.
 - Four audio tracks (music, original sound, voice, effects) with ducking, a voice-over recorder, offline voices, noise reduction and EBU R128 loudness.

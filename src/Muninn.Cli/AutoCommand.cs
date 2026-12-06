@@ -53,10 +53,12 @@ public static class AutoCommand
         var credits = new Option<bool>("--credits") { Description = "End credits: \"Fin\" and the music credits from the song tags." };
         var map = new Option<string>("--map") { Description = "Animated travel map at the start when the photos come from places more than 30 km apart: auto | off (default). Drawn offline; photo coordinates never leave the machine.", DefaultValueFactory = _ => "off" };
         map.AcceptOnlyFromAmong("auto", "off");
+        var motionPhotos = new Option<string>("--motion-photos") { Description = "What to do with motion photos (Samsung, Google, iPhone Live Photos): still (default: the photo, as always) | motion (the short clip plays) | motion-still (the clip, then the photo). Only clips that really move get the mode; the rest stay photos.", DefaultValueFactory = _ => MotionModes.Still };
+        motionPhotos.AcceptOnlyFromAmong(MotionModes.All);
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos })
         {
             cmd.Options.Add(o);
         }
@@ -99,6 +101,18 @@ public static class AutoCommand
                 Console.Error.WriteLine("None of the photos and videos can be read.");
                 return 2;
             }
+
+            // an iPhone Live Photo is one memory: the photo is used, its short video is not a second scene
+            var liveVideos = LivePhotos.CompanionVideos(items);
+            items = items.Where(i => !liveVideos.Contains(i.Path)).ToList();
+            var motionMode = MotionModes.Normalize(parse.GetValue(motionPhotos));
+            var motionCount = items.Count(i => i.Motion is not null);
+            if (motionMode != MotionModes.Still && motionCount > 0)
+            {
+                items = await MotionAnalysis.AnalyseItemsAsync(items, cacheDir, ct).ConfigureAwait(false);
+                Console.WriteLine($"  {motionCount} motion photos, {items.Count(i => i.Motion?.Moving == true)} with a clip that really moves");
+            }
+
             Console.WriteLine($"  {items.Count(i => i.Kind == ClipKind.Photo)} photos, {items.Count(i => i.Kind == ClipKind.Video)} videos");
 
             // ---- local AI ----
@@ -198,6 +212,7 @@ public static class AutoCommand
                 Intro = parse.GetValue(intro) != "off",
                 IntroPlace = parse.GetValue(introPlace),
                 IntroDate = parse.GetValue(introDate),
+                MotionPhotos = motionMode == MotionModes.Still ? null : motionMode,
             };
             var result2 = Director.Generate(items, songs, options, previous);
             result2 = ApplyAutoText(result2, songs, parse.GetValue(chapterCaptions), parse.GetValue(credits), parse.GetValue(map));

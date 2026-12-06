@@ -1,6 +1,7 @@
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Localization;
+using Muninn.Core.Timeline;
 
 namespace Muninn.Core.Directing;
 
@@ -105,8 +106,27 @@ public static class ProjectEditor
 
                 var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
                 var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
-                var weight = fitOn && Muninn.Core.Directing.MusicFit.IsScalable(clips[i]) ? Director.Round(Math.Max(0.5, wanted.Value) / fitFactor) : clips[i].FitWeight;
-                clips[i] = clips[i] with { Duration = Director.Round(Math.Max(0.5, wanted.Value) + before + after), DurationLocked = true, FitWeight = weight };
+                // a scene that plays the clip of a motion photo is never shorter than the clip
+                var visible = Math.Max(Math.Max(0.5, wanted.Value), MotionScenes.MinVisible(film, clips[i]));
+                var weight = fitOn && MusicFit.IsScalable(film, clips[i]) ? Director.Round(Math.Max(0.1, visible - MusicFit.FixedPart(film, clips[i])) / fitFactor) : clips[i].FitWeight;
+                clips[i] = clips[i] with { Duration = Director.Round(visible + before + after), DurationLocked = true, FitWeight = weight };
+            }
+        }
+
+        // The same holds for a scene whose mode changed (a choice of the scene or of the film) after its length was set.
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var minimum = MotionScenes.MinVisible(film, clips[i]);
+            if (minimum <= 0)
+            {
+                continue;
+            }
+
+            var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
+            var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
+            if (clips[i].Duration - before - after < minimum - 0.001)
+            {
+                clips[i] = clips[i] with { Duration = Director.Round(minimum + before + after) };
             }
         }
 
@@ -118,7 +138,7 @@ public static class ProjectEditor
 
         // A video added by hand with sound needs the "original sound" track, which the director only creates when the first film had one.
         var audio = film.Tracks.Audio;
-        if (clips.Any(c => c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0) && audio.All(t => t.Kind != AudioTrackKind.Original))
+        if (clips.Any(c => (c.Kind == ClipKind.Video && c.HasAudio && c.Volume > 0) || c.Motion is { Sound: true, HasAudio: true }) && audio.All(t => t.Kind != AudioTrackKind.Original))
         {
             audio = audio.Concat(new[] { new AudioTrack { Id = "original", Kind = AudioTrackKind.Original, Volume = 1.0 } }).ToList();
         }
@@ -161,6 +181,7 @@ public static class ProjectEditor
             HasAudio = isVideo && media.HasAudio,
             Volume = isVideo && media.HasAudio ? 1.0 : 0.0,
             Hdr = media.Hdr,
+            Motion = isVideo ? null : media.Motion,
             Why = why,
         };
     }

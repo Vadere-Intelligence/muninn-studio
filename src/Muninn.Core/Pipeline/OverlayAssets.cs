@@ -32,7 +32,7 @@ public static class OverlayAssets
     {
         var result = new Dictionary<string, NormalizedAsset>();
         var sync = new object();
-        var jobs = new List<(string Key, Func<CancellationToken, Task<NormalizedAsset>> Run)>();
+        var jobs = new List<(string Key, Func<CancellationToken, Task<NormalizedAsset?>> Run)>();
         var maxSide = preview ? Math.Max(1280, output.Width) : 2160;
 
         Func<CancellationToken, Task<NormalizedAsset>> PhotoJob(string source, int width, int height)
@@ -90,9 +90,42 @@ public static class OverlayAssets
             }
         }
 
+        // The clip of every motion photo that plays it: a video of exactly the frames it is on screen. One that cannot be made leaves the scene a still.
+        var planned = draft.Clips.Where(c => c.Intro is null).ToList();
+        for (var i = 0; i < film.Tracks.Visual.Count && i < planned.Count; i++)
+        {
+            var clip = film.Tracks.Visual[i];
+            if (MotionScenes.TimingFor(film, clip, planned[i].Frames, draft.Fps.Value) is not { } timing || MotionScenes.VideoClip(film, clip, timing.Frames / draft.Fps.Value, cacheDir) is not { } video)
+            {
+                continue;
+            }
+
+            jobs.Add((
+                MotionScenes.Key(clip.Id),
+                async token =>
+                {
+                    try
+                    {
+                        return preview
+                            ? await PreviewBuilder.VideoProxyAsync(video, output, timing.Frames, cacheDir, token).ConfigureAwait(false)
+                            : await VideoNormalizer.NormalizeAsync(video, output, timing.Frames, cacheDir, token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.Error.WriteLine($"motion photo clip of {clip.Source}: {ex.Message}");
+                        return null;
+                    }
+                }));
+        }
+
         await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (job, token) =>
         {
             var asset = await job.Run(token).ConfigureAwait(false);
+            if (asset is null)
+            {
+                return;
+            }
+
             lock (sync)
             {
                 result[job.Key] = asset;
