@@ -23,7 +23,8 @@ export interface UpdateOptions {
 }
 
 /** `fitNow` on a retime: the same one-off fit as in `UpdateOptions`. */
-export type ServerStep = { kind: 'none' } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing; fitNow?: boolean };
+/** `quiet` on a `none` step: the change only touches a setting that nothing on screen shows, so the preview is not prepared again (it is just saved). */
+export type ServerStep = { kind: 'none'; quiet?: boolean } | { kind: 'update'; options?: UpdateOptions } | { kind: 'retime'; timing: Timing; fitNow?: boolean };
 
 export function hasOptions(options: UpdateOptions | undefined): boolean {
   return !!options && Object.values(options).some((v) => v !== undefined);
@@ -147,6 +148,15 @@ export async function flushPresent(dirty: { current: boolean }, save: () => Prom
 }
 
 /** Saves the project open in the editor (if any) as it is now. True when there is nothing left unsaved. */
+/** Wraps an action of the session so that it does nothing once the editor is gone (a late answer must never edit or save a project nobody has open). */
+export function whenOpen<A extends unknown[]>(closed: { current: boolean }, action: (...args: A) => void): (...args: A) => void {
+  return (...args: A) => {
+    if (!closed.current) {
+      action(...args);
+    }
+  };
+}
+
 export function flushEditor(): Promise<boolean> {
   return openEditorFlush ? openEditorFlush() : Promise.resolve(true);
 }
@@ -184,6 +194,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const revision = useRef(0);
   const saveChain = useRef<Promise<void>>(Promise.resolve());
   const saveSequence = useRef(0);
+  /** The editor is gone: late answers (an automatic trim, a search) must not edit or save this project any more. */
+  const closed = useRef(false);
 
   // «Separar sonido»: the stems of every scene that asks for them are made after each settle (not only for the scene that is selected), so the
   // preview mix follows the same rule as the export; when they are made the sound of the preview is built again.
@@ -468,6 +480,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const change = useCallback(
     (next: Project, step: ServerStep) => {
       const before = historyRef.current;
+      if (step.kind === 'none' && step.quiet && !pending.current && activeSettle.current === 0) {
+        setPresentHistory(pushHistory(before, next));
+        revision.current++;
+        dirty.current = true;
+        void persist(next).catch(saveFailed);
+        return;
+      }
       if (!pending.current) {
         // First change the server has not answered yet: where to go back to if applying it fails.
         lastGood.current = before;
@@ -482,11 +501,11 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       dirty.current = true;
       settle();
     },
-    [settle, setPresentHistory],
+    [settle, setPresentHistory, persist, saveFailed],
   );
 
   const edit = useCallback(
-    (fn: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => {
+    whenOpen(closed, (fn: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => {
       const present = historyRef.current.present;
       let next = fn(present);
       if (next === present) {
@@ -497,7 +516,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         next = { ...present };
       }
       change(next, step);
-    },
+    }),
     [change],
   );
 
@@ -522,7 +541,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const redo = useCallback(() => restore(redoHistory(historyRef.current)), [restore]);
 
   const adopt = useCallback(
-    (project: Project, base?: Project) => {
+    whenOpen(closed, (project: Project, base?: Project) => {
       const present = historyRef.current.present;
       if (base && present !== base) {
         // The user went on editing while the server worked: keep both, and let the server fit the result.
@@ -530,7 +549,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         return;
       }
       change(project, { kind: 'none' });
-    },
+    }),
     [change],
   );
 
@@ -539,6 +558,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const undoAction = useCallback(() => {
     const at = revision.current;
     return () => {
+      if (closed.current) {
+        return;
+      }
       if (revision.current === at) {
         undo();
       } else {
@@ -571,6 +593,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       }
     };
   }, [flush]);
+
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   useEffect(
     () => () => {
