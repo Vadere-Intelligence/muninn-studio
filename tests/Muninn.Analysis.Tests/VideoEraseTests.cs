@@ -377,6 +377,107 @@ public sealed class VideoEraseTests : IDisposable
     }
 
     [Fact]
+    public async Task The_frame_count_comes_from_the_video_stream_not_a_longer_audio_track()
+    {
+        // 2 s of video and 3 s of sound in one MKV: the container says 3 s, the picture has 20 frames.
+        var path = Path.Combine(_dir, "longer-audio.mkv");
+        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=10:duration=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path })
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using (var p = Process.Start(info)!)
+        {
+            await p.WaitForExitAsync();
+            Assert.Equal(0, p.ExitCode);
+        }
+
+        var probe = await VideoEraser.ProbeAsync(path, CancellationToken.None);
+        Assert.Equal(20, await VideoEraser.CountVideoFramesAsync(path, CancellationToken.None));
+        Assert.True(VideoEraser.FrameCountOf(0, 99, probe.Fps, probe.Duration) > 20, "the container's duration overestimates");
+        Assert.Equal(20, await VideoEraser.FramesInRangeAsync(path, probe, 0, 99, CancellationToken.None));
+        Assert.Equal(10, await VideoEraser.FramesInRangeAsync(path, probe, 1, 99, CancellationToken.None));
+        Assert.Equal(5, await VideoEraser.FramesInRangeAsync(path, probe, 0, 0.5, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task An_odd_sized_source_encodes_to_even_sides()
+    {
+        var source = await MakeVideoAsync();
+        var probe = new VideoProbe(321, 193, "10/1", 10, 3, "h264", 0, null, null, null, null, null);
+        var output = Path.Combine(_dir, "odd.mp4");
+        var args = VideoEraser.EncodeArguments(probe, source, 0, 0.3, 321, 193, output);
+        Assert.Contains("crop=trunc(iw/2)*2:trunc(ih/2)*2", args);
+        Assert.DoesNotContain("-vf", VideoEraser.EncodeArguments(probe, source, 0, 0.3, 320, 192, output));
+        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
+        foreach (var a in args)
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using var process = Process.Start(info)!;
+        var err = process.StandardError.ReadToEndAsync();
+        var frame = new byte[321 * 193 * 3];
+        for (var i = 0; i < 3; i++)
+        {
+            await process.StandardInput.BaseStream.WriteAsync(frame);
+        }
+
+        process.StandardInput.Close();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, await err);
+        var size = await VideoEraser.ProbeAsync(output, CancellationToken.None);
+        Assert.Equal((320, 192), (size.Width, size.Height));
+    }
+
+    [Fact]
+    public void A_range_longer_than_a_removal_can_cover_is_refused_before_any_work()
+    {
+        var probe = new VideoProbe(1920, 1080, "30/1", 30, 60, "h264", 0, null, null, null, null, null);
+        VideoEraser.EnsureCanRun(probe, 300, _dir);
+        var ex = Assert.Throws<InvalidOperationException>(() => VideoEraser.EnsureCanRun(probe, 30 * 60, _dir));
+        Assert.DoesNotContain("analysis.erase", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("15", ex.Message, StringComparison.Ordinal);
+        // a high frame rate reaches the frame limit before the time limit
+        Assert.Throws<InvalidOperationException>(() => VideoEraser.EnsureCanRun(probe with { Fps = 120, FrameRate = "120/1" }, 700, _dir));
+    }
+
+    [Fact]
+    public void Orphaned_work_folders_and_half_written_files_are_swept_but_not_the_one_in_use_or_a_young_one()
+    {
+        var root = Path.Combine(_dir, "video-erase");
+        var old = Path.Combine(root, "work-old");
+        var keep = Path.Combine(root, "work-keep");
+        var young = Path.Combine(root, "work-young");
+        foreach (var d in new[] { old, keep, young })
+        {
+            Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "full.rgb"), "x");
+        }
+
+        var part = Path.Combine(root, "abc.mp4.1.2.part.mp4");
+        var done = Path.Combine(root, "abc.mp4");
+        File.WriteAllText(part, "x");
+        File.WriteAllText(done, "x");
+        var past = DateTime.UtcNow.AddHours(-3);
+        File.SetLastWriteTimeUtc(Path.Combine(old, "full.rgb"), past);
+        File.SetLastWriteTimeUtc(Path.Combine(keep, "full.rgb"), past);
+        File.SetLastWriteTimeUtc(part, past);
+
+        VideoEraser.SweepOrphans(_dir, keep: "keep", minAge: TimeSpan.FromHours(1));
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(keep));
+        Assert.True(Directory.Exists(young));
+        Assert.False(File.Exists(part));
+        Assert.True(File.Exists(done));
+
+        VideoEraser.SweepOrphans(_dir);
+        Assert.False(Directory.Exists(young));
+        Assert.False(Directory.Exists(keep));
+    }
+
+    [Fact]
     public void Encoding_keeps_the_codec_family_frame_rate_and_copies_compatible_sound()
     {
         var probe = new VideoProbe(1920, 1080, "30000/1001", 29.97, 10, "hevc", 8_000_000, "aac", "bt709", "bt709", "bt709", "tv");

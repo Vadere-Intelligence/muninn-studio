@@ -141,6 +141,112 @@ public sealed class VideoEraser
         return Math.Max(1, (int)Math.Floor(((last - start) * fps) + 1e-6));
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> PacketCounts = new(StringComparer.Ordinal);
+
+    /// <summary>Frames of the video stream itself (ffprobe counts its packets), or 0 when it cannot be told. The container's duration also covers a longer audio track, so it cannot be trusted for this.</summary>
+    public static async Task<int> CountVideoFramesAsync(string source, CancellationToken ct)
+    {
+        var info = new FileInfo(source);
+        var cacheKey = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (PacketCounts.TryGetValue(cacheKey, out var known))
+        {
+            return known;
+        }
+
+        var result = await ProcessRunner.RunAsync("ffprobe", new[] { "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", source }, cancellationToken: ct).ConfigureAwait(false);
+        var count = result.ExitCode == 0 && int.TryParse(result.StdOut.Trim().Split(',')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+        PacketCounts[cacheKey] = count;
+        return count;
+    }
+
+    /// <summary>Frames of the range that the video stream really has: <see cref="FrameCountOf"/>, clamped to what is left of the stream after the start.</summary>
+    public static async Task<int> FramesInRangeAsync(string source, VideoProbe probe, double start, double end, CancellationToken ct)
+    {
+        var frames = FrameCountOf(start, end, probe.Fps, probe.Duration);
+        var total = await CountVideoFramesAsync(source, ct).ConfigureAwait(false);
+        if (total > 0)
+        {
+            frames = Math.Max(1, Math.Min(frames, total - (int)Math.Round(start * probe.Fps)));
+        }
+
+        return frames;
+    }
+
+    /// <summary>Stops before the work starts when the range is longer than a removal can cover or the disk cannot hold its temporary frames.</summary>
+    public static void EnsureCanRun(VideoProbe probe, int frames, string cacheDir)
+    {
+        var allowed = Math.Min(VideoEraseSettings.MaxSeconds, VideoEraseSettings.MaxFrames / Math.Max(1.0, probe.Fps));
+        if (frames > VideoEraseSettings.MaxFrames || (frames / probe.Fps) > VideoEraseSettings.MaxSeconds + 0.3)
+        {
+            throw new InvalidOperationException(Loc.T("analysis.erase.tooLong", ("seconds", (frames / probe.Fps).ToString("0.#", CultureInfo.InvariantCulture)), ("max", allowed.ToString("0.#", CultureInfo.InvariantCulture))));
+        }
+
+        // The raw copy of the range (RGB at the source's size) is the big file; the plate, the extra frames and the result need about as much again.
+        var needed = (long)(frames * (double)probe.Width * probe.Height * 3 * 1.5) + (200L << 20);
+        long? free = null;
+        try
+        {
+            Directory.CreateDirectory(cacheDir);
+            free = new DriveInfo(System.IO.Path.GetFullPath(cacheDir)).AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            // cannot tell: go on
+        }
+
+        if (free is { } available && available < needed)
+        {
+            throw new InvalidOperationException(Loc.T("analysis.erase.noDisk", ("needed", ((needed >> 20) / 1024.0).ToString("0.#", CultureInfo.InvariantCulture)), ("free", ((available >> 20) / 1024.0).ToString("0.#", CultureInfo.InvariantCulture))));
+        }
+    }
+
+    /// <summary>Deletes the temporary work folders and half-written files left behind (a killed backend, a closed dialog). <paramref name="keep"/> is the key of the job about to use its folder; folders newer than <paramref name="minAge"/> are left alone.</summary>
+    public static void SweepOrphans(string cacheDir, string? keep = null, TimeSpan? minAge = null)
+    {
+        var root = System.IO.Path.Combine(cacheDir, "video-erase");
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        var limit = DateTime.UtcNow - (minAge ?? TimeSpan.Zero);
+        foreach (var dir in Directory.GetDirectories(root, "work-*"))
+        {
+            if (keep is not null && System.IO.Path.GetFileName(dir) == "work-" + keep)
+            {
+                continue;
+            }
+
+            try
+            {
+                var newest = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(f => File.GetLastWriteTimeUtc(f)).DefaultIfEmpty(Directory.GetLastWriteTimeUtc(dir)).Max();
+                if (newest < limit)
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // in use or locked: leave it
+            }
+        }
+
+        foreach (var file in Directory.EnumerateFiles(root, "*.part*"))
+        {
+            try
+            {
+                if (File.GetLastWriteTimeUtc(file) < limit)
+                {
+                    File.Delete(file);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // in use: leave it
+            }
+        }
+    }
+
     private static string Work(string cacheDir, string key)
     {
         return System.IO.Path.Combine(cacheDir, "video-erase", "work-" + key);
@@ -164,6 +270,11 @@ public sealed class VideoEraser
                 "-q:v", "2", System.IO.Path.Combine(target, "%05d.jpg"),
             },
             cancellationToken: ct).ConfigureAwait(false);
+
+        if (Directory.GetFiles(target, "*.jpg").Length < frames)
+        {
+            throw new InvalidOperationException(Loc.T("analysis.erase.fewFrames", ("expected", frames.ToString(CultureInfo.InvariantCulture)), ("found", Directory.GetFiles(target, "*.jpg").Length.ToString(CultureInfo.InvariantCulture))));
+        }
 
         // ffmpeg numbers from 1; the chunks and ProPainter want 0-based, gap-free names.
         foreach (var file in Directory.GetFiles(target, "*.jpg").OrderBy(f => f, StringComparer.Ordinal))
@@ -216,13 +327,14 @@ public sealed class VideoEraser
         var key = VideoEraseResult.Key(source, ops);
         var store = System.IO.Path.Combine(cacheDir, "video-erase", key + ".masks");
         var probe = await ProbeAsync(source, ct).ConfigureAwait(false);
-        var frames = FrameCountOf(range.Start, range.End, probe.Fps, probe.Duration);
+        var frames = await FramesInRangeAsync(source, probe, range.Start, range.End, ct).ConfigureAwait(false);
         var (w, h) = WorkSize(probe.Width, probe.Height);
         if (MaskStore.Load(store, w, h, probe.Fps, frames) is { } known)
         {
             return known;
         }
 
+        EnsureCanRun(probe, frames, cacheDir);
         var dir = Work(cacheDir, key);
         try
         {
@@ -241,21 +353,31 @@ public sealed class VideoEraser
                 var slice = paths.GetRange(first, last - first + 1);
                 var keyFrames = keys.Select(k => k.Frame).ToList();
                 byte[][] tracked;
+                Func<byte[][]> followFrameByFrame = () => MaskTracker.Track(
+                    slice,
+                    w,
+                    h,
+                    keys,
+                    _segment,
+                    (done, total) => progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.tracking"), (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
+                    ct);
                 if (_videoTracker && Sam2VideoTracker.Available)
                 {
                     progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.tracking"), o / (double)ops.Count, null));
-                    tracked = await Sam2VideoTracker.TrackAsync(slice, w, h, keys, System.IO.Path.Combine(dir, "sam2-" + o.ToString(CultureInfo.InvariantCulture)), ct).ConfigureAwait(false);
+                    try
+                    {
+                        tracked = await Sam2VideoTracker.TrackAsync(slice, w, h, keys, System.IO.Path.Combine(dir, "sam2-" + o.ToString(CultureInfo.InvariantCulture)), ct).ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException) when (!ct.IsCancellationRequested)
+                    {
+                        // The SAM 2 process died (out of memory on a long range, a broken environment): follow the object frame by frame instead of failing the whole removal.
+                        TryDelete(System.IO.Path.Combine(dir, "sam2-" + o.ToString(CultureInfo.InvariantCulture)));
+                        tracked = followFrameByFrame();
+                    }
                 }
                 else
                 {
-                    tracked = MaskTracker.Track(
-                        slice,
-                        w,
-                        h,
-                        keys,
-                        _segment,
-                        (done, total) => progress?.Invoke(new VideoEraseProgress(Loc.T("analysis.erase.tracking"), (o + (done / (double)Math.Max(1, total))) / ops.Count, Eta(watch, (o + (done / (double)Math.Max(1, total))) / ops.Count))),
-                        ct);
+                    tracked = followFrameByFrame();
                 }
 
                 // Whatever tracked it, never go on with a cut-out that looks like somebody else.
@@ -322,7 +444,8 @@ public sealed class VideoEraser
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output)!);
             var probe = await ProbeAsync(source, token).ConfigureAwait(false);
-            var frames = FrameCountOf(range.Start, range.End, probe.Fps, probe.Duration);
+            var frames = await FramesInRangeAsync(source, probe, range.Start, range.End, token).ConfigureAwait(false);
+            EnsureCanRun(probe, frames, cacheDir);
             var dir = Work(cacheDir, key);
             Directory.CreateDirectory(dir);
             var partial = CacheFile.TempPath(output);
@@ -723,6 +846,12 @@ public sealed class VideoEraser
     private async Task<PreparedScene> PrepareSceneAsync(string source, VideoProbe probe, double start, int firstFrame, int frames, byte[][] grown, int w, int h, string dir, CancellationToken ct)
     {
         var totalFrames = (int)Math.Floor((probe.Duration * probe.Fps) + 1e-6);
+        var streamFrames = await CountVideoFramesAsync(source, ct).ConfigureAwait(false);
+        if (streamFrames > 0)
+        {
+            totalFrames = Math.Min(totalFrames, streamFrames);
+        }
+
         var extras = SceneExtras.Plan(firstFrame, frames, totalFrames);
         var aw = Math.Min(1280, probe.Width) / 2 * 2;
         var ah = Math.Max(2, (int)Math.Round(aw * (double)probe.Height / probe.Width / 2.0) * 2);
@@ -1032,6 +1161,12 @@ public sealed class VideoEraser
         else if (probe.AudioCodec is not null)
         {
             args.AddRange(new[] { "-c:a", "aac", "-b:a", "192k" });
+        }
+
+        if ((width % 2 != 0) || (height % 2 != 0))
+        {
+            // yuv420p needs even sides: drop the odd last column or row (one pixel at the edge) rather than failing after the whole run.
+            args.AddRange(new[] { "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2" });
         }
 
         args.AddRange(new[] { "-sn", "-movflags", "+faststart", "-f", "mp4", output });
