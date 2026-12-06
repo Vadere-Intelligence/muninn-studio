@@ -82,6 +82,7 @@ public sealed class LibraryIndexer : IDisposable
         double duration = 0;
         Muninn.Core.Library.TakeoutSidecar? sidecar = null;
         var fromTakeout = 0;
+        var motion = false;
         try
         {
             if (item.Kind == "video")
@@ -107,6 +108,7 @@ public sealed class LibraryIndexer : IDisposable
                 sidecar = m.Takeout;
                 fromTakeout = (source == TakenAtSources.Takeout ? 1 : 0) | (sidecar is { HasPlace: true } && lat == sidecar.Lat && lon == sidecar.Lon ? 2 : 0);
                 (width, height) = ImageSize(item.Path);
+                motion = Muninn.Core.Media.MotionPhotos.LooksLikeMotionPhoto(item.Path);
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or KeyNotFoundException)
@@ -125,7 +127,8 @@ public sealed class LibraryIndexer : IDisposable
 
         return new LibraryStore.Metadata(
             item.Id, taken, source, width, height, duration, lat, lon, place, country,
-            sidecar is null ? null : new LibraryStore.Takeout(fromTakeout, sidecar.Description, sidecar.Favourite, sidecar.People));
+            sidecar is null ? null : new LibraryStore.Takeout(fromTakeout, sidecar.Description, sidecar.Favourite, sidecar.People),
+            motion);
     }
 
     private static (int W, int H) ImageSize(string path)

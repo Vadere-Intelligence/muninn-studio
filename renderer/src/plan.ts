@@ -62,6 +62,58 @@ export interface PlanClip {
   faceBlur?: PlanFaceBlur | null;
   /** Where the cover crop sits as the scene plays (follows the subject). */
   reframe?: PlanReframe | null;
+  /** A motion photo that plays its clip: the clip at the start of the scene, then (motion-still) the still photo in `asset`. */
+  motion?: PlanMotion | null;
+}
+
+/** The clip of a motion photo: a normalised video of exactly `frames` frames, drawn from the first frame of the scene. */
+export interface PlanMotion {
+  /** `motion`: the clip is the scene (the last frame is held if the scene is longer). `motion-still`: the clip, then the still photo. */
+  mode: 'motion' | 'motion-still';
+  asset: string;
+  assetWidth: number;
+  assetHeight: number;
+  /** Frames the clip is on screen, from the first frame of the scene. */
+  frames: number;
+  /** Frames at the end of the clip over which it blends into the still (`motion-still` only). */
+  blend?: number;
+}
+
+/** Suffix of the id of the clip of a motion photo (it is drawn like a video scene of its own: textures, decoding and release follow that id). */
+export const MOTION_SUFFIX = '~m';
+
+/** The id of the scene a layer belongs to (the clip of a motion photo shares the looks and the camera of its scene). */
+export function sceneIdOf(id: string): string {
+  return id.endsWith(MOTION_SUFFIX) ? id.slice(0, -MOTION_SUFFIX.length) : id;
+}
+
+/** The clip of a motion photo as a video scene (same framing, look, faces and inset as the photo; no camera move). */
+export function motionVideoClip(clip: PlanClip): PlanClip {
+  const m = clip.motion;
+  if (!m) {
+    return clip;
+  }
+  return {
+    ...clip,
+    id: clip.id + MOTION_SUFFIX,
+    kind: 'video',
+    asset: m.asset,
+    assetWidth: m.assetWidth,
+    assetHeight: m.assetHeight,
+    frames: m.mode === 'motion' ? clip.frames : m.frames,
+    kenBurns: null,
+    planet: null,
+    motion: null,
+  };
+}
+
+/** The still photo of a `motion-still` scene as a scene of its own: it starts when the clip ends, so its camera move runs over the time that is left. */
+export function motionStillClip(clip: PlanClip): PlanClip {
+  const m = clip.motion;
+  if (!m || m.mode !== 'motion-still') {
+    return clip;
+  }
+  return { ...clip, startFrame: clip.startFrame + m.frames, frames: Math.max(1, clip.frames - m.frames), motion: null };
 }
 
 export interface MapStop {

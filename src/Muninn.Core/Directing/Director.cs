@@ -16,7 +16,8 @@ public sealed record MediaItem(
     bool HasAudio,
     DateTimeOffset? CapturedAt,
     DateTimeOffset Modified,
-    bool Hdr);
+    bool Hdr,
+    MotionSpec? Motion = null);
 
 public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null);
 
@@ -61,6 +62,12 @@ public sealed record DirectorOptions
 
     /// <summary>Shortest chapter when chapters come from the analysis (single song).</summary>
     public double MinChapterSeconds { get; init; } = 10;
+
+    /// <summary>
+    /// What the film does with motion photos (Samsung, Google, Live Photos): <c>still</c> (null, as before), <c>motion</c> or <c>motion-still</c>.
+    /// When it is not still the director gives the mode only to the photos whose clip really moves (cheap frame differencing: almost static or just shaky clips stay photos).
+    /// </summary>
+    public string? MotionPhotos { get; init; }
 
     /// <summary>Opening slide with the town and the date (automatic from the analysis). False = never.</summary>
     public bool Intro { get; init; } = true;
@@ -427,6 +434,7 @@ public static partial class Director
             Titles = titles,
             Intro = introOut,
             Timing = options.Timing,
+            MotionPhotos = MotionModes.Normalize(options.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(options.MotionPhotos),
             Excluded = excluded,
             FadeIn = 0.6,
             FadeOut = Math.Min(musicTrimmed ? 3.0 : 2.0, totalDuration / 4),
@@ -1114,6 +1122,7 @@ public static partial class Director
                 HasAudio = isVideo && m.HasAudio,
                 Volume = volume,
                 Hdr = m.Hdr,
+                Motion = isVideo ? null : MotionFor(m, options.MotionPhotos, slot.End - slot.Start, why),
                 Why = why,
                 Place = PlaceOf(insights?.Meta(m.Path)),
                 TakenAt = insights?.Meta(m.Path)?.TakenAt,
@@ -1121,6 +1130,41 @@ public static partial class Director
         }
 
         return clips;
+    }
+
+    /// <summary>
+    /// The motion of a photo as the director leaves it. With the film option on, a clip that really moves gets the film's mode when the scene is long enough to play it
+    /// and the others are set to still, so what the person sees is what the analysis found. With the option off the mode stays open (null: follows the film).
+    /// </summary>
+    internal static MotionSpec? MotionFor(MediaItem media, string? option, double visibleSeconds, List<string> why)
+    {
+        if (media.Motion is not { } spec)
+        {
+            return null;
+        }
+
+        var wanted = MotionModes.Normalize(option);
+        if (wanted == MotionModes.Still)
+        {
+            return spec with { Mode = null };
+        }
+
+        if (spec.Moving != true)
+        {
+            why.Add("motion photo kept as a still (the clip is almost static or only shaky)");
+            return spec with { Mode = MotionModes.Still };
+        }
+
+        var window = Timeline.MotionScenes.WindowFor(spec, wanted);
+        var needed = wanted == MotionModes.Motion ? window.Seconds : window.Seconds + Timeline.MotionScenes.MinStillSeconds;
+        if (visibleSeconds < needed)
+        {
+            why.Add("motion photo kept as a still (the scene is too short to play its clip)");
+            return spec with { Mode = MotionModes.Still };
+        }
+
+        why.Add(wanted == MotionModes.Motion ? "motion photo: plays its clip" : "motion photo: plays its clip, then holds on the still");
+        return spec with { Mode = wanted };
     }
 
     /// <summary>Place stamp of a clip from the analysis (null without a town).</summary>

@@ -517,6 +517,9 @@ public sealed record Clip
     /// <summary>Collage clips only: the template and its photos.</summary>
     public CollageSpec? Collage { get; init; }
 
+    /// <summary>Photos only: the moving part of a motion photo (Samsung, Google, Live Photo) and how this scene shows it. Null = a plain photo.</summary>
+    public MotionSpec? Motion { get; init; }
+
     /// <summary>Where it was captured (null without GPS). Used for the chapter captions and the travel map.</summary>
     public ClipPlace? Place { get; init; }
 
@@ -803,6 +806,9 @@ public sealed record Film
 
     /// <summary>Opening slide with the place and the date. Null or disabled: the film starts with its first clip.</summary>
     public Intro? Intro { get; init; }
+
+    /// <summary>What a motion photo does by default: <c>still</c>, <c>motion</c> or <c>motion-still</c> (see <see cref="MotionModes"/>). Null = still. A scene's own choice (<see cref="MotionSpec.Mode"/>) wins.</summary>
+    public string? MotionPhotos { get; init; }
 
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }

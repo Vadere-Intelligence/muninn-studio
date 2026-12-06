@@ -407,6 +407,13 @@ public sealed partial class AppMethods
             }
 
             var media = MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ctx.Cancellation).ConfigureAwait(false));
+            if (media.Motion is not null && MotionModes.Normalize(film.MotionPhotos) != MotionModes.Still)
+            {
+                // the film plays motion photos: a clip that does not really move stays a photo, as the director would have left it
+                media = (await MotionAnalysis.AnalyseItemsAsync(new[] { media }, _cacheDir, ctx.Cancellation).ConfigureAwait(false))[0];
+                media = media with { Motion = media.Motion! with { Mode = media.Motion.Moving == true ? null : MotionModes.Still } };
+            }
+
             var id = ProjectEditor.NextClipId(ids);
             ids.Add(id);
             added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count, insights.GetValueOrDefault(source), p.Project.Films.FirstOrDefault()?.Theme)));

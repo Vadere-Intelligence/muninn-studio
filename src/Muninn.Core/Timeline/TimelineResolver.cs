@@ -184,7 +184,7 @@ public static class TimelineResolver
         {
             var clip = clips[i];
             var asset = clip.Kind is ClipKind.Map or ClipKind.Collage ? new ResolvedAsset(string.Empty, 0, 0) : assetFor(clip);
-            plan.Clips.Add(new PlanClip
+            var planned = new PlanClip
             {
                 Id = clip.Id,
                 Kind = clip.Kind,
@@ -202,7 +202,11 @@ public static class TimelineResolver
                 FaceBlur = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.Bake(clip, output, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Reframe = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.BakeReframe(clip, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
-            });
+                Motion = MotionOf(film, clip, Math.Max(1, endFrames[i] - startFrames[i]), fps, extraAssetFor),
+            };
+
+            // The hold on the still after a clip always has a gentle camera move, even when the director gave the photo none.
+            plan.Clips.Add(planned.Motion is { Mode: MotionModes.MotionStill } && planned.KenBurns is null ? planned with { KenBurns = MotionScenes.GentleKenBurns } : planned);
 
             if (i < clips.Count - 1 && clip.Transition is { } transition)
             {
@@ -291,6 +295,20 @@ public static class TimelineResolver
         }
 
         return plan with { CustomShaders = Directing.UserShaders.ForPlan(plan), TransitionMasks = Directing.TransitionCatalog.MasksFor(plan.Transitions.Select(t => t.Name)) };
+    }
+
+    /// <summary>The clip of a motion photo as the plan carries it, or null for a still (see <see cref="MotionScenes.TimingFor"/>).</summary>
+    private static PlanMotion? MotionOf(Film film, Clip clip, int frames, double fps, Func<string, ResolvedAsset?>? extraAssetFor)
+    {
+        if (MotionScenes.TimingFor(film, clip, frames, fps) is not { } timing || clip.Motion is not { } spec)
+        {
+            return null;
+        }
+
+        var asset = extraAssetFor is null
+            ? (spec.Video is { Length: > 0 } raw ? new ResolvedAsset(raw, spec.Width, spec.Height) : null)
+            : extraAssetFor(MotionScenes.Key(clip.Id));
+        return asset is null ? null : new PlanMotion { Mode = timing.Mode, Asset = asset.Path, AssetWidth = asset.Width, AssetHeight = asset.Height, Frames = timing.Frames, Blend = timing.Blend };
     }
 
     /// <summary>The path of an item that follows an object (null when it does not, or when the scene it follows is gone).</summary>

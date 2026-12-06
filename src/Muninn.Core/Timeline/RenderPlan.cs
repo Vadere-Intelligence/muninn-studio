@@ -88,6 +88,29 @@ public sealed record PlanClip
 
     /// <summary>Where the crop window sits (cover fit only) as the scene plays, when it follows the subject.</summary>
     public PlanReframe? Reframe { get; init; }
+
+    /// <summary>A motion photo that plays its clip: the renderer draws the clip at the start of the scene and, in <c>motion-still</c>, blends into the still photo (<see cref="Asset"/>).</summary>
+    public PlanMotion? Motion { get; init; }
+}
+
+/// <summary>
+/// The clip of a motion photo as the renderer plays it. <see cref="Asset"/> is a normalised video (output fps, exactly <see cref="Frames"/> frames);
+/// the scene's own <see cref="PlanClip.Asset"/> is the still photo.
+/// </summary>
+public sealed record PlanMotion
+{
+    /// <summary><c>motion</c> (the clip is the scene) or <c>motion-still</c> (the clip, then the still photo).</summary>
+    public required string Mode { get; init; }
+
+    public required string Asset { get; init; }
+    public required int AssetWidth { get; init; }
+    public required int AssetHeight { get; init; }
+
+    /// <summary>Frames the clip is on screen, from the first frame of the scene.</summary>
+    public required int Frames { get; init; }
+
+    /// <summary>Frames at the end of the clip over which it blends into the still (0 in <c>motion</c>).</summary>
+    public int Blend { get; init; }
 }
 
 /// <summary>One face to hide: <c>[t, cx, cy, rx, ry]</c> per key, <c>t</c> seconds from the first frame of the scene, the rest fractions of the asset's picture. Outside the first and last key it is not there.</summary>

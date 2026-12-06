@@ -28,6 +28,9 @@ public sealed record NewProjectParams
     public string Resolution { get; init; } = "1080p";
     public string? Aspect { get; init; }
     public bool UseAi { get; init; } = true;
+
+    /// <summary>What the film does with motion photos: <c>still</c> (default), <c>motion</c> or <c>motion-still</c>.</summary>
+    public string? MotionPhotos { get; init; }
 }
 
 public sealed record PathParams(string Path);
@@ -240,6 +243,7 @@ public sealed partial class AppMethods
             Resolution = p.Resolution,
             Aspect = p.Aspect,
             UseAi = p.UseAi,
+            MotionPhotos = MotionModes.Normalize(p.MotionPhotos),
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };

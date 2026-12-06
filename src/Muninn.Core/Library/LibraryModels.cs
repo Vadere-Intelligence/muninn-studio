@@ -6,7 +6,7 @@ namespace Muninn.Core.Library;
 public sealed record LibraryFolder(long Id, string Path, long AddedAt, long? ScannedAt, int Items, bool Exists);
 
 /// <summary>What the grid needs of a photo or video (lean: thousands of these travel in one reply).</summary>
-public sealed record LibraryRow(long Id, string Path, string Kind, long? TakenAt, int Width, int Height, double Duration, int Rating, bool HasPlace, double? Score = null);
+public sealed record LibraryRow(long Id, string Path, string Kind, long? TakenAt, int Width, int Height, double Duration, int Rating, bool HasPlace, double? Score = null, bool Motion = false);
 
 public sealed record LibraryItemDetail(
     long Id,
@@ -26,7 +26,8 @@ public sealed record LibraryItemDetail(
     IReadOnlyList<string> Tags,
     IReadOnlyList<LibraryFaceRef> Faces,
     bool Analysed,
-    string? Description = null);
+    string? Description = null,
+    bool Motion = false);
 
 public sealed record LibraryFaceRef(long FaceId, long? PersonId, string? PersonName, double X, double Y, double W, double H);
 

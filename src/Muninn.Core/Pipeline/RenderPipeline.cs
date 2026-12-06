@@ -198,6 +198,7 @@ public static class RenderPipeline
     private static async Task<RenderResult> RenderFilmCoreAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct, string outputFull, string cacheDir, string workDir)
     {
         var output = project.Output;
+        film = await MotionAnalysis.PrepareAsync(film, cacheDir, ct).ConfigureAwait(false);
 
         // 1. frame-accurate layout, then normalise every clip to exactly the frames it needs.
         var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
