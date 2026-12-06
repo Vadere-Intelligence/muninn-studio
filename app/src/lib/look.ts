@@ -65,7 +65,10 @@ export function tidyLook(look: Look | null | undefined): Look | null {
     if (k === 'straighten' && v === 0) {
       continue;
     }
-    if ((k === 'redEye' || k === 'erase') && (v as unknown[]).length === 0) {
+    if ((k === 'redEye' || k === 'erase' || k === 'spots') && (v as unknown[]).length === 0) {
+      continue;
+    }
+    if (k === 'portrait' && (v as { enabled?: boolean | null }).enabled !== true) {
       continue;
     }
     if (k === 'restore' && v === 'off') {

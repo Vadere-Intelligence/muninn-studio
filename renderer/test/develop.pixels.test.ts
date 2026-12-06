@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gradeColor, resolveLook, type Look } from '../src/look.js';
+import { encodeMaskRaster } from '../src/develop.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = path.join(os.homedir(), 'projects', 'photostory-tools', 'work', `develop-pixels-${process.pid}`);
@@ -24,6 +25,12 @@ const cases: { name: string; look: Look | null }[] = [
   { name: 'radial', look: { masks: [{ id: 'r', kind: 'radial', cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.4, feather: 0.3, adjust: { exposure: 1 } }] } },
   { name: 'brush', look: { masks: [{ id: 'b', kind: 'brush', strokes: [{ size: 0.9, feather: 0.2, flow: 1, points: [{ x: 0.1, y: 0.5 }, { x: 0.2, y: 0.5 }] }], adjust: { saturation: -1 } }] } },
 ];
+
+const LEFT = encodeMaskRaster(new Uint8Array([...Array(8)].flatMap((_, i) => (i < 4 ? [255, 255, 0, 0] : [255, 255, 0, 0]))).slice(0, 8), 4, 2);
+cases.push(
+  { name: 'subject', look: { masks: [{ id: 's', kind: 'subject', raster: LEFT, adjust: { saturation: -1 } }] } },
+  { name: 'background', look: { masks: [{ id: 'g', kind: 'background', raster: LEFT, adjust: { saturation: -1 } }] } },
+);
 
 let glOk = false;
 const frames = new Map<string, Uint8Array>();
@@ -117,6 +124,18 @@ describe('manual editing on the GPU', () => {
     const grey = at('brush', 0.15, 0.5);
     expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(10);
     near(at('brush', 0.9, 0.5), SRC, 2, 'far side');
+  });
+
+  it('a subject mask changes its half, a background mask the other', () => {
+    if (!glOk) {
+      return;
+    }
+    const grey = at('subject', 0.15, 0.5);
+    expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(10);
+    near(at('subject', 0.9, 0.5), SRC, 2, 'outside the subject');
+    const bg = at('background', 0.9, 0.5);
+    expect(Math.max(...bg) - Math.min(...bg)).toBeLessThan(10);
+    near(at('background', 0.15, 0.5), SRC, 2, 'inside the subject');
   });
 
   it('a photo without the new fields is untouched', () => {

@@ -151,6 +151,8 @@ public sealed partial class AppMethods
         RegisterEditing(rpc);
         RegisterLooks(rpc);
         RegisterErase(rpc);
+        RegisterRetouch(rpc);
+        RegisterMasks(rpc);
         RegisterVideoErase(rpc);
         RegisterStyle(rpc);
         RegisterLot6f(rpc);
@@ -172,7 +174,7 @@ public sealed partial class AppMethods
     private static object RunSystemCheck()
     {
         var items = SystemCheck.Run(new RealSystemProbe());
-        return new { ok = SystemCheck.AllRequiredOk(items), modelsDir = ModelLocator.ModelsDirectory(), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).Concat(OptionalEnhanceChecks()).ToList() };
+        return new { ok = SystemCheck.AllRequiredOk(items), modelsDir = ModelLocator.ModelsDirectory(), items = items.Concat(OptionalAudioChecks()).Concat(OptionalPhotoChecks()).Concat(OptionalEraseChecks()).Concat(OptionalMaskChecks()).Concat(OptionalSuggestChecks()).Concat(OptionalMotionChecks()).Concat(OptionalVideoEraseChecks()).Concat(OptionalEnhanceChecks()).ToList() };
     }
 
     /// <summary><c>render.estimate</c>: <c>{ bytes, low, high, seconds }</c> for the chosen settings. A heuristic (see <see cref="ExportSizeEstimator"/>), not a render.</summary>

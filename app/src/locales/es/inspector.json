@@ -427,5 +427,12 @@
   "inspector.look.smallPhotoMissing": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. El modelo para ampliar no está instalado y todavía no se puede descargar desde Muninn.",
   "inspector.look.always": "Siempre",
   "inspector.look.never": "Nunca",
-  "inspector.look.removeAll": "Quitar todo el aspecto"
+  "inspector.look.removeAll": "Quitar todo el aspecto",
+  "inspector.look.retouch": "Retoque",
+  "inspector.look.retouchHint": "Suaviza retratos y corrige imperfecciones, polvo o cables sueltos. El original no se toca.",
+  "inspector.mask.kind.subject": "Sujeto",
+  "inspector.mask.kind.sky": "Cielo",
+  "inspector.mask.kind.background": "Fondo",
+  "inspector.look.histogram": "Histograma",
+  "inspector.look.histogramHint": "Cómo se reparte la luz y dónde se pierden altas luces o sombras."
 }

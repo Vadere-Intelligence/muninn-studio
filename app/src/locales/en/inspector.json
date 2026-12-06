@@ -427,5 +427,12 @@
   "inspector.look.smallPhotoMissing": "This photo is small ({width}×{height}) for the size of the film. The enlarging model isn’t installed, and it can’t be downloaded from Muninn yet.",
   "inspector.look.always": "Always",
   "inspector.look.never": "Never",
-  "inspector.look.removeAll": "Remove the whole look"
+  "inspector.look.removeAll": "Remove the whole look",
+  "inspector.look.retouch": "Retouch",
+  "inspector.look.retouchHint": "Smooth portraits and heal blemishes, dust or stray wires. The original is never touched.",
+  "inspector.mask.kind.subject": "Subject",
+  "inspector.mask.kind.sky": "Sky",
+  "inspector.mask.kind.background": "Background",
+  "inspector.look.histogram": "Histogram",
+  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost."
 }

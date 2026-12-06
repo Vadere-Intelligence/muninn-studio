@@ -15,7 +15,7 @@ import { PLANET_GLSL, planetView } from './planet.js';
 import { customEffectFor, fxGlsl } from './effects.js';
 import { registerCustomShaders, type CustomShader } from './customShaders.js';
 import { PARTICLE_BY_ID, PARTICLE_FS, PARTICLE_VS, particleCount, particleSpecOf } from './particles.js';
-import { brushMaskSize, rasterizeBrush, developIsNeutral, type BrushStroke } from './develop.js';
+import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
@@ -429,7 +429,7 @@ export class FrameRenderer {
   private splitAt = 0;
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
-  private readonly strokeIds = new WeakMap<BrushStroke[], number>();
+  private readonly strokeIds = new WeakMap<object, number>();
   private nextStrokeId = 1;
   private emptyCurve: WebGLTexture | null = null;
   private emptyMasks: WebGLTexture | null = null;
@@ -1352,10 +1352,11 @@ export class FrameRenderer {
     }
     const { width, height } = brushMaskSize(aspect);
     const ids = brushes.map((m) => {
-      let id = this.strokeIds.get(m.strokes);
+      const identity = m.raster ?? m.strokes;
+      let id = this.strokeIds.get(identity);
       if (id === undefined) {
         id = this.nextStrokeId++;
-        this.strokeIds.set(m.strokes, id);
+        this.strokeIds.set(identity, id);
       }
       return id;
     });
@@ -1367,7 +1368,7 @@ export class FrameRenderer {
         throw new Error('Cannot create a mask texture');
       }
       const data = new Uint8Array(width * height * brushes.length);
-      brushes.forEach((m, i) => data.set(rasterizeBrush(m.strokes, width, height), i * width * height));
+      brushes.forEach((m, i) => data.set(maskLayer(m, width, height), i * width * height));
       gl.activeTexture(gl.TEXTURE0 + 4);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);

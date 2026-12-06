@@ -42,6 +42,36 @@ export interface EraseStroke {
   add?: boolean;
 }
 
+/** One brushed stroke of the healing / clone brush («Retoque»). Positions are fractions of the upright source picture. */
+export interface SpotOp {
+  id: string;
+  enabled?: boolean | null;
+  /** `heal` fills from the surroundings keeping the texture; `clone` copies from `source`. */
+  kind: 'heal' | 'clone';
+  points: { x: number; y: number }[];
+  /** Brush radius as a fraction of the picture's long side. */
+  radius: number;
+  /** Where the first point is copied from (needed by clone; for heal, null finds the best match around). */
+  source?: { x: number; y: number } | null;
+  /** 0..1, softness of the brush edge (default 0.5). */
+  feather?: number | null;
+  /** 0..1, strength (default 1). */
+  opacity?: number | null;
+}
+
+/** Portrait retouching on the faces of the photo: skin smoothing that keeps the pores, eyes and teeth. Server side; the renderer ignores it. */
+export interface PortraitRetouch {
+  enabled?: boolean | null;
+  /** 0..1, master strength (default 0.6). */
+  amount?: number | null;
+  /** 0..1, share of the master strength for each tool (default 1). */
+  skin?: number | null;
+  eyes?: number | null;
+  teeth?: number | null;
+  /** Faces to retouch, counted from the left of the photo (0 is the leftmost); null = all. */
+  faces?: number[] | null;
+}
+
 /** One "Borrar objetos" removal. The run-length mask is what the export fills; the rest only reopens the selection. */
 export interface EraseOp {
   id: string;
@@ -120,6 +150,10 @@ export interface Look {
   redEye?: RedEyeSpot[] | null;
   /** Clip only: objects taken out of the photo (server side, before every other step; the renderer ignores it). */
   erase?: EraseOp[] | null;
+  /** Clip only: healing and clone strokes («Retoque»), applied after the removals (server side; the renderer ignores it). */
+  spots?: SpotOp[] | null;
+  /** Clip only: portrait retouching (server side; the renderer ignores it). */
+  portrait?: PortraitRetouch | null;
   /** Clip only: AI upscaling of the photo for the export (server side; the renderer ignores it). */
   upscale?: UpscaleMode | null;
   /** Clip only: restoration at export ("faces": AI face restoration, "old": dust and scratches, enlargement and faces). Server side; the renderer ignores it. */
