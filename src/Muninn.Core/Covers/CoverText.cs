@@ -15,6 +15,23 @@ public sealed record TextBlock(IReadOnlyList<string> Lines, float Size, float Li
 /// <summary>Setting type: balanced line breaks, the biggest size that fits, letter spacing, all in the units of the canvas (millimetres on paper).</summary>
 public static class CoverText
 {
+    [ThreadStatic]
+    private static List<float>? _recorder;
+
+    /// <summary>When set (tests), every size a text is drawn at is added to the list, in the units of the canvas.</summary>
+    public static List<float>? Recorder
+    {
+        get => _recorder;
+        set => _recorder = value;
+    }
+
+    /// <summary>Draws text and notes its size for <see cref="Recorder"/>.</summary>
+    public static void DrawText(SKCanvas canvas, string text, float x, float baseline, SKTextAlign align, SKFont font, SKPaint paint)
+    {
+        _recorder?.Add(font.Size);
+        canvas.DrawText(text, x, baseline, align, font, paint);
+    }
+
     public static SKFont Font(SKTypeface face, float size)
     {
         return new SKFont(face, size) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.None, LinearMetrics = true };
@@ -170,7 +187,7 @@ public static class CoverText
             {
                 var w = font.MeasureText(line);
                 var lx = align switch { TextAlign.Center => x + ((width - w) / 2), TextAlign.Right => x + width - w, _ => x };
-                canvas.DrawText(line, lx, baseline, SKTextAlign.Left, font, paint);
+                DrawText(canvas, line, lx, baseline, SKTextAlign.Left, font, paint);
                 baseline += size * lineHeight;
             }
         }
@@ -203,9 +220,11 @@ public static class CoverText
     {
         if (tracking == 0)
         {
-            canvas.DrawText(text, x, baseline, SKTextAlign.Left, font, paint);
+            DrawText(canvas, text, x, baseline, SKTextAlign.Left, font, paint);
             return;
         }
+
+        _recorder?.Add(font.Size);
 
         var cx = x;
         foreach (var ch in text)
