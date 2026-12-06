@@ -1,0 +1,22 @@
+{
+  "photobook.booklet.defaultTitle": "Our trip",
+  "photobook.booklet.journalFallback": "Places: {places}",
+  "photobook.defaultTitle": "Our photobook",
+  "photobook.format.a4-landscape": "A4 landscape",
+  "photobook.format.a4-portrait": "A4 portrait",
+  "photobook.format.booklet-bluray": "Blu-ray case booklet",
+  "photobook.format.booklet-cd": "CD case booklet",
+  "photobook.format.booklet-dvd": "DVD case booklet",
+  "photobook.format.square-21": "Square 21 × 21 cm",
+  "photobook.format.square-30": "Square 30 × 30 cm",
+  "photobook.madeWith": "Made with Muninn",
+  "photobook.map": "The route",
+  "photobook.music": "Music",
+  "photobook.musicLicensed": "Licensed music",
+  "photobook.notes": "Notes",
+  "photobook.photoCount_one": "{count} photo",
+  "photobook.photoCount_other": "{count} photos",
+  "photobook.soundtrack": "Soundtrack",
+  "photobook.stillFailed": "No picture could be taken from the video {name}.",
+  "photobook.thanks": "Thank you for coming along."
+}
