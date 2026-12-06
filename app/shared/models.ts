@@ -172,7 +172,7 @@ export const MODEL_PACKS: readonly ModelPack[] = [
   },
 ];
 
-export const MODELS_DOC_URL = 'https://github.com/drheavymetal/photostory/blob/main/tools/export-models/MODELS.md';
+export const MODELS_DOC_URL = 'https://github.com/Vadere-Intelligence/muninn-studio/blob/main/tools/export-models/MODELS.md';
 
 export function findPack(id: string, packs: readonly ModelPack[] = MODEL_PACKS): ModelPack | undefined {
   return packs.find((p) => p.id === id);

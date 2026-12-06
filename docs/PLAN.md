@@ -8,6 +8,7 @@ Fecha: 01/12/2026 · Estado: **fase 0 hecha** (prototipo CLI de extremo a extrem
 |---|---|
 | 01/12/2026 | **Uso personal.** Sin restricciones de licencia comercial: GPL (x264, vid.stab, MLT) y OpenBDAuth (Commons Clause) son válidos. |
 | 01/12/2026 | Repositorio: `github.com/drheavymetal/photostory` (privado). |
+| 06/12/2026 | Repositorio trasladado a `github.com/Vadere-Intelligence/muninn-studio` (privado); la app sigue llamándose Muninn. |
 | 01/12/2026 | **Solo Linux de momento.** Empaquetado AppImage/Flatpak; aceleración VAAPI (Intel/AMD) y NVENC. Windows/macOS fuera de alcance hasta nueva decisión. |
 | 01/12/2026 | **Stack de siempre: .NET 10 (C#) + TypeScript.** Núcleo en .NET (modelo de proyecto, director automático, línea de tiempo → plan de render, normalización de medios, audio, FFmpeg, Blu-ray, IA con ONNX Runtime). TypeScript solo para lo gráfico: renderizador WebGL2 (gl-transitions) y, más adelante, interfaz Vite + React 19 + Tailwind v4 + shadcn dentro de Electron. El JSON del proyecto y del plan de render es el contrato entre ambos. Python solo como herramienta puntual si un modelo no se puede pasar a ONNX. |
 | 01/12/2026 | **Blu-ray de destino: Ultra HD 4K** (decidido por Pedro). El 1080p se mantiene como opción. |
