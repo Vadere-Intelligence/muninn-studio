@@ -340,8 +340,6 @@
   "tools.videoErase.finding": "Looking for the object…",
   "tools.videoErase.moment": "Moment",
   "tools.videoErase.momentLabel": "Moment in the video",
-  "tools.videoErase.range": "Section",
-  "tools.videoErase.rangeLabel": "Section to fill",
   "tools.videoErase.marked": "Marked frames: {list}",
   "tools.videoErase.tracked": "This is how Muninn follows the object (done in {seconds} s). Click a frame to go to it and correct it if needed.",
   "tools.videoErase.goTo": "Go to {time}",

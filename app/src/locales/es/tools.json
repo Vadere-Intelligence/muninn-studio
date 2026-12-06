@@ -340,8 +340,6 @@
   "tools.videoErase.finding": "Buscando el objeto…",
   "tools.videoErase.moment": "Momento",
   "tools.videoErase.momentLabel": "Momento del vídeo",
-  "tools.videoErase.range": "Tramo",
-  "tools.videoErase.rangeLabel": "Tramo que se rellena",
   "tools.videoErase.marked": "Fotogramas marcados: {list}",
   "tools.videoErase.tracked": "Así sigue Muninn al objeto (hecho en {seconds} s). Pulsa un fotograma para ir a él y corregirlo si hace falta.",
   "tools.videoErase.goTo": "Ir al momento {time}",
