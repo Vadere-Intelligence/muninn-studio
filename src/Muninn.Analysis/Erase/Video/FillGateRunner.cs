@@ -60,6 +60,9 @@ public static class FillGateRunner
     /// <summary>Share of bad cells left after the gate above which a frame is reported.</summary>
     private const double FlagShare = 0.08;
 
+    /// <summary>Share of cells that had to be replaced by the soft fill (nothing better was left there) above which a frame is reported: a smooth patch over most of the hole is not a natural picture.</summary>
+    private const double SoftFlagShare = 0.6;
+
     public static async Task<FrameSelection?[]> RunAsync(GateSource source, CancellationToken ct)
     {
         var frames = source.Frames;
@@ -135,6 +138,7 @@ public static class FillGateRunner
             var wAlt = new float[cells];
             var wSoft = new float[cells];
             var bad = 0;
+            var soft = 0;
             var scored = 0;
             var changed = false;
             var altScores = scoreAlternate[f];
@@ -162,6 +166,7 @@ public static class FillGateRunner
                     wSoft[c] = 1;
                     changed = true;
                     chosen = 0.55;
+                    soft++;
                 }
                 else if (hasAlt && pick == 1)
                 {
@@ -192,7 +197,8 @@ public static class FillGateRunner
             }
 
             var share = scored == 0 ? 0 : bad / (double)scored;
-            result[f] = new FrameSelection { Alternate = wAlt, Soft = wSoft, BadShare = share, Flagged = share > FlagShare, Changed = changed || stats.SpeckPixels is not null, SpeckPixels = stats.SpeckPixels };
+            var softShare = scored == 0 ? 0 : soft / (double)scored;
+            result[f] = new FrameSelection { Alternate = wAlt, Soft = wSoft, BadShare = share + softShare, Flagged = share > FlagShare || softShare > SoftFlagShare, Changed = changed || stats.SpeckPixels is not null, SpeckPixels = stats.SpeckPixels };
         }
 
         return result;

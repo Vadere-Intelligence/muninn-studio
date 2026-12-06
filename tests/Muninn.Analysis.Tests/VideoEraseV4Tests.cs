@@ -371,6 +371,30 @@ public sealed class VideoEraseV4Tests
     }
 
     [Fact]
+    public void Gate_reports_a_frame_whose_hole_is_mostly_the_soft_fill()
+    {
+        bool InHole(int x, int y) => x is >= 16 and < 48 && y is >= 16 and < 48;
+        PlateRegion Torn()
+        {
+            return Region(64, (x, y) => InHole(x, y) ? ((byte)120, (byte)20, (byte)30, (byte)0) : ((byte)170, (byte)172, (byte)168, (byte)3));
+        }
+
+        var frames = new[] { Torn(), Torn(), Torn() };
+        var source = new GateSource
+        {
+            Frames = 3,
+            Width = 64,
+            Height = 64,
+            Warp = new TranslationWarp(new (double, double)[3]),
+            Current = f => frames[f],
+            Alternate = _ => null,
+            RunAlternate = _ => Task.FromResult(false),
+        };
+        var selection = FillGateRunner.RunAsync(source, CancellationToken.None).GetAwaiter().GetResult();
+        Assert.True(selection[1]!.Flagged, "a hole that is nearly all soft fill is not a natural picture: the user is told");
+    }
+
+    [Fact]
     public void Seam_match_takes_a_pale_ring_out_of_a_generative_fill()
     {
         // A mid-grey picture whose hole was filled 25 levels too pale.
