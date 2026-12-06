@@ -185,7 +185,7 @@
   "export.finished.watch": "Ver la película",
   "export.finished.posterAlt": "Un fotograma de tu película",
   "export.finished.inFolder": "en {folder}",
-  "export.finished.printLabel": "Crear la etiqueta y la carátula para imprimir",
+  "export.finished.printLabel": "Crear las carátulas y la etiqueta del disco",
   "export.failed.saveElsewhere": "Guardar en otro sitio…",
   "export.failed.tryAgain": "Volver a intentarlo",
   "export.failed.message": "No ha podido crearse. {message}",
