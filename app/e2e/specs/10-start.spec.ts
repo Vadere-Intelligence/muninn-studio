@@ -56,18 +56,21 @@ test.describe('start screen', () => {
 });
 
 test.describe('check screen with missing parts', () => {
-  test('missing models: the screen explains the fix and blocks Empezar', async ({}, info) => {
+  test('missing models: Muninn can start and the screen offers the download', async ({}, info) => {
     const m = await Muninn.launch({ name: '10-start-missing', firstRun: true, env: { MUNINN_MODELS: path.join(j.m().dir, 'no-models'), MUNINN_NO_BURN_TOOLS: '1' } });
     try {
-      await expect(m.page.getByRole('heading', { name: /Esto es lo que Muninn necesita/ })).toBeVisible();
+      // the AI models are optional: nothing required is missing, so the screen is the ready one and Empezar works
+      await expect(m.page.getByRole('heading', { name: 'Todo listo' })).toBeVisible();
       await m.page.waitForTimeout(800);
       await m.shot('check-missing', info);
-      await expect(m.page.getByRole('button', { name: 'Empezar' })).toBeDisabled();
-      // one plain sentence and the way out; the list of files is folded away
-      await expect(m.page.getByText('Faltan los modelos de IA. Sin ellos Muninn no puede elegir las mejores fotos.')).toBeVisible();
+      await expect(m.page.getByRole('button', { name: 'Empezar' })).toBeEnabled();
+      // one plain offer and the way out (download, or pick a folder that already has them); the list of files is folded away
+      await expect(m.page.getByTestId('models-prompt')).toBeVisible();
+      await expect(m.page.getByRole('heading', { name: '¿Quieres los modelos de IA?' })).toBeVisible();
+      await expect(m.page.getByRole('button', { name: /Descargar modelos de IA/ })).toBeVisible();
       await expect(m.page.getByRole('button', { name: /Elegir la carpeta de modelos/ })).toBeVisible();
       await expect(m.page.getByText('clip_vit_l14_image.onnx')).toBeHidden();
-      await m.page.getByRole('button', { name: 'Detalles' }).click();
+      await m.page.getByRole('button', { name: 'Ver detalles' }).click();
       await expect(m.page.getByText(/clip_vit_l14_image\.onnx/)).toBeVisible();
       await m.shot('check-missing-details', info);
     } finally {
