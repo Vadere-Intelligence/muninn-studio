@@ -17,7 +17,9 @@ import { registerCustomShaders, type CustomShader } from './customShaders.js';
 import { PARTICLE_BY_ID, PARTICLE_FS, PARTICLE_VS, particleCount, particleSpecOf } from './particles.js';
 import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
-import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, straightenZoom, type Look, type PlanLut, type ResolvedLook } from './look.js';
+import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
+import { geometryFit } from './geometry.js';
+import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
@@ -78,6 +80,7 @@ ${LOOK_GLSL}
 in vec2 _uv;
 out vec4 o;
 float gLod = 0.0;
+${BACKDROP_GLSL}
 // How far the cover crop sits from the middle of the picture (0 = centred: what every draw that never sets it gets).
 uniform vec2 uCoverShift;
 vec2 coverUv(vec2 q) {
@@ -120,6 +123,10 @@ vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
   vec3 c0 = texture(uSrc, tc).rgb;
   float fw = uFaceCount > 0 ? faceCover(suv) : 0.0;
+  if (uLookOn != 0 && uBgOn != 0) {
+    // Portrait-mode blur of what is behind the subject, before anything else looks at the pixel.
+    c0 = backdropBlur(c0, suv, tc);
+  }
   if (uBlurFx > 0.0) {
     // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
     float l = gLod + uBlurFx * 5.5;
@@ -429,6 +436,7 @@ export class FrameRenderer {
   private splitAt = 0;
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
+  private readonly backdropTextures = new Map<string, WebGLTexture>();
   private readonly strokeIds = new WeakMap<object, number>();
   private nextStrokeId = 1;
   private emptyCurve: WebGLTexture | null = null;
@@ -1238,12 +1246,16 @@ export class FrameRenderer {
     gl.uniform4f(this.loc(program, 'uCrop'), look.crop.x, look.crop.y, look.crop.w, look.crop.h);
     gl.uniform1i(this.loc(program, 'uRot'), look.rotateSteps);
     f('uAngle', (look.straighten * Math.PI) / 180);
-    f('uZoom', straightenZoom(look.straighten, rw, rh));
+    const fit = geometryFit(look.straighten, look.geometry, rw, rh);
+    f('uZoom', fit.zoom);
+    gl.uniform2f(this.loc(program, 'uPShift'), fit.tx, fit.ty);
+    gl.uniform3f(this.loc(program, 'uPersp'), look.geometry.kv, look.geometry.kh, look.geometry.kd);
     gl.uniform2f(this.loc(program, 'uRotDims'), rw, rh);
     gl.uniform2f(this.loc(program, 'uTexSize'), size.width, size.height);
     if (geometryOnly) {
       return;
     }
+    this.setBackdropUniforms(program, look);
     const eyes = new Float32Array(48);
     look.redEye.forEach((e, i) => {
       eyes[i * 3] = e.x;
@@ -1322,6 +1334,60 @@ export class FrameRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return tex;
+  }
+
+  /** The background blur: its texture on unit 5 and its numbers. Off (the default and what every other draw gets) switches the shader's branch off. */
+  private setBackdropUniforms(program: WebGLProgram, look: ResolvedLook): void {
+    const gl = this.gl;
+    const b = look.backdrop;
+    const tex = b.on && b.raster ? this.backdropTexture(b.raster, b.softness) : null;
+    gl.uniform1i(this.loc(program, 'uBgOn'), tex ? 1 : 0);
+    if (!tex) {
+      return;
+    }
+    gl.activeTexture(gl.TEXTURE0 + 5);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(this.loc(program, 'uBgTex'), 5);
+    gl.uniform3f(this.loc(program, 'uBg'), b.radius, b.bloom, 0);
+  }
+
+  /** RGB8 texture of the subject coverage, the distance to the subject and the grown coverage, baked from the raster and cached by it and the edge softness. */
+  private backdropTexture(raster: { width: number; height: number; data: string }, softness: number): WebGLTexture | null {
+    const gl = this.gl;
+    const key = `${raster.width}x${raster.height}:${Math.round(softness * 100)}:${raster.data}`;
+    const cached = this.backdropTextures.get(key);
+    if (cached) {
+      return cached;
+    }
+    const map = backdropMap(raster, softness);
+    if (!map) {
+      return null;
+    }
+    const t = gl.createTexture();
+    if (!t) {
+      throw new Error('Cannot create a texture');
+    }
+    gl.activeTexture(gl.TEXTURE0 + 5);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, map.width, map.height, 0, gl.RGB, gl.UNSIGNED_BYTE, map.data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+    this.backdropTextures.set(key, t);
+    if (this.backdropTextures.size > 6) {
+      const oldest = this.backdropTextures.keys().next().value as string;
+      gl.deleteTexture(this.backdropTextures.get(oldest) ?? null);
+      this.backdropTextures.delete(oldest);
+    }
+    return t;
   }
 
   /** One R8 layer per brush mask, rasterised from the vector strokes at a size that follows the picture's aspect. Cached by the strokes' identity. */

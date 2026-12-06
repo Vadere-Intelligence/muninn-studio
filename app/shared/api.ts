@@ -84,6 +84,7 @@ export const RPC_METHODS = [
   'retouch.preview',
   'masks.info',
   'masks.select',
+  'perspective.detect',
   'videoErase.info',
   'videoErase.select',
   'videoErase.propagate',

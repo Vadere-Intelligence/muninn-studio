@@ -434,5 +434,20 @@
   "inspector.mask.kind.sky": "Sky",
   "inspector.mask.kind.background": "Background",
   "inspector.look.histogram": "Histogram",
-  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost."
+  "inspector.look.histogramHint": "How the light is spread, and where highlights or shadows are lost.",
+  "inspector.look.backdrop": "Background blur",
+  "inspector.look.backdropHint": "Blurs what is behind the subject, like portrait mode. The original is never touched.",
+  "inspector.perspective.title": "Perspective",
+  "inspector.perspective.hint": "Straighten buildings that lean in, level the picture or correct a curved lens. The corrected photo is enlarged a little so no empty corners show.",
+  "inspector.perspective.vertical": "Vertical",
+  "inspector.perspective.horizontal": "Horizontal",
+  "inspector.perspective.distortion": "Lens distortion",
+  "inspector.perspective.auto": "Automatic",
+  "inspector.perspective.reset": "Remove perspective",
+  "inspector.perspective.foundKeystone": "Straightened the vertical lines and levelled the picture. The crop was reset.",
+  "inspector.perspective.foundRoll": "Levelled the picture. The crop was reset.",
+  "inspector.perspective.alreadyStraight": "The lines in this photo are already straight.",
+  "inspector.perspective.noLines": "There are no clear straight lines in this photo.",
+  "inspector.perspective.unsure": "Couldn’t tell what to correct here. Try the sliders.",
+  "inspector.perspective.failed": "Couldn’t analyse the photo. {message}"
 }

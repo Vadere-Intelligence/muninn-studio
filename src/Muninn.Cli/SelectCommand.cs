@@ -16,9 +16,10 @@ public static class SelectCommand
         var kind = new Option<string>("--kind") { Description = "subject, sky or background.", DefaultValueFactory = _ => "subject" };
         var output = new Option<string>("--out") { Description = "Where to write the picture with the selection tinted red.", Required = true };
         var maskOut = new Option<string?>("--mask-out") { Description = "Also write the coverage map as a grey PNG." };
+        var rasterOut = new Option<string?>("--raster-out") { Description = "Also write the baked selection (MaskRaster JSON, what a look keeps)." };
         var cmd = new Command("select", "Select the subject, the sky or the background of a photo (the AI selections of the local masks).");
         cmd.Arguments.Add(photo);
-        foreach (Option o in new Option[] { kind, output, maskOut })
+        foreach (Option o in new Option[] { kind, output, maskOut, rasterOut })
         {
             cmd.Options.Add(o);
         }
@@ -47,6 +48,11 @@ public static class SelectCommand
             }
 
             var raster = MaskRaster.Encode(plane, w, h);
+            if (parse.GetValue(rasterOut) is { } r)
+            {
+                File.WriteAllText(r, ProjectJson.Serialize(raster));
+            }
+
             Console.WriteLine($"{which}: {w}x{h}, covers {MaskRaster.Coverage(plane):P1}, baked {raster.Data.Length / 1024.0:F1} KB, {watch.Elapsed.TotalSeconds:F1} s");
             var shown = ImageLoader.Load(path, MaskRaster.LongSide);
             var tinted = new byte[shown.Data.Length];

@@ -97,6 +97,12 @@ public sealed record Look
     /// <summary>Clip only: degrees clockwise, -30..30.</summary>
     public double? Straighten { get; init; }
 
+    /// <summary>Clip only: keystone and lens distortion, applied before the straighten angle and the crop (see <see cref="PerspectiveFix"/>); null or all zeros = none.</summary>
+    public PerspectiveFix? Perspective { get; init; }
+
+    /// <summary>Clip only: portrait-mode blur of what is behind the subject (see <see cref="BackgroundBlur"/>); null or not enabled = none.</summary>
+    public BackgroundBlur? BackgroundBlur { get; init; }
+
     public List<RedEyeSpot>? RedEye { get; init; }
 
     /// <summary>Clip only: AI upscaling for the export: <c>auto</c> (when the photo is too small for the frame), <c>on</c>, <c>off</c>.</summary>

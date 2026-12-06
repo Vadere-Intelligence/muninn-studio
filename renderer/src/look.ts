@@ -5,7 +5,22 @@
 
 import { FX_BY_ID, FX_CUSTOM_INDEX, USER_FX_PREFIX } from './effects.js';
 import { DEVELOP_GLSL, applyCurveTexture, developIsNeutral, gradeWheels, hslMix, resolveDevelop, type ColorGrading, type HslMix, type LocalMask, type ResolvedDevelop, type ToneCurve } from './develop.js';
+import { resolveBackdrop, type BackgroundBlur, type ResolvedBackdrop } from './backdrop.js';
+import { GEOMETRY_GLSL, geometryIsNeutral, resolveGeometry, type Geometry } from './geometry.js';
 import type { Rect } from './plan.js';
+
+export type { BackgroundBlur, ResolvedBackdrop } from './backdrop.js';
+export type { Geometry } from './geometry.js';
+
+/** Perspective correction and lens distortion, each -1..1 (0 = off). Applied before the straighten angle and the crop; see geometry.ts. */
+export interface PerspectiveFix {
+  /** Vertical keystone: positive widens the top (a building shot from below), negative the bottom. */
+  vertical?: number | null;
+  /** Horizontal keystone: positive widens the left side, negative the right. */
+  horizontal?: number | null;
+  /** Lens distortion: positive pushes the corners in (barrel look), negative pulls them out (pincushion look). */
+  distortion?: number | null;
+}
 
 export type LookFrameStyle = 'none' | 'thin' | 'white' | 'polaroid' | 'rounded' | 'shadow';
 export type LeakStyle = 'none' | 'warm' | 'sunset' | 'cool' | 'golden' | 'bokeh' | 'bokeh-gold';
@@ -147,6 +162,10 @@ export interface Look {
   rotate?: number | null;
   /** Clip only: degrees clockwise, -30..30. */
   straighten?: number | null;
+  /** Clip only: keystone and lens distortion, applied before the straighten angle and the crop (see geometry.ts). */
+  perspective?: PerspectiveFix | null;
+  /** Clip only: portrait-mode blur of what is behind the subject (needs the baked subject `raster`; see backdrop.ts). */
+  backgroundBlur?: BackgroundBlur | null;
   redEye?: RedEyeSpot[] | null;
   /** Clip only: objects taken out of the photo (server side, before every other step; the renderer ignores it). */
   erase?: EraseOp[] | null;
@@ -267,6 +286,9 @@ export interface ResolvedFrame {
 export interface ResolvedLook {
   rotateSteps: number;
   straighten: number;
+  /** Keystone and lens distortion coefficients (all zero = none). */
+  geometry: Geometry;
+  backdrop: ResolvedBackdrop;
   crop: Rect;
   redEye: RedEyeSpot[];
   exposure: number;
@@ -395,6 +417,8 @@ export function resolveLook(clip: Look | null | undefined, film: Look | null | u
   return {
     rotateSteps: ((Math.round(num(c.rotate) / 90) % 4) + 4) % 4,
     straighten: clamp(num(c.straighten), -45, 45),
+    geometry: resolveGeometry(c.perspective),
+    backdrop: resolveBackdrop(c.backgroundBlur),
     crop: { x: clamp(crop.x, 0, 1), y: clamp(crop.y, 0, 1), w: clamp(crop.w, 0.02, 1), h: clamp(crop.h, 0.02, 1) },
     redEye: (c.redEye ?? []).slice(0, 16),
     exposure: sum(c.exposure, f.exposure, -3, 3),
@@ -432,6 +456,8 @@ export function isNeutral(r: ResolvedLook): boolean {
   return (
     r.rotateSteps === 0 &&
     r.straighten === 0 &&
+    geometryIsNeutral(r.geometry) &&
+    !r.backdrop.on &&
     r.crop.x === 0 &&
     r.crop.y === 0 &&
     r.crop.w === 1 &&
@@ -558,6 +584,7 @@ uniform int uRot;
 uniform float uAngle;
 uniform float uZoom;
 uniform vec2 uRotDims;
+${GEOMETRY_GLSL}
 uniform vec3 uRedEye[16];
 uniform int uRedEyeCount;
 uniform vec2 uTexSize;
@@ -616,6 +643,9 @@ vec2 lookGeo(vec2 e) {
   float s = sin(uAngle);
   P = vec2(c * P.x + s * P.y, -s * P.x + c * P.y) / uZoom;
   vec2 r = P / uRotDims + 0.5;
+  if (uPersp.x != 0.0 || uPersp.y != 0.0 || uPersp.z != 0.0) {
+    r = lookWarp(r);
+  }
   if (uRot == 1) {
     r = vec2(r.y, 1.0 - r.x);
   } else if (uRot == 2) {

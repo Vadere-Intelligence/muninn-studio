@@ -434,5 +434,20 @@
   "inspector.mask.kind.sky": "Cielo",
   "inspector.mask.kind.background": "Fondo",
   "inspector.look.histogram": "Histograma",
-  "inspector.look.histogramHint": "Cómo se reparte la luz y dónde se pierden altas luces o sombras."
+  "inspector.look.histogramHint": "Cómo se reparte la luz y dónde se pierden altas luces o sombras.",
+  "inspector.look.backdrop": "Desenfoque de fondo",
+  "inspector.look.backdropHint": "Desenfoca lo que hay detrás del sujeto, como el modo retrato. El original no se toca.",
+  "inspector.perspective.title": "Perspectiva",
+  "inspector.perspective.hint": "Endereza edificios que se cierran hacia arriba, nivela la imagen o corrige una lente curva. La foto corregida se amplía un poco para que no queden esquinas vacías.",
+  "inspector.perspective.vertical": "Vertical",
+  "inspector.perspective.horizontal": "Horizontal",
+  "inspector.perspective.distortion": "Distorsión de la lente",
+  "inspector.perspective.auto": "Automático",
+  "inspector.perspective.reset": "Quitar la perspectiva",
+  "inspector.perspective.foundKeystone": "Verticales enderezadas y foto nivelada. Se ha restablecido el recorte.",
+  "inspector.perspective.foundRoll": "Foto nivelada. Se ha restablecido el recorte.",
+  "inspector.perspective.alreadyStraight": "Las líneas de esta foto ya están rectas.",
+  "inspector.perspective.noLines": "En esta foto no hay líneas rectas claras.",
+  "inspector.perspective.unsure": "No se ha podido saber qué corregir aquí. Prueba con los deslizadores.",
+  "inspector.perspective.failed": "No se ha podido analizar la foto. {message}"
 }
