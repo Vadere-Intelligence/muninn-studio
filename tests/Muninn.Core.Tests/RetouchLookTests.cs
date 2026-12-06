@@ -92,6 +92,12 @@ public class RetouchLookTests
 
         var other = clip with { Look = clip.Look with { Portrait = portrait with { Faces = [1] } } };
         Assert.NotEqual(RetouchPolicy.PortraitKey(clip), RetouchPolicy.PortraitKey(other));
+        var centred = clip with { Look = clip.Look with { Portrait = portrait with { Centers = [new CurvePoint(0.4, 0.3)] } } };
+        var centredElsewhere = clip with { Look = clip.Look with { Portrait = portrait with { Centers = [new CurvePoint(0.6, 0.3)] } } };
+        Assert.NotEqual(RetouchPolicy.PortraitKey(clip), RetouchPolicy.PortraitKey(centred));
+        Assert.NotEqual(RetouchPolicy.PortraitKey(centred), RetouchPolicy.PortraitKey(centredElsewhere));
+        var round = ProjectJson.Deserialize<Project>(ProjectJson.Serialize(ProjectWith(centred.Look)));
+        Assert.Equal([new CurvePoint(0.4, 0.3)], round.Films[0].Tracks.Visual[0].Look!.Portrait!.Centers);
         var plain = new PortraitRetouch { Enabled = true };
         Assert.Equal(RetouchPolicy.DefaultAmount, RetouchPolicy.Master(plain));
     }

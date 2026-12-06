@@ -234,6 +234,45 @@ public static class PortraitEngine
         return faces.Where(f => f.Landmarks.Length >= 10 && Math.Max(f.W * width, f.H * height) >= 0.02 * Math.Max(width, height)).OrderBy(f => f.X + (f.W / 2)).ToList();
     }
 
+    /// <summary>
+    /// The faces the settings choose. Centres (the editor's choice) pick the nearest detected face each, one face per centre, and only when the centre lies
+    /// within the face's own size; a centre that matches nobody retouches nobody. Without centres the old left-to-right indices apply; without either, every face.
+    /// </summary>
+    public static List<DetectedFace> ChooseFaces(IReadOnlyList<DetectedFace> ordered, PortraitRetouch settings, int width, int height)
+    {
+        if (settings.Centers is not { Count: > 0 } centers)
+        {
+            return settings.Faces is { Count: > 0 } list ? ordered.Where((_, i) => list.Contains(i)).ToList() : ordered.ToList();
+        }
+
+        var taken = new HashSet<int>();
+        foreach (var c in centers)
+        {
+            var best = -1;
+            var bestDistance = double.MaxValue;
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var f = ordered[i];
+                var dx = (c.X - (f.X + (f.W / 2.0))) * width;
+                var dy = (c.Y - (f.Y + (f.H / 2.0))) * height;
+                var distance = Math.Sqrt((dx * dx) + (dy * dy));
+                var reach = 0.6 * Math.Max(f.W * width, f.H * height);
+                if (distance <= reach && distance < bestDistance)
+                {
+                    best = i;
+                    bestDistance = distance;
+                }
+            }
+
+            if (best >= 0)
+            {
+                taken.Add(best);
+            }
+        }
+
+        return ordered.Where((_, i) => taken.Contains(i)).ToList();
+    }
+
     /// <summary>The photo retouched, or null when no face qualifies (so nothing changes).</summary>
     public static RgbImage? Apply(RgbImage image, IReadOnlyList<DetectedFace> detected, PortraitRetouch settings)
     {
@@ -241,7 +280,7 @@ public static class PortraitEngine
         var eyes = RetouchPolicy.EyesAmount(settings);
         var teeth = RetouchPolicy.TeethAmount(settings);
         var ordered = OrderFaces(detected, image.Width, image.Height);
-        var chosen = settings.Faces is { Count: > 0 } list ? ordered.Where((_, i) => list.Contains(i)).ToList() : ordered;
+        var chosen = ChooseFaces(ordered, settings, image.Width, image.Height);
         var work = (byte[])image.Data.Clone();
         var source = new RgbImage(image.Width, image.Height, (byte[])image.Data.Clone());
         var changed = false;

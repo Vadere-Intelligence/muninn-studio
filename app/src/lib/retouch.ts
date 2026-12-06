@@ -115,7 +115,10 @@ export function portraitPatch(current: PortraitRetouch | null | undefined, patch
       clean[k] = round4(clamp01(v));
     }
   }
-  if (next.faces && next.faces.length > 0) {
+  if (next.centers && next.centers.length > 0) {
+    // Faces chosen by where they are win over the old left-to-right indices.
+    clean.centers = next.centers.map((c) => ({ x: round4(clamp01(c.x)), y: round4(clamp01(c.y)) }));
+  } else if (next.faces && next.faces.length > 0) {
     clean.faces = [...new Set(next.faces)].sort((a, b) => a - b);
   }
   return Object.keys(clean).length === 0 ? null : clean;
@@ -141,3 +144,40 @@ export function toggleFace(chosen: number[] | null | undefined, index: number, t
 }
 
 export const isFaceChosen = (chosen: number[] | null | undefined, index: number): boolean => !chosen || chosen.length === 0 || chosen.includes(index);
+
+
+/** A face the server found: box in fractions of the upright picture. */
+export interface FaceBox {
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const centreOf = (f: FaceBox): { x: number; y: number } => ({ x: f.x + f.w / 2, y: f.y + f.h / 2 });
+
+/** Does a chosen centre belong to this face? (The same reach as the server: close to the face, within its size.) */
+const centreHits = (c: { x: number; y: number }, f: FaceBox): boolean => {
+  const m = centreOf(f);
+  return Math.abs(c.x - m.x) <= f.w * 0.6 && Math.abs(c.y - m.y) <= f.h * 0.6;
+};
+
+/** Is this face chosen by the portrait settings (a choice by centre, an old choice by index, or all)? */
+export function isFaceSelected(portrait: PortraitRetouch | null | undefined, face: FaceBox): boolean {
+  if (portrait?.centers && portrait.centers.length > 0) {
+    return portrait.centers.some((c) => centreHits(c, face));
+  }
+  return isFaceChosen(portrait?.faces, face.index);
+}
+
+/** The portrait patch after toggling one face: the choice is stored by face centre, so it survives erasing another person. Choosing every face goes back to all. */
+export function toggleFaceChoice(portrait: PortraitRetouch | null | undefined, faces: FaceBox[], face: FaceBox): Partial<PortraitRetouch> {
+  const current = faces.filter((f) => isFaceSelected(portrait, f));
+  const next = current.some((f) => f.index === face.index) ? current.filter((f) => f.index !== face.index) : [...current, face];
+  if (next.length === 0) {
+    // At least one face stays chosen.
+    return { faces: null, centers: current.length === faces.length ? null : current.map(centreOf) };
+  }
+  return { faces: null, centers: next.length === faces.length ? null : next.map(centreOf) };
+}

@@ -118,7 +118,9 @@ public static class RetouchPolicy
             return "";
         }
 
-        var faces = portrait.Faces is { Count: > 0 } list ? string.Join(',', list.Distinct().OrderBy(i => i)) : "all";
+        var faces = portrait.Centers is { Count: > 0 } centers
+            ? "c" + string.Join(';', centers.Select(c => F(c.X) + "," + F(c.Y)).OrderBy(t => t, StringComparer.Ordinal))
+            : portrait.Faces is { Count: > 0 } list ? string.Join(',', list.Distinct().OrderBy(i => i)) : "all";
         return Hash($"{PortraitVersion}|{F(SkinAmount(portrait))}|{F(EyesAmount(portrait))}|{F(TeethAmount(portrait))}|{faces}");
     }
 

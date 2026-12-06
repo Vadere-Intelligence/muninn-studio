@@ -11,7 +11,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
-import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmounts, isFaceChosen, makeSpot, MAX_RADIUS, MIN_RADIUS, offsetBetween, portraitPatch, toggleFace, type Point, type SpotKind } from '@/lib/retouch';
+import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmounts, isFaceSelected, makeSpot, MAX_RADIUS, MIN_RADIUS, offsetBetween, portraitPatch, toggleFaceChoice, type Point, type SpotKind } from '@/lib/retouch';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
@@ -127,13 +127,13 @@ export function RetouchPanel({
                     <p className="text-xs text-muted-foreground">{t('tools.retouch.facesHint')}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {faces.faces.map((face) => {
-                        const on = isFaceChosen(portrait?.faces, face.index);
+                        const on = isFaceSelected(portrait, face);
                         return (
                           <button
                             key={face.index}
                             type="button"
                             aria-pressed={on}
-                            onClick={() => onPortrait(portraitPatch(portrait ?? { enabled: true }, { faces: toggleFace(portrait?.faces, face.index, faces.faces.length) }))}
+                            onClick={() => onPortrait(portraitPatch(portrait ?? { enabled: true }, toggleFaceChoice(portrait, faces.faces, face)))}
                             className={cn('h-8 rounded-full px-3 text-xs font-medium transition-colors', on ? 'bg-accent text-accent-foreground' : 'bg-raised text-muted-foreground hover:text-foreground')}
                           >
                             {t('tools.retouch.face', { n: face.index + 1 })}

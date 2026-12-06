@@ -54,6 +54,15 @@ public sealed record PortraitRetouch
     /// <summary>0..1, share of the master strength given to teeth whitening (null: 1).</summary>
     public double? Teeth { get; init; }
 
-    /// <summary>Which faces to retouch, by their order from left to right in the photo (0 is the leftmost). Null = every face.</summary>
+    /// <summary>
+    /// Which faces to retouch, by their order from left to right in the photo (0 is the leftmost). Null = every face. Older projects only: the order
+    /// changes when an erasure removes a face, so the editor writes <see cref="Centers"/> instead, which wins when both are present.
+    /// </summary>
     public List<int>? Faces { get; init; }
+
+    /// <summary>
+    /// The chosen faces by where they are: the centre of each face box as fractions of the upright source picture. At render time every centre picks the
+    /// nearest detected face (within the size of that face); a centre with no face near it retouches nobody. Null or empty = use <see cref="Faces"/>.
+    /// </summary>
+    public List<CurvePoint>? Centers { get; init; }
 }

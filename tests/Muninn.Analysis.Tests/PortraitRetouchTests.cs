@@ -297,6 +297,32 @@ public sealed class PortraitRetouchTests
     }
 
     [Fact]
+    public void ChosenCentersFollowTheFaceNotItsPosition()
+    {
+        DetectedFace At(float x) => new() { X = x, Y = 0.3f, W = 0.2f, H = 0.3f, Landmarks = new float[10] };
+        var left = At(0.1f);
+        var middle = At(0.4f);
+        var right = At(0.7f);
+        var settings = new PortraitRetouch { Enabled = true, Centers = [new CurvePoint(0.5, 0.45)] };
+
+        // all three faces: the middle one
+        var three = PortraitEngine.ChooseFaces([left, middle, right], settings, 1000, 800);
+        Assert.Single(three);
+        Assert.Same(middle, three[0]);
+
+        // the leftmost person is erased: the middle one is now index 0, and the choice still lands on them (index 1 would have picked the right one)
+        var two = PortraitEngine.ChooseFaces([middle, right], settings, 1000, 800);
+        Assert.Same(middle, Assert.Single(two));
+
+        // the chosen person is gone: nobody is retouched, not the neighbour
+        Assert.Empty(PortraitEngine.ChooseFaces([left, right], settings, 1000, 800));
+
+        // old projects: the indices still count, and all faces without a choice
+        Assert.Same(right, Assert.Single(PortraitEngine.ChooseFaces([left, middle, right], new PortraitRetouch { Enabled = true, Faces = [2] }, 1000, 800)));
+        Assert.Equal(3, PortraitEngine.ChooseFaces([left, middle, right], new PortraitRetouch { Enabled = true }, 1000, 800).Count);
+    }
+
+    [Fact]
     public void WithoutFacesOrStrengthNothingChanges()
     {
         var image = Face();

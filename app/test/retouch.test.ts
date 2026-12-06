@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeSpots, addSpot, alignedSource, DEFAULT_PORTRAIT_AMOUNT, effectiveAmounts, isFaceChosen, makeSpot, MAX_SPOTS, offsetBetween, portraitPatch, thinStroke, toggleFace } from '../src/lib/retouch';
+import { activeSpots, addSpot, alignedSource, DEFAULT_PORTRAIT_AMOUNT, effectiveAmounts, isFaceChosen, isFaceSelected, makeSpot, MAX_SPOTS, offsetBetween, portraitPatch, thinStroke, toggleFace, toggleFaceChoice } from '../src/lib/retouch';
 import { patchLook, tidyLook } from '../src/lib/look';
 
 const brush = { kind: 'heal' as const, radius: 0.01, feather: 0.5, opacity: 1 };
@@ -92,5 +92,25 @@ describe('portrait settings', () => {
     expect(toggleFace(two, 1, 3)).toBeNull();
     expect(toggleFace([2], 2, 3)).toEqual([2]);
     expect(toggleFace(null, 0, 1)).toBeNull();
+  });
+
+  it('stores the faces chosen by where they are, so erasing another person does not move the choice', () => {
+    const faces = [0, 1, 2].map((i) => ({ index: i, x: 0.1 + i * 0.3, y: 0.3, w: 0.2, h: 0.3 }));
+    const patch = toggleFaceChoice(null, faces, faces[0]!);
+    expect(patch.faces).toBeNull();
+    expect(patch.centers).toHaveLength(2);
+    expect(patch.centers![0]!.x).toBeCloseTo(0.5, 6);
+    expect(patch.centers![1]!.x).toBeCloseTo(0.8, 6);
+    const portrait = portraitPatch({ enabled: true }, patch)!;
+    expect(portrait.centers).toHaveLength(2);
+    expect(portrait.faces).toBeUndefined();
+    // the leftmost is erased: the same two people are still chosen although their indices moved
+    const after = faces.slice(1).map((f, i) => ({ ...f, index: i }));
+    expect(after.map((f) => isFaceSelected(portrait, f))).toEqual([true, true]);
+    // choosing everyone again goes back to "all"
+    expect(toggleFaceChoice(portrait, faces, faces[0]!).centers).toBeNull();
+    // old projects with indices still read
+    expect(isFaceSelected({ enabled: true, faces: [1] }, faces[0]!)).toBe(false);
+    expect(isFaceSelected({ enabled: true, faces: [1] }, faces[1]!)).toBe(true);
   });
 });

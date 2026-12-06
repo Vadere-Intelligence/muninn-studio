@@ -83,8 +83,10 @@ export interface PortraitRetouch {
   skin?: number | null;
   eyes?: number | null;
   teeth?: number | null;
-  /** Faces to retouch, counted from the left of the photo (0 is the leftmost); null = all. */
+  /** Faces to retouch, counted from the left of the photo (0 is the leftmost); null = all. Older projects: the editor now writes `centers`. */
   faces?: number[] | null;
+  /** Faces to retouch, by the centre of their box (0..1 of the upright source picture); each picks the nearest detected face at render time. Wins over `faces`. */
+  centers?: { x: number; y: number }[] | null;
 }
 
 /** One "Borrar objetos" removal. The run-length mask is what the export fills; the rest only reopens the selection. */
