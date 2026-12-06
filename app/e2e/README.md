@@ -27,7 +27,7 @@ Necesita pantalla (usa la GPU real para WebGL2), `ffmpeg`/`ffprobe`, `exiv2` (ma
 
 | Pieza | Para qué |
 |---|---|
-| `playwright.config.ts` | Dos fases: `create` (la especificación `00-*`, que crea la película base) y `journeys` (el resto, en paralelo, depende de `create`). |
+| `playwright.config.ts` | Dos fases: `create` (la especificación `00-*`, que crea la película base) y `journeys` (el resto, en paralelo, depende de `create`). Las que cargan modelos grandes en la gráfica (`26-erase`, `29-face-blur`, `32-video-erase`) van en el proyecto `gpu`, de una en una, a la vez que el resto: dos juntas agotan una gráfica de 8 GB. |
 | `global-setup.ts` | Crea la carpeta de la pasada, genera el material de prueba y deja el enlace `out/e2e/latest`. |
 | `lib/media.ts` | Genera con ffmpeg el material (una sola vez, en `out/e2e/_media`, para que la caché de análisis siga valiendo): carpeta corta (7 fotos + un vídeo de 6 s con voz), dos canciones, viaje con GPS, fotos en gris/sepia/color, pantalla verde y clip tembloroso. |
 | `lib/app.ts` | `Muninn`: lanza la app con perfil, caché y proyectos aislados, sustituye los diálogos nativos, hace capturas, espera al «Guardado», lee el proyecto del disco y el plan de render. `journey()` monta el `beforeAll/afterEach/afterAll` de cada especificación. |

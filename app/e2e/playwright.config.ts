@@ -6,6 +6,8 @@ import { runDir, runName } from './lib/env';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 runName();
 const run = runDir();
+/** Specs that keep big models on the graphics card for minutes. */
+const GPU_HEAVY = /specs\/(26-erase|29-face-blur|32-video-erase)\.spec\.ts$/;
 
 /**
  * One Playwright "project" per stage: `create` builds the base film (and tests the start screen and the analysis), then everything else
@@ -23,6 +25,9 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: path.join(run, 'report'), open: 'never' }], ['json', { outputFile: path.join(run, 'results.json') }]],
   projects: [
     { name: 'create', testMatch: /specs\/00-.*\.spec\.ts$/ },
-    { name: 'journeys', testMatch: /specs\/(?!00-)\d\d-.*\.spec\.ts$/, dependencies: ['create'] },
+    { name: 'journeys', testMatch: /specs\/(?!00-)\d\d-.*\.spec\.ts$/, testIgnore: GPU_HEAVY, dependencies: ['create'] },
+    // The journeys that load the big models (erase with Stable Diffusion, video erase, face blur) run one at a time: on an 8 GB card two of them
+    // together run out of graphics memory, which says nothing about the app.
+    { name: 'gpu', testMatch: GPU_HEAVY, dependencies: ['create'], workers: 1 },
   ],
 });
