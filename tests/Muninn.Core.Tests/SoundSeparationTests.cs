@@ -358,4 +358,143 @@ public sealed class SoundSeparationTests : IDisposable
         Assert.Contains(stems.Noise, args);
         Assert.DoesNotContain(stems.Music, args);
     }
+
+    // ---- failures never stop an export ----
+
+    private sealed class FailingSeparator : ISoundSeparator
+    {
+        public int Runs;
+        public int Releases;
+        public Exception Failure { get; init; } = new InvalidOperationException("CUDA out of memory");
+        public ISoundSeparator? Fallback { get; init; }
+
+        public bool Available => true;
+
+        public string DeviceDescription => "CUDA";
+
+        public ISoundSeparator? CpuFallback => Fallback;
+
+        public void Release()
+        {
+            Releases++;
+        }
+
+        public Task<SoundSeparationOutcome> SeparateAsync(string source, double start, double end, string outputDir, Action<double>? progress, CancellationToken ct)
+        {
+            Runs++;
+            throw Failure;
+        }
+    }
+
+    [Fact]
+    public async Task ASeparationThatFailsLeavesTheSceneAsFilmedWithAWarning()
+    {
+        var a = Source();
+        var clips = new[] { Video(a, new SoundSeparation { Music = 0 }, seconds: 3) };
+        var separator = new FailingSeparator();
+        var lines = new List<string>();
+        var made = await SoundStems.EnsureAsync(clips, _dir, separator, lines.Add, null, CancellationToken.None);
+        Assert.Equal(0, made);
+        Assert.Null(SoundStems.Find(clips[0], _dir));
+        Assert.Contains(lines, l => l.Contains("scene.mp4") && l.Contains("CUDA out of memory"));
+        Assert.Equal(1, separator.Releases);
+        Assert.Empty(Directory.EnumerateDirectories(SoundStems.SourceDirectory(_dir, a), "*.part-*"));
+
+        // the mix reads the file as before
+        SoundStems.CacheRoot = _dir;
+        var film = FilmOf(clips);
+        Assert.Contains(a, AudioMixer.BuildArgs(film, Plan(film), "x.wav"));
+    }
+
+    [Fact]
+    public async Task OneFailedStretchDoesNotStopTheNextOne()
+    {
+        var a = Source();
+        var b = Source("other.mp4");
+        var clips = new[] { Video(a, new SoundSeparation { Music = 0 }, seconds: 3), Video(b, new SoundSeparation { Music = 0 }, seconds: 3) with { Id = "v2" } };
+        var separator = new FirstFailsSeparator();
+        var made = await SoundStems.EnsureAsync(clips, _dir, separator, null, null, CancellationToken.None);
+        Assert.Equal(1, made);
+        Assert.Equal(2, separator.Runs);
+    }
+
+    private sealed class FirstFailsSeparator : ISoundSeparator
+    {
+        public int Runs;
+
+        public bool Available => true;
+
+        public string DeviceDescription => "test";
+
+        public Task<SoundSeparationOutcome> SeparateAsync(string source, double start, double end, string outputDir, Action<double>? progress, CancellationToken ct)
+        {
+            if (Runs++ == 0)
+            {
+                throw new IOException("disk full");
+            }
+
+            foreach (var name in new[] { SoundStems.VoicesFile, SoundStems.MusicFile, SoundStems.NoiseFile })
+            {
+                File.WriteAllBytes(Path.Combine(outputDir, name), new byte[] { 0 });
+            }
+
+            return Task.FromResult(new SoundSeparationOutcome(end - start, 0.1, "test"));
+        }
+    }
+
+    [Fact]
+    public async Task AFailureOnTheGraphicsCardIsTriedAgainOnTheProcessor()
+    {
+        var a = Source();
+        var clips = new[] { Video(a, new SoundSeparation { Music = 0 }, seconds: 3) };
+        var cpu = new FakeSeparator();
+        var separator = new FailingSeparator { Fallback = cpu };
+        var made = await SoundStems.EnsureAsync(clips, _dir, separator, null, null, CancellationToken.None);
+        Assert.Equal(1, made);
+        Assert.Equal(1, separator.Runs);
+        Assert.Equal(1, cpu.Runs);
+        Assert.NotNull(SoundStems.Find(clips[0], _dir));
+    }
+
+    [Fact]
+    public async Task CancellingStillCancelsTheExport()
+    {
+        var a = Source();
+        var clips = new[] { Video(a, new SoundSeparation { Music = 0 }, seconds: 3) };
+        var separator = new FailingSeparator { Failure = new OperationCanceledException() };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SoundStems.EnsureAsync(clips, _dir, separator, null, null, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SoundStems.EnsureAsync(clips, _dir, new FailingSeparator { Failure = new OperationCanceledException() }, null, null, CancellationToken.None));
+    }
+
+    // ---- housekeeping of the stem cache ----
+
+    [Fact]
+    public async Task AWiderRunReplacesTheNarrowerFoldersItCovers()
+    {
+        var a = Source();
+        var narrow = MakeStems(a, 2, 4);
+        var other = MakeStems(a, 20, 24);
+        var wide = new[] { Video(a, new SoundSeparation { Music = 0 }, @in: 0, seconds: 8) };
+        await SoundStems.EnsureAsync(wide, _dir, new FakeSeparator(), null, null, CancellationToken.None);
+        Assert.False(File.Exists(narrow.Voices));
+        Assert.True(File.Exists(other.Voices));
+        Assert.NotNull(SoundStems.Find(wide[0], _dir));
+    }
+
+    [Fact]
+    public void StaleHalfWrittenFoldersAreSweptButNotRecentOnes()
+    {
+        var a = Source();
+        var sourceDir = SoundStems.SourceDirectory(_dir, a);
+        var old = Path.Combine(sourceDir, "0-4000.part-aaaa0000");
+        var fresh = Path.Combine(sourceDir, "0-5000.part-bbbb0000");
+        Directory.CreateDirectory(old);
+        Directory.CreateDirectory(fresh);
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-3));
+        SoundStems.SweepStaleParts(_dir, TimeSpan.FromHours(1));
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(fresh));
+    }
 }

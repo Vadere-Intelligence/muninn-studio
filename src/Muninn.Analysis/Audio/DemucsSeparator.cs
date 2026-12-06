@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Muninn.Analysis.Runtime;
+using Muninn.Core.Localization;
 using Muninn.Core.Media;
 using Muninn.Core.Processing;
 
@@ -29,6 +30,7 @@ public sealed class DemucsSeparator : ISoundSeparator, IDisposable
 
     private readonly OnnxRuntimeFactory _factory;
     private readonly IdleModel<InferenceSession> _model;
+    private DemucsSeparator? _cpuFallback;
 
     public DemucsSeparator(OnnxRuntimeFactory? factory = null)
     {
@@ -40,9 +42,31 @@ public sealed class DemucsSeparator : ISoundSeparator, IDisposable
 
     public string DeviceDescription => _factory.DeviceDescription;
 
+    /// <summary>A separator that runs on the processor, for the retry after a graphics-card failure; null when this one already does.</summary>
+    public ISoundSeparator? CpuFallback
+    {
+        get
+        {
+            if (_factory.Mode == ComputeMode.Cpu || !_factory.UsesGpu)
+            {
+                return null;
+            }
+
+            return _cpuFallback ??= new DemucsSeparator(new OnnxRuntimeFactory(ComputeMode.Cpu));
+        }
+    }
+
+    /// <summary>Gives the model back (the graphics memory with it) now that an export has finished its separations.</summary>
+    public void Release()
+    {
+        _model.ReleaseIfIdle(TimeSpan.Zero);
+        _cpuFallback?.Release();
+    }
+
     public void Dispose()
     {
         IdleModels.ReleaseIdle(TimeSpan.Zero);
+        _cpuFallback?.Dispose();
     }
 
     public async Task<SoundSeparationOutcome> SeparateAsync(string source, double start, double end, string outputDir, Action<double>? progress, CancellationToken ct)
@@ -54,19 +78,18 @@ public sealed class DemucsSeparator : ISoundSeparator, IDisposable
         {
             var seconds = Math.Max(0.1, end - start);
             await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-ss", Invariant(start), "-t", Invariant(seconds), "-i", source, "-vn", "-map", "0:a:0", "-ac", "2", "-ar", SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-f", "f32le", raw }, cancellationToken: ct).ConfigureAwait(false);
-            var mix = WavFile.ReadRawFloat(raw, 2);
-            File.Delete(raw);
-            if (mix[0].Length < SampleRate / 10)
+            var frames = WavFile.RawFrames(raw, 2);
+            if (frames < SampleRate / 10)
             {
-                throw new InvalidOperationException("The file has no sound in that part.");
+                throw new InvalidOperationException(Loc.T("core.sound.noSound"));
             }
 
-            var stems = await Task.Run(() => Separate(mix, progress, ct), ct).ConfigureAwait(false);
-            WavFile.Write16(Path.Combine(outputDir, SoundStems.VoicesFile), stems.Voices, SampleRate);
-            WavFile.Write16(Path.Combine(outputDir, SoundStems.MusicFile), stems.Music, SampleRate);
-            WavFile.Write16(Path.Combine(outputDir, SoundStems.NoiseFile), stems.Noise, SampleRate);
+            var voicesPath = Path.Combine(outputDir, SoundStems.VoicesFile);
+            var musicPath = Path.Combine(outputDir, SoundStems.MusicFile);
+            var noisePath = Path.Combine(outputDir, SoundStems.NoiseFile);
+            await Task.Run(() => SeparateFile(raw, voicesPath, musicPath, noisePath, progress, ct), ct).ConfigureAwait(false);
             progress?.Invoke(1);
-            return new SoundSeparationOutcome(mix[0].Length / (double)SampleRate, watch.Elapsed.TotalSeconds, _factory.DeviceDescription);
+            return new SoundSeparationOutcome(frames / (double)SampleRate, watch.Elapsed.TotalSeconds, _factory.DeviceDescription);
         }
         finally
         {
@@ -77,15 +100,55 @@ public sealed class DemucsSeparator : ISoundSeparator, IDisposable
         }
     }
 
-    /// <summary>Splits a stereo 44.1 kHz recording. The three results add up to the input.</summary>
-    public (float[][] Voices, float[][] Music, float[][] Noise) Separate(float[][] mix, Action<double>? progress, CancellationToken ct)
+    /// <summary>
+    /// Splits a raw stereo 44.1 kHz float32 file into three WAV files. A recording that fits in one block is done in memory in one go; a longer one is done in
+    /// overlapping blocks streamed from and to disk, so the memory use does not depend on its length.
+    /// </summary>
+    public void SeparateFile(string rawPath, string voicesPath, string musicPath, string noisePath, Action<double>? progress, CancellationToken ct, double blockSeconds = BlockwiseAudio.BlockSeconds, double overlapSeconds = BlockwiseAudio.OverlapSeconds)
     {
-        var vocals = Vocals(mix, fraction => progress?.Invoke(fraction * 0.9), ct);
+        var frames = WavFile.RawFrames(rawPath, 2);
+        if (frames <= (long)Math.Round(blockSeconds * SampleRate))
+        {
+            var mix = WavFile.ReadRawFloat(rawPath, 2);
+            var stems = Separate(mix, progress, ct);
+            WavFile.Write16(voicesPath, stems.Voices, SampleRate);
+            WavFile.Write16(musicPath, stems.Music, SampleRate);
+            WavFile.Write16(noisePath, stems.Noise, SampleRate);
+            return;
+        }
+
+        var statistics = BlockwiseAudio.MixStatistics(rawPath, 2, ct);
+        double done = 0;
+        BlockwiseAudio.Run(
+            rawPath,
+            2,
+            SampleRate,
+            voicesPath,
+            musicPath,
+            noisePath,
+            (block, token) => Separate(block, fraction => progress?.Invoke((done + fraction) / Math.Max(1, ExpectedBlocks(frames, blockSeconds, overlapSeconds))), token, statistics),
+            blockSeconds,
+            overlapSeconds,
+            (count, _) => done = count,
+            ct);
+    }
+
+    private static int ExpectedBlocks(long frames, double blockSeconds, double overlapSeconds)
+    {
+        var block = (long)Math.Round(blockSeconds * SampleRate);
+        var stride = block - (long)Math.Round(overlapSeconds * SampleRate);
+        return frames <= block ? 1 : (int)Math.Ceiling((frames - (block - stride)) / (double)stride);
+    }
+
+    /// <summary>Splits a stereo 44.1 kHz recording. The three results add up to the input. <paramref name="statistics"/> overrides the mean and deviation the model's input is normalised with (the whole recording's, when this is one block of it).</summary>
+    public (float[][] Voices, float[][] Music, float[][] Noise) Separate(float[][] mix, Action<double>? progress, CancellationToken ct, (double Mean, double Std)? statistics = null)
+    {
+        var vocals = Vocals(mix, fraction => progress?.Invoke(fraction * 0.9), ct, statistics);
         var length = mix[0].Length;
 
         // Wind or hum that stays under the speech is steady too: the same split takes it out of the voices and hands it to the noise.
         ct.ThrowIfCancellationRequested();
-        var (voices, _) = AmbienceSplitter.Split(vocals, SampleRate, VoiceNoiseHeadroom);
+        var (voices, _) = AmbienceSplitter.Split(vocals, SampleRate, VoiceNoiseHeadroom, ct);
         var rest = new float[2][];
         for (var c = 0; c < 2; c++)
         {
@@ -97,32 +160,42 @@ public sealed class DemucsSeparator : ISoundSeparator, IDisposable
         }
 
         ct.ThrowIfCancellationRequested();
-        var (music, noise) = AmbienceSplitter.Split(rest, SampleRate);
+        var (music, noise) = AmbienceSplitter.Split(rest, SampleRate, null, ct);
         progress?.Invoke(0.98);
         return (voices, music, noise);
     }
 
     /// <summary>The vocals of a stereo 44.1 kHz recording: overlapping segments through the model, cross-faded with a triangular weight.</summary>
-    public float[][] Vocals(float[][] mix, Action<double>? progress, CancellationToken ct)
+    public float[][] Vocals(float[][] mix, Action<double>? progress, CancellationToken ct, (double Mean, double Std)? statistics = null)
     {
         var length = mix[0].Length;
 
         // The reference normalises the whole recording by the mean and standard deviation of its mono mix.
-        double mean = 0;
-        for (var i = 0; i < length; i++)
+        double mean;
+        double std;
+        if (statistics is { } given)
         {
-            mean += (mix[0][i] + mix[1][i]) * 0.5;
+            (mean, std) = given;
+        }
+        else
+        {
+            mean = 0;
+            for (var i = 0; i < length; i++)
+            {
+                mean += (mix[0][i] + mix[1][i]) * 0.5;
+            }
+
+            mean /= length;
+            double variance = 0;
+            for (var i = 0; i < length; i++)
+            {
+                var d = ((mix[0][i] + mix[1][i]) * 0.5) - mean;
+                variance += d * d;
+            }
+
+            std = Math.Sqrt(variance / Math.Max(1, length - 1));
         }
 
-        mean /= length;
-        double variance = 0;
-        for (var i = 0; i < length; i++)
-        {
-            var d = ((mix[0][i] + mix[1][i]) * 0.5) - mean;
-            variance += d * d;
-        }
-
-        var std = Math.Sqrt(variance / Math.Max(1, length - 1));
         if (std < 1e-7)
         {
             return new[] { new float[length], new float[length] };

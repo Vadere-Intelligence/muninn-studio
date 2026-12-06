@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Media;
@@ -19,6 +20,14 @@ public interface ISoundSeparator
 
     /// <summary>Writes <c>voices.wav</c>, <c>music.wav</c> and <c>noise.wav</c> (stereo, 44.1 kHz, same length) for the seconds <paramref name="start"/> to <paramref name="end"/> of the file's first audio stream into <paramref name="outputDir"/>. Progress is 0..1.</summary>
     Task<SoundSeparationOutcome> SeparateAsync(string source, double start, double end, string outputDir, Action<double>? progress, CancellationToken ct);
+
+    /// <summary>A separator that runs on the processor, to retry once when the graphics card failed; null when there is none (or this one already runs there).</summary>
+    ISoundSeparator? CpuFallback => null;
+
+    /// <summary>Gives back what the model holds (graphics memory) once an export has made its stems.</summary>
+    void Release()
+    {
+    }
 }
 
 /// <summary>Process-wide default separator, registered like the photo colouriser.</summary>
@@ -184,14 +193,57 @@ public static class SoundStems
             return 0;
         }
 
-        for (var i = 0; i < missing.Count; i++)
+        var made = 0;
+        try
         {
-            var (source, start, end) = missing[i];
-            var done = i;
-            await SeparateRangeAsync(source, start, end, cacheDir, separator, f => progress?.Invoke((done + f) / missing.Count), log, ct).ConfigureAwait(false);
+            for (var i = 0; i < missing.Count; i++)
+            {
+                var (source, start, end) = missing[i];
+                var done = i;
+                var lastPercent = -1;
+                void Report(double f)
+                {
+                    progress?.Invoke((done + f) / missing.Count);
+                    var percent = (int)(f * 10) * 10;
+                    if (log is not null && percent != lastPercent)
+                    {
+                        lastPercent = percent;
+                        log($"sound separation {i + 1}/{missing.Count}: {percent} %");
+                    }
+                }
+
+                try
+                {
+                    await SeparateWithFallbackAsync(source, start, end, cacheDir, separator, Report, log, ct).ConfigureAwait(false);
+                    made++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The scenes of this stretch keep their sound as filmed (what the preview plays while stems are missing); the export goes on.
+                    log?.Invoke(Loc.T("core.sound.separationFailed", ("file", Path.GetFileName(source)), ("error", ex.Message.Split('\n')[0])));
+                }
+            }
+        }
+        finally
+        {
+            separator.Release();
         }
 
-        return missing.Count;
+        return made;
+    }
+
+    /// <summary>One separation; after a failure on the graphics card it is tried once more on the processor when the separator offers that.</summary>
+    private static async Task SeparateWithFallbackAsync(string source, double start, double end, string cacheDir, ISoundSeparator separator, Action<double>? progress, Action<string>? log, CancellationToken ct)
+    {
+        try
+        {
+            await SeparateRangeAsync(source, start, end, cacheDir, separator, progress, log, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && separator.CpuFallback is { } cpu)
+        {
+            log?.Invoke($"sound separation failed on {separator.DeviceDescription} ({ex.Message.Split('\n')[0]}); trying again on the processor");
+            await SeparateRangeAsync(source, start, end, cacheDir, cpu, progress, log, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Runs one separation into the cache (nothing when it is already there). Returns null when the stems were cached.</summary>
@@ -225,6 +277,7 @@ public static class SoundStems
                 }
 
                 Directory.Move(partial, final);
+                RemoveSuperseded(sourceDir, final, start, end);
                 return outcome;
             }
             finally
@@ -238,6 +291,68 @@ public static class SoundStems
         finally
         {
             Gate.Release();
+        }
+    }
+
+    /// <summary>Deletes the range folders of a source that the newly made one covers completely (a widened trim leaves its narrower predecessors behind).</summary>
+    internal static void RemoveSuperseded(string sourceDirectory, string keep, double start, double end)
+    {
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(sourceDirectory))
+            {
+                if (string.Equals(dir, keep, StringComparison.Ordinal) || !TryRange(dir, out var from, out var to))
+                {
+                    continue;
+                }
+
+                if (from >= start - Tolerance && to <= end + Tolerance)
+                {
+                    Directory.Delete(dir, true);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // best effort: an old folder in use stays until the next run
+        }
+    }
+
+    private static bool TryRange(string dir, out double from, out double to)
+    {
+        from = 0;
+        to = 0;
+        var parts = Path.GetFileName(dir).Split('-');
+        if (parts.Length != 2 || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var a) || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var b))
+        {
+            return false;
+        }
+
+        from = a / 1000.0;
+        to = b / 1000.0;
+        return true;
+    }
+
+    /// <summary>Removes the half-written <c>*.part-*</c> folders a killed run left in the stem cache (older than <paramref name="olderThan"/>, so another window's run is safe).</summary>
+    public static void SweepStaleParts(string cacheDir, TimeSpan olderThan)
+    {
+        try
+        {
+            var root = Path.Combine(cacheDir, "sound-separation");
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+
+            var limit = DateTime.UtcNow - olderThan;
+            foreach (var dir in Directory.EnumerateDirectories(root).SelectMany(d => Directory.EnumerateDirectories(d, "*.part-*")).Where(d => Directory.GetLastWriteTimeUtc(d) < limit).ToList())
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // the next start tries again
         }
     }
 

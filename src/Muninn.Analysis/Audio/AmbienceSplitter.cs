@@ -23,7 +23,7 @@ public static class AmbienceSplitter
     public const int TonalHalfWidth = 8;
 
     /// <summary>Splits stereo (or mono) samples. Returns the music and the noise, same shape as the input.</summary>
-    public static (float[][] Music, float[][] Noise) Split(float[][] input, int sampleRate, double? headroom = null)
+    public static (float[][] Music, float[][] Noise) Split(float[][] input, int sampleRate, double? headroom = null, CancellationToken ct = default)
     {
         var channels = input.Length;
         var length = input[0].Length;
@@ -71,6 +71,7 @@ public static class AmbienceSplitter
             spectra[c] = new float[frames][];
             for (var t = 0; t < frames; t++)
             {
+                ct.ThrowIfCancellationRequested();
                 var start = (t * Hop) - FftSize;
                 for (var i = 0; i < FftSize; i++)
                 {
@@ -100,12 +101,14 @@ public static class AmbienceSplitter
             }
         }
 
-        var floor = SteadyLevel(mag, bins, sampleRate);
+        ct.ThrowIfCancellationRequested();
+        var floor = SteadyLevel(mag, bins, sampleRate, ct);
         var mask = new float[frames][];
         var around = new float[(2 * TonalHalfWidth) + 1];
         var level = (float)(headroom ?? Headroom);
         for (var t = 0; t < frames; t++)
         {
+            ct.ThrowIfCancellationRequested();
             mask[t] = new float[bins];
             for (var k = 0; k < bins; k++)
             {
@@ -147,6 +150,7 @@ public static class AmbienceSplitter
             var outNoise = new double[length + (2 * FftSize)];
             for (var t = 0; t < frames; t++)
             {
+                ct.ThrowIfCancellationRequested();
                 var spectrum = spectra[c][t];
                 for (var pass = 0; pass < 2; pass++)
                 {
@@ -186,7 +190,7 @@ public static class AmbienceSplitter
     }
 
     /// <summary>For each frame and bin, a low percentile of the magnitude in a window of a few seconds around it (computed every half second and interpolated).</summary>
-    internal static float[][] SteadyLevel(float[][] mag, int bins, int sampleRate)
+    internal static float[][] SteadyLevel(float[][] mag, int bins, int sampleRate, CancellationToken ct = default)
     {
         var frames = mag.Length;
         var framesPerSecond = sampleRate / (double)Hop;
@@ -207,6 +211,7 @@ public static class AmbienceSplitter
         var scratch = new float[(2 * half) + 1];
         for (var i = 0; i < centres.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var from = Math.Max(0, centres[i] - half);
             var to = Math.Min(frames - 1, centres[i] + half);
             var n = to - from + 1;

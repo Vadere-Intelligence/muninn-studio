@@ -88,6 +88,8 @@
   "core.shader.tooBig": "El fichero es demasiado grande.",
   "core.shader.unknownKind": "Tipo desconocido.",
   "core.silent.title": "Sin música",
+  "core.sound.noSound": "El archivo no tiene sonido en ese tramo.",
+  "core.sound.separationFailed": "No se ha podido separar el sonido de «{file}» ({error}). Sus escenas conservan el sonido original.",
   "core.speech.sharvard": "Voz «Sharvard» (Universidad de Edimburgo), licencia CC BY 3.0",
   "core.style.candy.hint": "Colores vivos y dulces",
   "core.style.candy.label": "Caramelo",

@@ -88,6 +88,8 @@
   "core.shader.tooBig": "The file is too large.",
   "core.shader.unknownKind": "Unknown type.",
   "core.silent.title": "No music",
+  "core.sound.noSound": "The file has no sound in that part.",
+  "core.sound.separationFailed": "Couldn’t separate the sound of “{file}” ({error}). Its scenes keep their original sound.",
   "core.speech.sharvard": "\"Sharvard\" voice (University of Edinburgh), CC BY 3.0 licence",
   "core.style.candy.hint": "Bright, sweet colours",
   "core.style.candy.label": "Candy",

@@ -88,6 +88,7 @@ public sealed partial class AppMethods
         _aiCache = Path.Combine(cacheDir, "analysis");
         Directory.CreateDirectory(cacheDir);
         SweepStaleWork(cacheDir);
+        Task.Run(() => Muninn.Core.Media.SoundStems.SweepStaleParts(cacheDir, TimeSpan.FromHours(1)));
     }
 
     /// <summary>

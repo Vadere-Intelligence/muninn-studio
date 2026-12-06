@@ -204,4 +204,181 @@ public sealed class SoundSeparationTests
     {
         return (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Any(d => File.Exists(Path.Combine(d, name)));
     }
+
+    // ---- long recordings go through in blocks ----
+
+    private static string WriteRaw(string path, float[] mono)
+    {
+        using var stream = new FileStream(path, FileMode.Create);
+        var bytes = new byte[mono.Length * 8];
+        for (var i = 0; i < mono.Length; i++)
+        {
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 8, 4), mono[i]);
+            BitConverter.TryWriteBytes(bytes.AsSpan((i * 8) + 4, 4), mono[i] * 0.5f);
+        }
+
+        stream.Write(bytes);
+        return path;
+    }
+
+    [Fact]
+    public void ALongRecordingIsProcessedInBlocksAndComesBackWithoutSeams()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-blocks-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var length = Rate * 23;
+            var input = SteadyNoise(length, 0.1f, 5);
+            for (var i = 0; i < length; i++)
+            {
+                input[i] += 0.3f * (float)Math.Sin(2 * Math.PI * 440 * i / Rate);
+            }
+
+            var raw = WriteRaw(Path.Combine(dir, "in.f32"), input);
+            var largest = 0;
+            var calls = 0;
+            var (blocks, frames) = BlockwiseAudio.Run(
+                raw,
+                2,
+                Rate,
+                Path.Combine(dir, "v.wav"),
+                Path.Combine(dir, "m.wav"),
+                Path.Combine(dir, "n.wav"),
+                (block, ct) =>
+                {
+                    calls++;
+                    largest = Math.Max(largest, block[0].Length);
+                    var empty = new[] { new float[block[0].Length], new float[block[0].Length] };
+                    return (block, empty, new[] { new float[block[0].Length], new float[block[0].Length] });
+                },
+                blockSeconds: 6,
+                overlapSeconds: 1,
+                null,
+                CancellationToken.None);
+            Assert.Equal(length, frames);
+            Assert.Equal(calls, blocks);
+            Assert.Equal(5, blocks);
+            Assert.True(largest <= 6 * Rate);
+            var (voices, rate) = WavFile.Read(Path.Combine(dir, "v.wav"));
+            Assert.Equal(Rate, rate);
+            Assert.Equal(length, voices[0].Length);
+            for (var i = 0; i < length; i += 7)
+            {
+                Assert.InRange(Math.Abs(input[i] - voices[0][i]), 0, 0.0005);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void TheRealSplitterAddsUpToTheInputAcrossBlocks()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-blocks-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var length = Rate * 14;
+            var input = SteadyNoise(length, 0.1f, 9);
+            var burst = Bursts(length, 0.2f);
+            for (var i = 0; i < length; i++)
+            {
+                input[i] += burst[i];
+            }
+
+            var raw = WriteRaw(Path.Combine(dir, "in.f32"), input);
+            var (blocks, _) = BlockwiseAudio.Run(
+                raw,
+                2,
+                Rate,
+                Path.Combine(dir, "v.wav"),
+                Path.Combine(dir, "m.wav"),
+                Path.Combine(dir, "n.wav"),
+                (block, ct) =>
+                {
+                    var (music, noise) = AmbienceSplitter.Split(block, Rate, null, ct);
+                    return (new[] { new float[block[0].Length], new float[block[0].Length] }, music, noise);
+                },
+                6,
+                1,
+                null,
+                CancellationToken.None);
+            Assert.True(blocks > 2);
+            var music = WavFile.Read(Path.Combine(dir, "m.wav")).Channels;
+            var noise = WavFile.Read(Path.Combine(dir, "n.wav")).Channels;
+            for (var i = 0; i < length; i += 11)
+            {
+                Assert.InRange(Math.Abs(input[i] - (music[0][i] + noise[0][i])), 0, 0.001);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void CancellingStopsALongRunAndTheSplitterItself()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-blocks-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var raw = WriteRaw(Path.Combine(dir, "in.f32"), SteadyNoise(Rate * 20, 0.1f, 3));
+            using var cts = new CancellationTokenSource();
+            var calls = 0;
+            Assert.ThrowsAny<OperationCanceledException>(() => BlockwiseAudio.Run(
+                raw,
+                2,
+                Rate,
+                Path.Combine(dir, "v.wav"),
+                Path.Combine(dir, "m.wav"),
+                Path.Combine(dir, "n.wav"),
+                (block, ct) =>
+                {
+                    calls++;
+                    cts.Cancel();
+                    var zero = new[] { new float[block[0].Length], new float[block[0].Length] };
+                    return (zero, zero, zero);
+                },
+                6,
+                1,
+                null,
+                cts.Token));
+            Assert.Equal(1, calls);
+
+            using var done = new CancellationTokenSource();
+            done.Cancel();
+            Assert.ThrowsAny<OperationCanceledException>(() => AmbienceSplitter.Split(Stereo(SteadyNoise(Rate * 3, 0.1f, 1)), Rate, null, done.Token));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void TheRawReaderReadsAnyStretchOfAFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muninn-blocks-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var data = Enumerable.Range(0, 50000).Select(i => (float)i).ToArray();
+            var raw = WriteRaw(Path.Combine(dir, "in.f32"), data);
+            Assert.Equal(50000, WavFile.RawFrames(raw, 2));
+            var part = WavFile.ReadRawFloat(raw, 2, 40000, 20000);
+            Assert.Equal(10000, part[0].Length);
+            Assert.Equal(40000f, part[0][0]);
+            Assert.Equal(49999f * 0.5f, part[1][^1]);
+            Assert.Equal(50000, WavFile.ReadRawFloat(raw, 2)[0].Length);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }
