@@ -179,6 +179,7 @@ public sealed class RifeInterpolator : IMotionInterpolator
         });
 
         using var lease = _model.Use();
+        var ranOut = false;
         var session = lease.Value;
         var tiles = RifeMath.Tiles(width, height);
         var size = width * height * 3;
@@ -229,7 +230,8 @@ public sealed class RifeInterpolator : IMotionInterpolator
             byte[] frame;
             if (nextIndex < position.Index + 1)
             {
-                // The source ran out: hold its last frame.
+                // The source ran out: hold its last frame (checked below: a decoder that died is an error, not a frozen ending).
+                ranOut = true;
                 frame = next ?? previous ?? work;
             }
             else if (position.IsWhole)
@@ -251,6 +253,12 @@ public sealed class RifeInterpolator : IMotionInterpolator
             {
                 MotionInterpolation.ReportProgress(clip.Id, (j + 1) / (double)stageFrames);
             }
+        }
+
+        if (ranOut && decoder.WaitForExit(5000) && decoder.ExitCode != 0)
+        {
+            Kill(encoder);
+            throw new InvalidOperationException("ffmpeg could not decode the clip: " + decoderErrors.GetAwaiter().GetResult().Trim());
         }
 
         sink.Flush();

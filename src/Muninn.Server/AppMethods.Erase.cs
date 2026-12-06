@@ -115,7 +115,8 @@ public sealed partial class AppMethods
 
         using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
         Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Png, 100);
+        using var snapshot = SKImage.FromBitmap(bitmap);
+        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
         return "data:image/png;base64," + Convert.ToBase64String(encoded.ToArray());
     }
 

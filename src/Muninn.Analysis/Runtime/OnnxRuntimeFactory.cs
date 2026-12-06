@@ -86,7 +86,15 @@ public sealed class OnnxRuntimeFactory
             }
         }
 
-        return new InferenceSession(modelFile, options);
+        try
+        {
+            return new InferenceSession(modelFile, options);
+        }
+        finally
+        {
+            // the session keeps what it needs from the options
+            options.Dispose();
+        }
     }
 
     private bool ProbeCuda()

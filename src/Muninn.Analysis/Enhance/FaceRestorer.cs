@@ -125,7 +125,8 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
 
         using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
         Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Png, 100);
+        using var snapshot = SKImage.FromBitmap(bitmap);
+        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
         using var file = File.Create(path);
         encoded.SaveTo(file);
     }
@@ -143,7 +144,8 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
 
         using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
         Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var encoded = SKImage.FromBitmap(bitmap).Encode(SKEncodedImageFormat.Jpeg, quality);
+        using var snapshot = SKImage.FromBitmap(bitmap);
+        using var encoded = snapshot.Encode(SKEncodedImageFormat.Jpeg, quality);
         using var file = File.Create(path);
         encoded.SaveTo(file);
     }
