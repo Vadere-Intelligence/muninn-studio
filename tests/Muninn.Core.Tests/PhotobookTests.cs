@@ -471,7 +471,9 @@ public sealed class PhotobookTests : IDisposable
         Assert.Equal(0, layout.Pages.Count % 4);
         Assert.Equal(PageKinds.Cover, layout.Pages[0].Kind);
         Assert.Equal(PageKinds.Back, layout.Pages[^1].Kind);
-        Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Tracks && p.Texts.Any(t => t.Text.Contains("CC BY", StringComparison.Ordinal)));
+        // one song and its credit read on the back cover: no page of its own, which would be almost empty
+        Assert.DoesNotContain(layout.Pages, p => p.Kind == PageKinds.Tracks);
+        Assert.Contains(layout.Pages[^1].Texts, t => t.Text.Contains("CC BY", StringComparison.Ordinal));
         Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Journal);
         Assert.All(layout.Pages.Where(p => p.Kind == PageKinds.Journal), p => Assert.InRange(p.Slots.Count, 1, 2));
         Assert.True(layout.Pages.Count <= 16);
@@ -864,6 +866,32 @@ public sealed class PhotobookTests : IDisposable
         Assert.True(pages[1].Slots[0].X > layout.WidthMm * 0.3, "the left picture leaves the outer half to the caption");
         Assert.True(pages[2].Slots[0].X <= 0.5, "the right picture starts at the spine");
         Assert.True(pages[2].Slots[0].X + pages[2].Slots[0].W < layout.WidthMm * 0.7, "the right picture leaves the outer half to the caption");
+    }
+
+    [Fact]
+    public void ABookletWithManySongsGivesThemAPage()
+    {
+        var input = Input(6, 2);
+        input = input with { Music = Enumerable.Range(1, 6).Select(i => $"Canción {i} · Grupo").ToList() };
+        var layout = BookLayoutEngine.Create(input, new BookOptions { Format = "booklet-cd", MinPages = 4, MaxPages = 16 });
+        Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Tracks && p.Texts.Any(t => t.Text.Contains("CC BY", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("booklet-cd")]
+    [InlineData("booklet-dvd")]
+    public void ABookletFillsItsPagesWithPicturesBeforeAddingNotes(string format)
+    {
+        // one chapter of eight pictures in an eight-page booklet: the pages that would be lined notes show the other pictures instead
+        var layout = BookLayoutEngine.Create(Input(8, 1), new BookOptions { Format = format, MinPages = 8, MaxPages = 12 });
+        Assert.Equal(0, layout.Pages.Count % 4);
+        var withPictures = layout.Pages.Where(p => p.Kind is not (PageKinds.Cover or PageKinds.Back) && p.Slots.Count > 0).ToList();
+        var notes = layout.Pages.Count(p => p.Kind == PageKinds.Notes);
+        Assert.True(withPictures.Count >= 3, $"{format}: {withPictures.Count} inside pages with pictures, {notes} notes pages");
+        Assert.True(notes <= 1, $"{format}: {notes} notes pages while pictures were left out");
+        // every picture appears at most once
+        var ids = layout.Pages.Where(p => p.Kind != PageKinds.Cover).SelectMany(p => p.Slots.Select(sl => sl.PhotoId)).ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
     }
 
     [Fact]

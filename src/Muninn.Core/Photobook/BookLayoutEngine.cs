@@ -608,7 +608,9 @@ public static class BookLayoutEngine
             var all = _chapters.SelectMany(c => c.PhotoIds).ToList();
             var cover = CoverPhoto(all);
             var coverGroup = new BookGroup { Kind = PageKinds.Cover, Title = _title, Subtitle = Subtitle(), PhotoIds = cover is null ? new List<string>() : new List<string> { cover } };
-            var hasTracks = _input.Music.Count > 0 || _input.MusicCredits.Count > 0;
+            // a song or two read on the back cover; a page of its own for them would be almost empty
+            var shortTracks = _input.Music.Count + _input.MusicCredits.Count <= 4;
+            var hasTracks = (_input.Music.Count > 0 || _input.MusicCredits.Count > 0) && !shortTracks;
             var fixedPages = 2 + (HasMap ? 1 : 0) + (hasTracks ? 1 : 0);
             var budget = Math.Max(1, max - fixedPages);
 
@@ -642,6 +644,7 @@ public static class BookLayoutEngine
 
             var spare = budget - chapters.Count;
             var d = Math.Clamp(_options.Density, 0, 1);
+            var leftovers = new List<(BookGroup Journal, List<string> Ids)>();
             foreach (var chapter in chapters)
             {
                 var ranked = chapter.PhotoIds.OrderByDescending(id => Photos[id].Importance).ThenBy(id => id, StringComparer.Ordinal).ToList();
@@ -657,7 +660,30 @@ public static class BookLayoutEngine
                 // «Places: Oviedo, León» only when it says something the line above does not
                 var repeated = places.Count > 0 && pageSubtitle is not null && places.Any(p => pageSubtitle.Contains(p!, StringComparison.OrdinalIgnoreCase));
                 var body = caption ?? (places.Count > 1 && !repeated ? Loc.T("photobook.booklet.journalFallback", ("places", string.Join(", ", places!))) : null);
-                inner.Add(new BookGroup { Kind = PageKinds.Journal, Title = title, Subtitle = pageSubtitle, Body = body, PhotoIds = pick });
+                var journal = new BookGroup { Kind = PageKinds.Journal, Title = title, Subtitle = pageSubtitle, Body = body, PhotoIds = pick };
+                inner.Add(journal);
+                leftovers.Add((journal, ranked.Where(id => !pick.Contains(id)).ToList()));
+            }
+
+            // Pages that would only be padding (notes) take the chapters' other pictures first, two to a page, next to their chapter.
+            var used = inner.Count + 2 + (hasTracks ? 1 : 0);
+            var target = Math.Min(max, Math.Max(min, ((used + 3) / 4) * 4));
+            var extra = target - used;
+            while (extra > 0 && leftovers.Any(l => l.Ids.Count > 0))
+            {
+                var (journalGroup, ids) = leftovers.OrderByDescending(l => l.Ids.Count).First();
+                var take = ids.Take(ids.Count >= 3 && extra == 1 ? 3 : 2).ToList();
+                ids.RemoveAll(take.Contains);
+                var chapterOrder = _chapters.SelectMany(c => c.PhotoIds).ToList();
+                take = take.OrderBy(chapterOrder.IndexOf).ToList();
+                var at = inner.IndexOf(journalGroup) + 1;
+                while (at < inner.Count && inner[at].Kind == PageKinds.Photos)
+                {
+                    at++;
+                }
+
+                inner.Insert(at, new BookGroup { Kind = PageKinds.Photos, PhotoIds = take });
+                extra--;
             }
 
             if (hasTracks)
@@ -670,7 +696,12 @@ public static class BookLayoutEngine
                 inner.Add(new BookGroup { Kind = PageKinds.Notes });
             }
 
-            var lines = new List<string>(_input.CreditLines);
+            var lines = hasTracks ? new List<string>(_input.CreditLines) : BackLines();
+            if (lines.Count > 0)
+            {
+                lines.Add(string.Empty);
+            }
+
             lines.Add(Loc.T("photobook.thanks"));
             var back = new BookGroup { Kind = PageKinds.Back, Title = _title, Subtitle = Subtitle(), Lines = lines };
             var result = new List<BookGroup> { coverGroup };
