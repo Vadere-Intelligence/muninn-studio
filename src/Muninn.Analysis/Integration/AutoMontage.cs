@@ -311,7 +311,43 @@ public static class AutoMontage
             songs[file] = await LoadSongAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
         }
 
-        return Retimer.Retime(project, file => songs[file], timing, targetDuration, fitNow);
+        // The length of every video file, so a stretched transition never runs a video past the end of its footage.
+        var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var source in project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Video).Select(c => c.Source).Distinct(StringComparer.Ordinal))
+        {
+            lengths[source] = await VideoLengthAsync(source, ct).ConfigureAwait(false);
+        }
+
+        return Retimer.Retime(project, file => songs[file], timing, targetDuration, fitNow, source => lengths.GetValueOrDefault(source));
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> VideoLengths = new(StringComparer.Ordinal);
+
+    /// <summary>Length of a video file in seconds (0 when it cannot be read), remembered by file, size and date: every edit re-times the film.</summary>
+    private static async Task<double> VideoLengthAsync(string file, CancellationToken ct)
+    {
+        var info = new FileInfo(file);
+        if (!info.Exists)
+        {
+            return 0;
+        }
+
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (VideoLengths.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        try
+        {
+            var length = await MediaProbe.ProbeAudioDurationAsync(file, ct).ConfigureAwait(false);
+            VideoLengths[key] = length;
+            return length;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception)
+        {
+            return 0;
+        }
     }
 
     /// <summary>

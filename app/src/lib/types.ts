@@ -17,6 +17,8 @@ export interface Timing {
   /** Written by the engine: the factor last applied to the photos / transitions. */
   fitFactor?: number | null;
   fitTransitionFactor?: number | null;
+  /** Written by the engine: while it matches the film, the one-off fit stays (see `Timing.FitStamp`). */
+  fitStamp?: string | null;
 }
 
 export interface Rect {

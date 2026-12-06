@@ -16,9 +16,10 @@ public static class Retimer
     /// <param name="timing">Replaces the film's timing block when given.</param>
     /// <param name="target">Wanted film length in seconds (rebuilds the music to it).</param>
     /// <param name="fitNow">Fit the film to its music once (<see cref="MusicFit"/>) even when <see cref="Timing.FitToMusic"/> is off. A <paramref name="target"/> wins over the fit.</param>
-    public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false)
+    /// <param name="videoLength">Length in seconds of a video file (0 or unknown = no limit). A video never shows more than the footage it has left after its in point: the transitions next to it are shortened to fit.</param>
+    public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false, Func<string, double>? videoLength = null)
     {
-        var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow)).ToList();
+        var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength)).ToList();
         return project with { Films = films };
     }
 
@@ -39,7 +40,48 @@ public static class Retimer
         };
     }
 
-    private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, bool fitNow)
+    /// <summary>
+    /// What a fit depends on, as a short text: the timing settings (not the scope, which only says how the next fit is made), the playlist (files, start points, lengths, crossfade),
+    /// the lead, the scenes in order, and the lengths nothing but a person or a video edit sets (a hand-set scene or transition, a video, a motion photo that keeps its clip).
+    /// The lengths the fit itself decides (the photos and the transitions it scales) are left out, so the fit's own result matches. Stored in <see cref="Timing.FitStamp"/>.
+    /// </summary>
+    internal static string FitSignature(Film film, Timing timing)
+    {
+        var clips = film.Tracks.Visual;
+        var visible = ClipTimes.Visible(film);
+        var music = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0);
+        var text = new System.Text.StringBuilder();
+        string N(double v) => Math.Round(v, 2).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        text.Append("t:").Append(timing.PhotoSeconds.Seconds is { } ps ? N(ps) : "auto").Append('|').Append(timing.TransitionSeconds.Seconds is { } ts ? N(ts) : "auto").Append('|').Append(timing.SnapToBeat ? '1' : '0');
+        text.Append(";l:").Append(N(ClipTimes.Lead(film)));
+        if (music is not null)
+        {
+            text.Append(";m:").Append(N(music.Songs.Count > 1 ? music.Crossfade : 0));
+            foreach (var song in music.Songs)
+            {
+                text.Append('|').Append(song.File).Append('@').Append(N(song.In)).Append('+').Append(N(song.Duration));
+            }
+        }
+
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var clip = clips[i];
+            text.Append(";c:").Append(clip.Id).Append(',').Append((int)clip.Kind);
+            if (clip.DurationLocked || !MusicFit.IsScalable(film, clip))
+            {
+                text.Append(',').Append(clip.DurationLocked ? 'L' : 'F').Append(N(visible[i]));
+            }
+
+            if (clip.Transition is { } transition && (transition.Locked || transition.Duration <= 0.001))
+            {
+                text.Append(",t").Append(N(transition.Duration));
+            }
+        }
+
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..24];
+    }
+
+    private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, bool fitNow, Func<string, double>? videoLength)
     {
         var clips = film.Tracks.Visual;
         var music = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0);
@@ -88,7 +130,11 @@ public static class Retimer
         List<PlaylistEntry> entries;
         double[] ends;
         double crossfade;
-        var fit = (timing.FitToMusic || fitNow) && target is null;
+        // A film that was fitted and has not been changed in a way that matters since (its stamp still matches) stays fitted, mode on or not: an edit that does not touch
+        // the timing (a look, a title, a transition name) must not cut the film again at the automatic pace or trim the playlist. What invalidates it is listed at FitSignature:
+        // changing the photo or transition time settings, the playlist, adding, removing or reordering scenes, a hand-set length, a video's length (speed, trim).
+        var stillFitted = timing.FitStamp is not null && string.Equals(timing.FitStamp, FitSignature(film, timing), StringComparison.Ordinal);
+        var fit = (timing.FitToMusic || fitNow || stillFitted) && target is null;
         FitState? fitted = null;
         if (fit)
         {
@@ -230,6 +276,16 @@ public static class Retimer
             var current = oldIntro.Transition;
             var wanted = current is { Locked: true } || oldIntro.Locked ? current?.Duration ?? 0 : timing.TransitionSeconds.Seconds ?? current?.Duration ?? 0;
             introLength = Directing.Director.Round(Math.Min(wanted, 0.5 * (ends[0] - starts[0])));
+        }
+
+        if (videoLength is not null)
+        {
+            CapToFootage(clips, starts, ends, lengths, ref introLength, videoLength);
+        }
+
+        if (oldIntro is not null)
+        {
+            var current = oldIntro.Transition;
             intro = oldIntro with
             {
                 Duration = Directing.Director.Round(lead + (introLength / 2)),
@@ -273,7 +329,9 @@ public static class Retimer
             titles = titles.Select((t, i) => t with { Start = Directing.Director.Round(Math.Max(chapters[i].Time + 0.8, oldIntro is not null ? lead + 0.8 : 0)) }).ToList();
         }
 
-        titles = titles.Where(t => t.Start < totalDuration - 1).ToList();
+        // a title stays while the film goes on: the film can run past its music (videos longer than the song, a hand-set length)
+        var filmEnd = Math.Max(totalDuration, ends[^1]);
+        titles = titles.Where(t => t.Start < filmEnd - 1).ToList();
 
         var songsOut = fitted is not null ? music.Songs.ToList() : entries.Select(e =>
         {
@@ -291,15 +349,71 @@ public static class Retimer
         }).ToList();
         var audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? t with { Songs = songsOut, Crossfade = Directing.Director.Round(crossfade) } : t).ToList();
 
-        return film with
+        var newTiming = fitted is null ? timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null } : timing with { FitFactor = fitted.PhotoFactor, FitTransitionFactor = fitted.TransitionFactor, FitStamp = null };
+        var result = film with
         {
             Tracks = new FilmTracks { Visual = newClips, Audio = audio },
             Chapters = chapters,
             Titles = titles,
             Intro = intro,
-            Timing = fitted is null ? timing with { FitFactor = null, FitTransitionFactor = null } : timing with { FitFactor = fitted.PhotoFactor, FitTransitionFactor = fitted.TransitionFactor },
+            Timing = newTiming,
             FadeOut = Math.Min(musicTrimmed || (fitted is not null && fitted.Miss < -MusicFit.Tolerance) ? 3.0 : 2.0, totalDuration / 4),
         };
+        return fitted is null ? result : result with { Timing = newTiming with { FitStamp = FitSignature(result, newTiming) } };
+    }
+
+    /// <summary>
+    /// A video never shows more than the footage it has left after its in point: the part under the transitions at both ends counts, so when the transitions next to it
+    /// (stretched by the fit, or long by nature) would run it past the end of its file they are shortened, both by the same share.
+    /// </summary>
+    private static void CapToFootage(IReadOnlyList<Clip> clips, double[] starts, double[] ends, double[] lengths, ref double introLength, Func<string, double> videoLength)
+    {
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var clip = clips[i];
+            if (clip.Kind != ClipKind.Video)
+            {
+                continue;
+            }
+
+            var length = videoLength(clip.Source);
+            if (length <= 0)
+            {
+                continue;
+            }
+
+            // source seconds used per timeline second (speed, ramp, reverse; 0 for a frozen picture)
+            var unit = clip with { Duration = 1 };
+            var perSecond = Math.Max(Media.VideoFx.SourceTimeAt(unit, 1), Media.VideoFx.SourceTimeAt(unit, 0)) - clip.In;
+            if (perSecond <= 1e-6)
+            {
+                continue;
+            }
+
+            var room = Math.Max(0, ((length - clip.In) / perSecond) - (ends[i] - starts[i]));
+            var before = i > 0 ? lengths[i - 1] : introLength;
+            var after = i < clips.Count - 1 ? lengths[i] : 0;
+            var halves = (before + after) / 2;
+            if (halves <= room + 1e-6 || halves <= 0)
+            {
+                continue;
+            }
+
+            var share = (2 * room) / (before + after);
+            if (i > 0)
+            {
+                lengths[i - 1] = Directing.Director.Round(lengths[i - 1] * share);
+            }
+            else
+            {
+                introLength = Directing.Director.Round(introLength * share);
+            }
+
+            if (i < clips.Count - 1)
+            {
+                lengths[i] = Directing.Director.Round(lengths[i] * share);
+            }
+        }
     }
 
     /// <summary>
@@ -358,18 +472,26 @@ public static class Retimer
                 : clips[i].FitWeight is > 0 ? clips[i].FitWeight!.Value : meanClip > 0 ? meanClip : Math.Max(0.1, visible[i] - fixedPart[i]);
         }
 
-        var knownTransitions = Enumerable.Range(0, Math.Max(0, n - 1)).Where(k => clips[k].Transition?.FitWeight is > 0).Select(k => clips[k].Transition!.FitWeight!.Value).ToList();
+        // A hard cut stays a hard cut and a transition fixed by hand keeps its length: a locked one (its length was typed, or carried over by the freeze-frame still),
+        // or one the fit already saw at 0 seconds (weight 0). Neither is scaled, and neither counts for the average weight of the others.
+        var fixedTransition = new bool[Math.Max(0, n - 1)];
+        for (var k = 0; k < fixedTransition.Length; k++)
+        {
+            fixedTransition[k] = clips[k].Transition is { } t0 && (t0.Locked || t0.FitWeight == 0);
+        }
+
+        var knownTransitions = Enumerable.Range(0, Math.Max(0, n - 1)).Where(k => !fixedTransition[k] && clips[k].Transition?.FitWeight is > 0).Select(k => clips[k].Transition!.FitWeight!.Value).ToList();
         var meanTransition = established && knownTransitions.Count > 0 ? knownTransitions.Average() : 0;
         var fallback = Directing.Director.Round((style.TransitionSeconds.Min + style.TransitionSeconds.Max) / 2);
         var transitionWeights = new double[Math.Max(0, n - 1)];
         for (var k = 0; k < transitionWeights.Length; k++)
         {
             var t = clips[k].Transition;
-            transitionWeights[k] = t?.FitWeight is > 0 ? t.FitWeight.Value : meanTransition > 0 ? meanTransition : t is not null ? t.Duration : fallback;
+            transitionWeights[k] = fixedTransition[k] ? (t!.Locked ? t.Duration : 0) : t?.FitWeight is > 0 ? t.FitWeight.Value : meanTransition > 0 ? meanTransition : t is not null ? t.Duration : fallback;
         }
 
         var introHalf = film.Intro is { Active: true } intro ? (intro.Transition?.Duration ?? 0) / 2 : 0;
-        var plan = MusicFit.Solve(weights, scalable, transitionWeights, introHalf, musicTotal - lead, timing.FitScope, fixedPart);
+        var plan = MusicFit.Solve(weights, scalable, transitionWeights, introHalf, musicTotal - lead, timing.FitScope, fixedPart, fixedTransition);
         var ends = new double[n];
         var cursor = lead;
         for (var i = 0; i < n; i++)

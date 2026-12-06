@@ -259,10 +259,120 @@ public class MusicFitTests
         Assert.Equal(190, TimelineResolver.TotalDuration(once), 2);
         Assert.NotNull(once.Tracks.Visual[0].FitWeight);
 
-        // Mode off: the next normal retime leaves the music alone and drops the weights.
-        var later = Retimer.Retime(onceProject, Lookup(song)).Films[0];
-        Assert.Null(later.Tracks.Visual[0].FitWeight);
-        Assert.Null(later.Timing.FitFactor);
+        // Mode off but still fitted: an unrelated edit (a look, a transition name) keeps the times and the whole playlist.
+        var film = onceProject.Films[0];
+        var visual = film.Tracks.Visual.ToList();
+        visual[2] = visual[2] with { Fit = FitMode.Cover, Transition = visual[2].Transition! with { Name = "wipe-left" } };
+        var edited = onceProject with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
+        var later = Retimer.Retime(edited, Lookup(song)).Films[0];
+        Assert.False(later.Timing.FitToMusic);
+        Assert.Equal(190, TimelineResolver.TotalDuration(later), 2);
+        Assert.Equal(190, MusicLength(later), 2);
+        Assert.Equal(once.Tracks.Visual.Select(c => c.Duration), later.Tracks.Visual.Select(c => c.Duration), new DurationComparer());
+        Assert.NotNull(later.Tracks.Visual[0].FitWeight);
+
+        // A change that matters (a scene removed) undoes it: the next retime goes back to the usual rules and drops the fit.
+        var fewer = onceProject with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Take(10).ToList() } } } };
+        var undone = Retimer.Retime(fewer, Lookup(song)).Films[0];
+        Assert.Null(undone.Tracks.Visual[0].FitWeight);
+        Assert.Null(undone.Timing.FitFactor);
+        Assert.Null(undone.Timing.FitStamp);
+    }
+
+    [Fact]
+    public void AFitStaysUntilTheTimingSettingsOrAHandSetLengthChange()
+    {
+        var song = Song("a", 300);
+        var fittedProject = Retimer.Retime(WithSongSeconds(Generate(20, 0, Song("a", 120)), 190), Lookup(song), fitNow: true);
+        var film = fittedProject.Films[0];
+
+        var fixedTime = fittedProject with { Films = new List<Film> { film with { Timing = film.Timing with { PhotoSeconds = TimeSetting.Fixed(4) } } } };
+        Assert.Null(Retimer.Retime(fixedTime, Lookup(song)).Films[0].Timing.FitStamp);
+
+        var visual = film.Tracks.Visual.ToList();
+        visual[4] = visual[4] with { Duration = visual[4].Duration + 2, DurationLocked = true };
+        var typed = fittedProject with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
+        Assert.Null(Retimer.Retime(typed, Lookup(song)).Films[0].Timing.FitStamp);
+
+        // turning the mode off keeps the film as it is, and the next edit keeps it too
+        var on = Retimer.Retime(FitOn(WithSongSeconds(Generate(20, 0, Song("a", 120)), 190)), Lookup(song));
+        var off = on with { Films = new List<Film> { on.Films[0] with { Timing = on.Films[0].Timing with { FitToMusic = false } } } };
+        Assert.Equal(190, TimelineResolver.TotalDuration(Retimer.Retime(off, Lookup(song)).Films[0]), 2);
+    }
+
+    [Theory]
+    [InlineData(FitScopes.Both)]
+    [InlineData(FitScopes.Transitions)]
+    public void HardCutsAndLockedTransitionsKeepTheirLengthOnEveryFit(string scope)
+    {
+        var song = Song("a", 300);
+        var project = FitOn(WithSongSeconds(Generate(12, 0, Song("a", 120)), 100), scope);
+        var film = project.Films[0];
+        var visual = film.Tracks.Visual.ToList();
+        visual[3] = visual[3] with { Transition = visual[3].Transition! with { Duration = 0, Locked = true } };
+        visual[5] = visual[5] with { Transition = visual[5].Transition! with { Duration = 1.2, Locked = true } };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
+
+        var current = project;
+        for (var round = 0; round < 3; round++)
+        {
+            // a different music length every round: the others scale, the cuts do not
+            var seconds = 100 + (round * 20);
+            current = Retimer.Retime(WithSongSeconds(current, seconds), Lookup(song));
+            var fitted = current.Films[0].Tracks.Visual;
+            Assert.Equal(0, fitted[3].Transition!.Duration);
+            Assert.Equal(1.2, fitted[5].Transition!.Duration, 2);
+            if (scope == FitScopes.Both)
+            {
+                Assert.Equal(seconds, TimelineResolver.TotalDuration(current.Films[0]), 1);
+            }
+        }
+    }
+
+    [Fact]
+    public void AnUnlockedHardCutStaysACutWhenTheFitRunsAgain()
+    {
+        var song = Song("a", 300);
+        var project = FitOn(WithSongSeconds(Generate(12, 0, Song("a", 120)), 100));
+        var film = project.Films[0];
+        var visual = film.Tracks.Visual.ToList();
+        visual[2] = visual[2] with { Transition = visual[2].Transition! with { Duration = 0 } };
+        var first = Retimer.Retime(project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } }, Lookup(song));
+        Assert.Equal(0, first.Films[0].Tracks.Visual[2].Transition!.Duration);
+        var second = Retimer.Retime(WithSongSeconds(first, 130), Lookup(song));
+        Assert.Equal(0, second.Films[0].Tracks.Visual[2].Transition!.Duration);
+    }
+
+    [Theory]
+    [InlineData(FitScopes.Both)]
+    [InlineData(FitScopes.Transitions)]
+    public void AVideoNeverShowsMoreThanItsFootage(string scope)
+    {
+        var song = Song("a", 500);
+        var project = FitOn(WithSongSeconds(Generate(16, 4, Song("a", 120)), 400), scope);
+        double Reach(Clip clip) => clip.In + Muninn.Core.Media.VideoFx.SourceSeconds(clip, clip.Duration);
+
+        // without the footage length the stretched transitions run videos past their end (the review's case)
+        var loose = Retimer.Retime(project, Lookup(song)).Films[0];
+        Assert.Contains(loose.Tracks.Visual.Where(IsVideo), c => Reach(c) > 14.0 + 0.01);
+
+        var film = Retimer.Retime(project, Lookup(song), videoLength: _ => 14.0).Films[0];
+        Assert.NotEmpty(film.Tracks.Visual.Where(IsVideo));
+        Assert.All(film.Tracks.Visual.Where(IsVideo), clip => Assert.True(Reach(clip) <= 14.0 + 0.01, $"clip {clip.Id} in {clip.In} duration {clip.Duration}"));
+    }
+
+    [Fact]
+    public void TitlesAfterTheEndOfTheMusicStayWhileTheFilmGoesOn()
+    {
+        // the videos alone are longer than the music: the film runs past it and a title in that stretch is kept
+        var song = Song("a", 300);
+        var project = FitOn(WithSongSeconds(Generate(2, 6, Song("a", 120)), 30));
+        var film = project.Films[0];
+        var cards = new List<TextOverlay> { new() { Text = "Late", Start = 50, Duration = 3, Kind = TitleKind.Text } };
+        project = project with { Films = new List<Film> { film with { Titles = cards } } };
+        var fitted = Retimer.Retime(project, Lookup(song)).Films[0];
+        Assert.True(TimelineResolver.TotalDuration(fitted) > 52);
+        Assert.Contains(fitted.Titles, t => t.Text == "Late");
     }
 
     [Fact]

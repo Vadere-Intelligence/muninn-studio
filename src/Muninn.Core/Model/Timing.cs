@@ -105,6 +105,13 @@ public sealed record Timing
     /// <summary>Factor the fit last applied to the transitions. Null when the fit is off.</summary>
     public double? FitTransitionFactor { get; init; }
 
+    /// <summary>
+    /// Written by the engine after every fit: a signature of what the fit depended on (see <c>Retimer.FitSignature</c>: the timing settings, the playlist, the scenes and their order,
+    /// the hand-set lengths and the lengths of the videos). While it still matches, the film counts as fitted to its music even with <see cref="FitToMusic"/> off
+    /// (a one-off fit, or the mode turned off): ordinary edits keep the fitted times and the whole playlist. Null = never fitted, or the fit was undone by a change.
+    /// </summary>
+    public string? FitStamp { get; init; }
+
     [JsonIgnore]
     public double? FixedPhoto => PhotoSeconds.Seconds is { } s && s > 0 ? s : null;
 }

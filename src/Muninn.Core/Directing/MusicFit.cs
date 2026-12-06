@@ -47,7 +47,8 @@ public static class MusicFit
     /// <param name="introHalf">Half of the opening slide's transition (it lies over the first clip and never scales).</param>
     /// <param name="available">Music length minus the lead.</param>
     /// <param name="fixedPart">Per clip, optional: seconds at the start of a scalable scene that never scale (the clip of a motion photo that goes on to hold the still). Its weight is then only the still part.</param>
-    public static Plan Solve(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> transitionWeights, double introHalf, double available, string scope, IReadOnlyList<double>? fixedPart = null)
+    /// <param name="fixedTransitions">Per transition, optional: true for one that never scales (a hard cut, or a length set by hand); its entry in <paramref name="transitionWeights"/> is its length.</param>
+    public static Plan Solve(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> transitionWeights, double introHalf, double available, string scope, IReadOnlyList<double>? fixedPart = null, IReadOnlyList<bool>? fixedTransitions = null)
     {
         var n = weights.Count;
         scope = FitScopes.Normalize(scope);
@@ -73,7 +74,7 @@ public static class MusicFit
 
         if (scope == FitScopes.Transitions)
         {
-            return SolveTransitions(weights, scalable, transitionWeights, introHalf, available, slots, fixedSum - Enumerable.Range(0, n).Where(i => scalable[i]).Sum(Own), fixedPart);
+            return SolveTransitions(weights, scalable, transitionWeights, introHalf, available, slots, fixedSum - Enumerable.Range(0, n).Where(i => scalable[i]).Sum(Own), fixedPart, fixedTransitions);
         }
 
         double Total(double f)
@@ -138,11 +139,16 @@ public static class MusicFit
             transitions = new double[transitionWeights.Count];
             for (var k = 0; k < transitions.Length; k++)
             {
-                transitions[k] = CapTransition(transitionWeights[k] * factor, slots[k], slots[k + 1]);
+                transitions[k] = IsFixed(fixedTransitions, k) ? Math.Max(0, Math.Min(transitionWeights[k], 0.5 * Math.Min(slots[k], slots[k + 1]))) : CapTransition(transitionWeights[k] * factor, slots[k], slots[k + 1]);
             }
         }
 
         return new Plan(slots, transitions, factor, factor, film - available);
+    }
+
+    private static bool IsFixed(IReadOnlyList<bool>? fixedTransitions, int k)
+    {
+        return fixedTransitions is not null && k < fixedTransitions.Count && fixedTransitions[k];
     }
 
     /// <summary>A transition never lasts more than the maximum or more than half of the shorter of the two slots it joins.</summary>
@@ -151,7 +157,7 @@ public static class MusicFit
         return Math.Max(0, Math.Min(Math.Min(wanted, MaxTransitionSeconds), 0.5 * Math.Min(slotA, slotB)));
     }
 
-    private static Plan SolveTransitions(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> u, double introHalf, double available, double[] slots, double fixedSum, IReadOnlyList<double>? fixedPart)
+    private static Plan SolveTransitions(IReadOnlyList<double> weights, IReadOnlyList<bool> scalable, IReadOnlyList<double> u, double introHalf, double available, double[] slots, double fixedSum, IReadOnlyList<double>? fixedPart, IReadOnlyList<bool>? fixedTransitions)
     {
         var n = weights.Count;
         // the clip of a motion photo takes the transition into the scene: only the half after it moves the still
@@ -183,7 +189,7 @@ public static class MusicFit
 
         double Length(int k, double g)
         {
-            return Math.Max(0, Math.Min(u[k] * g, cap[k]));
+            return IsFixed(fixedTransitions, k) ? Math.Max(0, u[k]) : Math.Max(0, Math.Min(u[k] * g, cap[k]));
         }
 
         double Fill(double g, bool write)
