@@ -168,6 +168,15 @@ public sealed partial class AppMethods
         try
         {
             Directory.CreateDirectory(folder);
+            if (BestMomentOf(clip, ct) is { } moment)
+            {
+                VideoStills.ExtractSourceAsync(clip, moment, best, ct).GetAwaiter().GetResult();
+                if (File.Exists(best))
+                {
+                    return best;
+                }
+            }
+
             var span = Math.Max(0.5, clip.Duration);
             var files = new List<string>();
             foreach (var fraction in new[] { 0.12, 0.28, 0.44, 0.6, 0.76, 0.9 })

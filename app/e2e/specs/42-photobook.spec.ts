@@ -9,7 +9,7 @@ import { journey, type Muninn } from '../lib/app';
  * takes a photo out, saves the PDF and reads it back (the page count is even, the size is the trim plus the bleed), then makes a case booklet
  * (a multiple of 4 pages). With E2E_PHOTOBOOK_PROJECT the spec opens that project instead of the base film; with E2E_REVIEW_DIR the screenshots are copied there.
  */
-const j = journey({ name: '40-photobook' }, async (m) => {
+const j = journey({ name: '42-photobook' }, async (m) => {
   const own = process.env.E2E_PHOTOBOOK_PROJECT;
   if (own && existsSync(own)) {
     const dest = path.join(m.projectsDir, 'photobook.muninn.json');

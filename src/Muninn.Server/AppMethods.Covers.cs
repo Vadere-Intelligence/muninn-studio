@@ -323,13 +323,43 @@ public sealed partial class AppMethods
         return images.Select(i => videoStills.TryGetValue(i.Path, out var at) ? i with { VideoAt = at } : i).ToList();
     }
 
-    /// <summary>The sharpest, best exposed of five stills across the part of the video that is used.</summary>
+    /// <summary>The best still of the part of a video the film uses, as seconds into the source: the highlights analysis' choice when it falls inside the used part, otherwise null (the callers then sample frames themselves).</summary>
+    private double? BestMomentOf(Clip clip, CancellationToken ct)
+    {
+        try
+        {
+            var at = Muninn.Analysis.Video.Highlights.VideoHighlights.BestFrame(clip.Source, _aiCache, ct);
+            return at >= clip.In && at <= clip.In + clip.Duration ? at : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The best still of the part of the video that is used: the highlights analysis' choice, else the sharpest, best exposed of five stills across it.</summary>
     private (string Path, double At)? BestStill(Clip clip, CancellationToken ct)
     {
         var dir = Path.Combine(_cacheDir, "covers", "frames");
         Directory.CreateDirectory(dir);
         var stamp = new FileInfo(clip.Source);
         var baseKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{clip.Source}|{stamp.Length}|{stamp.LastWriteTimeUtc.Ticks}|{clip.In}|{clip.Duration}"))).ToLowerInvariant()[..20];
+        if (BestMomentOf(clip, ct) is { } moment)
+        {
+            var bestFile = Path.Combine(dir, $"{baseKey}-best.jpg");
+            try
+            {
+                if (File.Exists(bestFile) || Ffmpeg.Thumbnail(clip.Source, moment, bestFile, 1920, ct))
+                {
+                    return (bestFile, moment);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            {
+                // Fall through to the sampled frames below.
+            }
+        }
+
         (string Path, double At, double Score)? best = null;
         const int samples = 5;
         for (var i = 0; i < samples; i++)

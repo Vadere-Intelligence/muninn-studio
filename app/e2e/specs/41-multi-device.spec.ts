@@ -12,7 +12,7 @@ import { ensureMultiDeviceMedia, PHONES, type MultiDeviceMedia } from '../lib/mu
  * With E2E_REVIEW_DIR the screenshots are copied there.
  */
 let media: MultiDeviceMedia;
-const j = journey({ name: '40-multi-device' }, async () => {
+const j = journey({ name: '41-multi-device' }, async () => {
   media = ensureMultiDeviceMedia();
 });
 

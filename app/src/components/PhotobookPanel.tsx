@@ -29,6 +29,7 @@ import {
   type BookOptions,
   type BookPlan,
 } from '@/lib/photobook';
+import { sidecarPath } from '@/lib/covers';
 import { fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -98,7 +99,7 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
   );
 }
 
-export function PhotobookPanel({ project, onClose, setBusy, setHeader }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void }): React.JSX.Element {
+export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHeader }: { project: Project; projectPath?: string | null; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void }): React.JSX.Element {
   const { t } = useT();
   const [kind, setKind] = useState<BookFamily>('photobook');
   const [bookFormat, setBookFormat] = useState<string>('a4-landscape');
@@ -106,6 +107,7 @@ export function PhotobookPanel({ project, onClose, setBusy, setHeader }: { proje
   const [pages, setPages] = useState(DEFAULT_PAGES.photobook);
   const [density, setDensity] = useState(0.5);
   const [title, setTitle] = useState('');
+  const [saved, setSaved] = useState<{ title: string; subtitle: string } | null>(null);
   const [marks, setMarks] = useState(false);
   const [imposed, setImposed] = useState(false);
   const [formats, setFormats] = useState<BookFormatInfo[]>([]);
@@ -121,6 +123,16 @@ export function PhotobookPanel({ project, onClose, setBusy, setHeader }: { proje
   useEffect(() => {
     void rpc<{ formats: BookFormatInfo[] }>('photobook.formats', {}).promise.then((r) => setFormats(r.formats)).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    // The booklet picks up the title of the cover design saved beside the project, so the case and the booklet match.
+    const side = sidecarPath(projectPath);
+    if (!side) {
+      return;
+    }
+    void rpc<{ design: { title?: string; subtitle?: string } | null }>('covers.load', { path: side })
+      .promise.then((r) => setSaved(r.design?.title?.trim() ? { title: r.design.title.trim(), subtitle: r.design.subtitle?.trim() ?? '' } : null))
+      .catch(() => undefined);
+  }, [projectPath]);
   useEffect(() => setBusy(phase.name === 'planning' || phase.name === 'saving'), [phase.name, setBusy]);
   useEffect(() => () => call.current?.cancel(), []);
   useEffect(() => {
@@ -135,7 +147,7 @@ export function PhotobookPanel({ project, onClose, setBusy, setHeader }: { proje
 
   const options = (): BookOptions => {
     const range = normalisePages(pages.min, pages.max, kind);
-    return { format, minPages: range.min, maxPages: range.max, density, title: title.trim() || undefined, cropMarks: marks, imposed: kind === 'booklet' && imposed };
+    return { format, minPages: range.min, maxPages: range.max, density, title: title.trim() || (kind === 'booklet' ? saved?.title : undefined) || undefined, subtitle: !title.trim() && kind === 'booklet' ? saved?.subtitle || undefined : undefined, cropMarks: marks, imposed: kind === 'booklet' && imposed };
   };
 
   const stageText = (stage: string): string => {

@@ -748,7 +748,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanvas, onCovers }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; playhead?: number; /** Opens «Carátulas» after a disc is made. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas, onCovers }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Opens «Carátulas» after a disc is made. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
   const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'>('mp4');
   const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'; label: string }[] = [
@@ -781,7 +781,7 @@ export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanva
         {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={setTab} options={tabs} /> : null}
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
         {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
-        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
+        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
         {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
         {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
         {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}

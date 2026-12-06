@@ -1850,6 +1850,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         open={openExport}
         onOpenChange={onExportOpenChange}
         project={project}
+        projectPath={loaded.path}
         playhead={time}
         onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)}
         onCovers={(template) => {

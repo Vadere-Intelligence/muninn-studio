@@ -58,6 +58,7 @@ export interface BookOptions {
   maxPages: number;
   density: number;
   title?: string;
+  subtitle?: string;
   cropMarks: boolean;
   imposed: boolean;
 }
