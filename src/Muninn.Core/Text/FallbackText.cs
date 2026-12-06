@@ -77,6 +77,12 @@ public static class FallbackText
         var k = font.Size / 1000f;
         foreach (var cp in CodePoints(text))
         {
+            if (cp < 0x20 || (IsJoiner(cp) && !font.Typeface.ContainsGlyph(cp)))
+            {
+                // control characters, the zero-width joiner and variation selectors (inside emoji sequences) are never drawn as boxes
+                continue;
+            }
+
             var face = FaceFor(font.Typeface, cp);
             var reference = ReferenceFor(face);
             var glyph = face.GetGlyph(cp);
@@ -189,7 +195,7 @@ public static class FallbackText
     private static bool IsJoiner(int cp)
     {
         // zero-width joiner and variation selectors are part of an emoji sequence, never drawn on their own
-        return cp is 0x200D or (>= 0xFE00 and <= 0xFE0F);
+        return cp is 0x200B or 0x200C or 0x200D or 0x2060 or 0xFEFF or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF);
     }
 
     private static SKFont ReferenceFor(SKTypeface face)

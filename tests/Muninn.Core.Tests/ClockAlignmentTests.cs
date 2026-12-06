@@ -234,6 +234,28 @@ public sealed class ClockAlignmentTests
     }
 
     [Fact]
+    public void ADriftSeenFromTheOtherSideKeepsItsAnchorOnTheRightClock()
+    {
+        // b is three days behind and gains 4 minutes a day; b is the reference, so a's clock is the pair read the other way round
+        var (a, b) = Trip(60, behind: 0, seed: 5, jitter: 20, clockOf: (k, t) => (3 * 86400) - (long)((t - Day0) / 86400.0 * 240));
+        var d = Of(ClockAlignment.Align(a.Concat(b).ToList(), reference: "b"), "a");
+        Assert.Equal("aligned", d.Status);
+        var clock = new Muninn.Core.Media.DeviceClock("a", "a", d.OffsetSeconds, d.DriftSecondsPerDay, d.AnchorUnix);
+        var errors = a.Zip(b, (x, y) => Math.Abs(clock.CorrectionSeconds(x.Taken) + x.Taken - y.Taken)).OrderBy(v => v).ToList();
+        // before, the anchor stayed on b's clock: every photo was off by slope x offset (about 12 minutes)
+        Assert.True(errors[(int)(errors.Count * 0.8)] < 120, "most photos within two minutes: " + errors[(int)(errors.Count * 0.8)]);
+    }
+
+    [Fact]
+    public void AnAlignmentStopsWhenItIsCancelled()
+    {
+        var (a, b) = Trip(40, behind: 3600, seed: 3);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => ClockAlignment.Align(a.Concat(b).ToList(), ct: cts.Token));
+    }
+
+    [Fact]
     public void GpsFarApartRulesAMatchOut()
     {
         // the same picture but one phone says it was shot 400 km away: not the same scene

@@ -147,7 +147,7 @@ public sealed partial class AppMethods
         var items = WithDevices(store, store.DeviceItems(ids), ctx.Cancellation);
         var names = store.DeviceNames();
         var photos = items.Where(i => i.Kind == "photo" && i.Device is not null && i.Taken is not null).ToList();
-        var align = AlignItems(items, names, p.Reference);
+        var align = AlignItems(items, names, p.Reference, ctx.Cancellation);
         var byId = items.ToDictionary(i => i.Id);
         // a handful of photos is not a device of the film (a few pictures sent over a chat): not shown, not corrected
         var judged = align.Devices.Where(d => d.Items >= MinDeviceItems).ToList();
@@ -188,13 +188,15 @@ public sealed partial class AppMethods
         });
     }
 
-    private static AlignmentResult AlignItems(IReadOnlyList<DeviceItem> items, IReadOnlyDictionary<string, string> names, string? reference)
+    private static AlignmentResult AlignItems(IReadOnlyList<DeviceItem> items, IReadOnlyDictionary<string, string> names, string? reference, CancellationToken ct = default)
     {
         return ClockAlignment.Align(
             items.Where(i => i.Device is not null && i.Taken is not null)
                 .Select(i => i.Kind == "photo" ? new AlignItem(i.Id, i.Device!, i.Taken!.Value, i.Lat, i.Lon, i.Embedding) : new AlignItem(i.Id, i.Device!, i.Taken!.Value)).ToList(),
             names,
-            reference);
+            reference,
+            null,
+            ct);
     }
 
     /// <summary><c>devices.groups</c>: the same-moment groups for the clocks the person has set (editing an offset changes them).</summary>
@@ -300,7 +302,7 @@ public sealed partial class AppMethods
             var oneTrip = times.Count > 0 && times.Max() - times.Min() <= (long)MaxAutoAlignSpan.TotalSeconds;
             if (oneTrip && store.ClocksFor(ids).Count == 0)
             {
-                var align = AlignItems(items, names, null);
+                var align = AlignItems(items, names, null, ct);
                 var rowsToStore = ClockRows(items, align.Devices.Where(d => d.Items >= MinDeviceItems).ToList(), align.Reference);
                 store.SetDeviceClocks(rowsToStore, keepManual: true);
                 InvalidateMemories();

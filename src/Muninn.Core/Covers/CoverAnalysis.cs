@@ -74,6 +74,12 @@ public static class CoverAnalysis
             for (var gy = 0; gy < Grid; gy++)
             {
                 var row = rows[Math.Min(rows.Count - 1, gy * rows.Count / Grid)];
+                if (string.IsNullOrEmpty(row))
+                {
+                    // a damaged mask from a saved cover: an empty row adds nothing
+                    continue;
+                }
+
                 for (var gx = 0; gx < Grid; gx++)
                 {
                     var ch = row[Math.Min(row.Length - 1, gx * row.Length / Grid)];

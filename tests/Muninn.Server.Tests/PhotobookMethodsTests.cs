@@ -198,6 +198,53 @@ public sealed class PhotobookMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task ALayoutThatCannotBeDrawnIsABadRequest()
+    {
+        var plan = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(MakeProject(10)), ["options"] = Opts() }));
+        var layout = plan["layout"]!;
+
+        async Task Refused(string method, JsonNode bad, string? outFile = null)
+        {
+            var p = new JsonObject { ["layout"] = bad };
+            if (method == "photobook.preview")
+            {
+                p["pages"] = new JsonArray(1);
+                p["width"] = 400;
+            }
+            else
+            {
+                p["out"] = outFile ?? Path.Combine(_dir, "bad.pdf");
+            }
+
+            var reply = await Call(method, p);
+            Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
+        }
+
+        var zero = layout.DeepClone();
+        zero["widthMm"] = 0;
+        await Refused("photobook.preview", zero);
+        var colour = layout.DeepClone();
+        var page = colour["pages"]!.AsArray().First(pg => pg!["texts"]!.AsArray().Count > 0)!;
+        page["texts"]![0]!["color"] = "not a colour";
+        await Refused("photobook.export", colour);
+        var folded = layout.DeepClone();
+        folded["family"] = "booklet";
+        folded["imposed"] = true;
+        folded["pages"]!.AsArray().RemoveAt(folded["pages"]!.AsArray().Count - 1);
+        if (folded["pages"]!.AsArray().Count % 4 == 0)
+        {
+            folded["pages"]!.AsArray().RemoveAt(0);
+        }
+
+        await Refused("photobook.export", folded);
+        var track = layout.DeepClone();
+        track["track"] = new JsonArray(new JsonArray(43.5));
+        await Refused("photobook.preview", track);
+        // a relative file name would land in the engine's working folder
+        await Refused("photobook.export", layout.DeepClone(), "libro.pdf");
+    }
+
+    [Fact]
     public async Task ABookletComesOutAsImposedSheetsWhenAsked()
     {
         var plan = Ok(await Call("photobook.plan", new JsonObject { ["project"] = ProjectJson(MakeProject(8)), ["options"] = Opts("booklet-cd", 8, 8, 0.5, true) }));

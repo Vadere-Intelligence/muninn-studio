@@ -366,6 +366,15 @@ public class HighlightsTests
     }
 
     [Fact]
+    public void APieceIsNeverShorterThanTheMinimumAfterThePieceBeforeRanIntoIt()
+    {
+        var s = Make(30);
+        // the second window starts before the first one ends: it was cut to 1.5 s before
+        var pieces = HighlightSelector.Snap(s, HighlightScorer.Score(s), new HighlightOptions { TargetSeconds = 8, Segments = 2 }, new List<(double Start, double End)> { (0, 6), (5.5, 7.5) });
+        Assert.All(pieces, p => Assert.True(p.End - p.Start >= HighlightOptions.MinSegmentSeconds - 0.01, $"{p.Start}..{p.End}"));
+    }
+
+    [Fact]
     public void TruncatedFilesAreCutAtTheirLastReadableSecond()
     {
         var s = Make(60, x =>

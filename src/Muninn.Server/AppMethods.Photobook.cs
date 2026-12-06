@@ -260,9 +260,19 @@ public sealed partial class AppMethods
         return map;
     }
 
+    /// <summary>A layout from the app that cannot be drawn is a bad request (-32602), never an internal error halfway through the drawing.</summary>
+    private static void CheckLayout(BookLayout? layout)
+    {
+        if (BookLayoutCheck.Problem(layout) is { } problem)
+        {
+            throw new RpcException(-32602, problem);
+        }
+    }
+
     private async Task<object?> BookPreview(RpcContext ctx)
     {
         var p = ctx.Get<BookPreviewParams>();
+        CheckLayout(p.Layout);
         if (p.Pages.Length is < 1 or > 2 || p.Pages.Any(n => n < 1 || n > p.Layout.Pages.Count))
         {
             throw new RpcException(-32602, "Ask for one or two existing pages.");
@@ -285,10 +295,6 @@ public sealed partial class AppMethods
             File.Move(part, file, true);
             CacheFile.Prune(dir, PreviewCacheBytes, PreviewCacheEntries);
         }
-        else
-        {
-            CacheFile.Touch(file);
-        }
 
         return new { path = file };
     }
@@ -296,6 +302,7 @@ public sealed partial class AppMethods
     private async Task<object?> BookExport(RpcContext ctx)
     {
         var p = ctx.Get<BookExportParams>();
+        CheckLayout(p.Layout);
         if (p.Layout.Pages.Count == 0)
         {
             throw new RpcException(-32602, "The book has no pages.");
@@ -304,6 +311,12 @@ public sealed partial class AppMethods
         if (!p.Out.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
         {
             throw new RpcException(-32602, "The file must end in .pdf.");
+        }
+
+        if (!Path.IsPathFullyQualified(p.Out))
+        {
+            // a relative name would land in the engine's working folder
+            throw new RpcException(-32602, "The file must be a full path.");
         }
 
         var paths = await BookImagePaths(p.Layout, ctx.Cancellation).ConfigureAwait(false);
@@ -325,7 +338,7 @@ public sealed partial class AppMethods
             {
                 File.Delete(part);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // left for the next export to overwrite
             }

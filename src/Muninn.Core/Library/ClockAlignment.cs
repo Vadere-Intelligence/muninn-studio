@@ -81,7 +81,7 @@ public static class ClockAlignment
 
     internal sealed record PairEstimate(long Offset, double Drift, long Anchor, double Confidence, int Matches, bool Snapped, IReadOnlyList<AlignPair> Evidence);
 
-    public static AlignmentResult Align(IReadOnlyList<AlignItem> items, IReadOnlyDictionary<string, string>? names = null, string? reference = null, Options? options = null)
+    public static AlignmentResult Align(IReadOnlyList<AlignItem> items, IReadOnlyDictionary<string, string>? names = null, string? reference = null, Options? options = null, CancellationToken ct = default)
     {
         var o = options ?? new Options();
         string NameOf(string key) => names is not null && names.TryGetValue(key, out var n) ? n : key;
@@ -110,7 +110,7 @@ public static class ClockAlignment
         {
             for (var b = a + 1; b < n; b++)
             {
-                pair[a, b] = Estimate(prepared[a], prepared[b], o);
+                pair[a, b] = Estimate(prepared[a], prepared[b], o, ct);
             }
         }
 
@@ -199,10 +199,12 @@ public static class ClockAlignment
         }
 
         var p = pair[v, u];
+        // seen from the other side the drift runs on the other device's clock: its anchor moves by the offset
         return p is null ? null : p with
         {
             Offset = -p.Offset,
             Drift = -p.Drift,
+            Anchor = p.Drift == 0 ? p.Anchor : p.Anchor + p.Offset,
             Evidence = p.Evidence.Select(e => e with { ReferenceItem = e.OtherItem, OtherItem = e.ReferenceItem, DeltaSeconds = -e.DeltaSeconds }).ToList(),
         };
     }
@@ -220,14 +222,14 @@ public static class ClockAlignment
     }
 
     /// <summary>The offset to add to the times of <paramref name="b"/> so that they agree with <paramref name="a"/>, or null when the two devices do not share enough scenes.</summary>
-    internal static PairEstimate? Estimate(IReadOnlyList<AlignItem> a, IReadOnlyList<AlignItem> b, Options o)
+    internal static PairEstimate? Estimate(IReadOnlyList<AlignItem> a, IReadOnlyList<AlignItem> b, Options o, CancellationToken ct = default)
     {
         if (a.Count == 0 || b.Count == 0)
         {
             return null;
         }
 
-        var matches = FindHits(a, b, o);
+        var matches = FindHits(a, b, o, ct);
         if (matches.Count < o.MinMatches)
         {
             return null;
@@ -238,7 +240,7 @@ public static class ClockAlignment
 
     private sealed record Hit(int A, int B, double Similarity, double? Metres, double Weight, long Delta, long TakenB);
 
-    private static List<Hit> FindHits(IReadOnlyList<AlignItem> a, IReadOnlyList<AlignItem> b, Options o)
+    private static List<Hit> FindHits(IReadOnlyList<AlignItem> a, IReadOnlyList<AlignItem> b, Options o, CancellationToken ct)
     {
         var na = a.Count;
         var nb = b.Count;
@@ -252,30 +254,52 @@ public static class ClockAlignment
         Array.Fill(bestForB, -1);
         Array.Fill(bestForASim, float.MinValue);
         Array.Fill(bestForBSim, float.MinValue);
-        System.Threading.Tasks.Parallel.For(0, na, i =>
+        // every dot product once (the row maxima and the column maxima come from the same products), and the job stops when the request is cancelled
+        var parallel = new ParallelOptions { CancellationToken = ct };
+        var rowsPerBlock = Math.Max(1, 4096 / Math.Max(1, nb));
+        var blocks = (na + rowsPerBlock - 1) / rowsPerBlock;
+        var colBest = new float[blocks][];
+        var colIndex = new int[blocks][];
+        System.Threading.Tasks.Parallel.For(0, blocks, parallel, block =>
+        {
+            var bestSim = new float[nb];
+            var bestIdx = new int[nb];
+            Array.Fill(bestSim, float.MinValue);
+            Array.Fill(bestIdx, -1);
+            var end = Math.Min(na, (block + 1) * rowsPerBlock);
+            for (var i = block * rowsPerBlock; i < end; i++)
+            {
+                for (var j = 0; j < nb; j++)
+                {
+                    var s = Dot(ea[i], eb[j]);
+                    if (s > bestForASim[i])
+                    {
+                        bestForASim[i] = s;
+                        bestForA[i] = j;
+                    }
+
+                    if (s > bestSim[j])
+                    {
+                        bestSim[j] = s;
+                        bestIdx[j] = i;
+                    }
+                }
+            }
+
+            colBest[block] = bestSim;
+            colIndex[block] = bestIdx;
+        });
+        for (var block = 0; block < blocks; block++)
         {
             for (var j = 0; j < nb; j++)
             {
-                var s = Dot(ea[i], eb[j]);
-                if (s > bestForASim[i])
+                if (colBest[block][j] > bestForBSim[j])
                 {
-                    bestForASim[i] = s;
-                    bestForA[i] = j;
+                    bestForBSim[j] = colBest[block][j];
+                    bestForB[j] = colIndex[block][j];
                 }
             }
-        });
-        System.Threading.Tasks.Parallel.For(0, nb, j =>
-        {
-            for (var i = 0; i < na; i++)
-            {
-                var s = Dot(ea[i], eb[j]);
-                if (s > bestForBSim[j])
-                {
-                    bestForBSim[j] = s;
-                    bestForB[j] = i;
-                }
-            }
-        });
+        }
 
         var list = new List<Hit>();
         for (var i = 0; i < na; i++)

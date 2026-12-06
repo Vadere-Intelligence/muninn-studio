@@ -213,7 +213,8 @@ public static class BookInputBuilder
 
     private static List<double[]>? TrackOf(Film film)
     {
-        var track = film.Map.Track;
+        // a point with fewer than two numbers (a hand-edited project) is left out
+        var track = film.Map.Track?.Where(p => p is { Length: >= 2 }).ToList();
         if (track is null || track.Count < 2)
         {
             return null;

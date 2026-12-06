@@ -30,29 +30,74 @@ public static class CoverExporter
         var pageH = spec.TrimH + (2 * (bleed + margin));
         var settings = new RenderSettings { PixelsPerUnit = imageDpi / 25.4, Print = true, TargetDpi = 300, Geo = geo };
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
-        using (var images = new CoverImageCache())
-        using (var stream = File.Create(path))
+        var part = PartOf(path);
+        try
         {
-            var meta = new SKDocumentPdfMetadata { Title = design.Title, Creator = "Muninn", Producer = "Muninn", Creation = FixedDate, Modified = FixedDate, RasterDpi = imageDpi, EncodingQuality = 92 };
-            using var pdf = SKDocument.CreatePdf(stream, meta);
-            using var canvas = pdf.BeginPage((float)pageW * Pt, (float)pageH * Pt);
-            canvas.Scale(Pt);
-            canvas.Translate((float)(bleed + margin), (float)(bleed + margin));
-            CoverRenderer.DrawArt(canvas, design, spec, images, settings, bleed: true);
-            if (withMarks)
+            using (var images = new CoverImageCache())
+            using (var stream = File.Create(part))
             {
-                DrawMarks(canvas, spec);
-            }
-            else if (isSheet)
-            {
-                DrawCutGuides(canvas, spec);
+                var meta = new SKDocumentPdfMetadata { Title = design.Title, Creator = "Muninn", Producer = "Muninn", Creation = FixedDate, Modified = FixedDate, RasterDpi = imageDpi, EncodingQuality = 92 };
+                using var pdf = SKDocument.CreatePdf(stream, meta);
+                using var canvas = pdf.BeginPage((float)pageW * Pt, (float)pageH * Pt);
+                canvas.Scale(Pt);
+                canvas.Translate((float)(bleed + margin), (float)(bleed + margin));
+                CoverRenderer.DrawArt(canvas, design, spec, images, settings, bleed: true);
+                if (withMarks)
+                {
+                    DrawMarks(canvas, spec);
+                }
+                else if (isSheet)
+                {
+                    DrawCutGuides(canvas, spec);
+                }
+
+                pdf.EndPage();
+                pdf.Close();
             }
 
-            pdf.EndPage();
-            pdf.Close();
+            File.Move(part, path, true);
+        }
+        finally
+        {
+            DeleteQuietly(part);
         }
 
         return new ExportOutcome(path, settings.Warnings, new FileInfo(path).Length);
+    }
+
+    /// <summary>A temporary name next to the export: a failure halfway never truncates an earlier export of the same name.</summary>
+    private static string PartOf(string path)
+    {
+        return path + ".part";
+    }
+
+    private static void WriteAtomically(string path, byte[] bytes)
+    {
+        var part = PartOf(path);
+        try
+        {
+            File.WriteAllBytes(part, bytes);
+            File.Move(part, path, true);
+        }
+        finally
+        {
+            DeleteQuietly(part);
+        }
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // left behind; the next export of the same name overwrites it
+        }
     }
 
     public static ExportOutcome Png(CoverDesign design, CoverFormat format, CoverOptions? options, string path, int dpi = 300, bool bleed = true, bool guides = false, CoverGeo? geo = null)
@@ -63,7 +108,7 @@ public static class CoverExporter
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
         using var image = SKImage.FromBitmap(bitmap);
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        File.WriteAllBytes(path, data.ToArray());
+        WriteAtomically(path, data.ToArray());
         return new ExportOutcome(path, settings.Warnings, new FileInfo(path).Length);
     }
 
@@ -98,7 +143,7 @@ public static class CoverExporter
             }
         }
 
-        File.WriteAllBytes(path, bytes);
+        WriteAtomically(path, bytes);
         return new ExportOutcome(path, warnings, bytes.Length);
     }
 

@@ -32,8 +32,9 @@ public sealed class FileBookImages : IBookImages
     {
         try
         {
-            using var data = SKData.CreateCopy(File.ReadAllBytes(path));
-            using var codec = SKCodec.Create(data);
+            // the file is mapped, not read into memory twice
+            using var data = SKData.Create(path);
+            using var codec = data is null ? null : SKCodec.Create(data);
             if (codec is null)
             {
                 return null;
@@ -56,7 +57,14 @@ public sealed class FileBookImages : IBookImages
 
             var size = scale < 1 ? codec.GetScaledDimensions(scale) : new SKSizeI(info.Width, info.Height);
             var target = new SKImageInfo(size.Width, size.Height, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb());
-            var bitmap = new SKBitmap(target);
+            // a picture too big for the memory left is «cannot be read» (a grey slot and a warning), never a failed export
+            var bitmap = new SKBitmap();
+            if (!bitmap.TryAllocPixels(target))
+            {
+                bitmap.Dispose();
+                return null;
+            }
+
             var result = codec.GetPixels(target, bitmap.GetPixels());
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {

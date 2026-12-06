@@ -790,8 +790,9 @@ public sealed class PhotobookTests : IDisposable
 
         Assert.Same(primary, Muninn.Core.Text.FallbackText.FaceFor(primary, 'ó'));
         using var font = new SKFont(primary, 10);
-        var shaped = Muninn.Core.Text.FallbackText.Shape("Łódź 👍", font);
-        Assert.Equal(6, shaped.Count);
+        var shaped = Muninn.Core.Text.FallbackText.Shape("Łódź 👍\u2764\uFE0F", font);
+        // the variation selector after the heart is not a character of its own
+        Assert.Equal(7, shaped.Count);
         Assert.All(shaped, g => Assert.True(g.Advance >= 0));
 
         // a whole page with such names (chapter titles, map labels, a caption) goes through the PDF writer

@@ -106,7 +106,7 @@ public static class HighlightSelector
         return mean - (UnevenPenalty * deviation) - (CutPenalty * cuts);
     }
 
-    private static IReadOnlyList<HighlightSegment> Snap(HighlightSignals s, HighlightScores scores, HighlightOptions o, List<(double Start, double End)> windows)
+    internal static IReadOnlyList<HighlightSegment> Snap(HighlightSignals s, HighlightScores scores, HighlightOptions o, List<(double Start, double End)> windows)
     {
         var result = new List<HighlightSegment>();
         double played = 0;
@@ -135,9 +135,16 @@ public static class HighlightSelector
                 end = Math.Min(s.Duration, rawEnd);
             }
 
+            // the fallback can still be short when the piece before ran past this one's start: lengthen it to the minimum, or leave it out
+            var minimum = Math.Min(HighlightOptions.MinSegmentSeconds, s.Duration);
+            if (end - start < minimum)
+            {
+                end = Math.Min(s.Duration, start + minimum);
+            }
+
             start = Math.Round(start, 2);
             end = Math.Round(end, 2);
-            if (end - start < 0.5)
+            if (end - start < minimum - 0.01 || end - start < 0.5)
             {
                 continue;
             }

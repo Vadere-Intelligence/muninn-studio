@@ -55,9 +55,22 @@ public sealed class HighlightAnalyzer
             // A file cut short (an interrupted copy) says it is longer than the picture it holds: only the part that decodes can be chosen from.
             var decoded = motion.Frames / (double)MotionFps;
             var readable = decoded + 0.2 < duration - 1 ? Math.Round(decoded, 3) : signals.Duration;
+            AudioResult? audio = null;
             if (audioTask is not null)
             {
-                var audio = audioTask.GetAwaiter().GetResult();
+                try
+                {
+                    audio = audioTask.GetAwaiter().GetResult();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // a damaged sound track drops the sound signal, as a missing model does; the picture is still measured
+                    Log?.Invoke($"highlights: sound of {Path.GetFileName(path)} not read: {ex.Message}");
+                }
+            }
+
+            if (audio is not null)
+            {
                 signals.HasAudio = audio.Audible;
                 signals.HasSpeech = audio.HasVad;
                 signals.Audio = audio.Interest;
@@ -66,6 +79,8 @@ public sealed class HighlightAnalyzer
             }
             else
             {
+                signals.HasAudio = false;
+                signals.HasSpeech = false;
                 signals.Audio = new double[seconds];
                 signals.Speech = new double[seconds];
             }

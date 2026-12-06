@@ -192,7 +192,6 @@ public sealed partial class AppMethods
             try
             {
                 warnings = JsonSerializer.Deserialize<string[]>(File.ReadAllText(warningsFile)) ?? Array.Empty<string>();
-                CacheFile.Touch(file);
             }
             catch (Exception ex) when (ex is JsonException or IOException)
             {
@@ -237,9 +236,20 @@ public sealed partial class AppMethods
     private async Task<object?> CoversExportCall(RpcContext ctx)
     {
         var p = ctx.Get<CoversExportParams>();
+        if (string.IsNullOrWhiteSpace(p.OutDir) || !Path.IsPathFullyQualified(p.OutDir))
+        {
+            // a relative folder would land in the engine's working folder
+            throw new RpcException(-32602, "The export folder must be a full path.");
+        }
+
         if (p.Design.Hero is null)
         {
             throw new RpcException(-32602, Loc.T("covers.noHero")) { Localized = true };
+        }
+
+        if (!CoverStyles.Exists(p.Design.Style))
+        {
+            throw new RpcException(-32602, Loc.T("covers.unknownStyle", ("style", p.Design.Style)));
         }
 
         var formats = (p.Formats is { Count: > 0 } ? p.Formats : CoverFormats.All.Select(CoverFormats.IdOf).ToList()).Select(ParseCoverFormat).Distinct().ToList();
