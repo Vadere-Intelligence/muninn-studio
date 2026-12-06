@@ -548,7 +548,7 @@ public sealed class CoverContentTests
         Assert.Equal("DVD", basics.TechDvd);
         Assert.Equal(basics, CoverContent.From(project, "es") with { }, new BasicsComparer());
         Assert.Contains("Gijón", CoverContent.From(project, "en").Synopsis);
-        Assert.Contains("Filmed in", CoverContent.From(project, "en").Synopsis);
+        Assert.Contains("shot in", CoverContent.From(project, "en").Synopsis);
     }
 
     [Theory]
@@ -573,5 +573,340 @@ public sealed class CoverContentTests
         public bool Equals(CoverBasics? x, CoverBasics? y) => x?.Title == y?.Title && x?.Synopsis == y?.Synopsis && x?.Subtitle == y?.Subtitle;
 
         public int GetHashCode(CoverBasics obj) => obj.Title.GetHashCode();
+    }
+}
+
+
+/// <summary>Layout rules of the covers: where things go, not how they look. They run on the plans the styles draw from, so no picture needs decoding.</summary>
+[Collection("Language")]
+public sealed class CoverLayoutTests : IDisposable
+{
+    private readonly CoverPictures _pictures = new();
+
+    public void Dispose() => _pictures.Dispose();
+
+    private static CoverImage Pic(string path, params NRect[] faces) => new() { Path = path, Width = 4000, Height = 3000, Faces = faces.ToList() };
+
+    private static CoverDesign DesignWith(NRect[] heroFaces, string style = "poster", int chapters = 4, int others = 5)
+    {
+        var hero = Pic("/x/hero.jpg", heroFaces);
+        return new CoverDesign
+        {
+            Style = style,
+            Title = "Otoño en Asturias",
+            Subtitle = "Asturias · 12–14 de octubre de 2026",
+            Synopsis = "Una película de 1 minuto, rodada en Somiedo, Teverga y Gijón. Se cuenta en 4 capítulos y suena con 1 canción.",
+            Tech = "Blu-ray · Full HD",
+            Duration = "1 min",
+            Hero = hero,
+            Images = Enumerable.Range(0, others).Select(i => Pic($"/x/o{i}.jpg", i % 2 == 0 ? new[] { new NRect(0.4, 0.2, 0.2, 0.35) } : Array.Empty<NRect>())).ToList(),
+            Chapters = Enumerable.Range(1, chapters).Select(i => new CoverChapter($"Capítulo número {i}", $"{i}:00")).ToList(),
+            Credits = new() { "«Sunrise Walk» de Kevin MacLeod (incompetech.com) · CC BY 4.0" },
+            Route = new() { new(43.1, -6.2, "Somiedo"), new(43.2, -6.1, "Teverga"), new(43.53, -5.66, "Gijón"), new(43.36, -5.84, "Oviedo") },
+        };
+    }
+
+    public static IEnumerable<object[]> StylesAndFaces()
+    {
+        var faces = new[]
+        {
+            new[] { new NRect(0.15, 0.3, 0.16, 0.26) },
+            new[] { new NRect(0.66, 0.25, 0.16, 0.28) },
+            new[] { new NRect(0.4, 0.2, 0.2, 0.4) },
+            new[] { new NRect(0.2, 0.3, 0.12, 0.2), new NRect(0.62, 0.28, 0.14, 0.22) },
+            new[] { new NRect(0.3, 0.1, 0.4, 0.7) },
+        };
+        foreach (var style in new[] { "poster", "editorial", "minimal", "mosaic", "polaroid", "map" })
+        {
+            for (var i = 0; i < faces.Length; i++)
+            {
+                yield return new object[] { style, i };
+            }
+        }
+    }
+
+    private static readonly NRect[][] FaceSets =
+    {
+        new[] { new NRect(0.15, 0.3, 0.16, 0.26) },
+        new[] { new NRect(0.66, 0.25, 0.16, 0.28) },
+        new[] { new NRect(0.4, 0.2, 0.2, 0.4) },
+        new[] { new NRect(0.2, 0.3, 0.12, 0.2), new NRect(0.62, 0.28, 0.14, 0.22) },
+        new[] { new NRect(0.3, 0.1, 0.4, 0.7) },
+    };
+
+    private static bool Meets(SKRect a, SKRect b) => a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
+
+    [Theory]
+    [MemberData(nameof(StylesAndFaces))]
+    public void TheThumbnailTitleNeverSitsOnAFace(string style, int set)
+    {
+        var plan = CoverThumbnails.Plan(DesignWith(FaceSets[set], style), style);
+        Assert.NotEmpty(plan.Faces);
+        foreach (var face in plan.Faces)
+        {
+            Assert.False(Meets(plan.Title, face), $"{style}: the title area {plan.Title} meets the face {face}");
+        }
+
+        Assert.True(plan.Title.Width >= 0.25f * CoverThumbnails.Width, $"{style}: the title area is {plan.Title.Width}px wide");
+    }
+
+    [Fact]
+    public void ThePosterFallsBackToABandWhenNoSideIsFree()
+    {
+        // Two faces that stand far apart leave no side wide enough: the title goes on a band under the picture.
+        var plan = CoverThumbnails.Plan(DesignWith(new[] { new NRect(0.02, 0.2, 0.2, 0.4), new NRect(0.78, 0.2, 0.2, 0.4) }), "poster");
+        Assert.True(plan.Band);
+        foreach (var face in plan.Faces)
+        {
+            Assert.False(Meets(plan.Title, face));
+        }
+    }
+
+    [Fact]
+    public void TheChipShowsTheDatesWhenThePlaceIsInTheTitleAndNothingWhenThereIsNothingToAdd()
+    {
+        Assert.Equal("12–14 de octubre de 2026", CoverThumbnails.Chip("Otoño en Asturias", "OTOÑO EN ASTURIAS", "Asturias · 12–14 de octubre de 2026"));
+        Assert.Equal("Asturias · 12–14 de octubre de 2026", CoverThumbnails.Chip("Otoño", "OTOÑO", "Asturias · 12–14 de octubre de 2026"));
+        Assert.Null(CoverThumbnails.Chip("Asturias", "ASTURIAS", "Asturias"));
+        Assert.Null(CoverThumbnails.Chip("Asturias", "ASTURIAS", string.Empty));
+    }
+
+    [Fact]
+    public void TheSixStylesGiveSixDifferentThumbnails()
+    {
+        var geo = CoverGeo.Load(null);
+        var colours = new[] { (new SKColor(30, 70, 120), new SKColor(220, 160, 90)), (new SKColor(80, 30, 60), new SKColor(240, 200, 120)), (new SKColor(20, 90, 60), new SKColor(200, 230, 180)), (new SKColor(120, 120, 140), new SKColor(30, 30, 50)) };
+        var images = Enumerable.Range(0, 4).Select(i => new CoverImage { Path = _pictures.Make($"t{i}.jpg", 1600, 1000, colours[i].Item1, colours[i].Item2), Width = 1600, Height = 1000, Faces = i == 0 ? new List<NRect> { new(0.3, 0.2, 0.2, 0.4) } : new List<NRect>() }).ToList();
+        var design = DesignWith(new[] { new NRect(0.3, 0.2, 0.2, 0.4) }) with { Hero = images[0], Images = images.Skip(1).ToList() };
+        var bitmaps = new Dictionary<string, SKBitmap>();
+        try
+        {
+            foreach (var style in new[] { "poster", "editorial", "minimal", "mosaic", "polaroid", "map" })
+            {
+                var png = CoverExporter.Preview(design with { Style = style }, CoverFormat.YouTube, null, 320, geo).Png;
+                bitmaps[style] = SKBitmap.Decode(png);
+            }
+
+            var names = bitmaps.Keys.ToList();
+            for (var i = 0; i < names.Count; i++)
+            {
+                for (var j = i + 1; j < names.Count; j++)
+                {
+                    var a = bitmaps[names[i]];
+                    var b = bitmaps[names[j]];
+                    double diff = 0;
+                    for (var y = 0; y < a.Height; y += 2)
+                    {
+                        for (var x = 0; x < a.Width; x += 2)
+                        {
+                            var p = a.GetPixel(x, y);
+                            var q = b.GetPixel(x, y);
+                            diff += (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue)) / 3.0;
+                        }
+                    }
+
+                    var mean = diff / ((a.Width / 2) * (a.Height / 2));
+                    Assert.True(mean > 12, $"{names[i]} and {names[j]} differ by {mean:0.0} grey levels only");
+                }
+            }
+        }
+        finally
+        {
+            foreach (var bitmap in bitmaps.Values)
+            {
+                bitmap.Dispose();
+            }
+        }
+    }
+
+    // ---------------- map ----------------
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(41)]
+    public void TheMapKeepsItsNamesApartAndOutOfTheHub(int hubMm)
+    {
+        var pts = DesignWith(Array.Empty<NRect>()).Route;
+        var centre = new SKPoint(59, 59);
+        var keep = (hubMm / 2f) + 3f;
+        using var font = CoverText.Font(CoverFonts.Bold("jakarta"), 2.8f);
+        var area = new SKRect(8, 36, 110, 85);
+        var plan = CoverMap.Plan(pts, area, 2.8f, 1f, t => font.MeasureText(t), centre, keep, 0.4f, 57f);
+        Assert.NotEmpty(plan.Dots);
+        foreach (var dot in plan.Dots)
+        {
+            Assert.True(Dist(dot, centre) >= keep, $"a dot is {Dist(dot, centre):0.0} mm from the middle, the keep-out is {keep}");
+        }
+
+        for (var i = 0; i < plan.Labels.Count; i++)
+        {
+            Assert.True(CoverMap.RectDistance(plan.Labels[i].Box, centre) >= keep, $"label {plan.Labels[i].Text} is inside the keep-out circle");
+            for (var j = i + 1; j < plan.Labels.Count; j++)
+            {
+                Assert.False(plan.Labels[i].Box.IntersectsWith(plan.Labels[j].Box), $"{plan.Labels[i].Text} overlaps {plan.Labels[j].Text}");
+            }
+        }
+    }
+
+    [Fact]
+    public void TheMapOfACaseIsFramedOnTheRouteAndLabelsDoNotCollide()
+    {
+        var pts = DesignWith(Array.Empty<NRect>()).Route;
+        using var font = CoverText.Font(CoverFonts.Bold("jakarta"), 3f);
+        var area = new SKRect(9, 46, 120, 90);
+        var plan = CoverMap.Plan(pts, area, 3f, 1f, t => font.MeasureText(t));
+        Assert.True(plan.AllLabelsPlaced);
+        Assert.Equal(pts.Count, plan.Labels.Count);
+        // The route fills most of the area: it is not a cluster in the middle of a whole coast.
+        var spanX = plan.Dots.Max(p => p.X) - plan.Dots.Min(p => p.X);
+        var spanY = plan.Dots.Max(p => p.Y) - plan.Dots.Min(p => p.Y);
+        Assert.True(spanX > 0.45f * area.Width || spanY > 0.45f * area.Height, $"the route is {spanX} x {spanY} mm in an area of {area.Width} x {area.Height}");
+        for (var i = 0; i < plan.Labels.Count; i++)
+        {
+            Assert.True(area.Contains(plan.Labels[i].Box), $"{plan.Labels[i].Text} leaves the area");
+            for (var j = i + 1; j < plan.Labels.Count; j++)
+            {
+                Assert.False(plan.Labels[i].Box.IntersectsWith(plan.Labels[j].Box));
+            }
+        }
+    }
+
+    private static float Dist(SKPoint a, SKPoint b) => (float)Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+
+    // ---------------- polaroid ----------------
+
+    [Fact]
+    public void NoPrintOfACaseCoversAFaceOfAnother()
+    {
+        var pics = new[] { Pic("/a", new NRect(0.38, 0.25, 0.22, 0.35)), Pic("/b", new NRect(0.4, 0.2, 0.2, 0.4)), Pic("/c", new NRect(0.35, 0.3, 0.25, 0.35)) };
+        var spots = CoverPolaroid.PlaceOnCase(pics, 7, 129, new SKRect(0, 50, 129, 144), 55);
+        Assert.Equal(3, spots.Count);
+        Assert.Equal(0, CoverPolaroid.CoveredFaces(spots, pics), 6);
+    }
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(41)]
+    public void ThePrintsOfADiscFanAroundTheHubAndNeverTouchTheHole(int hubMm)
+    {
+        var pics = new[] { Pic("/a", new NRect(0.38, 0.25, 0.22, 0.35)), Pic("/b", new NRect(0.4, 0.2, 0.2, 0.4)), Pic("/c") };
+        var centre = new SKPoint(59, 59);
+        var keep = (hubMm / 2f) + 3f;
+        var spots = CoverPolaroid.PlaceOnDisc(pics, 3, centre, keep, 57.5f, 38, 0.28f * 118);
+        Assert.NotEmpty(spots);
+        foreach (var spot in spots)
+        {
+            Assert.True(CoverPolaroid.DistanceTo(spot, centre) >= keep, $"a print is {CoverPolaroid.DistanceTo(spot, centre):0.0} mm from the middle, the keep-out is {keep}");
+            Assert.All(spot.Corners(), p => Assert.True(Dist(p, centre) <= 57.5f));
+        }
+
+        Assert.Equal(0, CoverPolaroid.CoveredFaces(spots, pics), 6);
+    }
+
+    // ---------------- backs ----------------
+
+    private static PanelContext BackContext(CoverDesign design, float w, float h, SKCanvas canvas, CoverImageCache images)
+    {
+        return new PanelContext { Canvas = canvas, Design = design, Images = images, Settings = new RenderSettings(), Role = PanelRole.Back, W = w, H = h, Outer = new SKRect(0, 0, w, h) };
+    }
+
+    [Theory]
+    [InlineData(129, 148, 1)]
+    [InlineData(129, 148, 4)]
+    [InlineData(129, 148, 12)]
+    [InlineData(129.5, 183, 4)]
+    [InlineData(137, 118, 1)]
+    [InlineData(137, 118, 4)]
+    [InlineData(137, 118, 12)]
+    public void TheBackOfACaseHasNoBigEmptyBand(float w, float h, int chapters)
+    {
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        using var images = new CoverImageCache();
+        foreach (var mode in new[] { "chapters", "grid" })
+        {
+            var design = DesignWith(Array.Empty<NRect>(), chapters: chapters) with { BackMode = mode };
+            var plan = CoverPainter.PlanBack(BackContext(design, w, h, canvas, images), light: false);
+            Assert.True(plan.LargestGap <= 0.17f * h, $"{mode} with {chapters} chapters on {w} x {h}: a gap of {plan.LargestGap:0.0} mm ({100 * plan.LargestGap / h:0} %)");
+            var span = plan.Blocks.Max(b => b.Bottom) - plan.Blocks.Min(b => b.Top);
+            Assert.True(span >= 0.8f * h, $"the content spans {100 * span / h:0} % of the panel");
+        }
+    }
+
+    // ---------------- text size ----------------
+
+    [Theory]
+    [InlineData(CoverFormat.BluRayCase)]
+    [InlineData(CoverFormat.DvdCase)]
+    [InlineData(CoverFormat.CdFront)]
+    [InlineData(CoverFormat.CdBack)]
+    [InlineData(CoverFormat.DiscPrint)]
+    [InlineData(CoverFormat.DiscLabelSheet)]
+    public void NothingIsPrintedUnderSevenPoints(CoverFormat format)
+    {
+        var geo = CoverGeo.Load(null);
+        var colours = new[] { (new SKColor(30, 70, 120), new SKColor(220, 160, 90)), (new SKColor(80, 30, 60), new SKColor(240, 200, 120)), (new SKColor(20, 90, 60), new SKColor(200, 230, 180)), (new SKColor(120, 120, 140), new SKColor(30, 30, 50)) };
+        var images = Enumerable.Range(0, 4).Select(i => new CoverImage { Path = _pictures.Make($"m{i}.jpg", 1200, 800, colours[i].Item1, colours[i].Item2), Width = 1200, Height = 800 }).ToList();
+        foreach (var style in new[] { "poster", "editorial", "minimal", "mosaic", "polaroid", "map" })
+        {
+            foreach (var chapters in new[] { 4, 12 })
+            {
+                var design = DesignWith(Array.Empty<NRect>(), style, chapters) with { Hero = images[0], Images = images.Skip(1).ToList(), Tech = "Blu-ray · Full HD", Subtitle = "Asturias · 12–14 de octubre de 2026" };
+                var sizes = new List<float>();
+                CoverText.Recorder = sizes;
+                try
+                {
+                    var spec = CoverFormats.Get(format, new CoverOptions { DiscInnerMm = 41 });
+                    using var cache = new CoverImageCache();
+                    using var bitmap = new SKBitmap(200, 200);
+                    using var canvas = new SKCanvas(bitmap);
+                    canvas.Scale(200f / (float)spec.SheetW);
+                    CoverRenderer.DrawArt(canvas, design, spec, cache, new RenderSettings { Geo = geo, PixelsPerUnit = 2 }, bleed: true);
+                }
+                finally
+                {
+                    CoverText.Recorder = null;
+                }
+
+                Assert.NotEmpty(sizes);
+                Assert.True(sizes.Min() >= PanelContext.MinPrintMm - 0.01f, $"{style} on {format} with {chapters} chapters prints text at {sizes.Min():0.00} mm ({sizes.Min() / 25.4 * 72:0.0} pt)");
+            }
+        }
+    }
+
+    // ---------------- words ----------------
+
+    [Fact]
+    public void ASynopsisReadsLikeASentenceNotAFilledInTemplate()
+    {
+        Assert.Equal("Una película de 1 minuto, rodada en Somiedo, Teverga y Gijón. Se cuenta en 4 capítulos y suena con 1 canción.", CoverContent.Synopsis("es", 1, new[] { "Somiedo", "Teverga", "Gijón" }, 4, 1));
+        Assert.Equal("Una película de 12 minutos.", CoverContent.Synopsis("es", 12, Array.Empty<string>(), 1, 0));
+        Assert.Equal("Una película de 3 minutos, rodada en Gijón. Suena con 2 canciones.", CoverContent.Synopsis("es", 3, new[] { "Gijón" }, 1, 2));
+        Assert.Equal("A 1-minute film shot in Gijón. Told in 4 chapters and set to 1 song.", CoverContent.Synopsis("en", 1, new[] { "Gijón" }, 4, 1));
+    }
+
+    [Fact]
+    public void TheEnglishByOfACreditIsTranslatedInSpanishOnly()
+    {
+        Assert.Equal("«Sunrise Walk» de Kevin MacLeod (incompetech.com) · CC BY 4.0", CoverContent.LocaliseCredit("«Sunrise Walk» by Kevin MacLeod (incompetech.com) · CC BY 4.0", "es"));
+        Assert.Equal("«Sunrise Walk» by Kevin MacLeod · CC BY 4.0", CoverContent.LocaliseCredit("«Sunrise Walk» by Kevin MacLeod · CC BY 4.0", "en"));
+    }
+
+    // ---------------- an unreadable picture ----------------
+
+    [Fact]
+    public void AMissingPictureAddsAWarning()
+    {
+        var design = DesignWith(Array.Empty<NRect>()) with { Hero = Pic("/does/not/exist.jpg") };
+        var spec = CoverFormats.Get(CoverFormat.CdFront);
+        using var cache = new CoverImageCache();
+        using var bitmap = new SKBitmap(100, 100);
+        using var canvas = new SKCanvas(bitmap);
+        var settings = new RenderSettings { PixelsPerUnit = 1 };
+        CoverRenderer.DrawArt(canvas, design, spec, cache, settings, bleed: false);
+        Assert.Contains(settings.Warnings, w => w.Contains("exist.jpg", StringComparison.Ordinal));
+        var english = new RenderSettings { PixelsPerUnit = 1 };
+        CoverRenderer.DrawArt(canvas, design with { Lang = "en" }, spec, cache, english, bleed: false);
+        Assert.Contains(english.Warnings, w => w.Contains("could not be read", StringComparison.Ordinal));
     }
 }

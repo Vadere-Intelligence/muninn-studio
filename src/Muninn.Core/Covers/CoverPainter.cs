@@ -60,6 +60,15 @@ public sealed class PanelContext
 
     public string Lang => Design.Lang;
 
+    /// <summary>The smallest type that is printed legibly: 7 pt, in millimetres.</summary>
+    public const float MinPrintMm = 7f * 25.4f / 72f;
+
+    /// <summary>Printed text is never smaller than 7 pt (the thumbnail is in pixels and sizes its own type).</summary>
+    public float Floor(float mm) => Role == PanelRole.Thumb ? mm : Math.Max(mm, MinPrintMm);
+
+    /// <summary>Nothing important goes inside this radius of the middle of a disc: half the hole plus 3 mm (the printer and the hub clamp are not exact).</summary>
+    public float KeepOutRadius => Round ? (HoleDiameter / 2) + 3f : 0f;
+
     public SKTypeface TitleFace(string styleFont, bool bold = true)
     {
         var id = Design.Font == "auto" ? styleFont : Design.Font;
@@ -70,14 +79,14 @@ public sealed class PanelContext
 }
 
 /// <summary>The pieces every style shares: pictures, the back, the spine, the line about the disc, the hole.</summary>
-public static class CoverPainter
+public static partial class CoverPainter
 {
     public static readonly SKSamplingOptions Smooth = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
     /// <summary>Draws a picture so that it covers <paramref name="dest"/> (crop and zoom of the picture honoured). Notes the resolution it gets.</summary>
     public static void Picture(PanelContext c, CoverImage image, SKRect dest, CoverCrop? crop = null, string? warnAs = null, SKColorFilter? filter = null)
     {
-        var use = crop is null ? AutoCrop(image, c.Round ? 0.16 : 0) : image with { Crop = crop };
+        var use = crop is null ? (c.Round ? HoleAwareCrop(c, image, dest) : AutoCrop(image, 0)) : image with { Crop = crop };
         var need = (int)Math.Ceiling(Math.Max(dest.Width, dest.Height) * c.Settings.PixelsPerUnit * Math.Max(1, use.Crop.Zoom));
         need = Math.Clamp(((need + 255) / 256) * 256, 256, c.Settings.MaxImagePx);
         var bitmap = c.Images.Get(image.Path, need);
@@ -85,6 +94,12 @@ public static class CoverPainter
         {
             using var missing = new SKPaint { Color = new SKColor(60, 60, 64) };
             c.Canvas.DrawRect(dest, missing);
+            var warning = c.Text("covers.warn.missingPicture", ("file", warnAs ?? Path.GetFileName(image.Path)));
+            if (!c.Settings.Warnings.Contains(warning))
+            {
+                c.Settings.Warnings.Add(warning);
+            }
+
             return;
         }
 
@@ -109,6 +124,131 @@ public static class CoverPainter
                 }
             }
         }
+    }
+
+    /// <summary>Where the faces of a picture fall in <paramref name="dest"/> with this crop (canvas units), grown by <paramref name="grow"/>; only the parts inside <paramref name="dest"/>.</summary>
+    public static List<SKRect> FaceBoxes(CoverImage image, CoverCrop crop, SKRect dest, double grow = 0)
+    {
+        var boxes = new List<SKRect>();
+        var focus = image.Faces.Count > 0 ? image.Faces : (image.Subject is { } s ? new List<NRect> { s } : new List<NRect>());
+        if (focus.Count == 0 || dest.Width <= 0 || dest.Height <= 0)
+        {
+            return boxes;
+        }
+
+        var visible = CoverAnalysis.Visible(image with { Crop = crop }, dest.Width / dest.Height);
+        foreach (var face in focus)
+        {
+            var g = face.Grow(grow);
+            var r = new SKRect(
+                dest.Left + (float)((g.X - visible.X) / visible.W * dest.Width),
+                dest.Top + (float)((g.Y - visible.Y) / visible.H * dest.Height),
+                dest.Left + (float)((g.Right - visible.X) / visible.W * dest.Width),
+                dest.Top + (float)((g.Bottom - visible.Y) / visible.H * dest.Height));
+            if (r.IntersectsWith(dest))
+            {
+                r.Intersect(dest);
+                boxes.Add(r);
+            }
+        }
+
+        return boxes;
+    }
+
+    /// <summary>The share (0..1) of a rectangle that lies inside a circle, by sampling.</summary>
+    public static double ShareInCircle(SKRect r, float cx, float cy, float radius)
+    {
+        if (r.Width <= 0 || r.Height <= 0)
+        {
+            return 0;
+        }
+
+        var inside = 0;
+        const int n = 10;
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                var x = r.Left + ((i + 0.5f) / n * r.Width);
+                var y = r.Top + ((j + 0.5f) / n * r.Height);
+                if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) < radius * radius)
+                {
+                    inside++;
+                }
+            }
+        }
+
+        return inside / (double)(n * n);
+    }
+
+    /// <summary>
+    /// The crop of a picture on a disc whose crop was never set: the faces (or the subject) are moved, and the picture zoomed in a little when that helps, so that
+    /// as little of them as possible lies under the hole (plus its margin). The middle of the disc is where the person's eye goes, and there is a hole in it.
+    /// </summary>
+    public static CoverImage HoleAwareCrop(PanelContext c, CoverImage image, SKRect dest)
+    {
+        if (image.Crop != new CoverCrop())
+        {
+            return image;
+        }
+
+        var focus = image.Faces.Count > 0 ? CoverProposals.Union(image.Faces) : image.Subject;
+        if (focus is null || c.HoleDiameter <= 0 || dest.Width <= 0 || dest.Height <= 0)
+        {
+            return AutoCrop(image, 0.16);
+        }
+
+        var cx = c.W / 2;
+        var cy = c.H / 2;
+        var radius = c.KeepOutRadius;
+        var visible0 = CoverAnalysis.Visible(image, dest.Width / dest.Height);
+        CoverCrop? best = null;
+        var bestScore = double.MaxValue;
+        foreach (var zoom in new[] { 1.0, 1.25, 1.6 })
+        {
+            // How far the view may travel: the centre of the view is clamped so the view stays in the picture.
+            var vw = visible0.W / zoom;
+            var vh = visible0.H / zoom;
+            foreach (var tx in new[] { 0.5, 0.3, 0.7, 0.2, 0.8 })
+            {
+                foreach (var ty in new[] { 0.45, 0.35, 0.25, 0.55, 0.65, 0.75 })
+                {
+                    // Put the middle of the focus at (tx, ty) of the view.
+                    var crop = new CoverCrop(
+                        Math.Clamp(focus.CenterX + ((0.5 - tx) * vw), vw / 2, 1 - (vw / 2)),
+                        Math.Clamp(focus.CenterY + ((0.5 - ty) * vh), vh / 2, 1 - (vh / 2)),
+                        zoom);
+                    var boxes = FaceBoxes(image, crop, dest, 0);
+                    if (boxes.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var hidden = boxes.Sum(b => ShareInCircle(b, cx, cy, radius) * b.Width * b.Height) / Math.Max(1e-6, boxes.Sum(b => b.Width * b.Height));
+                    // A face cut by the edge of the picture area is nearly as bad as one under the hole.
+                    var shown = boxes.Sum(b => b.Width * b.Height);
+                    var wanted = FaceBoxesFull(image, crop, dest);
+                    var cut = 1 - (shown / Math.Max(1e-6, wanted));
+                    // Nor may it run off the rim of the disc.
+                    var offRim = boxes.Sum(b => (1 - ShareInCircle(b, cx, cy, (c.W / 2) - 1.5f)) * b.Width * b.Height) / Math.Max(1e-6, shown);
+                    var score = (hidden * 4) + (cut * 3) + (offRim * 3) + ((zoom - 1) * 0.4) + (Math.Abs(tx - 0.5) * 0.15);
+                    if (score < bestScore - 1e-9)
+                    {
+                        bestScore = score;
+                        best = crop;
+                    }
+                }
+            }
+        }
+
+        return best is null ? AutoCrop(image, 0.16) : image with { Crop = best };
+    }
+
+    private static double FaceBoxesFull(CoverImage image, CoverCrop crop, SKRect dest)
+    {
+        var focus = image.Faces.Count > 0 ? image.Faces : (image.Subject is { } s ? new List<NRect> { s } : new List<NRect>());
+        var visible = CoverAnalysis.Visible(image with { Crop = crop }, dest.Width / dest.Height);
+        return focus.Sum(f => f.W / visible.W * dest.Width * (f.H / visible.H * dest.Height));
     }
 
     /// <summary>A picture whose crop was never set shows its faces (or its subject) rather than the middle: the crop is centred on them.</summary>
@@ -191,7 +331,7 @@ public static class CoverPainter
             return;
         }
 
-        CoverText.Line(c.Canvas, c.Design.Tech.ToUpperInvariant(), CoverFonts.Bold("jakarta"), 2.1f * c.U, 1.4f * c.U, width, colour, x, baseline, align, 0.18f);
+        CoverText.Line(c.Canvas, c.Design.Tech.ToUpperInvariant(), CoverFonts.Bold("jakarta"), c.Floor(2.1f * c.U), c.Floor(1.6f * c.U), width, colour, x, baseline, align, 0.18f);
     }
 
     /// <summary>Where the title goes: the zone with the least on it, the text fitted into it, and the veil that keeps it readable.</summary>
@@ -201,6 +341,9 @@ public static class CoverPainter
     {
         var map = c.Images.Importance(hero);
         var aspect = frame.Width / frame.Height;
+
+        // The picture is drawn with the crop its faces and the hole ask for: the zones are judged on that same view.
+        hero = c.Round ? HoleAwareCrop(c, hero, frame) : AutoCrop(hero, 0);
         var zone = zones[0];
         var clear = map is null;
         if (map is not null)
@@ -217,208 +360,6 @@ public static class CoverPainter
         var worst = small is null ? new SKColor(90, 90, 90) : CoverAnalysis.WorstCase(small, area, lightText: CoverAnalysis.Luminance(preferred) > 0.4);
         var (text, veil, alpha) = keepColour ? (preferred, SKColors.Black, CoverAnalysis.VeilFor(worst, preferred)) : CoverAnalysis.ReadableOn(worst, preferred);
         return new TitlePlan(zone, rect, text, veil, (float)alpha, zone.Y + (zone.H / 2) < 0.5, clear);
-    }
-
-    // ---------------- the back ----------------
-
-    public static void Back(PanelContext c, bool light)
-    {
-        var canvas = c.Canvas;
-        var d = c.Design;
-        var u = c.U;
-        var ink = light ? c.PaperInk : c.Ink;
-        var muted = ink.WithAlpha(170);
-        var accent = light ? CoverAnalysis.Mix(c.Accent, c.PaperInk, 0.25) : c.Accent;
-        var m = Math.Max(7f * u, 8f);
-        var x = m;
-        var w = c.W - (2 * m);
-        var y = m + (c.Round ? 0 : 1f * u);
-        var titleFace = c.TitleFace("jakarta");
-        var regular = CoverFonts.Regular("jakarta");
-        var bold = CoverFonts.Bold("jakarta");
-        var wide = c.W > c.H * 1.05f;
-
-        Fill(canvas, new SKRect(x, y, x + (5 * u), y + (0.9f * u)), accent);
-        y += 3.2f * u;
-        var title = CoverText.Fit(d.Title, titleFace, w, 15 * u, 2, 6.4f * u, 3.4f * u, 0, 1.12f);
-        CoverText.Draw(canvas, title, titleFace, ink, x, y, w, TextAlign.Left);
-        y += title.Height + (1.6f * u);
-        if (!string.IsNullOrWhiteSpace(d.Subtitle))
-        {
-            CoverText.Line(canvas, d.Subtitle, regular, 3.1f * u, 2.2f * u, w, muted, x, y + (2.6f * u), TextAlign.Left);
-            y += 5.6f * u;
-        }
-
-        // The bottom block first, so the middle knows how much room it has.
-        var credits = d.Credits.Where(s => !string.IsNullOrWhiteSpace(s)).Take(c.H > 150 ? 6 : 4).ToList();
-        var creditSize = 2.05f * u;
-        var bottom = c.H - m;
-        var meta = string.Join("  ·  ", new[] { d.Duration, d.Tech.Length > 0 ? d.Tech : null }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (meta.Length > 0)
-        {
-            CoverText.Line(canvas, meta.ToUpperInvariant(), bold, 2.1f * u, 1.5f * u, w, ink.WithAlpha(210), x, bottom, TextAlign.Left, 0.14f);
-            bottom -= 4.4f * u;
-        }
-
-        if (credits.Count > 0)
-        {
-            var header = c.Text("covers.back.music");
-            var lineH = creditSize * 1.38f;
-            var used = 0f;
-            var block = new List<string>();
-            foreach (var cr in credits)
-            {
-                block.Add(cr);
-            }
-
-            using var font = CoverText.Font(regular, creditSize);
-            var wrapped = new List<string>();
-            foreach (var cr in block)
-            {
-                var words = cr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                var line = string.Empty;
-                foreach (var word in words)
-                {
-                    var next = line.Length == 0 ? word : line + " " + word;
-                    if (line.Length > 0 && font.MeasureText(next) > w)
-                    {
-                        wrapped.Add(line);
-                        line = word;
-                    }
-                    else
-                    {
-                        line = next;
-                    }
-                }
-
-                if (line.Length > 0)
-                {
-                    wrapped.Add(line);
-                }
-            }
-
-            var maxLines = (int)Math.Min(wrapped.Count, 7);
-            used = (maxLines * lineH) + (3.2f * u);
-            var top = bottom - used;
-            CoverText.Line(canvas, header.ToUpperInvariant(), bold, 1.9f * u, 1.4f * u, w, accent, x, top + (1.8f * u), TextAlign.Left, 0.18f);
-            var by = top + (1.8f * u) + (creditSize * 1.5f);
-            using var paint = new SKPaint { Color = muted, IsAntialias = true };
-            for (var i = 0; i < maxLines; i++)
-            {
-                canvas.DrawText(wrapped[i], x, by, SKTextAlign.Left, font, paint);
-                by += lineH;
-            }
-
-            bottom = top - (2.2f * u);
-        }
-
-        // Synopsis.
-        var synopsisSize = (wide ? 3.2f : 3.35f) * u;
-        if (!string.IsNullOrWhiteSpace(d.Synopsis))
-        {
-            var room = Math.Min(bottom - y, c.H * (wide ? 0.34f : 0.27f));
-            var used = CoverText.Paragraph(canvas, d.Synopsis, regular, synopsisSize, x, y, w, room, ink.WithAlpha(235), 1.45f);
-            y += used + (4f * u);
-        }
-
-        var space = bottom - y;
-        if (d.BackMode == "grid")
-        {
-            Grid(c, x, y, w, space);
-        }
-        else if (d.BackMode == "chapters" && d.Chapters.Count > 0)
-        {
-            Chapters(c, x, y, w, space, ink, muted, accent);
-        }
-    }
-
-    private static void Grid(PanelContext c, float x, float y, float w, float h)
-    {
-        var images = new List<CoverImage>();
-        if (c.Design.Hero is { } hero)
-        {
-            images.Add(hero);
-        }
-
-        images.AddRange(c.Design.Images);
-        if (images.Count == 0 || h < 12 * c.U)
-        {
-            return;
-        }
-
-        var cols = w > 100 ? 3 : 3;
-        var gap = 1.4f * c.U;
-        var cell = (w - (gap * (cols - 1))) / cols;
-        var cellH = cell * 0.66f;
-        var rows = (int)Math.Max(1, Math.Min(3, Math.Floor((h + gap) / (cellH + gap))));
-        var n = Math.Min(images.Count, rows * cols);
-        for (var i = 0; i < n; i++)
-        {
-            var r = i / cols;
-            var col = i % cols;
-            var rect = new SKRect(x + (col * (cell + gap)), y + (r * (cellH + gap)), x + (col * (cell + gap)) + cell, y + (r * (cellH + gap)) + cellH);
-            c.Canvas.Save();
-            c.Canvas.ClipRect(rect);
-            Picture(c, images[(i + 1) % images.Count], rect, warnAs: null);
-            c.Canvas.Restore();
-        }
-    }
-
-    private static void Chapters(PanelContext c, float x, float y, float w, float h, SKColor ink, SKColor muted, SKColor accent)
-    {
-        var chapters = c.Design.Chapters;
-        var u = c.U;
-        var bold = CoverFonts.Bold("jakarta");
-        var regular = CoverFonts.Regular("jakarta");
-        var headerH = 5f * u;
-        if (h < headerH + (4 * u))
-        {
-            return;
-        }
-
-        CoverText.Line(c.Canvas, c.Text("covers.back.chapters").ToUpperInvariant(), bold, 1.9f * u, 1.4f * u, w, accent, x, y + (1.8f * u), TextAlign.Left, 0.18f);
-        y += headerH;
-        h -= headerH;
-        var size = 2.55f * u;
-        var line = size * 1.62f;
-        var perColumn = (int)Math.Floor(h / line);
-        if (perColumn < 2)
-        {
-            return;
-        }
-
-        var columns = chapters.Count > perColumn ? 2 : 1;
-        if (columns == 2 && chapters.Count > perColumn * 2)
-        {
-            size *= 0.86f;
-            line = size * 1.5f;
-            perColumn = (int)Math.Floor(h / line);
-        }
-
-        var shown = Math.Min(chapters.Count, perColumn * columns);
-        var gap = 5f * u;
-        var colW = (w - (gap * (columns - 1))) / columns;
-        using var font = CoverText.Font(regular, size);
-        using var numFont = CoverText.Font(bold, size);
-        using var inkPaint = new SKPaint { Color = ink.WithAlpha(235), IsAntialias = true };
-        using var mutedPaint = new SKPaint { Color = muted, IsAntialias = true };
-        using var accentPaint = new SKPaint { Color = accent, IsAntialias = true };
-        using var rule = new SKPaint { Color = ink.WithAlpha(40), StrokeWidth = 0.12f };
-        for (var i = 0; i < shown; i++)
-        {
-            var col = i / perColumn;
-            var row = i % perColumn;
-            var cx = x + (col * (colW + gap));
-            var by = y + (row * line) + size;
-            var number = (i + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
-            c.Canvas.DrawText(number, cx, by, SKTextAlign.Left, numFont, accentPaint);
-            var timeW = font.MeasureText(chapters[i].Time);
-            var titleW = colW - (size * 2.4f) - timeW - (size * 0.8f);
-            var t = CoverText.Ellipsize(font, chapters[i].Title, titleW, 0);
-            c.Canvas.DrawText(t, cx + (size * 2.4f), by, SKTextAlign.Left, font, inkPaint);
-            c.Canvas.DrawText(chapters[i].Time, cx + colW, by, SKTextAlign.Right, font, mutedPaint);
-            c.Canvas.DrawLine(cx, by + (size * 0.45f), cx + colW, by + (size * 0.45f), rule);
-        }
     }
 
     // ---------------- the spine ----------------
@@ -440,7 +381,7 @@ public static class CoverPainter
         canvas.Translate((w / 2) - (size * 0.34f), pad + 10f);
         canvas.RotateDegrees(90);
         var title = CoverText.Prepare(d.Title, false);
-        CoverText.Line(canvas, title, face, size, size * 0.5f, avail * (w > 9 ? 0.72f : 1f), ink, 0, 0, TextAlign.Left);
+        CoverText.Line(canvas, title, face, size, Math.Min(size, Math.Max(size * 0.5f, PanelContext.MinPrintMm)), avail * (w > 9 ? 0.72f : 1f), ink, 0, 0, TextAlign.Left);
         canvas.Restore();
         if (w > 9 && !string.IsNullOrWhiteSpace(d.Duration))
         {
@@ -451,7 +392,7 @@ public static class CoverPainter
             canvas.Save();
             canvas.Translate((w / 2) - (small * 0.34f), h - pad - tw);
             canvas.RotateDegrees(90);
-            CoverText.Line(canvas, text, CoverFonts.Bold("jakarta"), small, 1.6f, tw, ink.WithAlpha(190), 0, 0, TextAlign.Left, 0.12f);
+            CoverText.Line(canvas, text, CoverFonts.Bold("jakarta"), small, Math.Min(small, PanelContext.MinPrintMm), tw, ink.WithAlpha(210), 0, 0, TextAlign.Left, 0.12f);
             canvas.Restore();
         }
     }
