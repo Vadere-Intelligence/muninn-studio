@@ -113,7 +113,8 @@ public static class AutoMontage
         var deviceClocks = request.DeviceClocks ?? DeviceClockSet.Load(mediaDir);
         if (deviceClocks.All.Count > 0)
         {
-            items = items.Select(i => i with { CapturedAt = deviceClocks.Correct(MediaMetadata.ReadDevice(i.Path).Key, i.CapturedAt) }).ToList();
+            // the key the library recorded for each staged file comes first: a copied or hard-linked file has lost the folder it came from
+            items = items.Select(i => i with { CapturedAt = deviceClocks.Correct(deviceClocks.KeyOf(i.Path, f => MediaMetadata.ReadDevice(f).Key), i.CapturedAt) }).ToList();
         }
 
         var unusable = skipped.OfType<SkippedMedia>().ToList();
@@ -214,7 +215,7 @@ public static class AutoMontage
         project = AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
         if (deviceClocks.All.Count > 0)
         {
-            project = project with { Devices = deviceClocks.All.ToList() };
+            project = project with { Devices = deviceClocks.All.ToList(), DeviceFiles = deviceClocks.Files.ToList() };
         }
 
         if (FilmThemes.Find(request.Theme) is { } theme)

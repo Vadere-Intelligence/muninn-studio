@@ -146,10 +146,21 @@ public static class HighlightScorer
             return Math.Min(Math.Max(s.Duration, 0) / 3, 1);
         }
 
+        return BestFrame(s, double.NegativeInfinity, double.PositiveInfinity) ?? Math.Round(Math.Clamp(s.Samples[0].T, 0, Math.Max(0, s.Duration - 0.1)), 2);
+    }
+
+    /// <summary>The best still between <paramref name="from"/> and <paramref name="to"/> seconds (the part of the video a film uses), or null when no sample falls inside.</summary>
+    public static double? BestFrame(HighlightSignals s, double from, double to)
+    {
         var best = double.MinValue;
-        var at = s.Samples[0].T;
+        double? at = null;
         foreach (var f in s.Samples)
         {
+            if (f.T < from || f.T > to)
+            {
+                continue;
+            }
+
             var i = Math.Clamp((int)f.T, 0, Math.Max(0, s.Seconds - 1));
             var still = (0.35 * f.Sharp) + (0.15 * f.Exposure) + ((s.HasAesthetic ? 0.25 : 0) * f.Aesthetic) + ((s.HasFaces ? 0.25 : 0) * f.Face);
             var weight = 0.35 + 0.15 + (s.HasAesthetic ? 0.25 : 0) + (s.HasFaces ? 0.25 : 0);
@@ -166,6 +177,6 @@ public static class HighlightScorer
             }
         }
 
-        return Math.Round(Math.Clamp(at, 0, Math.Max(0, s.Duration - 0.1)), 2);
+        return at is { } t ? Math.Round(Math.Clamp(t, 0, Math.Max(0, s.Duration - 0.1)), 2) : null;
     }
 }

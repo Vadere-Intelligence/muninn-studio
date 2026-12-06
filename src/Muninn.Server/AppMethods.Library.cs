@@ -399,7 +399,7 @@ public sealed partial class AppMethods
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
         var folder = Stage(Path.Combine(root, Slug(name)), rows);
-        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows);
+        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows, ctx.Cancellation);
         return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name, devices = deviceCount, aligned });
     }
 
@@ -429,17 +429,36 @@ public sealed partial class AppMethods
         }
 
         Directory.CreateDirectory(folder);
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var n = 0;
-        foreach (var row in rows)
+        var byId = rows.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var (id, linkName) in StagedNames(rows))
         {
-            var file = Path.GetFileName(row.Path);
-            var linkName = used.Add(file) ? file : $"{++n:D3}-{file}";
-            used.Add(linkName);
-            LinkOrCopy(row.Path, Path.Combine(folder, linkName));
+            LinkOrCopy(byId[id].Path, Path.Combine(folder, linkName));
         }
 
         return folder;
+    }
+
+    /// <summary>The name each row gets inside a staging folder (a second file of the same name gets a number in front), by row id.</summary>
+    internal static List<(long Id, string Name)> StagedNames(IReadOnlyList<LibraryRow> rows)
+    {
+        var names = new List<(long Id, string Name)>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<long>();
+        var n = 0;
+        foreach (var row in rows)
+        {
+            if (!seen.Add(row.Id))
+            {
+                continue;
+            }
+
+            var file = Path.GetFileName(row.Path);
+            var linkName = used.Add(file) ? file : $"{++n:D3}-{file}";
+            used.Add(linkName);
+            names.Add((row.Id, linkName));
+        }
+
+        return names;
     }
 
     internal static void LinkOrCopy(string source, string link)

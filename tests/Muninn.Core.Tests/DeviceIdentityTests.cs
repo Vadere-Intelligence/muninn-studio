@@ -145,6 +145,54 @@ public sealed class DeviceClockTests : IDisposable
     }
 
     [Fact]
+    public void TwoStretchesOfOneDevicePickTheClockByCaptureTime()
+    {
+        var morning = Noon.AddHours(-4).ToUnixTimeSeconds();
+        var set = new DeviceClockSet(new[]
+        {
+            new DeviceClock("a", "A", 3600, 0, 0, false, "auto", morning - 3600, morning + 3600),
+            new DeviceClock("a", "A", 0, 0, 0, false, "manual", Noon.ToUnixTimeSeconds() - 600, Noon.ToUnixTimeSeconds() + 600),
+        });
+        Assert.Equal(Noon.AddHours(-3), set.Correct("a", Noon.AddHours(-4)));
+        Assert.Equal(Noon, set.Correct("a", Noon));
+        // outside both stretches: no correction
+        Assert.Equal(Noon.AddDays(3), set.Correct("a", Noon.AddDays(3)));
+        // a clock without bounds (an older project) covers everything
+        Assert.Equal(Noon.AddDays(3).AddHours(1), new DeviceClockSet(new[] { new DeviceClock("a", "A", 3600) }).Correct("a", Noon.AddDays(3)));
+    }
+
+    [Fact]
+    public void TheSidecarNamesTheDeviceOfEachStagedFileAndAnOlderOneStillReads()
+    {
+        var bounded = new DeviceClock("a", "A", 3600, 0, 0, false, "auto", 100, 200);
+        DeviceClockSet.Save(_dir, new[] { bounded, new DeviceClock("b", "B") }, new Dictionary<string, string> { ["IMG_1.jpg"] = "a", ["../evil.jpg"] = "b" });
+        var back = DeviceClockSet.Load(_dir);
+        Assert.Equal("a", back.KeyOf(Path.Combine(_dir, "IMG_1.jpg")));
+        Assert.Null(back.KeyOf(Path.Combine(_dir, "other.jpg")));
+        Assert.Equal("read", back.KeyOf(Path.Combine(_dir, "other.jpg"), _ => "read"));
+        Assert.Single(back.Files);
+        Assert.Equal((100L, 200L), (back.Find("a")!.FromUnix!.Value, back.Find("a")!.ToUnix!.Value));
+        File.WriteAllText(Path.Combine(_dir, DeviceClockSet.SidecarName), """[{ "key": "a", "name": "A", "offsetSeconds": 60 }]""");
+        var old = DeviceClockSet.Load(_dir);
+        Assert.Equal(60, old.Find("a")!.OffsetSeconds);
+        Assert.Empty(old.Files);
+    }
+
+    [Fact]
+    public void AnAbsurdClockIsIgnoredInsteadOfThrowing()
+    {
+        // a hand-edited project or sidecar: an offset of millennia, a NaN drift
+        var huge = new DeviceClock("a", "A", long.MaxValue / 4);
+        Assert.Equal(Noon, huge.Correct(Noon));
+        var nan = new DeviceClock("a", "A", 60, double.NaN, 0);
+        Assert.Equal(Noon.AddSeconds(60), nan.Correct(Noon));
+        var wild = new DeviceClock("a", "A", 0, 1e12, 0);
+        Assert.Equal(DeviceClock.MaxDriftSecondsPerDay, wild.Sanitized().DriftSecondsPerDay);
+        var project = Muninn.Core.Model.ProjectSanitizer.Sanitize(new Muninn.Core.Model.Project { Devices = { huge, nan } });
+        Assert.All(project.Devices, d => Assert.True(Math.Abs(d.OffsetSeconds) <= DeviceClock.MaxOffsetSeconds && double.IsFinite(d.DriftSecondsPerDay)));
+    }
+
+    [Fact]
     public void TheClocksTravelInsideTheProjectFile()
     {
         var project = new Muninn.Core.Model.Project { Devices = { new DeviceClock("a", "A", 5400, 0, 0, false, "auto") } };

@@ -326,7 +326,7 @@ public sealed partial class AppMethods
     private async Task<DateTimeOffset?> CapturedAsync(string path, CancellationToken ct, DeviceClockSet? clocks = null)
     {
         var raw = await CapturedRawAsync(path, ct).ConfigureAwait(false);
-        return clocks is { All.Count: > 0 } && raw is not null ? clocks.Correct(Muninn.Analysis.Pipeline.MediaMetadata.ReadDevice(path).Key, raw) : raw;
+        return clocks is { All.Count: > 0 } && raw is not null ? clocks.Correct(clocks.KeyOf(path, f => Muninn.Analysis.Pipeline.MediaMetadata.ReadDevice(f).Key), raw) : raw;
     }
 
     private async Task<DateTimeOffset?> CapturedRawAsync(string path, CancellationToken ct)
@@ -355,9 +355,10 @@ public sealed partial class AppMethods
         var items = new List<object>();
         // capture dates of thousands of left-out photos: read on several threads (each one is a small EXIF read)
         var captured = new DateTimeOffset?[film.Excluded.Count];
+        var deviceClocks = new DeviceClockSet(p.Project.Devices, p.Project.DeviceFiles);
         await Parallel.ForEachAsync(Enumerable.Range(0, film.Excluded.Count), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ctx.Cancellation }, async (i, token) =>
         {
-            captured[i] = await CapturedAsync(film.Excluded[i].Source, token, new DeviceClockSet(p.Project.Devices)).ConfigureAwait(false);
+            captured[i] = await CapturedAsync(film.Excluded[i].Source, token, deviceClocks).ConfigureAwait(false);
         }).ConfigureAwait(false);
         var keptByName = kept.GroupBy(k => Path.GetFileName(k)).ToDictionary(g => g.Key, g => g.First());
         var excludedByName = film.Excluded.GroupBy(x => Path.GetFileName(x.Source)).ToDictionary(g => g.Key, g => g.First().Source);
@@ -395,6 +396,7 @@ public sealed partial class AppMethods
         var added = new List<(MediaItem Media, Clip Clip)>();
         var ids = film.Tracks.Visual.Select(c => c.Id).ToList();
         var fresh = p.Sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)).ToList();
+        var deviceClocks = new DeviceClockSet(p.Project.Devices, p.Project.DeviceFiles);
         foreach (var source in fresh)
         {
             RequireFile(source);
@@ -416,7 +418,7 @@ public sealed partial class AppMethods
             if (p.Project.Devices.Count > 0)
             {
                 // a photo from one of the film's phones is dated by that phone's corrected clock, like the ones already in the film
-                media = media with { CapturedAt = new DeviceClockSet(p.Project.Devices).Correct(Muninn.Analysis.Pipeline.MediaMetadata.ReadDevice(source).Key, media.CapturedAt) };
+                media = media with { CapturedAt = deviceClocks.Correct(deviceClocks.KeyOf(source, f => Muninn.Analysis.Pipeline.MediaMetadata.ReadDevice(f).Key), media.CapturedAt) };
             }
 
             if (media.Motion is not null && MotionModes.Normalize(film.MotionPhotos) != MotionModes.Still)
@@ -436,7 +438,7 @@ public sealed partial class AppMethods
         {
             foreach (var clip in film.Tracks.Visual)
             {
-                existing[clip.Source] = await CapturedAsync(clip.Source, ctx.Cancellation, new DeviceClockSet(p.Project.Devices)).ConfigureAwait(false);
+                existing[clip.Source] = await CapturedAsync(clip.Source, ctx.Cancellation, deviceClocks).ConfigureAwait(false);
             }
         }
 

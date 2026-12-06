@@ -872,6 +872,9 @@ public sealed record Project
     /// </summary>
     public List<Muninn.Core.Media.DeviceClock> Devices { get; init; } = new();
 
+    /// <summary>The device the library recorded for each staged file of the film (see <see cref="Muninn.Core.Media.DeviceFile"/>). Empty: read from the files.</summary>
+    public List<Muninn.Core.Media.DeviceFile> DeviceFiles { get; init; } = new();
+
     /// <summary>Reads a project file (see <see cref="ProjectStore"/>: relative paths resolved, absurd values brought into range).</summary>
     public static Project Load(string path)
     {

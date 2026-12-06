@@ -114,8 +114,8 @@ public sealed class PhotobookTests : IDisposable
         Assert.Equal((210, 210), (BookFormats.Find("square-21").WidthMm, BookFormats.Find("square-21").HeightMm));
         var cd = BookFormats.Find("booklet-cd");
         Assert.Equal((120, 120, BookFamily.Booklet), (cd.WidthMm, cd.HeightMm, cd.Family));
-        Assert.Equal((129, 183), (BookFormats.Find("booklet-dvd").WidthMm, BookFormats.Find("booklet-dvd").HeightMm));
-        Assert.Equal((130, 148), (BookFormats.Find("booklet-bluray").WidthMm, BookFormats.Find("booklet-bluray").HeightMm));
+        Assert.Equal((120.0, 180.0), (BookFormats.Find("booklet-dvd").WidthMm, BookFormats.Find("booklet-dvd").HeightMm));
+        Assert.Equal((117.5, 145.3), (BookFormats.Find("booklet-bluray").WidthMm, BookFormats.Find("booklet-bluray").HeightMm));
         Assert.Throws<ArgumentException>(() => BookFormats.Find("a0"));
         // type is bigger relative to the page in a booklet
         Assert.True(BookFormats.TypeScale(cd) >= 1);
@@ -143,6 +143,27 @@ public sealed class PhotobookTests : IDisposable
         var r = SafeCrop.Compute(1.0, 16.0 / 9.0, new[] { face }, null, null);
         Assert.False(r.CutsFace);
         Assert.True(r.Crop.Y <= face.Y - (0.3 * face.H));
+    }
+
+    [Fact]
+    public void ACloseUpFaceThatFitsWithoutItsPaddingIsKeptWhole()
+    {
+        // a 2:3 portrait with a close-up face low in the frame, cropped to a 3:2 landscape slot: the window is 0.444 high, the padded face 0.61,
+        // the bare face 0.40. Before, the window fell back to the default position and kept under a third of the face.
+        var face = new BoxN(0.3, 0.55, 0.4, 0.4);
+        var r = SafeCrop.Compute(2.0 / 3.0, 1.5, new[] { face }, null, null);
+        Assert.False(r.CutsFace);
+        Assert.True(SafeCrop.Overlap(r.Crop, face) > 0.999);
+    }
+
+    [Fact]
+    public void AFaceBiggerThanTheWindowGetsTheWindowCentredOnIt()
+    {
+        var face = new BoxN(0.3, 0.3, 0.4, 0.6);
+        var r = SafeCrop.Compute(2.0 / 3.0, 1.5, new[] { face }, null, null);
+        Assert.True(r.CutsFace);
+        var centre = r.Crop.Y + (r.Crop.H / 2);
+        Assert.Equal(face.Y + (face.H / 2), centre, 3);
     }
 
     [Fact]

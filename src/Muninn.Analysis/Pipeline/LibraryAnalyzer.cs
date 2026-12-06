@@ -395,7 +395,7 @@ public sealed class LibraryAnalyzer : IDisposable
         var keys = new string[list.Count];
         System.Threading.Tasks.Parallel.For(0, list.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, _options.Parallelism), CancellationToken = CancellationToken }, i =>
         {
-            keys[i] = MediaMetadata.ReadDevice(list[i].Path).Key;
+            keys[i] = clocks.KeyOf(list[i].Path, f => MediaMetadata.ReadDevice(f).Key);
         });
         for (var i = 0; i < list.Count; i++)
         {

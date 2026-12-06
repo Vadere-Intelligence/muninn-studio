@@ -112,8 +112,9 @@ public static class MediaMetadata
 
             return PhotoDevice(ImageMetadataReader.ReadMetadata(path)) ?? Muninn.Core.Media.DeviceIdentity.FromFolder(path);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or ImageProcessingException or InvalidOperationException or System.ComponentModel.Win32Exception or KeyNotFoundException or JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ImageProcessingException or InvalidOperationException or System.ComponentModel.Win32Exception or KeyNotFoundException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
+            // an unreadable file (no permission, damaged) is never a reason to fail: its folder stands for its device
             return Muninn.Core.Media.DeviceIdentity.FromFolder(path);
         }
     }

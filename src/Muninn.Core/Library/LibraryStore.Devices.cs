@@ -40,7 +40,7 @@ public sealed partial class LibraryStore
     }
 
     /// <summary>Remembers which device took each item (and what to call it).</summary>
-    public void SetDevices(IEnumerable<(long Id, string Key, string Name)> devices)
+    public void SetDevices(IEnumerable<(long Id, string Key, string? Name)> devices)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -101,15 +101,21 @@ public sealed partial class LibraryStore
 
     /// <summary>
     /// Stores the clocks of the devices for their stretch of time, replacing the ones that overlap it, and brings the corrected capture times up to date.
-    /// A clock of zero is stored too (the hours were looked at). The files are not touched.
+    /// A clock of zero is stored too (the hours were looked at). The files are not touched. With <paramref name="keepManual"/> (the automatic path) a clock
+    /// the person typed is never replaced: a row that overlaps one is left out.
     /// </summary>
-    public void SetDeviceClocks(IEnumerable<DeviceClockRow> rows)
+    public void SetDeviceClocks(IEnumerable<DeviceClockRow> rows, bool keepManual = false)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
         var devices = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
+            if (keepManual && Convert.ToInt64(Scalar(c, "SELECT COUNT(*) FROM device_clock WHERE device=@d AND origin='manual' AND from_ts<=@to AND to_ts>=@from", ("@d", row.Device), ("@from", row.From), ("@to", row.To)), CultureInfo.InvariantCulture) > 0)
+            {
+                continue;
+            }
+
             devices.Add(row.Device);
             Run(c, "DELETE FROM device_clock WHERE device=@d AND from_ts<=@to AND to_ts>=@from", ("@d", row.Device), ("@from", row.From), ("@to", row.To));
             // a clock of zero is kept too: it says «these photos were looked at and their hour is right (or could not be judged)»
@@ -156,7 +162,10 @@ public sealed partial class LibraryStore
             arg);
     }
 
-    /// <summary>The clocks that apply to these items, as the film carries them: one per device (the one that covers most of its items).</summary>
+    /// <summary>
+    /// The clocks that apply to these items, as the film carries them: every stretch of a device that covers at least one of its items (a selection across
+    /// two trips can need two clocks for the same camera), the one that covers most items first.
+    /// </summary>
     public IReadOnlyList<DeviceClockRow> ClocksFor(IEnumerable<long> ids)
     {
         var wanted = DeviceItems(ids, embeddings: false).Where(i => i.Device is not null && i.Taken is not null).ToList();
@@ -164,13 +173,9 @@ public sealed partial class LibraryStore
         var used = new List<DeviceClockRow>();
         foreach (var group in wanted.GroupBy(i => i.Device!))
         {
-            var best = clocks.Where(k => k.Device == group.Key)
+            used.AddRange(clocks.Where(k => k.Device == group.Key)
                 .Select(k => (Clock: k, Hits: group.Count(i => i.Taken >= k.From && i.Taken <= k.To)))
-                .Where(x => x.Hits > 0).OrderByDescending(x => x.Hits).FirstOrDefault();
-            if (best.Clock is not null)
-            {
-                used.Add(best.Clock);
-            }
+                .Where(x => x.Hits > 0).OrderByDescending(x => x.Hits).ThenBy(x => x.Clock.From).Select(x => x.Clock));
         }
 
         return used;

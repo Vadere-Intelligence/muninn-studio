@@ -30,6 +30,15 @@ public sealed partial class AppMethods
     /// <summary>Margin added to the stretch of time a stored clock covers.</summary>
     private static readonly TimeSpan ClockMargin = TimeSpan.FromHours(12);
 
+    /// <summary>A gap longer than this between two photos of a device starts a new stretch: a stored clock covers one trip, not the months in between.</summary>
+    private static readonly TimeSpan ClockRunGap = TimeSpan.FromDays(2);
+
+    /// <summary>
+    /// A selection that spans more than this (a «best of the year» memory) is not lined up on its own when it is staged: one estimate would be stored for
+    /// months of photos nobody selected. The person can still do it in the review dialog.
+    /// </summary>
+    private static readonly TimeSpan MaxAutoAlignSpan = TimeSpan.FromDays(31);
+
     private void RegisterDevices(RpcDispatcher rpc)
     {
         rpc.Register("devices.list", DevicesList);
@@ -59,13 +68,17 @@ public sealed partial class AppMethods
         throw RpcException.Say(-32602, "server.library.chooseSource");
     }
 
-    /// <summary>Reads the device of the items that have none yet (libraries made before devices were recorded) and remembers it.</summary>
+    /// <summary>
+    /// Reads the device of the items that have none yet (libraries made before devices were recorded) and remembers it; then gives the videos of a camera
+    /// the device of its photos (<see cref="VideoDevices"/>) and remembers that too, so the clock of the camera moves its videos as well.
+    /// </summary>
     private static List<DeviceItem> WithDevices(LibraryStore store, IReadOnlyList<DeviceItem> items, CancellationToken ct)
     {
-        var missing = items.Where(i => i.Device is null && File.Exists(i.Path)).ToList();
+        var list = items.ToList();
+        var missing = list.Where(i => i.Device is null && File.Exists(i.Path)).ToList();
         if (missing.Count > 0)
         {
-            var read = new (long Id, string Key, string Name)[missing.Count];
+            var read = new (long Id, string Key, string? Name)[missing.Count];
             Parallel.For(0, missing.Count, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, i =>
             {
                 var d = MediaMetadata.ReadDevice(missing[i].Path);
@@ -73,10 +86,28 @@ public sealed partial class AppMethods
             });
             store.SetDevices(read);
             var byId = read.ToDictionary(r => r.Id, r => r.Key);
-            return items.Select(i => i.Device is null && byId.TryGetValue(i.Id, out var key) ? i with { Device = key } : i).ToList();
+            list = list.Select(i => i.Device is null && byId.TryGetValue(i.Id, out var key) ? i with { Device = key } : i).ToList();
         }
 
-        return items.ToList();
+        var owners = VideoDevices.Owners(list);
+        if (owners.Count > 0)
+        {
+            store.SetDevices(owners.Select(kv => (kv.Key, kv.Value, (string?)null)));
+            list = list.Select(i => owners.TryGetValue(i.Id, out var key) ? i with { Device = key } : i).ToList();
+        }
+
+        return list;
+    }
+
+    /// <summary>A clock sent by the app, checked: an offset beyond twenty years or a drift beyond an hour a day is a damaged value, never a clock.</summary>
+    private static DeviceClockInput Checked(DeviceClockInput c)
+    {
+        if (string.IsNullOrEmpty(c.Key) || Math.Abs(c.OffsetSeconds) > DeviceClock.MaxOffsetSeconds || !double.IsFinite(c.DriftSecondsPerDay) || Math.Abs(c.DriftSecondsPerDay) > DeviceClock.MaxDriftSecondsPerDay)
+        {
+            throw new RpcException(-32602, $"Clock out of range for device '{c.Key}'.");
+        }
+
+        return c;
     }
 
     /// <summary>The devices of the selection that count: with enough photos, named, and with the clock stored for them when there is one.</summary>
@@ -173,7 +204,7 @@ public sealed partial class AppMethods
         var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
         var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation)), ctx.Cancellation);
         var names = store.DeviceNames();
-        var set = new DeviceClockSet((p.Clocks ?? new List<DeviceClockInput>()).Select(c => new DeviceClock(c.Key, names.GetValueOrDefault(c.Key) ?? c.Key, c.OffsetSeconds, c.DriftSecondsPerDay, c.AnchorUnix)));
+        var set = new DeviceClockSet((p.Clocks ?? new List<DeviceClockInput>()).Select(Checked).Select(c => new DeviceClock(c.Key, names.GetValueOrDefault(c.Key) ?? c.Key, c.OffsetSeconds, c.DriftSecondsPerDay, c.AnchorUnix)));
         return Task.FromResult<object?>(new { groups = MomentGroups(items, set, names) });
     }
 
@@ -215,7 +246,7 @@ public sealed partial class AppMethods
         var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation), embeddings: false), ctx.Cancellation);
         var names = store.DeviceNames();
         var rows = new List<DeviceClockRow>();
-        foreach (var c in p.Clocks ?? new List<DeviceClockInput>())
+        foreach (var c in (p.Clocks ?? new List<DeviceClockInput>()).Select(Checked).ToList())
         {
             var times = items.Where(i => i.Device == c.Key && i.Taken is not null).Select(i => i.Taken!.Value).ToList();
             if (times.Count == 0)
@@ -246,15 +277,17 @@ public sealed partial class AppMethods
     /// <summary>
     /// A staged folder of photos from two or more devices carries the clocks of its devices (<see cref="DeviceClockSet.SidecarName"/>), so the film made from it dates
     /// every photo by the corrected clock of the phone that took it. When nobody has looked at those clocks yet they are worked out now (only what the photos prove:
-    /// a device without a reliable match is left as it is), stored in the library and shown in the notice of the library. A folder from one device carries nothing.
-    /// Returns how many devices the folder has and whether the hours were lined up just now.
+    /// a device without a reliable match is left as it is), stored in the library for the stretches of time the selection covers (never over a clock the person
+    /// typed) and shown in the notice of the library; a selection longer than a trip is not lined up on its own. The sidecar also names the device of every
+    /// staged file, because a copy or a hard link (Windows without Developer Mode) has lost the folder the original came from. A folder from one device carries
+    /// nothing. Returns how many devices the folder has and whether the hours were lined up just now.
     /// </summary>
-    private (int Devices, bool Aligned) WriteDeviceClocks(LibraryStore store, string folder, IReadOnlyList<LibraryRow> rows)
+    private (int Devices, bool Aligned) WriteDeviceClocks(LibraryStore store, string folder, IReadOnlyList<LibraryRow> rows, CancellationToken ct)
     {
         try
         {
             var ids = rows.Select(r => r.Id).ToList();
-            var items = WithDevices(store, store.DeviceItems(ids), CancellationToken.None);
+            var items = WithDevices(store, store.DeviceItems(ids), ct);
             var devices = items.Where(i => i.Device is not null).GroupBy(i => i.Device!).Where(g => g.Count() >= MinDeviceItems).Select(g => g.Key).ToList();
             if (devices.Count < 2)
             {
@@ -263,23 +296,49 @@ public sealed partial class AppMethods
 
             var names = store.DeviceNames();
             var aligned = false;
-            if (store.ClocksFor(ids).Count == 0)
+            var times = items.Where(i => i.Taken is not null).Select(i => i.Taken!.Value).ToList();
+            var oneTrip = times.Count > 0 && times.Max() - times.Min() <= (long)MaxAutoAlignSpan.TotalSeconds;
+            if (oneTrip && store.ClocksFor(ids).Count == 0)
             {
                 var align = AlignItems(items, names, null);
                 var rowsToStore = ClockRows(items, align.Devices.Where(d => d.Items >= MinDeviceItems).ToList(), align.Reference);
-                store.SetDeviceClocks(rowsToStore);
+                store.SetDeviceClocks(rowsToStore, keepManual: true);
                 InvalidateMemories();
                 aligned = rowsToStore.Any(r => r.Origin == "auto" && r.OffsetSeconds != 0);
             }
 
             var stored = store.ClocksFor(ids);
-            var list = devices.Select(key => stored.FirstOrDefault(c => c.Device == key) is { } c
-                ? new DeviceClock(key, c.Name, c.OffsetSeconds, c.DriftSecondsPerDay, c.Anchor, c.Reference, c.Origin)
-                : new DeviceClock(key, names.GetValueOrDefault(key) ?? key, 0, 0, 0, false, "none")).ToList();
-            DeviceClockSet.Save(folder, list);
+            var list = new List<DeviceClock>();
+            foreach (var key in devices)
+            {
+                var mine = stored.Where(c => c.Device == key).ToList();
+                if (mine.Count == 0)
+                {
+                    list.Add(new DeviceClock(key, names.GetValueOrDefault(key) ?? key, 0, 0, 0, false, "none"));
+                    continue;
+                }
+
+                list.AddRange(mine.Select(c => new DeviceClock(key, c.Name, c.OffsetSeconds, c.DriftSecondsPerDay, c.Anchor, c.Reference, c.Origin, c.From, c.To)));
+            }
+
+            var keyById = items.Where(i => i.Device is not null).ToDictionary(i => i.Id, i => i.Device!);
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (id, name) in StagedNames(rows))
+            {
+                if (keyById.TryGetValue(id, out var key))
+                {
+                    files[name] = key;
+                }
+            }
+
+            DeviceClockSet.Save(folder, list, files);
             return (devices.Count, aligned);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or AggregateException)
         {
             // the film is made without the clocks, as before: never a reason to fail
             ServerLog.Write("device clocks not written", ex.Message);
@@ -287,23 +346,43 @@ public sealed partial class AppMethods
         }
     }
 
-    /// <summary>The library rows for an estimate: each device's correction for the stretch of time its photos cover (a device nothing proved is stored as <c>none</c>).</summary>
+    /// <summary>
+    /// The library rows for an estimate: each device's correction for the stretches of time its photos cover, one row per run of photos without a gap of
+    /// more than <see cref="ClockRunGap"/> (a device nothing proved is stored as <c>none</c>).
+    /// </summary>
     private static List<DeviceClockRow> ClockRows(IReadOnlyList<DeviceItem> items, IReadOnlyList<DeviceAlignment> devices, string? reference)
     {
         var rows = new List<DeviceClockRow>();
-        var margin = (long)ClockMargin.TotalSeconds;
         foreach (var d in devices)
         {
-            var times = items.Where(i => i.Device == d.Key && i.Taken is not null).Select(i => i.Taken!.Value).ToList();
-            if (times.Count == 0)
-            {
-                continue;
-            }
-
             var found = d.Status == "aligned";
-            rows.Add(new DeviceClockRow(d.Key, d.Name, times.Min() - margin, times.Max() + margin, found ? d.OffsetSeconds : 0, found ? d.DriftSecondsPerDay : 0, found ? d.AnchorUnix : 0, d.Key == reference, found || d.Status == "reference" ? "auto" : "none"));
+            foreach (var (from, to) in Runs(items.Where(i => i.Device == d.Key && i.Taken is not null).Select(i => i.Taken!.Value)))
+            {
+                rows.Add(new DeviceClockRow(d.Key, d.Name, from, to, found ? d.OffsetSeconds : 0, found ? d.DriftSecondsPerDay : 0, found ? d.AnchorUnix : 0, d.Key == reference, found || d.Status == "reference" ? "auto" : "none"));
+            }
         }
 
         return rows;
+    }
+
+    /// <summary>The stretches a set of capture times falls in (runs split at gaps over <see cref="ClockRunGap"/>), each widened by <see cref="ClockMargin"/>.</summary>
+    internal static List<(long From, long To)> Runs(IEnumerable<long> times)
+    {
+        var sorted = times.OrderBy(t => t).ToList();
+        var runs = new List<(long From, long To)>();
+        var margin = (long)ClockMargin.TotalSeconds;
+        var gap = (long)ClockRunGap.TotalSeconds;
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var start = sorted[i];
+            while (i + 1 < sorted.Count && sorted[i + 1] - sorted[i] <= gap)
+            {
+                i++;
+            }
+
+            runs.Add((start - margin, sorted[i] + margin));
+        }
+
+        return runs;
     }
 }

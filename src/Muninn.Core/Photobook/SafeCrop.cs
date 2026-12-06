@@ -70,21 +70,9 @@ public static class SafeCrop
             {
                 keep = trial;
             }
-            else if (ReferenceEquals(tier, essential) && padded.Count > 1)
+            else if (ReferenceEquals(tier, essential))
             {
-                // The faces do not all fit: keep the biggest ones that do (people close to the camera count most).
-                var ordered = padded.OrderByDescending(b => b.W * b.H).ToList();
-                var chosen = new List<BoxN>();
-                foreach (var b in ordered)
-                {
-                    var t = chosen.Append(b).ToList();
-                    if (t.Max(End) - t.Min(Start) <= length + 1e-9)
-                    {
-                        chosen = t;
-                    }
-                }
-
-                keep = chosen;
+                keep = FitFaces(faces, padded, length, Start, End);
             }
         }
 
@@ -106,6 +94,59 @@ public static class SafeCrop
         var cutsFace = faces.Any(f => Cuts(crop, f));
         var cutsSubject = subject is not null && Cuts(crop, subject) && Overlap(crop, subject) < 0.8;
         return new CropResult(crop, cutsFace, cutsSubject);
+    }
+
+    /// <summary>
+    /// The faces to keep when their padded boxes do not all fit the window, best first: every face without its padding (a little hair is better than a
+    /// cut face), the biggest padded faces that fit, the biggest bare faces that fit, and at last the biggest face alone, so the window is at least
+    /// centred on it.
+    /// </summary>
+    private static List<BoxN> FitFaces(IReadOnlyList<BoxN> faces, List<BoxN> padded, double length, Func<BoxN, double> start, Func<BoxN, double> end)
+    {
+        bool Fits(List<BoxN> boxes)
+        {
+            return boxes.Max(end) - boxes.Min(start) <= length + 1e-9;
+        }
+
+        List<BoxN> Biggest(List<BoxN> boxes)
+        {
+            var chosen = new List<BoxN>();
+            foreach (var b in boxes.OrderByDescending(b => b.W * b.H))
+            {
+                var t = chosen.Append(b).ToList();
+                if (Fits(t))
+                {
+                    chosen = t;
+                }
+            }
+
+            return chosen;
+        }
+
+        var bare = faces.ToList();
+        if (bare.Count == 0)
+        {
+            return new List<BoxN>();
+        }
+
+        if (Fits(bare))
+        {
+            return bare;
+        }
+
+        var paddedFit = Biggest(padded);
+        if (paddedFit.Count > 0)
+        {
+            return paddedFit;
+        }
+
+        var bareFit = Biggest(bare);
+        if (bareFit.Count > 0)
+        {
+            return bareFit;
+        }
+
+        return new List<BoxN> { bare.OrderByDescending(b => b.W * b.H).First() };
     }
 
     /// <summary>The box is partly inside the crop and partly out of it.</summary>

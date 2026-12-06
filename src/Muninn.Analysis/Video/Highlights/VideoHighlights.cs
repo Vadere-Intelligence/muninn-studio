@@ -102,6 +102,30 @@ public static class VideoHighlights
     {
         return HighlightScorer.BestFrame(Signals(path, aiCache, null, ct).Signals);
     }
+
+    /// <summary>The measures of a video when they are already cached; null otherwise (nothing is decoded).</summary>
+    public static HighlightSignals? CachedSignals(string path, string? aiCache)
+    {
+        var dir = aiCache ?? AnalysisCache.DefaultDirectory();
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        var index = new FileHashIndex(dir);
+        var hash = index.GetOrCompute(path, AnalysisCache.HashFile);
+        index.Save();
+        return new HighlightCache(dir).TryGet(hash);
+    }
+
+    /// <summary>
+    /// The best still inside a part of a video (seconds <paramref name="from"/> to <paramref name="to"/>), from the cached measures only: null when the video
+    /// was never measured or no measure falls inside. A full analysis is minutes for a long video and would mostly pick a moment outside the part used.
+    /// </summary>
+    public static double? CachedBestFrame(string path, string? aiCache, double from, double to)
+    {
+        return CachedSignals(path, aiCache) is { } signals ? HighlightScorer.BestFrame(signals, from, to) : null;
+    }
 }
 
 /// <summary>One JSON file per video (by content hash) next to the other analyses.</summary>

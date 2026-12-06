@@ -323,13 +323,16 @@ public sealed partial class AppMethods
         return images.Select(i => videoStills.TryGetValue(i.Path, out var at) ? i with { VideoAt = at } : i).ToList();
     }
 
-    /// <summary>The best still of the part of a video the film uses, as seconds into the source: the highlights analysis' choice when it falls inside the used part, otherwise null (the callers then sample frames themselves).</summary>
+    /// <summary>
+    /// The best still of the part of a video the film uses, as seconds into the source: the best measured moment inside that part when the highlights
+    /// measures are already cached, otherwise null (the callers then sample a few frames, which is quick). No video is analysed here.
+    /// </summary>
     private double? BestMomentOf(Clip clip, CancellationToken ct)
     {
         try
         {
-            var at = Muninn.Analysis.Video.Highlights.VideoHighlights.BestFrame(clip.Source, _aiCache, ct);
-            return at >= clip.In && at <= clip.In + clip.Duration ? at : null;
+            ct.ThrowIfCancellationRequested();
+            return Muninn.Analysis.Video.Highlights.VideoHighlights.CachedBestFrame(clip.Source, _aiCache, clip.In, clip.In + clip.Duration);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
