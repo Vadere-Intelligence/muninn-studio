@@ -74,6 +74,16 @@
     ],
     "electron/platformPaths.ts": [
       "Application Support"
+    ],
+    "shared/models.ts": [
+      "MIT (YuNet), Apache-2.0 (SFace)",
+      "MIT (OpenAI CLIP)",
+      "Apache-2.0 (Meta SAM 2)",
+      "MIT (Microsoft Florence-2)",
+      "CreativeML OpenRAIL-M",
+      "MIT (OpenAI CLIP), Apache-2.0 (LAION aesthetic predictor)",
+      "MIT (Beat This)",
+      "BSD-3-Clause (ONNX model zoo, fast neural style)"
     ]
   }
 }
