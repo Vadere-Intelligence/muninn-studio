@@ -1,0 +1,577 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Muninn.Core.Covers;
+using Muninn.Core.Localization;
+using Muninn.Core.Model;
+using SkiaSharp;
+
+namespace Muninn.Core.Tests;
+
+/// <summary>A folder of synthetic pictures for the cover tests (gradients with a few shapes, so they have detail and colour).</summary>
+public sealed class CoverPictures : IDisposable
+{
+    public string Dir { get; } = Path.Combine(Path.GetTempPath(), "muninn-covers-" + Guid.NewGuid().ToString("N"));
+
+    public CoverPictures()
+    {
+        Directory.CreateDirectory(Dir);
+    }
+
+    public string Make(string name, int w, int h, SKColor top, SKColor bottom, int shapes = 12)
+    {
+        var path = Path.Combine(Dir, name);
+        using var bitmap = new SKBitmap(w, h);
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            using var paint = new SKPaint { Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, h), new[] { top, bottom }, SKShaderTileMode.Clamp) };
+            canvas.DrawRect(0, 0, w, h, paint);
+            var rng = new Random(name.GetHashCode());
+            using var shape = new SKPaint { IsAntialias = true };
+            for (var i = 0; i < shapes; i++)
+            {
+                shape.Color = new SKColor((byte)rng.Next(256), (byte)rng.Next(256), (byte)rng.Next(256), 160);
+                canvas.DrawCircle(rng.Next(w), rng.Next(h), rng.Next(h / 14, h / 5), shape);
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
+        File.WriteAllBytes(path, data.ToArray());
+        return path;
+    }
+
+    public void Dispose()
+    {
+        TestFiles.DeleteDirectory(Dir);
+    }
+}
+
+[Collection("Language")]
+public sealed class CoverFormatTests
+{
+    [Fact]
+    public void BluRayCaseIsAWrapOf148mmWithTheSpineBetweenTwoPanels()
+    {
+        var spec = CoverFormats.Get(CoverFormat.BluRayCase);
+        Assert.Equal(148, spec.TrimH);
+        Assert.Equal((2 * 129) + 11, spec.TrimW, 6);
+        var back = spec.Panel(PanelRole.Back)!.Rect;
+        var spine = spec.Panel(PanelRole.Spine)!.Rect;
+        var front = spec.Panel(PanelRole.Front)!.Rect;
+        Assert.Equal(0, back.X);
+        Assert.Equal(back.Right, spine.X, 6);
+        Assert.Equal(11, spine.W, 6);
+        Assert.Equal(spine.Right, front.X, 6);
+        Assert.Equal(spec.TrimW, front.Right, 6);
+        Assert.Equal(new[] { back.Right, spine.Right }, spec.FoldsX);
+        Assert.Equal(3, spec.BleedMm);
+        Assert.Equal(spec.TrimW + 6, spec.SheetW, 6);
+    }
+
+    [Theory]
+    [InlineData(5, 11)]
+    [InlineData(11, 11)]
+    [InlineData(12.5, 12.5)]
+    [InlineData(14, 14)]
+    [InlineData(20, 14)]
+    public void TheBluRaySpineStaysBetween11And14mm(double asked, double expected)
+    {
+        var spec = CoverFormats.Get(CoverFormat.BluRayCase, new CoverOptions { BluRaySpineMm = asked });
+        Assert.Equal(expected, spec.Panel(PanelRole.Spine)!.Rect.W, 6);
+        Assert.Equal((2 * 129) + expected, spec.TrimW, 6);
+    }
+
+    [Fact]
+    public void DvdCaseIs273By183WithA14mmSpine()
+    {
+        var spec = CoverFormats.Get(CoverFormat.DvdCase);
+        Assert.Equal(273, spec.TrimW, 6);
+        Assert.Equal(183, spec.TrimH);
+        Assert.Equal(14, spec.Panel(PanelRole.Spine)!.Rect.W);
+        Assert.Equal(129.5, spec.FoldsX[0], 6);
+        Assert.Equal(143.5, spec.FoldsX[1], 6);
+    }
+
+    [Fact]
+    public void CdFrontIsASquareOf120mmAndTheTrayCardIs150By118WithTwoSpines()
+    {
+        var front = CoverFormats.Get(CoverFormat.CdFront);
+        Assert.Equal((120, 120), (front.TrimW, front.TrimH));
+        var tray = CoverFormats.Get(CoverFormat.CdBack);
+        Assert.Equal(150, tray.TrimW, 6);
+        Assert.Equal(118, tray.TrimH);
+        var spines = tray.Panels.Where(p => p.Role == PanelRole.Spine).ToList();
+        Assert.Equal(2, spines.Count);
+        Assert.All(spines, s => Assert.Equal(6.5, s.Rect.W));
+        Assert.Equal(137, tray.Panel(PanelRole.Back)!.Rect.W);
+        Assert.Equal(new[] { 6.5, 143.5 }, tray.FoldsX);
+    }
+
+    [Fact]
+    public void DiscGeometryIsConfigurable()
+    {
+        var print = CoverFormats.Get(CoverFormat.DiscPrint);
+        Assert.Equal(118, print.OuterDiameter);
+        Assert.Equal(24, print.InnerDiameter);
+        Assert.Equal(1, print.BleedMm);
+        Assert.Equal(41, CoverFormats.Get(CoverFormat.DiscPrint, new CoverOptions { DiscInnerMm = 41 }).InnerDiameter);
+        var sheet = CoverFormats.Get(CoverFormat.DiscLabelSheet);
+        Assert.Equal((210, 297), (sheet.TrimW, sheet.TrimH));
+        Assert.Equal(2, sheet.Circles.Count);
+        Assert.Equal(116, sheet.OuterDiameter);
+        Assert.Equal(41, sheet.InnerDiameter);
+        Assert.All(sheet.Panels, p => Assert.InRange(p.Rect.Bottom, 0, 297));
+        Assert.True(sheet.Panels[1].Rect.Y >= sheet.Panels[0].Bottom());
+    }
+
+    [Fact]
+    public void TheThumbnailIs1280By720Pixels()
+    {
+        var spec = CoverFormats.Get(CoverFormat.YouTube);
+        Assert.True(spec.IsScreen);
+        Assert.Equal((1280, 720), (spec.TrimW, spec.TrimH));
+        Assert.Equal(2_000_000, CoverFormats.YouTubeMaxBytes);
+    }
+
+    [Fact]
+    public void EveryFormatHasAnIdThatParsesBack()
+    {
+        foreach (var f in CoverFormats.All)
+        {
+            Assert.True(CoverFormats.TryParse(CoverFormats.IdOf(f), out var back));
+            Assert.Equal(f, back);
+        }
+
+        Assert.False(CoverFormats.TryParse("nope", out _));
+    }
+
+    [Fact]
+    public void EveryEmbeddedFontLoads()
+    {
+        foreach (var family in CoverFonts.All)
+        {
+            Assert.NotNull(CoverFonts.Regular(family.Id));
+            Assert.NotNull(CoverFonts.Bold(family.Id));
+            Assert.NotNull(CoverFonts.Italic(family.Id));
+        }
+
+        // Spanish letters are there.
+        using var font = CoverText.Font(CoverFonts.Bold("jakarta"), 10);
+        Assert.True(font.ContainsGlyph('ñ'));
+        Assert.True(font.ContainsGlyph('·'));
+    }
+
+    [Fact]
+    public void TheCatalogueHasTheCoverTextsInBothLanguages()
+    {
+        foreach (var lang in new[] { Loc.English, Loc.Spanish })
+        {
+            foreach (var key in new[] { "covers.back.chapters", "covers.back.music", "covers.warn.lowRes", "covers.format.bluray-case", "covers.style.poster" })
+            {
+                Assert.NotEqual(key, Loc.For(lang, key, ("file", "a"), ("dpi", 1), ("target", 2)));
+            }
+        }
+    }
+}
+
+internal static class PanelExtensions
+{
+    public static double Bottom(this CoverPanel p) => p.Rect.Bottom;
+}
+
+public sealed class CoverAnalysisTests : IDisposable
+{
+    private readonly CoverPictures _pictures = new();
+
+    public void Dispose() => _pictures.Dispose();
+
+    private static CoverImage Info(string path, int w, int h, params NRect[] faces) => new() { Path = path, Width = w, Height = h, Faces = faces.ToList() };
+
+    [Theory]
+    [InlineData(0.05, 0.65)]
+    [InlineData(0.55, 0.05)]
+    public void TheTitleStaysAwayFromFaces(double faceY, double faceH)
+    {
+        var path = _pictures.Make("a.jpg", 1200, 1800, new SKColor(40, 60, 90), new SKColor(120, 90, 60));
+        var face = new NRect(0.3, faceY, 0.4, faceH * 0.5);
+        var image = Info(path, 1200, 1800, face);
+        using var bitmap = CoverImageCache.Decode(path, 300)!;
+        var importance = CoverAnalysis.Importance(bitmap, image);
+        var zones = new[] { new TitleZone("bottom", 0.08, 0.66, 0.84, 0.27), new TitleZone("top", 0.08, 0.05, 0.84, 0.27) };
+        var zone = CoverAnalysis.ChooseZone(zones, importance, image, 0.7).Zone;
+        var visible = CoverAnalysis.Visible(image, 0.7);
+        var inImage = new NRect(visible.X + (zone.X * visible.W), visible.Y + (zone.Y * visible.H), zone.W * visible.W, zone.H * visible.H);
+        Assert.Equal(0, face.Overlap(inImage));
+    }
+
+    [Fact]
+    public void TheTitleAvoidsTheSubjectMaskToo()
+    {
+        var path = _pictures.Make("b.jpg", 1600, 1000, new SKColor(200, 200, 210), new SKColor(90, 120, 90), 3);
+        // A subject in the lower middle, given as a coarse mask.
+        var rows = Enumerable.Range(0, 24).Select(y => y >= 12 ? new string('0', 6) + new string('9', 12) + new string('0', 6) : new string('0', 24)).ToList();
+        var image = Info(path, 1600, 1000) with { SubjectMask = rows, Subject = new NRect(0.25, 0.5, 0.5, 0.5) };
+        using var bitmap = CoverImageCache.Decode(path, 300)!;
+        var importance = CoverAnalysis.Importance(bitmap, image);
+        var zones = new[] { new TitleZone("bottom", 0.08, 0.66, 0.84, 0.27), new TitleZone("top", 0.08, 0.05, 0.84, 0.27) };
+        Assert.Equal("top", CoverAnalysis.ChooseZone(zones, importance, image, 1.4).Zone.Id);
+    }
+
+    [Fact]
+    public void TheFirstZoneWinsOnAQuietPicture()
+    {
+        var path = _pictures.Make("c.jpg", 800, 800, new SKColor(30, 30, 30), new SKColor(30, 30, 30), 0);
+        var image = Info(path, 800, 800);
+        using var bitmap = CoverImageCache.Decode(path, 200)!;
+        var zones = new[] { new TitleZone("bottom", 0.08, 0.66, 0.84, 0.27), new TitleZone("top", 0.08, 0.05, 0.84, 0.27) };
+        Assert.Equal("bottom", CoverAnalysis.ChooseZone(zones, CoverAnalysis.Importance(bitmap, image), image, 1).Zone.Id);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(255, 255, 255)]
+    [InlineData(127, 127, 127)]
+    [InlineData(140, 90, 60)]
+    [InlineData(200, 40, 40)]
+    [InlineData(60, 120, 200)]
+    [InlineData(250, 230, 120)]
+    public void TheTextColourAlwaysReachesTheContrastRule(int r, int g, int b)
+    {
+        var background = new SKColor((byte)r, (byte)g, (byte)b);
+        var (text, veil, alpha) = CoverAnalysis.ReadableOn(background, SKColors.White);
+        var seen = alpha > 0 ? CoverAnalysis.Mix(background, veil, alpha) : background;
+        Assert.True(CoverAnalysis.Contrast(text, seen) >= CoverAnalysis.MinContrast, $"{text} on {seen}: {CoverAnalysis.Contrast(text, seen):0.00}");
+    }
+
+    [Fact]
+    public void ContrastMatchesWcagForBlackOnWhite()
+    {
+        Assert.Equal(21, CoverAnalysis.Contrast(SKColors.Black, SKColors.White), 3);
+        Assert.Equal(1, CoverAnalysis.Contrast(SKColors.Gray, SKColors.Gray), 6);
+    }
+
+    [Fact]
+    public void ThePaletteComesFromThePictureAndHasContrast()
+    {
+        var path = _pictures.Make("d.jpg", 600, 400, new SKColor(20, 60, 140), new SKColor(220, 120, 30));
+        using var bitmap = CoverImageCache.Decode(path, 300)!;
+        var palettes = CoverAnalysis.PaletteVariants(bitmap);
+        Assert.Equal(5, palettes.Count);
+        foreach (var p in palettes)
+        {
+            Assert.True(CoverAnalysis.Contrast(CoverAnalysis.Parse(p.Ink), CoverAnalysis.Parse(p.Bg)) >= CoverAnalysis.MinContrast);
+            Assert.True(CoverAnalysis.Contrast(CoverAnalysis.Parse(p.PaperInk), CoverAnalysis.Parse(p.Paper)) >= CoverAnalysis.MinContrast);
+            Assert.True(CoverAnalysis.Contrast(CoverAnalysis.Parse(p.Accent), CoverAnalysis.Parse(p.Bg)) >= 3);
+        }
+
+        Assert.Equal(palettes.Select(p => p.Bg), CoverAnalysis.PaletteVariants(bitmap).Select(p => p.Bg));
+    }
+
+    [Fact]
+    public void TheThumbnailCropFillsAboutHalfTheHeightWithTheFaceAndKeepsItAwayFromTheTitle()
+    {
+        var face = new NRect(0.62, 0.3, 0.1, 0.16);
+        var hero = Info("x.jpg", 4000, 3000, face);
+        var crop = CoverRenderer.ThumbnailCrop(hero, 16.0 / 9, titleOnLeft: true);
+        Assert.True(crop.Zoom > 1);
+        var view = CoverAnalysis.Visible(hero with { Crop = crop }, 16.0 / 9);
+        Assert.True(face.Overlap(view) >= face.W * face.H * 0.99, "the face is inside the crop");
+        Assert.InRange(face.H / view.H, 0.4, 0.62);
+        Assert.True((face.CenterX - view.X) / view.W > 0.5, "the face sits on the right when the title is on the left");
+    }
+}
+
+[Collection("Language")]
+public sealed class CoverRenderTests : IDisposable
+{
+    private readonly CoverPictures _pictures = new();
+    private readonly string _out = Path.Combine(Path.GetTempPath(), "muninn-covers-out-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        _pictures.Dispose();
+        TestFiles.DeleteDirectory(_out);
+    }
+
+    private CoverDesign Design(string style = "poster", int pictures = 5, int width = 3000, int height = 2000)
+    {
+        var colours = new[] { (new SKColor(30, 70, 120), new SKColor(220, 160, 90)), (new SKColor(80, 30, 60), new SKColor(240, 200, 120)), (new SKColor(20, 90, 60), new SKColor(200, 230, 180)), (new SKColor(120, 120, 140), new SKColor(30, 30, 50)), (new SKColor(200, 80, 40), new SKColor(250, 230, 200)), (new SKColor(10, 40, 80), new SKColor(90, 160, 200))};
+        var images = Enumerable.Range(0, pictures).Select(i =>
+        {
+            var (a, b) = colours[i % colours.Length];
+            return new CoverImage { Path = _pictures.Make($"p{i}.jpg", width, height, a, b), Width = width, Height = height, Aesthetic = 6 - (i * 0.2), Sharpness = 0.6 };
+        }).ToList();
+        return new CoverDesign
+        {
+            Style = style,
+            Title = "Otoño en los bosques del norte",
+            Subtitle = "Asturias · 12–15 de octubre de 2026",
+            Synopsis = "Una película de 18 minutos. Rodada en Somiedo y Gijón.",
+            Tech = "Blu-ray · Full HD",
+            Duration = "18 min",
+            Hero = images[0],
+            Images = images.Skip(1).ToList(),
+            Chapters = Enumerable.Range(1, 6).Select(i => new CoverChapter($"Capítulo {i}", $"{i}:00")).ToList(),
+            Credits = new() { "«Song» by Someone · CC BY 4.0" },
+            Route = new() { new(43.1, -6.2, "Somiedo"), new(43.5, -5.66, "Gijón") },
+        };
+    }
+
+    private static (double W, double H) PdfPageMm(string path)
+    {
+        var text = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path));
+        var m = Regex.Match(text, @"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]");
+        Assert.True(m.Success, "no MediaBox");
+        return (double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 72 * 25.4, double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) / 72 * 25.4);
+    }
+
+    [Theory]
+    [InlineData(CoverFormat.BluRayCase, 269 + 6, 148 + 6)]
+    [InlineData(CoverFormat.DvdCase, 273 + 6, 183 + 6)]
+    [InlineData(CoverFormat.CdFront, 126, 126)]
+    [InlineData(CoverFormat.CdBack, 150 + 6, 118 + 6)]
+    [InlineData(CoverFormat.DiscPrint, 120, 120)]
+    [InlineData(CoverFormat.DiscLabelSheet, 210, 297)]
+    public void ThePdfHasTheTrueSizeOfTheSheetWithItsBleed(CoverFormat format, double w, double h)
+    {
+        var path = Path.Combine(_out, $"{format}.pdf");
+        var result = CoverExporter.Pdf(Design(), format, null, path, marks: false);
+        var (pw, ph) = PdfPageMm(path);
+        Assert.Equal(w, pw, 0);
+        Assert.Equal(h, ph, 0);
+        Assert.True(result.Bytes > 1000);
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path).AsSpan(0, 4).ToArray()).Replace("\0", string.Empty));
+    }
+
+    [Fact]
+    public void CropMarksAddMarginAroundTheBleed()
+    {
+        var path = Path.Combine(_out, "marks.pdf");
+        CoverExporter.Pdf(Design(), CoverFormat.BluRayCase, null, path, marks: true);
+        var (pw, ph) = PdfPageMm(path);
+        Assert.Equal(269 + 6 + (2 * CoverExporter.MarkMarginMm), pw, 0);
+        Assert.Equal(148 + 6 + (2 * CoverExporter.MarkMarginMm), ph, 0);
+    }
+
+    [Fact]
+    public void ThePdfIsTheSameEveryTime()
+    {
+        var design = Design("editorial");
+        var a = Path.Combine(_out, "a.pdf");
+        var b = Path.Combine(_out, "b.pdf");
+        CoverExporter.Pdf(design, CoverFormat.DvdCase, null, a, marks: true);
+        CoverExporter.Pdf(design, CoverFormat.DvdCase, null, b, marks: true);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(b))));
+    }
+
+    [Fact]
+    public void ThePngHasThePixelsOfTheSheetAt300Dpi()
+    {
+        var path = Path.Combine(_out, "cd.png");
+        CoverExporter.Png(Design(), CoverFormat.CdFront, null, path, 300, bleed: true);
+        using var codec = SKCodec.Create(path)!;
+        Assert.Equal((int)Math.Round(126 / 25.4 * 300), codec.Info.Width);
+        Assert.Equal(codec.Info.Width, codec.Info.Height);
+        var trimmed = Path.Combine(_out, "cd-trim.png");
+        CoverExporter.Png(Design(), CoverFormat.CdFront, null, trimmed, 300, bleed: false);
+        using var codec2 = SKCodec.Create(trimmed)!;
+        Assert.Equal((int)Math.Round(120 / 25.4 * 300), codec2.Info.Width);
+    }
+
+    [Fact]
+    public void ThumbnailIsAJpegOf1280By720UnderTwoMegabytes()
+    {
+        var path = Path.Combine(_out, "t.jpg");
+        var result = CoverExporter.Thumbnail(Design(), path, jpeg: true);
+        using var codec = SKCodec.Create(path)!;
+        Assert.Equal((1280, 720), (codec.Info.Width, codec.Info.Height));
+        Assert.Equal(SKEncodedImageFormat.Jpeg, codec.EncodedFormat);
+        Assert.True(result.Bytes < CoverFormats.YouTubeMaxBytes);
+        var png = CoverExporter.Thumbnail(Design(), Path.Combine(_out, "t.png"), jpeg: false);
+        using var codec2 = SKCodec.Create(png.Path)!;
+        Assert.Equal((1280, 720), (codec2.Info.Width, codec2.Info.Height));
+    }
+
+    [Fact]
+    public void ALongTitleIsShortenedForTheThumbnail()
+    {
+        Assert.Equal("Otoño en los bosques", CoverRenderer.ShortTitle("Otoño en los bosques del norte"));
+        Assert.Equal("Gijón", CoverRenderer.ShortTitle("Gijón"));
+        Assert.Equal("Una dos tres cuatro", CoverRenderer.ShortTitle("Una dos tres cuatro cinco seis"));
+    }
+
+    [Fact]
+    public void ASmallPictureWarnsThatItPrintsSoft()
+    {
+        var design = Design(width: 500, height: 330);
+        var path = Path.Combine(_out, "soft.pdf");
+        var result = CoverExporter.Pdf(design, CoverFormat.BluRayCase, null, path, marks: false);
+        Assert.Contains(result.Warnings, w => w.Contains("ppp", StringComparison.Ordinal) || w.Contains("dpi", StringComparison.Ordinal));
+        var sharp = CoverExporter.Pdf(Design(width: 4800, height: 3200), CoverFormat.BluRayCase, null, Path.Combine(_out, "sharp.pdf"), marks: false);
+        Assert.Empty(sharp.Warnings);
+    }
+
+    [Theory]
+    [InlineData("poster")]
+    [InlineData("editorial")]
+    [InlineData("minimal")]
+    [InlineData("mosaic")]
+    [InlineData("polaroid")]
+    public void EveryStyleDrawsEveryFormat(string style)
+    {
+        var design = Design(style);
+        foreach (var format in CoverFormats.All)
+        {
+            var (png, _) = CoverExporter.Preview(design, format, null, 360);
+            using var bitmap = SKBitmap.Decode(png);
+            Assert.NotNull(bitmap);
+            Assert.True(bitmap.Width >= 100);
+        }
+    }
+
+    [Fact]
+    public void TheMapStyleDrawsWhenTheOfflineDataIsThere()
+    {
+        var geo = CoverGeo.Load(null);
+        Assert.NotNull(geo);
+        using var land = geo!.Land(-8, 42, -4, 45);
+        Assert.False(land.IsEmpty);
+        var design = Design("map");
+        Assert.True(CoverStyles.Find("map").Available(design, geo));
+        Assert.False(CoverStyles.Find("map").Available(design with { Route = new() }, geo));
+        var (png, _) = CoverExporter.Preview(design, CoverFormat.BluRayCase, null, 500, geo);
+        Assert.NotEmpty(png);
+    }
+
+    [Fact]
+    public void TheDesignSurvivesAJsonRoundTripAndGivesTheIdentity()
+    {
+        var design = Design("mosaic");
+        var back = ProjectJson.Deserialize<CoverDesign>(ProjectJson.Serialize(design));
+        Assert.Equal(design.Title, back.Title);
+        Assert.Equal(design.Hero!.Path, back.Hero!.Path);
+        Assert.Equal(design.Images.Count, back.Images.Count);
+        var id = back.Identity();
+        Assert.Equal((design.Title, design.Subtitle, "mosaic"), (id.Title, id.Subtitle, id.Style));
+        Assert.Equal(design.Palette, id.Palette);
+    }
+
+    [Fact]
+    public void ProposalsAreFiveToSixInDistinctStylesAndEachRenders()
+    {
+        var images = Design(pictures: 8).Images.Prepend(Design(pictures: 8).Hero!).ToList();
+        var basics = new CoverBasics { Title = "Viaje", Subtitle = "Asturias", Synopsis = "Texto", Tech = "Blu-ray · Full HD", Chapters = Enumerable.Range(1, 3).Select(i => new CoverChapter($"C{i}", "1:00")).ToList() };
+        var without = CoverProposals.Build(basics, images, null);
+        Assert.InRange(without.Count, 5, 6);
+        Assert.Equal(without.Count, without.Select(p => p.Design.Style).Distinct().Count());
+        Assert.DoesNotContain(without, p => p.Design.Style == "map");
+        Assert.True(without.Select(p => p.Design.Hero!.Path).Distinct().Count() >= 3, "the heroes are not all the same picture");
+
+        var geo = CoverGeo.Load(null);
+        var withRoute = CoverProposals.Build(basics with { Route = new() { new(43.1, -6.2, "A"), new(43.5, -5.6, "B") } }, images, geo);
+        Assert.Equal(6, withRoute.Count);
+        Assert.Contains(withRoute, p => p.Design.Style == "map");
+        Assert.Equal(withRoute.Select(p => p.Id).Distinct().Count(), withRoute.Count);
+
+        foreach (var p in withRoute)
+        {
+            var (png, _) = CoverExporter.Preview(p.Design, CoverFormat.DvdCase, null, 320, geo);
+            Assert.NotEmpty(png);
+        }
+
+        Assert.Equal(withRoute.Select(p => p.Design.Palette.Bg), CoverProposals.Build(basics with { Route = new() { new(43.1, -6.2, "A"), new(43.5, -5.6, "B") } }, images, geo).Select(p => p.Design.Palette.Bg));
+    }
+
+    [Fact]
+    public void ProposalsPreferTheBetterPictures()
+    {
+        var good = new CoverImage { Path = _pictures.Make("g.jpg", 4000, 3000, SKColors.Navy, SKColors.Orange), Width = 4000, Height = 3000, Aesthetic = 7.2, Sharpness = 0.9 };
+        var poor = new CoverImage { Path = _pictures.Make("q.jpg", 640, 480, SKColors.Gray, SKColors.DarkGray), Width = 640, Height = 480, Aesthetic = 3.8, Sharpness = 0.2 };
+        Assert.True(CoverProposals.Score(good) > CoverProposals.Score(poor));
+        var proposals = CoverProposals.Build(new CoverBasics { Title = "T" }, new[] { poor, good }, null);
+        Assert.Equal(good.Path, proposals[0].Design.Hero!.Path);
+    }
+
+    [Fact]
+    public void WithoutPicturesThereAreNoProposals()
+    {
+        Assert.Empty(CoverProposals.Build(new CoverBasics { Title = "T" }, Array.Empty<CoverImage>(), null));
+    }
+
+    [Fact]
+    public void ADesignWithoutAHeroIsRefused()
+    {
+        Assert.Throws<ArgumentException>(() => CoverExporter.Pdf(new CoverDesign { Title = "x" }, CoverFormat.CdFront, null, Path.Combine(_out, "x.pdf"), false));
+    }
+}
+
+[Collection("Language")]
+public sealed class CoverContentTests
+{
+    [Fact]
+    public void TheFactsOfTheFilmFillTheCover()
+    {
+        var clips = new List<Clip>();
+        var taken = new DateTimeOffset(2026, 10, 12, 10, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < 6; i++)
+        {
+            clips.Add(new Clip
+            {
+                Id = "c" + i,
+                Kind = ClipKind.Photo,
+                Source = $"/x/{i}.jpg",
+                Duration = 5,
+                TakenAt = taken.AddDays(i % 3),
+                Place = i < 4 ? new ClipPlace("Gijón", "Asturias", "ES", 43.54, -5.66) : new ClipPlace("Somiedo", "Asturias", "ES", 43.1, -6.2),
+            });
+        }
+
+        var song = new Song { File = "/m/a.mp3", Duration = 120, Title = "Sunrise", Artist = "Kevin", Credit = "«Sunrise» by Kevin MacLeod · CC BY 4.0" };
+        var film = new Film
+        {
+            Id = "f1",
+            Name = "Otoño",
+            Tracks = new FilmTracks { Visual = clips, Audio = new List<AudioTrack> { new() { Id = "m1", Kind = AudioTrackKind.Music, Songs = new List<Song> { song } } } },
+            Chapters = new List<Chapter> { new("Gijón", 0), new("Somiedo", 15) },
+        };
+        var project = new Project { Name = "Otoño", Style = "travel", Films = new List<Film> { film } };
+        var basics = CoverContent.From(project, "es");
+        Assert.Equal("Otoño", basics.Title);
+        Assert.Contains("Gijón", basics.Subtitle);
+        Assert.Contains("octubre", basics.Subtitle);
+        Assert.Contains("Gijón", basics.Synopsis);
+        Assert.Contains(basics.Credits, c => c.Contains("CC BY 4.0", StringComparison.Ordinal));
+        Assert.Equal(2, basics.Chapters.Count);
+        Assert.Equal("0:15", basics.Chapters[1].Time);
+        Assert.Equal(2, basics.Route.Count);
+        Assert.Contains("Blu-ray", basics.Tech);
+        Assert.Equal("DVD", basics.TechDvd);
+        Assert.Equal(basics, CoverContent.From(project, "es") with { }, new BasicsComparer());
+        Assert.Contains("Gijón", CoverContent.From(project, "en").Synopsis);
+        Assert.Contains("Filmed in", CoverContent.From(project, "en").Synopsis);
+    }
+
+    [Theory]
+    [InlineData(65 * 60, "1 h 5 min")]
+    [InlineData(18 * 60, "18 min")]
+    [InlineData(10, "1 min")]
+    public void DurationReadsInHoursAndMinutes(double seconds, string expected)
+    {
+        Assert.Equal(expected, CoverContent.DurationText(seconds, "es"));
+    }
+
+    [Fact]
+    public void ListsReadNaturallyInBothLanguages()
+    {
+        Assert.Equal("A, B y C", CoverContent.JoinList(new[] { "A", "B", "C" }, "es"));
+        Assert.Equal("A, B and C", CoverContent.JoinList(new[] { "A", "B", "C" }, "en"));
+        Assert.Equal("A", CoverContent.JoinList(new[] { "A" }, "en"));
+    }
+
+    private sealed class BasicsComparer : IEqualityComparer<CoverBasics>
+    {
+        public bool Equals(CoverBasics? x, CoverBasics? y) => x?.Title == y?.Title && x?.Synopsis == y?.Synopsis && x?.Subtitle == y?.Subtitle;
+
+        public int GetHashCode(CoverBasics obj) => obj.Title.GetHashCode();
+    }
+}
