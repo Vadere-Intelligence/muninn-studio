@@ -1,7 +1,7 @@
 /** «Varios móviles»: photos of several devices whose clocks disagree (the server side is `devices.*`, see docs/APP_API.md). */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LibFilter } from './library';
-import { rpc } from './rpc';
+import { rpc, type CallHandle } from './rpc';
 
 /** What a scope of photos is: a selection, an album or a filter (the server resolves it the way `library.stage` does). */
 export type DevicesScope = { ids: number[] } | { albumId: number } | { filter: LibFilter };
@@ -94,9 +94,18 @@ const scopeParams = (scope: DevicesScope): Record<string, unknown> => ({ ...scop
 
 export const listDevices = (scope: DevicesScope): Promise<DevicesList> => rpc<DevicesList>('devices.list', scopeParams(scope)).promise;
 
-export const alignDevices = (scope: DevicesScope): Promise<AlignReply> => rpc<AlignReply>('devices.align', scopeParams(scope)).promise;
+/** The server may send a status this app does not know (`few`: more devices than it can line up). Anything that is not `aligned` or `reference` counts as `none`. */
+export function normaliseAlignment(reply: AlignReply): AlignReply {
+  return { ...reply, devices: reply.devices.map((d) => (d.status === 'aligned' || d.status === 'reference' ? d : { ...d, status: 'none' as const })) };
+}
 
-export const momentGroups = (scope: DevicesScope, clocks: ClockInput[]): Promise<{ groups: MomentGroup[] }> => rpc<{ groups: MomentGroup[] }>('devices.groups', { ...scopeParams(scope), clocks }).promise;
+/** The estimate of the clocks. The handle is returned so that closing the dialog can cancel the analysis on the server. */
+export function alignDevices(scope: DevicesScope): CallHandle<AlignReply> {
+  const call = rpc<AlignReply>('devices.align', scopeParams(scope));
+  return { promise: call.promise.then(normaliseAlignment), cancel: call.cancel };
+}
+
+export const momentGroups = (scope: DevicesScope, clocks: ClockInput[]): CallHandle<{ groups: MomentGroup[] }> => rpc<{ groups: MomentGroup[] }>('devices.groups', { ...scopeParams(scope), clocks });
 
 export const applyClocks = (scope: DevicesScope, clocks: ClockInput[]): Promise<{ devices: DeviceSummary[]; stored: number }> => rpc<{ devices: DeviceSummary[]; stored: number }>('devices.apply', { ...scopeParams(scope), clocks }).promise;
 
@@ -106,17 +115,41 @@ export const resetClocks = (keys?: string[]): Promise<{ cleared: number }> => rp
 
 const MINUS = '−';
 
-/** «+2:00», «−0:07», «0:00» (seconds only when the correction is not a whole number of minutes: «+0:07:20»). */
+/** «+2:00», «−0:07», «0:00» (seconds only when the correction is not a whole number of minutes: «+0:07:20»; days when it is more than a day: «+3 d 2:00»). */
 export function formatOffset(seconds: number): string {
   const total = Math.round(Math.abs(seconds));
-  const h = Math.floor(total / 3600);
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  const body = `${h}:${String(m).padStart(2, '0')}${s > 0 ? `:${String(s).padStart(2, '0')}` : ''}`;
+  const body = `${d > 0 ? `${d} d ` : ''}${h}:${String(m).padStart(2, '0')}${s > 0 ? `:${String(s).padStart(2, '0')}` : ''}`;
   if (total === 0) {
     return body;
   }
   return `${seconds < 0 ? MINUS : '+'}${body}`;
+}
+
+/** A length of time with spaces between the parts: «1 h 59 min», «3 d 2 h», «45 s» (the same in both languages). */
+export function spanText(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const parts: string[] = [];
+  if (d > 0) {
+    parts.push(`${d} d`);
+  }
+  if (h > 0) {
+    parts.push(`${h} h`);
+  }
+  if (m > 0) {
+    parts.push(`${m} min`);
+  }
+  if (s > 0 && d === 0 && h === 0) {
+    parts.push(`${s} s`);
+  }
+  return parts.length === 0 ? '0 s' : parts.join(' ');
 }
 
 /** The text a person may type: «+2:00», «-1:30», «2», «0:07». Null when it is not a time shift. */
@@ -135,9 +168,13 @@ export function parseOffset(text: string): number | null {
   return m[1] === '-' || m[1] === MINUS ? -value : value;
 }
 
-/** Moves a correction by whole hours or minutes, never beyond a day either way. */
-export function shiftOffset(seconds: number, deltaSeconds: number): number {
-  return Math.max(-86400 + 60, Math.min(86400 - 60, seconds + deltaSeconds));
+const STEP_LIMIT = 86400 - 60;
+
+/** Moves a correction by whole hours or minutes, never more than a day (less a minute) away from the estimate or from zero, whichever side is wider. */
+export function shiftOffset(seconds: number, deltaSeconds: number, estimate = 0): number {
+  const lo = Math.min(-STEP_LIMIT, estimate - STEP_LIMIT);
+  const hi = Math.max(STEP_LIMIT, estimate + STEP_LIMIT);
+  return Math.max(lo, Math.min(hi, seconds + deltaSeconds));
 }
 
 export type Confidence = 'high' | 'medium';
@@ -171,7 +208,7 @@ export function shotTime(unixSeconds: number): string {
 export function clockInputs(rows: { alignment: DeviceAlignment; offsetSeconds: number }[], reference: string | null): ClockInput[] {
   return rows.map(({ alignment: a, offsetSeconds }) => {
     const edited = offsetSeconds !== a.offsetSeconds;
-    const none = a.status === 'none';
+    const none = a.status !== 'aligned' && a.status !== 'reference';
     const origin: ClockInput['origin'] = edited ? 'manual' : none ? 'none' : 'auto';
     const drift = !edited && a.status === 'aligned' ? a.driftSecondsPerDay : 0;
     return { key: a.key, offsetSeconds, driftSecondsPerDay: drift, anchorUnix: drift === 0 ? 0 : a.anchorUnix, reference: a.key === reference, origin };
@@ -190,7 +227,11 @@ export interface DevicesNoticeState {
 export function useDevices(scope: DevicesScope | null, refreshKey: string | number = 0): DevicesNoticeState {
   const [list, setList] = useState<DevicesList | null>(null);
   const [tick, setTick] = useState(0);
-  const key = scope === null ? '' : JSON.stringify(scope);
+  const key = useMemo(() => (scope === null ? '' : JSON.stringify(scope)), [scope]);
+  // the list of the previous scope must not describe the new one while it is asked for
+  useEffect(() => {
+    setList(null);
+  }, [key]);
   useEffect(() => {
     if (scope === null) {
       setList(null);

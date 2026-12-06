@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { clockInputs, confidenceLevel, formatOffset, needsAlignment, noticeState, parseOffset, shiftOffset, shotTime, type DeviceAlignment, type DeviceSummary } from '../src/lib/devices';
+import { describe, expect, it, vi } from 'vitest';
+
+let reply: unknown = null;
+let cancelled = 0;
+vi.mock('../src/lib/rpc', () => ({ rpc: () => ({ promise: Promise.resolve(reply), cancel: () => void cancelled++ }) }));
+import { alignDevices, clockInputs, normaliseAlignment, spanText, type AlignReply, confidenceLevel, formatOffset, needsAlignment, noticeState, parseOffset, shiftOffset, shotTime, type DeviceAlignment, type DeviceSummary } from '../src/lib/devices';
 
 const summary = (key: string, clock: DeviceSummary['clock'] = null): DeviceSummary => ({ key, name: key, items: 10, photos: 10, videos: 0, clock });
 const clock = (offsetSeconds = 0): NonNullable<DeviceSummary['clock']> => ({ offsetSeconds, driftSecondsPerDay: 0, reference: false, origin: 'auto' });
@@ -112,5 +116,54 @@ describe('times of shots', () => {
   it('reads the wall clock fields of the capture clock, day first', () => {
     expect(shotTime(Date.UTC(2026, 6, 14, 10, 32) / 1000)).toBe('14/07 \u00b7 10:32');
     expect(shotTime(Date.UTC(2026, 11, 3, 0, 5) / 1000)).toBe('03/12 \u00b7 00:05');
+  });
+});
+
+describe('offsets of more than a day', () => {
+  it('prints days and keeps seconds and sign', () => {
+    expect(formatOffset(3 * 86400 + 7200)).toBe('+3 d 2:00');
+    expect(formatOffset(-(86400 + 90))).toBe('−1 d 0:01:30');
+    expect(formatOffset(86400 - 60)).toBe('+23:59');
+  });
+
+  it('steps from the estimate instead of jumping to ±23:59', () => {
+    const estimate = 3 * 86400 + 7200;
+    expect(shiftOffset(estimate, 60, estimate)).toBe(estimate + 60);
+    expect(shiftOffset(estimate, -3600, estimate)).toBe(estimate - 3600);
+    expect(shiftOffset(estimate, 86400 * 2, estimate)).toBe(estimate + 86400 - 60);
+    expect(shiftOffset(-estimate, -60, -estimate)).toBe(-estimate - 60);
+    // without an estimate nothing changes
+    expect(shiftOffset(86000, 3600)).toBe(86400 - 60);
+  });
+});
+
+describe('spanText', () => {
+  it('puts spaces between the parts and adds days', () => {
+    expect(spanText(7140 + 60)).toBe('2 h');
+    expect(spanText(3600 + 59 * 60)).toBe('1 h 59 min');
+    expect(spanText(45)).toBe('45 s');
+    expect(spanText(3 * 86400 + 7200)).toBe('3 d 2 h');
+    expect(spanText(0)).toBe('0 s');
+  });
+});
+
+describe('the status contract', () => {
+  const base = (): AlignReply => ({ reference: 'a', embedded: 4, groups: [], devices: [alignment('a', { status: 'reference', offsetSeconds: 0 }), alignment('i', { status: 'few' as never, offsetSeconds: 0 }), alignment('b')] });
+
+  it('treats a status the app does not know (the ninth device) as none, never as aligned', async () => {
+    const out = normaliseAlignment(base());
+    expect(out.devices.map((d) => d.status)).toEqual(['reference', 'none', 'aligned']);
+    reply = base();
+    const call = alignDevices({ ids: [1] });
+    expect((await call.promise).devices[1]!.status).toBe('none');
+    const inputs = clockInputs(out.devices.map((a) => ({ alignment: a, offsetSeconds: a.offsetSeconds })), 'a');
+    expect(inputs.find((i) => i.key === 'i')!.origin).toBe('none');
+  });
+
+  it('hands back the handle so the dialog can cancel the analysis', () => {
+    reply = base();
+    cancelled = 0;
+    alignDevices({ ids: [1] }).cancel();
+    expect(cancelled).toBe(1);
   });
 });

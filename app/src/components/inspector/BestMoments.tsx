@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { clock } from '@/lib/format';
-import { findHighlights, heatOf, highlightSettings, MAX_TARGET_SECONDS, MIN_TARGET_SECONDS, trimToRanges, type HighlightReply } from '@/lib/highlights';
+import { canTrimToRanges, findHighlights, heatOf, highlightSettings, isApplied, MAX_TARGET_SECONDS, MIN_TARGET_SECONDS, trimToRanges, type HighlightReply } from '@/lib/highlights';
 import { useT } from '@/lib/i18n';
-import { errorMessage } from '@/lib/rpc';
+import { errorMessage, isCancelled } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -28,12 +28,17 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
   const [error, setError] = useState<string | null>(null);
   const [undo, setUndo] = useState<(() => void) | null>(null);
   const run = useRef(0);
+  const abort = useRef<AbortController | null>(null);
 
   const search = (secs: number, count: number): void => {
     const mine = ++run.current;
+    // the search that is still running is of no use any more: it is cancelled on the server too
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
     setBusy(true);
     setError(null);
-    findHighlights(clip.source, secs, count)
+    findHighlights(clip.source, secs, count, controller.signal)
       .then((r) => {
         if (run.current === mine) {
           setReply(r);
@@ -41,7 +46,7 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
         }
       })
       .catch((e: unknown) => {
-        if (run.current === mine) {
+        if (run.current === mine && !isCancelled(e)) {
           setError(errorMessage(e));
           setBusy(false);
         }
@@ -62,7 +67,19 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seconds, pieces]);
-  useEffect(() => () => void ++run.current, []);
+  useEffect(
+    () => () => {
+      ++run.current;
+      abort.current?.abort();
+    },
+    [],
+  );
+  // another scene or another file: what was found belongs to the previous one
+  useEffect(() => {
+    abort.current?.abort();
+    ++run.current;
+    setBusy(false);
+  }, [clip.id, clip.source]);
 
   const apply = (): void => {
     if (!reply || reply.segments.length === 0) {
@@ -76,7 +93,14 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
     setUndo(() => session.undoAction());
   };
 
-  const applied = undo !== null;
+  const applied = undo !== null && !!reply && isApplied(clip, reply.segments);
+  const trimmable = canTrimToRanges(clip);
+  // a global undo (or any other change) took the trim back: the button of this panel has nothing left to undo
+  useEffect(() => {
+    if (undo !== null && reply && !isApplied(clip, reply.segments)) {
+      setUndo(null);
+    }
+  }, [undo, reply, clip]);
   const total = Math.max(sourceDuration, reply?.duration ?? 0, 0.1);
   const heat = reply ? heatOf(reply.scores) : [];
   const whole = !!reply && reply.segments.length === 1 && reply.segments[0]!.start <= 0.01 && reply.segments[0]!.end >= reply.duration - 0.01;
@@ -116,7 +140,7 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
               <div
                 key={i}
                 className="absolute inset-y-0 flex items-start justify-start rounded-sm border-2 border-foreground"
-                style={{ left: `${(s.start / total) * 100}%`, width: `${((s.end - s.start) / total) * 100}%` }}
+                style={{ left: `${(s.start / total) * 100}%`, width: `${((s.end - s.start) / total) * 100}%`, minWidth: 6 }}
                 data-testid="heat-range"
               >
                 {reply.segments.length > 1 ? <span className="m-0.5 rounded bg-foreground px-1 text-[10px] font-semibold leading-4 text-background">{i + 1}</span> : null}
@@ -164,9 +188,18 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
                   ]}
                 />
               </div>
-              <Button variant="primary" className="w-full" onClick={apply} disabled={busy || reply.segments.length === 0} data-testid="best-moments-apply">
-                {reply.segments.length > 1 ? t('highlights.applyMany') : t('highlights.apply')}
-              </Button>
+              {trimmable ? null : <p className="text-xs text-muted-foreground">{t('highlights.unavailable')}</p>}
+              <div className="sticky bottom-0 -mx-1 bg-surface px-1 pb-1 pt-1.5">
+                <Button
+                  variant="primary"
+                  className="w-full disabled:bg-raised disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none disabled:ring-1 disabled:ring-border"
+                  onClick={apply}
+                  disabled={busy || reply.segments.length === 0 || !trimmable}
+                  data-testid="best-moments-apply"
+                >
+                  {reply.segments.length > 1 ? t('highlights.applyMany') : t('highlights.apply')}
+                </Button>
+              </div>
             </div>
           ) : null}
           {missing ? <p className="text-xs text-muted-foreground">{t('highlights.fewModels')}</p> : null}
