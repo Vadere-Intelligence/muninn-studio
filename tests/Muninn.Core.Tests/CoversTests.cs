@@ -335,9 +335,14 @@ public sealed class CoverRenderTests : IDisposable
     }
 
     [Fact]
-    public void TheSecondSpineOfTheTrayCardIsTheFirstTurnedHalfRound()
+    public void TheLeftSpineOfTheTrayCardIsTheHingeSpineTurnedHalfRound()
     {
-        // the right spine is declared mirrored: it is drawn as the left one turned 180°, not the same way (before, both read alike)
+        // the right spine is the hinge spine and reads like the DVD/Blu-ray spines; the left one is declared mirrored and is
+        // drawn as the right one turned 180°, so both read top to bottom on the case lying face up
+        var spec = CoverFormats.Get(CoverFormat.CdBack);
+        var spines = spec.Panels.Where(p => p.Role == PanelRole.Spine).OrderBy(p => p.Rect.X).ToList();
+        Assert.True(spines[0].Mirrored);
+        Assert.False(spines[1].Mirrored);
         var path = Path.Combine(_out, "tray.png");
         CoverExporter.Png(Design(), CoverFormat.CdBack, null, path, 300, bleed: false);
         using var sheet = SKBitmap.Decode(path);

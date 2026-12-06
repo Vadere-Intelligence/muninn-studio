@@ -206,9 +206,13 @@ public static class CoverFormats
                     BleedMm = BleedMm,
                     Panels = new[]
                     {
-                        new CoverPanel(PanelRole.Spine, new MmRect(0, 0, CdTraySpine, CdTrayHeight)),
+                        // On a jewel-case tray card both spines read top to bottom when the case lies face up in its usual
+                        // orientation, so on the flat sheet they run in opposite directions. The right spine is the hinge
+                        // spine (the sheet is seen from the back of the case): it keeps the DVD/Blu-ray direction, a 90°
+                        // clockwise turn with the letter tops outwards. The left one is that spine turned half round.
+                        new CoverPanel(PanelRole.Spine, new MmRect(0, 0, CdTraySpine, CdTrayHeight), Mirrored: true),
                         new CoverPanel(PanelRole.Back, new MmRect(CdTraySpine, 0, CdTrayCentre, CdTrayHeight)),
-                        new CoverPanel(PanelRole.Spine, new MmRect(CdTraySpine + CdTrayCentre, 0, CdTraySpine, CdTrayHeight), Mirrored: true),
+                        new CoverPanel(PanelRole.Spine, new MmRect(CdTraySpine + CdTrayCentre, 0, CdTraySpine, CdTrayHeight)),
                     },
                     FoldsX = new[] { CdTraySpine, CdTraySpine + CdTrayCentre },
                 };
