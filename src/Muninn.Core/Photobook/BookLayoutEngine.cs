@@ -71,7 +71,47 @@ public static class BookLayoutEngine
             all.Add(new BookWarning("dropped", 0, null, 0, trimmed.Dropped.Count));
         }
 
+        all.AddRange(TextWarnings(pages));
         return trimmed with { Groups = groups, Pages = pages, Warnings = all };
+    }
+
+    /// <summary>
+    /// <c>glyphs</c> when some letter of the pages' texts or map labels has no face that can draw it (it would print as a box); <c>shaping</c> when a
+    /// text is in a script that needs shaping (Arabic, Hebrew, the Indic scripts…), drawn letter by letter and unjoined. Each carries the first page.
+    /// </summary>
+    internal static List<BookWarning> TextWarnings(IReadOnlyList<BookPage> pages)
+    {
+        int? missingAt = null;
+        int? shapingAt = null;
+        foreach (var page in pages)
+        {
+            var pieces = page.Texts.Select(t => (Face: BookFonts.Get(t.Font), Text: t.Uppercase ? t.Text.ToUpperInvariant() : t.Text))
+                .Concat((page.Map?.Stops ?? new List<BookStop>()).Select(s => (Face: BookFonts.Get("Sans-Regular"), Text: s.Label)));
+            foreach (var (face, text) in pieces)
+            {
+                var (missing, shaping) = Muninn.Core.Text.FallbackText.Check(face, new[] { text });
+                missingAt ??= missing ? page.Index : null;
+                shapingAt ??= shaping ? page.Index : null;
+            }
+
+            if (missingAt is not null && shapingAt is not null)
+            {
+                break;
+            }
+        }
+
+        var warnings = new List<BookWarning>();
+        if (missingAt is { } m)
+        {
+            warnings.Add(new BookWarning("glyphs", m));
+        }
+
+        if (shapingAt is { } s)
+        {
+            warnings.Add(new BookWarning("shaping", s));
+        }
+
+        return warnings;
     }
 
     /// <summary>Makes the pages again from the groups of an edited layout.</summary>

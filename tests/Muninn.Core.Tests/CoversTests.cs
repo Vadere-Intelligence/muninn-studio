@@ -326,6 +326,21 @@ public sealed class CoverRenderTests : IDisposable
     }
 
     [Fact]
+    public void ACoverWithLettersNoFontHasOrThatNeedShapingWarns()
+    {
+        var plain = CoverExporter.Preview(Design(), CoverFormat.DvdCase, null, 400);
+        Assert.DoesNotContain(Muninn.Core.Localization.Loc.For("es", "covers.warn.glyphs"), plain.Warnings);
+        Assert.DoesNotContain(Muninn.Core.Localization.Loc.For("es", "covers.warn.shaping"), plain.Warnings);
+
+        // U+0378 is not assigned to any character: no font draws it. The Arabic place name is drawn unjoined
+        var design = Design() with { Title = "Isla \u0378", Route = new() { new(31.63, -8.0, "مراكش"), new(43.5, -5.66, "Gijón") } };
+        var (_, warnings) = CoverExporter.Preview(design, CoverFormat.DvdCase, null, 400);
+        Assert.Contains(Muninn.Core.Localization.Loc.For("es", "covers.warn.glyphs"), warnings);
+        Assert.Contains(Muninn.Core.Localization.Loc.For("es", "covers.warn.shaping"), warnings);
+        Assert.Equal(warnings.Count, warnings.Distinct().Count());
+    }
+
+    [Fact]
     public void ACoverInAnyScriptIsDrawnWithFallbackFaces()
     {
         var design = Design() with { Title = "Łódź · İstanbul · Ελλάδα · 東京", Subtitle = "Москва · Plzeň · Šibenik", Route = new() { new(51.76, 19.46, "Łódź"), new(41.0, 28.97, "İstanbul") } };

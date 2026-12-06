@@ -25,6 +25,7 @@ public static class CoverRenderer
         }
 
         var d = ForFormat(design, spec.Format);
+        WarnAboutText(d, settings);
         var style = CoverStyles.Find(d.Style);
         if (!style.Available(d, settings.Geo))
         {
@@ -85,6 +86,32 @@ public static class CoverRenderer
             }
 
             canvas.Restore();
+        }
+    }
+
+    /// <summary>
+    /// Adds a warning when some letter of the design's texts has no face that can draw it (it would print as a box), and another when a text is in a
+    /// script that needs shaping (Arabic, Hebrew, the Indic scripts…): those are drawn letter by letter, unjoined.
+    /// </summary>
+    private static void WarnAboutText(CoverDesign d, RenderSettings settings)
+    {
+        var texts = new[] { d.Title, d.Subtitle, d.Synopsis, d.Tech, d.Duration }
+            .Concat(d.Chapters.Select(c => c.Title))
+            .Concat(d.Credits)
+            .Concat(d.Route.Select(r => r.Name));
+        var (missing, shaping) = Muninn.Core.Text.FallbackText.Check(CoverFonts.Regular("jakarta"), texts);
+        foreach (var key in new[] { missing ? "covers.warn.glyphs" : null, shaping ? "covers.warn.shaping" : null })
+        {
+            if (key is null)
+            {
+                continue;
+            }
+
+            var text = Muninn.Core.Localization.Loc.For(d.Lang, key);
+            if (!settings.Warnings.Contains(text))
+            {
+                settings.Warnings.Add(text);
+            }
         }
     }
 

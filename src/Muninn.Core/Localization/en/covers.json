@@ -33,6 +33,8 @@
   "covers.warn.lowRes": "{file} prints at about {dpi} dpi, under the {target} dpi that gives a sharp result.",
   "covers.warn.pngTooBig": "The PNG is {mb} MB and YouTube takes thumbnails up to 2 MB: use the JPG.",
   "covers.warn.missingPicture": "The picture '{file}' could not be read, so a grey box has been drawn in its place. Replace it before printing.",
+  "covers.warn.glyphs": "Some letters in the text can't be printed with the installed fonts and will come out as empty boxes. Install a font that has them or change the text.",
+  "covers.warn.shaping": "Text in Arabic, Hebrew or the scripts of India and South-East Asia is printed letter by letter, without joining or reordering the letters, so it won't read properly. Check it before printing.",
   "covers.noHero": "The film has no picture to build a cover from.",
   "covers.unknownFormat": "Unknown format '{format}'.",
   "covers.unknownStyle": "Unknown style '{style}'."

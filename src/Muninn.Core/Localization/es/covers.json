@@ -33,6 +33,8 @@
   "covers.warn.lowRes": "{file} se imprime a unos {dpi} ppp, por debajo de los {target} ppp que dan un resultado nítido.",
   "covers.warn.pngTooBig": "El PNG pesa {mb} MB y YouTube admite miniaturas de hasta 2 MB: usa el JPG.",
   "covers.warn.missingPicture": "No se ha podido leer la imagen «{file}»: en su lugar se ha dibujado un recuadro gris. Cámbiala por otra antes de imprimir.",
+  "covers.warn.glyphs": "Algunas letras del texto no se pueden imprimir con las fuentes instaladas y saldrán como recuadros vacíos. Instala una fuente que las tenga o cambia el texto.",
+  "covers.warn.shaping": "El texto en árabe, en hebreo o en las escrituras de la India y el sudeste asiático se imprime letra a letra, sin unir ni reordenar las letras, así que no se leerá bien. Revísalo antes de imprimir.",
   "covers.noHero": "La película no tiene ninguna imagen con la que montar una carátula.",
   "covers.unknownFormat": "Formato desconocido «{format}».",
   "covers.unknownStyle": "Estilo desconocido «{style}»."

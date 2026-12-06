@@ -775,6 +775,30 @@ public sealed class PhotobookTests : IDisposable
     }
 
     [Fact]
+    public void ScriptsThatNeedShapingAreTold()
+    {
+        Assert.True(Muninn.Core.Text.FallbackText.NeedsShaping("שלום"));
+        Assert.True(Muninn.Core.Text.FallbackText.NeedsShaping("Viaje a مراكش"));
+        Assert.True(Muninn.Core.Text.FallbackText.NeedsShaping("नमस्ते"));
+        Assert.True(Muninn.Core.Text.FallbackText.NeedsShaping("กรุงเทพ"));
+        Assert.False(Muninn.Core.Text.FallbackText.NeedsShaping("Łódź · İstanbul · Ελλάδα · Москва · 東京 · 😀"));
+        Assert.False(Muninn.Core.Text.FallbackText.NeedsShaping(null));
+    }
+
+    [Fact]
+    public void ABookWithLettersNoFontHasOrThatNeedShapingSaysSo()
+    {
+        // U+0378 is not assigned to any character: no font of any machine draws it
+        var plain = new BookPage { Index = 1, Kind = "photos", Texts = { new BookText { Role = "caption", Text = "Gijón", X = 0, Y = 0, W = 50, Font = "Sans-Regular", SizePt = 10 } } };
+        Assert.Empty(BookLayoutEngine.TextWarnings(new[] { plain }));
+        var boxes = new BookPage { Index = 3, Kind = "photos", Texts = { new BookText { Role = "caption", Text = "Isla \u0378", X = 0, Y = 0, W = 50, Font = "Serif-Bold", SizePt = 10 } } };
+        var hebrew = new BookPage { Index = 5, Kind = "map", Map = new BookMapSpec(0, 0, 50, 50, new List<BookStop> { new("ירושלים", 31.77, 35.21) }, null, false) };
+        var warnings = BookLayoutEngine.TextWarnings(new[] { plain, boxes, hebrew });
+        Assert.Contains(warnings, w => w.Kind == "glyphs" && w.Page == 3);
+        Assert.Contains(warnings, w => w.Kind == "shaping" && w.Page == 5);
+    }
+
+    [Fact]
     public void TextBeyondLatin1IsDrawnWithAFaceThatHasIt()
     {
         var primary = BookFonts.Get("Sans-Regular");

@@ -59,6 +59,8 @@
   "photobook.warn.skipped_one": "{count} photo or video could not be used (missing file or no picture).",
   "photobook.warn.skipped_other": "{count} photos or videos could not be used (missing file or no picture).",
   "photobook.warn.details": "Which ones",
+  "photobook.warn.glyphs": "Some letters in the text can't be printed with the installed fonts and will come out as empty boxes. Install a font that has them or change the text.",
+  "photobook.warn.shaping": "Text in Arabic, Hebrew or the scripts of India and South-East Asia is printed letter by letter, without joining or reordering the letters, so it won't read properly. Check it before printing.",
   "photobook.saving": "Writing the PDF…",
   "photobook.done.book": "Photobook ready",
   "photobook.done.booklet": "Booklet ready",

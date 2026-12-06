@@ -465,6 +465,12 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
     if (plan.skipped > 0) {
       notes.push(t('photobook.warn.skipped', { count: plan.skipped }));
     }
+    if (layout.warnings.some((w) => w.kind === 'glyphs')) {
+      notes.push(t('photobook.warn.glyphs'));
+    }
+    if (layout.warnings.some((w) => w.kind === 'shaping')) {
+      notes.push(t('photobook.warn.shaping'));
+    }
     return (
       <PanelShell
         className="pt-0.5"

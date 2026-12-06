@@ -45,7 +45,7 @@
   "covers.preview.size": "{w} × {h} mm",
   "covers.preview.sizePx": "{w} × {h} px",
   "covers.preview.guides": "Mostrar dobleces y corte",
-  "covers.preview.lowRes": "Poca resolución para imprimir",
+  "covers.preview.hasWarnings": "Revisa los avisos antes de imprimir",
   "covers.preview.testLabel": "Antes de usar las etiquetas, imprime una prueba en papel normal y ponla encima de la hoja: la posición de las etiquetas y el agujero cambian según la marca.",
   "covers.preview.testDisc": "Haz primero una prueba en papel normal y compárala con la bandeja de discos de tu impresora: el diámetro interior imprimible cambia según el disco.",
   "covers.export.pdf": "PDF para imprimir a tamaño real",

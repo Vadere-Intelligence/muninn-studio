@@ -59,6 +59,8 @@
   "photobook.warn.skipped_one": "{count} foto o vídeo no se ha podido usar (falta el archivo o no hay imagen).",
   "photobook.warn.skipped_other": "{count} fotos o vídeos no se han podido usar (falta el archivo o no hay imagen).",
   "photobook.warn.details": "Cuáles",
+  "photobook.warn.glyphs": "Algunas letras del texto no se pueden imprimir con las fuentes instaladas y saldrán como recuadros vacíos. Instala una fuente que las tenga o cambia el texto.",
+  "photobook.warn.shaping": "El texto en árabe, en hebreo o en las escrituras de la India y el sudeste asiático se imprime letra a letra, sin unir ni reordenar las letras, así que no se leerá bien. Revísalo antes de imprimir.",
   "photobook.saving": "Escribiendo el PDF…",
   "photobook.done.book": "Fotolibro listo",
   "photobook.done.booklet": "Libreto listo",

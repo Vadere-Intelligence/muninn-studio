@@ -70,6 +70,54 @@ public static class FallbackText
         return true;
     }
 
+    /// <summary>
+    /// True when the text holds a script that needs shaping (letters joined or reordered: Hebrew, Arabic, Syriac, Thaana, N'Ko, the Indic scripts, Thai,
+    /// Lao, Tibetan, Myanmar, Khmer). They are drawn letter by letter, left to right and unjoined, which is wrong for those scripts.
+    /// </summary>
+    public static bool NeedsShaping(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        foreach (var cp in CodePoints(text))
+        {
+            if (cp is (>= 0x0590 and <= 0x08FF) or (>= 0x0900 and <= 0x0DFF) or (>= 0x0E00 and <= 0x0FFF) or (>= 0x1000 and <= 0x109F) or (>= 0x1780 and <= 0x17FF)
+                or (>= 0xA8E0 and <= 0xA8FF) or (>= 0xFB1D and <= 0xFDFF) or (>= 0xFE70 and <= 0xFEFF) or (>= 0x10E60 and <= 0x10E7F) or (>= 0x1EE00 and <= 0x1EEFF))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// What would go wrong printing these texts: some character no face can draw (it would print as a box), and some text in a script that needs shaping.
+    /// </summary>
+    public static (bool MissingGlyphs, bool NeedsShaping) Check(SKTypeface primary, IEnumerable<string?> texts)
+    {
+        var missing = false;
+        var shaping = false;
+        foreach (var text in texts)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                continue;
+            }
+
+            missing = missing || !CanDraw(primary, text);
+            shaping = shaping || NeedsShaping(text);
+            if (missing && shaping)
+            {
+                break;
+            }
+        }
+
+        return (missing, shaping);
+    }
+
     /// <summary>The characters of a line with their face, glyph and advance at the size of <paramref name="font"/> (measured on a big copy and scaled, so small sizes in millimetres are not rounded).</summary>
     public static IReadOnlyList<ShapedGlyph> Shape(string text, SKFont font)
     {
