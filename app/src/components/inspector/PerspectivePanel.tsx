@@ -55,7 +55,7 @@ export function PerspectivePanel({ source, look, onLive, onCommit }: { source?: 
       </div>
       {PERSPECTIVE_SLIDERS.map((def) => {
         const value = look?.perspective?.[def.key] ?? 0;
-        const label = t(def.label);
+        const label = def.label;
         return (
           <div key={def.key} className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-2">
             <button type="button" className="truncate text-left text-sm text-muted-foreground hover:text-foreground" onDoubleClick={() => onCommit({ perspective: perspectivePatch(look?.perspective, { [def.key]: 0 }) })} title={t('inspector.develop.resetHint')}>

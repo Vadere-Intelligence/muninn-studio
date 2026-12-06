@@ -247,17 +247,19 @@ vec3 backdropBlur(vec3 c0, vec2 suv, vec2 tc) {
   if (rpx < 0.35) {
     return c0;
   }
-  float lod = max(gLod, log2(max(rpx * 1.77 / sqrt(${TAPS}.0), 1.0)) - 0.4);
+  float lod = max(gLod, log2(max(rpx * 1.77 / sqrt(${TAPS}.0), 1.0)) - 0.15);
   vec3 acc = vec3(0.0);
   float wsum = 0.0;
+  // The spiral is turned by a different angle at every pixel (interleaved gradient noise): what is left of its structure is fine grain, not streaks.
+  float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   for (int i = 0; i < ${TAPS}; i++) {
     float fi = float(i) + 0.5;
     float rr = sqrt(fi / ${TAPS}.0);
-    float a = fi * 2.399963;
+    float a = fi * 2.399963 + turn;
     vec2 sp = suv + vec2(cos(a) / texAspect, sin(a)) * rr * radius;
     float behind = 1.0 - smoothstep(0.0, 0.3, textureLod(uBgTex, sp, 0.0).b);
     vec3 s = textureLod(uSrc, vec2(sp.x, 1.0 - sp.y), lod).rgb;
-    float w = behind * (1.0 + uBg.y * 24.0 * smoothstep(0.72, 1.0, max(s.r, max(s.g, s.b))));
+    float w = behind * (1.0 + uBg.y * 8.0 * smoothstep(0.78, 1.0, max(s.r, max(s.g, s.b))));
     acc += s * w;
     wsum += w;
   }

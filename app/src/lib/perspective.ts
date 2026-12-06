@@ -1,5 +1,6 @@
 import type { Look, PerspectiveFix } from 'muninn-renderer';
 import type { TKey } from '../locales';
+import { t } from './i18n';
 
 // Editor logic of «Perspectiva»: the three sliders and the «Automático» button. Pure functions over the `Look` data, so the panel stays thin and the
 // behaviour is unit tested. What the numbers do to the picture lives in the renderer (renderer/src/geometry.ts).
@@ -8,17 +9,17 @@ export type PerspectiveKey = keyof PerspectiveFix;
 
 export interface PerspectiveSliderDef {
   key: PerspectiveKey;
-  /** Catalogue key of the name. */
-  label: TKey;
+  /** The name, in the language of the app. */
+  label: string;
   min: number;
   max: number;
   step: number;
 }
 
 export const PERSPECTIVE_SLIDERS: PerspectiveSliderDef[] = [
-  { key: 'vertical', label: 'inspector.perspective.vertical', min: -1, max: 1, step: 0.01 },
-  { key: 'horizontal', label: 'inspector.perspective.horizontal', min: -1, max: 1, step: 0.01 },
-  { key: 'distortion', label: 'inspector.perspective.distortion', min: -1, max: 1, step: 0.01 },
+  { key: 'vertical', get label() { return t('inspector.perspective.vertical'); }, min: -1, max: 1, step: 0.01 },
+  { key: 'horizontal', get label() { return t('inspector.perspective.horizontal'); }, min: -1, max: 1, step: 0.01 },
+  { key: 'distortion', get label() { return t('inspector.perspective.distortion'); }, min: -1, max: 1, step: 0.01 },
 ];
 
 const KEYS: PerspectiveKey[] = ['vertical', 'horizontal', 'distortion'];
