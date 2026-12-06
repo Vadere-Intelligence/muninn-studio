@@ -8,8 +8,26 @@ public static class BookFonts
 {
     private static readonly Dictionary<string, SKTypeface> Cache = new();
 
+    /// <summary>The font name of a cover title face: <c>Cover:playfair:Bold</c> (Regular, Bold or Italic), drawn with the embedded cover fonts.</summary>
+    public static string Cover(string id, string weight)
+    {
+        return $"Cover:{id}:{weight}";
+    }
+
     public static SKTypeface Get(string name)
     {
+        if (name.StartsWith("Cover:", StringComparison.Ordinal))
+        {
+            var parts = name.Split(':');
+            var id = parts.Length > 1 ? parts[1] : "jakarta";
+            return (parts.Length > 2 ? parts[2] : "Regular") switch
+            {
+                "Bold" => Muninn.Core.Covers.CoverFonts.Bold(id),
+                "Italic" => Muninn.Core.Covers.CoverFonts.Italic(id),
+                _ => Muninn.Core.Covers.CoverFonts.Regular(id),
+            };
+        }
+
         lock (Cache)
         {
             if (Cache.TryGetValue(name, out var cached))

@@ -35,7 +35,7 @@ public static class CoverRenderer
         switch (spec.Format)
         {
             case CoverFormat.YouTube:
-                Thumbnail(canvas, d, spec, images, settings);
+                Thumbnail(canvas, d, spec, images, settings, style.Id);
                 return;
             case CoverFormat.DiscPrint:
             case CoverFormat.DiscLabelSheet:
@@ -109,79 +109,16 @@ public static class CoverRenderer
     // ---------------- the thumbnail ----------------
 
     /// <summary>
-    /// YouTube thumbnail: the picture tight on the faces (or the subject) and kept on the side opposite to the title, a big heavy title with an outline, and a short
-    /// line in a chip. The type is sized to stay readable at 168 x 94 px.
+    /// YouTube thumbnail, one treatment per style (see <see cref="CoverThumbnails"/>): the title never sits on a face, and a subtitle part that the title already says
+    /// is not repeated. The type is sized to stay readable at 168 x 94 px.
     /// </summary>
-    private static void Thumbnail(SKCanvas canvas, CoverDesign d, FormatSpec spec, CoverImageCache images, RenderSettings settings)
+    private static void Thumbnail(SKCanvas canvas, CoverDesign d, FormatSpec spec, CoverImageCache images, RenderSettings settings, string style)
     {
         var w = (float)spec.TrimW;
         var h = (float)spec.TrimH;
-        var hero = d.ThumbHero ?? d.Hero!;
-        var outer = new SKRect(0, 0, w, h);
-        var ctx = Context(canvas, d, images, settings, PanelRole.Thumb, w, h, outer, false, 0);
-        var aspect = w / h;
-        var crop = ThumbnailCrop(hero, aspect, titleOnLeft: hero.Faces.Count > 0 || hero.Subject is not null ? (hero.Faces.Count > 0 ? hero.Faces.Average(f => f.CenterX) : hero.Subject!.CenterX) > 0.5 : true);
-        var framed = hero with { Crop = crop };
-        using var lift = SKColorFilter.CreateColorMatrix(Lift(1.16f, 1.07f));
-        CoverPainter.Picture(ctx, framed, outer, crop, filter: lift);
-        var zones = new[] { new TitleZone("left", 0.04, 0.1, 0.46, 0.62), new TitleZone("right", 0.5, 0.1, 0.46, 0.62) };
-        var plan = CoverPainter.PlanTitle(ctx, framed, zones, outer, SKColors.White);
-        var left = plan.Zone.Id == "left";
-
-        using (var scrim = new SKPaint
-        {
-            Shader = SKShader.CreateLinearGradient(new SKPoint(left ? 0 : w, 0), new SKPoint(left ? w * 0.7f : w * 0.3f, 0), new[] { SKColors.Black.WithAlpha(140), SKColors.Black.WithAlpha(0) }, SKShaderTileMode.Clamp),
-        })
-        {
-            canvas.DrawRect(outer, scrim);
-        }
-
-        using (var vignette = new SKPaint { Shader = SKShader.CreateRadialGradient(new SKPoint(w / 2, h / 2), w * 0.7f, new[] { SKColors.Black.WithAlpha(0), SKColors.Black.WithAlpha(90) }, SKShaderTileMode.Clamp) })
-        {
-            canvas.DrawRect(outer, vignette);
-        }
-
-        var face = d.Font == "auto" ? CoverFonts.Bold("bebas") : CoverFonts.Bold(d.Font);
-        var text = ShortTitle(d.Title);
-        var block = CoverText.Fit(CoverText.Prepare(text, true), face, plan.Rect.Width, plan.Rect.Height, 3, 230, 96, 0.02f, 0.98f);
-        var stack = block.Height;
-        var hasSub = !string.IsNullOrWhiteSpace(d.Subtitle);
-        var top = plan.Rect.Top + Math.Max(0, (plan.Rect.Height - stack - (hasSub ? 84 : 0)) / 2);
-        DrawOutlined(canvas, block, face, SKColors.White, new SKColor(10, 10, 12), plan.Rect.Left, top, plan.Rect.Width);
-        if (hasSub)
-        {
-            var size = 46f;
-            var sub = CoverText.Prepare(d.Subtitle, true);
-            using var font = CoverText.Font(CoverFonts.Bold("jakarta"), size);
-            // A long line (places and dates) keeps only its first part: it must be read at a glance.
-            while (CoverText.Measure(font, sub, 0.06f) + 44 > plan.Rect.Width && sub.Contains(" · ", StringComparison.Ordinal))
-            {
-                sub = sub[..sub.LastIndexOf(" · ", StringComparison.Ordinal)];
-            }
-
-            var tw = Math.Min(plan.Rect.Width, CoverText.Measure(font, sub, 0.06f) + 44);
-            var chip = new SKRect(plan.Rect.Left, top + stack + 14, plan.Rect.Left + tw, top + stack + 14 + 70);
-            var accent = ctx.Accent;
-            var (ink, _, _) = CoverAnalysis.ReadableOn(accent, SKColors.White);
-            using var chipPaint = new SKPaint { Color = accent, IsAntialias = true };
-            canvas.DrawRoundRect(chip, 12, 12, chipPaint);
-            CoverText.Line(canvas, sub, CoverFonts.Bold("jakarta"), size, 28, tw - 44, ink, chip.Left + 22, chip.Top + 49, TextAlign.Left, 0.06f);
-        }
-    }
-
-    /// <summary>A colour matrix: more saturation and a little contrast, so the picture holds up when the thumbnail is tiny.</summary>
-    private static float[] Lift(float saturation, float contrast)
-    {
-        float lr = 0.2126f, lg = 0.7152f, lb = 0.0722f;
-        var s = saturation;
-        var k = contrast;
-        return new[]
-        {
-            k * (((1 - s) * lr) + s), k * (1 - s) * lg, k * (1 - s) * lb, 0, 0,
-            k * (1 - s) * lr, k * (((1 - s) * lg) + s), k * (1 - s) * lb, 0, 0,
-            k * (1 - s) * lr, k * (1 - s) * lg, k * (((1 - s) * lb) + s), 0, 0,
-            0, 0, 0, 1, 0,
-        };
+        var ctx = Context(canvas, d, images, settings, PanelRole.Thumb, w, h, new SKRect(0, 0, w, h), false, 0);
+        var plan = CoverThumbnails.Plan(d, style, w, h);
+        CoverThumbnails.Draw(canvas, ctx, plan, d);
     }
 
     /// <summary>Few words are read at a glance: at most four words and about 26 characters.</summary>
@@ -236,21 +173,5 @@ public static class CoverRenderer
         var cx = focus.CenterX + ((0.5 - share) * vw);
         var cy = focus.CenterY + (isFace ? 0.04 * baseView.H / zoom : 0);
         return new CoverCrop(Math.Clamp(cx, 0, 1), Math.Clamp(cy, 0, 1), zoom);
-    }
-
-    private static void DrawOutlined(SKCanvas canvas, TextBlock block, SKTypeface face, SKColor fill, SKColor outline, float x, float top, float width)
-    {
-        using var font = CoverText.Font(face, block.Size);
-        using var stroke = new SKPaint { Color = outline, IsAntialias = true, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = block.Size * 0.09f, StrokeJoin = SKStrokeJoin.Round };
-        using var shadow = new SKPaint { Color = SKColors.Black.WithAlpha(130), IsAntialias = true, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = block.Size * 0.09f, StrokeJoin = SKStrokeJoin.Round };
-        using var paint = new SKPaint { Color = fill, IsAntialias = true };
-        var baseline = top + (block.LineHeight * 0.5f) + (block.Size * 0.36f);
-        foreach (var line in block.Lines)
-        {
-            CoverText.DrawTracked(canvas, line, font, shadow, x + (block.Size * 0.035f), baseline + (block.Size * 0.05f), block.Tracking);
-            CoverText.DrawTracked(canvas, line, font, stroke, x, baseline, block.Tracking);
-            CoverText.DrawTracked(canvas, line, font, paint, x, baseline, block.Tracking);
-            baseline += block.LineHeight;
-        }
     }
 }

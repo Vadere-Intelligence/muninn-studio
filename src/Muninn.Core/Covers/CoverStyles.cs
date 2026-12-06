@@ -111,9 +111,9 @@ public sealed class PosterStyle : CoverStyle
         var face = c.TitleFace(DefaultFont);
         var regular = CoverFonts.Regular("jakarta");
         var u = c.U;
-        var title = CoverText.Fit(CoverText.Prepare(c.Design.Title, true), face, plan.Rect.Width, plan.Rect.Height * 0.68f, 3, 15f * u, 4.2f * u, 0.07f, 1.12f);
+        var title = CoverText.Fit(CoverText.Prepare(c.Design.Title, true), face, plan.Rect.Width, Math.Min(plan.Rect.Height * 0.68f, plan.Rect.Height - (string.IsNullOrWhiteSpace(c.Design.Subtitle) ? 0f : 6.6f * u)), 3, 15f * u, 4.2f * u, 0.07f, 1.12f);
         var hasSub = !string.IsNullOrWhiteSpace(c.Design.Subtitle);
-        var subSize = Math.Clamp(title.Size * 0.3f, 2.3f * u, 3.4f * u);
+        var subSize = Math.Max(c.Floor(0), Math.Clamp(title.Size * 0.3f, 2.3f * u, 3.4f * u));
         var stack = title.Height + (hasSub ? (3.2f * u) + subSize : 0);
         var top = plan.AtTop ? plan.Rect.Top : plan.Rect.Bottom - stack;
 
@@ -136,7 +136,7 @@ public sealed class PosterStyle : CoverStyle
         {
             var ruleY = top + title.Height + (1.4f * u);
             CoverPainter.Fill(canvas, new SKRect((c.W / 2) - (6 * u), ruleY, (c.W / 2) + (6 * u), ruleY + (0.35f * u)), c.Accent);
-            CoverText.Line(canvas, CoverText.Prepare(c.Design.Subtitle, true), regular, subSize, 1.8f * u, plan.Rect.Width, plan.Text.WithAlpha(235), plan.Rect.Left, ruleY + (3f * u) + (subSize * 0.7f), TextAlign.Center, 0.22f);
+            CoverText.Line(canvas, CoverText.Prepare(c.Design.Subtitle, true), regular, subSize, c.Floor(1.8f * u), plan.Rect.Width, plan.Text.WithAlpha(235), plan.Rect.Left, ruleY + (3f * u) + (subSize * 0.7f), TextAlign.Center, 0.22f);
         }
     }
 
@@ -163,8 +163,8 @@ public sealed class PosterStyle : CoverStyle
         CoverText.Draw(c.Canvas, title, face, c.Ink, m, top, w, TextAlign.Center);
         if (hasSub)
         {
-            var size = Math.Clamp(title.Size * 0.32f, 2.2f * u, 3.4f * u);
-            CoverText.Line(c.Canvas, CoverText.Prepare(c.Design.Subtitle, true), CoverFonts.Regular("jakarta"), size, 1.6f * u, w, c.Ink.WithAlpha(225), m, top + title.Height + (1.2f * u) + size, TextAlign.Center, 0.2f);
+            var size = Math.Max(c.Floor(0), Math.Clamp(title.Size * 0.32f, 2.2f * u, 3.4f * u));
+            CoverText.Line(c.Canvas, CoverText.Prepare(c.Design.Subtitle, true), CoverFonts.Regular("jakarta"), size, c.Floor(1.6f * u), w, c.Ink.WithAlpha(225), m, top + title.Height + (1.2f * u) + size, TextAlign.Center, 0.2f);
         }
     }
 }
@@ -198,9 +198,9 @@ public sealed class EditorialStyle : CoverStyle
         CoverText.Draw(c.Canvas, title, face, c.Ink, m, top, w, align);
         if (!string.IsNullOrWhiteSpace(c.Design.Subtitle))
         {
-            var size = Math.Clamp(title.Size * 0.42f, 2.6f * u, 4.2f * u);
+            var size = Math.Max(c.Floor(0), Math.Clamp(title.Size * 0.42f, 2.6f * u, 4.2f * u));
             var accent = CoverAnalysis.Mix(c.Accent, c.Ink, 0.15);
-            CoverText.Line(c.Canvas, c.Design.Subtitle, italic, size, 2f * u, w, accent, m, top + title.Height + (1.6f * u) + size, align);
+            CoverText.Line(c.Canvas, c.Design.Subtitle, italic, size, c.Floor(2f * u), w, accent, m, top + title.Height + (1.6f * u) + size, align);
         }
 
         _ = strip;
@@ -235,7 +235,7 @@ public sealed class MinimalStyle : CoverStyle
             CoverText.Draw(c.Canvas, t, face, ink, tx, split + (3f * u), tw, TextAlign.Center);
             if (!string.IsNullOrWhiteSpace(c.Design.Subtitle))
             {
-                CoverText.Line(c.Canvas, c.Design.Subtitle, regular, 2.8f * u, 1.8f * u, tw, ink.WithAlpha(170), tx, split + (3f * u) + t.Height + (3f * u), TextAlign.Center);
+                CoverText.Line(c.Canvas, c.Design.Subtitle, regular, 2.8f * u, c.Floor(1.8f * u), tw, ink.WithAlpha(215), tx, split + (3f * u) + t.Height + (3f * u), TextAlign.Center);
             }
 
             return;
@@ -260,8 +260,8 @@ public sealed class MinimalStyle : CoverStyle
         CoverText.Draw(c.Canvas, title, face, ink, m, y, w, TextAlign.Left);
         if (!string.IsNullOrWhiteSpace(c.Design.Subtitle))
         {
-            var size = Math.Clamp(title.Size * 0.4f, 2.4f * u, 3.6f * u);
-            CoverText.Line(c.Canvas, c.Design.Subtitle, regular, size, 1.8f * u, w, ink.WithAlpha(165), m, y + title.Height + (1.4f * u) + size, TextAlign.Left);
+            var size = Math.Max(c.Floor(0), Math.Clamp(title.Size * 0.4f, 2.4f * u, 3.6f * u));
+            CoverText.Line(c.Canvas, c.Design.Subtitle, regular, size, c.Floor(1.8f * u), w, ink.WithAlpha(215), m, y + title.Height + (1.4f * u) + size, TextAlign.Left);
         }
     }
 }
@@ -338,8 +338,8 @@ public sealed class MosaicStyle : CoverStyle
         CoverText.Draw(c.Canvas, title, face, text, inner.Left, inner.Top, inner.Width, c.Round ? TextAlign.Center : TextAlign.Left);
         if (hasSub)
         {
-            var size = Math.Clamp(title.Size * 0.4f, 2.2f * u, 3.4f * u);
-            CoverText.Line(c.Canvas, d.Subtitle, CoverFonts.Regular("jakarta"), size, 1.6f * u, inner.Width, text.WithAlpha(225), inner.Left, inner.Top + title.Height + (1.2f * u) + size, c.Round ? TextAlign.Center : TextAlign.Left);
+            var size = Math.Max(c.Floor(0), Math.Clamp(title.Size * 0.4f, 2.2f * u, 3.4f * u));
+            CoverText.Line(c.Canvas, d.Subtitle, CoverFonts.Regular("jakarta"), size, c.Floor(1.6f * u), inner.Width, text.WithAlpha(225), inner.Left, inner.Top + title.Height + (1.2f * u) + size, c.Round ? TextAlign.Center : TextAlign.Left);
         }
     }
 
@@ -372,56 +372,61 @@ public sealed class PolaroidStyle : CoverStyle
         var d = c.Design;
         var u = c.U;
         WrapBackground(c, c.Outer);
-        var strip = TechStrip(c, c.Paper.WithAlpha(235), c.PaperInk.WithAlpha(190));
+        var strip = TechStrip(c, c.Paper.WithAlpha(235), c.PaperInk.WithAlpha(215));
         var pics = new List<CoverImage> { d.Hero! };
         pics.AddRange(d.Images.Where(i => i.Path != d.Hero!.Path));
-        var rng = new Random(d.Seed * 7919);
         var face = c.TitleFace(DefaultFont);
         var ink = c.PaperInk;
         var m = 8f * u;
         var w = c.W - (2 * m);
-        var top = (strip > 0 ? 11f : 0f) + (c.Round ? c.H * 0.14f : 6f * u);
-        var titleRoom = c.H * (c.Round ? 0.17f : 0.17f);
-        var title = CoverText.Fit(d.Title, face, c.Round ? c.W * 0.62f : w, titleRoom, 2, 9f * u, 3.6f * u, 0, 1.08f);
-        CoverText.Draw(c.Canvas, title, face, ink, c.Round ? c.W * 0.19f : m, top, c.Round ? c.W * 0.62f : w, TextAlign.Center);
+        var tw = c.Round ? c.W * 0.62f : w;
+        var tx = c.Round ? c.W * 0.19f : m;
+        var hasSub = !string.IsNullOrWhiteSpace(d.Subtitle);
+        var subSize = c.Floor(4.6f * u);
+        var top = c.Round ? c.H * 0.08f : (strip > 0 ? 11f : 0f) + (6f * u);
+        var titleRoom = c.Round ? Math.Max(5f * u, (c.H / 2) - c.KeepOutRadius - 1.5f - top - (hasSub ? subSize * 1.4f : 0)) : c.H * 0.17f;
+        var title = CoverText.Fit(d.Title, face, tw, titleRoom, 2, 9f * u, 3.6f * u, 0, 1.08f);
+        CoverText.Draw(c.Canvas, title, face, ink, tx, top, tw, TextAlign.Center);
         var after = top + title.Height;
-        if (!string.IsNullOrWhiteSpace(d.Subtitle))
+        if (hasSub)
         {
-            CoverText.Line(c.Canvas, d.Subtitle, CoverFonts.Regular("caveat"), 4.6f * u, 2.4f * u, c.Round ? c.W * 0.62f : w, CoverAnalysis.Mix(c.Accent, ink, 0.35), c.Round ? c.W * 0.19f : m, after + (4.6f * u), TextAlign.Center);
-            after += 5.5f * u;
+            CoverText.Line(c.Canvas, d.Subtitle, CoverFonts.Regular("caveat"), subSize, c.Floor(2.4f * u), tw, CoverAnalysis.Mix(c.Accent, ink, 0.45), tx, after + subSize, TextAlign.Center);
+            after += subSize * 1.2f;
         }
 
-        var frameW = (c.Round ? 0.34f : c.H > c.W * 1.1f ? 0.43f : 0.34f) * c.W;
-        var availTop = after + (2f * u);
-        var availBottom = c.H - (c.Round ? c.H * 0.1f : 4f * u);
-        var frameH = frameW * 1.2f;
-        if (availBottom - availTop < frameH + (4 * u))
+        IReadOnlyList<PolaroidSpot> spots;
+        if (c.Round)
         {
-            frameW = (availBottom - availTop - (4 * u)) / 1.2f;
-            frameH = frameW * 1.2f;
+            spots = CoverPolaroid.PlaceOnDisc(pics, d.Seed, new SKPoint(c.W / 2, c.H / 2), c.KeepOutRadius, (c.W / 2) - 1.5f, after + (1.5f * u), 0.28f * c.W);
+        }
+        else
+        {
+            var frameW = (c.H > c.W * 1.1f ? 0.43f : 0.34f) * c.W;
+            var availTop = after + (2f * u);
+            var availBottom = c.H - (4f * u);
+            var frameH = frameW * 1.2f;
+            if (availBottom - availTop < frameH + (4 * u))
+            {
+                frameW = (availBottom - availTop - (4 * u)) / 1.2f;
+            }
+
+            spots = CoverPolaroid.PlaceOnCase(pics, d.Seed, c.W, new SKRect(0, availTop, c.W, availBottom), frameW);
         }
 
-        var span = Math.Max(0, availBottom - availTop - frameH);
-        var spots = new (float X, float T)[] { (0.33f, 0f), (0.67f, 0.45f), (0.45f, 1f) };
-        var order = new[] { 1, 2, 0 };
-        foreach (var idx in order)
+        foreach (var spot in spots)
         {
-            var angle = (float)((rng.NextDouble() * 6) - 3) + (idx == 0 ? -4 : idx == 1 ? 5 : 0.5f);
-            var cx = spots[idx].X * c.W;
-            var cy = availTop + (frameH / 2) + (spots[idx].T * span);
-            Polaroid(c, pics[idx % pics.Count], cx, cy, frameW, angle, pics[idx % pics.Count].Caption);
+            Polaroid(c, pics[spot.Pic % pics.Count], spot);
         }
     }
 
-    private static void Polaroid(PanelContext c, CoverImage image, float cx, float cy, float frameW, float angle, string? caption)
+    private static void Polaroid(PanelContext c, CoverImage image, PolaroidSpot spot)
     {
-        var frameH = frameW * 1.2f;
-        var border = frameW * 0.06f;
-        var photo = frameW - (2 * border);
+        var frameW = spot.FrameW;
+        var frameH = spot.FrameH;
         var canvas = c.Canvas;
         canvas.Save();
-        canvas.Translate(cx, cy);
-        canvas.RotateDegrees(angle);
+        canvas.Translate(spot.Cx, spot.Cy);
+        canvas.RotateDegrees(spot.Angle);
         var frame = new SKRect(-frameW / 2, -frameH / 2, frameW / 2, frameH / 2);
         for (var i = 3; i >= 1; i--)
         {
@@ -430,21 +435,21 @@ public sealed class PolaroidStyle : CoverStyle
         }
 
         CoverPainter.Fill(canvas, frame, new SKColor(251, 250, 246));
-        var pr = new SKRect(frame.Left + border, frame.Top + border, frame.Left + border + photo, frame.Top + border + photo);
+        var pr = spot.Photo;
         canvas.Save();
         canvas.ClipRect(pr);
-        CoverPainter.Picture(c, image, pr);
+        CoverPainter.Picture(c, image, pr, CoverPainter.AutoCrop(image, 0).Crop);
         canvas.Restore();
-        if (!string.IsNullOrWhiteSpace(caption))
+        if (!string.IsNullOrWhiteSpace(image.Caption))
         {
-            CoverText.Line(canvas, caption!, CoverFonts.Regular("caveat"), frameW * 0.1f, frameW * 0.05f, frameW - (2 * border), new SKColor(50, 50, 60), frame.Left + border, frame.Bottom - (frameW * 0.065f), TextAlign.Center);
+            CoverText.Line(canvas, image.Caption!, CoverFonts.Regular("caveat"), Math.Max(frameW * 0.1f, c.Floor(0)), c.Floor(0), frameW - (2 * spot.Border), new SKColor(50, 50, 60), frame.Left + spot.Border, frame.Bottom - (frameW * 0.065f), TextAlign.Center);
         }
 
         canvas.Restore();
     }
 }
 
-/// <summary>Map: the route of the trip drawn over the offline land outlines, with a band of the film's picture.</summary>
+/// <summary>Map: the route of the trip drawn over the offline land outlines, framed on the route itself, with a band of the film's picture.</summary>
 public sealed class MapStyle : CoverStyle
 {
     public override string Id => "map";
@@ -464,161 +469,59 @@ public sealed class MapStyle : CoverStyle
         CoverPainter.Fill(c.Canvas, c.Outer, c.Bg);
         var bandTop = c.H * (c.Round ? Math.Max(0.72f, c.BelowHole + 0.02f) : 0.64f);
         var strip = TechStrip(c, CoverAnalysis.Mix(c.Bg, SKColors.Black, 0.2), c.Ink);
-        var mapRect = new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, bandTop);
-        DrawMap(c, mapRect, new SKRect(c.W * 0.07f, c.H * (c.Round ? 0.42f : 0.31f), c.W * 0.93f, bandTop - (c.H * 0.05f)));
 
-        // The picture as a band under the map.
+        var face = c.TitleFace(DefaultFont);
+        var top = c.Round ? c.H * 0.1f : (strip > 0 ? 11f : 0f) + (6f * u);
+        var w = c.Round ? c.W * 0.62f : c.W - (16 * u);
+        var x = c.Round ? c.W * 0.19f : 8 * u;
+        var hasSub = !string.IsNullOrWhiteSpace(d.Subtitle);
+        var size = Math.Clamp(c.Floor(2.4f * u), 2.4f * u, 3.6f * u);
+        var maxTitle = c.Round ? Math.Min(c.H * 0.2f, (c.H / 2) - c.KeepOutRadius - 2f - top - (hasSub ? size + (2f * u) : 0)) : c.H * 0.2f;
+        var title = CoverText.Fit(CoverText.Prepare(d.Title, true), face, w, Math.Max(maxTitle, 5f * u), 2, 15f * u, 5f * u, 0.04f, 1.0f);
+        var textBottom = top + title.Height + (hasSub ? (1.6f * u) + size : 0) + (3f * u);
+
+        // The map takes the room between the title and the picture band; on a disc it also keeps clear of the hole.
+        var mapRect = new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, bandTop);
+        var area = new SKRect(c.W * 0.07f, textBottom + (1f * u), c.W * 0.93f, bandTop - (c.H * 0.04f));
+        DrawRoute(c, mapRect, area, size);
+
+        // The film's picture as a band under the map, tinted with the map's colours so it belongs to it.
         var band = new SKRect(c.Outer.Left, bandTop, c.Outer.Right, c.Outer.Bottom);
         c.Canvas.Save();
         c.Canvas.ClipRect(band);
         CoverPainter.Picture(c, d.Hero!, band);
+        CoverPainter.Fill(c.Canvas, band, CoverAnalysis.Mix(c.Bg, c.Accent, 0.25).WithAlpha(70));
+        CoverPainter.Fade(c.Canvas, new SKRect(band.Left, band.Top, band.Right, band.Top + (9 * u)), c.Bg, 0.7f, 0);
         c.Canvas.Restore();
         CoverPainter.Fill(c.Canvas, new SKRect(c.Outer.Left, bandTop - (0.4f * u), c.Outer.Right, bandTop + (0.4f * u)), c.Accent);
 
-        var face = c.TitleFace(DefaultFont);
-        var top = c.Round ? c.H * 0.14f : (strip > 0 ? 11f : 0f) + (6f * u);
-        var w = c.Round ? c.W * 0.62f : c.W - (16 * u);
-        var x = c.Round ? c.W * 0.19f : 8 * u;
-        var title = CoverText.Fit(CoverText.Prepare(d.Title, true), face, w, c.H * 0.2f, 2, 15f * u, 5f * u, 0.04f, 1.0f);
-        var hasSub = !string.IsNullOrWhiteSpace(d.Subtitle);
-        var size = Math.Clamp(title.Size * 0.32f, 2.4f * u, 3.6f * u);
-
-        // A soft shade of the background over the top of the map, so the lettering never fights the coast line.
-        var textBottom = top + title.Height + (hasSub ? (1.6f * u) + size : 0) + (4f * u);
-        CoverPainter.Fade(c.Canvas, new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, textBottom + (7 * u)), c.Bg, 0.94f, 0);
+        // The background shades the map under the lettering (almost solid down to the subtitle, then a soft edge), so the title never fights the coast line.
+        CoverPainter.Fill(c.Canvas, new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, textBottom - (1 * u)), c.Bg.WithAlpha(230));
+        CoverPainter.Fade(c.Canvas, new SKRect(c.Outer.Left, textBottom - (1 * u), c.Outer.Right, textBottom + (4 * u)), c.Bg, 0.9f, 0);
         CoverText.Draw(c.Canvas, title, face, c.Ink, x, top, w, c.Round ? TextAlign.Center : TextAlign.Left);
         if (hasSub)
         {
-            CoverText.Line(c.Canvas, CoverText.Prepare(d.Subtitle, true), CoverFonts.Bold("jakarta"), size, 1.8f * u, w, c.Accent, x, top + title.Height + (1.6f * u) + size, c.Round ? TextAlign.Center : TextAlign.Left, 0.2f);
+            CoverText.Line(c.Canvas, CoverText.Prepare(d.Subtitle, true), CoverFonts.Bold("jakarta"), size, c.Floor(1.8f * u), w, c.Accent, x, top + title.Height + (1.6f * u) + size, c.Round ? TextAlign.Center : TextAlign.Left, 0.2f);
         }
     }
 
-    private static void DrawMap(PanelContext c, SKRect clip, SKRect box)
+    /// <summary>Plans the route in <paramref name="area"/> (the names clear of each other and of the hub) and draws it into <paramref name="clip"/>.</summary>
+    public static MapPlan PlanRoute(PanelContext c, SKRect area, float fontSize)
+    {
+        using var font = CoverText.Font(CoverFonts.Bold("jakarta"), fontSize);
+        var keep = c.Round ? new SKPoint(c.W / 2, c.H / 2) : (SKPoint?)null;
+        return CoverMap.Plan(c.Design.Route, area, fontSize, 0.75f * c.U, text => Muninn.Core.Text.FallbackText.Measure(text, font), keep, c.KeepOutRadius, 0.35f * c.U, c.Round ? (c.W / 2) - 2.5f : 0f);
+    }
+
+    private static void DrawRoute(PanelContext c, SKRect clip, SKRect area, float fontSize)
     {
         var geo = c.Settings.Geo;
-        var pts = c.Design.Route;
-        if (geo is null || pts.Count < 2)
+        if (geo is null || c.Design.Route.Count < 2)
         {
             return;
         }
 
-        var minLon = pts.Min(p => p.Lon);
-        var maxLon = pts.Max(p => p.Lon);
-        var minLat = pts.Min(p => p.Lat);
-        var maxLat = pts.Max(p => p.Lat);
-        var midLat = (minLat + maxLat) / 2;
-        var k = Math.Cos(midLat * Math.PI / 180);
-        var spanLon = Math.Max(maxLon - minLon, 0.8);
-        var spanLat = Math.Max(maxLat - minLat, 0.8 * k);
-        var pad = 0.28;
-        var scale = (float)Math.Min(box.Width / (spanLon * k * (1 + (2 * pad))), box.Height / (spanLat * (1 + (2 * pad))));
-        var cx = (minLon + maxLon) / 2;
-        var cy = (minLat + maxLat) / 2;
-        SKPoint Project(double lon, double lat) => new((float)(box.MidX + ((lon - cx) * k * scale)), (float)(box.MidY - ((lat - cy) * scale)));
-
-        var halfLon = (box.Width / 2) / (k * scale) + 1;
-        var halfLat = (box.Height / 2) / scale + 1;
-        using var land = geo.Land(cx - halfLon - 5, cy - halfLat - 5, cx + halfLon + 5, cy + halfLat + 5);
-        var matrix = SKMatrix.CreateScale((float)(k * scale), -scale);
-        matrix = matrix.PostConcat(SKMatrix.CreateTranslation((float)(box.MidX - (cx * k * scale)), (float)(box.MidY + (cy * scale))));
-        land.Transform(matrix);
-        var canvas = c.Canvas;
-        canvas.Save();
-        canvas.ClipRect(clip);
-        // A soft sea glow behind the land.
-        using (var glow = new SKPaint { Shader = SKShader.CreateRadialGradient(new SKPoint(box.MidX, box.MidY), Math.Max(box.Width, box.Height) * 0.75f, new[] { CoverAnalysis.Mix(c.Bg, c.Accent, 0.16), c.Bg }, SKShaderTileMode.Clamp) })
-        {
-            canvas.DrawRect(clip, glow);
-        }
-
-        // A faint graticule, every 0.5, 1, 2, 5 or 10 degrees, whichever gives about four lines across.
-        var step = new[] { 0.5, 1, 2, 5, 10 }.First(st => st * 4 >= spanLon * 1.6 || st == 10);
-        using (var grid = new SKPaint { Color = c.Ink.WithAlpha(22), StrokeWidth = 0.15f, IsAntialias = true })
-        {
-            for (var lon = Math.Floor((cx - halfLon) / step) * step; lon <= cx + halfLon; lon += step)
-            {
-                var x = Project(lon, cy).X;
-                canvas.DrawLine(x, clip.Top, x, clip.Bottom, grid);
-            }
-
-            for (var lat = Math.Floor((cy - halfLat) / step) * step; lat <= cy + halfLat; lat += step)
-            {
-                var y = Project(cx, lat).Y;
-                canvas.DrawLine(clip.Left, y, clip.Right, y, grid);
-            }
-        }
-
-        using (var fill = new SKPaint { Color = CoverAnalysis.Mix(c.Bg, c.Ink, 0.1), IsAntialias = true })
-        {
-            canvas.DrawPath(land, fill);
-        }
-
-        using (var coastGlow = new SKPaint { Color = c.Accent.WithAlpha(34), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, StrokeJoin = SKStrokeJoin.Round })
-        {
-            canvas.DrawPath(land, coastGlow);
-        }
-
-        using (var stroke = new SKPaint { Color = CoverAnalysis.Mix(c.Bg, c.Ink, 0.5), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.25f })
-        {
-            canvas.DrawPath(land, stroke);
-        }
-
-        using var route = new SKPath();
-        var first = true;
-        foreach (var p in pts)
-        {
-            var q = Project(p.Lon, p.Lat);
-            if (first)
-            {
-                route.MoveTo(q);
-                first = false;
-            }
-            else
-            {
-                route.LineTo(q);
-            }
-        }
-
-        using (var halo = new SKPaint { Color = c.Accent.WithAlpha(60), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.4f * c.U * 0.5f, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round })
-        {
-            canvas.DrawPath(route, halo);
-        }
-
-        using (var line = new SKPaint { Color = c.Accent, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.7f * c.U * 0.5f, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round, PathEffect = SKPathEffect.CreateDash(new[] { 1.6f * c.U * 0.5f, 1.1f * c.U * 0.5f }, 0) })
-        {
-            canvas.DrawPath(route, line);
-        }
-
-        using var dot = new SKPaint { Color = c.Accent, IsAntialias = true };
-        using var ring = new SKPaint { Color = c.Ink, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.35f };
-        foreach (var p in pts)
-        {
-            var q = Project(p.Lon, p.Lat);
-            canvas.DrawCircle(q, 1.1f * c.U * 0.55f, dot);
-            canvas.DrawCircle(q, 1.1f * c.U * 0.55f, ring);
-        }
-
-        // The names of the places, beside their dots (right for the odd ones, left for the even ones, so neighbours do not collide).
-        var label = CoverFonts.Bold("jakarta");
-        var size = 2.3f * c.U;
-        using var font = CoverText.Font(label, size);
-        using var text = new SKPaint { Color = c.Ink.WithAlpha(235), IsAntialias = true };
-        using var halo2 = new SKPaint { Color = c.Bg.WithAlpha(210), IsAntialias = true, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = size * 0.28f, StrokeJoin = SKStrokeJoin.Round };
-        for (var i = 0; i < pts.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(pts[i].Name))
-            {
-                continue;
-            }
-
-            var q = Project(pts[i].Lon, pts[i].Lat);
-            var right = i % 2 == 0;
-            var tx = right ? q.X + (2f * c.U * 0.7f) : q.X - (2f * c.U * 0.7f);
-            var align = right ? SKTextAlign.Left : SKTextAlign.Right;
-            CoverText.DrawText(canvas, pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, halo2);
-            CoverText.DrawText(canvas, pts[i].Name!, tx, q.Y + (size * 0.35f), align, font, text);
-        }
-
-        canvas.Restore();
+        var plan = PlanRoute(c, area, fontSize);
+        CoverMap.Draw(c.Canvas, geo, c.Design.Route, plan, clip, c.Bg, c.Ink, c.Accent, 0.6f * c.U, 0.75f * c.U, fontSize, 0.3f);
     }
 }

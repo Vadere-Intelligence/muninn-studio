@@ -15,6 +15,23 @@ public sealed record TextBlock(IReadOnlyList<string> Lines, float Size, float Li
 /// <summary>Setting type: balanced line breaks, the biggest size that fits, letter spacing, all in the units of the canvas (millimetres on paper).</summary>
 public static class CoverText
 {
+    [ThreadStatic]
+    private static List<float>? _recorder;
+
+    /// <summary>When set (tests), every size a text is drawn at is added to the list, in the units of the canvas.</summary>
+    public static List<float>? Recorder
+    {
+        get => _recorder;
+        set => _recorder = value;
+    }
+
+    /// <summary>Draws text and notes its size for <see cref="Recorder"/>.</summary>
+    public static void DrawText(SKCanvas canvas, string text, float x, float baseline, SKTextAlign align, SKFont font, SKPaint paint)
+    {
+        _recorder?.Add(font.Size);
+        Muninn.Core.Text.FallbackText.Draw(canvas, text, x, baseline, align, font, paint);
+    }
+
     public static SKFont Font(SKTypeface face, float size)
     {
         return new SKFont(face, size) { Subpixel = true, Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.None, LinearMetrics = true };
@@ -171,7 +188,7 @@ public static class CoverText
             {
                 var w = Muninn.Core.Text.FallbackText.Measure(line, font);
                 var lx = align switch { TextAlign.Center => x + ((width - w) / 2), TextAlign.Right => x + width - w, _ => x };
-                Muninn.Core.Text.FallbackText.Draw(canvas, line, lx, baseline, font, paint);
+                DrawText(canvas, line, lx, baseline, SKTextAlign.Left, font, paint);
                 baseline += size * lineHeight;
             }
         }
@@ -202,13 +219,8 @@ public static class CoverText
 
     public static void DrawTracked(SKCanvas canvas, string text, SKFont font, SKPaint paint, float x, float baseline, float tracking)
     {
+        _recorder?.Add(font.Size);
         Muninn.Core.Text.FallbackText.Draw(canvas, text, x, baseline, font, paint, tracking * font.Size);
-    }
-
-    /// <summary>One line of text like <see cref="SKCanvas.DrawText(string, float, float, SKTextAlign, SKFont, SKPaint)"/>, with the characters the face lacks drawn in a face that has them.</summary>
-    public static void DrawText(SKCanvas canvas, string text, float x, float y, SKTextAlign align, SKFont font, SKPaint paint)
-    {
-        Muninn.Core.Text.FallbackText.Draw(canvas, text, x, y, align, font, paint);
     }
 
     /// <summary>One line, tracked, fitted to a width by shrinking down to the minimum, then cut.</summary>

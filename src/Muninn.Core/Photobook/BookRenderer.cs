@@ -26,7 +26,7 @@ public sealed class BookRenderer
     {
         canvas.Save();
         canvas.ClipRect(clip);
-        using (var paper = new SKPaint { Color = page.Background == "ink" ? SKColor.Parse("#1d1b18") : SKColors.White })
+        using (var paper = new SKPaint { Color = page.Background == "ink" ? SKColor.Parse(InkBackground()) : SKColors.White })
         {
             canvas.DrawRect(clip, paper);
         }
@@ -40,7 +40,10 @@ public sealed class BookRenderer
         {
             var top = (float)(_layout.HeightMm * 0.42);
             var bottom = (float)(_layout.HeightMm + _layout.BleedMm);
-            using var shader = SKShader.CreateLinearGradient(new SKPoint(0, top), new SKPoint(0, bottom), new[] { SKColors.Black.WithAlpha(0), SKColors.Black.WithAlpha((byte)(255 * page.Scrim)) }, null, SKShaderTileMode.Clamp);
+            // eased: the darkness builds up slowly, so the picture does not show a band
+            var strong = (byte)(255 * Math.Clamp(page.Scrim, 0, 1));
+            var colors = new[] { SKColors.Black.WithAlpha(0), SKColors.Black.WithAlpha((byte)(strong * 0.35)), SKColors.Black.WithAlpha((byte)(strong * 0.8)), SKColors.Black.WithAlpha(strong) };
+            using var shader = SKShader.CreateLinearGradient(new SKPoint(0, top), new SKPoint(0, bottom), colors, new[] { 0f, 0.4f, 0.75f, 1f }, SKShaderTileMode.Clamp);
             using var paint = new SKPaint { Shader = shader };
             canvas.DrawRect(new SKRect(clip.Left, top, clip.Right, bottom), paint);
         }
@@ -66,6 +69,11 @@ public sealed class BookRenderer
         }
 
         canvas.Restore();
+    }
+
+    private string InkBackground()
+    {
+        return BookColors.TryParse(_layout.Theme?.Bg, out _) ? _layout.Theme!.Bg : "#1d1b18";
     }
 
     // ---------- pictures ----------
@@ -229,6 +237,13 @@ public sealed class BookRenderer
                 "center" => (float)t.X + (((float)t.W - width) / 2),
                 _ => (float)t.X,
             };
+            if (t.Shadow)
+            {
+                // a soft dark halo and a faint drop: the light letters stay readable over a busy picture
+                using var halo = new SKPaint { Color = SKColors.Black.WithAlpha((byte)(150 * Math.Clamp(t.Opacity, 0, 1))), IsAntialias = true, MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, font.Size * 0.12f) };
+                DrawLine(canvas, line, x, first + (i * step) + (font.Size * 0.04f), font, t.Tracking, halo);
+            }
+
             DrawLine(canvas, line, x, first + (i * step), font, t.Tracking, paint);
         }
     }

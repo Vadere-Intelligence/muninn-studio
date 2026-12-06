@@ -5,27 +5,31 @@ const calls: { method: string; params: Record<string, unknown> }[] = [];
 let reply: unknown = { duration: 120, scores: [], segments: [{ start: 40, end: 46, score: 0.7, reasons: ['faces'] }], bestFrame: 41, cached: false, signals: { look: true, faces: true, sound: true, voice: true } };
 let sourceSeconds = 120;
 
+let handler: ((params: Record<string, unknown>) => Promise<unknown>) | null = null;
+let cancels = 0;
 vi.mock('../src/lib/rpc', () => ({
   rpc: (method: string, params: Record<string, unknown>) => {
     calls.push({ method, params });
-    return { promise: Promise.resolve(reply) };
+    return { promise: handler ? handler(params) : Promise.resolve(reply), cancel: () => void cancels++ };
   },
-  errorMessage: (e: unknown) => String(e),
+  errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  isCancelled: (e: unknown) => e instanceof Error && e.message === 'cancelled',
 }));
 vi.mock('../src/lib/hooks', () => ({ mediaInfo: () => Promise.resolve({ kind: 'video', width: 1920, height: 1080, duration: sourceSeconds }) }));
 const toasts: { message: string; options?: Record<string, unknown> }[] = [];
+let dismissed = 0;
 vi.mock('sonner', () => {
   const toast = Object.assign(
     (message: string, options?: Record<string, unknown>) => {
       toasts.push({ message, options });
       return 1;
     },
-    { loading: (message: string) => (toasts.push({ message }), 1), dismiss: () => undefined, error: (message: string) => (toasts.push({ message }), 1) },
+    { loading: (message: string, options?: Record<string, unknown>) => (toasts.push({ message, options }), 1), dismiss: () => void dismissed++, error: (message: string, options?: Record<string, unknown>) => (toasts.push({ message, options }), 1) },
   );
   return { toast };
 });
 
-import { addedVideos, autoTrimAdded, heatOf, highlightSettings, isUntouched, setHighlightSettings, trimToRanges } from '../src/lib/highlights';
+import { addedVideos, autoTrimAdded, canTrimToRanges, findHighlights, heatOf, isApplied, highlightSettings, isUntouched, setHighlightSettings, trimToRanges } from '../src/lib/highlights';
 
 const video = (id: string, over: Partial<Clip> = {}): Clip => ({ id, kind: 'video', source: `/v/${id}.mp4`, sourceWidth: 1920, sourceHeight: 1080, duration: 8, fit: 'cover', transition: { name: 'fade', duration: 1 }, ...over });
 const photo = (id: string): Clip => ({ id, kind: 'photo', source: `/p/${id}.jpg`, sourceWidth: 100, sourceHeight: 100, duration: 4, fit: 'cover', transition: { name: 'fade', duration: 1 } });
@@ -59,6 +63,9 @@ function fakeSession(start: Project) {
 beforeEach(() => {
   calls.length = 0;
   toasts.length = 0;
+  handler = null;
+  cancels = 0;
+  dismissed = 0;
   sourceSeconds = 120;
   reply = { duration: 120, scores: [], segments: [{ start: 40, end: 46, score: 0.7, reasons: ['faces'] }], bestFrame: 41, cached: false, signals: { look: true, faces: true, sound: true, voice: true } };
 });
@@ -196,5 +203,107 @@ describe('autoTrimAdded', () => {
     const s = fakeSession(projectOf([photo('a'), video('b')], { auto: true, seconds: 10, pieces: 2 }));
     await autoTrimAdded(s as never, before, s.present);
     expect(calls[0]!.params).toEqual({ path: '/v/b.mp4', seconds: 10, pieces: 2 });
+  });
+});
+
+describe('autoTrimAdded: leaving, failing, sharing a toast', () => {
+  it('does nothing when the editor was closed before the search began', async () => {
+    const before = projectOf([photo('a')]);
+    const s = fakeSession(projectOf([photo('a'), video('b')]));
+    const controller = new AbortController();
+    controller.abort();
+    await autoTrimAdded(s as never, before, s.present, { signal: controller.signal });
+    expect(calls).toHaveLength(0);
+    expect(s.steps).toHaveLength(0);
+  });
+
+  it('cancels the call, edits nothing and dismisses the notice when the editor closes while searching', async () => {
+    const before = projectOf([photo('a')]);
+    const s = fakeSession(projectOf([photo('a'), video('b')]));
+    const controller = new AbortController();
+    handler = () => new Promise(() => undefined);
+    const done = autoTrimAdded(s as never, before, s.present, { signal: controller.signal, toastId: 'add' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toHaveLength(1);
+    // the «added» notice is closed rather than updated in place (it may already be closing on its own timer)
+    expect(dismissed).toBe(1);
+    expect(toasts[0]!.options).toBeUndefined();
+    handler = null;
+    controller.abort();
+    await done;
+    expect(cancels).toBe(1);
+    expect(dismissed).toBe(2);
+    expect(s.steps).toHaveLength(0);
+  });
+
+  it('rejects findHighlights as cancelled when the signal fires after the reply', async () => {
+    const controller = new AbortController();
+    handler = async () => {
+      controller.abort();
+      return reply;
+    };
+    await expect(findHighlights('/v/b.mp4', 6, 1, controller.signal)).rejects.toThrow('cancelled');
+    expect(cancels).toBe(1);
+  });
+
+  it('trims the videos that worked when one fails, and names the one that did not', async () => {
+    const before = projectOf([photo('a')]);
+    const s = fakeSession(projectOf([photo('a'), video('b'), video('c'), video('d')]));
+    handler = (params) => (params.path === '/v/c.mp4' ? Promise.reject(new Error('damaged file')) : Promise.resolve(reply));
+    await autoTrimAdded(s as never, before, s.present);
+    const visual = s.present.films[0]!.tracks.visual;
+    expect(visual.find((c) => c.id === 'b')!.in).toBe(40);
+    expect(visual.find((c) => c.id === 'c')!.in).toBeUndefined();
+    expect(visual.find((c) => c.id === 'd')!.in).toBe(40);
+    const last = toasts[toasts.length - 1]!;
+    expect(last.message).toBeTruthy();
+    expect(String((last.options as { description: string }).description)).toContain('c.mp4');
+  });
+
+  it('shows the error when every video fails, and edits nothing', async () => {
+    const before = projectOf([photo('a')]);
+    const s = fakeSession(projectOf([photo('a'), video('b')]));
+    handler = () => Promise.reject(new Error('damaged file'));
+    await autoTrimAdded(s as never, before, s.present);
+    expect(s.steps).toHaveLength(0);
+    expect(String((toasts[toasts.length - 1]!.options as { description: string }).description)).toBe('damaged file');
+  });
+
+  it('counts only the videos that were really trimmed in the final notice', async () => {
+    const before = projectOf([photo('a')]);
+    const s = fakeSession(projectOf([photo('a'), video('b'), video('c')]));
+    handler = async (params) => {
+      if (params.path === '/v/c.mp4') {
+        // the person trims c by hand while b is being searched
+        s.edit((p) => ({ ...p, films: [{ ...p.films[0]!, tracks: { ...p.films[0]!.tracks, visual: p.films[0]!.tracks.visual.map((c) => (c.id === 'c' ? { ...c, in: 3, durationLocked: true } : c)) } }] }));
+      }
+      return reply;
+    };
+    await autoTrimAdded(s as never, before, s.present);
+    const last = toasts[toasts.length - 1]!;
+    expect(last.message).toContain('b.mp4');
+  });
+});
+
+describe('trimToRanges and clips it cannot cut', () => {
+  it('refuses a reversed scene and one with a speed ramp', () => {
+    const reversed = video('r', { video: { reverse: true } as Clip['video'] });
+    const ramped = video('s', { video: { ramp: [{ t: 0, speed: 1 }, { t: 1, speed: 2 }] } as unknown as Clip['video'] });
+    const p = projectOf([reversed, ramped, video('ok')]);
+    expect(canTrimToRanges(reversed)).toBe(false);
+    expect(canTrimToRanges(ramped)).toBe(false);
+    expect(canTrimToRanges(video('ok'))).toBe(true);
+    expect(trimToRanges(p, 'r', [{ start: 0, end: 3 }, { start: 10, end: 13 }])).toBeNull();
+    expect(trimToRanges(p, 's', [{ start: 0, end: 3 }])).toBeNull();
+  });
+});
+
+describe('«applied» follows the clip', () => {
+  it('is true only while the clip holds the suggested trim (a global undo makes it false)', () => {
+    const ranges = [{ start: 40, end: 46 }];
+    expect(isApplied(video('a', { in: 40, durationLocked: true }), ranges)).toBe(true);
+    expect(isApplied(video('a'), ranges)).toBe(false);
+    expect(isApplied(video('a', { in: 12, durationLocked: true }), ranges)).toBe(false);
+    expect(isApplied(video('a', { in: 40, durationLocked: true }), [])).toBe(false);
   });
 });

@@ -19,8 +19,8 @@ export function LongVideosSettings({ session, film }: { session: Session; film: 
   const h = highlightSettings(film);
   const [draft, setDraft] = React.useState<number | null>(null);
   const seconds = draft ?? h.seconds;
-  // A change of this setting touches no scene and no timing: nothing to refit.
-  const change = (c: Partial<typeof h>): void => session.edit((p) => setHighlightSettings(p, c), { kind: 'none' });
+  // A change of this setting touches no scene and no timing: nothing to refit and nothing to show again, it is only saved.
+  const change = (c: Partial<typeof h>): void => session.edit((p) => setHighlightSettings(p, c), { kind: 'none', quiet: true });
   return (
     <div className="space-y-3" data-testid="long-videos-settings">
       <label className="flex min-h-10 items-center justify-between gap-4">

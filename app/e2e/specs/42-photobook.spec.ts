@@ -61,6 +61,15 @@ function readPdf(file: string): { pages: number; width: number; height: number }
 test.describe('Photobook', () => {
   test('lays the film out in spreads @smoke', async ({}, info) => {
     const m = j.m();
+    // the editor header at the smallest supported window keeps «Carátulas» and «Exportar» visible
+    await m.size(1280, 720);
+    for (const t of ['dark', 'light'] as const) {
+      await m.theme(t);
+      await expect(m.page.getByRole('button', { name: 'Carátulas' })).toBeInViewport();
+      await expect(m.page.getByRole('button', { name: 'Exportar' })).toBeInViewport();
+      keep(await m.shot(`editor-header-${t}-1280x720`, info), `editor-header-${t}-1280x720.png`);
+    }
+    await m.theme('dark');
     await m.size(1600, 1000);
     await openTab(m);
     await expect(m.page.getByRole('heading', { name: 'Fotolibro (PDF)' })).toBeVisible();
@@ -68,6 +77,14 @@ test.describe('Photobook', () => {
     keep(await m.shot('photobook-options-dark', info), 'photobook-options-dark.png');
     await m.theme('light');
     keep(await m.shot('photobook-options-light', info), 'photobook-options-light.png');
+    await m.size(1280, 720);
+    await m.page.waitForTimeout(600);
+    for (const t of ['dark', 'light'] as const) {
+      await m.theme(t);
+      await expect(m.page.getByRole('button', { name: 'Maquetar las páginas' })).toBeInViewport();
+      keep(await m.shot(`photobook-options-${t}-1280x720`, info), `photobook-options-${t}-1280x720.png`);
+    }
+    await m.size(1600, 1000);
     await m.theme('dark');
     await layOut(m);
     const pages = await pageCount(m.page);
@@ -76,7 +93,17 @@ test.describe('Photobook', () => {
     keep(await m.shot('photobook-spreads-dark', info), 'photobook-spreads-dark.png');
     await m.theme('light');
     keep(await m.shot('photobook-spreads-light', info), 'photobook-spreads-light.png');
+    // the same panel at 1280x720: the spreads and the footer actions fit without a sideways scroll
+    await m.size(1280, 720);
+    await m.page.waitForTimeout(800);
+    for (const t of ['dark', 'light'] as const) {
+      await m.theme(t);
+      await expect(m.page.getByRole('button', { name: 'Guardar PDF' })).toBeInViewport();
+      expect(await m.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      keep(await m.shot(`photobook-spreads-${t}-1280x720`, info), `photobook-spreads-${t}-1280x720.png`);
+    }
     await m.theme('dark');
+    await m.size(1600, 1000);
   });
 
   test('another layout, a swap and a removed photo keep the count even', async () => {

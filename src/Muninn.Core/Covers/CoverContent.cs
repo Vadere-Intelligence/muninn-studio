@@ -53,22 +53,8 @@ public static class CoverContent
 
         var towns = placed.GroupBy(p => p.Place.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.First().TakenAt).Select(g => g.Key).Take(3).ToList();
         var minutes = Math.Max(1, (int)Math.Round(seconds / 60));
-        var parts = new List<string> { Loc.For(lang, "covers.synopsis.films", ("count", minutes)) };
-        if (towns.Count > 0)
-        {
-            parts.Add(Loc.For(lang, "covers.synopsis.places", ("places", JoinList(towns, lang))));
-        }
-
-        if (film.Chapters.Count > 1)
-        {
-            parts.Add(Loc.For(lang, "covers.synopsis.chapters", ("count", film.Chapters.Count)) + ".");
-        }
-
         var songs = film.Tracks.Audio.Where(t => t.Kind == AudioTrackKind.Music).SelectMany(t => t.Songs).GroupBy(s => s.File, StringComparer.Ordinal).Select(g => g.First()).ToList();
-        if (songs.Count > 0)
-        {
-            parts.Add(Loc.For(lang, "covers.synopsis.songs", ("count", songs.Count)));
-        }
+        var synopsis = Synopsis(lang, minutes, towns, film.Chapters.Count, songs.Count);
 
         var credits = new List<string>();
         foreach (var song in songs)
@@ -76,15 +62,16 @@ public static class CoverContent
             var line = !string.IsNullOrWhiteSpace(song.Credit) ? song.Credit! : (string.IsNullOrWhiteSpace(song.Title) ? null : (string.IsNullOrWhiteSpace(song.Artist) ? song.Title : $"{song.Title} · {song.Artist}"));
             if (!string.IsNullOrWhiteSpace(line) && !credits.Contains(line, StringComparer.Ordinal))
             {
-                credits.Add(line!);
+                credits.Add(LocaliseCredit(line!, lang));
             }
         }
 
         foreach (var line in Pipeline.AudioFx.Credits(film))
         {
-            if (!credits.Contains(line, StringComparer.Ordinal))
+            var shown = LocaliseCredit(line, lang);
+            if (!credits.Contains(shown, StringComparer.Ordinal))
             {
-                credits.Add(line);
+                credits.Add(shown);
             }
         }
 
@@ -94,7 +81,7 @@ public static class CoverContent
         {
             Title = title.Trim(),
             Subtitle = subtitle,
-            Synopsis = string.Join(' ', parts),
+            Synopsis = synopsis,
             Duration = DurationText(seconds, lang),
             Tech = Loc.For(lang, "covers.tech.bluray", ("quality", quality)),
             Lang = lang,
@@ -106,6 +93,36 @@ public static class CoverContent
             ThemePalette = theme is null ? null : PaletteOfSwatch(theme.Swatch),
             Seed = Math.Abs(HashCode(title)) % 9973 + 1,
         };
+    }
+
+    /// <summary>Two plain sentences: what the film is and where it was shot, then how it is told (chapters) and what plays in it.</summary>
+    public static string Synopsis(string lang, int minutes, IReadOnlyList<string> places, int chapters, int songs)
+    {
+        var film = Loc.For(lang, "covers.synopsis.film", ("count", minutes));
+        var first = places.Count > 0
+            ? Loc.For(lang, "covers.synopsis.filmPlaces", ("film", film), ("places", JoinList(places, lang)))
+            : Loc.For(lang, "covers.synopsis.filmOnly", ("film", film));
+        var chapterText = chapters > 1 ? Loc.For(lang, "covers.synopsis.chapters", ("count", chapters)) : null;
+        var songText = songs > 0 ? Loc.For(lang, "covers.synopsis.songs", ("count", songs)) : null;
+        if (chapterText is not null && songText is not null)
+        {
+            return first + " " + Loc.For(lang, "covers.synopsis.both", ("chapters", chapterText), ("songs", songText));
+        }
+
+        if (chapterText is not null)
+        {
+            return first + " " + Loc.For(lang, "covers.synopsis.onlyChapters", ("chapters", chapterText));
+        }
+
+        return songText is not null ? first + " " + Loc.For(lang, "covers.synopsis.onlySongs", ("songs", songText)) : first;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex CreditBy = new(@"(?<=[»”""\)]) by (?=\p{L})", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>The credits come from the music library in English («Title» by Artist); in another language the word «by» is translated.</summary>
+    public static string LocaliseCredit(string line, string lang)
+    {
+        return lang == Loc.Spanish ? CreditBy.Replace(line, Loc.For(lang, "covers.credit.by"), 1) : line;
     }
 
     public static string DurationText(double seconds, string lang)

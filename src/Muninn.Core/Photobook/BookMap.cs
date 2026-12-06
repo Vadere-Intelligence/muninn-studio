@@ -254,8 +254,8 @@ public static class BookMap
             using (var num = new SKPaint { Color = SKColors.White, IsAntialias = true })
             {
                 var label = (i + 1).ToString();
-                var w = numberFont.MeasureText(label);
-                canvas.DrawText(label, x - (w / 2), y + (numberFont.Size * 0.36f), SKTextAlign.Left, numberFont, num);
+                var w = Muninn.Core.Text.FallbackText.Measure(label, numberFont);
+                Muninn.Core.Text.FallbackText.Draw(canvas, label, x - (w / 2), y + (numberFont.Size * 0.36f), SKTextAlign.Left, numberFont, num);
             }
 
             if (string.IsNullOrWhiteSpace(s.Label))

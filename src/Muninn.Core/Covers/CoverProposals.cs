@@ -120,6 +120,14 @@ public static class CoverProposals
                     hero = ranked.FirstOrDefault(c => !used.Contains(c.Path)) ?? hero;
                 }
 
+                if (style == "map")
+                {
+                    // The map's own picture is a place, not a portrait or a plate of food: a geotagged landscape first, then any landscape without faces.
+                    hero = ranked.Where(c => c.Faces.Count == 0 && c.Width >= c.Height)
+                        .OrderByDescending(c => c.Lat.HasValue && c.Lon.HasValue ? 1 : 0)
+                        .FirstOrDefault() ?? hero;
+                }
+
                 used.Add(hero.Path);
                 var rest = ranked.Where(c => c.Path != hero.Path).Take(8).ToList();
                 var cs = CoverStyles.Find(style);

@@ -230,7 +230,7 @@ public sealed class PhotobookTests : IDisposable
                     {
                         Assert.True(s.W > 5 && s.H > 5, $"{t.Id} slot too small");
                         Assert.True(s.X >= -0.01 && s.Y >= -0.01 && s.Right <= f.WidthMm + 0.01 && s.Bottom <= f.HeightMm + 0.01, $"{t.Id} inside the trim");
-                        if (!t.Hero && t.Kind == "photos")
+                        if (!t.Hero && t.Kind == "photos" && t.Id is not ("one-tall" or "one-tall-inner"))
                         {
                             Assert.True(s.X >= g.L - 0.01 && s.Right <= g.R + 0.01 && s.Y >= g.T - 0.01 && s.Bottom <= g.B + 0.01, $"{t.Id} keeps the margins");
                         }
@@ -492,7 +492,9 @@ public sealed class PhotobookTests : IDisposable
         Assert.Equal(0, layout.Pages.Count % 4);
         Assert.Equal(PageKinds.Cover, layout.Pages[0].Kind);
         Assert.Equal(PageKinds.Back, layout.Pages[^1].Kind);
-        Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Tracks && p.Texts.Any(t => t.Text.Contains("CC BY", StringComparison.Ordinal)));
+        // one song and its credit read on the back cover: no page of its own, which would be almost empty
+        Assert.DoesNotContain(layout.Pages, p => p.Kind == PageKinds.Tracks);
+        Assert.Contains(layout.Pages[^1].Texts, t => t.Text.Contains("CC BY", StringComparison.Ordinal));
         Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Journal);
         Assert.All(layout.Pages.Where(p => p.Kind == PageKinds.Journal), p => Assert.InRange(p.Slots.Count, 1, 2));
         Assert.True(layout.Pages.Count <= 16);
@@ -869,5 +871,299 @@ public sealed class PhotobookTests : IDisposable
         Assert.Equal("Our photobook", layout.Pages[0].Texts.Single(t => t.Role == "title").Text);
         Assert.Contains(layout.Pages, p => p.Texts.Any(t => t.Text == "The route"));
         Assert.Equal("en", layout.Language);
+    }
+
+    // ---------- review 1.1: empty bands, legibility, saved cover design ----------
+
+    private static readonly string[] AllFormats = { "a4-landscape", "a4-portrait", "square-21", "square-30", "booklet-cd", "booklet-dvd", "booklet-bluray" };
+
+    [Theory]
+    [InlineData("booklet-cd")]
+    [InlineData("booklet-dvd")]
+    [InlineData("booklet-bluray")]
+    public void BookletPicturesTakeAboutSixtyPercentOfThePageHeight(string format)
+    {
+        var layout = BookLayoutEngine.Create(Input(12, 4), new BookOptions { Format = format, MinPages = 8, MaxPages = 16 });
+        var journal = layout.Pages.Where(p => p.Kind == PageKinds.Journal && p.Slots.Count > 0).ToList();
+        Assert.NotEmpty(journal);
+        foreach (var page in journal)
+        {
+            var top = Math.Max(0, page.Slots.Min(s => s.Y));
+            var bottom = Math.Min(layout.HeightMm, page.Slots.Max(s => s.Y + s.H));
+            Assert.True((bottom - top) / layout.HeightMm >= 0.58, $"{format} page {page.Index}: pictures take {(bottom - top) / layout.HeightMm:P0}");
+        }
+    }
+
+    [Theory]
+    [InlineData("a4-landscape")]
+    [InlineData("a4-portrait")]
+    [InlineData("square-21")]
+    [InlineData("square-30")]
+    public void ALonePictureFillsItsPageAndNeverStaysSmall(string format)
+    {
+        foreach (var count in new[] { 9, 11, 14, 17 })
+        {
+            var layout = BookLayoutEngine.Create(Input(count, 3), new BookOptions { Format = format, MinPages = 8, MaxPages = 30, Density = 0.1 });
+            foreach (var page in layout.Pages.Where(p => p.Kind == PageKinds.Photos && p.Slots.Count == 1))
+            {
+                var slot = page.Slots[0];
+                Assert.True(slot.W >= layout.WidthMm * 0.45, $"{format} page {page.Index} ({page.TemplateId}): the lone picture is {slot.W:0} mm wide");
+                if (layout.WidthMm >= layout.HeightMm)
+                {
+                    Assert.True(slot.H >= layout.HeightMm * 0.6, $"{format} page {page.Index} ({page.TemplateId}): the lone picture is {slot.H:0} mm tall");
+                }
+
+                if (layout.Photos[slot.PhotoId].Aspect < 0.9 && layout.WidthMm >= layout.HeightMm)
+                {
+                    Assert.True(slot.H >= layout.HeightMm * 0.9, $"{format} page {page.Index} ({page.TemplateId}): the lone upright picture is {slot.H:0} mm tall");
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("a4-landscape")]
+    [InlineData("square-21")]
+    public void TwoLoneUprightPicturesInARowBothTakeTheFullHeight(string format)
+    {
+        // mostly upright pictures: after a full-height page the next lone upright one must not fall back to a small framed picture
+        foreach (var count in new[] { 3, 4, 5, 6, 7, 9, 11 })
+        {
+            foreach (var (density, bare) in new[] { (0.1, false), (0.5, false), (0.9, false), (0.5, true) })
+            {
+                var input = Input(count, 2, w: 1067, h: 1600);
+                if (bare)
+                {
+                    // no place and no date: a lone picture has no caption
+                    foreach (var key in input.Photos.Keys.ToList())
+                    {
+                        input.Photos[key] = input.Photos[key] with { Place = null, TakenAt = null };
+                    }
+                }
+
+                var layout = BookLayoutEngine.Create(input, new BookOptions { Format = format, MinPages = 4, MaxPages = 24, Density = density });
+                foreach (var page in layout.Pages.Where(p => p.Kind == PageKinds.Photos && p.Slots.Count == 1))
+                {
+                    var slot = page.Slots[0];
+                    if (layout.Photos[slot.PhotoId].Aspect < 0.9)
+                    {
+                        // full height, or most of the page: never a small framed island
+                        var share = slot.W * slot.H / (layout.WidthMm * layout.HeightMm);
+                        Assert.True(slot.H >= layout.HeightMm * 0.9 || share >= 0.45, $"{format} {count} photos, density {density}, bare {bare}, page {page.Index} ({page.TemplateId}): the lone upright picture is {slot.W:0} x {slot.H:0} mm");
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void TwoFullHeightPicturesOnFacingPagesMeetAtTheSpine()
+    {
+        // all upright: a lone picture on page 2 and another on page 3 would each sit on the outer half and leave the middle of the spread white
+        var input = Input(4, 1, w: 1067, h: 1600);
+        var layout = BookLayoutEngine.Create(input, new BookOptions { Format = "a4-landscape", MinPages = 4, MaxPages = 8 });
+        var uprights = input.Photos.Values.Where(p => p.Aspect < 0.9).Select(p => p.Id).Take(2).ToList();
+        var full = layout with { Photos = input.Photos };
+        var groups = new List<BookGroup>
+        {
+            new() { Kind = PageKinds.Cover, PhotoIds = new List<string> { uprights[0] } },
+            new() { Kind = PageKinds.Photos, PhotoIds = new List<string> { uprights[0] } },
+            new() { Kind = PageKinds.Photos, PhotoIds = new List<string> { uprights[1] } },
+            new() { Kind = PageKinds.Back },
+        };
+        var pages = new BookComposer(BookFormats.Find("a4-landscape"), full).Compose(groups, out _);
+        Assert.Equal("one-tall-inner", pages[1].TemplateId);
+        Assert.Equal("one-tall-inner", pages[2].TemplateId);
+        // left page: the picture ends at the spine; right page: it starts there
+        Assert.True(pages[1].Slots[0].X + pages[1].Slots[0].W >= layout.WidthMm - 0.5, "the left picture reaches the spine");
+        Assert.True(pages[1].Slots[0].X > layout.WidthMm * 0.3, "the left picture leaves the outer half to the caption");
+        Assert.True(pages[2].Slots[0].X <= 0.5, "the right picture starts at the spine");
+        Assert.True(pages[2].Slots[0].X + pages[2].Slots[0].W < layout.WidthMm * 0.7, "the right picture leaves the outer half to the caption");
+    }
+
+    [Fact]
+    public void ABookletWithManySongsGivesThemAPage()
+    {
+        var input = Input(6, 2);
+        input = input with { Music = Enumerable.Range(1, 6).Select(i => $"Canción {i} · Grupo").ToList() };
+        var layout = BookLayoutEngine.Create(input, new BookOptions { Format = "booklet-cd", MinPages = 4, MaxPages = 16 });
+        Assert.Contains(layout.Pages, p => p.Kind == PageKinds.Tracks && p.Texts.Any(t => t.Text.Contains("CC BY", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("booklet-cd")]
+    [InlineData("booklet-dvd")]
+    public void ABookletFillsItsPagesWithPicturesBeforeAddingNotes(string format)
+    {
+        // one chapter of eight pictures in an eight-page booklet: the pages that would be lined notes show the other pictures instead
+        var layout = BookLayoutEngine.Create(Input(8, 1), new BookOptions { Format = format, MinPages = 8, MaxPages = 12 });
+        Assert.Equal(0, layout.Pages.Count % 4);
+        var withPictures = layout.Pages.Where(p => p.Kind is not (PageKinds.Cover or PageKinds.Back) && p.Slots.Count > 0).ToList();
+        var notes = layout.Pages.Count(p => p.Kind == PageKinds.Notes);
+        Assert.True(withPictures.Count >= 3, $"{format}: {withPictures.Count} inside pages with pictures, {notes} notes pages");
+        Assert.True(notes <= 1, $"{format}: {notes} notes pages while pictures were left out");
+        // every picture appears at most once
+        var ids = layout.Pages.Where(p => p.Kind != PageKinds.Cover).SelectMany(p => p.Slots.Select(sl => sl.PhotoId)).ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+    }
+
+    [Fact]
+    public void ALoneUprightPictureOnALandscapePageTakesTheFullHeight()
+    {
+        var upright = Input(2, 1);
+        var photo = upright.Photos["c001"];
+        Assert.True(photo.Height > photo.Width);
+        var layout = BookLayoutEngine.Create(upright, new BookOptions { Format = "a4-landscape", MinPages = 4, MaxPages = 8 });
+        var page = layout.Pages.FirstOrDefault(p => p.Kind == PageKinds.Photos && p.Slots.Count == 1 && p.Slots[0].PhotoId == "c001");
+        if (page is not null)
+        {
+            Assert.True(page.Slots[0].H >= layout.HeightMm * 0.9);
+        }
+    }
+
+    [Fact]
+    public void FoliosAndCaptionsAreAtLeastSevenPointsAndReadableOnTheirPage()
+    {
+        foreach (var format in AllFormats)
+        {
+            var layout = BookLayoutEngine.Create(Input(12, 3), new BookOptions { Format = format, MinPages = 8, MaxPages = 24 });
+            foreach (var page in layout.Pages)
+            {
+                foreach (var text in page.Texts)
+                {
+                    Assert.True(text.SizePt >= 7 - 1e-9, $"{format} page {page.Index} {text.Role} is {text.SizePt} pt");
+                    var overPicture = page.Slots.Any(s => s.X < text.X + text.W && s.X + s.W > text.X && s.Y < text.Y + Math.Max(text.H, 1) && s.Y + s.H > text.Y);
+                    if (overPicture)
+                    {
+                        Assert.True(text.Shadow || page.Scrim > 0, $"{format} page {page.Index} {text.Role} sits on a picture with no scrim or shadow");
+                        continue;
+                    }
+
+                    var background = page.Background == "ink" ? "#1d1b18" : "#ffffff";
+                    Assert.True(BookColors.Contrast(text.Color, background) * (text.Opacity >= 1 ? 1 : 0.9) >= 4.5, $"{format} page {page.Index} {text.Role}: {text.Color} on {background} is {BookColors.Contrast(text.Color, background):0.0}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void ABookletDoesNotRepeatThePlacesOfItsSubtitleUnderIt()
+    {
+        var layout = BookLayoutEngine.Create(Input(12, 3), new BookOptions { Format = "booklet-cd", MinPages = 8, MaxPages = 16 });
+        foreach (var page in layout.Pages.Where(p => p.Kind == PageKinds.Journal))
+        {
+            var subtitle = page.Texts.FirstOrDefault(t => t.Role == "subtitle")?.Text;
+            var body = page.Texts.FirstOrDefault(t => t.Role == "caption")?.Text;
+            if (subtitle is not null && body is not null)
+            {
+                Assert.DoesNotContain("Lugar", body);
+            }
+        }
+    }
+
+    private string WriteCover(string name, Muninn.Core.Covers.CoverDesign design)
+    {
+        var path = Path.Combine(_dir, name + ".cover.json");
+        File.WriteAllText(path, ProjectJson.Serialize(design));
+        return path;
+    }
+
+    private Muninn.Core.Covers.CoverDesign SampleCover()
+    {
+        var hero = MakeJpeg("cover-hero-source", 800, 600, 200);
+        return new Muninn.Core.Covers.CoverDesign
+        {
+            Style = "poster",
+            Font = "playfair",
+            Title = "Otoño en Asturias",
+            Subtitle = "Asturias · octubre de 2026",
+            Hero = new Muninn.Core.Covers.CoverImage { Path = hero, Width = 800, Height = 600 },
+            Palette = new Muninn.Core.Covers.CoverPalette { Bg = "#102030", Ink = "#f0f0f0", Accent = "#ffcc00", PaperInk = "#202020" },
+        };
+    }
+
+    [Theory]
+    [InlineData("booklet-cd")]
+    [InlineData("a4-landscape")]
+    public void ASavedCoverDesignGivesTheBookItsPaletteFontHeroAndTitle(string format)
+    {
+        var path = WriteCover("ok", SampleCover());
+        var layout = BookLayoutEngine.Create(Input(10, 2), new BookOptions { Format = format, MinPages = 8, MaxPages = 20, CoverPath = path });
+        Assert.NotNull(layout.Theme);
+        Assert.Equal("#102030", layout.Theme!.Bg);
+        Assert.Equal("playfair", layout.Theme.TitleFont);
+        Assert.Equal("Otoño en Asturias", layout.Title);
+        var cover = layout.Pages[0];
+        Assert.Equal(BookCover.HeroId, cover.Slots.Single().PhotoId);
+        Assert.Contains(layout.Photos.Keys, k => k == BookCover.HeroId);
+        var title = cover.Texts.Single(t => t.Role == "title");
+        Assert.Equal("Otoño en Asturias", title.Text);
+        Assert.Equal("Cover:playfair:Bold", title.Font);
+        Assert.Equal("Asturias · octubre de 2026", cover.Texts.Single(t => t.Role == "subtitle").Text);
+        // every text of the book stays legible with the cover's colours
+        foreach (var page in layout.Pages.Where(p => p.Slots.Count == 0))
+        {
+            foreach (var text in page.Texts)
+            {
+                var background = page.Background == "ink" ? layout.Theme.Bg : "#ffffff";
+                Assert.True(BookColors.Contrast(text.Color, background) >= 4.5, $"page {page.Index} {text.Role}: {text.Color} on {background}");
+            }
+        }
+
+        // the layout draws (the cover face is embedded in the PDF)
+        var pdf = BookPdf.ToBytes(layout, new FileBookImages());
+        Assert.True(pdf.Length > 1000);
+    }
+
+    [Fact]
+    public void AnExplicitTitleOrSubtitleWinsOverTheCoverDesign()
+    {
+        var path = WriteCover("explicit", SampleCover());
+        var layout = BookLayoutEngine.Create(Input(8, 2), new BookOptions { Format = "booklet-cd", MinPages = 8, MaxPages = 16, CoverPath = path, Title = "Mi título", Subtitle = "Mi línea" });
+        var cover = layout.Pages[0];
+        Assert.Equal("Mi título", cover.Texts.Single(t => t.Role == "title").Text);
+        Assert.Equal("Mi línea", cover.Texts.Single(t => t.Role == "subtitle").Text);
+        Assert.Equal("playfair", layout.Theme!.TitleFont);
+    }
+
+    [Fact]
+    public void WithoutACoverDesignTheBookIsUnchangedAndABrokenFileIsIgnored()
+    {
+        var options = new BookOptions { Format = "booklet-cd", MinPages = 8, MaxPages = 16 };
+        var plain = BookLayoutEngine.Create(Input(10, 2), options);
+        Assert.Null(plain.Theme);
+        Assert.Equal("Serif-Bold", plain.Pages[0].Texts.Single(t => t.Role == "title").Font);
+        var broken = Path.Combine(_dir, "broken.cover.json");
+        File.WriteAllText(broken, "{ this is not json");
+        var wrongShape = Path.Combine(_dir, "wrong.cover.json");
+        File.WriteAllText(wrongShape, "[1, 2, 3]");
+        foreach (var bad in new[] { broken, wrongShape, Path.Combine(_dir, "missing.cover.json"), "   " })
+        {
+            var layout = BookLayoutEngine.Create(Input(10, 2), options with { CoverPath = bad });
+            Assert.Null(layout.Theme);
+            Assert.Equal(JsonSerializer.Serialize(plain.Pages), JsonSerializer.Serialize(layout.Pages));
+        }
+    }
+
+    [Fact]
+    public void ACoverDesignWhosePictureIsGoneStillGivesPaletteAndFont()
+    {
+        var design = SampleCover();
+        design = design with { Hero = design.Hero! with { Path = Path.Combine(_dir, "gone.jpg") } };
+        var layout = BookLayoutEngine.Create(Input(8, 2), new BookOptions { Format = "booklet-cd", MinPages = 8, MaxPages = 16, CoverPath = WriteCover("nohero", design) });
+        Assert.Equal("playfair", layout.Theme!.TitleFont);
+        Assert.Null(layout.Theme.HeroPhotoId);
+        Assert.DoesNotContain(BookCover.HeroId, layout.Photos.Keys);
+    }
+
+    [Fact]
+    public void AnEditedLayoutKeepsTheCoverLook()
+    {
+        var path = WriteCover("edit", SampleCover());
+        var layout = BookLayoutEngine.Create(Input(12, 2), new BookOptions { Format = "a4-landscape", MinPages = 8, MaxPages = 24, CoverPath = path });
+        var photoId = layout.Pages.First(p => p.Kind == PageKinds.Photos && p.Slots.Count > 0).Slots[0].PhotoId;
+        var edited = BookLayoutEngine.Remove(layout, photoId);
+        Assert.Equal("Cover:playfair:Bold", edited.Pages[0].Texts.Single(t => t.Role == "title").Font);
+        Assert.Equal(BookCover.HeroId, edited.Pages[0].Slots.Single().PhotoId);
     }
 }

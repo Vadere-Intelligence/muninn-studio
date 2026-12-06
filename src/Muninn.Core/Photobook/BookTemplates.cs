@@ -68,6 +68,14 @@ public static class BookTemplates
         return new RectMm(box.X + ((box.W - w) / 2), box.Y + ((box.H - h) * alignY), w, h);
     }
 
+    /// <summary>Like <see cref="Fit"/>, but the slot may be up to <paramref name="maxCrop"/> times wider or taller than the picture (the rest is cropped), so a page is not left with a white band.</summary>
+    private static RectMm FitFill(RectMm box, double aspect, double alignY, double maxCrop = 1.3)
+    {
+        aspect = Math.Clamp(aspect, 0.55, 2.2);
+        var target = Math.Clamp(box.W / box.H, aspect / maxCrop, aspect * maxCrop);
+        return Fit(box, target, alignY);
+    }
+
     private static List<RectMm> Split(RectMm a, bool columns, double gap, params double[] shares)
     {
         var total = shares.Sum();
@@ -98,9 +106,31 @@ public static class BookTemplates
             {
                 var area = g.Area;
                 var avail = cap ? new RectMm(area.X, area.Y, area.W, area.H - g.CaptionH - g.Gap) : area;
-                var slot = Fit(avail, a.Count > 0 ? a[0] : 1.5, cap ? 0.0 : 0.5);
+                var slot = FitFill(avail, a.Count > 0 ? a[0] : 1.5, cap ? 0.0 : 0.5);
                 return new TemplateGeometry(new() { slot }, cap ? CaptionUnder(g, slot) : null);
             }, Adaptive: true),
+            new("one-tall", 1, "photos", (g, a, cap) =>
+            {
+                // a picture of its own, full height on the outer half of the page, the caption on the other half
+                var w = g.W * 0.56;
+                var photo = g.LeftPage ? new RectMm(0, 0, w, g.H) : new RectMm(g.W - w, 0, w, g.H);
+                var gap = g.W * 0.05;
+                var textX = g.LeftPage ? w + gap : g.L;
+                var textW = g.LeftPage ? g.R - w - gap : g.W - w - g.L - gap;
+                var caption = cap ? new RectMm(textX, g.B - g.Footer - g.CaptionH, textW, g.CaptionH) : null;
+                return new TemplateGeometry(new() { photo }, caption);
+            }),
+            new("one-tall-inner", 1, "photos", (g, a, cap) =>
+            {
+                // the facing-pair form of one-tall: the picture against the spine, the caption on the outer half, so two of them meet in the middle of the spread
+                var w = g.W * 0.56;
+                var photo = g.LeftPage ? new RectMm(g.W - w, 0, w, g.H) : new RectMm(0, 0, w, g.H);
+                var gap = g.W * 0.05;
+                var textX = g.LeftPage ? g.L : w + gap;
+                var textW = g.LeftPage ? g.W - w - g.L - gap : g.R - w - gap;
+                var caption = cap ? new RectMm(textX, g.B - g.Footer - g.CaptionH, textW, g.CaptionH) : null;
+                return new TemplateGeometry(new() { photo }, caption);
+            }),
             new("one-inset", 1, "photos", (g, a, cap) =>
             {
                 var area = g.Area;
@@ -181,19 +211,19 @@ public static class BookTemplates
             new("bk-cover", 1, "cover", (g, a, cap) => new TemplateGeometry(new() { new RectMm(0, 0, g.W, g.H) }, null, new RectMm(g.L, g.T, g.LW, g.LH), true), Hero: true),
             new("bk-1", 1, "journal", (g, a, cap) =>
             {
-                var photoH = g.LH * (g.H > g.W * 1.2 ? 0.56 : 0.6);
+                var photoH = g.LH * JournalPhotoShare;
                 var slot = new RectMm(g.L, g.T, g.LW, photoH);
                 return new TemplateGeometry(new() { slot }, null, new RectMm(g.L, slot.Bottom + g.Gap, g.LW, g.B - slot.Bottom - g.Gap));
             }),
             new("bk-1-bleed", 1, "journal", (g, a, cap) =>
             {
-                var slot = new RectMm(0, 0, g.W, g.H * (g.H > g.W * 1.2 ? 0.56 : 0.6));
+                var slot = new RectMm(0, 0, g.W, g.H * 0.64);
                 return new TemplateGeometry(new() { slot }, null, new RectMm(g.L, slot.Bottom + g.Gap, g.LW, g.B - slot.Bottom - g.Gap));
             }),
             new("bk-2", 2, "journal", (g, a, cap) =>
             {
                 var tall = g.H > g.W * 1.2;
-                var photosH = g.LH * (tall ? 0.6 : 0.58);
+                var photosH = g.LH * (tall ? JournalPhotoShare + 0.02 : JournalPhotoShare);
                 var box = new RectMm(g.L, g.T, g.LW, photosH);
                 var slots = Split(box, !tall, g.Gap, 1, 1);
                 return new TemplateGeometry(slots, null, new RectMm(g.L, box.Bottom + g.Gap, g.LW, g.B - box.Bottom - g.Gap));
@@ -201,6 +231,9 @@ public static class BookTemplates
         };
         return list;
     }
+
+    /// <summary>Share of the live height that the pictures of a booklet page take (about 60-65 % of the page): the text below needs the rest.</summary>
+    public const double JournalPhotoShare = 0.70;
 
     private static RectMm Body(PageGeo g, bool caption)
     {

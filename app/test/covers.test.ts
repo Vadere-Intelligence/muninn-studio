@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COVER_FORMAT_IDS, sidecarPath, styleAvailable, uniquePalettes, withCrop, withHero, type CoverDesign, type CoverImage, type CoverPalette } from '../src/lib/covers';
+import { COVER_FORMAT_IDS, closeDecision, exportPlan, isDirty, resolveSaved, sidecarPath, styleAvailable, uniquePalettes, withCrop, withHero, type CoverDesign, type CoverImage, type CoverPalette } from '../src/lib/covers';
 import { en, es } from '../src/locales';
 
 const image = (path: string): CoverImage => ({ path, width: 4000, height: 3000, faces: [], aesthetic: 6, sharpness: 0.5, crop: { x: 0.5, y: 0.5, zoom: 1 } });
@@ -67,5 +67,39 @@ describe('covers helpers', () => {
       expect(es[`covers.style.${id}` as keyof typeof es]).toBeTruthy();
       expect(en[`covers.style.${id}` as keyof typeof en]).toBeTruthy();
     }
+  });
+});
+
+describe('saved design and closing', () => {
+  it('offers the saved design only while its main picture exists', () => {
+    expect(resolveSaved({ design: null })).toEqual({ design: null, notice: null });
+    expect(resolveSaved({ design: design(), missing: [] })).toEqual({ design: design(), notice: null });
+    expect(resolveSaved({ design: design(), missing: ['/b.jpg'] }).notice).toBe('picturesMissing');
+    expect(resolveSaved({ design: design(), missing: ['/a.jpg'], heroMissing: true })).toEqual({ design: null, notice: 'heroMissing' });
+    expect(resolveSaved({ design: design({ hero: null }) }).design).toBeNull();
+  });
+
+  it('knows when the design differs from what is saved', () => {
+    expect(isDirty(design(), null)).toBe(true);
+    expect(isDirty(design(), design())).toBe(false);
+    expect(isDirty(design({ title: 'Other' }), design())).toBe(true);
+  });
+
+  it('never closes while exporting and asks when the design is not saved', () => {
+    expect(closeDecision({ busy: true, unsaved: false })).toBe('block');
+    expect(closeDecision({ busy: true, unsaved: true })).toBe('block');
+    expect(closeDecision({ busy: false, unsaved: true })).toBe('ask');
+    expect(closeDecision({ busy: false, unsaved: false })).toBe('close');
+  });
+});
+
+describe('export plan', () => {
+  const only = (...ids: (typeof COVER_FORMAT_IDS)[number][]): Set<(typeof COVER_FORMAT_IDS)[number]> => new Set(ids);
+  it('blocks an export that would write nothing', () => {
+    expect(exportPlan(only(), true, true)).toBe('noFormat');
+    expect(exportPlan(only('dvd-case'), false, false)).toBe('noOutput');
+    expect(exportPlan(only('dvd-case', 'youtube'), false, false)).toBe('thumbnailOnly');
+    expect(exportPlan(only('youtube'), false, false)).toBe('ok');
+    expect(exportPlan(only('dvd-case'), true, false)).toBe('ok');
   });
 });

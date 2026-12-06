@@ -1,4 +1,4 @@
-import { Clock, Loader2, Minus, Plus, Smartphone, Undo2 } from 'lucide-react';
+import { AlertTriangle, Clock, Loader2, Minus, Plus, Smartphone, Undo2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -15,6 +15,7 @@ import {
   resetClocks,
   shiftOffset,
   shotTime,
+  spanText,
   type AlignReply,
   type DeviceAlignment,
   type DeviceSummary,
@@ -22,7 +23,7 @@ import {
   type EvidencePair,
   type MomentGroup,
 } from '@/lib/devices';
-import { errorMessage, isCancelled } from '@/lib/rpc';
+import { errorMessage, isCancelled, type CallHandle } from '@/lib/rpc';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -40,17 +41,17 @@ interface Props {
   onChanged: () => void;
 }
 
-function Thumb({ path, className }: { path: string | null; className?: string }): React.JSX.Element {
+function Thumb({ path, className, alt = '' }: { path: string | null; className?: string; alt?: string }): React.JSX.Element {
   const url = useThumb(path, 240);
-  return url ? <img src={url} alt="" draggable={false} className={cn('pop-in size-full object-cover', className)} /> : <span className="breathe block size-full bg-raised" />;
+  return url ? <img src={url} alt={alt} draggable={false} className={cn('pop-in size-full object-cover', className)} /> : <span className="breathe block size-full bg-raised" />;
 }
 
 /** One side of a pair of matching photos (or a member of a same-moment group): the picture, and when and by whom it was taken. */
-function Shot({ path, caption, className }: { path: string | null; caption: string; className?: string }): React.JSX.Element {
+function Shot({ path, caption, alt, className }: { path: string | null; caption: string; alt?: string; className?: string }): React.JSX.Element {
   return (
     <figure className={cn('m-0 flex min-w-0 flex-col gap-1', className)}>
       <div className="aspect-[4/3] overflow-hidden rounded-md bg-raised">
-        <Thumb path={path} />
+        <Thumb path={path} alt={alt} />
       </div>
       <figcaption className="truncate text-[11px] leading-tight text-muted-foreground tabular">{caption}</figcaption>
     </figure>
@@ -73,16 +74,16 @@ function StepButton({ label, onClick, children, disabled }: { label: string; onC
 }
 
 /** The correction as «+2:00» with a stepper for the hours and one for the minutes. */
-export function OffsetStepper({ name, value, onChange, testId }: { name: string; value: number; onChange: (seconds: number) => void; testId: string }): React.JSX.Element {
+export function OffsetStepper({ name, value, estimate = 0, onChange, testId }: { name: string; value: number; estimate?: number; onChange: (seconds: number) => void; testId: string }): React.JSX.Element {
   const { t } = useT();
   return (
     <div role="group" aria-label={t('devices.offset.label', { name })} className="flex items-center gap-1.5">
       <div className="flex h-10 items-center rounded-lg border border-border bg-raised px-0.5">
-        <StepButton label={t('devices.offset.hours.down')} onClick={() => onChange(shiftOffset(value, -HOUR))}>
+        <StepButton label={t('devices.offset.hours.down')} onClick={() => onChange(shiftOffset(value, -HOUR, estimate))}>
           <Minus className="size-3.5" />
         </StepButton>
         <span className="px-0.5 text-xs text-muted-foreground">{t('devices.offset.hours')}</span>
-        <StepButton label={t('devices.offset.hours.up')} onClick={() => onChange(shiftOffset(value, HOUR))}>
+        <StepButton label={t('devices.offset.hours.up')} onClick={() => onChange(shiftOffset(value, HOUR, estimate))}>
           <Plus className="size-3.5" />
         </StepButton>
       </div>
@@ -90,11 +91,11 @@ export function OffsetStepper({ name, value, onChange, testId }: { name: string;
         {formatOffset(value)}
       </output>
       <div className="flex h-10 items-center rounded-lg border border-border bg-raised px-0.5">
-        <StepButton label={t('devices.offset.minutes.down')} onClick={() => onChange(shiftOffset(value, -MINUTE))}>
+        <StepButton label={t('devices.offset.minutes.down')} onClick={() => onChange(shiftOffset(value, -MINUTE, estimate))}>
           <Minus className="size-3.5" />
         </StepButton>
         <span className="px-0.5 text-xs text-muted-foreground">{t('devices.offset.minutes')}</span>
-        <StepButton label={t('devices.offset.minutes.up')} onClick={() => onChange(shiftOffset(value, MINUTE))}>
+        <StepButton label={t('devices.offset.minutes.up')} onClick={() => onChange(shiftOffset(value, MINUTE, estimate))}>
           <Plus className="size-3.5" />
         </StepButton>
       </div>
@@ -103,7 +104,7 @@ export function OffsetStepper({ name, value, onChange, testId }: { name: string;
 }
 
 function Evidence({ pairs, device, reference }: { pairs: EvidencePair[]; device: DeviceAlignment; reference: string }): React.JSX.Element | null {
-  const { t, f } = useT();
+  const { t } = useT();
   const shown = pairs.filter((p) => p.referencePath && p.otherPath).slice(0, 3);
   if (shown.length === 0) {
     return null;
@@ -116,11 +117,11 @@ function Evidence({ pairs, device, reference }: { pairs: EvidencePair[]; device:
         {shown.map((p, i) => (
           <li key={i} data-testid="devices-evidence-pair" className="flex min-w-0 flex-col gap-1">
             <div className="flex gap-1.5">
-              <Shot path={p.referencePath} caption={shotTime(p.referenceTaken ?? 0)} className="w-[120px]" />
-              <Shot path={p.otherPath} caption={shotTime(p.otherTaken ?? 0)} className="w-[120px]" />
+              <Shot path={p.referencePath} caption={shotTime(p.referenceTaken ?? 0)} alt={t('devices.evidence.photoAlt', { name: reference, time: shotTime(p.referenceTaken ?? 0) })} className="w-[120px]" />
+              <Shot path={p.otherPath} caption={shotTime(p.otherTaken ?? 0)} alt={t('devices.evidence.photoAlt', { name: device.name, time: shotTime(p.otherTaken ?? 0) })} className="w-[120px]" />
             </div>
             <span className="text-[11px] text-muted-foreground tabular">
-              {t('devices.evidence.delta', { amount: f.duration(Math.abs(p.deltaSeconds)) })}
+              {t('devices.evidence.delta', { amount: spanText(Math.abs(p.deltaSeconds)) })}
               {p.metres != null ? ` · ${t('devices.evidence.near', { metres: Math.round(p.metres) })}` : ''}
             </span>
           </li>
@@ -183,7 +184,7 @@ function DeviceRow({
   onChange: (seconds: number) => void;
   onRestore: () => void;
 }): React.JSX.Element {
-  const { t, f } = useT();
+  const { t } = useT();
   const isReference = device.status === 'reference';
   const edited = !isReference && offset !== device.offsetSeconds;
   const counts = summary
@@ -219,7 +220,7 @@ function DeviceRow({
         ) : (
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex items-center gap-2">
-              <OffsetStepper name={device.name} value={offset} onChange={onChange} testId={`devices-offset-${device.key}`} />
+              <OffsetStepper name={device.name} value={offset} estimate={device.offsetSeconds} onChange={onChange} testId={`devices-offset-${device.key}`} />
               {edited ? (
                 <Button variant="ghost" size="icon" className="size-8" aria-label={t('devices.offset.reset')} title={t('devices.offset.reset')} onClick={onRestore}>
                   <Undo2 />
@@ -227,7 +228,7 @@ function DeviceRow({
               ) : null}
             </div>
             <div className="text-xs text-muted-foreground">
-              {offset === 0 ? t('devices.offset.none') : offset > 0 ? t('devices.offset.ahead', { amount: f.duration(offset) }) : t('devices.offset.behind', { amount: f.duration(-offset) })}
+              {offset === 0 ? t('devices.offset.none') : offset > 0 ? t('devices.offset.ahead', { amount: spanText(offset) }) : t('devices.offset.behind', { amount: spanText(-offset) })}
             </div>
           </div>
         )}
@@ -238,12 +239,12 @@ function DeviceRow({
             {status}
           </span>
           {level ? (
-            <span title={t('devices.confidence.tip', { matches: device.matches })} className={cn('rounded-full px-2 py-0.5 text-xs font-medium', level === 'high' ? 'bg-accent/15 text-accent-text' : 'bg-raised text-muted-foreground')}>
+            <span title={t('devices.confidence.tip', { count: device.matches })} className={cn('rounded-full px-2 py-0.5 text-xs font-medium', level === 'high' ? 'bg-accent/15 text-accent-text' : 'bg-raised text-muted-foreground')}>
               {t(level === 'high' ? 'devices.confidence.high' : 'devices.confidence.medium')}
             </span>
           ) : null}
           {device.snapped && !edited ? <span className="text-muted-foreground">{t('devices.zone')}</span> : null}
-          {device.driftSecondsPerDay !== 0 && !edited ? <span className="text-muted-foreground">{t('devices.drift', { amount: f.duration(Math.abs(device.driftSecondsPerDay)) })}</span> : null}
+          {device.driftSecondsPerDay !== 0 && !edited ? <span className="text-muted-foreground">{t('devices.drift', { amount: spanText(Math.abs(device.driftSecondsPerDay)) })}</span> : null}
         </div>
       ) : null}
       {!isReference ? <Evidence pairs={device.evidence} device={device} reference={referenceName} /> : null}
@@ -263,8 +264,11 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
   const [offsets, setOffsets] = useState<Record<string, number>>({});
   const [groups, setGroups] = useState<MomentGroup[]>([]);
   const [saving, setSaving] = useState(false);
-  const scopeKey = JSON.stringify(scope);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const scopeKey = useMemo(() => JSON.stringify(scope), [scope]);
   const latest = useRef(0);
+  const groupsCall = useRef<CallHandle<{ groups: MomentGroup[] }> | null>(null);
 
   // the estimate runs when the dialog opens (the clocks are looked for on this computer, from the photos already analysed)
   useEffect(() => {
@@ -272,8 +276,11 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
       return;
     }
     let alive = true;
+    latest.current++;
     setPhase('loading');
-    void alignDevices(scope)
+    setError(null);
+    const call = alignDevices(scope);
+    void call.promise
       .then((r) => {
         if (!alive) {
           return;
@@ -285,16 +292,20 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
         setPhase('ready');
       })
       .catch((e) => {
-        if (alive && !isCancelled(e)) {
-          toast.error(t('devices.error.load'), { description: errorMessage(e) });
+        if (alive) {
+          // a call cancelled from the outside must not leave the dialog loading for ever either
+          setError(isCancelled(e) ? t('devices.error.cancelled') : errorMessage(e));
           setPhase('error');
         }
       });
     return () => {
       alive = false;
+      call.cancel();
+      groupsCall.current?.cancel();
+      latest.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, scopeKey]);
+  }, [open, scopeKey, attempt]);
 
   const devices = reply?.devices ?? [];
   const referenceKey = reply?.reference ?? null;
@@ -303,18 +314,20 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
 
   // the groups follow the corrections the person types
   useEffect(() => {
-    if (phase !== 'ready' || !reply || !changed) {
-      if (phase === 'ready' && reply && !changed) {
-        setGroups(reply.groups);
-      }
+    if (phase !== 'ready' || !reply) {
       return;
     }
+    // whatever is in flight no longer describes what is on screen
     const mine = ++latest.current;
+    groupsCall.current?.cancel();
+    if (!changed) {
+      setGroups(reply.groups);
+      return;
+    }
     const id = window.setTimeout(() => {
-      const clocks = reply.devices.map((d) => ({ key: d.key, offsetSeconds: offsets[d.key] ?? 0, origin: 'manual' as const }));
-      void momentGroups(scope, clocks)
-        .then((r) => mine === latest.current && setGroups(r.groups))
-        .catch(() => undefined);
+      const call = momentGroups(scope, clockInputs(reply.devices.map((alignment) => ({ alignment, offsetSeconds: offsets[alignment.key] ?? 0 })), referenceKey));
+      groupsCall.current = call;
+      void call.promise.then((r) => mine === latest.current && setGroups(r.groups)).catch(() => undefined);
     }, 450);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -369,6 +382,20 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
             <div className="flex items-center gap-3 py-10 text-muted-foreground" role="status">
               <Loader2 className="size-5 animate-spin" />
               {t('devices.searching')}
+            </div>
+          ) : null}
+          {phase === 'error' ? (
+            <div className="flex flex-col items-start gap-3 py-10" role="alert" data-testid="devices-error">
+              <div className="flex items-center gap-3 text-sm">
+                <AlertTriangle className="size-5 shrink-0 text-destructive" />
+                <span>
+                  <span className="block font-medium">{t('devices.error.load')}</span>
+                  {error ? <span className="block text-muted-foreground">{error}</span> : null}
+                </span>
+              </div>
+              <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)} data-testid="devices-retry">
+                {t('devices.error.retry')}
+              </Button>
             </div>
           ) : null}
           {phase === 'ready' && reply ? (

@@ -61,6 +61,8 @@ export interface BookOptions {
   subtitle?: string;
   cropMarks: boolean;
   imposed: boolean;
+  /** Absolute path of the saved cover design (`<project>.cover.json`): the server takes the palette, fonts, hero and title from it. */
+  coverPath?: string;
 }
 
 export interface BookPlan {
@@ -92,13 +94,74 @@ export function pageStep(family: BookFamily): number {
   return family === 'booklet' ? 4 : 2;
 }
 
-/** Rounds a typed page count to what the format accepts (never below 4) and keeps `min` under `max`. */
+/** The most pages a book can have; the page inputs declare it as their `max`. */
+export const MAX_PAGES = 400;
+
+/** Rounds a typed page count to what the format accepts (never below 4, never above {@link MAX_PAGES}) and keeps `min` under `max`. */
 export function normalisePages(min: number, max: number, family: BookFamily): { min: number; max: number } {
   const step = pageStep(family);
-  const roundUp = (n: number): number => Math.max(4, Math.ceil((Number.isFinite(n) ? n : 4) / step) * step);
+  const roundUp = (n: number): number => Math.min(MAX_PAGES, Math.max(4, Math.ceil((Number.isFinite(n) ? n : 4) / step) * step));
   const lo = roundUp(min);
   const hi = Math.max(lo, roundUp(max));
   return { min: lo, max: hi };
+}
+
+/** The number typed in a page field, or null while it is empty or not a number (so nothing is committed). */
+export function parsePageText(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return null;
+  }
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The page range after the person finished typing `text` in the «from» or «to» field; unreadable text leaves the range as it was. */
+export function commitPageText(which: 'min' | 'max', text: string, current: { min: number; max: number }, family: BookFamily): { min: number; max: number } {
+  const n = parsePageText(text);
+  if (n === null) {
+    return current;
+  }
+  return which === 'min' ? normalisePages(n, Math.max(n, current.max), family) : normalisePages(Math.min(current.min, n), n, family);
+}
+
+/** The first two pairs of an imposed booklet of `pages` pages, e.g. «12–1, 2–11» (pairs on a sheet's two sides). */
+export function impositionPairs(pages: number): string {
+  const n = Math.max(4, Math.ceil(pages / 4) * 4);
+  return `${n}–1, 2–${n - 1}`;
+}
+
+/** What the saved file is called when the person has not typed a title. */
+export function defaultFileName(title: string, projectName: string, fallback: string): string {
+  return (title.trim() || projectName.trim() || fallback).replace(/[\\/:*?"<>|]+/g, ' ').trim() || fallback;
+}
+
+/** A spread's picture stays valid while nothing drawn on its pages changes: this is the key the pictures are kept under. */
+export function spreadSignature(layout: BookLayout, spread: number[]): string {
+  const parts = spread.map((n) => {
+    const page = layout.pages[n - 1];
+    const slots = (page?.slots ?? []).map((s) => `${s.photoId}@${s.x},${s.y},${s.w},${s.h}`).join(';');
+    return `${n}:${page?.kind ?? ''}:${page?.templateId ?? ''}:${slots}`;
+  });
+  return `${layout.title}|${layout.widthMm}x${layout.heightMm}|${parts.join('|')}`;
+}
+
+/** Most previous plans kept for «Deshacer». */
+export const UNDO_LIMIT = 50;
+
+/** The stack with `plan` on top (the oldest entries fall off past the limit). */
+export function pushUndo<T>(stack: readonly T[], plan: T, limit: number = UNDO_LIMIT): T[] {
+  const next = [...stack, plan];
+  return next.length > limit ? next.slice(next.length - limit) : next;
+}
+
+/** The plan to go back to and the stack without it, or null when there is nothing to undo. */
+export function popUndo<T>(stack: readonly T[]): { plan: T; rest: T[] } | null {
+  const plan = stack[stack.length - 1];
+  if (plan === undefined) {
+    return null;
+  }
+  return { plan, rest: stack.slice(0, -1) };
 }
 
 /** The spread's label: the cover or the back alone, else the two page numbers. */
@@ -146,4 +209,14 @@ export function dpiProblems(layout: BookLayout): DpiProblem[] {
 /** Pages of a spread whose template can change (a cover, a map or a back page cannot). */
 export function changeablePages(layout: BookLayout, spread: number[]): number[] {
   return spread.filter((n) => (layout.pages[n - 1]?.alternatives.length ?? 0) > 1);
+}
+
+/** The stages the server reports while it plans, in order. */
+export const PLAN_STAGES = ['stills', 'faces', 'subjects', 'layout', 'pages'] as const;
+
+/** One overall fraction (0..0.98) across all stages instead of a bar that restarts at every stage; it never goes backwards. */
+export function overallProgress(stage: string, done: number, total: number, previous = 0): number {
+  const index = Math.max(0, (PLAN_STAGES as readonly string[]).indexOf(stage));
+  const within = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+  return Math.min(0.98, Math.max(previous, (index + within) / PLAN_STAGES.length, 0.02));
 }

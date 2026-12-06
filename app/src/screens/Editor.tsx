@@ -227,6 +227,13 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
 export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
+  // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
+  const closing = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    closing.current = controller;
+    return () => controller.abort();
+  }, []);
   const { project, preview } = session;
   const [coversOpen, setCoversOpen] = useState(false);
   const [coversTemplate, setCoversTemplate] = useState<string | null>(null);
@@ -992,7 +999,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
         session.adopt(reply.project, base);
         toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
-        void autoTrimAdded(session, base, reply.project);
+        void autoTrimAdded(session, base, reply.project, { signal: closing.current?.signal, toastId });
       } catch (e) {
         toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
       }
@@ -1866,8 +1873,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         project={project}
         onAdded={(p, n, base) => {
           session.adopt(p, base);
-          toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
-          void autoTrimAdded(session, base, p);
+          const toastId = toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
+          void autoTrimAdded(session, base, p, { signal: closing.current?.signal, toastId });
         }}
         onAddFiles={() => {
           setExcludedOpen(false);
