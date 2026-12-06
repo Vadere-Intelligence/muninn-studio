@@ -1,9 +1,10 @@
-import { AlertTriangle, ArrowLeft, Check, FolderOpen, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, FolderOpen, Loader2, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { Dialog as D } from 'radix-ui';
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
@@ -11,7 +12,11 @@ import { Switch } from '@/components/ui/switch';
 import { friendlyError } from '@/lib/errors';
 import {
   COVER_FORMAT_IDS,
+  closeDecision,
+  exportPlan,
   formatKey,
+  isDirty,
+  resolveSaved,
   sidecarPath,
   styleAvailable,
   styleKey,
@@ -23,13 +28,15 @@ import {
   type CoverFormatId,
   type CoverFormatInfo,
   type CoverImage,
+  type CoverLoadReply,
   type CoverPalette,
   type CoverProposal,
   type CoverStyleInfo,
+  type SavedNotice,
 } from '@/lib/covers';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { fileUrl, rpc, type CallHandle } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useCoverPreview, type CoverMeasures } from './useCoverPreview';
@@ -43,7 +50,19 @@ interface Loaded {
   styles: CoverStyleInfo[];
   fonts: { id: string; name: string }[];
   saved: CoverDesign | null;
+  /** Why the saved design is not offered (or was trimmed), if so. */
+  notice: SavedNotice;
 }
+
+/** What the shell needs to know to decide whether the dialog may close. */
+interface Status {
+  busy: boolean;
+  unsaved: boolean;
+}
+
+type SaveState = 'idle' | 'failed';
+
+const SAVE_DELAY_MS = 700;
 
 type Phase = { name: 'loading' } | { name: 'error'; message: string } | { name: 'ready' };
 
@@ -52,8 +71,24 @@ const DEFAULT_MEASURES: CoverMeasures = { bluraySpineMm: 11, discInnerMm: 24 };
 /** «Carátulas»: proposals from the film's own pictures, then an editor with every format side by side (docs/APP_API.md, `covers.*`). */
 export function CoversDialog({ open, onOpenChange, project, projectPath, menuTemplate = null }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; projectPath: string | null; /** The disc menu template the person chose: the covers take its colours. */ menuTemplate?: string | null }): React.JSX.Element {
   const { t } = useT();
+  const status = useRef<Status>({ busy: false, unsaved: false });
+  // Outside clicks, Esc and the ✕ all come here: never while exporting, and ask when the design could not be saved.
+  const request = (next: boolean): void => {
+    if (next) {
+      onOpenChange(true);
+      return;
+    }
+    const decision = closeDecision(status.current);
+    if (decision === 'block') {
+      return;
+    }
+    if (decision === 'ask' && !window.confirm(t('covers.close.confirm'))) {
+      return;
+    }
+    onOpenChange(false);
+  };
   return (
-    <D.Root open={open} onOpenChange={onOpenChange}>
+    <D.Root open={open} onOpenChange={request}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <D.Content
@@ -65,45 +100,124 @@ export function CoversDialog({ open, onOpenChange, project, projectPath, menuTem
               <D.Title className="font-display text-2xl font-semibold tracking-tight">{t('covers.title')}</D.Title>
               <D.Description className="mt-1 text-sm text-muted-foreground">{t('covers.description')}</D.Description>
             </div>
-            <D.Close className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-raised hover:text-foreground">{t('covers.close')}</D.Close>
+            <D.Close className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-raised hover:text-foreground" aria-label={t('covers.close')}>
+              <X className="size-4" />
+            </D.Close>
           </div>
-          {open ? <Workspace project={project} projectPath={projectPath} menuTemplate={menuTemplate} /> : null}
+          {open ? <Workspace project={project} projectPath={projectPath} menuTemplate={menuTemplate} status={status} /> : null}
         </D.Content>
       </D.Portal>
     </D.Root>
   );
 }
 
-function Workspace({ project, projectPath, menuTemplate }: { project: Project; projectPath: string | null; menuTemplate: string | null }): React.JSX.Element {
+function Workspace({ project, projectPath, menuTemplate, status }: { project: Project; projectPath: string | null; menuTemplate: string | null; status: React.MutableRefObject<Status> }): React.JSX.Element {
   const { t } = useT();
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
   const [data, setData] = useState<Loaded | null>(null);
   const [design, setDesign] = useState<CoverDesign | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
   const side = sidecarPath(projectPath);
+  // The long calls of this opening (the analysis of the videos runs on the server): cancelled when it closes or is asked again.
+  const calls = useRef<CallHandle<unknown>[]>([]);
+  const loadToken = useRef(0);
+  // The design as last written to the sidecar (or, without a project file, as chosen).
+  const lastSaved = useRef<CoverDesign | null>(null);
+  // The design as it was when chosen: looking at a proposal does not replace the saved design, editing it does.
+  const picked = useRef<CoverDesign | null>(null);
+  const designRef = useRef<CoverDesign | null>(null);
+  designRef.current = design;
+
+  const cancelCalls = useCallback((): void => {
+    for (const c of calls.current) {
+      c.cancel();
+    }
+    calls.current = [];
+  }, []);
+
+  const track = useCallback(<T,>(h: CallHandle<T>): Promise<T> => {
+    calls.current.push(h as CallHandle<unknown>);
+    return h.promise;
+  }, []);
 
   const load = useCallback(
     async (seed?: number): Promise<void> => {
+      cancelCalls();
+      const mine = ++loadToken.current;
       setPhase({ name: 'loading' });
       try {
         const [formats, proposed, saved] = await Promise.all([
-          rpc<{ formats: CoverFormatInfo[]; styles: CoverStyleInfo[]; fonts: { id: string; name: string }[] }>('covers.formats', {}).promise,
-          rpc<{ proposals: CoverProposal[]; candidates: CoverImage[]; basics: CoverBasics; mapAvailable: boolean }>('covers.propose', { project, seed, menuTemplate }).promise,
-          side ? rpc<{ design: CoverDesign | null }>('covers.load', { path: side }).promise.catch(() => ({ design: null })) : Promise.resolve({ design: null }),
+          track(rpc<{ formats: CoverFormatInfo[]; styles: CoverStyleInfo[]; fonts: { id: string; name: string }[] }>('covers.formats', {})),
+          track(rpc<{ proposals: CoverProposal[]; candidates: CoverImage[]; basics: CoverBasics; mapAvailable: boolean }>('covers.propose', { project, seed, menuTemplate })),
+          side ? track(rpc<CoverLoadReply>('covers.load', { path: side })).catch((): CoverLoadReply => ({ design: null })) : Promise.resolve<CoverLoadReply>({ design: null }),
         ]);
-        setData({ ...proposed, ...formats, saved: saved.design });
+        if (mine !== loadToken.current) {
+          return;
+        }
+        const resolved = resolveSaved(saved);
+        lastSaved.current = resolved.design;
+        setData({ ...proposed, ...formats, saved: resolved.design, notice: resolved.notice });
         setPhase({ name: 'ready' });
       } catch (e) {
-        setPhase({ name: 'error', message: friendlyError(e) });
+        if (mine === loadToken.current) {
+          setPhase({ name: 'error', message: friendlyError(e) });
+        }
       }
     },
-    [project, side, menuTemplate],
+    [project, side, menuTemplate, cancelCalls, track],
   );
 
   useEffect(() => {
     void load();
+    return () => {
+      // Closing: stop the analysis and write the design if a change is still waiting for its turn.
+      loadToken.current++;
+      cancelCalls();
+      status.current = { busy: false, unsaved: false };
+      const pending = designRef.current;
+      if (side && pending && isDirty(pending, picked.current) && isDirty(pending, lastSaved.current)) {
+        void rpc('covers.save', { design: pending, path: side }).promise.catch(() => undefined);
+      }
+    };
     // the film is read once per opening
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Saving as you go: the design reaches the sidecar shortly after each change, and a failure is shown, not swallowed.
+  useEffect(() => {
+    if (!design || !side || !isDirty(design, picked.current) || !isDirty(design, lastSaved.current)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      rpc('covers.save', { design, path: side })
+        .promise.then(() => {
+          lastSaved.current = design;
+          setSaveState('idle');
+        })
+        .catch(() => setSaveState('failed'));
+    }, SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [design, side]);
+
+  useEffect(() => {
+    // Without a project file there is nowhere to save: the chosen design is the baseline and edits on top of it count as unsaved.
+    status.current.unsaved = design !== null && (saveState === 'failed' || (!side && isDirty(design, lastSaved.current)));
+  }, [design, side, saveState, status]);
+
+  const pick = (d: CoverDesign): void => {
+    picked.current = d;
+    if (!side) {
+      lastSaved.current = d;
+    }
+    setDesign(d);
+  };
+
+  const back = (): void => {
+    // The design in hand stays reachable from the proposals as «Tu diseño».
+    const edited = design !== null && isDirty(design, picked.current);
+    setData((cur) => (cur && design && edited ? { ...cur, saved: design } : cur));
+    setDesign(null);
+  };
 
   if (phase.name === 'loading') {
     return (
@@ -128,9 +242,9 @@ function Workspace({ project, projectPath, menuTemplate }: { project: Project; p
     );
   }
   if (!design) {
-    return <Gallery data={data} onPick={setDesign} onAnother={() => void load(Math.floor(Math.random() * 9000) + 1)} />;
+    return <Gallery data={data} onPick={pick} onAnother={() => void load(Math.floor(Math.random() * 9000) + 1)} />;
   }
-  return <Editor data={data} design={design} setDesign={setDesign} onBack={() => setDesign(null)} sidecar={side} />;
+  return <Editor data={data} design={design} setDesign={setDesign} onBack={back} hasSidecar={side !== null} saveState={saveState} status={status} />;
 }
 
 // ---------------- gallery ----------------
@@ -144,47 +258,62 @@ function Gallery({ data, onPick, onAnother }: { data: Loaded; onPick: (d: CoverD
           <h3 className="text-lg font-medium">{t('covers.gallery.heading')}</h3>
           <p className="text-sm text-muted-foreground">{t('covers.gallery.hint')}</p>
         </div>
-        {data.saved ? (
-          <Button variant="secondary" onClick={() => onPick(data.saved as CoverDesign)} data-testid="covers-saved">
-            <Check /> {t('covers.gallery.saved')}
-          </Button>
-        ) : null}
         <Button variant="ghost" onClick={onAnother}>
           <RefreshCw /> {t('covers.gallery.another')}
         </Button>
       </div>
+      {data.notice ? (
+        <p className="mb-4 flex shrink-0 items-start gap-2 rounded-lg bg-raised p-3 text-sm text-accent-text" role="status" data-testid="covers-notice">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {t(data.notice === 'heroMissing' ? 'covers.saved.heroMissing' : 'covers.saved.picturesMissing')}
+        </p>
+      ) : null}
       <div className="grid min-h-0 flex-1 auto-rows-min gap-4 overflow-y-auto pr-2 sm:grid-cols-2 xl:grid-cols-3" data-testid="covers-gallery">
+        {data.saved ? <ProposalCard design={data.saved} label={t('covers.gallery.saved')} testId="covers-saved" onPick={() => onPick(data.saved as CoverDesign)} /> : null}
         {data.proposals.map((p) => (
-          <ProposalCard key={p.id} proposal={p} onPick={() => onPick(p.design)} />
+          <ProposalCard key={p.id} design={p.design} label={t(styleKey(p.design.style))} alt={t('covers.gallery.alt', { style: t(styleKey(p.design.style)) })} onPick={() => onPick(p.design)} />
         ))}
       </div>
     </div>
   );
 }
 
-function ProposalCard({ proposal, onPick }: { proposal: CoverProposal; onPick: () => void }): React.JSX.Element {
+function ProposalCard({ design, label, alt, testId = 'cover-proposal', onPick }: { design: CoverDesign; label: string; alt?: string; testId?: string; onPick: () => void }): React.JSX.Element {
   const { t } = useT();
-  const preview = useCoverPreview(proposal.design, 'bluray-case', DEFAULT_MEASURES, 720);
-  const name = t(styleKey(proposal.design.style));
+  const preview = useCoverPreview(design, 'bluray-case', DEFAULT_MEASURES, 720);
   return (
-    <button
-      type="button"
-      onClick={onPick}
-      data-testid="cover-proposal"
-      className="group flex flex-col gap-2 rounded-xl border border-border bg-raised p-3 text-left transition-colors hover:border-accent focus-visible:border-accent focus-visible:outline-none"
-    >
-      <div className="relative aspect-[269/148] w-full overflow-hidden rounded-md bg-background">
-        {preview.png ? <img src={fileUrl(preview.png)} alt={t('covers.gallery.alt', { style: name })} className="size-full object-contain" draggable={false} /> : <div className="breathe size-full bg-raised" />}
-      </div>
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="font-medium">{name}</span>
-        <span className="text-xs text-accent-text opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">{t('covers.gallery.pick')}</span>
-      </div>
-    </button>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onPick}
+        data-testid={testId}
+        className="group flex w-full flex-col gap-2 rounded-xl border border-border bg-raised p-3 text-left transition-colors hover:border-accent focus-visible:border-accent focus-visible:outline-none"
+      >
+        <div className="relative aspect-[269/148] w-full overflow-hidden rounded-md bg-background">
+          {preview.png ? <img src={fileUrl(preview.png)} alt={alt ?? label} className="size-full object-contain" draggable={false} /> : preview.failed ? null : <div className="breathe size-full bg-raised" />}
+        </div>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="font-medium">{label}</span>
+          <span className="text-xs text-accent-text opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">{t('covers.gallery.pick')}</span>
+        </div>
+      </button>
+      {preview.failed && !preview.png ? <PreviewFailed onRetry={preview.retry} className="absolute inset-x-3 top-3 aspect-[269/148]" /> : null}
+    </div>
   );
 }
 
 // ---------------- editor ----------------
+
+function PreviewFailed({ onRetry, className }: { onRetry: () => void; className?: string }): React.JSX.Element {
+  const { t } = useT();
+  return (
+    <div className={cn('flex flex-col items-center justify-center gap-1 p-2 text-center', className)} role="alert" data-testid="cover-preview-failed">
+      <span className="text-sm text-muted-foreground">{t('covers.preview.failed')}</span>
+      <Button variant="ghost" className="h-8 text-xs" onClick={onRetry}>
+        <RefreshCw /> {t('covers.retry')}
+      </Button>
+    </div>
+  );
+}
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }): React.JSX.Element {
   return (
@@ -198,7 +327,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
 
 const FIELD = 'w-full rounded-lg border border-border bg-raised px-3 text-sm text-foreground placeholder:text-muted-foreground select-text';
 
-function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; design: CoverDesign; setDesign: (d: CoverDesign) => void; onBack: () => void; sidecar: string | null }): React.JSX.Element {
+function Editor({ data, design, setDesign, onBack, hasSidecar, saveState, status }: { data: Loaded; design: CoverDesign; setDesign: (d: CoverDesign) => void; onBack: () => void; hasSidecar: boolean; saveState: SaveState; status: React.MutableRefObject<Status> }): React.JSX.Element {
   const { t } = useT();
   const [measures, setMeasures] = useState<CoverMeasures>(DEFAULT_MEASURES);
   const [selected, setSelected] = useState<Set<CoverFormatId>>(new Set(COVER_FORMAT_IDS));
@@ -207,6 +336,12 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
   const [marks, setMarks] = useState(true);
   const [thumb, setThumb] = useState<'jpg' | 'png'>('jpg');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    status.current.busy = busy;
+    return () => {
+      status.current.busy = false;
+    };
+  }, [busy, status]);
   const [guides, setGuides] = useState(false);
   const [palettes, setPalettes] = useState<CoverPalette[]>([]);
   const [warnings, setWarnings] = useState<Record<string, string[]>>({});
@@ -241,9 +376,16 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
     setSelected(next);
   };
 
+  const plan = exportPlan(selected, pdf, png);
+  const planHint = plan === 'noOutput' ? t('covers.export.noOutput') : plan === 'thumbnailOnly' ? t('covers.export.thumbnailOnly') : null;
+
   const exportAll = async (): Promise<void> => {
-    if (selected.size === 0) {
+    if (plan === 'noFormat') {
       toast(t('covers.export.none'));
+      return;
+    }
+    if (plan === 'noOutput') {
+      toast(t('covers.export.noOutput'));
       return;
     }
     const folder = await window.muninn.pickOutputFolder();
@@ -252,7 +394,7 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
     }
     setBusy(true);
     try {
-      const r = await rpc<{ files: { path: string }[]; warnings: string[] }>('covers.export', {
+      const request = {
         design,
         outDir: folder,
         formats: COVER_FORMAT_IDS.filter((id) => selected.has(id)),
@@ -261,9 +403,14 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
         marks,
         thumbnailFormat: thumb,
         options: measures,
-      }).promise;
-      if (sidecar) {
-        await rpc('covers.save', { design, path: sidecar }).promise.catch(() => undefined);
+      };
+      type Reply = { files: { path: string }[]; warnings: string[]; existing?: string[] };
+      let r = await rpc<Reply>('covers.export', { ...request, overwrite: false }).promise;
+      if (r.existing && r.existing.length > 0) {
+        if (!window.confirm(t('covers.export.overwrite', { count: r.existing.length }))) {
+          return;
+        }
+        r = await rpc<Reply>('covers.export', { ...request, overwrite: true }).promise;
       }
       toast.success(t('covers.export.done'), { description: t('covers.export.doneHint', { count: r.files.length }) });
       if (r.files[0]) {
@@ -287,6 +434,31 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
         <Field label={t('covers.editor.style')}>
           <Select value={design.style} onChange={(v) => patch({ style: v })} label={t('covers.editor.style')} options={styleOptions} className="w-full" />
         </Field>
+
+        <section className="space-y-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">{t('covers.editor.picture')}</p>
+            <p className="text-xs text-muted-foreground">{t('covers.editor.pictureHint')}</p>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5" data-testid="covers-candidates">
+            {data.candidates.slice(0, 15).map((c, i) => (
+              <CandidateThumb key={c.path} image={c} n={i + 1} active={c.path === heroPath} onPick={() => setDesign(withHero(design, c))} />
+            ))}
+          </div>
+          {hero ? (
+            <div className="space-y-1">
+              <Field label={t('covers.editor.zoom')}>
+                <Slider min={1} max={3} step={0.05} value={[hero.crop.zoom]} onValueChange={([v]) => setDesign(withCrop(design, { zoom: v ?? 1 }))} aria-label={t('covers.editor.zoom')} />
+              </Field>
+              <Field label={t('covers.editor.moveX')}>
+                <Slider min={0} max={1} step={0.01} value={[hero.crop.x]} onValueChange={([v]) => setDesign(withCrop(design, { x: v ?? 0.5 }))} aria-label={t('covers.editor.moveX')} />
+              </Field>
+              <Field label={t('covers.editor.moveY')}>
+                <Slider min={0} max={1} step={0.01} value={[hero.crop.y]} onValueChange={([v]) => setDesign(withCrop(design, { y: v ?? 0.5 }))} aria-label={t('covers.editor.moveY')} />
+              </Field>
+            </div>
+          ) : null}
+        </section>
 
         <section className="space-y-3" aria-label={t('covers.editor.text')}>
           <Field label={t('covers.editor.titleLabel')}>
@@ -318,31 +490,6 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
               ]}
             />
           </div>
-        </section>
-
-        <section className="space-y-3">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">{t('covers.editor.picture')}</p>
-            <p className="text-xs text-muted-foreground">{t('covers.editor.pictureHint')}</p>
-          </div>
-          <div className="grid grid-cols-5 gap-1.5" data-testid="covers-candidates">
-            {data.candidates.slice(0, 15).map((c) => (
-              <CandidateThumb key={c.path} image={c} active={c.path === heroPath} onPick={() => setDesign(withHero(design, c))} />
-            ))}
-          </div>
-          {hero ? (
-            <div className="space-y-1">
-              <Field label={t('covers.editor.zoom')}>
-                <Slider min={1} max={3} step={0.05} value={[hero.crop.zoom]} onValueChange={([v]) => setDesign(withCrop(design, { zoom: v ?? 1 }))} aria-label={t('covers.editor.zoom')} />
-              </Field>
-              <Field label={t('covers.editor.moveX')}>
-                <Slider min={0} max={1} step={0.01} value={[hero.crop.x]} onValueChange={([v]) => setDesign(withCrop(design, { x: v ?? 0.5 }))} aria-label={t('covers.editor.moveX')} />
-              </Field>
-              <Field label={t('covers.editor.moveY')}>
-                <Slider min={0} max={1} step={0.01} value={[hero.crop.y]} onValueChange={([v]) => setDesign(withCrop(design, { y: v ?? 0.5 }))} aria-label={t('covers.editor.moveY')} />
-              </Field>
-            </div>
-          ) : null}
         </section>
 
         <section className="space-y-3">
@@ -387,7 +534,16 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="mb-3 flex shrink-0 items-center gap-3">
-          <h3 className="mr-auto text-lg font-medium">{t('covers.preview.title')}</h3>
+          <h3 className="text-lg font-medium">{t('covers.preview.title')}</h3>
+          <span className="mr-auto min-w-0 text-xs" data-testid="covers-save-state">
+            {saveState === 'failed' ? (
+              <span className="flex items-center gap-1.5 text-accent-text" role="alert">
+                <AlertTriangle className="size-3.5 shrink-0" /> {t('covers.save.failed')}
+              </span>
+            ) : !hasSidecar ? (
+              <span className="text-muted-foreground">{t('covers.save.noProject')}</span>
+            ) : null}
+          </span>
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <Switch checked={guides} onCheckedChange={setGuides} aria-label={t('covers.preview.guides')} /> {t('covers.preview.guides')}
           </label>
@@ -401,28 +557,41 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
             ))}
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-          <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2" data-testid="covers-previews">
+        <div className="@container min-h-0 flex-1 overflow-y-auto pr-2">
+          <div className="grid grid-cols-1 gap-4 @[720px]:grid-cols-2" data-testid="covers-previews">
             {data.formats.map((fmt) => (
               <FormatTile key={fmt.id} info={fmt} design={design} measures={measures} guides={guides} included={selected.has(fmt.id)} onToggle={() => toggle(fmt.id)} onWarnings={reportWarnings} />
             ))}
           </div>
         </div>
-        <div className="mt-4 flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
-          <label className="flex items-center gap-2 text-sm">
-            <Switch checked={pdf} onCheckedChange={setPdf} aria-label={t('covers.export.pdf')} /> {t('covers.export.pdf')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <Switch checked={png} onCheckedChange={setPng} aria-label={t('covers.export.png')} /> {t('covers.export.png')}
-          </label>
-          <label className="flex items-center gap-2 text-sm" title={t('covers.export.marksHint')}>
-            <Switch checked={marks} onCheckedChange={setMarks} aria-label={t('covers.export.marks')} disabled={!pdf} /> {t('covers.export.marks')}
-          </label>
+        <div className="mt-4 flex shrink-0 items-center gap-4 border-t border-border pt-4">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="secondary" data-testid="covers-export-options">
+                <SlidersHorizontal /> {t('covers.export.options')}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-80 space-y-3 p-4">
+              <label className="flex items-center gap-2 text-sm">
+                <Switch checked={pdf} onCheckedChange={setPdf} aria-label={t('covers.export.pdf')} /> {t('covers.export.pdf')}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Switch checked={png} onCheckedChange={setPng} aria-label={t('covers.export.png')} /> {t('covers.export.png')}
+              </label>
+              <label className="flex items-center gap-2 text-sm" title={t('covers.export.marksHint')}>
+                <Switch checked={marks} onCheckedChange={setMarks} aria-label={t('covers.export.marks')} disabled={!pdf} /> {t('covers.export.marks')}
+              </label>
+              <p className="text-xs text-muted-foreground">{t('covers.export.marksHint')}</p>
+            </PopoverContent>
+          </Popover>
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{t('covers.export.thumbnail')}</span>
             <Segmented value={thumb} onChange={setThumb} label={t('covers.export.thumbnail')} options={[{ value: 'jpg', label: t('covers.export.jpg') }, { value: 'png', label: t('covers.export.png') }]} />
           </div>
-          <Button variant="primary" className="ml-auto" disabled={busy || selected.size === 0} onClick={() => void exportAll()} data-testid="covers-export">
+          <p className="min-w-0 flex-1 truncate text-xs text-accent-text" title={planHint ?? undefined} role="status" data-testid="covers-export-hint">
+            {planHint}
+          </p>
+          <Button variant="primary" disabled={busy || plan === 'noFormat' || plan === 'noOutput'} onClick={() => void exportAll()} data-testid="covers-export">
             {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <FolderOpen />} {busy ? t('covers.export.working') : t('covers.export.button')}
           </Button>
         </div>
@@ -431,7 +600,8 @@ function Editor({ data, design, setDesign, onBack, sidecar }: { data: Loaded; de
   );
 }
 
-function CandidateThumb({ image, active, onPick }: { image: CoverImage; active: boolean; onPick: () => void }): React.JSX.Element {
+function CandidateThumb({ image, n, active, onPick }: { image: CoverImage; n: number; active: boolean; onPick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -443,7 +613,7 @@ function CandidateThumb({ image, active, onPick }: { image: CoverImage; active: 
     };
   }, [image.path]);
   return (
-    <button type="button" onClick={onPick} aria-pressed={active} className={cn('relative aspect-square overflow-hidden rounded-md border-2 bg-raised transition-colors', active ? 'border-accent' : 'border-transparent hover:border-muted-foreground')}>
+    <button type="button" onClick={onPick} aria-pressed={active} aria-label={t(active ? 'covers.picture.optionActive' : 'covers.picture.option', { n })} className={cn('relative aspect-square overflow-hidden rounded-md border-2 bg-raised transition-colors', active ? 'border-accent' : 'border-transparent hover:border-muted-foreground')}>
       {src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}
     </button>
   );
@@ -452,6 +622,7 @@ function CandidateThumb({ image, active, onPick }: { image: CoverImage; active: 
 function FormatTile({ info, design, measures, guides, included, onToggle, onWarnings }: { info: CoverFormatInfo; design: CoverDesign; measures: CoverMeasures; guides: boolean; included: boolean; onToggle: () => void; onWarnings: (id: string, w: string[]) => void }): React.JSX.Element {
   const { t } = useT();
   const wide = info.trimW / info.trimH;
+  const compact = info.screen || info.trimW * info.trimH < 30000;
   const preview = useCoverPreview(design, info.id, measures, wide > 1.6 ? 900 : 640, guides);
   useEffect(() => {
     onWarnings(info.id, included ? preview.warnings : []);
@@ -466,14 +637,17 @@ function FormatTile({ info, design, measures, guides, included, onToggle, onWarn
         </label>
         <span className="shrink-0 text-xs text-muted-foreground tabular">{info.screen ? t('covers.preview.sizePx', { w: info.trimW, h: info.trimH }) : t('covers.preview.size', { w: info.trimW.toFixed(info.trimW % 1 === 0 ? 0 : 1), h: info.trimH })}</span>
       </div>
-      <div className="relative flex min-h-40 items-center justify-center rounded-lg bg-[repeating-conic-gradient(var(--border)_0%_25%,transparent_0%_50%)] bg-[length:16px_16px] p-3">
+      <div className={cn('relative flex items-center justify-center rounded-lg bg-[repeating-conic-gradient(var(--border)_0%_25%,transparent_0%_50%)] bg-[length:16px_16px] p-3', compact ? 'min-h-24' : 'min-h-40')}>
         {preview.png ? (
-          <img src={fileUrl(preview.png)} alt={name} className="max-h-[300px] max-w-full object-contain shadow-[0_8px_24px_-10px_rgb(0_0_0/0.55)]" draggable={false} />
-        ) : (
+          <img src={fileUrl(preview.png)} alt={name} className={cn('max-w-full object-contain shadow-[0_8px_24px_-10px_rgb(0_0_0/0.55)]', compact ? 'max-h-[190px]' : 'max-h-[300px]')} draggable={false} />
+        ) : !design.hero ? (
+          <span className="text-sm text-muted-foreground">{t('covers.preview.noPicture')}</span>
+        ) : preview.failed ? null : (
           <span className="text-sm text-muted-foreground">{t('covers.preview.loading')}</span>
         )}
         {preview.loading && preview.png ? <Loader2 className="absolute right-2 top-2 size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('covers.preview.loading')} /> : null}
       </div>
+      {preview.failed ? <PreviewFailed onRetry={preview.retry} className="flex-row justify-center" /> : null}
       {preview.warnings.length > 0 ? (
         <p className="flex items-center gap-1.5 text-xs text-accent-text">
           <AlertTriangle className="size-3.5" /> {t('covers.preview.lowRes')}

@@ -17,7 +17,7 @@ public sealed record CoversFormatsParams(double? BluraySpineMm = null, double? D
 
 public sealed record CoversPreviewParams(CoverDesign Design, string Format, int? MaxSide = null, bool Guides = false, CoversFormatsParams? Options = null);
 
-public sealed record CoversExportParams(CoverDesign Design, string OutDir, List<string>? Formats = null, bool Pdf = true, bool Png = true, bool Marks = true, string ThumbnailFormat = "jpg", string? Name = null, CoversFormatsParams? Options = null);
+public sealed record CoversExportParams(CoverDesign Design, string OutDir, List<string>? Formats = null, bool Pdf = true, bool Png = true, bool Marks = true, string ThumbnailFormat = "jpg", string? Name = null, CoversFormatsParams? Options = null, bool Overwrite = true);
 
 public sealed record CoversPathParams(string Path);
 
@@ -220,6 +220,15 @@ public sealed partial class AppMethods
         var formats = (p.Formats is { Count: > 0 } ? p.Formats : CoverFormats.All.Select(CoverFormats.IdOf).ToList()).Select(ParseCoverFormat).Distinct().ToList();
         var options = CoverOptionsOf(p.Options);
         var name = ObdaSafe(string.IsNullOrWhiteSpace(p.Name) ? p.Design.Title : p.Name!);
+        if (!p.Overwrite)
+        {
+            var existing = CoversExportTargets(p, formats, name).Where(File.Exists).ToList();
+            if (existing.Count > 0)
+            {
+                return new { files = new List<object>(), warnings = new List<string>(), existing };
+            }
+        }
+
         Directory.CreateDirectory(p.OutDir);
         var geo = CoverGeo.Load(null);
         var files = new List<object>();
@@ -258,6 +267,31 @@ public sealed partial class AppMethods
         return new { files, warnings = warnings.Distinct().ToList() };
     }
 
+    /// <summary>The files an export would write, so the caller can ask before overwriting any of them.</summary>
+    private static IEnumerable<string> CoversExportTargets(CoversExportParams p, IEnumerable<CoverFormat> formats, string name)
+    {
+        foreach (var format in formats)
+        {
+            var id = CoverFormats.IdOf(format);
+            if (format == CoverFormat.YouTube)
+            {
+                var jpeg = !string.Equals(p.ThumbnailFormat, "png", StringComparison.OrdinalIgnoreCase);
+                yield return Path.Combine(p.OutDir, $"{name}-{id}.{(jpeg ? "jpg" : "png")}");
+                continue;
+            }
+
+            if (p.Pdf)
+            {
+                yield return Path.Combine(p.OutDir, $"{name}-{id}.pdf");
+            }
+
+            if (p.Png)
+            {
+                yield return Path.Combine(p.OutDir, $"{name}-{id}.png");
+            }
+        }
+    }
+
     private static string ObdaSafe(string title)
     {
         var bad = Path.GetInvalidFileNameChars();
@@ -286,12 +320,64 @@ public sealed partial class AppMethods
         try
         {
             var design = ProjectJson.Deserialize<CoverDesign>(File.ReadAllText(p.Path));
-            return Task.FromResult<object?>(new { design, identity = design.Identity() });
+            design = CheckDesignPictures(design, ctx.Cancellation, out var missing, out var heroMissing);
+            return Task.FromResult<object?>(new { design, identity = design.Identity(), missing, heroMissing });
         }
         catch (JsonException)
         {
             return Task.FromResult<object?>(new { design = (CoverDesign?)null });
         }
+    }
+
+    /// <summary>
+    /// Makes sure the pictures of a saved design are there. A video still whose cache file is gone is taken from the video again; a picture that cannot be found is
+    /// reported in <paramref name="missing"/> and, unless it is the hero, dropped from the design so nothing is drawn as a grey box.
+    /// </summary>
+    internal static CoverDesign CheckDesignPictures(CoverDesign design, CancellationToken ct, out List<string> missing, out bool heroMissing)
+    {
+        var lost = new List<string>();
+        bool Available(CoverImage? image)
+        {
+            if (image is null)
+            {
+                return true;
+            }
+
+            if (File.Exists(image.Path))
+            {
+                return true;
+            }
+
+            if (image.VideoSource is { Length: > 0 } source && image.VideoAt is { } at && File.Exists(source))
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(image.Path))!);
+                    if (Ffmpeg.Thumbnail(source, at, image.Path, 1920, ct) && File.Exists(image.Path))
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+                {
+                    // Reported as missing below.
+                }
+            }
+
+            if (!lost.Contains(image.Path))
+            {
+                lost.Add(image.Path);
+            }
+
+            return false;
+        }
+
+        var heroOk = Available(design.Hero);
+        var thumbOk = Available(design.ThumbHero);
+        var images = design.Images.Where(Available).ToList();
+        missing = lost;
+        heroMissing = !heroOk;
+        return design with { ThumbHero = thumbOk ? design.ThumbHero : null, Images = images };
     }
 
     // ---------------- candidates ----------------
@@ -308,19 +394,19 @@ public sealed partial class AppMethods
         }
 
         var paths = new List<string>(photos);
-        var videoStills = new Dictionary<string, double>(StringComparer.Ordinal);
+        var videoStills = new Dictionary<string, (string Source, double At)>(StringComparer.Ordinal);
         foreach (var clip in clips.Where(c => c.Kind == ClipKind.Video).DistinctBy(c => c.Source).Take(MaxCoverVideos))
         {
             ct.ThrowIfCancellationRequested();
             if (BestStill(clip, ct) is { } still)
             {
                 paths.Add(still.Path);
-                videoStills[still.Path] = still.At;
+                videoStills[still.Path] = (clip.Source, still.At);
             }
         }
 
         var images = AnalyzeCoverPictures(paths, ct);
-        return images.Select(i => videoStills.TryGetValue(i.Path, out var at) ? i with { VideoAt = at } : i).ToList();
+        return images.Select(i => videoStills.TryGetValue(i.Path, out var v) ? i with { VideoAt = v.At, VideoSource = v.Source } : i).ToList();
     }
 
     /// <summary>The best still of the part of a video the film uses, as seconds into the source: the highlights analysis' choice when it falls inside the used part, otherwise null (the callers then sample frames themselves).</summary>

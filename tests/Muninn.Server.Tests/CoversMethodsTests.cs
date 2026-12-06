@@ -194,6 +194,69 @@ public sealed class CoversMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadReportsMissingPicturesAndDropsTheOnesThatAreNotTheHero()
+    {
+        var design = await FirstDesign();
+        Assert.NotEmpty(design.Images);
+        var gone = Path.Combine(_dir, "photos", "gone.jpg");
+        var edited = design with { Images = design.Images.Append(design.Images[0] with { Path = gone }).ToList() };
+        var path = Path.Combine(_dir, "Missing.cover.json");
+        Ok(await Call("covers.save", new JsonObject { ["design"] = Node(edited), ["path"] = path }));
+        var r = Ok(await Call("covers.load", new JsonObject { ["path"] = path }));
+        Assert.False(r["heroMissing"]!.GetValue<bool>());
+        Assert.Equal(gone, r["missing"]![0]!.GetValue<string>());
+        Assert.Equal(design.Images.Count, r["design"]!["images"]!.AsArray().Count);
+
+        var noHero = edited with { Hero = edited.Hero! with { Path = gone } };
+        Ok(await Call("covers.save", new JsonObject { ["design"] = Node(noHero), ["path"] = path }));
+        var again = Ok(await Call("covers.load", new JsonObject { ["path"] = path }));
+        Assert.True(again["heroMissing"]!.GetValue<bool>());
+        Assert.Contains(gone, again["missing"]!.AsArray().Select(x => x!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task LoadDrawsAVideoStillAgainWhenItsCacheFileIsGone()
+    {
+        var video = Path.Combine(_dir, "clip.mp4");
+        var info = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=3", "-pix_fmt", "yuv420p", "-c:v", "libx264", video })
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using (var proc = System.Diagnostics.Process.Start(info)!)
+        {
+            proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+        }
+
+        var design = await FirstDesign();
+        var still = Path.Combine(_dir, "cache", "covers", "frames", "lost-best.jpg");
+        var hero = design.Hero! with { Path = still, VideoAt = 1.5, VideoSource = video };
+        var path = Path.Combine(_dir, "Video.cover.json");
+        Ok(await Call("covers.save", new JsonObject { ["design"] = Node(design with { Hero = hero }), ["path"] = path }));
+        Assert.False(File.Exists(still));
+        var r = Ok(await Call("covers.load", new JsonObject { ["path"] = path }));
+        Assert.False(r["heroMissing"]!.GetValue<bool>());
+        Assert.Empty(r["missing"]!.AsArray());
+        Assert.True(File.Exists(still));
+        Assert.Equal(video, r["design"]!["hero"]!["videoSource"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ExportCanAskBeforeOverwriting()
+    {
+        var design = await FirstDesign();
+        var outDir = Path.Combine(_dir, "out2");
+        var args = () => new JsonObject { ["design"] = Node(design), ["outDir"] = outDir, ["formats"] = new JsonArray("dvd-case"), ["png"] = false, ["overwrite"] = false };
+        var first = Ok(await Call("covers.export", args()));
+        Assert.Single(first["files"]!.AsArray());
+        var second = Ok(await Call("covers.export", args()));
+        Assert.Empty(second["files"]!.AsArray());
+        Assert.Single(second["existing"]!.AsArray());
+    }
+
+    [Fact]
     public async Task PalettesComeFromAPicture()
     {
         var path = Photo("pal.jpg", 3);
