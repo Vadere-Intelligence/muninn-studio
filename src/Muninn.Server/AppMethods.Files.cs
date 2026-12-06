@@ -214,7 +214,7 @@ public sealed partial class AppMethods
         }
 
         var missing = MediaGuard.Missing(p.Project);
-        var result = MediaRelinker.Find(missing, p.Folder);
+        var result = MediaRelinker.Find(missing.Concat(MediaGuard.MissingCompanions(p.Project)).Distinct(StringComparer.Ordinal).ToList(), p.Folder);
         var project = result.Found.Count == 0 ? p.Project : ProjectStore.MapPaths(p.Project, path => result.Found.TryGetValue(path, out var moved) ? moved : path);
         var still = MediaGuard.Missing(project);
         object reply = p.IncludePlan

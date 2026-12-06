@@ -1,7 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Muninn.Core.Model;
 using Muninn.Core.Processing;
 
@@ -19,6 +19,9 @@ public static partial class MotionPhotos
 
     /// <summary>Shortest and longest MP4 taken as the moving part (a few kilobytes cannot be a clip; a photo is never a film).</summary>
     internal const long MinVideoBytes = 2048;
+
+    /// <summary>The XMP packet is never read past this size (a real one is a few kilobytes).</summary>
+    internal const int MaxXmpBytes = 1024 * 1024;
 
     private const string SamsungMarker = "MotionPhoto_Data";
 
@@ -70,9 +73,11 @@ public static partial class MotionPhotos
             // Samsung ends its files with the SEF trailer; that, and not the wording of the XMP, tells a Samsung file from a Google one
             var samsung = HasSefTrailer(stream, length);
             var xmp = ReadXmp(head);
-            if (xmp is null && samsung && length > head.Length && length <= MaxWholeFileBytes)
+            var isJpeg = head[0] == 0xFF && head[1] == 0xD8;
+            if (xmp is null && samsung && !isJpeg && length > head.Length && length <= MaxWholeFileBytes)
             {
-                // a HEIC keeps its XMP after the picture data: Samsung's files are looked through whole
+                // a HEIC keeps its XMP after the picture data: Samsung's HEIC files are looked through whole (a JPEG keeps it in the first segments, so a plain
+                // Samsung JPEG is never read through twice)
                 var whole = new byte[length];
                 stream.Seek(0, SeekOrigin.Begin);
                 stream.ReadExactly(whole, 0, whole.Length);
@@ -139,6 +144,7 @@ public static partial class MotionPhotos
 
         var end = IndexOf(head, "</x:xmpmeta>", start);
         var stop = end < 0 ? Math.Min(head.Length, start + 65536) : end + "</x:xmpmeta>".Length;
+        stop = Math.Min(stop, start + MaxXmpBytes);
         return Encoding.UTF8.GetString(head, start, stop - start);
     }
 
@@ -171,9 +177,8 @@ public static partial class MotionPhotos
         if (flagged)
         {
             var lengths = new List<(string Semantic, string Mime, long Length)>();
-            foreach (Match item in ContainerItem().Matches(xmp))
+            foreach (var tag in ContainerItems(xmp))
             {
-                var tag = item.Value;
                 var semantic = AttributeOf(tag, "Item:Semantic") ?? string.Empty;
                 var mime = AttributeOf(tag, "Item:Mime") ?? string.Empty;
                 _ = long.TryParse(AttributeOf(tag, "Item:Length"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var itemLength);
@@ -208,22 +213,108 @@ public static partial class MotionPhotos
         return -1;
     }
 
-    /// <summary>Value of <c>name="value"</c> (or the element <c>&lt;name&gt;value&lt;/name&gt;</c>) in a piece of XMP, null when it is not there.</summary>
+    /// <summary>
+    /// Value of <c>name="value"</c> (or the element <c>&lt;name&gt;value&lt;/name&gt;</c>) in a piece of XMP, null when it is not there.
+    /// A plain scan, linear in the size of the text: the XMP comes from a file nobody vouches for, so no backtracking pattern runs over it.
+    /// </summary>
     internal static string? AttributeOf(string xml, string name)
     {
-        var escaped = Regex.Escape(name);
-        var attribute = Regex.Match(xml, escaped + "\\s*=\\s*[\"']([^\"']*)[\"']", RegexOptions.CultureInvariant);
-        if (attribute.Success)
+        var from = 0;
+        while (from < xml.Length)
         {
-            return attribute.Groups[1].Value.Trim();
+            var at = xml.IndexOf(name, from, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            from = at + name.Length;
+            var i = SkipBlanks(xml, from);
+            if (i >= xml.Length || xml[i] != '=')
+            {
+                continue;
+            }
+
+            i = SkipBlanks(xml, i + 1);
+            if (i >= xml.Length || (xml[i] != '"' && xml[i] != '\''))
+            {
+                continue;
+            }
+
+            var close = xml.AsSpan(i + 1).IndexOfAny('"', '\'');
+            if (close >= 0)
+            {
+                return xml.Substring(i + 1, close).Trim();
+            }
         }
 
-        var element = Regex.Match(xml, "<" + escaped + ">\\s*([^<]*?)\\s*</" + escaped + ">", RegexOptions.CultureInvariant);
-        return element.Success ? element.Groups[1].Value : null;
+        var open = "<" + name + ">";
+        var closing = "</" + name + ">";
+        from = 0;
+        while (from < xml.Length)
+        {
+            var at = xml.IndexOf(open, from, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            var start = at + open.Length;
+            from = start;
+            var lt = xml.IndexOf('<', start);
+            if (lt >= 0 && string.CompareOrdinal(xml, lt, closing, 0, closing.Length) == 0)
+            {
+                return xml.Substring(start, lt - start).Trim();
+            }
+        }
+
+        return null;
     }
 
-    [GeneratedRegex("<Container:Item\\b[^>]*>", RegexOptions.CultureInvariant)]
-    private static partial Regex ContainerItem();
+    private static int SkipBlanks(string text, int from)
+    {
+        while (from < text.Length && char.IsWhiteSpace(text[from]))
+        {
+            from++;
+        }
+
+        return from;
+    }
+
+    /// <summary>The <c>&lt;Container:Item ...&gt;</c> tags of the XMP, found with a scan that never goes back.</summary>
+    private static List<string> ContainerItems(string xmp)
+    {
+        const string Tag = "<Container:Item";
+        var items = new List<string>();
+        var from = 0;
+        while (from < xmp.Length)
+        {
+            var at = xmp.IndexOf(Tag, from, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            var after = at + Tag.Length;
+            from = after;
+            if (after < xmp.Length && (char.IsLetterOrDigit(xmp[after]) || xmp[after] == '_'))
+            {
+                // <Container:Items>, not an item
+                continue;
+            }
+
+            var end = xmp.IndexOf('>', after);
+            if (end < 0)
+            {
+                break;
+            }
+
+            items.Add(xmp.Substring(at, end - at + 1));
+            from = end + 1;
+        }
+
+        return items;
+    }
 
     // ---- Samsung trailer ----
 
@@ -246,18 +337,25 @@ public static partial class MotionPhotos
         var sefhStart = length - 8 - directoryLength;
         if (directoryLength >= 12 && sefhStart > 0)
         {
-            var found = FromSefDirectory(stream, length, sefhStart, keyTime);
+            var found = FromSefDirectory(stream, length, sefhStart, keyTime, out var parsed);
             if (found is not null)
             {
                 return found;
+            }
+
+            if (parsed)
+            {
+                // the directory is there and has no motion entry: the marker text is not searched for through megabytes of picture
+                return null;
             }
         }
 
         return FromMarker(stream, length, keyTime);
     }
 
-    private static Found? FromSefDirectory(Stream stream, long length, long sefhStart, double keyTime)
+    private static Found? FromSefDirectory(Stream stream, long length, long sefhStart, double keyTime, out bool parsed)
     {
+        parsed = false;
         var header = new byte[12];
         stream.Seek(sefhStart, SeekOrigin.Begin);
         stream.ReadExactly(header, 0, 12);
@@ -272,6 +370,7 @@ public static partial class MotionPhotos
             return null;
         }
 
+        parsed = true;
         for (var i = 0; i < count; i++)
         {
             var entry = new byte[12];
@@ -419,11 +518,52 @@ public static partial class MotionPhotos
 
     // ---- extraction ----
 
-    /// <summary>Hash of the whole photo file (the extracted clip is named after it, so a changed photo never reuses an old clip).</summary>
+    private static readonly ConcurrentDictionary<(string Path, long Size, long Ticks), string> HashMemo = new();
+
+    /// <summary>Length of the hash that names a clip in the cache, in hexadecimal digits.</summary>
+    internal const int HashLength = 24;
+
+    /// <summary>
+    /// Hash of the whole photo file (the extracted clip is named after it, so a changed photo never reuses an old clip). Kept in memory by path, size and
+    /// modification time: a film that plays many motion photos reads each one whole once, not at every preview and export.
+    /// </summary>
     public static string HashOf(string path)
     {
+        var info = new FileInfo(path);
+        var key = (info.FullName, info.Length, info.LastWriteTimeUtc.Ticks);
+        if (HashMemo.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()[..24];
+        var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()[..HashLength];
+        if (HashMemo.Count > 4096)
+        {
+            HashMemo.Clear();
+        }
+
+        HashMemo[key] = hash;
+        return hash;
+    }
+
+    /// <summary>A hash as <see cref="HashOf"/> makes it: lower-case hexadecimal of the exact length, nothing that could be read as a path.</summary>
+    public static bool IsValidHash(string? hash)
+    {
+        if (hash is null || hash.Length != HashLength)
+        {
+            return false;
+        }
+
+        foreach (var c in hash)
+        {
+            if (!(c is >= '0' and <= '9' || c is >= 'a' and <= 'f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The cache of the app (<c>MUNINN_APP_CACHE</c>, else <c>~/.cache/muninn/app</c>): where a clip is cut out when the caller knows no cache of its own (the CLI's audio commands).</summary>
@@ -452,30 +592,27 @@ public static partial class MotionPhotos
                 return spec.Companion is { Length: > 0 } companion && File.Exists(companion) ? companion : null;
             }
 
-            if (spec.Video is { Length: > 0 } hint && File.Exists(hint))
-            {
-                return hint;
-            }
-
-            if (!File.Exists(photoPath) || spec.Length < MinVideoBytes)
+            if (cacheDir is null || !File.Exists(photoPath) || spec.Length < MinVideoBytes)
             {
                 return null;
             }
 
-            var hash = spec.Hash ?? HashOf(photoPath);
-            var root = cacheDir ?? (spec.Video is { Length: > 0 } old ? System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(old)) : null);
-            if (root is null)
+            // Nothing from the project decides where the clip is written: the hash is the one of the photo file (a stored one is only a hint and is never used),
+            // the folder is the cache the caller gave, and the final path is checked to be inside it.
+            var hash = HashOf(photoPath);
+            var folder = System.IO.Path.GetFullPath(System.IO.Path.Combine(cacheDir, "motion")) + System.IO.Path.DirectorySeparatorChar;
+            var file = System.IO.Path.GetFullPath(CachePath(cacheDir, hash));
+            if (!file.StartsWith(folder, StringComparison.Ordinal))
             {
                 return null;
             }
 
-            var file = CachePath(root, hash);
             if (File.Exists(file) && new FileInfo(file).Length == spec.Length)
             {
                 return file;
             }
 
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(folder);
             var partial = CacheFile.TempPath(file);
             try
             {
@@ -503,7 +640,7 @@ public static partial class MotionPhotos
                     }
                 }
 
-                File.Move(partial, file, overwrite: true);
+                CacheFile.Commit(partial, file);
             }
             finally
             {

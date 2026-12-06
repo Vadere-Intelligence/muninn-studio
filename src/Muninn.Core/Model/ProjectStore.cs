@@ -26,7 +26,7 @@ public static class ProjectStore
     public static readonly TimeSpan BackupEvery = TimeSpan.FromMinutes(2);
 
     /// <summary>Properties that hold file paths (camelCase JSON names).</summary>
-    private static readonly HashSet<string> PathProperties = new(StringComparer.Ordinal) { "source", "file", "backdrop", "lut", "track", "gpx", "path" };
+    private static readonly HashSet<string> PathProperties = new(StringComparer.Ordinal) { "source", "file", "backdrop", "lut", "track", "gpx", "path", "companion", "video" };
 
     private const string SavedInProperty = "savedIn";
     private const string RelativePrefix = "./";

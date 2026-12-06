@@ -1,3 +1,5 @@
+using Muninn.Core.Media;
+
 namespace Muninn.Core.Model;
 
 /// <summary>
@@ -68,7 +70,7 @@ public static class ProjectSanitizer
     }
 
     /// <summary>A mode that does not exist is the film's, a level is a sane one, a time is a number (the clip is measured again from the file when its numbers make no sense).</summary>
-    private static MotionSpec? SanitizeMotion(MotionSpec? motion)
+    internal static MotionSpec? SanitizeMotion(MotionSpec? motion)
     {
         if (motion is null)
         {
@@ -81,12 +83,13 @@ public static class ProjectSanitizer
         var key = double.IsFinite(motion.KeyTime) && motion.KeyTime >= 0 && motion.KeyTime <= seconds + 0.001 ? motion.KeyTime : -1;
         var length = motion.Length < 0 ? 0 : motion.Length;
         var offset = motion.Offset < 0 ? 0 : motion.Offset;
-        if (mode == motion.Mode && volume == motion.Volume && seconds == motion.Seconds && key == motion.KeyTime && length == motion.Length && offset == motion.Offset)
+        var hash = MotionPhotos.IsValidHash(motion.Hash) ? motion.Hash : null;
+        if (mode == motion.Mode && hash == motion.Hash && volume == motion.Volume && seconds == motion.Seconds && key == motion.KeyTime && length == motion.Length && offset == motion.Offset)
         {
             return motion;
         }
 
-        return motion with { Mode = mode, Volume = volume, Seconds = seconds, KeyTime = key, Length = length, Offset = offset };
+        return motion with { Mode = mode, Volume = volume, Seconds = seconds, KeyTime = key, Length = length, Offset = offset, Hash = hash };
     }
 
     private static AudioTrack SanitizeTrack(AudioTrack track)

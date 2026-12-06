@@ -78,6 +78,20 @@ public static class MediaGuard
         return project.Films.SelectMany(Missing).Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>
+    /// The Live Photo videos of the project that are gone. They are not «missing files» (a scene whose companion is gone stays a photo and the film still renders),
+    /// but «Buscar archivos» looks for them together with the photos, so that a moved folder brings the moving part back.
+    /// </summary>
+    public static IReadOnlyList<string> MissingCompanions(Project project)
+    {
+        return project.Films
+            .SelectMany(f => f.Tracks.Visual)
+            .Where(c => c.Kind == ClipKind.Photo && c.Motion is { Kind: MotionKinds.Apple, Companion: { Length: > 0 } companion } && Path.IsPathRooted(companion) && !File.Exists(companion))
+            .Select(c => c.Motion!.Companion!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
     /// <summary>Makes again the silent tracks (films without music) the film uses, when the cache was cleaned.</summary>
     public static async Task EnsureSilentTracksAsync(Film film, CancellationToken ct)
     {

@@ -55,6 +55,11 @@ public static class LivePhotos
         return true;
     }
 
+    /// <summary>How long the listing of a folder is reused: long enough for a whole library scan, short enough that a file that appears is seen.</summary>
+    private static readonly TimeSpan ListingLife = TimeSpan.FromSeconds(20);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, Dictionary<string, string> Movies)> Listings = new(StringComparer.Ordinal);
+
     /// <summary>The <c>.MOV</c> next to a photo (same folder and base name, any case), or null.</summary>
     public static string? FindSibling(string photoPath)
     {
@@ -67,10 +72,45 @@ public static class LivePhotos
                 return null;
             }
 
-            return Directory.EnumerateFiles(directory)
-                .Where(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase) && string.Equals(Path.GetExtension(f), ".mov", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => f, StringComparer.Ordinal)
-                .FirstOrDefault();
+            // the movies of the folder are listed once for a scan, not once per photo
+            var now = DateTime.UtcNow;
+            if (!Listings.TryGetValue(directory, out var listing) || now - listing.At > ListingLife)
+            {
+                var movies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive };
+                foreach (var file in Directory.EnumerateFiles(directory, "*.mov", options).OrderBy(f => f, StringComparer.Ordinal))
+                {
+                    if (string.Equals(Path.GetExtension(file), ".mov", StringComparison.OrdinalIgnoreCase))
+                    {
+                        movies.TryAdd(Path.GetFileNameWithoutExtension(file), file);
+                    }
+                }
+
+                if (Listings.Count > 256)
+                {
+                    Listings.Clear();
+                }
+
+                listing = (now, movies);
+                Listings[directory] = listing;
+            }
+
+            if (listing.Movies.TryGetValue(name, out var found) && File.Exists(found))
+            {
+                return found;
+            }
+
+            // a movie that appeared after the listing was made: the usual spellings are asked for by name
+            foreach (var extension in new[] { ".MOV", ".mov", ".Mov" })
+            {
+                var candidate = Path.Combine(directory, name + extension);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

@@ -221,7 +221,8 @@ public static class MotionAnalysis
         }
 
         var videoInfo = new FileInfo(video);
-        var key = spec.Hash ?? Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{videoInfo.FullName}|{videoInfo.Length}|{videoInfo.LastWriteTimeUtc.Ticks}"))).ToLowerInvariant()[..24];
+        // an embedded clip is named after the verified hash of its photo (EnsureVideo made it so); the stored hash is never used as a file name
+        var key = spec.Kind != MotionKinds.Apple && MotionPhotos.IsValidHash(System.IO.Path.GetFileNameWithoutExtension(video)) ? System.IO.Path.GetFileNameWithoutExtension(video) : Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{videoInfo.FullName}|{videoInfo.Length}|{videoInfo.LastWriteTimeUtc.Ticks}"))).ToLowerInvariant()[..24];
         var memo = System.IO.Path.Combine(cacheDir, "motion", $"{key}.{(spec.KeyTime >= 0 ? "k" : "u")}.json");
         try
         {
@@ -356,7 +357,7 @@ public static class MotionAnalysis
                 continue;
             }
 
-            if (spec.Kind != MotionKinds.Apple && spec.Hash is null)
+            if (spec.Kind != MotionKinds.Apple)
             {
                 spec = spec with { Hash = System.IO.Path.GetFileNameWithoutExtension(video) };
             }
