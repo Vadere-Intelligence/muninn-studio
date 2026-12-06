@@ -55,6 +55,20 @@ else
 fi
 "${PIP[@]}" "numpy<2" scipy "opencv-python-headless<4.11" einops addict future pyyaml requests tqdm scikit-image imageio-ffmpeg av timm yapf matplotlib
 
+echo "== SAM 2 video tracker (Apache-2.0, official facebookresearch/sam2 at a pinned commit) =="
+SAM2_COMMIT="2b90b9f5ceec907a1c18123530e92e794ad901a4"
+SAM2_CKPT="sam2.1_hiera_tiny.pt"
+SAM2_SHA="7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+"${PIP[@]}" setuptools wheel hydra-core iopath
+# Not the PyPI package called "sam2" (a third-party fork): the official source, without its optional CUDA extension.
+SAM2_BUILD_ALLOW_ERRORS=1 SAM2_BUILD_CUDA=0 "${PIP[@]}" --no-deps --no-build-isolation "https://github.com/facebookresearch/sam2/archive/$SAM2_COMMIT.tar.gz"
+mkdir -p "$ROOT/models"
+if [ ! -f "$ROOT/models/$SAM2_CKPT" ] || [ "$(sha256sum "$ROOT/models/$SAM2_CKPT" | cut -d' ' -f1)" != "$SAM2_SHA" ]; then
+  curl -fsSL -o "$ROOT/models/$SAM2_CKPT" "https://dl.fbaipublicfiles.com/segment_anything_2/092824/$SAM2_CKPT"
+fi
+[ "$(sha256sum "$ROOT/models/$SAM2_CKPT" | cut -d' ' -f1)" = "$SAM2_SHA" ] || { echo "Checksum mismatch for $SAM2_CKPT"; rm -f "$ROOT/models/$SAM2_CKPT"; exit 1; }
+cp "$(dirname "$0")/sam2_track.py" "$ROOT/sam2_track.py"
+
 echo "== Weights =="
 for f in "${!SHA[@]}"; do
   target="$ROOT/src/weights/$f"

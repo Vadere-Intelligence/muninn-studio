@@ -39,6 +39,12 @@ public sealed class Sam2Segmenter : IIdleReleasable
     /// <summary>The encoder's answer for one picture (and the size of the picture it was made from).</summary>
     public sealed record Embedding(int Width, int Height, float[] HighRes0, float[] HighRes1, float[] Image);
 
+    private OrtValue[] RunEncoder(RunOptions run, OrtValue input)
+    {
+        var result = _encoder!.Run(run, new[] { "image" }, new[] { input }, new[] { "high_res_feats_0", "high_res_feats_1", "image_embed" });
+        return result.ToArray();
+    }
+
     /// <summary>Encodes the picture (cached by file version) so that clicks on it are answered quickly.</summary>
     public Embedding Embed(string path)
     {
@@ -75,8 +81,31 @@ public sealed class Sam2Segmenter : IIdleReleasable
             _lastUsed = Environment.TickCount64;
             using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, ImageSize, ImageSize });
             using var run = new RunOptions();
-            using var result = _encoder.Run(run, new[] { "image" }, new[] { input }, new[] { "high_res_feats_0", "high_res_feats_1", "image_embed" });
-            embedding = new Embedding(image.Width, image.Height, result[0].GetTensorDataAsSpan<float>().ToArray(), result[1].GetTensorDataAsSpan<float>().ToArray(), result[2].GetTensorDataAsSpan<float>().ToArray());
+            OrtValue[]? outputs = null;
+            try
+            {
+                outputs = RunEncoder(run, input);
+            }
+            catch (OnnxRuntimeException)
+            {
+                // Out of graphics memory (another program is using the card): run the encoder on the processor.
+                _encoder.Dispose();
+                _encoder = _factory.Create(ModelLocator.Model(EncoderFile), allowGpu: false);
+                outputs = RunEncoder(run, input);
+            }
+
+            try
+            {
+                embedding = new Embedding(image.Width, image.Height, outputs[0].GetTensorDataAsSpan<float>().ToArray(), outputs[1].GetTensorDataAsSpan<float>().ToArray(), outputs[2].GetTensorDataAsSpan<float>().ToArray());
+            }
+            finally
+            {
+                foreach (var o in outputs)
+                {
+                    o.Dispose();
+                }
+            }
+
             _cache.Add((key, embedding));
             while (_cache.Count > MaxCached)
             {

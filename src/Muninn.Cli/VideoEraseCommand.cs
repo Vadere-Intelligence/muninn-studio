@@ -21,7 +21,7 @@ public static class VideoEraseCommand
         var keys = new Option<string[]>("--key") { Description = "Marked frame: t:x,y for a click or t:x,y,w,h for a box (t in seconds, the rest 0..1). Repeat for corrections on other frames; several clicks on one frame: repeat with the same t.", AllowMultipleArgumentsPerToken = false };
         var grow = new Option<double>("--grow") { Description = "Pixels the mask is grown at the working size.", DefaultValueFactory = _ => VideoEraseSettings.DefaultGrow };
         var cache = new Option<string>("--cache") { Description = "Cache folder.", DefaultValueFactory = _ => System.IO.Path.Combine(AppContext.BaseDirectory, "cache-video-erase") };
-        var overlays = new Option<string?>("--overlays") { Description = "Write JPEGs with the followed mask tinted (every 10th frame) here, to check the tracking." };
+        var overlays = new Option<string?>("--overlays") { Description = "Write JPEGs with the followed mask tinted (every 5th frame) here, to check the tracking." };
         var maskOnly = new Option<bool>("--mask-only") { Description = "Only follow the object (no fill)." };
         var cmd = new Command("video-erase", "Remove an object from a video: SAM 2 follows it, ProPainter (optional pack, non-commercial) fills the hole.");
         cmd.Arguments.Add(video);
@@ -64,7 +64,7 @@ public static class VideoEraseCommand
             }
 
             var op = new VideoEraseOp { Id = "cli", Start = parse.GetValue(start), End = parse.GetValue(end), Keys = marks, Grow = parse.GetValue(grow) };
-            var eraser = new VideoEraser(new ProPainterRunner(), (path, points, box) => sam.Select(path, points, box, null), sam.Release);
+            var eraser = new VideoEraser(VideoErasePack.Runner(), (path, points, box) => sam.Select(path, points, box, null), sam.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner());
             var watch = Stopwatch.StartNew();
             var last = "";
             void Report(VideoEraseProgress p)
@@ -80,11 +80,16 @@ public static class VideoEraseCommand
             var masks = await eraser.TrackAsync(source, new[] { op }, cacheDir, Report, ct).ConfigureAwait(false);
             var cov = masks.Coverage();
             Console.WriteLine($"tracking: {watch.Elapsed.TotalSeconds:0.0}s for {masks.FrameCount} frames; coverage mean {cov.Mean:P1}, peak {cov.Peak:P1}, large on {cov.LargeShare:P0} of the frames");
+            if (masks.FlaggedFrames.Count > 0)
+            {
+                Console.WriteLine("flagged (identity check gave up): " + string.Join(',', masks.FlaggedFrames));
+            }
+
             if (parse.GetValue(overlays) is { } dir)
             {
                 Directory.CreateDirectory(dir);
                 var range = VideoEraseResult.Range(new[] { op })!.Value;
-                for (var i = 0; i < masks.FrameCount; i += 10)
+                for (var i = 0; i < masks.FrameCount; i += 5)
                 {
                     var frame = await VideoEraser.ExtractFrameAsync(source, range.Start + (i / masks.Fps), cacheDir, ct).ConfigureAwait(false);
                     var img = ImageLoader.Load(frame.Path, 4096);

@@ -72,6 +72,7 @@
   "server.theme.unknown": "Unknown style “{name}”.",
   "server.video.chooseScene": "Choose a video scene.",
   "server.video.photoFormat": "The photo is saved as .jpg or .png.",
+  "server.videoErase.flagged": "Some frames (from {time} s) may not look natural; check them before exporting.",
   "server.videoErase.markObject": "Mark the object on a frame and choose the stretch of video.",
   "server.videoErase.noActive": "There is no active removal with a marked object.",
   "server.videoErase.noBackground": "There is no background to recover from, so the result may look unnatural.",

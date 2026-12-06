@@ -318,8 +318,8 @@
   "tools.videoErase.fewSeconds": "unos segundos",
   "tools.videoErase.label": "Objeto {n} · {from} a {to}",
   "tools.videoErase.preparing": "Preparando",
-  "tools.videoErase.licenceBody": "Usa ProPainter, un paquete opcional que se instala aparte y solo puede usarse sin ánimo de lucro.",
-  "tools.videoErase.noPack": "Falta el paquete de borrado de vídeo. Instálalo con tools/video-erase/setup.sh (se explica en Ajustes, en la comprobación del sistema).",
+  "tools.videoErase.licenceBody": "Lo que ningún otro fotograma deja ver lo rellena ProPainter o MiniMax-Remover, paquetes opcionales que se instalan aparte y solo pueden usarse sin ánimo de lucro.",
+  "tools.videoErase.noPack": "Sin el paquete opcional el fondo se recompone con otros fotogramas del vídeo. Funciona mejor con la cámara quieta; para huecos que ningún fotograma deja ver puedes instalar el paquete con tools/video-erase/setup.sh (se explica en Ajustes, en la comprobación del sistema; uso no comercial).",
   "tools.videoErase.noGpu": "No se ha encontrado una tarjeta gráfica compatible: funcionará, pero muy despacio.",
   "tools.videoErase.noSam": "El modelo SAM 2 no está instalado; es el que sigue el objeto a lo largo del vídeo. Descárgalo en Ajustes, en Modelos de IA.",
   "tools.videoErase.removeErase": "Quitar el borrado {n}",
@@ -401,5 +401,12 @@
   "tools.histogram.highlights": "Altas luces quemadas",
   "tools.histogram.shadows": "Sombras tapadas",
   "tools.histogram.showClipping": "Mostrar el recorte en la foto",
-  "tools.histogram.legend": "Rojo: altas luces sin detalle. Azul: sombras que se han ido a negro."
+  "tools.histogram.legend": "Rojo: altas luces sin detalle. Azul: sombras que se han ido a negro.",
+  "tools.videoErase.check": "Revísalo",
+  "tools.videoErase.goToFlagged": "Ir al momento {time}, donde puede haber cambiado de persona",
+  "tools.videoErase.eraseAnyway": "Borrar igualmente",
+  "tools.videoErase.flaggedConfirm_one": "Queda {count} fotograma sin resolver: en él se borrará la última posición conocida del objeto y puede no quedar bien. Si aun así quieres borrar, pulsa «Borrar igualmente».",
+  "tools.videoErase.flaggedConfirm_other": "Quedan {count} fotogramas sin resolver: en ellos se borrará la última posición conocida del objeto y puede no quedar bien. Si aun así quieres borrar, pulsa «Borrar igualmente».",
+  "tools.videoErase.flagged_one": "Aquí puede haber cambiado de persona: revísalo. Desde {time} Muninn ha dejado de seguir al objeto para no borrar a otra persona (es {count} fotograma) y en él borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale.",
+  "tools.videoErase.flagged_other": "Aquí puede haber cambiado de persona: revísalo. Desde {time} Muninn ha dejado de seguir al objeto para no borrar a otra persona (son {count} fotogramas) y en ellos borra la última posición conocida. Pulsa el fotograma marcado en rojo y márcalo de nuevo, o sigue sin más si el objeto ya no sale."
 }

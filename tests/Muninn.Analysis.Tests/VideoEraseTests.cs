@@ -293,7 +293,8 @@ public sealed class VideoEraseTests : IDisposable
                 return (RectangleMask(bitmap.Width, bitmap.Height), bitmap.Width, bitmap.Height);
             },
             chunkLength: 12,
-            chunkOverlap: 4);
+            chunkOverlap: 4,
+            videoTracker: false);
         var (w, h) = VideoEraser.WorkSize(320, 192);
         var key = new VideoEraseKey(0.5, w, h, MaskOps.Encode(RectangleMask(w, h)));
         var op = new VideoEraseOp { Id = "a", Start = 0, End = 2.5, Keys = new List<VideoEraseKey> { key }, Grow = 2 };

@@ -12,6 +12,10 @@ import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
 import { activeErases, clipWindow, coversClip, erasesOf, etaText, keyNear, newVideoEraseId, removalLabel, trackWarning, withKey } from '@/lib/videoErase';
 
 const DRAG_PIXELS = 8;
+/** Same as VideoEraseSettings.DefaultGrow on the server. */
+const DEFAULT_GROW = 18;
+/** Height of the picture area; the picture is as tall as this and as wide as its shape needs (never wider than the dialog), so every pixel of it can be clicked. */
+const STAGE_HEIGHT = 'min(34vh, 380px)';
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const clock = (s: number): string => `${Math.floor(s / 60)}:${(Math.floor(s) % 60).toString().padStart(2, '0')}${f.number(0.5, 1).charAt(1)}${Math.floor((s % 1) * 10)}`;
 
@@ -40,7 +44,10 @@ interface TrackReply {
   frames: number;
   coverage: { mean: number; peak: number; largeShare: number };
   warning: string | null;
-  samples: { t: number; overlay: string; frame: string }[];
+  samples: { t: number; overlay: string; frame: string; flagged?: boolean }[];
+  /** Frames where the identity check stopped following the object (it looked like somebody else). */
+  flaggedFrames?: number;
+  flaggedFrom?: number | null;
   seconds: number;
 }
 
@@ -97,9 +104,9 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
       <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-licence">
         <strong className="font-medium text-foreground">{t('tools.videoErase.licenceNote')}.</strong> {t('tools.videoErase.licenceBody')}
       </p>
-      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noPack')}</p> : null}
+      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-nopack">{t('tools.videoErase.noPack')}</p> : null}
       {info?.pack && info.device === 'cpu' ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noGpu')}</p> : null}
-      {info?.pack && !info.select ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.noSam')}</p> : null}
+      {info && !info.select ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.noSam')}</p> : null}
       {ops.length > 0 ? (
         <ul className="space-y-1.5" data-testid="video-erase-list">
           {ops.map((o, i) => (
@@ -130,7 +137,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
         </div>
       ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <Button variant="secondary" className="h-9 w-full" disabled={!info?.pack || !info.select || job !== null} onClick={() => setOpen(true)} data-testid="video-erase-open">
+      <Button variant="secondary" className="h-9 w-full" disabled={!info?.select || job !== null} onClick={() => setOpen(true)} data-testid="video-erase-open">
         <Eraser /> {ops.length > 0 ? t('tools.videoErase.eraseAnother') : t('tools.videoErase.eraseObjects')}
       </Button>
       {open ? <VideoEraseDialog clip={clip} onClose={() => setOpen(false)} onDone={(op) => void apply([...ops, op])} /> : null}
@@ -151,10 +158,11 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
   const [reply, setReply] = useState<SelectReply | null>(null);
   const [keys, setKeys] = useState<VideoEraseKey[]>([]);
   const [track, setTrack] = useState<TrackReply | null>(null);
+  const [confirmFlagged, setConfirmFlagged] = useState(false);
   const [busy, setBusy] = useState<'frame' | 'select' | 'track' | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [grow] = useState(10);
+  const [grow] = useState(DEFAULT_GROW);
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; x0: number; y0: number; moved: boolean; rub: boolean } | null>(null);
   const [drawing, setDrawing] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
@@ -256,7 +264,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
     setSel(EMPTY);
     setPast([]);
   };
-  const draft = (): VideoEraseOp => ({ id: newVideoEraseId(), start: range[0], end: range[1], keys, grow: grow === 10 ? null : grow });
+  const draft = (): VideoEraseOp => ({ id: newVideoEraseId(), start: range[0], end: range[1], keys, grow: grow === DEFAULT_GROW ? null : grow });
   const follow = async (): Promise<void> => {
     setBusy('track');
     setError(null);
@@ -264,6 +272,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
     try {
       const c = rpc<TrackReply>('videoErase.propagate', { source, op: draft(), samples: 6 }, (p) => setJob({ stage: p.stage, fraction: p.done / Math.max(1, p.total), eta: p.eta ?? null }));
       call.current = c;
+      setConfirmFlagged(false);
       setTrack(await c.promise);
     } catch (e) {
       if (!isCancelled(e)) {
@@ -275,7 +284,7 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
       setBusy(null);
     }
   };
-  const showSample = (s: { t: number; overlay: string; frame: string }): void => {
+  const showSample = (s: { t: number; overlay: string; frame: string; flagged?: boolean }): void => {
     ticket.current++;
     setTime(s.t);
     setFrame(s.frame);
@@ -292,11 +301,11 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
           <p className="text-sm text-muted-foreground" data-testid="video-erase-hint">
             {t('tools.videoErase.hint')}
           </p>
-          <div className="relative grid h-[min(34vh,380px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
+          <div style={{ height: STAGE_HEIGHT }} className="relative grid place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
             <div
               ref={picture}
               className="relative touch-none select-none"
-              style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: 'crosshair' }}
+              style={{ aspectRatio: String(aspect), width: `min(100%, calc(${STAGE_HEIGHT} * ${aspect}))`, cursor: 'crosshair' }}
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
@@ -338,13 +347,24 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
               <p className="text-xs text-muted-foreground">{t('tools.videoErase.tracked', { seconds: Math.round(track.seconds) })}</p>
               <div className="flex gap-1.5 overflow-x-auto">
                 {track.samples.map((s) => (
-                  <button key={s.t} type="button" className="relative h-16 shrink-0 overflow-hidden rounded-md ring-1 ring-border" onClick={() => showSample(s)} aria-label={t('tools.videoErase.goTo', { time: clock(s.t) })}>
+                  <button key={s.t} type="button" className={`relative h-16 shrink-0 overflow-hidden rounded-md ${s.flagged ? 'ring-2 ring-destructive' : 'ring-1 ring-border'}`} onClick={() => showSample(s)} aria-label={s.flagged ? t('tools.videoErase.goToFlagged', { time: clock(s.t) }) : t('tools.videoErase.goTo', { time: clock(s.t) })} data-flagged={s.flagged ? 'true' : undefined}>
                     <img src={s.frame} alt="" draggable={false} className="h-full w-auto" />
                     <img src={s.overlay} alt="" draggable={false} className="absolute inset-0 size-full" />
+                    {s.flagged ? <span className="absolute inset-x-0 bottom-0 bg-destructive px-1 text-[10px] leading-4 text-white">{t('tools.videoErase.check')}</span> : null}
                   </button>
                 ))}
               </div>
             </div>
+          ) : null}
+          {track && confirmFlagged ? (
+            <p className="rounded-lg bg-destructive/10 p-2.5 text-sm font-medium text-destructive" role="alert" data-testid="video-erase-flagged-confirm">
+              {t('tools.videoErase.flaggedConfirm', { count: track.flaggedFrames ?? 0 })}
+            </p>
+          ) : null}
+          {track && (track.flaggedFrames ?? 0) > 0 ? (
+            <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="video-erase-flagged">
+              {t('tools.videoErase.flagged', { time: clock(track.flaggedFrom ?? 0), count: track.flaggedFrames ?? 0 })}
+            </p>
           ) : null}
           {warning ? (
             <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="video-erase-warning">
@@ -397,13 +417,17 @@ function VideoEraseDialog({ clip, onClose, onDone }: { clip: Clip; ops?: VideoEr
                 <Button
                   className="h-9"
                   onClick={() => {
+                    if ((track.flaggedFrames ?? 0) > 0 && !confirmFlagged) {
+                      setConfirmFlagged(true);
+                      return;
+                    }
                     onDone(draft());
                     onClose();
                   }}
                   disabled={busy !== null}
                   data-testid="video-erase-apply"
                 >
-                  {t('tools.videoErase.eraseFromVideo')}
+                  {confirmFlagged ? t('tools.videoErase.eraseAnyway') : t('tools.videoErase.eraseFromVideo')}
                 </Button>
               </>
             )}

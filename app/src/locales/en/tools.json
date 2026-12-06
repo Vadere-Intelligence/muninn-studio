@@ -318,8 +318,8 @@
   "tools.videoErase.fewSeconds": "a few seconds",
   "tools.videoErase.label": "Object {n} · {from} to {to}",
   "tools.videoErase.preparing": "Preparing",
-  "tools.videoErase.licenceBody": "It uses ProPainter, an optional package installed separately that may only be used for non-profit purposes.",
-  "tools.videoErase.noPack": "The video removal package is missing. Install it with tools/video-erase/setup.sh (explained in Settings, under the system check).",
+  "tools.videoErase.licenceBody": "What no other frame shows is filled by ProPainter or MiniMax-Remover, optional packages installed separately that may only be used for non-profit purposes.",
+  "tools.videoErase.noPack": "Without the optional package the background is rebuilt from other frames of the video. It works best with a still camera; for gaps no frame shows you can install the package with tools/video-erase/setup.sh (explained in Settings, under the system check; non-commercial use).",
   "tools.videoErase.noGpu": "No compatible graphics card was found: it will work, but very slowly.",
   "tools.videoErase.noSam": "The SAM 2 model isn’t installed; it follows the object through the video. Download it in Settings, under AI models.",
   "tools.videoErase.removeErase": "Remove erasure {n}",
@@ -401,5 +401,12 @@
   "tools.histogram.highlights": "Clipped highlights",
   "tools.histogram.shadows": "Clipped shadows",
   "tools.histogram.showClipping": "Show clipping on the photo",
-  "tools.histogram.legend": "Red: highlights with no detail left. Blue: shadows that went black."
+  "tools.histogram.legend": "Red: highlights with no detail left. Blue: shadows that went black.",
+  "tools.videoErase.check": "Check it",
+  "tools.videoErase.goToFlagged": "Go to {time}, where it may have switched to another person",
+  "tools.videoErase.eraseAnyway": "Remove anyway",
+  "tools.videoErase.flaggedConfirm_one": "{count} frame is unresolved: in it the object’s last known position will be erased and it may not look right. If you still want to remove it, press “Remove anyway”.",
+  "tools.videoErase.flaggedConfirm_other": "{count} frames are unresolved: in them the object’s last known position will be erased and it may not look right. If you still want to remove it, press “Remove anyway”.",
+  "tools.videoErase.flagged_one": "It may have switched to another person here: check it. From {time} Muninn stopped following the object so as not to erase someone else ({count} frame) and in it it erases the last known position. Click the frame marked in red and mark it again, or carry on if the object no longer appears.",
+  "tools.videoErase.flagged_other": "It may have switched to another person here: check it. From {time} Muninn stopped following the object so as not to erase someone else ({count} frames) and in them it erases the last known position. Click the frame marked in red and mark it again, or carry on if the object no longer appears."
 }

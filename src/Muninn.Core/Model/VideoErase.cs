@@ -31,12 +31,12 @@ public sealed record VideoEraseOp
 /// <summary>Fixed tuning of the video removal; part of the cache key, so changing it never serves an old result.</summary>
 public static class VideoEraseSettings
 {
-    public const string Version = "ve3";
+    public const string Version = "ve8";
 
     /// <summary>Width in pixels of the picture the object is followed and filled at (the result is pasted back into the full-size frames).</summary>
     public const int WorkWidth = 832;
 
-    public const double DefaultGrow = 10;
+    public const double DefaultGrow = 18;
 
     /// <summary>Share of the frame above which a mask is "large" (nothing behind it to recover).</summary>
     public const double LargeCoverage = 0.30;

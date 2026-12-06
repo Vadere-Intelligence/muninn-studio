@@ -41,6 +41,10 @@ test.describe('video erase', () => {
     await page.getByTestId('video-erase-follow').click();
     await expect(page.getByTestId('video-erase-track')).toBeVisible({ timeout: 300000 });
     await page.getByTestId('video-erase-apply').click();
+    // When the identity check flagged frames the first click only warns; the second one goes ahead.
+    if (await page.getByTestId('video-erase-flagged-confirm').isVisible()) {
+      await page.getByTestId('video-erase-apply').click();
+    }
 
     // The job runs in the panel (progress, cancel) and the removal joins the clip when it has finished.
     await expect(page.getByTestId('video-erase-job')).toBeVisible();

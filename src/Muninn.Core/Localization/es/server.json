@@ -72,6 +72,7 @@
   "server.theme.unknown": "No conozco el estilo «{name}».",
   "server.video.chooseScene": "Elige una escena de vídeo.",
   "server.video.photoFormat": "La foto se guarda como .jpg o .png.",
+  "server.videoErase.flagged": "Puede que algunos fotogramas (desde {time} s) no hayan quedado naturales; revísalos antes de exportar.",
   "server.videoErase.markObject": "Marca el objeto en algún fotograma y elige el tramo del vídeo.",
   "server.videoErase.noActive": "No hay ningún borrado activo con el objeto marcado.",
   "server.videoErase.noBackground": "No hay fondo que recuperar; puede no quedar natural.",
