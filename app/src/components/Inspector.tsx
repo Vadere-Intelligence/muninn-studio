@@ -28,6 +28,8 @@ import { TransitionPrefsSection, transitionPrefsSummary } from '@/components/Set
 import { useTransitionPrefs } from '@/lib/transitionPrefs';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
+import { BestMoments } from '@/components/inspector/BestMoments';
+import { LongVideosSettings, longVideosSummary } from '@/components/inspector/LongVideosSettings';
 import { VideoTools } from '@/components/inspector/VideoTools';
 import type { Selection } from '@/components/Storyboard';
 import { toast } from 'sonner';
@@ -71,6 +73,9 @@ interface Props {
   overlay: Omit<OverlayPanelProps, 'session' | 'id' | 'onSelect' | 'onClose'> & { onCollageCreated: (clipId: string) => void };
   live: LiveLook;
 }
+
+/** A video must be longer than this for «Mejores momentos» to be offered (a few seconds are not worth searching). */
+const MIN_BEST_MOMENTS_SOURCE = 10;
 
 const DEFAULT_MOVE: KenBurns = { from: { x: 0, y: 0, w: 1, h: 1 }, to: { x: 0.15, y: 0.15, w: 0.7, h: 0.7 }, easing: 'ease-in-out' };
 
@@ -199,6 +204,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         ) : (
           <div className="h-14 animate-pulse rounded-lg bg-raised" />
         )}
+        {info && info.duration > MIN_BEST_MOMENTS_SOURCE && !isFrozen(first) ? <BestMoments key={first.id} session={session} clip={first} film={film} sourceDuration={info.duration} /> : null}
       </Section>
       <VideoTools
         session={session}
@@ -577,6 +583,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
           <TimeRow label={t('inspector.settings.transitionTime')} hint={timing.transitionSeconds === 0 ? t('inspector.settings.transitionTimeCut') : t('inspector.settings.transitionTimeHint')} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
+        </SummaryFold>
+        <SummaryFold title={t('highlights.settings.title')} summary={longVideosSummary(film)} testId="fold-long-videos">
+          <LongVideosSettings session={session} film={film} />
         </SummaryFold>
         {film.tracks.visual.some(isMotionPhoto) ? (
           <SummaryFold title={t('inspector.settings.motionPhotos')} summary={film.motionPhotos && film.motionPhotos !== 'still' ? t(MOTION_LABEL[film.motionPhotos]) : t('settings.motion.still')} testId="fold-motion">

@@ -31,6 +31,7 @@ public static class ProjectSanitizer
             FadeIn = Range(film.FadeIn, 0, 30, 0.6),
             FadeOut = Range(film.FadeOut, 0, 30, 2.0),
             MusicUnderVideo = Range(film.MusicUnderVideo, 0, 1, 1),
+            Highlights = SanitizeHighlights(film.Highlights),
             MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
             Tracks = film.Tracks with
@@ -39,6 +40,18 @@ public static class ProjectSanitizer
                 Audio = film.Tracks.Audio.Select(SanitizeTrack).ToList(),
             },
         };
+    }
+
+    private static HighlightSettings SanitizeHighlights(HighlightSettings? settings)
+    {
+        if (settings is null)
+        {
+            return new HighlightSettings();
+        }
+
+        var seconds = Range(settings.Seconds, HighlightSettings.MinSeconds, HighlightSettings.MaxSeconds, HighlightSettings.DefaultSeconds);
+        var pieces = Math.Clamp(settings.Pieces, 1, 3);
+        return seconds == settings.Seconds && pieces == settings.Pieces ? settings : settings with { Seconds = seconds, Pieces = pieces };
     }
 
     private static Clip SanitizeClip(Clip clip)

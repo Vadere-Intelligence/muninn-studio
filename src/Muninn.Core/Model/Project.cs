@@ -432,6 +432,28 @@ public sealed record Transition
     public double? FitWeight { get; init; }
 }
 
+/// <summary>
+/// «Recortar los vídeos largos automáticamente»: a video longer than <see cref="MinSourceSeconds"/> that is added to the film is cut down to its best
+/// <see cref="Seconds"/> (in <see cref="Pieces"/> piece(s)), once, unless its in or out point has been set by hand. The scene can always be put back with undo.
+/// </summary>
+public sealed record HighlightSettings
+{
+    /// <summary>Shortest video that is trimmed on its own (a clip of 20 s is kept whole).</summary>
+    public const double MinSourceSeconds = 30;
+
+    public const double MinSeconds = 3;
+    public const double MaxSeconds = 20;
+    public const double DefaultSeconds = 6;
+
+    public bool Auto { get; init; } = true;
+
+    /// <summary>Total seconds kept (3 to 20).</summary>
+    public double Seconds { get; init; } = DefaultSeconds;
+
+    /// <summary>Pieces kept (1 to 3).</summary>
+    public int Pieces { get; init; } = 1;
+}
+
 public sealed record Clip
 {
     public required string Id { get; init; }
@@ -812,6 +834,9 @@ public sealed record Film
 
     /// <summary>What a motion photo does by default: <c>still</c>, <c>motion</c> or <c>motion-still</c> (see <see cref="MotionModes"/>). Null = still. A scene's own choice (<see cref="MotionSpec.Mode"/>) wins.</summary>
     public string? MotionPhotos { get; init; }
+
+    /// <summary>«Mejores momentos»: whether long videos are trimmed to their best moments when they are added, and how much is kept.</summary>
+    public HighlightSettings Highlights { get; init; } = new();
 
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }

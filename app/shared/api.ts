@@ -139,6 +139,8 @@ export const RPC_METHODS = [
   'project.missing',
   'video.still',
   'video.shake',
+  'video.highlights',
+  'video.bestFrame',
   'video.motion',
 ] as const;
 
