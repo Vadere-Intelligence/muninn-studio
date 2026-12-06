@@ -2,6 +2,7 @@ import type { Look, PlanLut } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { Slider } from '@/components/ui/slider';
+import { maskPictureLook } from '@/lib/develop';
 import { LookPreviewer } from '@/lib/lookPreview';
 import { cn } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
@@ -43,8 +44,8 @@ export function DevelopPicture({ thumb, luts, look, aspect, overlayId, onPointer
   const height = Math.max(40, Math.round(PW / aspect));
   const previewer = useMemo(() => new LookPreviewer(thumb, luts, PW, height), [thumb, luts, height]);
   useEffect(() => () => previewer.dispose(), [previewer]);
-  // The whole picture, as the masks see it: no crop, turn or straightening.
-  const shown = useMemo<Look | null>(() => (look ? { ...look, crop: null, rotate: null, straighten: null } : null), [look]);
+  // The whole picture, as the masks see it: no crop, turn, straightening or perspective.
+  const shown = useMemo<Look | null>(() => maskPictureLook(look), [look]);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d', { willReadFrequently: true });
     if (ctx) {

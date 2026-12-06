@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addCurvePoint, canAddMask, cleanCurve, cleanMasks, curvePoints, developState, moveCurvePoint, newMask, removeCurvePoint, setHslValue, targetedAdjust, withCurveChannel } from '../src/lib/develop';
+import { geometryIsNeutral, resolveGeometry } from 'muninn-renderer';
+import { maskPictureLook } from '../src/lib/develop';
 import { tidyLook } from '../src/lib/look';
 
 describe('develop helpers', () => {
@@ -45,5 +47,17 @@ describe('develop helpers', () => {
     const look = tidyLook({ masks: [newMask('radial', [])], curve: { master: [{ x: 0, y: 0 }, { x: 1, y: 1 }] } });
     expect(look?.masks).toHaveLength(1);
     expect(look?.curve).toBeUndefined();
+  });
+});
+
+describe('the picture the masks are placed on', () => {
+  it('is the whole unwarped picture, so a pointer position is a source coordinate', () => {
+    const look = { exposure: 0.2, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, rotate: 90, straighten: 3, perspective: { vertical: 0.6 } };
+    const shown = maskPictureLook(look);
+    expect(shown).toMatchObject({ exposure: 0.2, crop: null, rotate: null, straighten: null, perspective: null });
+    // nothing moves the picture: the geometry is the identity, whatever the photo had
+    expect(geometryIsNeutral(resolveGeometry(shown!.perspective))).toBe(true);
+    expect(geometryIsNeutral(resolveGeometry(look.perspective))).toBe(false);
+    expect(maskPictureLook(null)).toBeNull();
   });
 });

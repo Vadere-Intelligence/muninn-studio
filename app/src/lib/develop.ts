@@ -17,6 +17,7 @@ import {
   type HslMix,
   type LocalAdjust,
   type LocalMask,
+  type Look,
   type MaskKind,
   type ToneCurve,
 } from 'muninn-renderer';
@@ -336,4 +337,12 @@ export function developState(look: { curve?: unknown; hsl?: unknown; grading?: u
     masks: (look?.masks?.length ?? 0) > 0,
     detail: !!look?.clarity || !!look?.texture,
   };
+}
+
+/**
+ * The look the mask and colour-picker pictures are drawn with: the whole, unwarped picture. Masks are stored in source coordinates, so the
+ * pointer maps to them directly only when nothing moves the picture (no crop, turn, straightening or perspective).
+ */
+export function maskPictureLook(look: Look | null | undefined): Look | null {
+  return look ? { ...look, crop: null, rotate: null, straighten: null, perspective: null } : null;
 }
