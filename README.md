@@ -192,6 +192,8 @@ The app and the disc menus come in British English and Spanish (Spain), and foll
 
 Copyright (C) 2026 Pedro Manso. Muninn is free software under the **GNU General Public Licence, version 3 or (at your option) any later version**: see [LICENSE](LICENSE). It comes with no warranty.
 
+The exception is the eight test scripts in `bluray/` that import OpenBDAuth: they are under the MIT licence ([bluray/LICENSE-MIT.txt](bluray/LICENSE-MIT.txt)), because OpenBDAuth's licence does not fit the GPL.
+
 Third-party components keep their own licences. They are listed, with their terms, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same notice is reachable in the app under Settings, About.
 
 ## Credits

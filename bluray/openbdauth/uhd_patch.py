@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Ultra HD Blu-ray (BD-ROM version 3) mode for OpenBDAuth 1.40.1, applied at run time (nothing in the OpenBDAuth folder is edited).
 
 OpenBDAuth 1.40.1 writes BD-ROM version 2 discs with H.264 only. The films of a UHD disc are muxed by the tsMuxeR fork 4.0.0 (``--blu-ray-v3``,

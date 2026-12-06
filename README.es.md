@@ -192,6 +192,8 @@ La aplicación y los menús de disco están en inglés británico y en español 
 
 Copyright (C) 2026 Pedro Manso. Muninn es software libre bajo la **Licencia Pública General de GNU, versión 3 o (a tu elección) cualquier versión posterior**: véase [LICENSE](LICENSE). No tiene garantía.
 
+La excepción son los ocho scripts de prueba de `bluray/` que cargan OpenBDAuth: tienen licencia MIT ([bluray/LICENSE-MIT.txt](bluray/LICENSE-MIT.txt)), porque la licencia de OpenBDAuth no encaja con la GPL.
+
 Los componentes de terceros conservan sus licencias, que se listan con sus condiciones en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). El mismo aviso se abre desde la aplicación, en Ajustes, Acerca de.
 
 ## Créditos

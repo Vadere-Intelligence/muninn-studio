@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """For every button of the main menu that starts a film, plays the film "to its end" in OpenBDAuth's HDMV simulator and follows
 what happens next (end-of-playlist jumps) until the disc is back in a menu. Shows the chain of playlists, e.g. "Reproducir todo"
 starting playlist 3 (film 1) and continuing into playlist 2 (film 2) before returning to the menu.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Headless export of an OpenBDAuth disc project (JSON) to a BDMV folder or an ISO.
 
 Usage: export_project.py <OpenBDAuth dir> <project.json> <output dir> [folder|iso]

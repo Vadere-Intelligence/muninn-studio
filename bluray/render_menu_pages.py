@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Renders every HDMV menu page of a finished disc to PNG, using OpenBDAuth's disc reader.
 
 For each menu playlist it grabs a video frame and draws the IG buttons on top (normal state, the

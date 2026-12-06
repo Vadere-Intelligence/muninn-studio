@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Tests of the UHD file converters: python3 bluray/test_uhd_patch.py (needs OpenBDAuth importable: MUNINN_OBDA or ~/projects/photostory-tools/OpenBDAuth)."""
 import os
 import struct

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Builds the OpenBDAuth disc project (JSON, "bdauthmax-disc-graph" schema 2) for the test disc.
 
 OpenBDAuth has no CLI, but its project model (core/disc_model.py) is plain Python and serialises to JSON,

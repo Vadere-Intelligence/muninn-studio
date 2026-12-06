@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Runs OpenBDAuth's disc simulator (2D television) on an ISO or BDMV folder and prints one JSON line:
 {"states", "titles", "titles_reached", "errors", "warnings", "hints"}. Exit code: 0 = no errors, 1 = errors, 2 = disc unreadable.
 

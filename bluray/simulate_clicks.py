@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Presses every button of every reachable menu page in OpenBDAuth's HDMV simulator and reports what starts.
 
 Works on any BDMV disc (it only reads index/MovieObject/playlists/IG streams), so it is used for the discs of
