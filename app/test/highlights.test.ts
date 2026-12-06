@@ -225,12 +225,14 @@ describe('autoTrimAdded: leaving, failing, sharing a toast', () => {
     const done = autoTrimAdded(s as never, before, s.present, { signal: controller.signal, toastId: 'add' });
     await new Promise((r) => setTimeout(r, 0));
     expect(calls).toHaveLength(1);
-    expect(toasts[0]!.options).toEqual({ id: 'add' });
+    // the «added» notice is closed rather than updated in place (it may already be closing on its own timer)
+    expect(dismissed).toBe(1);
+    expect(toasts[0]!.options).toBeUndefined();
     handler = null;
     controller.abort();
     await done;
     expect(cancels).toBe(1);
-    expect(dismissed).toBe(1);
+    expect(dismissed).toBe(2);
     expect(s.steps).toHaveLength(0);
   });
 

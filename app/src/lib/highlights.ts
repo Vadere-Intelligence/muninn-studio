@@ -167,7 +167,7 @@ export function addedVideos(before: Project, after: Project): Clip[] {
 export interface AutoTrimOptions {
   /** Fired when the editor goes away: the search is cancelled, nothing is edited and the notice is dismissed. */
   signal?: AbortSignal;
-  /** The toast of the add (so that «added» becomes «looking» and then «trimmed» in one place instead of piling up). */
+  /** The toast of the add: it is closed when the search starts, so «added», «looking» and «trimmed» never pile up. */
   toastId?: string | number;
 }
 
@@ -203,7 +203,12 @@ export async function autoTrimAdded(session: Session, before: Project, after: Pr
   if (long.length === 0 || signal?.aborted) {
     return;
   }
-  const toastId = toast.loading(long.length === 1 ? t('highlights.auto.working', { name: baseName(long[0]!.clip.source) }) : t('highlights.auto.workingMany', { count: long.length }), options.toastId === undefined ? undefined : { id: options.toastId });
+  // The «added» notice makes way for this one instead of being updated in place: it may already be closing on its own timer, and a toast updated while it
+  // closes is never shown again (the trim notice, with its only «Deshacer», would be lost).
+  if (options.toastId !== undefined) {
+    toast.dismiss(options.toastId);
+  }
+  const toastId = toast.loading(long.length === 1 ? t('highlights.auto.working', { name: baseName(long[0]!.clip.source) }) : t('highlights.auto.workingMany', { count: long.length }));
   const found: { id: string; ranges: HighlightRange[] }[] = [];
   const failed: { name: string; message: string }[] = [];
   for (const { clip } of long) {
