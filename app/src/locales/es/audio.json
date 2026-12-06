@@ -95,6 +95,8 @@
   "audio.mix.originalDenoiseHint": "Viento, motores, zumbidos.",
   "audio.mix.enhanceVoices": "Mejorar las voces",
   "audio.mix.musicTitle": "Música",
+  "audio.mix.underVideo": "Música durante los vídeos",
+  "audio.mix.underVideoHint": "Cuánto suena la música mientras se ve una escena de vídeo. Al 100 % no cambia; al 0 % se calla. Puedes cambiarlo en una escena concreta, en sus ajustes.",
   "audio.mix.musicEq": "Ecualizador de la música",
   "audio.mix.creditsTitle": "Créditos de música y sonidos",
   "audio.mix.creditsCopied": "Créditos copiados",

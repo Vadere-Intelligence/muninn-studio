@@ -95,6 +95,8 @@
   "audio.mix.originalDenoiseHint": "Wind, engines, hum.",
   "audio.mix.enhanceVoices": "Improve the voices",
   "audio.mix.musicTitle": "Music",
+  "audio.mix.underVideo": "Music during videos",
+  "audio.mix.underVideoHint": "How loud the music plays while a video scene is on screen. 100% leaves it as it is; 0% silences it. You can change it for one scene in its settings.",
   "audio.mix.musicEq": "Music equaliser",
   "audio.mix.creditsTitle": "Music and sound credits",
   "audio.mix.creditsCopied": "Credits copied",

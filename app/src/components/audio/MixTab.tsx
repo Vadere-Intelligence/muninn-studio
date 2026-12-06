@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { creditLines, DUCK_LEVELS, duckLevel, setDucking, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
+import { creditLines, DUCK_LEVELS, duckLevel, musicUnderVideoOf, setDucking, setMusicUnderVideo, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
@@ -153,6 +153,12 @@ export function MixTab({ session }: { session: Session }): React.JSX.Element {
       <section className="space-y-3">
         <h3 className="text-sm font-medium">{t('audio.mix.musicTitle')}</h3>
         <SongTools session={session} />
+        {trackOf(film, 'music') ? (
+          <div className="space-y-1">
+            <CommitSlider label={t('audio.mix.underVideo')} value={musicUnderVideoOf(film)} min={0} max={1} step={0.05} onCommit={(v) => session.edit((p) => setMusicUnderVideo(p, v), { kind: 'none' })} format={percent} />
+            <p className="text-xs text-muted-foreground">{t('audio.mix.underVideoHint')}</p>
+          </div>
+        ) : null}
         {trackOf(film, 'music') ? (
           <Field label={t('audio.mix.musicEq')}>
             <EqEditor eq={trackOf(film, 'music')?.eq} onChange={(eq) => session.edit((p) => setTrack(p, 'music', { eq }), { kind: 'none' })} />

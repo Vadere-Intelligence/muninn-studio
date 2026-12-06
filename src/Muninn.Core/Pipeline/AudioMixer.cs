@@ -155,6 +155,7 @@ public static class AudioMixer
         var audible = Audible(film).ToList();
 
         // ---- music ----
+        var underVideo = kind == AudioMix.Full ? MusicUnderVideo.Filter(film, plan) : null;
         var musicLabels = new List<string>();
         var trackNumber = 0;
         foreach (var track in audible.Where(t => kind == AudioMix.Full && t.Kind == AudioTrackKind.Music && t.Songs.Count > 0))
@@ -184,7 +185,7 @@ public static class AudioMixer
             }
 
             var musicLabel = $"music{trackNumber}";
-            filters.Add($"[{current}]{Chain($"volume={F(track.Volume)}", AudioFx.Envelope(track.Envelope), AudioFx.Clean(track.Denoise, track.Enhance, track.Eq))}[{musicLabel}]");
+            filters.Add($"[{current}]{Chain($"volume={F(track.Volume)}", AudioFx.Envelope(track.Envelope), underVideo, AudioFx.Clean(track.Denoise, track.Enhance, track.Eq))}[{musicLabel}]");
             musicLabels.Add(musicLabel);
             trackNumber++;
         }

@@ -457,6 +457,9 @@ public sealed record Clip
     /// <summary>Volume of the original sound of this clip (0 mutes it).</summary>
     public double Volume { get; init; } = 1.0;
 
+    /// <summary>Video only: how loud the music plays while this scene is on screen (0..1). Null = as the film says (<see cref="Film.MusicUnderVideo"/>).</summary>
+    public double? MusicUnderVideo { get; init; }
+
     /// <summary>
     /// Legacy flat fields of lot 6d (speed, stabilise, freeze). Everything about the picture and speed of a video now lives in <see cref="Video"/>; these are only read
     /// from older project files and moved into <see cref="Video"/> the next time the project is normalised (<c>VideoFx.EditOf</c> reads through them meanwhile).
@@ -759,6 +762,9 @@ public sealed record Film
     public required string Name { get; init; }
     public FilmTracks Tracks { get; init; } = new();
     public Ducking Ducking { get; init; } = new();
+
+    /// <summary>How loud the music plays while a video scene of the main track is on screen (0..1). 1 = unchanged (default), 0 = silent.</summary>
+    public double MusicUnderVideo { get; init; } = 1.0;
 
     /// <summary>Subtitles (spoken text or typed by hand). Null = none.</summary>
     public SubtitleTrack? Subtitles { get; init; }

@@ -28,6 +28,7 @@ public static class ProjectSanitizer
         {
             FadeIn = Range(film.FadeIn, 0, 30, 0.6),
             FadeOut = Range(film.FadeOut, 0, 30, 2.0),
+            MusicUnderVideo = Range(film.MusicUnderVideo, 0, 1, 1),
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
             Tracks = film.Tracks with
             {
@@ -49,12 +50,13 @@ public static class ProjectSanitizer
             ? edit with { Speed = Range(edit.Speed, VideoEdit.MinSpeed, VideoEdit.MaxSpeed, 1) }
             : clip.Video;
         var volume = Range(clip.Volume, 0, 8, 1);
-        if (!changed && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
+        double? under = clip.MusicUnderVideo is { } u ? Range(u, 0, 1, 1) : null;
+        if (!changed && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
         {
             return clip;
         }
 
-        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume };
+        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under };
     }
 
     private static AudioTrack SanitizeTrack(AudioTrack track)
