@@ -175,7 +175,10 @@ describe('the exporter', () => {
     if (!gl) {
       return;
     }
-    const [early, middle, , , late] = (hybrid as Uint8Array[]).map(mean) as [number, number, number][];
+    const frames = (hybrid as Uint8Array[]).map(mean);
+    const early = frames[0]!;
+    const middle = frames[1]!;
+    const late = frames[4]!;
     expect(early[0]).toBeGreaterThan(200); // red: the clip
     expect(early[1]).toBeLessThan(40);
     expect(middle[0]).toBeGreaterThan(200);
@@ -187,9 +190,9 @@ describe('the exporter', () => {
     if (!gl) {
       return;
     }
-    const means = (hybrid as Uint8Array[]).map(mean) as [number, number, number][];
-    const before = means[2] as [number, number, number]; // frame 21: the blend has just started (19 + half a frame of 6)
-    const during = means[3] as [number, number, number]; // frame 22: a third of the way
+    const means = (hybrid as Uint8Array[]).map(mean);
+    const before = means[2]!; // frame 21: the blend has just started (19 + half a frame of 6)
+    const during = means[3]!; // frame 22: a third of the way
     // both pictures are in the frames of the blend
     expect(during[0]).toBeGreaterThan(30);
     expect(during[1]).toBeGreaterThan(30);
@@ -202,7 +205,9 @@ describe('the exporter', () => {
     if (!gl) {
       return;
     }
-    const [first, last] = (alone as Uint8Array[]).map(mean) as [number, number, number][];
+    const frames = (alone as Uint8Array[]).map(mean);
+    const first = frames[0]!;
+    const last = frames[1]!;
     expect(first[0]).toBeGreaterThan(200);
     expect(last[2]).toBeGreaterThan(200);
     expect(last[1]).toBeLessThan(40);
@@ -212,7 +217,7 @@ describe('the exporter', () => {
     if (!gl) {
       return;
     }
-    for (const f of (plain as Uint8Array[]).map(mean) as [number, number, number][]) {
+    for (const f of (plain as Uint8Array[]).map(mean)) {
       expect(f[1]).toBeGreaterThan(150);
       expect(f[0]).toBeLessThan(40);
     }

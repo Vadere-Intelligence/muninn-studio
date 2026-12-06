@@ -17,7 +17,7 @@ public static class MotionAnalysis
     public const int FramesPerSecond = 10;
 
     /// <summary>Share of the pixels that change in a way the shake cannot explain, above which the clip counts as moving.</summary>
-    public const double ActivityThreshold = 0.015;
+    public const double ActivityThreshold = 0.008;
 
     /// <summary>Net drift of the picture (pixels of a 48-wide frame) above which the clip counts as a deliberate camera move.</summary>
     public const double DriftThreshold = 6.0;

@@ -123,6 +123,33 @@ public sealed class MotionPipelineTests : IDisposable
         Assert.True(await MeanVolumeAsync(without.AudioPath!, 0.3, 1.2) < -60, "the sound is off by default");
     }
 
+    [Fact]
+    public async Task ACallerWithoutACacheStillHearsTheClip()
+    {
+        if (!MotionSamples.HasFfmpeg())
+        {
+            return;
+        }
+
+        // the CLI's audio commands build the mix from the project and its source plan: the clip is cut out into the app's cache when nobody has done it yet
+        var (project, _, _) = await FilmAsync(MotionModes.MotionStill, sound: true);
+        var film = project.Films[0];
+        film = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => c.Motion is null ? c : c with { Motion = c.Motion with { Video = null, Hash = null } }).ToList() } };
+        var cache = Path.Combine(_dir, "app-cache");
+        var old = Environment.GetEnvironmentVariable("MUNINN_APP_CACHE");
+        try
+        {
+            Environment.SetEnvironmentVariable("MUNINN_APP_CACHE", cache);
+            var plan = PreviewBuilder.SourcePlan(film, project.Output);
+            var args = AudioMixer.BuildArgs(film, plan, "x.wav");
+            Assert.Contains(args, a => a.StartsWith(Path.Combine(cache, "motion"), StringComparison.Ordinal) && a.EndsWith(".mp4", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MUNINN_APP_CACHE", old);
+        }
+    }
+
     private static async Task<byte[]> FrameAsync(string video, double at)
     {
         var temp = Path.Combine(Path.GetDirectoryName(video)!, $"frame-{Guid.NewGuid():N}.gray");

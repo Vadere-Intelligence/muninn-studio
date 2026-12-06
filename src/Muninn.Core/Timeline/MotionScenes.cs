@@ -211,21 +211,22 @@ public static class MotionScenes
             var clip = film.Tracks.Visual[i];
             var step = i < planned.Count ? planned[i] : null;
             if (step is not null && clip.Motion is { Sound: true, HasAudio: true } spec && IsActive(film, clip)
-                && step.Motion is { Source: { Length: > 0 } source } motion && File.Exists(source))
+                && TimingFor(film, clip, step.Frames, plan.Fps.Value) is { } timing
+                && (step.Motion?.Source is { Length: > 0 } known && File.Exists(known) ? known : MotionPhotos.EnsureVideo(clip.Source, spec, MotionPhotos.DefaultCacheDir())) is { } source)
             {
                 // the clip is a video scene as long as it plays; its sound is the original sound of the film
                 clips.Add(clip with
                 {
                     Kind = ClipKind.Video,
                     Source = source,
-                    In = motion.In,
-                    Duration = motion.Frames / plan.Fps.Value,
+                    In = WindowFor(spec, timing.Mode).Start,
+                    Duration = timing.Frames / plan.Fps.Value,
                     HasAudio = true,
                     Volume = Math.Clamp(spec.Volume, 0, 2),
                     Video = spec.Stabilize ? new VideoEdit { Stabilize = StabilizeLevel.Normal } : null,
                     Motion = null,
                 });
-                planClips.Add(step with { Frames = motion.Frames });
+                planClips.Add(step with { Frames = timing.Frames });
                 continue;
             }
 

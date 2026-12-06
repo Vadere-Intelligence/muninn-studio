@@ -426,6 +426,13 @@ public static partial class MotionPhotos
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()[..24];
     }
 
+    /// <summary>The cache of the app (<c>MUNINN_APP_CACHE</c>, else <c>~/.cache/muninn/app</c>): where a clip is cut out when the caller knows no cache of its own (the CLI's audio commands).</summary>
+    public static string DefaultCacheDir()
+    {
+        var env = Environment.GetEnvironmentVariable("MUNINN_APP_CACHE");
+        return string.IsNullOrWhiteSpace(env) ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "muninn", "app") : env;
+    }
+
     /// <summary>Where the clip of a photo lives in the cache.</summary>
     public static string CachePath(string cacheDir, string hash)
     {
