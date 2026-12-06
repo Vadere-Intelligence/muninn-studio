@@ -90,7 +90,7 @@ test.describe('best moments of a long video', () => {
     expect(clip.duration).toBeGreaterThan(4.5);
     expect(clip.duration).toBeLessThan(9);
 
-    await page.getByRole('button', { name: words.undo, exact: true }).click();
+    await page.locator('button[data-action="true"]', { hasText: words.undo }).click();
     await m.settle();
     const [back] = videos(m);
     expect(back.in ?? 0).toBe(0);
@@ -173,6 +173,7 @@ test.describe('best moments of a long video', () => {
 
     // a copy of the long video (a new file) comes in untouched
     const copy = path.join(m.dir, 'media', 'copy-of-long.mp4');
+    mkdirSync(path.dirname(copy), { recursive: true });
     copyFileSync(long, copy);
     await page.keyboard.press('Escape');
     await m.setDialogs({ pick: [copy] });

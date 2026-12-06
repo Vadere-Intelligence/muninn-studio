@@ -37,15 +37,12 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
       .then((r) => {
         if (run.current === mine) {
           setReply(r);
+          setBusy(false);
         }
       })
       .catch((e: unknown) => {
         if (run.current === mine) {
           setError(errorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (run.current === mine) {
           setBusy(false);
         }
       });
