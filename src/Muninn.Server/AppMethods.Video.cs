@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Video;
+using Muninn.Analysis.Video.Highlights;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 
@@ -14,6 +15,13 @@ namespace Muninn.Server;
 public sealed record VideoStillParams(Project Project, string ClipId, double At, string? Out = null, bool ForFilm = false);
 
 public sealed record VideoShakeParams(string Path, double In = 0, double Seconds = 12);
+
+/// <param name="Seconds">Total length to keep (3 to 20; default 6).</param>
+/// <param name="Pieces">How many pieces to keep (1 to 3).</param>
+/// <param name="Beats">Where the music beats fall, in seconds after the scene starts on the timeline (optional): the pieces end on them.</param>
+public sealed record VideoHighlightsParams(string Path, double? Seconds = null, int? Pieces = null, List<double>? Beats = null);
+
+public sealed record VideoBestFrameParams(string Path);
 
 /// <summary>
 /// Video tools that need the server: one frame as a photo (for "save as photo" and "freeze frame") and the shake measure. Speed, direction, stabilising, turning,
@@ -30,6 +38,8 @@ public sealed partial class AppMethods
     {
         rpc.Register("video.still", VideoStill);
         rpc.Register("video.shake", VideoShake);
+        rpc.Register("video.highlights", VideoHighlightsCall);
+        rpc.Register("video.bestFrame", VideoBestFrameCall);
         rpc.Register("video.motion", _ => Task.FromResult<object?>(new { rife = MotionInterpolation.Available, gpu = new Muninn.Analysis.Runtime.OnnxRuntimeFactory().UsesGpu }));
     }
 
@@ -94,5 +104,40 @@ public sealed partial class AppMethods
         RequireFile(p.Path);
         var score = await Task.Run(() => ShakeMeter.Measure(p.Path, Math.Max(0, p.In), Math.Clamp(p.Seconds, 1, 60)), ctx.Cancellation).ConfigureAwait(false);
         return new { shake = Math.Round(score, 3), shaky = score >= ShakeMeter.SuggestFrom };
+    }
+
+    /// <summary>
+    /// «Mejores momentos»: the score of every second of a video and the range(s) worth keeping. The measures are cached by the hash of the file, so only the
+    /// first call reads the video; asking again with another length is instant.
+    /// </summary>
+    private async Task<object?> VideoHighlightsCall(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoHighlightsParams>();
+        RequireFile(p.Path);
+        var options = new HighlightOptions
+        {
+            TargetSeconds = p.Seconds ?? HighlightOptions.DefaultTargetSeconds,
+            Segments = p.Pieces ?? 1,
+            Beats = p.Beats is { Count: > 0 } ? p.Beats.Where(double.IsFinite).OrderBy(b => b).ToList() : null,
+        };
+        var result = await Task.Run(() => VideoHighlights.Analyze(p.Path, _aiCache, options, line => ServerLog.Write("video.highlights", line), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        return new
+        {
+            duration = result.Duration,
+            scores = result.Scores,
+            segments = result.Segments.Select(s => new { start = s.Start, end = s.End, score = s.Score, reasons = s.Reasons }).ToList(),
+            bestFrame = result.BestFrame,
+            cached = result.Cached,
+            signals = new { look = result.HasAesthetic, faces = result.HasFaces, sound = result.HasAudio, voice = result.HasSpeech },
+        };
+    }
+
+    /// <summary>The best moment of a video for a still picture (seconds into it), from the same cached measures as «Mejores momentos».</summary>
+    private async Task<object?> VideoBestFrameCall(RpcContext ctx)
+    {
+        var p = ctx.Get<VideoBestFrameParams>();
+        RequireFile(p.Path);
+        var at = await Task.Run(() => VideoHighlights.BestFrame(p.Path, _aiCache, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        return new { at };
     }
 }

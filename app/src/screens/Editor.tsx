@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, GalleryHorizontal, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, Search, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, Frame, GalleryHorizontal, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, Search, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,6 +7,7 @@ import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
+import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportDialog } from '@/components/ExportDialog';
 import { applyCanvas } from '@/components/inspector/CanvasSection';
 import { QueueButton } from '@/components/QueuePanel';
@@ -42,6 +43,7 @@ import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { useSession, type SaveState } from '@/lib/session';
+import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -225,7 +227,16 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
 export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
+  // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
+  const closing = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    closing.current = controller;
+    return () => controller.abort();
+  }, []);
   const { project, preview } = session;
+  const [coversOpen, setCoversOpen] = useState(false);
+  const [coversTemplate, setCoversTemplate] = useState<string | null>(null);
   const film = project.films[0]!;
   const plan = preview.plan;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -988,6 +999,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
         session.adopt(reply.project, base);
         toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
+        void autoTrimAdded(session, base, reply.project, { signal: closing.current?.signal, toastId });
       } catch (e) {
         toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
       }
@@ -1532,6 +1544,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               setAudioOpen(false);
             }}
           />
+          <HeaderButton label={t('covers.open')} tip={t('covers.openTip')} icon={<Frame />} narrow={narrow} pressed={coversOpen} onClick={() => {
+              setCoversTemplate(null);
+              setCoversOpen(true);
+            }} />
           <QueueButton iconOnly={narrow} />
           <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
@@ -1837,14 +1853,28 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       ) : null}
 
       <ShortcutsSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      <ExportDialog open={openExport} onOpenChange={onExportOpenChange} project={project} playhead={time} onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)} />
+      <ExportDialog
+        open={openExport}
+        onOpenChange={onExportOpenChange}
+        project={project}
+        projectPath={loaded.path}
+        playhead={time}
+        onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)}
+        onCovers={(template) => {
+          onExportOpenChange(false);
+          setCoversTemplate(template ?? null);
+          setCoversOpen(true);
+        }}
+      />
+      <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={project} projectPath={loaded.path} menuTemplate={coversTemplate} />
       <ExcludedDrawer
         open={excludedOpen}
         onOpenChange={setExcludedOpen}
         project={project}
         onAdded={(p, n, base) => {
           session.adopt(p, base);
-          toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
+          const toastId = toast.success(n === 1 ? t('editor.toast.addedInPlace') : t('editor.toast.added', { count: n }));
+          void autoTrimAdded(session, base, p, { signal: closing.current?.signal, toastId });
         }}
         onAddFiles={() => {
           setExcludedOpen(false);

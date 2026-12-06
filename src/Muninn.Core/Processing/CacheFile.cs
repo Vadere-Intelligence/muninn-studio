@@ -22,6 +22,92 @@ public static class CacheFile
         File.Move(partial, output, overwrite: true);
     }
 
+    /// <summary>
+    /// Keeps a cache folder within bounds: when its entries (files, or sub-folders counted with what they hold) pass <paramref name="maxBytes"/> or
+    /// <paramref name="maxEntries"/>, the oldest ones (by last write) go until it is back under three quarters of both. Files being written (<c>.part</c>)
+    /// and anything that cannot be deleted right now are left. Never throws.
+    /// </summary>
+    public static void Prune(string dir, long maxBytes, int maxEntries)
+    {
+        try
+        {
+            if (!Directory.Exists(dir))
+            {
+                return;
+            }
+
+            var entries = new List<(string Path, bool Folder, long Bytes, DateTime When)>();
+            foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+            {
+                if (info.Name.Contains(".part", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (info is DirectoryInfo d)
+                {
+                    var files = d.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
+                    entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(f => f.LastWriteTimeUtc)));
+                }
+                else if (info is FileInfo f)
+                {
+                    entries.Add((f.FullName, false, f.Length, f.LastWriteTimeUtc));
+                }
+            }
+
+            var total = entries.Sum(e => e.Bytes);
+            var count = entries.Count;
+            if (total <= maxBytes && count <= maxEntries)
+            {
+                return;
+            }
+
+            foreach (var e in entries.OrderBy(e => e.When))
+            {
+                if (total <= maxBytes * 3 / 4 && count <= maxEntries * 3 / 4)
+                {
+                    break;
+                }
+
+                try
+                {
+                    if (e.Folder)
+                    {
+                        Directory.Delete(e.Path, true);
+                    }
+                    else
+                    {
+                        File.Delete(e.Path);
+                    }
+
+                    total -= e.Bytes;
+                    count--;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // in use right now: the next prune takes it
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // a cache that cannot be listed is left as it is
+        }
+    }
+
+    /// <summary>Marks a cache file as just used, so <see cref="Prune"/> keeps it longest. Never throws.</summary>
+    public static void Touch(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // only the order of pruning is affected
+        }
+    }
+
     public static void DeleteQuietly(string path)
     {
         try

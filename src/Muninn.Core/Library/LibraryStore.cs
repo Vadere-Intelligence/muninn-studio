@@ -24,7 +24,7 @@ public sealed record LibraryCounts(int Items, int Photos, int Videos, int People
 /// </summary>
 public sealed partial class LibraryStore : IDisposable
 {
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private readonly string _connectionString;
 
     public LibraryStore(string path)
@@ -70,7 +70,7 @@ public sealed partial class LibraryStore : IDisposable
               taken_at INTEGER, taken_source TEXT, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0,
               lat REAL, lon REAL, place TEXT, place_norm TEXT, country TEXT,
               rating INTEGER NOT NULL DEFAULT 0, hash TEXT, meta INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0,
-              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0, description TEXT, takeout INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0, aesthetic REAL);
+              embedding BLOB, missing INTEGER NOT NULL DEFAULT 0, description TEXT, takeout INTEGER NOT NULL DEFAULT 0, motion INTEGER NOT NULL DEFAULT 0, aesthetic REAL, device TEXT, taken_adj INTEGER);
             CREATE INDEX IF NOT EXISTS items_taken ON items(taken_at);
             CREATE INDEX IF NOT EXISTS items_folder ON items(folder_id);
             CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
@@ -92,9 +92,17 @@ public sealed partial class LibraryStore : IDisposable
             CREATE TABLE IF NOT EXISTS imported(key TEXT PRIMARY KEY, hash TEXT, dest TEXT, imported_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS imported_hash ON imported(hash);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS devices(key TEXT PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS device_clock(
+              device TEXT NOT NULL, from_ts INTEGER NOT NULL, to_ts INTEGER NOT NULL, name TEXT NOT NULL, offset_seconds INTEGER NOT NULL,
+              drift REAL NOT NULL DEFAULT 0, anchor INTEGER NOT NULL DEFAULT 0, reference INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT 'auto',
+              PRIMARY KEY(device, from_ts));
             CREATE TABLE IF NOT EXISTS memory_dismissed(
               key TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT, from_day TEXT NOT NULL, to_day TEXT NOT NULL, dismissed_at INTEGER NOT NULL);
             """);
+        // the steps of an upgrade and the new version go in together: a crash halfway leaves the old version and none of its columns, never a half-done
+        // schema that fails with «duplicate column name» at the next start
+        using var upgrade = c.BeginTransaction();
         if (version == 1)
         {
             // library of the first schema: the Google Takeout columns are new
@@ -115,7 +123,16 @@ public sealed partial class LibraryStore : IDisposable
             Run(c, "ALTER TABLE items ADD COLUMN aesthetic REAL;");
         }
 
+        if (version is 1 or 2 or 3 or 4)
+        {
+            // which device took each photo (read lazily, or when the metadata is read again) and the capture time once the device's clock is corrected
+            Run(c, "ALTER TABLE items ADD COLUMN device TEXT;");
+            Run(c, "ALTER TABLE items ADD COLUMN taken_adj INTEGER;");
+        }
+
+        Run(c, "CREATE INDEX IF NOT EXISTS items_device ON items(device);");
         Run(c, $"PRAGMA user_version = {SchemaVersion};");
+        upgrade.Commit();
     }
 
     // ---------- plumbing ----------
@@ -395,7 +412,7 @@ public sealed partial class LibraryStore : IDisposable
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT id, path, kind, size, mtime FROM items WHERE missing=0 AND {where} ORDER BY COALESCE(taken_at, mtime) DESC, id LIMIT @l";
+        cmd.CommandText = $"SELECT id, path, kind, size, mtime FROM items WHERE missing=0 AND {where} ORDER BY COALESCE(taken_adj, taken_at, mtime) DESC, id LIMIT @l";
         cmd.Parameters.AddWithValue("@l", limit);
         using var r = cmd.ExecuteReader();
         var list = new List<PendingItem>();
@@ -407,7 +424,7 @@ public sealed partial class LibraryStore : IDisposable
         return list;
     }
 
-    public sealed record Metadata(long Id, long? TakenAt, string? TakenSource, int Width, int Height, double Duration, double? Lat, double? Lon, string? Place, string? Country, Takeout? FromTakeout = null, bool Motion = false);
+    public sealed record Metadata(long Id, long? TakenAt, string? TakenSource, int Width, int Height, double Duration, double? Lat, double? Lon, string? Place, string? Country, Takeout? FromTakeout = null, bool Motion = false, string? Device = null, string? DeviceName = null);
 
     /// <summary>What a Google Takeout sidecar contributed to an item: which values came from it (<see cref="Flags"/>: 1 date, 2 place), its description, starred, people.</summary>
     public sealed record Takeout(int Flags, string? Description, bool Favourite, IReadOnlyList<string> People);
@@ -416,13 +433,20 @@ public sealed partial class LibraryStore : IDisposable
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
+        var touched = new List<long>();
         foreach (var m in batch)
         {
+            touched.Add(m.Id);
             Run(
                 c,
                 "UPDATE items SET taken_at=@t, taken_source=@ts, width=@w, height=@h, duration=@d, lat=@lat, lon=@lon, place=@pl, place_norm=@pn, country=@co, motion=@mo, meta=1 WHERE id=@i",
                 ("@t", m.TakenAt), ("@ts", m.TakenSource), ("@w", m.Width), ("@h", m.Height), ("@d", m.Duration), ("@lat", m.Lat), ("@lon", m.Lon),
                 ("@pl", m.Place), ("@pn", m.Place is null ? null : TextFold.Fold(m.Place + " " + m.Country)), ("@co", m.Country), ("@mo", m.Motion ? 1 : 0), ("@i", m.Id));
+            if (m.Device is not null)
+            {
+                SetDeviceCore(c, m.Id, m.Device, m.DeviceName);
+            }
+
             if (m.FromTakeout is { } t)
             {
                 Run(c, "UPDATE items SET takeout=@f, description=@d, rating=CASE WHEN @fav=1 AND rating=0 THEN 5 ELSE rating END WHERE id=@i", ("@f", t.Flags), ("@d", t.Description), ("@fav", t.Favourite ? 1 : 0), ("@i", m.Id));
@@ -432,6 +456,12 @@ public sealed partial class LibraryStore : IDisposable
                     Run(c, "INSERT OR IGNORE INTO item_tags(item_id, tag_id) SELECT @i, id FROM tags WHERE name=@n", ("@i", m.Id), ("@n", person));
                 }
             }
+        }
+
+        // a new capture time or device: the corrected time of these items again
+        foreach (var m in touched)
+        {
+            RecomputeAdjusted(c, "id=@k", ("@k", m));
         }
 
         tx.Commit();
@@ -497,22 +527,22 @@ public sealed partial class LibraryStore : IDisposable
 
         if (DateTime.TryParseExact(f.From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var from))
         {
-            sb.Append(" AND COALESCE(i.taken_at, i.mtime)>=").Append(P(new DateTimeOffset(from, TimeSpan.Zero).ToUnixTimeSeconds()));
+            sb.Append(" AND COALESCE(i.taken_adj, i.taken_at, i.mtime)>=").Append(P(new DateTimeOffset(from, TimeSpan.Zero).ToUnixTimeSeconds()));
         }
 
         if (DateTime.TryParseExact(f.To, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var to))
         {
-            sb.Append(" AND COALESCE(i.taken_at, i.mtime)<").Append(P(new DateTimeOffset(to.AddDays(1), TimeSpan.Zero).ToUnixTimeSeconds()));
+            sb.Append(" AND COALESCE(i.taken_adj, i.taken_at, i.mtime)<").Append(P(new DateTimeOffset(to.AddDays(1), TimeSpan.Zero).ToUnixTimeSeconds()));
         }
 
         if (f.Years.Count > 0)
         {
-            sb.Append(" AND CAST(strftime('%Y', COALESCE(i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Years.Select(y => P(y)))).Append(')');
+            sb.Append(" AND CAST(strftime('%Y', COALESCE(i.taken_adj, i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Years.Select(y => P(y)))).Append(')');
         }
 
         if (f.Months.Count > 0)
         {
-            sb.Append(" AND CAST(strftime('%m', COALESCE(i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Months.Select(m => P(m)))).Append(')');
+            sb.Append(" AND CAST(strftime('%m', COALESCE(i.taken_adj, i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Months.Select(m => P(m)))).Append(')');
         }
 
         if (!string.IsNullOrWhiteSpace(f.Place))
@@ -550,14 +580,14 @@ public sealed partial class LibraryStore : IDisposable
         var (where, args) = WhereOf(filter);
         var order = filter.Sort switch
         {
-            "date-asc" => "COALESCE(i.taken_at, i.mtime) ASC, i.id ASC",
-            "rating" => "i.rating DESC, COALESCE(i.taken_at, i.mtime) DESC, i.id DESC",
+            "date-asc" => "COALESCE(i.taken_adj, i.taken_at, i.mtime) ASC, i.id ASC",
+            "rating" => "i.rating DESC, COALESCE(i.taken_adj, i.taken_at, i.mtime) DESC, i.id DESC",
             "name" => "i.path COLLATE NOCASE ASC",
-            _ => "COALESCE(i.taken_at, i.mtime) DESC, i.id DESC",
+            _ => "COALESCE(i.taken_adj, i.taken_at, i.mtime) DESC, i.id DESC",
         };
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT i.id, i.path, i.kind, COALESCE(i.taken_at, i.mtime), i.width, i.height, i.duration, i.rating, i.place IS NOT NULL, i.motion FROM items i WHERE {where} ORDER BY {order} LIMIT @limit";
+        cmd.CommandText = $"SELECT i.id, i.path, i.kind, COALESCE(i.taken_adj, i.taken_at, i.mtime), i.width, i.height, i.duration, i.rating, i.place IS NOT NULL, i.motion FROM items i WHERE {where} ORDER BY {order} LIMIT @limit";
         Bind(cmd, args.ToArray());
         cmd.Parameters.AddWithValue("@limit", limit);
         using var r = cmd.ExecuteReader();
@@ -622,7 +652,7 @@ public sealed partial class LibraryStore : IDisposable
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT path, kind, size, COALESCE(taken_at, mtime), taken_source, width, height, duration, lat, lon, place, country, rating, ai, description, motion FROM items WHERE id=@i";
+        cmd.CommandText = "SELECT path, kind, size, COALESCE(taken_adj, taken_at, mtime), taken_source, width, height, duration, lat, lon, place, country, rating, ai, description, motion FROM items WHERE id=@i";
         cmd.Parameters.AddWithValue("@i", id);
         using var r = cmd.ExecuteReader();
         if (!r.Read())
@@ -731,7 +761,7 @@ public sealed partial class LibraryStore : IDisposable
 
     public IReadOnlyList<LibraryCount> YearCounts()
     {
-        return Counted("SELECT strftime('%Y', COALESCE(taken_at, mtime), 'unixepoch'), COUNT(*) FROM items WHERE missing=0 GROUP BY 1 ORDER BY 1 DESC");
+        return Counted("SELECT strftime('%Y', COALESCE(taken_adj, taken_at, mtime), 'unixepoch'), COUNT(*) FROM items WHERE missing=0 GROUP BY 1 ORDER BY 1 DESC");
     }
 
     private IReadOnlyList<LibraryCount> Counted(string sql)

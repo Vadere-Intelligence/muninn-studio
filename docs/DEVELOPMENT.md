@@ -14,7 +14,7 @@ Muninn is named after one of Odin's two ravens, the one of memory.
 | `src/Muninn.Core` | .NET 10 library: project model (JSON), director (auto-montage), beat analysis contract, timeline resolver / render plan, media probing, input normalisation, audio mix, mux + chapters |
 | `src/Muninn.Analysis` | local AI (ONNX Runtime): quality, duplicates, people, focus regions, best video segments, chapters, beats. Also `Integration/DirectorBridge` (analysis -> director input). See `ANALYSIS_FORMAT.md` |
 | `src/Muninn.Disc` | Blu-ray, DVD and AVCHD: compliant encodes, 8 menu templates and moving menu backgrounds (Skia), OpenBDAuth project writer and headless export, dvdauthor/spumux, simulator and libdvdnav checks, printable disc labels and covers |
-| `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`) |
+| `src/Muninn.Cli` | `muninn` command (`auto`, `render`, `disc`, `analyze`, `music`, `report`, `parity`, `device`, `transitions`, `highlights`) |
 | `src/Muninn.Server` | JSON-RPC 2.0 server over stdio that the desktop app spawns (same library code as the CLI). Contract: [docs/APP_API.md](APP_API.md) |
 | `app/` | Desktop app: Electron + Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui. Live preview with the same WebGL2 renderer as the export (imports `renderer/`) |
 | `tests/*` | xUnit tests (Core, Analysis, Disc, Server) and vitest (renderer, app) |

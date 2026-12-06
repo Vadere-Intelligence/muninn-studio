@@ -240,6 +240,9 @@ public static class ExcludedReasons
     /// <summary>The short video of an iPhone Live Photo: the photo is used, the video goes to the "left out" list.</summary>
     public const string LivePhoto = "live-photo";
 
+    /// <summary>Two devices shot the same scene at the same moment (once their clocks are put right): the better one stays, the other is listed here.</summary>
+    public const string BurstOtherDevice = "burst-device";
+
     public sealed record Described(string Code, string Text, string? DuplicateOf);
 
     public static Described Describe(string reason)
@@ -322,6 +325,11 @@ public static class ExcludedReasons
             var kind = r["excluded: ".Length..r.IndexOf(' ', "excluded: ".Length)];
             var after = r[(r.IndexOf(" of ", StringComparison.Ordinal) + 4)..];
             var name = after.Contains(" (", StringComparison.Ordinal) ? after[..after.IndexOf(" (", StringComparison.Ordinal)] : after;
+            if (kind == BurstOtherDevice)
+            {
+                return new Described(BurstOtherDevice, Loc.T("core.reason.otherDevice"), name);
+            }
+
             return kind == "burst"
                 ? new Described("burst", Loc.T("core.reason.burst"), name)
                 : new Described("duplicate", Loc.T("core.reason.duplicate"), name);

@@ -21,7 +21,13 @@ public static class ProjectSanitizer
 
     public static Project Sanitize(Project project)
     {
-        return project with { Films = project.Films.Select(SanitizeFilm).ToList() };
+        return project with
+        {
+            Films = project.Films.Select(SanitizeFilm).ToList(),
+            // a clock offset of centuries or a NaN drift (hand-edited file) would throw when a capture time is corrected
+            Devices = (project.Devices ?? new List<DeviceClock>()).Where(d => d is not null && !string.IsNullOrEmpty(d.Key)).Select(d => d.Sanitized()).ToList(),
+            DeviceFiles = (project.DeviceFiles ?? new List<DeviceFile>()).Where(f => f is not null && !string.IsNullOrEmpty(f.Path) && !string.IsNullOrEmpty(f.Key)).ToList(),
+        };
     }
 
     private static Film SanitizeFilm(Film film)
@@ -31,6 +37,7 @@ public static class ProjectSanitizer
             FadeIn = Range(film.FadeIn, 0, 30, 0.6),
             FadeOut = Range(film.FadeOut, 0, 30, 2.0),
             MusicUnderVideo = Range(film.MusicUnderVideo, 0, 1, 1),
+            Highlights = SanitizeHighlights(film.Highlights),
             MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
             Tracks = film.Tracks with
@@ -39,6 +46,18 @@ public static class ProjectSanitizer
                 Audio = film.Tracks.Audio.Select(SanitizeTrack).ToList(),
             },
         };
+    }
+
+    private static HighlightSettings SanitizeHighlights(HighlightSettings? settings)
+    {
+        if (settings is null)
+        {
+            return new HighlightSettings();
+        }
+
+        var seconds = Range(settings.Seconds, HighlightSettings.MinSeconds, HighlightSettings.MaxSeconds, HighlightSettings.DefaultSeconds);
+        var pieces = Math.Clamp(settings.Pieces, 1, 3);
+        return seconds == settings.Seconds && pieces == settings.Pieces ? settings : settings with { Seconds = seconds, Pieces = pieces };
     }
 
     private static Clip SanitizeClip(Clip clip)

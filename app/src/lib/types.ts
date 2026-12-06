@@ -389,6 +389,17 @@ export interface Film {
   theme?: string | null;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
+  /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */
+  highlights?: HighlightSettings;
+}
+
+/** «Recortar los vídeos largos automáticamente». */
+export interface HighlightSettings {
+  auto?: boolean;
+  /** Seconds kept in all (3 to 20). */
+  seconds?: number;
+  /** Pieces kept (1 to 3). */
+  pieces?: number;
 }
 
 export interface CreditsSettings {
@@ -502,7 +513,7 @@ export interface NewProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook';
   stage: string;
   done: number;
   total: number;

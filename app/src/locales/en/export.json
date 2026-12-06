@@ -185,7 +185,7 @@
   "export.finished.watch": "Watch the film",
   "export.finished.posterAlt": "A frame from your film",
   "export.finished.inFolder": "in {folder}",
-  "export.finished.printLabel": "Create the label and cover to print",
+  "export.finished.printLabel": "Make the covers and the disc label",
   "export.failed.saveElsewhere": "Save somewhere else…",
   "export.failed.tryAgain": "Try again",
   "export.failed.message": "It couldn’t be created. {message}",

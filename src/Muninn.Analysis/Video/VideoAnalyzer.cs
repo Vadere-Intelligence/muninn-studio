@@ -185,7 +185,7 @@ public sealed class VideoAnalyzer : IDisposable
         return (diffs, jerk);
     }
 
-    private static double HistDiff(byte[] a, byte[] b)
+    internal static double HistDiff(byte[] a, byte[] b)
     {
         const int bins = 16;
         var ha = new double[3 * bins];

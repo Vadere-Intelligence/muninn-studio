@@ -21,6 +21,7 @@ import { ExportFinished } from '@/components/ExportFinished';
 import { elapsedText, PanelShell, remainingFromSeconds, remainingText, StepIndicator, type DialogHeader } from '@/components/ExportShell';
 import { ExtrasPanel } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
+import { PhotobookPanel } from '@/components/PhotobookPanel';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
 import { useThemes } from '@/lib/themes';
@@ -428,7 +429,7 @@ function songsOf(project: Project): string[] {
   return [...new Set(project.films.flatMap((f) => f.tracks.audio.flatMap((t) => t.songs.map((s) => s.file))))];
 }
 
-function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscKind; project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void }): React.JSX.Element {
+function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { kind: DiscKind; project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** Opens «Carátulas» (the dialog closes first) with the disc menu's template, so the covers match it. */ onCovers?: (menuTemplate?: string) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [format, setFormat] = useState<DiscFormatId>(kind === 'bluray' ? 'bd' : 'dvd');
   const [title, setTitle] = useState(project.name || t('export.defaultFilmName'));
@@ -619,7 +620,7 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
     return <BurnPanel iso={phase.path} onClose={onClose} onBack={() => setBurning(false)} setBusy={setBusy} />;
   }
   if (phase.name === 'done') {
-    return <ExportFinished project={project} kind="disc" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} onBurn={() => setBurning(true)} onPrint={() => void printArtwork(phase.path)} />;
+    return <ExportFinished project={project} kind="disc" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} onBurn={() => setBurning(true)} onPrint={onCovers ? () => onCovers(menu.template) : () => void printArtwork(phase.path)} />;
   }
   if (phase.name === 'error') {
     return <Failed message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
@@ -747,18 +748,26 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader }: { kind: DiscK
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas, onCovers }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Opens «Carátulas» after a disc is made. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
-  const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'more'>('mp4');
-  const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'more'; label: string }[] = [
+  const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'>('mp4');
+  const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'; label: string }[] = [
     { value: 'mp4', label: t('export.dialog.tabMp4') },
     { value: 'bluray', label: 'Blu-ray' },
     { value: 'dvd', label: 'DVD' },
+    { value: 'photobook', label: t('photobook.tab') },
     { value: 'more', label: t('common.more') },
   ];
   const [busy, setBusy] = useState(false);
   const [header, setHeader] = useState<DialogHeader | null>(null);
-  const close = (): void => onOpenChange(false);
+  // A panel with unsaved edits (the photobook preview) registers a guard that asks before the dialog closes or changes tab.
+  const guard = useRef<(() => boolean) | null>(null);
+  const allowed = (): boolean => guard.current === null || guard.current();
+  const close = (): void => {
+    if (allowed()) {
+      onOpenChange(false);
+    }
+  };
   const wide = header?.wide === true;
   const inFlow = (header?.step ?? 1) > 1 || header?.hideTabs === true;
   useKeepAwake('export', busy);
@@ -767,7 +776,7 @@ export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanva
     return () => markBusy('export', null);
   }, [busy]);
   return (
-    <Dialog open={open} onOpenChange={(o) => (busy ? undefined : onOpenChange(o))}>
+    <Dialog open={open} onOpenChange={(o) => (busy || (!o && !allowed()) ? undefined : onOpenChange(o))}>
       <DialogContent
         title={header?.title ?? t('export.dialog.title')}
         description={busy || header ? header?.description : t('export.dialog.description')}
@@ -776,11 +785,12 @@ export function ExportDialog({ open, onOpenChange, project, playhead, onUseCanva
         bodyClassName="flex min-h-0 flex-1 flex-col"
         className={cn('flex flex-col transition-[width] duration-200 motion-reduce:transition-none', wide ? 'h-[min(820px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))]' : 'h-[min(640px,calc(100vh-48px))] w-[min(580px,calc(100vw-48px))]')}
       >
-        {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={setTab} options={tabs} /> : null}
+        {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={(next) => (allowed() ? setTab(next) : undefined)} options={tabs} /> : null}
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
         {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
-        {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
-        {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} /> : null}
+        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} /> : null}
+        {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
+        {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
         {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}
       </DialogContent>
     </Dialog>

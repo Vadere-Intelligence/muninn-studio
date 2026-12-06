@@ -170,13 +170,16 @@ public sealed partial class AppMethods
         RegisterThemes(rpc);
         RegisterDisc(rpc);
         RegisterOutput(rpc);
+        RegisterCovers(rpc);
         RegisterBurn(rpc);
         RegisterAudio(rpc);
         RegisterMusicMatch(rpc);
         RegisterTracking(rpc);
         RegisterFaceBlur(rpc);
         RegisterLibrary(rpc);
+        RegisterDevices(rpc);
         RegisterFiles(rpc);
+        RegisterPhotobook(rpc);
         RegisterModels(rpc);
         rpc.Register("system.check", _ => Task.FromResult<object?>(RunSystemCheck()));
     }

@@ -55,6 +55,7 @@
   "server.panorama.twoPhotos": "Choose at least two photos to stitch.",
   "server.panorama.why_one": "Panorama of {count} photo: {names}",
   "server.panorama.why_other": "Panorama of {count} photos: {names}",
+  "server.photobook.noPictures": "The film has no photos or videos that can be printed.",
   "server.project.recovered": "The project was damaged, so the latest backup was opened. Check your most recent changes.",
   "server.scan.noSane": "SANE isn’t installed on this computer. Install the “sane” package (on Arch: sudo pacman -S sane) to use the scanner.",
   "server.scan.noScanner": "Can’t find a scanner. Switch it on, connect it and try again.",

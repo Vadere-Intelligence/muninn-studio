@@ -55,6 +55,7 @@
   "server.panorama.twoPhotos": "Elige al menos dos fotos para unirlas.",
   "server.panorama.why_one": "Panorámica de {count} foto: {names}",
   "server.panorama.why_other": "Panorámica de {count} fotos: {names}",
+  "server.photobook.noPictures": "La película no tiene fotos ni vídeos que se puedan imprimir.",
   "server.project.recovered": "El proyecto estaba dañado y se ha abierto la última copia de seguridad. Revisa los últimos cambios.",
   "server.scan.noSane": "Este equipo no tiene SANE instalado. Instala el paquete «sane» (en Arch: sudo pacman -S sane) para usar el escáner.",
   "server.scan.noScanner": "No encuentro ningún escáner. Enciéndelo, conéctalo y vuelve a probar.",

@@ -200,7 +200,8 @@ public sealed partial class AppMethods
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
         var folder = Stage(Path.Combine(root, Slug(memory.Title)), rows);
+        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows, ctx.Cancellation);
         var theme = string.IsNullOrWhiteSpace(p.Theme) ? memory.Theme : p.Theme;
-        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name = memory.Title, theme });
+        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name = memory.Title, theme, devices = deviceCount, aligned });
     }
 }

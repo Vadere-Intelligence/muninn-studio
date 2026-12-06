@@ -19,10 +19,15 @@
     <EmbeddedResource Include="Localization\en\*.json" LogicalName="i18n/en/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Localization\es\*.json" LogicalName="i18n/es/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Data\transitions.json" LogicalName="transitions.json" />
+    <EmbeddedResource Include="Covers\Fonts\*.ttf" LogicalName="covers/fonts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Data\lumas\*.png" LogicalName="lumas/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\renderer\src\text-templates.json" LogicalName="text-templates.json" />
     <EmbeddedResource Include="..\..\renderer\src\stickers.json" LogicalName="stickers.json" />
     <EmbeddedResource Include="..\..\renderer\src\collage-templates.json" LogicalName="collage-templates.json" />
+    <EmbeddedResource Include="Photobook\Fonts\*.ttf" LogicalName="photobook/fonts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\renderer\geo\land.json" LogicalName="photobook/geo/land.json" />
+    <EmbeddedResource Include="..\..\renderer\geo\lakes.json" LogicalName="photobook/geo/lakes.json" />
+    <EmbeddedResource Include="..\..\renderer\geo\borders.json" LogicalName="photobook/geo/borders.json" />
   </ItemGroup>
 
 </Project>
