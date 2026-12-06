@@ -29,6 +29,7 @@ public static class ProjectSanitizer
             FadeIn = Range(film.FadeIn, 0, 30, 0.6),
             FadeOut = Range(film.FadeOut, 0, 30, 2.0),
             MusicUnderVideo = Range(film.MusicUnderVideo, 0, 1, 1),
+            MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
             Tracks = film.Tracks with
             {
@@ -51,12 +52,40 @@ public static class ProjectSanitizer
             : clip.Video;
         var volume = Range(clip.Volume, 0, 8, 1);
         double? under = clip.MusicUnderVideo is { } u ? Range(u, 0, 1, 1) : null;
+        var motion = SanitizeMotion(clip.Motion);
+        if (!ReferenceEquals(motion, clip.Motion))
+        {
+            changed = true;
+        }
+
         if (!changed && under == clip.MusicUnderVideo && inPoint == clip.In && speed == clip.Speed && ReferenceEquals(video, clip.Video) && volume == clip.Volume)
         {
             return clip;
         }
 
-        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under };
+        return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under, Motion = motion };
+    }
+
+    /// <summary>A mode that does not exist is the film's, a level is a sane one, a time is a number (the clip is measured again from the file when its numbers make no sense).</summary>
+    private static MotionSpec? SanitizeMotion(MotionSpec? motion)
+    {
+        if (motion is null)
+        {
+            return null;
+        }
+
+        var mode = motion.Mode is { } m && !MotionModes.IsValid(m) ? null : motion.Mode;
+        var volume = Range(motion.Volume, 0, 2, 1);
+        var seconds = Range(motion.Seconds, 0, 3600, 0);
+        var key = double.IsFinite(motion.KeyTime) && motion.KeyTime >= 0 && motion.KeyTime <= seconds + 0.001 ? motion.KeyTime : -1;
+        var length = motion.Length < 0 ? 0 : motion.Length;
+        var offset = motion.Offset < 0 ? 0 : motion.Offset;
+        if (mode == motion.Mode && volume == motion.Volume && seconds == motion.Seconds && key == motion.KeyTime && length == motion.Length && offset == motion.Offset)
+        {
+            return motion;
+        }
+
+        return motion with { Mode = mode, Volume = volume, Seconds = seconds, KeyTime = key, Length = length, Offset = offset };
     }
 
     private static AudioTrack SanitizeTrack(AudioTrack track)

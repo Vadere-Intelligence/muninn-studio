@@ -35,5 +35,6 @@
   "timeline.zoomIn": "Acercar",
   "timeline.fitTip": "Ver toda la película",
   "timeline.fit": "Ajustar",
-  "timeline.musicLane.remove": "Quitar {name}"
+  "timeline.musicLane.remove": "Quitar {name}",
+  "timeline.motionBadge": "Reproduce su clip"
 }

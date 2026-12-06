@@ -175,6 +175,8 @@ export interface Clip {
   panorama?: 'pan' | 'sweep' | 'off' | 'planet' | 'unfold' | null;
   place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
   takenAt?: string | null;
+  /** Photos only: the clip of a motion photo (Samsung, Google or Apple); null or absent = a plain photo. */
+  motion?: MotionSpec | null;
   /** Photos and videos: hides faces with a tracked blur. */
   faceBlur?: FaceBlurSpec | null;
   /** The path of the crop window that follows the subject (smart reframe); the server writes it. */
@@ -246,6 +248,43 @@ export interface AudioEq {
   bands: EqBand[];
   highGain: number;
   highFreq: number;
+}
+
+export type MotionMode = 'still' | 'motion' | 'motion-still';
+
+/** The clip a motion photo carries (Muninn.Core `MotionSpec`, see «Motion photos» in docs/APP_API.md). */
+export interface MotionSpec {
+  kind: 'samsung' | 'google' | 'apple';
+  offset: number;
+  length: number;
+  companion?: string | null;
+  video?: string | null;
+  hash?: string | null;
+  /** Second of the clip that shows the still photo (-1 = unknown). */
+  keyTime: number;
+  /** Length of the whole clip. */
+  seconds: number;
+  hasAudio: boolean;
+  width: number;
+  height: number;
+  fps: number;
+  /** Result of the frame differencing (null or absent = not measured). */
+  moving?: boolean | null;
+  /** The scene's choice; null or absent = what the film says. */
+  mode?: MotionMode | null;
+  sound: boolean;
+  volume: number;
+  stabilize: boolean;
+}
+
+/** `plan.clips[].motion`: mirror of `PlanMotion` in renderer/src/plan.ts (the renderer does not export it). */
+export interface PlanMotion {
+  mode: 'motion' | 'motion-still';
+  asset: string;
+  assetWidth: number;
+  assetHeight: number;
+  frames: number;
+  blend?: number;
 }
 
 export type AudioTrackKind = 'music' | 'original' | 'voice' | 'effects';
@@ -337,6 +376,8 @@ export interface Film {
   map?: MapSettings;
   /** Id of the film theme that is applied (Viaje, Boda...). */
   theme?: string | null;
+  /** The default mode of every motion photo of the film; null or absent = still. */
+  motionPhotos?: MotionMode | null;
 }
 
 export interface CreditsSettings {
@@ -445,6 +486,8 @@ export interface NewProjectRequest {
   name?: string;
   /** Film theme id (see `theme.list`); absent = none. */
   theme?: string | null;
+  /** What the film does with its motion photos (default still). */
+  motionPhotos?: MotionMode;
 }
 
 export interface Progress {

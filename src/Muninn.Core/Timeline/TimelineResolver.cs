@@ -308,7 +308,7 @@ public static class TimelineResolver
         var asset = extraAssetFor is null
             ? (spec.Video is { Length: > 0 } raw ? new ResolvedAsset(raw, spec.Width, spec.Height) : null)
             : extraAssetFor(MotionScenes.Key(clip.Id));
-        return asset is null ? null : new PlanMotion { Mode = timing.Mode, Asset = asset.Path, AssetWidth = asset.Width, AssetHeight = asset.Height, Frames = timing.Frames, Blend = timing.Blend };
+        return asset is null ? null : new PlanMotion { Mode = timing.Mode, Asset = asset.Path, AssetWidth = asset.Width, AssetHeight = asset.Height, Frames = timing.Frames, Blend = timing.Blend, Source = spec.Video, In = MotionScenes.WindowFor(spec, timing.Mode).Start };
     }
 
     /// <summary>The path of an item that follows an object (null when it does not, or when the scene it follows is gone).</summary>

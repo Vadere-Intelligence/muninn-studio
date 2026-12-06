@@ -1,4 +1,4 @@
-import { Clapperboard, FolderMinus, MapPin, X } from 'lucide-react';
+import { Aperture, Clapperboard, FolderMinus, MapPin, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/select';
@@ -76,6 +76,14 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
                 <MapPin className="size-4" aria-label={t('library.detail.place')} />
               </dt>
               <dd>{shortPlace(detail.place)}</dd>
+            </>
+          ) : null}
+          {detail.motion ? (
+            <>
+              <dt className="text-muted-foreground">
+                <Aperture className="size-4" aria-label={t('library.detail.motion')} />
+              </dt>
+              <dd>{t('library.detail.motionValue')}</dd>
             </>
           ) : null}
           <dt className="text-muted-foreground">{t('library.detail.size')}</dt>

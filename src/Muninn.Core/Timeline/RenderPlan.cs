@@ -111,6 +111,11 @@ public sealed record PlanMotion
 
     /// <summary>Frames at the end of the clip over which it blends into the still (0 in <c>motion</c>).</summary>
     public int Blend { get; init; }
+
+    /// <summary>The file the clip comes from (with its own sound) and where the played part starts in it: what the mixer hears when the scene keeps the clip's sound.</summary>
+    public string? Source { get; init; }
+
+    public double In { get; init; }
 }
 
 /// <summary>One face to hide: <c>[t, cx, cy, rx, ry]</c> per key, <c>t</c> seconds from the first frame of the scene, the rest fractions of the asset's picture. Outside the first and last key it is not there.</summary>

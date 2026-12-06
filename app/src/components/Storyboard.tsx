@@ -1,4 +1,4 @@
-import { FileWarning, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
+import { Aperture, FileWarning, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
 import { Reorder } from 'motion/react';
 import { ContextMenu as C } from 'radix-ui';
@@ -9,7 +9,8 @@ import { transitionLabel, seconds1 } from '@/lib/edit';
 import { f, useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { mergeWindowOrder, sameRange, scrollLeftFor, visibleRange, type Range } from '@/lib/virtual';
-import type { Clip, Film } from '@/lib/types';
+import { motionModeOf } from '@/lib/motion';
+import type { Clip, Film, MotionMode } from '@/lib/types';
 import type { TKey } from '@/locales';
 import { cn } from '@/lib/utils';
 
@@ -100,6 +101,7 @@ const Thumb = memo(function Thumb({
   tabIndex,
   onFocusStop,
   absent,
+  motion,
 }: {
   clip: Clip;
   index: number;
@@ -111,6 +113,8 @@ const Thumb = memo(function Thumb({
   tabIndex: number;
   onFocusStop: React.FocusEventHandler<HTMLButtonElement>;
   absent: boolean;
+  /** What the scene does with its clip (always `still` for a plain photo). */
+  motion: MotionMode;
 }): React.JSX.Element {
   const { t } = useT();
   return (
@@ -149,6 +153,11 @@ const Thumb = memo(function Thumb({
       {clip.kind === 'video' ? (
         <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
           <FilmIcon className="size-3" />
+        </span>
+      ) : null}
+      {motion !== 'still' ? (
+        <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white" title={t(motion === 'motion' ? 'editor.storyboard.motionBadge' : 'editor.storyboard.motionStillBadge')}>
+          <Aperture className="size-3" aria-label={t(motion === 'motion' ? 'editor.storyboard.motionBadge' : 'editor.storyboard.motionStillBadge')} role="img" />
         </span>
       ) : null}
       {clip.durationLocked ? (
@@ -366,6 +375,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                       tabIndex={stopOf(`card:${id}`)}
                       onFocusStop={onFocusStop}
                       absent={!!missing?.has(clip.source)}
+                      motion={motionModeOf(film, clip)}
                     />
                   </div>
                 </C.Trigger>

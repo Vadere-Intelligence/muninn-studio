@@ -41,5 +41,8 @@
   "settings.about.version": "Version {version}",
   "settings.about.licence": "Free software under the GNU General Public License, version 3 or later. No warranty.",
   "settings.about.licenceLink": "Licence",
-  "settings.about.noticesLink": "Third-party notices"
+  "settings.about.noticesLink": "Third-party notices",
+  "settings.motion.title": "Motion photos",
+  "settings.motion.still": "Still",
+  "settings.motion.hint": "Photos from phones that carry a short clip. Still keeps them as photos; each scene can be changed later."
 }

@@ -174,5 +174,10 @@
   "library.sidebar.folderRow": "Carpeta {name}",
   "library.sidebar.notConnected": "{path} (no está conectada)",
   "library.sidebar.unwatchTip": "Dejar de vigilar (los archivos no se tocan)",
-  "library.sidebar.unwatch": "Dejar de vigilar {name}"
+  "library.sidebar.unwatch": "Dejar de vigilar {name}",
+  "library.grid.motion": "Foto en movimiento",
+  "library.detail.motion": "Foto en movimiento",
+  "library.detail.motionValue": "Foto en movimiento, con un clip corto",
+  "library.counts.motion_one": "{count} foto en movimiento",
+  "library.counts.motion_other": "{count} fotos en movimiento"
 }

@@ -253,6 +253,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
           <Brand />
           <h1 className="font-display text-2xl font-semibold tracking-tight">{t('library.title')}</h1>
           {counts && counts.items > 0 ? <span className="text-sm text-muted-foreground tabular">{counts.videos > 0 ? t('library.counts.both', { photos: t('common.photos', { count: counts.photos }), videos: t('common.videos', { count: counts.videos }) }) : t('common.photos', { count: counts.photos })}</span> : null}
+          {counts && (counts.motionPhotos ?? 0) > 0 ? (
+            <span className="text-sm text-muted-foreground tabular" data-testid="motion-summary">
+              {t('library.counts.motion', { count: counts.motionPhotos ?? 0 })}
+            </span>
+          ) : null}
           {counts && (counts.takeoutDates ?? 0) + (counts.takeoutPlaces ?? 0) > 0 ? (
             <span className="text-sm text-muted-foreground tabular" data-testid="takeout-summary">
               {t('library.takeout.summary', { dates: t('library.takeout.dates', { count: counts.takeoutDates ?? 0 }), places: t('library.takeout.places', { count: counts.takeoutPlaces ?? 0 }) })}

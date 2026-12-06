@@ -427,5 +427,22 @@
   "inspector.look.smallPhotoMissing": "Esta foto es pequeña ({width}×{height}) para el tamaño de la película. El modelo para ampliar no está instalado y todavía no se puede descargar desde Muninn.",
   "inspector.look.always": "Siempre",
   "inspector.look.never": "Nunca",
-  "inspector.look.removeAll": "Quitar todo el aspecto"
+  "inspector.look.removeAll": "Quitar todo el aspecto",
+  "inspector.motion.title": "Foto en movimiento",
+  "inspector.motion.hint": "Esta foto lleva un clip corto. Elige cómo lo muestra la escena.",
+  "inspector.motion.still": "Foto fija",
+  "inspector.motion.motion": "Movimiento",
+  "inspector.motion.motionStill": "Movimiento y foto",
+  "inspector.motion.follows": "Sigue a la película: {mode}",
+  "inspector.motion.followsMixed": "Sigue a la película",
+  "inspector.motion.own": "Elegido para esta escena",
+  "inspector.motion.followFilm": "Seguir a la película",
+  "inspector.motion.atLeast": "La escena dura como mínimo lo que el clip: {value} s.",
+  "inspector.motion.sound": "Conservar el sonido",
+  "inspector.motion.noSound": "Este clip no tiene sonido.",
+  "inspector.motion.volume": "Volumen del clip",
+  "inspector.motion.stabilize": "Estabilizar",
+  "inspector.motion.stabilizeHint": "Suaviza el pulso de la cámara.",
+  "inspector.settings.motionPhotos": "Fotos en movimiento",
+  "inspector.settings.motionPhotosHint": "Qué hace la película con las fotos que llevan un clip. Cada escena puede elegir lo suyo."
 }

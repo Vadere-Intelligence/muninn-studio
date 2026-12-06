@@ -77,6 +77,9 @@ export interface PlanMotion {
   frames: number;
   /** Frames at the end of the clip over which it blends into the still (`motion-still` only). */
   blend?: number;
+  /** The file the clip comes from (with its sound) and where the played part starts in it: the mixer's, not the renderer's. */
+  source?: string | null;
+  in?: number;
 }
 
 /** Suffix of the id of the clip of a motion photo (it is drawn like a video scene of its own: textures, decoding and release follow that id). */

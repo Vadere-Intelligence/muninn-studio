@@ -195,7 +195,7 @@ public static class MotionScenes
     /// The film and the plan as the mixer needs them: every scene whose clip has its sound on becomes a video scene that lasts as long as the clip,
     /// so it follows the rules of the «original» track (volume, ducking, music under video). Scenes that stay photos are untouched.
     /// </summary>
-    public static (Film Film, RenderPlan Plan) ForAudio(Film film, RenderPlan plan, string? cacheDir = null)
+    public static (Film Film, RenderPlan Plan) ForAudio(Film film, RenderPlan plan)
     {
         if (!film.Tracks.Visual.Any(c => c.Motion is { Sound: true, HasAudio: true } && IsActive(film, c)))
         {
@@ -205,21 +205,28 @@ public static class MotionScenes
         var planned = plan.Clips.Where(c => c.Intro is null).ToList();
         var clips = new List<Clip>(film.Tracks.Visual.Count);
         var planClips = new List<PlanClip>(plan.Clips.Count);
-        var offset = plan.Clips.Count - planned.Count;
-        planClips.AddRange(plan.Clips.Take(offset));
+        planClips.AddRange(plan.Clips.Where(c => c.Intro is not null));
         for (var i = 0; i < film.Tracks.Visual.Count; i++)
         {
             var clip = film.Tracks.Visual[i];
             var step = i < planned.Count ? planned[i] : null;
-            if (step is not null && clip.Motion is { Sound: true, HasAudio: true } && IsActive(film, clip) && step.Motion is { } motion)
+            if (step is not null && clip.Motion is { Sound: true, HasAudio: true } spec && IsActive(film, clip)
+                && step.Motion is { Source: { Length: > 0 } source } motion && File.Exists(source))
             {
-                var seconds = motion.Frames / plan.Fps.Value;
-                if (VideoClip(film, clip, seconds, cacheDir) is { } video)
+                // the clip is a video scene as long as it plays; its sound is the original sound of the film
+                clips.Add(clip with
                 {
-                    clips.Add(clip with { Kind = ClipKind.Video, Source = video.Source, In = video.In, Duration = seconds, HasAudio = true, Volume = video.Volume, Video = video.Video, Motion = null });
-                    planClips.Add(step with { Frames = motion.Frames });
-                    continue;
-                }
+                    Kind = ClipKind.Video,
+                    Source = source,
+                    In = motion.In,
+                    Duration = motion.Frames / plan.Fps.Value,
+                    HasAudio = true,
+                    Volume = Math.Clamp(spec.Volume, 0, 2),
+                    Video = spec.Stabilize ? new VideoEdit { Stabilize = StabilizeLevel.Normal } : null,
+                    Motion = null,
+                });
+                planClips.Add(step with { Frames = motion.Frames });
+                continue;
             }
 
             clips.Add(clip);

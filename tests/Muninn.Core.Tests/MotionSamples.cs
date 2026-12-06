@@ -71,11 +71,12 @@ internal static class MotionSamples
             "static" => $"[0]crop={width}:{height}:8:8[v]",
             "shaky" => $"[0]crop={width}:{height}:'8+4*sin(n*2.9)':'8+4*cos(n*3.7)'[v]",
             "pan" => $"[0]crop={width}:{height}:'n*{(width / (seconds * 15 * 1.2)).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}':8[v]",
-            _ => $"color=c=0x203040:s={width}x{height}:r=15:d={s}[bg];color=c=white:s=60x60:r=15:d={s}[fg];[bg][fg]overlay=x='20+t*80':y='80+20*sin(t*6)':shortest=1[v]",
+            _ => $"[0]crop={width}:{height}:8:8[bg];[bg][1]overlay=x='20+t*80':y='80+20*sin(t*6)':shortest=1[v]",
         };
-        if (kind != "moving")
+        args.AddRange(new[] { "-loop", "1", "-framerate", "15", "-t", s, "-i", big });
+        if (kind == "moving")
         {
-            args.AddRange(new[] { "-loop", "1", "-framerate", "15", "-t", s, "-i", big });
+            args.AddRange(new[] { "-f", "lavfi", "-t", s, "-i", "color=c=white:s=60x60:r=15" });
         }
 
         if (audio)
@@ -86,7 +87,7 @@ internal static class MotionSamples
         args.AddRange(new[] { "-filter_complex", filter, "-map", "[v]" });
         if (audio)
         {
-            args.AddRange(new[] { "-map", kind == "moving" ? "0:a" : "1:a", "-c:a", "aac", "-b:a", "64k" });
+            args.AddRange(new[] { "-map", kind == "moving" ? "2:a" : "1:a", "-c:a", "aac", "-b:a", "64k" });
         }
 
         var temp = file + "." + Guid.NewGuid().ToString("N") + ".mp4";

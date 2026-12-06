@@ -16,20 +16,26 @@ public static class MotionAnalysis
     public const int FrameHeight = 32;
     public const int FramesPerSecond = 10;
 
-    /// <summary>Mean grey-level difference (0..255) of the subject, after cancelling the camera shift, above which the clip counts as moving.</summary>
-    public const double ActivityThreshold = 1.6;
+    /// <summary>Share of the pixels that change in a way the shake cannot explain, above which the clip counts as moving.</summary>
+    public const double ActivityThreshold = 0.015;
 
     /// <summary>Net drift of the picture (pixels of a 48-wide frame) above which the clip counts as a deliberate camera move.</summary>
     public const double DriftThreshold = 6.0;
 
-    /// <summary>Largest shift searched between two frames, in pixels of the tiny frame.</summary>
-    private const int MaxShift = 3;
+    /// <summary>Largest shift searched between two frames, in pixels of the tiny frame (in steps of half a pixel).</summary>
+    private const int MaxShift = 5;
 
+    /// <param name="Moving">The clip really moves.</param>
+    /// <param name="Activity">Share (0..1) of the pixels whose change the shake of the camera cannot explain, averaged over the clip.</param>
+    /// <param name="RawDifference">Mean grey-level difference between consecutive frames, as they are.</param>
+    /// <param name="Drift">Net shift of the picture over the clip, in pixels of the tiny frame (a pan or a walk, not a shake).</param>
     public sealed record Result(bool Moving, double Activity, double RawDifference, double Drift);
 
     /// <summary>
-    /// Mean difference between consecutive frames, raw and after the best shift of the picture (so a shaking hand does not count as movement),
-    /// and the net drift of those shifts (a slow pan does). A clip is moving when its subject moves or the camera really goes somewhere.
+    /// Each frame is compared with the one before it after the best shift of the picture (half a pixel steps), so a shaking hand cancels out. What is left is judged
+    /// against how much the picture changes from place to place there: a leftover next to a sharp edge is the shift not being exact, a leftover on a flat area
+    /// (or far above what the edge can explain) is something that moved. A clip moves when enough of its pixels change that way, or when the picture as a whole
+    /// really goes somewhere (a pan).
     /// </summary>
     public static Result Evaluate(IReadOnlyList<byte[]> frames)
     {
@@ -39,7 +45,7 @@ public static class MotionAnalysis
         }
 
         double raw = 0;
-        double aligned = 0;
+        double unexplained = 0;
         double driftX = 0;
         double driftY = 0;
         var pairs = 0;
@@ -55,9 +61,9 @@ public static class MotionAnalysis
             var best = double.MaxValue;
             var bestDx = 0;
             var bestDy = 0;
-            for (var dy = -MaxShift; dy <= MaxShift; dy++)
+            for (var dy = -2 * MaxShift; dy <= 2 * MaxShift; dy++)
             {
-                for (var dx = -MaxShift; dx <= MaxShift; dx++)
+                for (var dx = -2 * MaxShift; dx <= 2 * MaxShift; dx++)
                 {
                     var d = Difference(a, b, dx, dy);
                     if (d < best - 1e-9 || (Math.Abs(d - best) <= 1e-9 && (Math.Abs(dx) + Math.Abs(dy)) < (Math.Abs(bestDx) + Math.Abs(bestDy))))
@@ -70,9 +76,9 @@ public static class MotionAnalysis
             }
 
             raw += Difference(a, b, 0, 0);
-            aligned += best;
-            driftX += bestDx;
-            driftY += bestDy;
+            unexplained += UnexplainedShare(a, b, bestDx, bestDy);
+            driftX += bestDx / 2.0;
+            driftY += bestDy / 2.0;
             pairs++;
         }
 
@@ -81,28 +87,80 @@ public static class MotionAnalysis
             return new Result(false, 0, 0, 0);
         }
 
-        var activity = aligned / pairs;
+        var activity = unexplained / pairs;
         var drift = Math.Sqrt((driftX * driftX) + (driftY * driftY));
         return new Result(activity >= ActivityThreshold || drift >= DriftThreshold, activity, raw / pairs, drift);
     }
 
-    /// <summary>Mean absolute difference of the central part of two frames when the second is shifted by (dx, dy).</summary>
-    private static double Difference(byte[] a, byte[] b, int dx, int dy)
+    /// <summary>Share of the central pixels whose change after the shift is more than the local detail of the picture explains.</summary>
+    private static double UnexplainedShare(byte[] a, byte[] b, int dx, int dy)
     {
-        long sum = 0;
+        var ix = dx >> 1;
+        var iy = dy >> 1;
+        var fx = dx & 1;
+        var fy = dy & 1;
+        var margin = MaxShift + 2;
+        var odd = 0;
         var count = 0;
-        for (var y = MaxShift; y < FrameHeight - MaxShift; y++)
+        for (var y = margin; y < FrameHeight - margin; y++)
         {
-            var row = y * FrameWidth;
-            var shifted = (y + dy) * FrameWidth;
-            for (var x = MaxShift; x < FrameWidth - MaxShift; x++)
+            for (var x = margin; x < FrameWidth - margin; x++)
             {
-                sum += Math.Abs(a[row + x] - b[shifted + x + dx]);
+                var p = ((y + iy) * FrameWidth) + x + ix;
+                var v = fx == 0 && fy == 0
+                    ? b[p] * 4
+                    : fx == 1 && fy == 0
+                        ? (b[p] + b[p + 1]) * 2
+                        : fx == 0
+                            ? (b[p] + b[p + FrameWidth]) * 2
+                            : b[p] + b[p + 1] + b[p + FrameWidth] + b[p + FrameWidth + 1];
+                var residual = Math.Abs((a[(y * FrameWidth) + x] * 4) - v) / 4.0;
+                var q = (y * FrameWidth) + x;
+                var detail = (Math.Abs(a[q + 1] - a[q - 1]) + Math.Abs(a[q + FrameWidth] - a[q - FrameWidth])) / 2.0;
+                // a leftover of up to about a third of the local detail is what half a pixel of error leaves behind; the floor keeps the noise of flat areas quiet
+                if (residual > (0.5 * detail) + 12)
+                {
+                    odd++;
+                }
+
                 count++;
             }
         }
 
-        return (double)sum / count;
+        return (double)odd / count;
+    }
+
+    /// <summary>Mean absolute difference of the central part of two frames when the second is shifted by (dx, dy) half pixels.</summary>
+    private static double Difference(byte[] a, byte[] b, int dx, int dy)
+    {
+        var ix = dx >> 1;
+        var iy = dy >> 1;
+        var fx = dx & 1;
+        var fy = dy & 1;
+        var margin = MaxShift + 1;
+        long sum = 0;
+        var count = 0;
+        for (var y = margin; y < FrameHeight - margin; y++)
+        {
+            var row = y * FrameWidth;
+            var shifted = (y + iy) * FrameWidth;
+            for (var x = margin; x < FrameWidth - margin; x++)
+            {
+                var p = shifted + x + ix;
+                // four times the grey level of the shifted picture (the sum of two or four neighbours, scaled), so everything stays an integer
+                var v = fx == 0 && fy == 0
+                    ? b[p] * 4
+                    : fx == 1 && fy == 0
+                        ? (b[p] + b[p + 1]) * 2
+                        : fx == 0
+                            ? (b[p] + b[p + FrameWidth]) * 2
+                            : b[p] + b[p + 1] + b[p + FrameWidth] + b[p + FrameWidth + 1];
+                sum += Math.Abs((a[row + x] * 4) - v);
+                count++;
+            }
+        }
+
+        return sum / 4.0 / count;
     }
 
     /// <summary>The frame that looks most like the still photo (<paramref name="score"/> is its mean grey difference: small is a match), or -1 without frames.</summary>
@@ -213,6 +271,7 @@ public static class MotionAnalysis
         try
         {
             var proxy = await PhotoNormalizer.NormalizeAsync(photoPath, 256, cacheDir, cancellationToken, jpeg: true).ConfigureAwait(false);
+            Directory.CreateDirectory(System.IO.Path.Combine(cacheDir, "motion"));
             var raw = System.IO.Path.Combine(cacheDir, "motion", $"still-{Guid.NewGuid():N}.raw");
             try
             {
@@ -236,7 +295,7 @@ public static class MotionAnalysis
         }
     }
 
-    private static async Task<List<byte[]>> DecodeAsync(string video, CancellationToken cancellationToken)
+    internal static async Task<List<byte[]>> DecodeAsync(string video, CancellationToken cancellationToken)
     {
         var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "muninn-motion");
         Directory.CreateDirectory(dir);
