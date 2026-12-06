@@ -12,6 +12,12 @@ public interface IPhotoRetoucher
     /// <summary>True when the face detector that portrait retouching needs is installed (healing and clone need no model).</summary>
     bool PortraitAvailable { get; }
 
+    /// <summary>
+    /// What besides the strokes decides how big heals come out (empty when nothing does; «L» when the LaMa inpainter takes them). Every key that names a
+    /// spot result (preview, markers, the cache itself) includes it, so installing the model later cannot leave the preview on an older picture than the export.
+    /// </summary>
+    string SpotFlavour => "";
+
     /// <summary>The photo with every spot operation applied in order, at the same size. Cached by the implementation.</summary>
     Task<NormalizedAsset> SpotsAsync(NormalizedAsset source, IReadOnlyList<SpotOp> ops, string cacheDir, CancellationToken ct);
 

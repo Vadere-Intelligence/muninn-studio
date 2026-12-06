@@ -56,6 +56,8 @@ export interface LookEditorProps {
   onImportLut: () => void;
   /** Clip only: the photo is smaller than the film's frame needs. */
   smallPhoto?: { width: number; height: number; available: boolean } | null;
+  /** Clip only: the film's picture size (the retouching preview is made at the size the export uses for it). */
+  output?: { width: number; height: number };
   /** Clip only: path of the photo (for the red-eye editor) and what the server found in it (faces, eyes, red pupils). */
   source?: string;
   faces?: FaceInfo | null;
@@ -258,7 +260,7 @@ const mattes = (): { label: string; color: string | null }[] => [
 ];
 
 /** The whole "Aspecto" editor: filters as thumbnails first, everything else behind folds. Used for one photo, several photos and the whole film. */
-export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
+export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, output, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const { t } = useT();
   const [draft, setDraft] = useState<Look | null>(look);
   useEffect(() => setDraft(look), [look]);
@@ -611,7 +613,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.retouch')} hint={t('inspector.look.retouchHint')} open={fold.retouch} onOpenChange={toggleFold('retouch')} badge={(draft?.spots?.length ?? 0) > 0 || draft?.portrait?.enabled === true}>
-          <RetouchPanel source={source} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
+          <RetouchPanel source={source} output={output} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
         </Fold>
       ) : null}
 

@@ -1,4 +1,5 @@
 using Muninn.Core.Looks;
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Tests;
@@ -100,5 +101,39 @@ public class RetouchLookTests
         Assert.Equal([new CurvePoint(0.4, 0.3)], round.Films[0].Tracks.Visual[0].Look!.Portrait!.Centers);
         var plain = new PortraitRetouch { Enabled = true };
         Assert.Equal(RetouchPolicy.DefaultAmount, RetouchPolicy.Master(plain));
+    }
+
+    private sealed class FakeRetoucher(string flavour) : IPhotoRetoucher
+    {
+        public string SpotFlavour => flavour;
+
+        public bool PortraitAvailable => false;
+
+        public Task<NormalizedAsset> SpotsAsync(NormalizedAsset source, IReadOnlyList<SpotOp> ops, string cacheDir, CancellationToken ct) => Task.FromResult(source);
+
+        public Task<NormalizedAsset> PortraitAsync(NormalizedAsset source, PortraitRetouch portrait, string cacheDir, CancellationToken ct) => Task.FromResult(source);
+    }
+
+    [Fact]
+    public void TheMarkerKeyFollowsWhetherTheInpainterTakesBigHeals()
+    {
+        var photo = Path.Combine(Path.GetTempPath(), $"muninn-marker-{Guid.NewGuid():N}.jpg");
+        File.WriteAllBytes(photo, [1, 2, 3]);
+        var clip = ProjectWith(Retouched()).Films[0].Tracks.Visual[0] with { Source = photo };
+        var output = new OutputSettings();
+        var previous = PhotoRetouchers.Default;
+        try
+        {
+            PhotoRetouchers.Default = new FakeRetoucher("");
+            var without = PhotoPipeline.PreviewMarkerPath(clip, output, "cache");
+            PhotoRetouchers.Default = new FakeRetoucher("L");
+            var with = PhotoPipeline.PreviewMarkerPath(clip, output, "cache");
+            Assert.NotEqual(without, with);
+        }
+        finally
+        {
+            PhotoRetouchers.Default = previous;
+            File.Delete(photo);
+        }
     }
 }

@@ -53,8 +53,11 @@ export function RetouchPanel({
   erase,
   onSpots,
   onPortrait,
+  output,
 }: {
   source: string;
+  /** The film's picture size: the before / after is made at the size the export uses for it. */
+  output?: { width: number; height: number };
   spots: SpotOp[];
   portrait: PortraitRetouch | null;
   erase: unknown[];
@@ -168,7 +171,7 @@ export function RetouchPanel({
           ) : null}
         </div>
       </div>
-      {open ? <SpotDialog source={source} initial={spots} portrait={portrait} erase={erase} onClose={() => setOpen(false)} onDone={(next) => onSpots(next.length > 0 ? next : null)} /> : null}
+      {open ? <SpotDialog source={source} output={output} initial={spots} portrait={portrait} erase={erase} onClose={() => setOpen(false)} onDone={(next) => onSpots(next.length > 0 ? next : null)} /> : null}
     </div>
   );
 }
@@ -177,7 +180,7 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 16;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-function SpotDialog({ source, initial, portrait, erase, onClose, onDone }: { source: string; initial: SpotOp[]; portrait: PortraitRetouch | null; erase: unknown[]; onClose: () => void; onDone: (spots: SpotOp[]) => void }): React.JSX.Element {
+function SpotDialog({ source, output, initial, portrait, erase, onClose, onDone }: { source: string; output?: { width: number; height: number }; initial: SpotOp[]; portrait: PortraitRetouch | null; erase: unknown[]; onClose: () => void; onDone: (spots: SpotOp[]) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [spots, setSpots] = useState<SpotOp[]>(initial);
   const [past, setPast] = useState<SpotOp[][]>([]);
@@ -256,7 +259,7 @@ function SpotDialog({ source, initial, portrait, erase, onClose, onDone }: { sou
       running.current?.cancel();
       setBusy(true);
       setError(null);
-      const call = rpc<PreviewReply>('retouch.preview', { source, spots, portrait, erase });
+      const call = rpc<PreviewReply>('retouch.preview', { source, spots, portrait, erase, output });
       running.current = call;
       void call.promise
         .then((r) => {
@@ -279,7 +282,7 @@ function SpotDialog({ source, initial, portrait, erase, onClose, onDone }: { sou
       alive = false;
       clearTimeout(timer);
     };
-  }, [spots, portrait, erase, source]);
+  }, [spots, portrait, erase, source, output?.width, output?.height]);
   useEffect(
     () => () => {
       running.current?.cancel();

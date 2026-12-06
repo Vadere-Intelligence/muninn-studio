@@ -110,7 +110,7 @@ public static class PhotoPipeline
     /// <summary>Spot and portrait retouching in the marker key; empty (so old keys do not change) when the clip has none.</summary>
     private static string RetouchMarkerKey(Clip clip)
     {
-        var spots = PhotoRetouchers.Default is not null ? RetouchPolicy.SpotKey(clip) : "";
+        var spots = PhotoRetouchers.Default is { } retoucher ? RetouchPolicy.SpotKey(clip) + (RetouchPolicy.SpotKey(clip).Length > 0 ? retoucher.SpotFlavour : "") : "";
         var portrait = PhotoRetouchers.Default is { PortraitAvailable: true } ? RetouchPolicy.PortraitKey(clip) : "";
         return spots.Length == 0 && portrait.Length == 0 ? "" : $"|rt:{spots}:{portrait}";
     }

@@ -28,6 +28,8 @@ public sealed class PhotoRetoucher : IPhotoRetoucher
         _lamaOnDemand = inpainter is null;
     }
 
+    public string SpotFlavour => LamaWanted() ? "L" : "";
+
     public bool PortraitAvailable => Runtime.ModelLocator.HasModel("yunet.onnx") && Runtime.ModelLocator.HasModel("sface.onnx");
 
     public static string CachePath(NormalizedAsset source, string step, string key, string cacheDir)
