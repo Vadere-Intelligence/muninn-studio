@@ -43,7 +43,7 @@ export function ThemePicker({ themes, value, onChange, compact = false }: { them
         </span>
       </Tile>
       {themes.map((th) => (
-        <Tile key={th.id} selected={value === th.id} name={dataLabel('theme', th.id, th.name)} onClick={() => onChange(th.id)} title={th.blurb}>
+        <Tile key={th.id} selected={value === th.id} name={dataLabel('theme', th.id, th.name)} onClick={() => onChange(th.id)} title={dataLabel('themeBlurb', th.id, th.blurb)}>
           <ThemeThumb theme={th} />
         </Tile>
       ))}

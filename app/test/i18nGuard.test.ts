@@ -8,7 +8,7 @@ const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const allow = JSON.parse(readFileSync(path.join(appRoot, 'test', 'i18nAllowList.json'), 'utf8')) as AllowList;
 
 describe('no visible text outside the catalogue', () => {
-  it('finds nothing in app/src and app/electron', () => {
+  it('finds nothing in app/src, app/electron and app/shared', () => {
     const found = scanAll(appRoot, allow);
     const report = found.map((v) => `${v.file}:${v.line}  [${v.why}]  ${v.text}`).join('\n');
     expect(report).toBe('');
@@ -27,12 +27,14 @@ export function A() {
   const y = 'Se ha guardado';
   const aria = <i aria-label={\`Quitar \${y}\`} />;
   const ok = t('common.close');
+  toast('Guardado');
+  toast.error('Saved');
   return <div title="Hola"><b>Guardar</b>{x.label}{y}{ok}<input placeholder={'Nombre'} /></div>;
 }`,
     );
     try {
       const found = scanFile(file, dir, { texts: [], files: {} }).map((v) => v.text);
-      expect(found).toEqual(expect.arrayContaining(['Cerrar', 'Se ha guardado', 'Hola', 'Guardar', 'Nombre', 'Quitar']));
+      expect(found).toEqual(expect.arrayContaining(['Cerrar', 'Se ha guardado', 'Hola', 'Guardar', 'Nombre', 'Quitar', 'Guardado', 'Saved']));
       expect(found).not.toContain('common.close');
       expect(found).not.toContain('close');
     } finally {

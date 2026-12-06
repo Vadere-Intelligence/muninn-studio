@@ -34,14 +34,34 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? navigator.platform ?? '';
+  return /mac|darwin/i.test(platform) || /Macintosh/.test(navigator.userAgent ?? '');
+}
+
+const onMac = isMacPlatform();
+
+/** The modifier key of shortcuts as the keyboard shows it: ⌘ on macOS, Ctrl elsewhere (every shortcut accepts both). */
+export function modKey(mac: boolean = onMac): string {
+  return mac ? '⌘' : 'Ctrl';
+}
+
+/** Every message may name the shortcut modifier as `{mod}`. */
+function withMod(params?: Params): Params {
+  return { mod: modKey(), ...params };
+}
+
 /** The message for `key` in the active language. Plurals: pass `count` (the key then has `_one` / `_other` variants). */
 export function t(key: TKey, params?: Params): string {
-  return translate([catalogs[current], catalogs.en, catalogs.es], current, key, params);
+  return translate([catalogs[current], catalogs.en, catalogs.es], current, key, withMod(params));
 }
 
 /** Same as `t`, for a key built at run time (an id coming from the engine). Falls back to `fallback` when there is no such message. */
 export function tDynamic(key: string, fallback: string, params?: Params): string {
-  const text = translate([catalogs[current], catalogs.en, catalogs.es], current, key, params);
+  const text = translate([catalogs[current], catalogs.en, catalogs.es], current, key, withMod(params));
   return text === key ? fallback : text;
 }
 

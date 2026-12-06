@@ -30,7 +30,7 @@
   "timeline.snap": "Snap on drop",
   "timeline.rippleTip": "When you lengthen or remove a scene, everything after it (texts, layers, voice) moves with it",
   "timeline.ripple": "Push what comes after",
-  "timeline.zoomHint": "Ctrl + wheel to zoom in",
+  "timeline.zoomHint": "{mod} + wheel to zoom in",
   "timeline.zoomOut": "Zoom out",
   "timeline.zoomIn": "Zoom in",
   "timeline.fitTip": "Show the whole film",

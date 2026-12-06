@@ -9,8 +9,9 @@ export function clock(seconds: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
 }
 
+/** The last part of a path, on either separator (Windows paths use `\\`). */
 export function baseName(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
 /** "Mi viaje - 2.mp3" -> "Mi viaje - 2". */

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Muninn.Core.Directing;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Timeline;
@@ -46,6 +47,9 @@ public sealed record RenderPlan
 
     /// <summary>Mask picture (absolute path) of every luma / displacement transition the film uses, by transition name; preview, thumbnails and export load the same file (null when none).</summary>
     public Dictionary<string, string>? TransitionMasks { get; init; }
+
+    /// <summary>Language of the texts the renderer draws itself (country names on the animated map): the engine's language when the plan is made.</summary>
+    public string Locale { get; init; } = Loc.Current;
 }
 
 public sealed record PlanClip

@@ -7,6 +7,7 @@ import { useThumb } from '@/components/library/bits';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { markBusy } from '@/lib/busy';
 import { baseName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { formatBytes, type ImportDevice, type ImportDevicesReply, type ImportResult, type ScannersReply } from '@/lib/library';
@@ -48,6 +49,8 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
   const [scanning, setScanning] = useState(false);
   const busy = useRef(false);
   busy.current = working !== null || scanning;
+  /** The copy in progress, so it can be cancelled (and is, when the screen is left). */
+  const copying = useRef<{ cancel: () => void } | null>(null);
 
   const look = useCallback((manual = false) => {
     if (manual) {
@@ -74,10 +77,17 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
   }, [look]);
 
   const start = useCallback(async (device: ImportDevice) => {
+    if (copying.current) {
+      return;
+    }
     setDone(null);
     setWorking({ device: device.id, progress: null });
+    // Work in progress: closing the window asks first.
+    markBusy('import', t('start.import.busy', { name: device.name }));
+    const job = rpc<ImportResult>('import.start', { deviceId: device.id }, (p) => p.task === 'import' && setWorking({ device: device.id, progress: p }));
+    copying.current = job;
     try {
-      const result = await rpc<ImportResult>('import.start', { deviceId: device.id }, (p) => p.task === 'import' && setWorking({ device: device.id, progress: p })).promise;
+      const result = await job.promise;
       setDone({ device: device.id, result });
       void rpc('library.scan', {}).promise.catch(() => undefined);
     } catch (e) {
@@ -85,13 +95,32 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
         toast.error(t('start.import.error.failed'), { description: errorMessage(e) });
       }
     } finally {
-      setWorking(null);
-      void look();
+      if (copying.current === job) {
+        copying.current = null;
+        markBusy('import', null);
+        setWorking(null);
+        void look();
+      }
     }
   }, [look]);
 
+  // Leaving the screen stops the copy: nothing would show its progress or let it be stopped any more.
+  useEffect(
+    () => () => {
+      copying.current?.cancel();
+      copying.current = null;
+      markBusy('import', null);
+    },
+    [],
+  );
+
+  const cancelImport = useCallback(() => {
+    copying.current?.cancel();
+  }, []);
+
   const changeDestination = useCallback(async () => {
-    const path = await window.muninn.pickFolder();
+    // A folder to write into: the main process lets the engine copy there only once it was chosen in this dialog.
+    const path = await window.muninn.pickOutputFolder();
     if (!path) {
       return;
     }
@@ -203,7 +232,12 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
                   {mine ? (
                     <div className="mt-4 space-y-2" role="status" aria-live="polite">
                       <Progress label={t('start.import.progressLabel')} value={p && p.total > 0 ? p.done / p.total : 0.03} />
-                      <p className="text-sm text-muted-foreground tabular">{p && p.total > 0 ? `${t('start.import.progress', { done: p.done, total: p.total })}${p.current ? ` · ${p.current}` : ''}` : t('start.import.preparing')}</p>
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="min-w-0 truncate text-sm text-muted-foreground tabular">{p && p.total > 0 ? `${t('start.import.progress', { done: p.done, total: p.total })}${p.current ? ` · ${p.current}` : ''}` : t('start.import.preparing')}</p>
+                        <Button variant="outline" onClick={cancelImport}>
+                          {t('start.import.cancel')}
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
                   {finished ? <Finished result={finished} onOpenLibrary={onOpenLibrary} onNewFilm={() => onNewFilm(finished.destination, finished.copied + finished.skipped)} /> : null}

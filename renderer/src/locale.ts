@@ -4,9 +4,9 @@
 export type RendererLocale = 'en' | 'es';
 
 const MESSAGES = {
-  tooBig: { es: 'El fichero es demasiado grande.', en: 'The file is too large.' },
-  notAllowed: { es: 'No se admite «{token}».', en: '«{token}» is not allowed.' },
-  forLimit: { es: 'Los bucles «for» necesitan un límite fijo.', en: '«for» loops need a fixed limit.' },
+  tooBig: { es: 'El archivo es demasiado grande.', en: 'The file is too large.' },
+  notAllowed: { es: 'No se admite «{token}».', en: '‘{token}’ is not allowed.' },
+  forLimit: { es: 'Los bucles «for» necesitan un límite fijo.', en: '‘for’ loops need a fixed limit.' },
   noCompile: { es: 'No compila.', en: 'It does not compile.' },
 } as const;
 

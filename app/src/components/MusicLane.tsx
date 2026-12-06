@@ -3,7 +3,7 @@ import { Reorder } from 'motion/react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
-import { clock } from '@/lib/format';
+import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Film, Song } from '@/lib/types';
@@ -123,7 +123,7 @@ export function MusicLane({ film, duration, time, onChange, onAdd, compact = fal
 
   const spanOf = (i: number): number => Math.max(1, songs[i]!.duration - (i < songs.length - 1 ? crossfade : 0));
   const total = songs.reduce((s, _, i) => s + spanOf(i), 0) || 1;
-  const label = (s: Song): string => (s.title && s.title.trim() ? s.title : (s.file.split('/').pop() ?? s.file).replace(/\.[^.]+$/, ''));
+  const label = (s: Song): string => (s.title && s.title.trim() ? s.title : baseName(s.file).replace(/\.[^.]+$/, ''));
 
   return (
     <div className={cn('relative flex items-stretch gap-1.5', compact ? 'h-6' : 'h-11')} ref={box}>

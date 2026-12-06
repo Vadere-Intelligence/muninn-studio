@@ -44,6 +44,7 @@ import { useSession, type SaveState } from '@/lib/session';
 import type { Theme } from '@/lib/theme';
 import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { stepFrameTime } from '@/player/frames';
 import { Player, type PlayerStats } from '@/player/Player';
 
 interface Props {
@@ -221,7 +222,7 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
 }
 
 export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
-  useT();
+  const { locale } = useT();
   const session = useSession(loaded, onSaved);
   const { project, preview } = session;
   const film = project.films[0]!;
@@ -473,7 +474,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
 
   // Shots of one view taken seconds apart (found by matching their features) are offered as one panorama.
-  const photosKey = film.tracks.visual.filter((c) => c.kind === 'photo').map((c) => c.id).join(',');
+  // Built once per scene list, not on every render (the preview renders about 25 times a second while playing).
+  const photosKey = useMemo(() => film.tracks.visual.filter((c) => c.kind === 'photo').map((c) => c.id).join(','), [film.tracks.visual]);
   useEffect(() => {
     let alive = true;
     let handle: { cancel: () => void } | null = null;
@@ -498,7 +500,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   }, [photosKey, panoSkipped]);
 
   // A map is offered when the pictures come from places far apart and the film has none.
-  const placesKey = film.tracks.visual.map((c) => c.id).join(',');
+  const placesKey = useMemo(() => film.tracks.visual.map((c) => c.id).join(','), [film.tracks.visual]);
   const hasMap = film.tracks.visual.some((c) => c.kind === 'map');
   useEffect(() => {
     if (hasMap || film.map?.mode === 'auto') {
@@ -917,7 +919,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   /** Scenes the scene commands act on: the selected ones, or the one under the playhead. */
   const targetScenes = useCallback((): string[] => {
     if (selection?.type === 'clips' && selection.ids.length > 0) {
-      return film.tracks.visual.filter((c) => selection.ids.includes(c.id)).map((c) => c.id);
+      const picked = new Set(selection.ids);
+      return film.tracks.visual.filter((c) => picked.has(c.id)).map((c) => c.id);
     }
     return currentId && currentId !== 'intro' ? [currentId] : [];
   }, [selection, film.tracks.visual, currentId]);
@@ -1148,8 +1151,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const t = e.target instanceof HTMLElement ? e.target : null;
-      const typing = isTyping(t);
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const typing = isTyping(target);
       const mod = e.ctrlKey || e.metaKey;
       if (document.querySelector('[role=dialog]')) {
         return;
@@ -1172,7 +1175,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void session.saveNow().then((ok) => ok && toast('Guardado'));
+        void session.saveNow().then((ok) => ok && toast(t('editor.saveBadge.saved')));
         return;
       }
       if (mod && e.key.toLowerCase() === 'e') {
@@ -1181,7 +1184,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         return;
       }
       // Single keys belong to the focused control when it uses them (a select, a slider, a tab, a button pressed with Space...).
-      if (!mod && ownsKey(t, e.key)) {
+      if (!mod && ownsKey(target, e.key)) {
         return;
       }
       if (typing) {
@@ -1267,7 +1270,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           }
         } else {
           p?.pause();
-          p?.seek(Math.max(0, (p?.currentTime ?? 0) + dir / fps));
+          p?.seek(stepFrameTime(p?.currentTime ?? 0, fps, plan.totalFrames, dir));
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'overlay' && selection.id) {
         e.preventDefault();
@@ -1354,7 +1357,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       });
     }
     return list;
-  }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session]);
+    // locale: the texts are built here, so a language switch builds them again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session, locale]);
   const inlineSuggestion = suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null;
   // The offer stays in the row under the preview for a while, then it only lives in the header's «Sugerencias».
   const inlineId = view === 'normal' ? (inlineSuggestion?.id ?? null) : null;

@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { decodeGeo, loadGeo, type PolyLine } from '../src/map/geoData.js';
+import { countryName, decodeGeo, loadGeo, type PolyLine } from '../src/map/geoData.js';
 
 const layer = { q: [0.01, 0.001], lods: [[[1, 0, 0, 100, 50, 0, 0, 100, 0, 0, 50]], [[0, -10, 5, 20, 5, -10, 5, 30, 0]]] };
 const empty = { q: [0.01, 0.001], lods: [[], []] };
@@ -57,6 +57,16 @@ describe('bundled geo data', () => {
     expect(g.cities.some((c) => c.name === 'Gijón' && Math.abs(c.lat - 43.54) < 0.1)).toBe(true);
     expect(g.cities.some((c) => c.name === 'Oviedo')).toBe(true);
     expect(g.countries.some((c) => c.name === 'España')).toBe(true);
+  });
+
+  it('has the English name of every country, so an English film does not burn Spanish names into its map', async () => {
+    const g = await loadGeo();
+    const uk = g.countries.find((c) => c.name === 'Reino Unido');
+    expect(uk && countryName(uk, 'en')).toBe('United Kingdom');
+    expect(uk && countryName(uk, 'es')).toBe('Reino Unido');
+    expect(g.countries.every((c) => typeof c.en === 'string' && c.en.length > 0)).toBe(true);
+    // Data built before both names were kept still draws (in Spanish).
+    expect(countryName({ name: 'Alemania', lon: 0, lat: 0, rank: 1 }, 'en')).toBe('Alemania');
   });
 
   it('stays within the size budget', () => {

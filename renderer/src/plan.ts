@@ -353,6 +353,8 @@ export interface RenderPlan {
   customShaders?: CustomShader[] | null;
   /** Mask image files (absolute paths) of the luma / displacement transitions the film uses, by transition name. */
   transitionMasks?: Record<string, string> | null;
+  /** Language of the texts the renderer draws itself (map labels): `en` or `es`; absent in plans made before it was sent. */
+  locale?: string | null;
 }
 
 export interface LayerState {
@@ -450,9 +452,21 @@ export function windowAt(clip: PlanClip, localFrame: number, fps = 25): Rect {
   };
 }
 
+/** Clips by id, built once per clip list (describeFrame runs for every frame: rebuilding it each time made long films quadratic). */
+const clipIndexes = new WeakMap<PlanClip[], Map<string, PlanClip>>();
+
+function clipIndex(clips: PlanClip[]): Map<string, PlanClip> {
+  let index = clipIndexes.get(clips);
+  if (!index || index.size !== clips.length) {
+    index = new Map(clips.map((c) => [c.id, c]));
+    clipIndexes.set(clips, index);
+  }
+  return index;
+}
+
 /** What is visible at an output frame: layers, transition progress, fade and title card. */
 export function describeFrame(plan: RenderPlan, frame: number): FrameState {
-  const clipById = new Map(plan.clips.map((c) => [c.id, c]));
+  const clipById = clipIndex(plan.clips);
   const transition =
     plan.transitions.find((t) => frame >= t.startFrame && frame < t.startFrame + t.frames) ?? null;
   const layers: LayerState[] = [];

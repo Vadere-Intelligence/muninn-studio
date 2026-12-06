@@ -20,6 +20,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
 import { developState } from '@/lib/develop';
+import { baseName } from '@/lib/format';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
 import { LookPreviewer } from '@/lib/lookPreview';
 import type { Rect } from '@/lib/types';
@@ -335,7 +336,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const firstFive = PRESETS.slice(0, 5);
   const picked = preset ? PRESETS.find((q) => q.id === preset) : undefined;
   const shownPresets = collapsedFilters ? (picked && !firstFive.includes(picked) ? [...firstFive.slice(0, 4), picked] : firstFive) : PRESETS;
-  const lutName = draft?.lut ? draft.lut.split('/').pop() : null;
+  const lutName = draft?.lut ? baseName(draft.lut) : null;
 
   return (
     <div className="space-y-3" data-testid="look-editor">

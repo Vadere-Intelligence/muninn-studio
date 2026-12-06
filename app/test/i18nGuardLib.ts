@@ -48,6 +48,15 @@ export function listSources(root: string): string[] {
   return out;
 }
 
+/** A call that shows its first argument to the person (`toast('Guardado')`, `toast.error(...)`): even a single word there must come from the catalogue. */
+function isToastCall(node: ts.Node): boolean {
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+  const e = node.expression;
+  return (ts.isIdentifier(e) && e.text === 'toast') || (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'toast');
+}
+
 function calleeName(node: ts.CallExpression): string {
   const e = node.expression;
   return ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : '';
@@ -99,6 +108,8 @@ export function scanFile(file: string, appRoot: string, allow: AllowList): Viola
       const isJsxAttrValue = ts.isJsxAttribute(parent);
       if (!isKey && !isJsxAttrValue && !ts.isImportDeclaration(parent) && (SPANISH_CHARS.test(node.text) || SENTENCE.test(node.text))) {
         report(node, node.text, SPANISH_CHARS.test(node.text) ? 'Spanish text in a literal' : 'sentence-like literal');
+      } else if (isToastCall(parent) && (parent as ts.CallExpression).arguments[0] === node) {
+        report(node, node.text, 'literal in a toast');
       }
     } else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       if (!insideSafeCall(node) && (SPANISH_CHARS.test(node.text) || SENTENCE.test(node.text) || (ts.isTemplateHead(node) && LABEL_HEAD.test(node.text)))) {
@@ -112,6 +123,6 @@ export function scanFile(file: string, appRoot: string, allow: AllowList): Viola
 }
 
 export function scanAll(appRoot: string, allow: AllowList): Violation[] {
-  const roots = ['src', 'electron'].map((d) => path.join(appRoot, d));
+  const roots = ['src', 'electron', 'shared'].map((d) => path.join(appRoot, d));
   return roots.flatMap((r) => listSources(r)).flatMap((f) => scanFile(f, appRoot, allow));
 }

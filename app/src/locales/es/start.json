@@ -152,5 +152,10 @@
   "start.import.scanner.ready": "{name}. Pon la foto en el cristal y pulsa Escanear.",
   "start.import.scanner.none": "SANE está instalado pero no encuentro ningún escáner. Enciéndelo, conéctalo y pulsa «Buscar de nuevo».",
   "start.import.scanner.scanning": "Escaneando…",
-  "start.import.scanner.scan": "Escanear una página"
+  "start.import.scanner.scan": "Escanear una página",
+  "start.import.busy": "Se están importando fotos de {name}",
+  "start.import.cancel": "Detener la importación",
+  "start.drop.looseTitle_one": "Muninn hace la película a partir de una carpeta, no de un archivo suelto",
+  "start.drop.looseTitle_other": "Muninn hace la película a partir de una carpeta, no de {count} archivos sueltos",
+  "start.drop.looseHint": "Suelta la carpeta que los contiene o elígela con el botón."
 }

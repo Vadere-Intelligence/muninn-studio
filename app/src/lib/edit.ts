@@ -64,7 +64,8 @@ export function orderClips(project: Project, ids: string[]): Project {
   return withClips(project, (clips) => {
     const byId = new Map(clips.map((c) => [c.id, c]));
     const ordered = ids.map((id) => byId.get(id)).filter((c): c is Clip => !!c);
-    const rest = clips.filter((c) => !ids.includes(c.id));
+    const listed = new Set(ids);
+    const rest = clips.filter((c) => !listed.has(c.id));
     return [...ordered, ...rest];
   });
 }
@@ -434,7 +435,8 @@ export interface SceneItems {
 
 /** What is anchored to the given scenes, as it is now. */
 export function sceneItems(film: Film, ids: readonly string[]): SceneItems {
-  const hung = <T extends { anchor: string; clipId?: string | null }>(item: T): boolean => item.anchor === 'clip' && !!item.clipId && ids.includes(item.clipId);
+  const chosen = new Set(ids);
+  const hung = <T extends { anchor: string; clipId?: string | null }>(item: T): boolean => item.anchor === 'clip' && !!item.clipId && chosen.has(item.clipId);
   return { texts: (film.textItems ?? []).filter((t) => hung(t) && !t.auto), overlays: (film.overlays ?? []).filter(hung) };
 }
 
@@ -511,6 +513,7 @@ export function duplicateClips(project: Project, ids: string[]): { project: Proj
   if (!film) {
     return { project, ids: [] };
   }
-  const chosen = film.tracks.visual.filter((c) => ids.includes(c.id));
+  const picked = new Set(ids);
+  const chosen = film.tracks.visual.filter((c) => picked.has(c.id));
   return pasteClips(project, chosen, chosen[chosen.length - 1]?.id ?? null, sceneItems(film, ids));
 }

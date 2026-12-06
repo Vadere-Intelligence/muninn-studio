@@ -123,7 +123,7 @@
   "inspector.fx.mine": "Mis efectos",
   "inspector.fx.effectsOf": "Efectos: {family}",
   "inspector.fx.none": "Ninguno",
-  "inspector.fx.mineEmpty": "Aquí van los efectos que importes: un fichero .glsl con «vec4 effect(vec2 uv)». Puedes usar getColor(uv) para leer la foto.",
+  "inspector.fx.mineEmpty": "Aquí van los efectos que importes: un archivo .glsl con «vec4 effect(vec2 uv)». Puedes usar getColor(uv) para leer la foto.",
   "inspector.fx.amount": "Cantidad",
   "inspector.fx.amountOfEffect": "Cantidad del efecto",
   "inspector.fx.import": "Importar efecto…",

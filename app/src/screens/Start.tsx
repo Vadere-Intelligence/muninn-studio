@@ -1,5 +1,6 @@
 import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
+import { toast } from 'sonner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
@@ -13,7 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName } from '@/lib/format';
-import { useT } from '@/lib/i18n';
+import { getLocale, useT } from '@/lib/i18n';
+import { dataLabel } from '@/lib/dataLabels';
 import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
@@ -115,7 +117,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     for (const item of items) {
       const used = await rpc<{ file: string }>('library.use', { id: item.id }).promise;
       setFromLibrary((prev) => ({ ...prev, [used.file]: item }));
-      setInfo((prev) => ({ ...prev, [used.file]: { file: used.file, title: item.titleEs || item.title, artist: item.author, duration: item.duration } }));
+      setInfo((prev) => ({ ...prev, [used.file]: { file: used.file, title: getLocale() === 'en' ? item.title : item.titleEs || item.title, artist: item.author, duration: item.duration } }));
       setSongs((prev) => (prev.includes(used.file) ? prev : [...prev, used.file]));
     }
   }, []);
@@ -155,10 +157,14 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
         addSongs(audio);
         setMusicMode('mine');
       }
+      const media = kinds.filter((k) => k.kind === 'photo' || k.kind === 'video');
       if (folderDrop) {
         setFolder(folderDrop.path);
       } else if (projectDrop && audio.length === 0) {
         onOpen(projectDrop.path);
+      } else if (media.length > 0) {
+        // A film starts from a folder: loose photos are not lost without a word.
+        toast(t('start.drop.looseTitle', { count: media.length }), { description: t('start.drop.looseHint') });
       }
     },
     [addSongs, onOpen],
@@ -378,7 +384,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           <section aria-label={t('start.style.label')} className="min-w-0">
             <div className="mb-1 flex items-baseline gap-3">
               <h2 className="font-display text-lg font-semibold tracking-tight">{t('start.style.title')}</h2>
-              <span className="text-sm text-muted-foreground">{themes.find((th) => th.id === settings.theme)?.blurb ?? t('start.style.hint')}</span>
+              <span className="text-sm text-muted-foreground">{chosenTheme ? dataLabel('themeBlurb', chosenTheme.id, chosenTheme.blurb) : t('start.style.hint')}</span>
             </div>
             <ThemePicker themes={themes} value={settings.theme} onChange={(id) => setSettings((s) => ({ ...s, theme: id }))} />
           </section>

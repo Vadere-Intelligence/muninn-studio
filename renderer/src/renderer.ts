@@ -388,6 +388,9 @@ export class FrameRenderer {
   private readonly postProgram: WebGLProgram;
   private readonly overlayProgram: WebGLProgram;
   private readonly transitionPrograms = new Map<string, WebGLProgram>();
+  /** Transitions whose shader failed to compile here (drawn as a fade), and the ones already reported. */
+  private readonly transitionFailures = new Map<string, Error>();
+  private readonly transitionWarned = new Set<string>();
   private readonly maskTextures = new Map<string, WebGLTexture | null>();
   private readonly customLayerPrograms = new Map<string, WebGLProgram>();
   private particleProgram: WebGLProgram | null = null;
@@ -726,7 +729,18 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 0);
     gl.uniform1f(this.loc(this.layerProgram, 'uBgGain'), 1);
     gl.uniform1f(this.loc(this.layerProgram, 'uHasBg'), 0);
+    this.resetSceneUniforms(this.layerProgram);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /**
+   * Uniforms of the layer shader that only a photo or video scene sets (hidden faces, cover crop shift). Uniforms live on the program, so every
+   * other draw with it (map, backdrop) clears them: otherwise it shows the blurred faces or the crop of the scene drawn before.
+   */
+  private resetSceneUniforms(program: WebGLProgram): void {
+    const gl = this.gl;
+    gl.uniform2f(this.loc(program, 'uCoverShift'), 0, 0);
+    gl.uniform1i(this.loc(program, 'uFaceCount'), 0);
   }
 
   /** Uploads a canvas into an existing texture (no mipmaps: the canvas has the size of the frame). */
@@ -828,6 +842,7 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(this.layerProgram, 'uLookOn'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uFrameStyle'), 0);
     this.setLookUniforms(this.layerProgram, NEUTRAL_LOOK, { width: 1, height: 1 }, false, 0, outAspect);
+    this.resetSceneUniforms(this.layerProgram);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -1061,7 +1076,18 @@ export class FrameRenderer {
       this.drawFade(progress);
       return;
     }
-    const program = this.transitionProgram(name);
+    let program: WebGLProgram;
+    try {
+      program = this.transitionProgram(name);
+    } catch (e) {
+      // A transition that does not compile on this GPU (an imported one, say) must not stop the export or freeze the preview.
+      if (!this.transitionWarned.has(name)) {
+        this.transitionWarned.add(name);
+        console.warn(`The transition ${name} does not compile here and is drawn as a fade:`, e);
+      }
+      this.drawFade(progress);
+      return;
+    }
     this.bindTarget(this.scene);
     gl.useProgram(program);
     this.bindTexture(0, this.fromTarget.tex);
@@ -1807,7 +1833,18 @@ export class FrameRenderer {
   private transitionProgram(name: string): WebGLProgram {
     let program = this.transitionPrograms.get(name);
     if (!program) {
-      program = this.program(VERTEX_SHADER, buildFragmentShader(getTransition(name)), `transition ${name}`);
+      // A failure is remembered: compiling a broken shader again on every frame would only fail again, slowly.
+      const failed = this.transitionFailures.get(name);
+      if (failed) {
+        throw failed;
+      }
+      try {
+        program = this.program(VERTEX_SHADER, buildFragmentShader(getTransition(name)), `transition ${name}`);
+      } catch (e) {
+        const error = e instanceof Error ? e : new Error(String(e));
+        this.transitionFailures.set(name, error);
+        throw error;
+      }
       this.transitionPrograms.set(name, program);
     }
     return program;

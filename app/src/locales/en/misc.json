@@ -41,7 +41,7 @@
   "misc.camera.preset.pan-left.hint": "Slow pan to the left",
   "misc.camera.preset.rise.label": "Rise",
   "misc.camera.preset.rise.hint": "The camera moves up",
-  "misc.camera.preset.fall.label": "Fall",
+  "misc.camera.preset.fall.label": "Descend",
   "misc.camera.preset.fall.hint": "The camera moves down",
   "misc.camera.preset.pulse.label": "Pulse",
   "misc.camera.preset.pulse.hint": "Opens out and closes in",

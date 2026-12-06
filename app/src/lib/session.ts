@@ -109,13 +109,30 @@ export interface Session {
   current: () => Project;
   /** An undo for a toast: it undoes only while nothing else has changed since, so an old toast never undoes something else. */
   undoAction: () => () => void;
-  /** Waits for the edits in progress and saves; true when everything is on disk. */
+  /** Saves what the person did at once, without waiting for the server to fit it; true when everything is on disk. */
   flush: () => Promise<boolean>;
 }
 
 let openEditorFlush: (() => Promise<boolean>) | null = null;
 
-/** Waits until the project open in the editor (if any) is applied and saved. True when there is nothing left unsaved. */
+/**
+ * Writes what the person did when something is not on disk yet (`dirty`), without waiting for the server; true when everything is saved.
+ * A save already running is chained before this one (see `persist`), so the newest present is what stays on disk.
+ */
+export async function flushPresent(dirty: { current: boolean }, save: () => Promise<void>, failed: (e: unknown) => void): Promise<boolean> {
+  // The present can change while it is written (the server's fitted copy of the same edit replaces it): then the newer one is written too.
+  for (let attempt = 0; attempt < 3 && dirty.current; attempt++) {
+    try {
+      await save();
+    } catch (e) {
+      failed(e);
+      return false;
+    }
+  }
+  return !dirty.current;
+}
+
+/** Saves the project open in the editor (if any) as it is now. True when there is nothing left unsaved. */
 export function flushEditor(): Promise<boolean> {
   return openEditorFlush ? openEditorFlush() : Promise.resolve(true);
 }
@@ -145,8 +162,6 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const lastGood = useRef<History<Project> | null>(null);
   /** History entries the server never fitted, with the step they still need (undo or redo to one of them fits it then). */
   const unfitted = useRef(new WeakMap<Project, ServerStep>());
-  /** The newest settle, so a flush can wait for it. */
-  const inflight = useRef<Promise<void> | null>(null);
   /** Sequence of the settle that is running (0 = none). */
   const activeSettle = useRef(0);
   /** Something changed that is not on disk yet. */
@@ -380,8 +395,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   }, [persist, saveFailed, watchPhotos, followAudio, setPresentHistory]);
 
   const settle = useCallback((): void => {
-    const p = settleNow();
-    inflight.current = p;
+    void settleNow();
   }, [settleNow]);
 
   /** A new present: one undo step, with what the server still has to do for it. */
@@ -478,27 +492,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   }, [persist, saveFailed]);
 
   const flush = useCallback(async (): Promise<boolean> => {
-    // A settle can start another one (a quick edit): wait until the newest has finished.
-    for (let i = 0; i < 50; i++) {
-      const p = inflight.current;
-      if (!p) {
-        break;
-      }
-      await p;
-      if (inflight.current === p) {
-        break;
-      }
-    }
-    if (!dirty.current) {
-      return true;
-    }
-    try {
-      await persist(historyRef.current.present);
-      return !dirty.current;
-    } catch (e) {
-      saveFailed(e);
-      return false;
-    }
+    // The present goes to disk at once, as it is: a settle only saves after the server has fitted the edit and prepared the preview, which
+    // can take long (new proxies for a long video, hundreds of photos), and closing the window must not wait for that or lose the edit.
+    return flushPresent(dirty, () => persist(historyRef.current.present), saveFailed);
   }, [persist, saveFailed]);
 
   useEffect(() => {

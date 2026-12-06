@@ -10,12 +10,19 @@ import { describeFrame, type PlanClip, type RenderPlan } from '../plan.js';
 import { FrameRenderer, type MediaProvider } from '../renderer.js';
 import { RawVideoStream } from './ffmpegVideo.js';
 import { encoderArgs } from './encoder.js';
+import { resolveTool } from './toolPath.js';
 import { listTransitions } from '../transitionLibrary.js';
 import { setTileProvider } from '../map/tiles.js';
 import { fetchTileBytes } from '../map/tileFetch.js';
+import { setRendererLocale } from '../locale.js';
 
 function log(line: string): void {
   ipcRenderer.send('log', line);
+}
+
+/** The message of an ffmpeg that could not be started: where it was looked for and why it failed. */
+function encoderStartFailed(e: Error): string {
+  return `ffmpeg could not be started (${resolveTool('ffmpeg')}): ${e.message}. Muninn needs ffmpeg to export: reinstall Muninn, or set MUNINN_FFMPEG to the ffmpeg program.`;
 }
 
 function arg(name: string): string | undefined {
@@ -121,10 +128,13 @@ async function dumpFrames(plan: RenderPlan, frames: number[], dir: string): Prom
     checkContext(gl, f);
     const out = path.join(dir, `f${String(f).padStart(6, '0')}.png`);
     const r = spawnSync(
-      'ffmpeg',
+      resolveTool('ffmpeg'),
       ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${plan.width}x${plan.height}`, '-i', '-', '-vf', 'vflip', '-frames:v', '1', out],
-      { input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength), maxBuffer: 1 << 26 },
+      { input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength), maxBuffer: 1 << 26, windowsHide: true },
     );
+    if (r.error) {
+      throw new Error(encoderStartFailed(r.error));
+    }
     if (r.status !== 0) {
       throw new Error(`ffmpeg PNG dump failed: ${String(r.stderr)}`);
     }
@@ -140,21 +150,29 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
   const H = plan.height;
   const frameBytes = W * H * 4;
 
-  const enc = spawn('ffmpeg', encoderArgs(plan, out, hw, crf, codec, hdr), { stdio: ['pipe', 'inherit', 'pipe'] });
+  const enc = spawn(resolveTool('ffmpeg'), encoderArgs(plan, out, hw, crf, codec, hdr), { stdio: ['pipe', 'inherit', 'pipe'], windowsHide: true });
   let encErr = '';
   enc.stderr.on('data', (d: Buffer) => {
     encErr += d.toString();
   });
   let encExit: number | null = null;
+  /** Set when the encoder could not be started at all (missing ffmpeg, no permission): it never exits, so this ends the export instead. */
+  let encSpawnError: Error | null = null;
   const encDone = new Promise<number>((resolve) => {
+    enc.on('error', (e) => {
+      encSpawnError ??= e;
+      encExit ??= -1;
+      resolve(encExit);
+    });
     enc.on('close', (code) => {
-      encExit = code ?? 1;
+      encExit ??= code ?? 1;
       resolve(encExit);
     });
   });
-  const encoderFailed = (): Error => new Error(`ffmpeg encoder exited (${String(encExit)}): ${encErr.trim().split('\n').slice(-5).join(' | ')}`);
+  const encoderFailed = (): Error =>
+    encSpawnError ? new Error(encoderStartFailed(encSpawnError)) : new Error(`ffmpeg encoder exited (${String(encExit)}): ${encErr.trim().split('\n').slice(-5).join(' | ')}`);
   enc.stdin.on('error', () => {
-    // reported through the exit code
+    // reported through the exit code (or the spawn error)
   });
 
   // PBO ring for asynchronous read-back.
@@ -179,7 +197,7 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     // A lost context reads back zeros without any error: never hand those to the encoder.
     checkContext(gl, frame);
-    if (encExit !== null) {
+    if (encExit !== null || enc.stdin.destroyed) {
       throw encoderFailed();
     }
     const ok = enc.stdin.write(buf, () => {
@@ -222,6 +240,9 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
   }
   enc.stdin.end();
   const code = await encDone;
+  if (encSpawnError) {
+    throw encoderFailed();
+  }
   if (code !== 0) {
     throw new Error(`ffmpeg encoder failed (${code}): ${encErr.trim().split('\n').slice(-5).join(' | ')}`);
   }
@@ -260,9 +281,13 @@ async function checkTransitions(dir: string, a: string, b: string): Promise<void
     const pixels = renderer.readPixelsSync();
     checkContext(gl, 14);
     const out = path.join(dir, `${name}.png`);
-    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '480x270', '-i', '-', '-vf', 'vflip', '-frames:v', '1', out], {
+    const r = spawnSync(resolveTool('ffmpeg'), ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '480x270', '-i', '-', '-vf', 'vflip', '-frames:v', '1', out], {
       input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+      windowsHide: true,
     });
+    if (r.error) {
+      throw new Error(encoderStartFailed(r.error));
+    }
     if (r.status !== 0) {
       throw new Error(String(r.stderr));
     }
@@ -290,6 +315,10 @@ async function main(): Promise<void> {
   const plan = JSON.parse(readFileSync(planPath, 'utf8')) as RenderPlan;
   if (plan.version !== 1) {
     throw new Error(`Unsupported plan version ${plan.version}`);
+  }
+  // The map labels the film burns in follow its language (the preview follows the app's, which is the same one).
+  if (plan.locale === 'en' || plan.locale === 'es') {
+    setRendererLocale(plan.locale);
   }
   const framesArg = arg('frames');
   if (framesArg) {

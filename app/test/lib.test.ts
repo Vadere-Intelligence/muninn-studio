@@ -25,6 +25,9 @@ describe('format', () => {
   it('builds readable names', () => {
     expect(baseName('/a/b/c.mp3')).toBe('c.mp3');
     expect(songTitle('/music/Mi_viaje - 2.mp3')).toBe('Mi viaje - 2');
+    // Windows paths (review #5): the name, not the whole path.
+    expect(baseName('C:\\Users\\Ana\\Music\\song one.mp3')).toBe('song one.mp3');
+    expect(songTitle('C:\\Users\\Ana\\Music\\Mi_viaje.mp3')).toBe('Mi viaje');
     expect(plural(1, 'foto', 'fotos')).toBe('1 foto');
     expect(plural(3, 'foto', 'fotos')).toBe('3 fotos');
   });
@@ -50,5 +53,19 @@ describe('rpc helpers', () => {
     expect(isCancelled(new Error("Error invoking remote method 'rpc:call': Error: Cancelled."))).toBe(false);
     expect(isCancelled(new Error('boom'))).toBe(false);
     expect(errorMessage(new Error("Error invoking remote method 'rpc:call': Error: The folder does not exist"))).toBe('The folder does not exist');
+  });
+});
+
+describe('shortcut texts name the key of the keyboard (review #17)', () => {
+  it('says ⌘ on macOS and Ctrl elsewhere, in both languages', async () => {
+    const { modKey, setLocale, t } = await import('../src/lib/i18n');
+    expect(modKey(true)).toBe('⌘');
+    expect(modKey(false)).toBe('Ctrl');
+    setLocale('en');
+    expect(t('editor.shortcuts.undoKeys')).toBe(`${modKey()} + Z`);
+    expect(t('editor.toast.nothingCopiedHint')).toContain(`${modKey()}+C`);
+    setLocale('es');
+    expect(t('editor.shortcuts.redoKeys')).toBe(`${modKey()} + Mayús + Z`);
+    expect(t('timeline.zoomHint')).not.toContain('{mod}');
   });
 });

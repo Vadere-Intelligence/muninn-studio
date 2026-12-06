@@ -312,9 +312,11 @@ function buildLabels() {
     if (typeof lon !== 'number' || typeof lat !== 'number') {
       continue;
     }
+    // Both languages: the map labels follow the language of the film.
     const name = p.NAME_ES || p.NAME;
+    const en = p.NAME_EN || p.NAME;
     const rank = typeof p.LABELRANK === 'number' ? p.LABELRANK : 5;
-    countries.push({ name, lon: Math.round(lon * 100) / 100, lat: Math.round(lat * 100) / 100, rank });
+    countries.push({ name, en, lon: Math.round(lon * 100) / 100, lat: Math.round(lat * 100) / 100, rank });
   }
   const cities = [];
   for (const line of readFileSync(GEONAMES, 'utf8').split('\n')) {

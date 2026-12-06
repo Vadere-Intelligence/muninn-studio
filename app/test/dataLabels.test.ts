@@ -93,10 +93,19 @@ describe('names of things defined by id', () => {
     expect(dataLabel('effect', 'oil', 'Óleo')).toBe('Óleo');
   });
 
+  it('translates every collage group heading (review #16)', () => {
+    setLocale('en');
+    for (const group of new Set(COLLAGE_TEMPLATES.map((t) => t.group))) {
+      expect(Object.keys(en)).toContain(`data.collageGroup.${group}`);
+    }
+    expect(dataLabel('collageGroup', 'Dos fotos', 'Dos fotos')).toBe('Two photos');
+    setLocale('es');
+  });
+
   it('hands the language to the renderer', () => {
     setLocale('en');
     expect(rendererLocale()).toBe('en');
-    expect(checkShaderSource('void main() { for (int i = 0; i < n; i++) {} }').problems).toEqual(['«for» loops need a fixed limit.']);
+    expect(checkShaderSource('void main() { for (int i = 0; i < n; i++) {} }').problems).toEqual(['‘for’ loops need a fixed limit.']);
     setLocale('es');
     expect(rendererLocale()).toBe('es');
     expect(checkShaderSource('void main() { for (int i = 0; i < n; i++) {} }').problems).toEqual(['Los bucles «for» necesitan un límite fijo.']);

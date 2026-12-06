@@ -117,7 +117,7 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
     <Shell title={tr('overlay.collage.makeTitle')} subtitle={clipIds.length > 1 ? tr('overlay.collage.withChosen', { count: clipIds.length }) : tr('overlay.collage.withThis')} onClose={onClose}>
       {photos.length === 0 ? <p className="text-sm text-muted-foreground">{tr('overlay.collage.needPhotos')}</p> : null}
       {groups.map((group) => (
-        <Section key={group} title={dataLabel('collage', `group.${group}`, group)}>
+        <Section key={group} title={dataLabel('collageGroup', group, group)}>
           <div className="grid grid-cols-2 gap-2">
             {COLLAGE_TEMPLATES.filter((t) => t.group === group).map((t) => {
               const used = pool(clips, clipIds, t.count).map((c) => preview.thumbnails[c.id] ?? null);

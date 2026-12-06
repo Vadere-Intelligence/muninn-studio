@@ -1,6 +1,7 @@
 import { FrameRenderer, describeFrame, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
+import { frameAtTime } from './frames';
 
 export interface PlayerStats {
   /** Frames drawn per second of wall-clock while playing (target: the film's frame rate). */
@@ -489,7 +490,7 @@ export class Player {
         this.pause();
       }
     }
-    const frame = Math.min(this.totalFrames - 1, Math.max(0, Math.floor(this.time * this.fps)));
+    const frame = frameAtTime(this.time, this.fps, this.totalFrames);
     if ((frame !== this.lastFrame || this.forced) && !this.rendering && !this.lost) {
       this.forced = false;
       if (this.playing && this.lastFrame >= 0 && frame > this.lastFrame + 1) {

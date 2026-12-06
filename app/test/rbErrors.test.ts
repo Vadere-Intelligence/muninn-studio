@@ -36,8 +36,9 @@ describe('proposed file names', () => {
   it('cleans separators, dots and reserved names', () => {
     expect(safeFileName('../../etc/passwd')).toBe('etc passwd');
     expect(safeFileName('Viaje: Roma/Nápoles?')).toBe('Viaje Roma Nápoles');
-    expect(safeFileName('CON')).toBe('CON película');
-    expect(safeFileName('   ')).toBe('Mi película');
+    expect(safeFileName('CON')).toBe('CON_');
+    expect(safeFileName('   ')).toBe('Muninn');
+    expect(safeFileName('   ', 'My film')).toBe('My film');
   });
 
   it('shortens long titles without cutting a letter or an emoji', () => {

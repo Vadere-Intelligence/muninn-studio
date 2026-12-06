@@ -1,7 +1,8 @@
 // Draws one frame of the animated travel map with Canvas 2D from the bundled offline data (Natural Earth + GeoNames).
 // A pure function of (spec, progress, size): the preview, the export and the storyboard thumbnail all call it.
 import type { MapSpec, MapStyle, PlanMiniMap } from '../plan.js';
-import type { GeoData, PolyLine } from './geoData.js';
+import { countryName, type GeoData, type PolyLine } from './geoData.js';
+import { rendererLocale } from '../locale.js';
 import type { TileSet } from './tiles.js';
 import { buildLegs, buildTimeline, cameraAt, legSamples, markerAt, project, worldToScreen, type Camera, type Leg, type World } from './mapRoute.js';
 import { drawVehicle, vehicleColors } from './vehicles.js';
@@ -256,6 +257,7 @@ function drawContextLabels(ctx: Ctx2D, geo: GeoData, v: MapView, pal: MapPalette
     (ctx as unknown as { letterSpacing: string }).letterSpacing = `${(size * 0.18).toFixed(1)}px`;
     ctx.fillStyle = pal.countryLabel;
     const limit = v.lonSpan > 60 ? 30 : 14;
+    const locale = rendererLocale();
     let drawn = 0;
     for (const c of [...geo.countries].sort((a, b) => a.rank - b.rank)) {
       if (drawn >= limit) {
@@ -265,7 +267,7 @@ function drawContextLabels(ctx: Ctx2D, geo: GeoData, v: MapView, pal: MapPalette
       if (p.x < w * 0.06 || p.x > w * 0.94 || p.y < h * 0.06 || p.y > h * 0.94) {
         continue;
       }
-      const text = c.name.toLocaleUpperCase('es');
+      const text = countryName(c, locale).toLocaleUpperCase(locale);
       const tw = ctx.measureText(text).width;
       const box = { x: p.x - tw / 2, y: p.y - size, w: tw, h: size * 2 };
       if (overlaps(box, taken)) {
