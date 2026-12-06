@@ -59,7 +59,7 @@ public sealed partial class LibraryStore
         var items = new List<MemoryItem>();
         using (var cmd = c.CreateCommand())
         {
-            cmd.CommandText = "SELECT id, path, kind, COALESCE(taken_at, mtime), lat, lon, place, country, rating, aesthetic, motion FROM items WHERE missing=0";
+            cmd.CommandText = "SELECT id, path, kind, COALESCE(taken_adj, taken_at, mtime), lat, lon, place, country, rating, aesthetic, motion FROM items WHERE missing=0";
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -110,7 +110,8 @@ public sealed partial class LibraryStore
             SELECT (SELECT COUNT(*) FROM items WHERE missing=0), (SELECT COALESCE(MAX(id), 0) FROM items), (SELECT COALESCE(SUM(ai + meta), 0) FROM items WHERE missing=0),
                    (SELECT COUNT(*) FROM items WHERE missing=0 AND aesthetic IS NOT NULL), (SELECT COALESCE(SUM(rating), 0) FROM items WHERE missing=0),
                    (SELECT COUNT(*) FROM faces), (SELECT COUNT(*) FROM people WHERE hidden=0 AND name IS NOT NULL), (SELECT COALESCE(SUM(LENGTH(name)), 0) FROM people),
-                   (SELECT COUNT(*) FROM item_tags), (SELECT COUNT(*) FROM memory_dismissed)
+                   (SELECT COUNT(*) FROM item_tags), (SELECT COUNT(*) FROM memory_dismissed),
+                   (SELECT COUNT(*) + COALESCE(SUM(offset_seconds + from_ts), 0) FROM device_clock)
             """;
         using var r = cmd.ExecuteReader();
         r.Read();

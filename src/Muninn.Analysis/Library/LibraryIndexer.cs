@@ -83,6 +83,7 @@ public sealed class LibraryIndexer : IDisposable
         Muninn.Core.Library.TakeoutSidecar? sidecar = null;
         var fromTakeout = 0;
         var motion = false;
+        Muninn.Core.Media.DeviceId? device = null;
         try
         {
             if (item.Kind == "video")
@@ -96,6 +97,7 @@ public sealed class LibraryIndexer : IDisposable
                 lat = v.Gps?.Lat;
                 lon = v.Gps?.Lon;
                 sidecar = v.Takeout;
+                device = v.Device;
                 fromTakeout = (source == TakenAtSources.Takeout ? 1 : 0) | (sidecar is { HasPlace: true } && lat == sidecar.Lat && lon == sidecar.Lon ? 2 : 0);
             }
             else
@@ -106,6 +108,7 @@ public sealed class LibraryIndexer : IDisposable
                 lat = m.Gps?.Lat;
                 lon = m.Gps?.Lon;
                 sidecar = m.Takeout;
+                device = m.Device;
                 fromTakeout = (source == TakenAtSources.Takeout ? 1 : 0) | (sidecar is { HasPlace: true } && lat == sidecar.Lat && lon == sidecar.Lon ? 2 : 0);
                 (width, height) = ImageSize(item.Path);
                 motion = Muninn.Core.Media.MotionPhotos.LooksLikeMotionPhoto(item.Path);
@@ -128,7 +131,7 @@ public sealed class LibraryIndexer : IDisposable
         return new LibraryStore.Metadata(
             item.Id, taken, source, width, height, duration, lat, lon, place, country,
             sidecar is null ? null : new LibraryStore.Takeout(fromTakeout, sidecar.Description, sidecar.Favourite, sidecar.People),
-            motion);
+            motion, (device ?? Muninn.Core.Media.DeviceIdentity.FromFolder(item.Path)).Key, (device ?? Muninn.Core.Media.DeviceIdentity.FromFolder(item.Path)).Name);
     }
 
     private static (int W, int H) ImageSize(string path)

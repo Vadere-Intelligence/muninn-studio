@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Brand } from '@/components/Brand';
 import { MemoriesHeader, MemoryRow } from '@/components/MemoryCards';
+import { DevicesDialog } from '@/components/library/DevicesDialog';
+import { DevicesNotice } from '@/components/library/DevicesNotice';
 import { Stars } from '@/components/library/bits';
 import { DetailPanel } from '@/components/library/DetailPanel';
 import { PhotoGrid } from '@/components/library/PhotoGrid';
@@ -34,6 +36,7 @@ import {
   type LibStatus,
   type SelectionState,
 } from '@/lib/library';
+import { useDevices, type DevicesScope } from '@/lib/devices';
 import { createFilm as stageMemory, useMemories, type Memory } from '@/lib/memories';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import { useThemes } from '@/lib/themes';
@@ -74,6 +77,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   const memories = useMemories(tick);
   const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
   const [memoriesFolded, setMemoriesFolded] = useState<boolean>(() => readFolded());
+  const [devicesOpen, setDevicesOpen] = useState(false);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
@@ -142,6 +146,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   const selectedSet = useMemo(() => new Set(selection.ids), [selection.ids]);
   const selectedRows = useMemo(() => items.filter((i) => selectedSet.has(i.id)), [items, selectedSet]);
   const album = facets.albums.find((a) => a.id === filter.albumId) ?? null;
+
+  // photos of several phones: asked about what is selected, or else about what a filter or an album narrowed the library to (never the whole library)
+  const narrowed = album !== null || activeFilterCount(filter) > 0;
+  const devicesScope = useMemo<DevicesScope | null>(() => (selection.ids.length > 0 ? { ids: selection.ids } : narrowed ? { filter: request } : null), [selection.ids, narrowed, requestKey]);
+  const devices = useDevices(devicesScope, tick);
 
   // the detail of a single selected photo
   const singleId = selectedRows.length === 1 ? selectedRows[0]!.id : null;
@@ -234,7 +243,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     setCreating(true);
     try {
       const name = album?.name ?? t('library.selectionName', { date: f.date(Date.now()).replace(/\//g, '-') });
-      const r = await rpc<{ folder: string; count: number }>('library.stage', { ids, name }).promise;
+      const r = await rpc<{ folder: string; count: number; devices?: number; aligned?: boolean }>('library.stage', { ids, name }).promise;
+      if (r.aligned) {
+        toast(t('devices.auto'), { description: t('devices.auto.hint') });
+        devices.reload();
+      }
       onNewFilm(r.folder, r.count);
     } catch (e) {
       fail(t('library.error.stage'))(e);
@@ -248,6 +261,9 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
       setMemoryBusy(m.key);
       try {
         const r = await stageMemory(m.key);
+        if (r.aligned) {
+          toast(t('devices.auto'), { description: t('devices.auto.hint') });
+        }
         onNewFilm(r.folder, r.count, r.theme);
       } catch (e) {
         fail(t('memories.error.create'))(e);
@@ -414,6 +430,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
                 {result && result.understood.length > 0 ? <span>{t('library.results.understood', { parts: result.understood.join(' · ') })}</span> : null}
                 {result && !result.textModel && result.english ? <span>{t('library.results.noTextModel', { text: filter.text ?? '' })}</span> : null}
                 {result && result.unindexed > 0 ? <span>{t('library.results.unindexed', { photos: t('common.photos', { count: result.unindexed }) })}</span> : null}
+                {devices.list?.multi ? <DevicesNotice devices={devices.list.devices} onOpen={() => setDevicesOpen(true)} /> : null}
                 {filterCount > 0 ? (
                   <Button variant="ghost" className="h-8 px-2" onClick={clearFilters}>
                     <X /> {t('library.filter.clear')}
@@ -466,6 +483,18 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
           />
         ) : null}
       </div>
+      {devicesScope && devices.list?.multi ? (
+        <DevicesDialog
+          open={devicesOpen}
+          onOpenChange={setDevicesOpen}
+          scope={devicesScope}
+          summaries={devices.list.devices}
+          onChanged={() => {
+            devices.reload();
+            refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

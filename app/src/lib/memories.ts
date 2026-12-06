@@ -38,6 +38,9 @@ export interface MemoryFilm {
   videos: number;
   name: string;
   theme: string;
+  /** How many devices took the photos and whether their hours were lined up just now (see `devices.*`). */
+  devices?: number;
+  aligned?: boolean;
 }
 
 /** What `onNewFilm` hands the Start screen: the staged folder and the theme to preselect. */

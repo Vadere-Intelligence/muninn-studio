@@ -27,6 +27,12 @@ public sealed class AnalysisOptions
     public double FaceClusterSimilarity { get; set; } = 0.45;
 
     public DuplicateGrouper.Thresholds Duplicates { get; set; } = new();
+
+    /// <summary>
+    /// The clocks of the devices of the film (several phones): capture times are put right before the chapters and the duplicate check look at them, and a same-moment
+    /// group of two devices is named for it. Null (or empty) for a film from one device.
+    /// </summary>
+    public Muninn.Core.Media.DeviceClockSet? DeviceClocks { get; set; }
 }
 
 /// <summary>Progress of <see cref="LibraryAnalyzer.Analyze"/>: stage id (hashing, photos, people, duplicates, videos, places), items done, items in the stage, and the file being worked on.</summary>
@@ -256,6 +262,9 @@ public sealed class LibraryAnalyzer : IDisposable
 
         Lap("people");
 
+        // 4b. several devices: their times put right (the files keep theirs), so the same moment on two phones is the same moment here
+        var deviceOf = ApplyDeviceClocks(doc.Photos);
+
         // 5. duplicates
         Progress?.Invoke(new AnalysisProgress("duplicates", 0, 1, null));
         var dupItems = doc.Photos.Select(p => new DupItem(p.Id, rawById[p.Id].PHash, rawById[p.Id].DHash, rawById[p.Id].Embedding, DupTime(p.TakenAt, p.TakenAtSource))).ToList();
@@ -267,6 +276,7 @@ public sealed class LibraryAnalyzer : IDisposable
             var members = g.Members.Select(i => doc.Photos[i]).ToList();
             var best = members.OrderByDescending(Selection.GroupScore).ThenByDescending(m => m.Quality).First();
             var gid = $"g{gi++}";
+            var kind = g.Kind == "burst" && members.Select(m => deviceOf.GetValueOrDefault(m.Id)).Where(d => d is not null).Distinct().Count() > 1 ? Muninn.Core.Directing.ExcludedReasons.BurstOtherDevice : g.Kind;
             foreach (var m in members)
             {
                 m.DuplicateGroupId = gid;
@@ -277,7 +287,7 @@ public sealed class LibraryAnalyzer : IDisposable
             doc.Groups.Add(new GroupDto
             {
                 Id = gid,
-                Kind = g.Kind,
+                Kind = kind,
                 MediaIds = members.Select(m => m.Id).ToList(),
                 BestId = best.Id,
                 Explanation = Selection.Describe(best, others),
@@ -320,6 +330,7 @@ public sealed class LibraryAnalyzer : IDisposable
             });
             doc.Videos.AddRange(results.OfType<VideoEntry>());
             UniqueVideoIds(doc.Videos);
+            ApplyDeviceClocks(doc.Videos);
         }
 
         Lap("videos");
@@ -356,6 +367,47 @@ public sealed class LibraryAnalyzer : IDisposable
         doc.Stats.ElapsedSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2);
         doc.Stats.Device = _factory.DeviceDescription + (_factory.CudaUnavailableReason != null ? $" (CUDA unavailable: {_factory.CudaUnavailableReason})" : string.Empty);
         return doc;
+    }
+
+    /// <summary>
+    /// Puts the capture time of every photo (or video) on the film's clock using the clock of the device that took it. Returns the device of each entry by id;
+    /// empty when the film has no device clocks (the files are then not even opened).
+    /// </summary>
+    private Dictionary<string, string> ApplyDeviceClocks(IEnumerable<PhotoEntry> photos)
+    {
+        return ApplyDeviceClocks(photos.Select(p => (p.Id, p.Path, p.TakenAtSource, (Func<DateTimeOffset?>)(() => p.TakenAt), (Action<DateTimeOffset?>)(t => p.TakenAt = t))));
+    }
+
+    private Dictionary<string, string> ApplyDeviceClocks(IEnumerable<VideoEntry> videos)
+    {
+        return ApplyDeviceClocks(videos.Select(v => (v.Id, v.Path, v.TakenAtSource, (Func<DateTimeOffset?>)(() => v.TakenAt), (Action<DateTimeOffset?>)(t => v.TakenAt = t))));
+    }
+
+    private Dictionary<string, string> ApplyDeviceClocks(IEnumerable<(string Id, string Path, string Source, Func<DateTimeOffset?> Get, Action<DateTimeOffset?> Set)> entries)
+    {
+        var devices = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (_options.DeviceClocks is not { All.Count: > 0 } clocks)
+        {
+            return devices;
+        }
+
+        var list = entries.ToList();
+        var keys = new string[list.Count];
+        System.Threading.Tasks.Parallel.For(0, list.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, _options.Parallelism), CancellationToken = CancellationToken }, i =>
+        {
+            keys[i] = MediaMetadata.ReadDevice(list[i].Path).Key;
+        });
+        for (var i = 0; i < list.Count; i++)
+        {
+            devices[list[i].Id] = keys[i];
+            // a date taken from the file's modification time is not a capture time: it stays as it is
+            if (list[i].Source != TakenAtSources.Mtime)
+            {
+                list[i].Set(clocks.Correct(keys[i], list[i].Get()));
+            }
+        }
+
+        return devices;
     }
 
     /// <summary>
