@@ -495,8 +495,9 @@ public sealed class MapStyle : CoverStyle
         c.Canvas.Restore();
         CoverPainter.Fill(c.Canvas, new SKRect(c.Outer.Left, bandTop - (0.4f * u), c.Outer.Right, bandTop + (0.4f * u)), c.Accent);
 
-        // A soft shade of the background over the top, so the lettering never fights the coast line.
-        CoverPainter.Fade(c.Canvas, new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, textBottom + (2 * u)), c.Bg, 0.9f, 0);
+        // The background shades the map under the lettering (almost solid down to the subtitle, then a soft edge), so the title never fights the coast line.
+        CoverPainter.Fill(c.Canvas, new SKRect(c.Outer.Left, c.Outer.Top, c.Outer.Right, textBottom - (1 * u)), c.Bg.WithAlpha(230));
+        CoverPainter.Fade(c.Canvas, new SKRect(c.Outer.Left, textBottom - (1 * u), c.Outer.Right, textBottom + (4 * u)), c.Bg, 0.9f, 0);
         CoverText.Draw(c.Canvas, title, face, c.Ink, x, top, w, c.Round ? TextAlign.Center : TextAlign.Left);
         if (hasSub)
         {
