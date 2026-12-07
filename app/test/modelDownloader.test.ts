@@ -140,9 +140,9 @@ describe('model downloader', () => {
     await expect(downloadPacks({ dir, ids: ['a'], packs: packs() })).rejects.toMatchObject({ code: 'unsafe-url' });
   });
 
-  it('ignores unknown ids and packs without a download', async () => {
+  it('ignores unknown ids', async () => {
     expect(await run(['nope'])).toEqual([]);
-    expect(resolvePacks(['upscale', 'nope'])).toEqual([]);
+    expect(resolvePacks(['nope'])).toEqual([]);
   });
 });
 
@@ -171,11 +171,27 @@ describe('bundled manifest', () => {
     expect(MODEL_PACKS.find((p) => p.id === 'erase-hq')?.download).toBe('separate');
   });
 
-  it('offers no download for the models Muninn exports itself', () => {
+  it('hosts the models Muninn exports itself as assets of the models-1 release, free and pinned by SHA-256', () => {
     for (const id of ['photos', 'beats', 'upscale', 'restore', 'colorize', 'style']) {
       const pack = MODEL_PACKS.find((p) => p.id === id);
-      expect(pack?.download).toBe('none');
-      expect(pack?.files.every((f) => f.url === null)).toBe(true);
+      expect(pack?.download).toBe('free');
+      expect(freePackIds()).toContain(id);
+      for (const f of pack?.files ?? []) {
+        expect(f.url).toBe(`https://github.com/Vadere-Intelligence/muninn-studio/releases/download/models-1/${f.path}`);
+        expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(f.size).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('gives every downloadable file https, a SHA-256 and a size', () => {
+    for (const pack of MODEL_PACKS) {
+      expect(pack.download).not.toBe('none');
+      for (const f of pack.files) {
+        expect(f.url?.startsWith('https://')).toBe(true);
+        expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(Number.isInteger(f.size) && f.size > 0).toBe(true);
+      }
     }
   });
 });

@@ -1,10 +1,12 @@
 // The AI models Muninn can fetch for itself. This list is bundled with the app and is the only thing the downloader ever fetches:
-// the page only sends pack ids. Every URL points to an immutable revision (a commit), every file has its SHA-256 and size, so a
-// moved branch or a changed file can never put something else on the user's disk. The server looks for the files by these paths in the
-// models folder (src/Muninn.Analysis/Runtime/ModelFeatures.cs lists the same files by feature).
+// the page only sends pack ids. Every URL points to an immutable revision (a commit) or to an asset of the `models-1` release of this
+// repository (the models Muninn exports itself, see tools/export-models/MODELS.md). A release asset is not a commit and could be replaced,
+// but every file has its SHA-256 and size, so a moved branch or a changed or replaced file can never put something else on the user's
+// disk. The server looks for the files by these paths in the models folder (src/Muninn.Analysis/Runtime/ModelFeatures.cs lists the same
+// files by feature).
 //
-// A pack with `download: 'none'` has no public direct download yet: Muninn exports those models itself (tools/export-models/MODELS.md) and
-// nothing hosts them. Their files are listed so the app can say what is missing; they have no URL.
+// A pack with `download: 'none'` would have no public direct download: its files are listed so the app can say what is missing and they
+// have no URL. No pack uses it today.
 
 export interface ModelFile {
   /** Path inside the models folder, with `/` (never absolute, never `..`). */
@@ -37,9 +39,8 @@ const LAMA = 'https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79
 const SAM2 = 'https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/071f58077599431edd0e5d2ac52ecca4c78f1cab';
 const FLORENCE = 'https://huggingface.co/onnx-community/Florence-2-base/resolve/d59e079711c57174f29265539fb4cc9f0f335916';
 const HTDEMUCS = 'https://huggingface.co/smank/htdemucs-onnx/resolve/fb1fd25aa6260c253d86bbb4aa26b73aebc79f10';
+const MUNINN_MODELS = 'https://github.com/Vadere-Intelligence/muninn-studio/releases/download/models-1';
 const SD15 = 'https://huggingface.co/RanaLLC/stable-diffusion-v1-5-inpainting-onnx-fp16/resolve/a612b433500340de363966b9305a204e734822f6';
-
-const none = (path: string, sha256: string | null, size: number): ModelFile => ({ path, url: null, sha256, size });
 
 export const MODEL_PACKS: readonly ModelPack[] = [
   {
@@ -119,55 +120,55 @@ export const MODEL_PACKS: readonly ModelPack[] = [
       { path: 'sd15-inpaint/vae_decoder/model.onnx', url: `${SD15}/vae_decoder/model.onnx`, sha256: 'ce0ffca3fcfd0a2729a88d8d90dabf35c66d237404997e0461d52e46ac7a91bc', size: 99093889 },
     ],
   },
-  // Exported by us, hosted nowhere yet (sizes are the rounded ones of MODELS.md).
+  // Exported by us (tools/export-models) and hosted as assets of the `models-1` release of this repository.
   {
     id: 'photos',
     licence: 'MIT (OpenAI CLIP), Apache-2.0 (LAION aesthetic predictor)',
-    download: 'none',
+    download: 'free',
     files: [
-      none('clip_vit_l14_image.onnx', 'ea16a909fadd4ebd2b8d9d87ad9e4e488f6c473e03e1c4ed5fcca4e4824e2dd1', 1_200_000_000),
-      none('aesthetic_l14.onnx', '2c9bd62ba21890d1c34437b89eb08657d46732ecc6b136cb1d765538d131ccd7', 3_700_000),
-      none('clip_tags.json', null, 200_000),
+      { path: 'clip_vit_l14_image.onnx', url: `${MUNINN_MODELS}/clip_vit_l14_image.onnx`, sha256: 'ea16a909fadd4ebd2b8d9d87ad9e4e488f6c473e03e1c4ed5fcca4e4824e2dd1', size: 1216201115 },
+      { path: 'aesthetic_l14.onnx', url: `${MUNINN_MODELS}/aesthetic_l14.onnx`, sha256: '2c9bd62ba21890d1c34437b89eb08657d46732ecc6b136cb1d765538d131ccd7', size: 3713389 },
+      { path: 'clip_tags.json', url: `${MUNINN_MODELS}/clip_tags.json`, sha256: '1c1b029e891fd7558c9674134ff6b41e96d96f654d6c644e86644fd18db48bfb', size: 225971 },
     ],
   },
   {
     id: 'beats',
     licence: 'MIT (Beat This)',
-    download: 'none',
+    download: 'free',
     files: [
-      none('beat_this.onnx', '82f2ca7d8c390d5841920b5b102cba0d752478c004a5873931a55e59b645d03c', 83_000_000),
-      none('beat_this_melfb_513x128.f32', '399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03', 260_000),
+      { path: 'beat_this.onnx', url: `${MUNINN_MODELS}/beat_this.onnx`, sha256: '82f2ca7d8c390d5841920b5b102cba0d752478c004a5873931a55e59b645d03c', size: 83106022 },
+      { path: 'beat_this_melfb_513x128.f32', url: `${MUNINN_MODELS}/beat_this_melfb_513x128.f32`, sha256: '399f3f8df8c2e16f80c5f932b65de69033733f9c74d176a8b64143c6e3657b03', size: 262656 },
     ],
   },
   {
     id: 'upscale',
     licence: 'BSD-3-Clause (Real-ESRGAN)',
-    download: 'none',
-    files: [none('realesrgan_x4v3.onnx', 'c7093bae91097cd424f041a45e3cf8ffcdf0cf9a590f528bb0212f05322af91b', 4_900_000)],
+    download: 'free',
+    files: [{ path: 'realesrgan_x4v3.onnx', url: `${MUNINN_MODELS}/realesrgan_x4v3.onnx`, sha256: 'c7093bae91097cd424f041a45e3cf8ffcdf0cf9a590f528bb0212f05322af91b', size: 4866398 }],
   },
   {
     id: 'restore',
     licence: 'Apache-2.0 (GFPGAN)',
-    download: 'none',
+    download: 'free',
     requires: ['faces'],
-    files: [none('gfpgan_v14.onnx', '8fa71ac5ca7d494467594d6637d3c6588b46ca9ccf4c0c2e5bdff9c182bf5643', 325_000_000)],
+    files: [{ path: 'gfpgan_v14.onnx', url: `${MUNINN_MODELS}/gfpgan_v14.onnx`, sha256: '8fa71ac5ca7d494467594d6637d3c6588b46ca9ccf4c0c2e5bdff9c182bf5643', size: 340351418 }],
   },
   {
     id: 'colorize',
     licence: 'Apache-2.0 (DDColor)',
-    download: 'none',
-    files: [none('ddcolor_tiny.onnx', '34bbb199bb50408e3e6e5166438835648031630ffd707009bdba3870d65e52a7', 258_000_000)],
+    download: 'free',
+    files: [{ path: 'ddcolor_tiny.onnx', url: `${MUNINN_MODELS}/ddcolor_tiny.onnx`, sha256: '34bbb199bb50408e3e6e5166438835648031630ffd707009bdba3870d65e52a7', size: 270255122 }],
   },
   {
     id: 'style',
     licence: 'BSD-3-Clause (ONNX model zoo, fast neural style)',
-    download: 'none',
+    download: 'free',
     files: [
-      none('style_mosaic.onnx', '4b5329c9997d31b46841ae289955fd4e0d4252c6c1a282a1012e7d94f021ef1f', 6_700_000),
-      none('style_candy.onnx', '331a88f9548489d8ee9545475bf4a14e8544f15b8e370f563385af7b4659983e', 6_700_000),
-      none('style_udnie.onnx', '9cb8bd30dbfd626838df451fcff90d6e05b07698b6dea2af28bc945c88130993', 6_700_000),
-      none('style_rain_princess.onnx', 'd07c692a1ed8939cf81cc5a05a5a6b6b1aae43d4a9e0ce20a947cfc0b1975fe8', 6_700_000),
-      none('style_pointilism.onnx', 'e21cc29c396205cef58866ca95169a09c11abf52a8d04a4fa6b688078e4feec4', 6_700_000),
+      { path: 'style_mosaic.onnx', url: `${MUNINN_MODELS}/style_mosaic.onnx`, sha256: '4b5329c9997d31b46841ae289955fd4e0d4252c6c1a282a1012e7d94f021ef1f', size: 6725750 },
+      { path: 'style_candy.onnx', url: `${MUNINN_MODELS}/style_candy.onnx`, sha256: '331a88f9548489d8ee9545475bf4a14e8544f15b8e370f563385af7b4659983e', size: 6725750 },
+      { path: 'style_udnie.onnx', url: `${MUNINN_MODELS}/style_udnie.onnx`, sha256: '9cb8bd30dbfd626838df451fcff90d6e05b07698b6dea2af28bc945c88130993', size: 6725750 },
+      { path: 'style_rain_princess.onnx', url: `${MUNINN_MODELS}/style_rain_princess.onnx`, sha256: 'd07c692a1ed8939cf81cc5a05a5a6b6b1aae43d4a9e0ce20a947cfc0b1975fe8', size: 6725750 },
+      { path: 'style_pointilism.onnx', url: `${MUNINN_MODELS}/style_pointilism.onnx`, sha256: 'e21cc29c396205cef58866ca95169a09c11abf52a8d04a4fa6b688078e4feec4', size: 6725750 },
     ],
   },
 ];
@@ -250,8 +251,8 @@ export function manifestProblems(packs: readonly ModelPack[] = MODEL_PACKS, opti
       const url = safeUrl(file.url);
       if (!url || (url.protocol !== 'https:' && !(options.allowHttp && url.protocol === 'http:'))) {
         problems.push(`${where}: URL is not https`);
-      } else if (url.protocol === 'https:' && !/\/(resolve|raw)\/[0-9a-f]{40}\//.test(url.pathname)) {
-        problems.push(`${where}: URL is not pinned to a commit`);
+      } else if (url.protocol === 'https:' && !/\/(resolve|raw)\/[0-9a-f]{40}\//.test(url.pathname) && !file.url.startsWith(`${MUNINN_MODELS}/`)) {
+        problems.push(`${where}: URL is not pinned to a commit or to the models release`);
       }
     }
   }
