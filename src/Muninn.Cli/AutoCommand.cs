@@ -55,10 +55,11 @@ public static class AutoCommand
         map.AcceptOnlyFromAmong("auto", "off");
         var motionPhotos = new Option<string>("--motion-photos") { Description = "What to do with motion photos (Samsung, Google, iPhone Live Photos): still (default: the photo, as always) | motion (the short clip plays) | motion-still (the clip, then the photo). Only clips that really move get the mode; the rest stay photos.", DefaultValueFactory = _ => MotionModes.Still };
         motionPhotos.AcceptOnlyFromAmong(MotionModes.All);
+        var noPair = new Option<bool>("--no-pair-portraits") { Description = "Do not put two portrait photos that belong together in one scene (on by default for landscape canvases)." };
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos, noPair })
         {
             cmd.Options.Add(o);
         }
@@ -213,6 +214,7 @@ public static class AutoCommand
                 IntroPlace = parse.GetValue(introPlace),
                 IntroDate = parse.GetValue(introDate),
                 MotionPhotos = motionMode == MotionModes.Still ? null : motionMode,
+                PairPortraits = parse.GetValue(noPair) ? false : null,
             };
             var result2 = Director.Generate(items, songs, options, previous);
             result2 = ApplyAutoText(result2, songs, parse.GetValue(chapterCaptions), parse.GetValue(credits), parse.GetValue(map));

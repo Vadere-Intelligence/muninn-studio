@@ -301,10 +301,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const lastGlow = useRef(0);
   const lastTick = useRef(0);
   const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
+  const pairedBefore = useRef(new Map<string, boolean>());
   for (const c of film.tracks.visual) {
-    if (!autoKenBurns.current.has(c.id)) {
+    // joining a scene with the next one or splitting a diptych frames the photo again (for half a frame or the whole one): that is its new automatic move
+    if (!autoKenBurns.current.has(c.id) || pairedBefore.current.get(c.id) !== !!c.pair) {
       autoKenBurns.current.set(c.id, c.kenBurns ?? null);
     }
+    pairedBefore.current.set(c.id, !!c.pair);
     // the right photo of a diptych is framed like a scene of its own
     if (c.pair && !autoKenBurns.current.has(companionId(c.id))) {
       autoKenBurns.current.set(companionId(c.id), c.pair.kenBurns ?? null);

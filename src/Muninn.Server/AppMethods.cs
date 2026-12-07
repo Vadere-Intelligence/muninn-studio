@@ -31,6 +31,9 @@ public sealed record NewProjectParams
 
     /// <summary>What the film does with motion photos: <c>still</c> (default), <c>motion</c> or <c>motion-still</c>.</summary>
     public string? MotionPhotos { get; init; }
+
+    /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = every portrait photo on its own.</summary>
+    public bool? PairPortraits { get; init; }
 }
 
 public sealed record PathParams(string Path);
@@ -256,6 +259,7 @@ public sealed partial class AppMethods
             Aspect = p.Aspect,
             UseAi = p.UseAi,
             MotionPhotos = MotionModes.Normalize(p.MotionPhotos),
+            PairPortraits = p.PairPortraits,
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };
