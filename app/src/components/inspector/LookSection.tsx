@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { LookEditor, type FaceInfo } from '@/components/inspector/LookEditor';
 import type { ColorInfo } from '@/components/inspector/ColorizePanel';
 import type { RestorePair } from '@/components/inspector/RestorePanel';
+import { sceneClips } from '@/lib/pair';
 import { applyLookChange, patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
 import { friendlyError } from '@/lib/errors';
@@ -60,7 +61,8 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
   const [faces, setFaces] = useState<{ source: string; info: FaceInfo } | null>(null);
   const [color, setColor] = useState<{ source: string; info: ColorInfo } | null>(null);
-  const clips = film?.tracks.visual ?? [];
+  // the right photo of a diptych is listed as a scene of its own, so its look is edited like any photo's
+  const clips = film ? sceneClips(film) : [];
   const targets = ids ? clips.filter((c) => ids.includes(c.id) && (c.kind === 'photo' || c.kind === 'video')) : [];
   const video = targets.length > 0 && targets.every((c) => c.kind === 'video');
   const photos = clips.filter((c) => c.kind === 'photo');

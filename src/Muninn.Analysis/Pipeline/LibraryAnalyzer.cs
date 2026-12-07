@@ -241,6 +241,7 @@ public sealed class LibraryAnalyzer : IDisposable
                 Aesthetic = r.Aesthetic,
                 Quality = Selection.Composite(r.Sharpness, r.Aesthetic, r.ExposureScore, r.Noise),
                 Tags = tagger?.Classify(r.Embedding) ?? new List<TagScore>(),
+                Embedding = r.Embedding,
                 FocusRegion = r.Focus,
                 Faces = r.Faces.Select(fc => new FaceDto
                 {

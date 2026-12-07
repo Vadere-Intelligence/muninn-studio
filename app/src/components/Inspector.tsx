@@ -20,6 +20,7 @@ import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSet
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { MOTION_LABEL, MotionSection } from '@/components/inspector/MotionSection';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
+import { PairIcon, PairSection, type PairSide } from '@/components/inspector/PairSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
 import { applyTransitionToAll } from '@/lib/bulk';
 import { BulkSections } from '@/components/inspector/BulkSections';
@@ -40,12 +41,14 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
+import { friendlyError } from '@/lib/errors';
 import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import { isMotionPhoto, setFilmMotionMode } from '@/lib/motion';
+import { applyPairs, canvasAllowsPairs, companionClip, pairsOn } from '@/lib/pair';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
@@ -93,6 +96,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   const first = clips.find((c) => c.id === ids[0]);
   const info = useMediaInfo(first?.kind === 'video' && ids.length === 1 ? first.source : null);
   const [picked, setPicked] = useState<{ id: string; mode: 'manual' } | null>(null);
+  const [halfPick, setHalfPick] = useState<{ id: string; side: PairSide } | null>(null);
   const [tab, setTab] = useRememberedTab('clip', 'basic');
   if (!first) {
     return null;
@@ -151,18 +155,23 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
 
   const isVideo = first.kind === 'video';
   const visible = visibleSeconds(film, index);
-  const derived: 'auto' | 'off' | 'manual' = !first.kenBurns ? 'off' : sameKenBurns(first.kenBurns, autoKenBurns.get(first.id)) ? 'auto' : 'manual';
-  const mode = picked?.id === first.id ? picked.mode : derived;
-  const why = friendlyWhy(first.why ?? [], first.kind === 'video' ? 'video' : 'photo');
+  // A diptych: the framing, the look and the reasons below belong to the photo chosen in the pair section (the right one is edited as a scene of its own).
+  const second = first.pair ? companionClip(first) : null;
+  const side: PairSide = second && halfPick?.id === first.id ? halfPick.side : 'left';
+  const target = side === 'right' && second ? second : first;
+  const derived: 'auto' | 'off' | 'manual' = !target.kenBurns ? 'off' : sameKenBurns(target.kenBurns, autoKenBurns.get(target.id)) ? 'auto' : 'manual';
+  const mode = first.pair && derived === 'manual' ? 'auto' : picked?.id === target.id ? picked.mode : derived;
+  const why = friendlyWhy(target.why ?? [], first.kind === 'video' ? 'video' : 'photo');
 
   const setMode = (m: 'auto' | 'off' | 'manual'): void => {
-    setPicked(m === 'manual' ? { id: first.id, mode: 'manual' } : null);
-    if (m === 'manual' && first.kenBurns) {
+    setPicked(m === 'manual' ? { id: target.id, mode: 'manual' } : null);
+    if (m === 'manual' && target.kenBurns) {
       return;
     }
-    const next = m === 'off' ? null : m === 'auto' ? (autoKenBurns.get(first.id) ?? null) : (first.kenBurns ?? DEFAULT_MOVE);
-    edit((p) => setKenBurns(p, first.id, next), { kind: 'update' });
+    const next = m === 'off' ? null : m === 'auto' ? (autoKenBurns.get(target.id) ?? null) : (target.kenBurns ?? DEFAULT_MOVE);
+    edit((p) => setKenBurns(p, target.id, next), { kind: 'update' });
   };
+  const pairHalf = (actions: boolean): React.JSX.Element | null => (isVideo ? null : <PairSection session={session} clip={first} index={index} side={side} onSide={(s) => setHalfPick({ id: first.id, side: s })} actions={actions} />);
 
   const whyBlock = (
     <Collapsible.Root>
@@ -184,7 +193,9 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     </Collapsible.Root>
   );
 
-  const frameAspect = project.output.width / project.output.height;
+  // Each photo of a diptych is framed for half the frame (a little narrower than tall).
+  const frameAspect = first.pair ? (project.output.width * 0.496) / project.output.height : project.output.width / project.output.height;
+  const thumbTarget = preview.thumbnails[target.id] ?? null;
   const basic = isVideo ? (
     <>
       <Section title={t('inspector.clip.visiblePart')} hint={t('inspector.clip.visiblePartHint')}>
@@ -233,6 +244,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     </>
   ) : (
     <>
+      {pairHalf(true)}
       <MotionSection session={session} film={film} clips={[first]} />
       <Section title={t('inspector.clip.howLong')} hint={t('inspector.clip.howLongHint')}>
         <SecondsLock label={t('inspector.clip.length')} value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
@@ -244,25 +256,31 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
           value={mode}
           onChange={setMode}
           options={[
-            { value: 'auto', label: t('inspector.clip.modeAuto') },
-            { value: 'off', label: t('inspector.clip.modeStill') },
-            { value: 'manual', label: t('inspector.clip.modeManual') },
+            { value: 'auto' as const, label: t('inspector.clip.modeAuto') },
+            { value: 'off' as const, label: t('inspector.clip.modeStill') },
+            // the camera is drawn over the whole frame, and a photo of a diptych only has half of it
+            ...(first.pair ? [] : [{ value: 'manual' as const, label: t('inspector.clip.modeManual') }]),
           ]}
         />
         {mode === 'auto' ? <p className="text-xs text-muted-foreground">{t('inspector.clip.autoHint')}</p> : null}
-        {mode === 'manual' && first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} output={project.output} overlap={Math.max(0, first.duration - visible)} onFitDuration={(s) => setLength([first.id], s)} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
+        {mode === 'manual' && target.kenBurns ? <KenBurnsEditor key={target.id} clip={target} thumbnail={thumbTarget} frameAspect={frameAspect} output={project.output} overlap={Math.max(0, first.duration - visible)} onFitDuration={(s) => setLength([first.id], s)} value={target.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, target.id, kb), { kind: 'update' })} /> : null}
       </Section>
-      <PanoramaSection session={session} clip={first} />
-      <LookSection session={session} ids={[first.id]} live={live} part="crop" />
-      <FaceBlurSection session={session} clip={first} visible={visible} playhead={null} />
+      {first.pair ? null : <PanoramaSection session={session} clip={first} />}
+      <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="crop" />
+      {side === 'right' ? null : <FaceBlurSection session={session} clip={first} visible={visible} playhead={null} />}
     </>
   );
 
-  const aspect = <LookSection session={session} ids={[first.id]} live={live} part="aspect" />;
+  const aspect = (
+    <>
+      {pairHalf(false)}
+      <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="aspect" />
+    </>
+  );
 
   const more = (
     <>
-      {isVideo ? null : <LookSection session={session} ids={[first.id]} live={live} part="more" />}
+      {isVideo ? null : <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="more" />}
       <PasteSettings session={session} ids={[first.id]} />
       <MiniMapSection session={session} clipId={first.id} />
       {whyBlock}
@@ -521,6 +539,45 @@ function SecondsLockSlider({ label, value, min, max, step, onDraft, onCommit }: 
   return <Slider aria-label={label} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => v !== undefined && onDraft(v)} onValueCommit={([v]) => v !== undefined && onCommit(v)} />;
 }
 
+/** «Juntar fotos verticales»: the switch of the film. On pairs the portrait photos that belong together; off splits every pair. Only in landscape formats. */
+function PairSetting({ session }: { session: Session }): React.JSX.Element {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const film = session.project.films[0];
+  const allowed = canvasAllowsPairs(session.project);
+  const on = allowed && pairsOn(film);
+  const pairs = film?.tracks.visual.filter((c) => c.pair).length ?? 0;
+  const change = async (enabled: boolean): Promise<void> => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    const tid = toast.loading(t('inspector.settings.pairsWorking'));
+    try {
+      const base = session.current();
+      const next = await applyPairs(base, enabled);
+      session.adopt(next, base);
+      const made = next.films[0]?.tracks.visual.filter((c) => c.pair).length ?? 0;
+      toast.success(enabled ? t('inspector.settings.pairsOnDone', { count: made }) : t('inspector.settings.pairsOffDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+    } catch (e) {
+      toast.error(t('inspector.pair.failed'), { id: tid, description: friendlyError(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <label className="flex min-h-10 items-center justify-between gap-4">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          <PairIcon className="size-4 text-accent-text" /> {t('inspector.settings.pairsSwitch')}
+        </span>
+        <Switch checked={on} disabled={!allowed || busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.pairsSwitch')} data-testid="pair-switch" />
+      </label>
+      <p className="text-xs text-muted-foreground">{allowed ? (on ? t('inspector.settings.pairsHintOn', { count: pairs }) : t('inspector.settings.pairsHint')) : t('inspector.settings.pairsOnlyWide')}</p>
+    </div>
+  );
+}
+
 const paceLabel = (style: Style): string => (style === 'soft' ? t('inspector.settings.paceSoft') : style === 'travel' ? t('inspector.settings.paceTravel') : t('inspector.settings.paceEnergetic'));
 
 function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previousVersion, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; projectName?: string; previousVersion?: { name: string; onOpen: () => void } | null; live: LiveLook }): React.JSX.Element {
@@ -579,6 +636,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.format')} summary={canvasOf(project.output)} testId="fold-canvas">
           <CanvasSection session={session} />
+        </SummaryFold>
+        <SummaryFold title={t('inspector.settings.pairs')} summary={canvasAllowsPairs(project) && pairsOn(film) ? t('inspector.settings.pairsSummaryOn') : t('inspector.settings.pairsSummaryOff')} testId="fold-pairs">
+          <PairSetting session={session} />
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />

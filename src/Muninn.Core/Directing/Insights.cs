@@ -19,7 +19,8 @@ public sealed record PhotoInsight(
     FocusBox? Focus,
     bool HardReject = false,
     string? GroupId = null,
-    IReadOnlyList<FocusBox>? FaceBoxes = null);
+    IReadOnlyList<FocusBox>? FaceBoxes = null,
+    float[]? Embedding = null);
 
 public sealed record SpeechRange(double Start, double End);
 

@@ -17,7 +17,8 @@ public sealed record MediaItem(
     DateTimeOffset? CapturedAt,
     DateTimeOffset Modified,
     bool Hdr,
-    MotionSpec? Motion = null);
+    MotionSpec? Motion = null,
+    MediaItem? Companion = null);
 
 public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null);
 
@@ -56,6 +57,9 @@ public sealed record DirectorOptions
 
     /// <summary>Photo and transition times: automatic (fit to the music) or fixed. Stored in the film so a UI (and <c>muninn retime</c>) can edit it.</summary>
     public Timing Timing { get; init; } = new();
+
+    /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = never. See <see cref="PortraitPairs"/>.</summary>
+    public bool? PairPortraits { get; init; }
 
     /// <summary>Choose video segments that contain speech when the scores are close, and keep their original sound.</summary>
     public bool PreferSpeech { get; init; } = true;
@@ -149,6 +153,13 @@ public static partial class Director
                 excluded.Clear();
                 notes.Clear();
             }
+        }
+
+        // A photo that a locked diptych of the earlier film shows beside its own is not a scene of its own again.
+        var lockedCompanions = lockedClips.Where(c => c.Pair is not null).Select(c => c.Pair!.Source).ToHashSet(StringComparer.Ordinal);
+        if (lockedCompanions.Count > 0)
+        {
+            candidates = candidates.Where(m => !lockedCompanions.Contains(m.Path)).ToList();
         }
 
         var sorted = candidates
@@ -277,12 +288,17 @@ public static partial class Director
             }
         }
 
+        // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
+        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
+        var chapterOf = ChapterIndex(insights);
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
+
         List<Slot> slots;
         double[] starts;
         double totalDuration;
         if (fixedPhoto is { } photoSeconds)
         {
-            var plan = PlanFixed(sorted, songList.Zip(analyses, (song, analysis) => (song, analysis)).ToList(), options, style, lead, videoPlans, lockedVisible, photoSeconds);
+            var plan = PlanFixed(pairUp is null ? sorted : pairUp(sorted), songList.Zip(analyses, (song, analysis) => (song, analysis)).ToList(), options, style, lead, videoPlans, lockedVisible, photoSeconds);
             slots = plan.Slots;
             totalDuration = plan.Total;
             crossfade = plan.Crossfade;
@@ -323,7 +339,7 @@ public static partial class Director
             {
                 var songItems = sorted.GetRange(cursor, counts[i]);
                 cursor += counts[i];
-                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path))));
+                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path)), pairUp));
             }
 
             // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
@@ -391,7 +407,7 @@ public static partial class Director
                 continue;
             }
 
-            var songPaths = slots.Where(sl => sl.Song == i).Select(sl => sl.Media.Path).Distinct(StringComparer.Ordinal).ToList();
+            var songPaths = slots.Where(sl => sl.Song == i).SelectMany(sl => sl.Media.Companion is { } c ? new[] { sl.Media.Path, c.Path } : new[] { sl.Media.Path }).Distinct(StringComparer.Ordinal).ToList();
             var described = ChapterTitles.Describe(songPaths.Select(path => insights?.Meta(path)).OfType<ChapterMeta>().ToList());
             chapters.Add(new Chapter(described ?? Loc.T("core.chapter.part", ("n", i + 1)), Round(starts[i]), songList[i].File));
         }
@@ -434,6 +450,7 @@ public static partial class Director
             Titles = titles,
             Intro = introOut,
             Timing = options.Timing,
+            PairPortraits = PairLayout.IsLandscape(options.Output) ? options.PairPortraits ?? true : false,
             MotionPhotos = MotionModes.Normalize(options.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(options.MotionPhotos),
             Excluded = excluded,
             FadeIn = 0.6,
@@ -682,12 +699,19 @@ public static partial class Director
         Dictionary<string, VideoPlan> videoPlans,
         Prng rng,
         double lead = 0,
-        Func<MediaItem, double>? importance = null)
+        Func<MediaItem, double>? importance = null,
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = null)
     {
         var result = new List<Slot>();
         if (songItems.Count == 0)
         {
             return result;
+        }
+
+        // Two portrait photos that belong together are one item (a diptych) before the grid is chosen: the song needs fewer cells.
+        if (pairUp is not null)
+        {
+            songItems = pairUp(songItems);
         }
 
         // Pick the coarsest grid that has at least one cell per item; otherwise drop photos.
@@ -749,7 +773,7 @@ public static partial class Director
             }
             else if (beatMode)
             {
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height);
+                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
                 var beats = PhotoBeats(bars, stretch, importance?.Invoke(m) ?? 0.5, analysis, grid, isDown, Math.Min(position, grid.Count - 1), rng);
                 item.Wanted = beats;
                 item.Cells = (int)Math.Round(beats);
@@ -759,7 +783,7 @@ public static partial class Director
             else
             {
                 var wantedBars = rng.NextInt(bars.Min, bars.Max);
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height);
+                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
                 item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars * stretch / cellBars));
                 item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max * stretch / cellBars));
                 item.Wanted = item.Cells;
@@ -1093,7 +1117,43 @@ public static partial class Director
             }
 
             KenBurns? kenBurns = null;
-            if (!isVideo)
+            PairSpec? pair = null;
+            if (!isVideo && m.Companion is { } companion)
+            {
+                // A diptych: both photos fill half the frame, each framed for that half.
+                var half = PairLayout.HalfOutput(options.Output);
+                fit = FitMode.Cover;
+                kenBurns = MakeClipKenBurns(rng, style, m, fit, half, insights?.Photo(m.Path), why, PanoramaModes.Off);
+                var whyPair = new List<string>();
+                var pairKenBurns = MakeClipKenBurns(rng, style, companion, FitMode.Cover, half, insights?.Photo(companion.Path), whyPair, PanoramaModes.Off);
+                if (insights?.Photo(companion.Path) is { } companionInsight)
+                {
+                    whyPair.InsertRange(0, companionInsight.Reasons.Where(r => !r.StartsWith("excluded", StringComparison.Ordinal)));
+                }
+
+                whyPair.Insert(0, "Shown beside the previous portrait photo (taken close in time, same chapter)");
+                why.Insert(0, PortraitPairs.PairedWhy);
+                pair = new PairSpec
+                {
+                    Source = companion.Path,
+                    SourceWidth = companion.Width,
+                    SourceHeight = companion.Height,
+                    KenBurns = pairKenBurns,
+                    Fit = FitMode.Cover,
+                    Place = PlaceOf(insights?.Meta(companion.Path)),
+                    TakenAt = insights?.Meta(companion.Path)?.TakenAt,
+                    Why = whyPair,
+                };
+                if (insights?.Photo(m.Path) is { } hostInsight)
+                {
+                    why.AddRange(hostInsight.Reasons.Where(r => !r.StartsWith("excluded", StringComparison.Ordinal)));
+                    if (notes.TryGetValue(m.Path, out var hostNote))
+                    {
+                        why.Insert(0, hostNote);
+                    }
+                }
+            }
+            else if (!isVideo)
             {
                 kenBurns = MakeClipKenBurns(rng, style, m, fit, options.Output, insights?.Photo(m.Path), why, panorama);
                 if (insights?.Photo(m.Path) is { } insight)
@@ -1117,6 +1177,7 @@ public static partial class Director
                 Duration = duration,
                 Fit = fit,
                 KenBurns = kenBurns,
+                Pair = pair,
                 Panorama = panorama == PanoramaModes.Off ? null : panorama,
                 Transition = i < count - 1 ? new Transition { Name = names[i], Duration = d[i], Params = held[i]?.Params ?? new Dictionary<string, System.Text.Json.JsonElement>(), Locked = held[i] is not null } : null,
                 HasAudio = isVideo && m.HasAudio,
@@ -1291,6 +1352,7 @@ public static partial class Director
                 Locked = true,
                 DurationLocked = old.DurationLocked,
                 FaceBlur = old.FaceBlur ?? current.FaceBlur,
+                Pair = old.Pair,
             };
         }
 

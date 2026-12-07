@@ -272,5 +272,9 @@
   "editor.fit.musicEndsFirst": "Dejar que la música acabe antes",
   "editor.fit.leaveAsIs": "Dejarlo así",
   "editor.storyboard.motionBadge": "Reproduce su clip",
-  "editor.storyboard.motionStillBadge": "Reproduce su clip y luego la foto"
+  "editor.storyboard.motionStillBadge": "Reproduce su clip y luego la foto",
+  "editor.why.paired": "Comparte escena con la siguiente foto vertical, hecha unos minutos después, para llenar juntas la pantalla.",
+  "editor.why.pairedSecond": "Comparte escena con la foto vertical anterior, para llenar juntas la pantalla.",
+  "editor.why.joined": "La juntaste con la siguiente foto vertical.",
+  "editor.storyboard.scenePair": "Escena {n}, {seconds} segundos, dos fotos"
 }

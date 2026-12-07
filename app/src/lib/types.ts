@@ -147,6 +147,21 @@ export interface SoundSeparation {
   noise: number;
 }
 
+/** The right photo of a diptych scene (Muninn.Core `PairSpec`): the scene's own fields describe the left one. */
+export interface PairSpec {
+  source: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  kenBurns?: KenBurns | null;
+  look?: Look | null;
+  fit: 'cover' | 'contain-blur';
+  faceBlur?: FaceBlurSpec | null;
+  reframe?: { keys: { t: number; x: number; y: number }[]; source: string } | null;
+  place?: { name: string; region?: string | null; country?: string | null; lat?: number | null; lon?: number | null } | null;
+  takenAt?: string | null;
+  why?: string[];
+}
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video' | 'map' | 'collage';
@@ -180,6 +195,8 @@ export interface Clip {
   map?: MapSpec | null;
   /** Collage clips only. */
   collage?: CollageSpec | null;
+  /** Photos only: a second portrait photo shown beside this one in the same scene (a diptych). The scene's own photo is the left one. */
+  pair?: PairSpec | null;
   /** Photos and videos: a small map in a corner with the position along the GPX track. */
   miniMap?: { corner: MiniMapCorner } | null;
   /** Photos: how a panoramic photo is shown (`pan`, `sweep` for 360 degrees, `off` to show it whole); absent = from its shape. */
@@ -387,6 +404,8 @@ export interface Film {
   map?: MapSettings;
   /** Id of the film theme that is applied (Viaje, Boda...). */
   theme?: string | null;
+  /** «Juntar fotos verticales»: two consecutive portrait photos that belong together share a scene on a landscape canvas. Absent = off (every older project). */
+  pairPortraits?: boolean | null;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
   /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */

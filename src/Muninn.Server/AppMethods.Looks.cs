@@ -244,13 +244,26 @@ public sealed partial class AppMethods
         var wanted = p.ClipIds is null ? null : new HashSet<string>(p.ClipIds, StringComparer.Ordinal);
         var clips = film.Tracks.Visual.Select(c =>
         {
-            if (c.Kind != ClipKind.Photo || (wanted is not null && !wanted.Contains(c.Id)) || !File.Exists(c.Source))
+            if (c.Kind != ClipKind.Photo)
             {
                 return c;
             }
 
-            ctx.Cancellation.ThrowIfCancellationRequested();
-            return c with { Look = AutoEnhance.Apply(c.Look, SuggestFor(c.Source)) };
+            var result = c;
+            if ((wanted is null || wanted.Contains(c.Id)) && File.Exists(c.Source))
+            {
+                ctx.Cancellation.ThrowIfCancellationRequested();
+                result = result with { Look = AutoEnhance.Apply(c.Look, SuggestFor(c.Source)) };
+            }
+
+            // the right photo of a diptych is a photo of its own (its id is the scene's plus «#pair»)
+            if (c.Pair is { } pair && (wanted is null || wanted.Contains(PairLayout.CompanionAsClip(c).Id)) && File.Exists(pair.Source))
+            {
+                ctx.Cancellation.ThrowIfCancellationRequested();
+                result = result with { Pair = pair with { Look = AutoEnhance.Apply(pair.Look, SuggestFor(pair.Source)) } };
+            }
+
+            return result;
         }).ToList();
         var project = p.Project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = clips } } }.Concat(p.Project.Films.Skip(1)).ToList() };
         return Task.FromResult<object?>(Reply(project));

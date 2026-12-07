@@ -140,6 +140,10 @@ public sealed class PhotoEntry
 
     public List<TagScore> Tags { get; set; } = new();
 
+    /// <summary>CLIP embedding (unit length), kept in memory only so the director can tell whether two photos show the same kind of thing; never written to the document.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public float[]? Embedding { get; set; }
+
     public List<FaceDto> Faces { get; set; } = new();
 
     public FocusRegionDto? FocusRegion { get; set; }

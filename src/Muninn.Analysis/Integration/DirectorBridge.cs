@@ -21,7 +21,8 @@ public static class DirectorBridge
             p.FocusRegion is { } r ? new FocusBox(r.X, r.Y, r.W, r.H, r.Source) : null,
             p.Reasons.Any(reason => reason.StartsWith("excluded: looks like", StringComparison.Ordinal)),
             p.DuplicateGroupId,
-            p.Faces.Select(f => new FocusBox(f.Box.X, f.Box.Y, f.Box.W, f.Box.H, FocusBox.SourceFaces)).ToList())).ToList();
+            p.Faces.Select(f => new FocusBox(f.Box.X, f.Box.Y, f.Box.W, f.Box.H, FocusBox.SourceFaces)).ToList(),
+            p.Embedding)).ToList();
 
         var videos = doc.Videos.Select(v => new VideoInsight(
             Path.GetFullPath(v.Path),

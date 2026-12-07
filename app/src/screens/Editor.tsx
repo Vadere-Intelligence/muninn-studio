@@ -35,6 +35,7 @@ import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cam
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, setKenBurns, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
+import { companionId } from '@/lib/pair';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
@@ -303,6 +304,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   for (const c of film.tracks.visual) {
     if (!autoKenBurns.current.has(c.id)) {
       autoKenBurns.current.set(c.id, c.kenBurns ?? null);
+    }
+    // the right photo of a diptych is framed like a scene of its own
+    if (c.pair && !autoKenBurns.current.has(companionId(c.id))) {
+      autoKenBurns.current.set(companionId(c.id), c.pair.kenBurns ?? null);
     }
   }
 

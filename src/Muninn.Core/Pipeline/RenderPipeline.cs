@@ -208,6 +208,8 @@ public static class RenderPipeline
         var sync = new object();
         var introClip = TimelineResolver.IntroClip(film);
         var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind is not (ClipKind.Map or ClipKind.Collage)).ToList();
+        // The companion photo of a diptych is normalised like a scene of its own, under the key "<clip>#pair".
+        clipPairs.AddRange(clipPairs.Where(pair => pair.First.Pair is not null).Select(pair => (PairLayout.CompanionAsClip(pair.First), pair.Second)).ToList());
 
         var done = 0;
         await Parallel.ForEachAsync(
@@ -241,7 +243,8 @@ public static class RenderPipeline
             assets[introClip.Id] = assets[film.Tracks.Visual.First(c => c.Kind == ClipKind.Photo && c.Source == introClip.Source).Id];
         }
 
-        var extra = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, output, cacheDir, false, ct).ConfigureAwait(false));
+        var overlayAssets = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, output, cacheDir, false, ct).ConfigureAwait(false));
+        ResolvedAsset? extra(string key) => key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
         var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));

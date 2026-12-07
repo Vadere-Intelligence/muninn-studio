@@ -542,6 +542,12 @@ public sealed record Clip
     /// <summary>Collage clips only: the template and its photos.</summary>
     public CollageSpec? Collage { get; init; }
 
+    /// <summary>
+    /// Photos only: a second portrait photo shown beside this one in the same scene (a diptych, see <see cref="PairSpec"/>). The clip's own photo fills the left
+    /// half of the frame and the companion the right half. Null = a single photo, as every project made before this existed.
+    /// </summary>
+    public PairSpec? Pair { get; init; }
+
     /// <summary>Photos only: the moving part of a motion photo (Samsung, Google, Live Photo) and how this scene shows it. Null = a plain photo.</summary>
     public MotionSpec? Motion { get; init; }
 
@@ -837,6 +843,12 @@ public sealed record Film
 
     /// <summary>«Mejores momentos»: whether long videos are trimmed to their best moments when they are added, and how much is kept.</summary>
     public HighlightSettings Highlights { get; init; } = new();
+
+    /// <summary>
+    /// «Juntar fotos verticales»: the director puts two consecutive portrait photos that belong together in one scene (see <see cref="PairSpec"/>) when the film is
+    /// landscape. The director writes it when the film is made (true on a landscape canvas unless it was asked not to); null = off, which is what every older project reads as.
+    /// </summary>
+    public bool? PairPortraits { get; init; }
 
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }

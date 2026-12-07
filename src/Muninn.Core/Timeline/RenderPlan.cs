@@ -76,6 +76,13 @@ public sealed record PlanClip
 
     /// <summary>Set on collage clips (<see cref="Kind"/> = collage): <see cref="Asset"/> is empty and the renderer lays the photos out.</summary>
     public PlanCollage? Collage { get; init; }
+
+    /// <summary>
+    /// Set on a diptych scene: the scene's own photo (<see cref="Asset"/>, <see cref="KenBurns"/>, <see cref="Look"/>...) fills the left half of the frame and this is the photo of the right half.
+    /// Both are framed for their half (<see cref="PlanPair.LeftWidth"/> by the frame's height).
+    /// </summary>
+    public PlanPair? Pair { get; init; }
+
     /// <summary>Corner inset with the position along the GPX track (photos and videos).</summary>
     public PlanMiniMap? MiniMap { get; init; }
     public Look? Look { get; init; }
@@ -137,6 +144,29 @@ public sealed record PlanFaceBlur
 public sealed record PlanReframe
 {
     public List<double[]> Keys { get; init; } = new();
+}
+
+/// <summary>The right half of a diptych scene as the renderer plays it, and where the halves sit in the frame (pixels of the plan's own size).</summary>
+public sealed record PlanPair
+{
+    /// <summary>Normalised (upright) photo of the right half.</summary>
+    public required string Asset { get; init; }
+    public required int AssetWidth { get; init; }
+    public required int AssetHeight { get; init; }
+    public FitMode Fit { get; init; } = FitMode.Cover;
+    public KenBurns? KenBurns { get; init; }
+    public Look? Look { get; init; }
+    public PlanFaceBlur? FaceBlur { get; init; }
+    public PlanReframe? Reframe { get; init; }
+
+    /// <summary>Pixels: the left half, the space between the halves and the right half (they add up to the frame's width).</summary>
+    public required int LeftWidth { get; init; }
+    public required int RightWidth { get; init; }
+    public required int Gutter { get; init; }
+
+    /// <summary>The right half comes in this many frames after the scene starts, and takes this many frames to arrive.</summary>
+    public int StaggerFrames { get; init; }
+    public int EntranceFrames { get; init; } = 1;
 }
 
 /// <summary>A collage with its photos resolved to the files the renderer reads.</summary>

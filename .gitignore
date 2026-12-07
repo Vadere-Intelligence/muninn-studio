@@ -22,3 +22,6 @@ app/dist-electron/
 # Bundled binaries are added per OS by the ports (not committed)
 app/bin/*/*
 !app/bin/*/.gitkeep
+
+# Scratch output of local reviews
+.work/

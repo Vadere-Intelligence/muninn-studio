@@ -25,8 +25,63 @@ public static class OutputReframer
     {
         var style = FilmThemes.For(project);
         var chosen = ReframeModes.Normalize(mode ?? project.Reframe);
-        var films = project.Films.Select(film => film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => Reframe(c, target, style, project.Seed, insights, chosen, videoPaths)).ToList() } }).ToList();
+        var films = project.Films.Select(film => ReframeFilm(project, film, target, style, insights, chosen, videoPaths)).ToList();
         return project with { Output = target, Films = films, Reframe = mode is null && project.Reframe is null ? null : chosen };
+    }
+
+    /// <summary>
+    /// A film in another frame. Diptychs (two portrait photos side by side) stay diptychs while the new frame is landscape, each half framed again for its half frame;
+    /// in any other shape (9:16, 1:1, 4:5) they are split into two scenes, each framed for the whole frame, and the film's setting goes off.
+    /// </summary>
+    private static Film ReframeFilm(Project project, Film film, OutputSettings target, StyleProfile style, IReadOnlyDictionary<string, PhotoInsight>? insights, string mode, IReadOnlyDictionary<string, ReframeSpec>? videoPaths)
+    {
+        var keep = PairLayout.IsLandscape(target);
+        var half = PairLayout.HalfOutput(target);
+        var used = film.Tracks.Visual.Select(c => c.Id).ToList();
+        var result = new List<Clip>();
+        var split = false;
+        foreach (var clip in film.Tracks.Visual)
+        {
+            if (clip.Pair is null)
+            {
+                result.Add(Reframe(clip, target, style, project.Seed, insights, mode, videoPaths));
+                continue;
+            }
+
+            if (keep)
+            {
+                var left = FrameForHalf(clip with { Pair = null }, half, style, project.Seed, insights);
+                var right = FrameForHalf(PairLayout.CompanionAsClip(clip), half, style, project.Seed, insights);
+                result.Add(left with { Pair = PairLayout.ToSpec(right) });
+                continue;
+            }
+
+            // Split with the new frame as the project's own, so the halves are framed for the whole frame.
+            var moved = project with { Output = target, Reframe = mode, Films = new List<Film> { film } };
+            var (first, second) = PortraitPairs.SplitClip(moved, clip, ProjectEditor.NextClipId(used), insights);
+            used.Add(second.Id);
+            result.Add(first);
+            result.Add(second);
+            split = true;
+        }
+
+        return film with { Tracks = film.Tracks with { Visual = result }, PairPortraits = split ? false : film.PairPortraits };
+    }
+
+    /// <summary>A photo framed for one half of a diptych: it always fills the half (cover), with the face-aware camera move of the director for that frame.</summary>
+    internal static Clip FrameForHalf(Clip clip, OutputSettings half, StyleProfile style, long seed, IReadOnlyDictionary<string, PhotoInsight>? insights)
+    {
+        var insight = insights is not null && insights.TryGetValue(clip.Source, out var known) ? known : null;
+        if (clip.Locked && clip.KenBurns is null)
+        {
+            return clip with { Fit = FitMode.Cover, Reframe = null };
+        }
+
+        var rng = new Prng(seed ^ StableHash(clip.Id.Replace("#pair", string.Empty, StringComparison.Ordinal)) ^ (clip.Id.EndsWith("#pair", StringComparison.Ordinal) ? 0x5DEECE66DL : 0));
+        var media = new MediaItem(clip.Source, ClipKind.Photo, clip.SourceWidth, clip.SourceHeight, 0, false, null, DateTimeOffset.UnixEpoch, false);
+        var scratch = new List<string>();
+        var kenBurns = Director.MakeClipKenBurns(rng, style, media, FitMode.Cover, half, insight, scratch, PanoramaModes.Off);
+        return clip with { Fit = FitMode.Cover, KenBurns = kenBurns, Reframe = null, Why = clip.Why.Where(w => !w.StartsWith("Ken Burns", StringComparison.OrdinalIgnoreCase)).Concat(scratch).ToList() };
     }
 
     /// <summary>One clip worked out again for the project's own frame (a stitched panorama, a photo that was swapped).</summary>
@@ -74,7 +129,7 @@ public static class OutputReframer
         return clip with { Fit = fit, KenBurns = kenBurns, Reframe = window };
     }
 
-    private static long StableHash(string text)
+    internal static long StableHash(string text)
     {
         long h = 1469598103934665603L;
         foreach (var ch in text)

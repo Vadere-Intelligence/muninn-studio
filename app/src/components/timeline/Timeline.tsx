@@ -15,6 +15,7 @@ import { mediaInfo } from '@/lib/hooks';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
 import { fileName, overlayLabel, patchOverlay, startAt, type OverlayItem } from '@/lib/overlay';
+import { companionId } from '@/lib/pair';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { moveClip, setTrack, trackOf } from '@/lib/audio';
@@ -182,6 +183,8 @@ interface SceneSpan {
   index: number;
   visible: number;
   thumb: string | null;
+  /** The right photo of a diptych scene (the bar shows both side by side). */
+  thumb2: string | null;
   /** Seconds this scene overlaps the next one (the transition). */
   overlap: number;
   /** Seconds it overlaps the previous one. */
@@ -254,8 +257,14 @@ const SceneBlock = memo(function SceneBlock({
           dragging && 'opacity-45',
           !span.clip && 'cursor-default',
         )}
-        style={{ left: span.start * pps, width, backgroundImage: span.thumb ? `url("${fileUrl(span.thumb)}")` : undefined, backgroundSize: 'auto 100%', backgroundRepeat: 'repeat-x', cursor: clip ? 'grab' : 'pointer' }}
+        style={{ left: span.start * pps, width, backgroundImage: span.thumb && !span.thumb2 ? `url("${fileUrl(span.thumb)}")` : undefined, backgroundSize: 'auto 100%', backgroundRepeat: 'repeat-x', cursor: clip ? 'grab' : 'pointer' }}
       >
+        {span.thumb && span.thumb2 ? (
+          <span className="pointer-events-none absolute inset-0 flex gap-px bg-black" data-pair-thumbs="">
+            <img src={fileUrl(span.thumb)} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+            <img src={fileUrl(span.thumb2)} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+          </span>
+        ) : null}
         <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/10" />
         {wide ? (
           <span className={cn('pointer-events-none absolute bottom-1 flex ', span.index > 0 || !clip ? 'left-4' : 'left-1.5')} data-label="scene"><span className="flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10.5px] leading-[18px] tabular text-white">
@@ -499,6 +508,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         index: i ?? -1,
         visible: clip && i !== undefined ? visibleSeconds(film, i) : (end - start),
         thumb: thumbnails[p.id] ?? null,
+        thumb2: clip?.pair ? (thumbnails[companionId(clip.id)] ?? null) : null,
         overlap: next ? Math.max(0, end - next.startFrame / fps) : 0,
         before: k > 0 ? Math.max(0, plan.clips[k - 1]!.startFrame / fps + plan.clips[k - 1]!.frames / fps - start) : 0,
         transition: clip?.transition?.name ?? (p.id === 'intro' ? 'intro' : null),
