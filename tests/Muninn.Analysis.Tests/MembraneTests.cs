@@ -185,7 +185,10 @@ public sealed class MembraneTests
         var watch = Stopwatch.StartNew();
         var result = Membrane.Solve(hole, rim, w, h);
         watch.Stop();
-        Assert.True(watch.Elapsed.TotalSeconds < 25, $"took {watch.Elapsed.TotalSeconds:F1} s");
+        // 25 s on a desktop; shared CI runners (two to four cores, other test classes running in parallel) took 41-44 s, so CI only catches a
+        // gross regression there.
+        var limit = Environment.GetEnvironmentVariable("CI") == "true" ? 120 : 25;
+        Assert.True(watch.Elapsed.TotalSeconds < limit, $"took {watch.Elapsed.TotalSeconds:F1} s (limit {limit} s)");
         Assert.True(float.IsFinite(result[((400 * w) + 1400) * 3]));
     }
 
