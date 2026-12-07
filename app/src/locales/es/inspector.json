@@ -555,7 +555,7 @@
   "inspector.pair.failed": "No se ha podido hacer",
   "inspector.settings.pairs": "Fotos verticales",
   "inspector.settings.pairsSwitch": "Juntar fotos verticales",
-  "inspector.settings.pairsHint": "Dos fotos verticales hechas a la vez comparten escena, una junto a otra. No se estira ni se recorta nada de más.",
+  "inspector.settings.pairsHint": "Dos fotos verticales hechas a la vez comparten escena, una junto a otra.",
   "inspector.settings.pairsHintOn": "Dos fotos verticales hechas a la vez comparten escena, una junto a otra. Ahora hay {count} escenas con dos fotos.",
   "inspector.settings.pairsOnlyWide": "Solo en películas apaisadas. En una película vertical o cuadrada cada foto va sola.",
   "inspector.settings.pairsSummaryOn": "Activado",

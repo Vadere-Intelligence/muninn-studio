@@ -555,7 +555,7 @@
   "inspector.pair.failed": "That could not be done",
   "inspector.settings.pairs": "Portrait photos",
   "inspector.settings.pairsSwitch": "Pair portrait photos",
-  "inspector.settings.pairsHint": "Two portrait photos that were taken together share one scene, side by side. Nothing is stretched or cropped to fit.",
+  "inspector.settings.pairsHint": "Two portrait photos that were taken together share one scene, side by side.",
   "inspector.settings.pairsHintOn": "Two portrait photos that were taken together share one scene, side by side. {count} scenes have two photos now.",
   "inspector.settings.pairsOnlyWide": "Only in widescreen films. A vertical or square film shows each photo on its own.",
   "inspector.settings.pairsSummaryOn": "On",
