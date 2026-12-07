@@ -16,10 +16,21 @@ public static class CacheFile
         return $"{output}.{Environment.ProcessId}.{Guid.NewGuid():N}.part{Path.GetExtension(output)}";
     }
 
-    /// <summary>Atomic publication of a finished temporary file.</summary>
+    /// <summary>
+    /// Atomic publication of a finished temporary file. Two writers of the same cache entry can finish together; on Windows the second move then fails
+    /// (access denied or sharing violation) while the first file is being replaced or read. A cache entry is the same content whoever made it, so when
+    /// the output already exists the loser's copy is dropped instead of failing the caller.
+    /// </summary>
     public static void Commit(string partial, string output)
     {
-        File.Move(partial, output, overwrite: true);
+        try
+        {
+            File.Move(partial, output, overwrite: true);
+        }
+        catch (Exception ex) when ((ex is UnauthorizedAccessException || ex is IOException) && File.Exists(output))
+        {
+            DeleteQuietly(partial);
+        }
     }
 
     /// <summary>
