@@ -49,6 +49,12 @@ public sealed class DevicesMethodsTests : IDisposable
         }
     }
 
+    /// <summary>The name of the folder a file sits in, whatever the separator of the platform (the server returns native paths).</summary>
+    private static string FolderName(string path)
+    {
+        return Path.GetFileName(Path.GetDirectoryName(path)) ?? "";
+    }
+
     private static JsonNode Ok(JsonObject reply)
     {
         Assert.Null(reply["error"]);
@@ -134,7 +140,7 @@ public sealed class DevicesMethodsTests : IDisposable
     {
         Seed();
         var all = Ok(await Call("library.query", new JsonObject { ["filter"] = new JsonObject() }));
-        var ana = all["items"]!.AsArray().Where(i => i!["path"]!.GetValue<string>().Contains("/ana/")).Select(i => i!["id"]!.GetValue<long>());
+        var ana = all["items"]!.AsArray().Where(i => FolderName(i!["path"]!.GetValue<string>()) == "ana").Select(i => i!["id"]!.GetValue<long>());
         var r = Ok(await Call("devices.list", new JsonObject { ["ids"] = Ids(ana) }));
         Assert.False(r["multi"]!.GetValue<bool>());
         Assert.Single(r["devices"]!.AsArray());
@@ -157,8 +163,8 @@ public sealed class DevicesMethodsTests : IDisposable
         Assert.InRange(evidence.Count, 3, 6);
         Assert.All(evidence, e =>
         {
-            Assert.Contains("/ben/", e!["referencePath"]!.GetValue<string>());
-            Assert.Contains("/ana/", e["otherPath"]!.GetValue<string>());
+            Assert.Equal("ben", FolderName(e!["referencePath"]!.GetValue<string>()));
+            Assert.Equal("ana", FolderName(e["otherPath"]!.GetValue<string>()));
             Assert.InRange(e["deltaSeconds"]!.GetValue<long>(), -7300, -7100);
         });
         // with the clocks put right every scene was shot twice: twenty groups of two devices, the best of each kept
@@ -223,7 +229,7 @@ public sealed class DevicesMethodsTests : IDisposable
         Assert.Equal(0, clocks.Find("ana")!.OffsetSeconds);
 
         var all = Ok(await Call("library.query", new JsonObject { ["filter"] = new JsonObject() }));
-        var ana = all["items"]!.AsArray().Where(i => i!["path"]!.GetValue<string>().Contains("/ana/")).Select(i => i!["id"]!.GetValue<long>());
+        var ana = all["items"]!.AsArray().Where(i => FolderName(i!["path"]!.GetValue<string>()) == "ana").Select(i => i!["id"]!.GetValue<long>());
         var alone = Ok(await Call("library.stage", new JsonObject { ["ids"] = Ids(ana), ["name"] = "One phone" }));
         Assert.False(File.Exists(Path.Combine(alone["folder"]!.GetValue<string>(), DeviceClockSet.SidecarName)));
     }
