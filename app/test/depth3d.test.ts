@@ -29,6 +29,7 @@ describe('3D photos in the editor', () => {
     const on = setDepth3d(project([photo('a'), photo('b')]), 'a', { enabled: true });
     const clip = on.films[0]!.tracks.visual[0]!;
     expect(clip.depth3d).toEqual({ enabled: true });
+    expect(clip.locked).toBe(true);
     expect(depth3dOn(clip)).toBe(true);
     expect(depth3dAmount(clip)).toBe(DEPTH3D_DEFAULT_AMOUNT);
     expect(depth3dMotion(clip)).toBe('orbit');
@@ -36,8 +37,8 @@ describe('3D photos in the editor', () => {
 
     const off = setDepth3d(on, 'a', null);
     expect('depth3d' in off.films[0]!.tracks.visual[0]!).toBe(false);
-    // the project of a film that never used it is exactly the one it was
-    expect(JSON.stringify(off)).toBe(JSON.stringify(project([photo('a'), photo('b')])));
+    // a scene that was never chosen by the director just loses the field
+    expect(off.films[0]!.tracks.visual[0]!.depth3d).toBeUndefined();
   });
 
   it('keeps the other settings when one changes, and a hand edit is no longer automatic', () => {
@@ -47,6 +48,14 @@ describe('3D photos in the editor', () => {
     expect(clip.depth3d).toEqual({ enabled: true, motion: 'dolly', amount: 0.8 });
     expect(depth3dMotion(clip)).toBe('dolly');
     expect(depth3dAmount(clip)).toBe(0.8);
+  });
+
+  it('turning off a scene the director chose keeps it off, so the automatic mode does not pick it again', () => {
+    const chosen = project([photo('a', { depth3d: { enabled: true, auto: true, motion: 'slide' } })]);
+    const off = setDepth3d(chosen, 'a', null).films[0]!.tracks.visual[0]!;
+    expect(depth3dOn(off)).toBe(false);
+    expect(off.depth3d).toEqual({ enabled: false, motion: 'slide', auto: null });
+    expect(off.locked).toBe(true);
   });
 
   it('clamps the amount and ignores a motion it does not know', () => {

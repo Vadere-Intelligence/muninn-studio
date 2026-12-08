@@ -91,7 +91,7 @@ public sealed partial class AppMethods
 
         var spec = p.Depth3d is null ? null : p.Depth3d with { Motion = p.Depth3d.Motion is null ? null : Depth3dMotions.Normalize(p.Depth3d.Motion), Amount = p.Depth3d.Amount is { } a ? Math.Clamp(a, 0, 1) : null, Auto = null };
         var clips = film.Tracks.Visual.ToList();
-        clips[index] = clip with { Depth3d = spec };
+        clips[index] = spec is null ? clip with { Depth3d = null } : clip with { Depth3d = spec, Locked = true };
         var project = p.Project with { Films = p.Project.Films.Select((f, i) => i == 0 ? f with { Tracks = f.Tracks with { Visual = clips } } : f).ToList() };
         return Task.FromResult<object?>(Reply(project, false));
     }

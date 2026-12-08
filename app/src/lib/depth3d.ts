@@ -35,10 +35,16 @@ export const depth3dAmount = (clip: Clip): number => Math.min(1, Math.max(0, cli
 
 export const depth3dMotion = (clip: Clip): Depth3dMotion => (DEPTH3D_MOTIONS.find((m) => m === clip.depth3d?.motion) ?? 'orbit');
 
-/** The scene with its 3D settings changed. `null` takes the effect away; a manual change drops the «automatic» mark. */
+/**
+ * The scene with its 3D settings changed. A change by hand locks the scene (the director keeps it when the film is made again) and drops the «automatic» mark.
+ * `null` takes the effect away; for a scene the director had chosen it is kept as «off» instead, so the automatic mode does not choose it again.
+ */
 export function setDepth3d(project: Project, clipId: string, change: Partial<Depth3dSpec> | null): Project {
   return mapClip(project, clipId, (c) => {
     if (change === null) {
+      if (c.depth3d?.auto) {
+        return { ...c, depth3d: { ...c.depth3d, enabled: false, auto: null }, locked: true };
+      }
       const rest = { ...c };
       delete rest.depth3d;
       return rest;
@@ -46,7 +52,7 @@ export function setDepth3d(project: Project, clipId: string, change: Partial<Dep
     const base: Depth3dSpec = { enabled: true, ...(c.depth3d ?? {}) };
     const merged: Depth3dSpec = { ...base, ...change };
     delete merged.auto;
-    return { ...c, depth3d: merged };
+    return { ...c, depth3d: merged, locked: true };
   });
 }
 
