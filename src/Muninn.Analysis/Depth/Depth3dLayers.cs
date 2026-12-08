@@ -29,7 +29,7 @@ public static class Depth3dLayers
     /// <summary>The photo has a foreground worth a layer of its own.</summary>
     public static bool Layered(Depth3dFacts facts)
     {
-        return facts.Separation >= 0.5 && facts.Gap >= 0.2 && facts.ForegroundShare is >= 0.03 and <= 0.8;
+        return facts.Separation >= 0.8 && facts.Gap >= 0.3 && facts.ForegroundShare is >= 0.03 and <= 0.8;
     }
 
     /// <summary>Refines the stretched depth with the photo and measures it: the depth at the photo's size, the facts and Otsu's threshold.</summary>

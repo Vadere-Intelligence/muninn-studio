@@ -19,7 +19,7 @@ namespace Muninn.Analysis.Depth;
 /// </summary>
 public sealed class Depth3dBaker : IPhotoDepth3d
 {
-    private const string Version = "d3f";
+    private const string Version = "d3g";
 
     /// <summary>Long side of the layers (and of the picture the layers are made from).</summary>
     public const int LayerSide = 1024;

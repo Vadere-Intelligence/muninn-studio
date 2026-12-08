@@ -170,7 +170,10 @@ public static class DepthMaps
             sumAll += i * histogram[i];
         }
 
-        double weightFar = 0, sumFar = 0, bestVariance = -1, bestThreshold = Bins / 2, bestFarMean = 0, bestNearMean = 1;
+        // Between-class variance for every possible split; when a stretch of splits is equally good (two flat levels with nothing between), the middle of the stretch is the level.
+        var betweenAt = new double[Bins];
+        var means = new (double Far, double Near)[Bins];
+        double weightFar = 0, sumFar = 0, bestVariance = -1;
         for (var i = 0; i < Bins - 1; i++)
         {
             weightFar += histogram[i];
@@ -183,15 +186,25 @@ public static class DepthMaps
 
             var meanFar = sumFar / weightFar;
             var meanNear = (sumAll - sumFar) / weightNear;
-            var between = weightFar * weightNear * (meanFar - meanNear) * (meanFar - meanNear);
-            if (between > bestVariance)
+            betweenAt[i] = weightFar * weightNear * (meanFar - meanNear) * (meanFar - meanNear);
+            means[i] = (meanFar, meanNear);
+            bestVariance = Math.Max(bestVariance, betweenAt[i]);
+        }
+
+        int first = -1, last = -1;
+        for (var i = 0; i < Bins - 1; i++)
+        {
+            if (bestVariance > 0 && betweenAt[i] >= bestVariance * (1 - 1e-6))
             {
-                bestVariance = between;
-                bestThreshold = i + 0.5;
-                bestFarMean = meanFar;
-                bestNearMean = meanNear;
+                first = first < 0 ? i : first;
+                last = i;
             }
         }
+
+        var bestIndex = first < 0 ? Bins / 2 : (first + last) / 2;
+        var bestThreshold = bestIndex + 0.5;
+        var bestFarMean = first < 0 ? 0 : means[first].Far;
+        var bestNearMean = first < 0 ? 1 : means[first].Near;
 
         double mean = sumAll / total;
         double variance = 0;
