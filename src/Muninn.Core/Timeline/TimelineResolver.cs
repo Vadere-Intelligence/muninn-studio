@@ -204,6 +204,7 @@ public static class TimelineResolver
                 Reframe = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.BakeReframe(clip, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
                 Motion = MotionOf(film, clip, Math.Max(1, endFrames[i] - startFrames[i]), fps, extraAssetFor),
+                Depth3d = Depth3dOf(film, clip, extraAssetFor),
             };
 
             // The hold on the still after a clip always has a gentle camera move, even when the director gave the photo none.
@@ -336,6 +337,34 @@ public static class TimelineResolver
     public static string OverlayKey(string overlayId)
     {
         return "ov:" + overlayId;
+    }
+
+    /// <summary>The layers of a «Foto en 3D»; null (the photo plays flat) when the scene does not ask for it or the layers were not baked (model missing, photo unreadable).</summary>
+    private static PlanDepth3d? Depth3dOf(Film film, Clip clip, Func<string, ResolvedAsset?>? extraAssetFor)
+    {
+        if (extraAssetFor is null || !Looks.Depth3dPolicy.Wants(clip) || Directing.PortraitPairs.PlaysMotion(film, clip))
+        {
+            return null;
+        }
+
+        var depth = extraAssetFor(Looks.Depth3dPolicy.DepthKey(clip.Id));
+        var background = extraAssetFor(Looks.Depth3dPolicy.BackgroundKey(clip.Id));
+        if (depth is null || background is null)
+        {
+            return null;
+        }
+
+        return new PlanDepth3d
+        {
+            Depth = depth.Path,
+            DepthWidth = depth.Width,
+            DepthHeight = depth.Height,
+            Background = background.Path,
+            BackgroundWidth = background.Width,
+            BackgroundHeight = background.Height,
+            Amount = Looks.Depth3dPolicy.Amount(clip),
+            Motion = Looks.Depth3dPolicy.Motion(clip),
+        };
     }
 
     /// <summary>Key under which the companion photo of a diptych scene is looked up.</summary>

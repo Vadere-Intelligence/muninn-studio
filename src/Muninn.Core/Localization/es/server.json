@@ -10,6 +10,8 @@
   "server.burn.unreadable": "La grabadora no ha dejado leer el disco. Si la bandeja está abierta, ciérrala y comprueba que el disco está dentro; después vuelve a intentarlo.",
   "server.clean.choose": "Elige qué quieres limpiar.",
   "server.clean.chooseFile": "Elige un archivo de audio o de vídeo.",
+  "server.depth3d.modelMissing": "Falta el modelo de las fotos en 3D en este equipo. Lo encuentras en Ajustes, en la comprobación del sistema.",
+  "server.depth3d.notPossible": "Una foto en 3D necesita una sola foto: no se puede usar en un vídeo, un collage ni en dos fotos juntas.",
   "server.disc.avchdNoMenus": "AVCHD no tiene menús: el reproductor enseña su propia lista de películas.",
   "server.disc.bigPlayers": "Es un disco {media}: muchos reproductores no leen discos grabables de más de 50 GB. Con una película más corta cabría en un BD-50.",
   "server.disc.needBd50": "Necesitarás un disco BD-50 (doble capa).",

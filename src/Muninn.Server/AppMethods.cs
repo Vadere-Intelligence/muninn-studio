@@ -34,6 +34,9 @@ public sealed record NewProjectParams
 
     /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = every portrait photo on its own.</summary>
     public bool? PairPortraits { get; init; }
+
+    /// <summary>«Fotos en 3D automáticas»: off by default.</summary>
+    public bool Depth3dAuto { get; init; }
 }
 
 public sealed record PathParams(string Path);
@@ -162,6 +165,7 @@ public sealed partial class AppMethods
         RegisterEditing(rpc);
         RegisterLooks(rpc);
         RegisterErase(rpc);
+        RegisterDepth3d(rpc);
         RegisterRetouch(rpc);
         RegisterMasks(rpc);
         RegisterPerspective(rpc);
@@ -260,6 +264,7 @@ public sealed partial class AppMethods
             UseAi = p.UseAi,
             MotionPhotos = MotionModes.Normalize(p.MotionPhotos),
             PairPortraits = p.PairPortraits,
+            Depth3dAuto = p.Depth3dAuto,
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };

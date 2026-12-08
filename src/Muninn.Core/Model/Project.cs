@@ -548,6 +548,9 @@ public sealed record Clip
     /// </summary>
     public PairSpec? Pair { get; init; }
 
+    /// <summary>Photos only: «Foto en 3D», the camera moves a little and the foreground moves against the background (see <see cref="Depth3dSpec"/>). Null = a flat photo. Never together with <see cref="Pair"/>.</summary>
+    public Depth3dSpec? Depth3d { get; init; }
+
     /// <summary>Photos only: the moving part of a motion photo (Samsung, Google, Live Photo) and how this scene shows it. Null = a plain photo.</summary>
     public MotionSpec? Motion { get; init; }
 
@@ -849,6 +852,9 @@ public sealed record Film
     /// landscape. The director writes it when the film is made (true on a landscape canvas unless it was asked not to); null = off, which is what every older project reads as.
     /// </summary>
     public bool? PairPortraits { get; init; }
+
+    /// <summary>«Fotos en 3D automáticas»: the director gives <see cref="Clip.Depth3d"/> to the photos whose depth has a clear foreground (see <c>Depth3dDirector</c>). Null or false = off, which is what every older project reads as.</summary>
+    public bool? Depth3dAuto { get; init; }
 
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }

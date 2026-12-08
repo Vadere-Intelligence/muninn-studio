@@ -40,6 +40,7 @@ const SAM2 = 'https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/r
 const FLORENCE = 'https://huggingface.co/onnx-community/Florence-2-base/resolve/d59e079711c57174f29265539fb4cc9f0f335916';
 const HTDEMUCS = 'https://huggingface.co/smank/htdemucs-onnx/resolve/fb1fd25aa6260c253d86bbb4aa26b73aebc79f10';
 const MUNINN_MODELS = 'https://github.com/Vadere-Intelligence/muninn-studio/releases/download/models-1';
+const DEPTH_ANYTHING = 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d';
 const SD15 = 'https://huggingface.co/RanaLLC/stable-diffusion-v1-5-inpainting-onnx-fp16/resolve/a612b433500340de363966b9305a204e734822f6';
 
 export const MODEL_PACKS: readonly ModelPack[] = [
@@ -88,6 +89,12 @@ export const MODEL_PACKS: readonly ModelPack[] = [
       { path: 'sam2_small_encoder.onnx', url: `${SAM2}/sam2_hiera_small.encoder.onnx`, sha256: 'f6a7c74dee5b2e71cce3f0475b778f0f28fa3e6c3646c79027302123d2197f40', size: 162703493 },
       { path: 'sam2_small_decoder.onnx', url: `${SAM2}/sam2_hiera_small.decoder.onnx`, sha256: 'e07f799d2afe8640ef21f47096ad154d9289bb53041191499ebbea8933ef047b', size: 20640886 },
     ],
+  },
+  {
+    id: 'depth',
+    licence: 'Apache-2.0 (Depth Anything V2 Small)',
+    download: 'free',
+    files: [{ path: 'depth_anything_v2_small.onnx', url: `${DEPTH_ANYTHING}/onnx/model.onnx`, sha256: 'afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c', size: 99060839 }],
   },
   {
     id: 'captions',

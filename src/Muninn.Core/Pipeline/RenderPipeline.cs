@@ -244,7 +244,8 @@ public static class RenderPipeline
         }
 
         var overlayAssets = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, output, cacheDir, false, ct).ConfigureAwait(false));
-        ResolvedAsset? extra(string key) => key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
+        var depth3d = await Depth3dPolicy.BakeAsync(film, cacheDir, log, ct).ConfigureAwait(false);
+        ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
         var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));

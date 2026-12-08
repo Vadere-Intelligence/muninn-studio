@@ -146,7 +146,8 @@ public static class PortraitPairs
             && clip.Pair is null
             && clip.Panorama is null or PanoramaModes.Off
             && Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight) == PanoramaModes.Off
-            && !PlaysMotion(film, clip);
+            && !PlaysMotion(film, clip)
+            && clip.Depth3d is not { Enabled: true };
         var pinned = clip.Locked || clip.DurationLocked;
         PhotoInsight? insight = null;
         _ = insights?.TryGetValue(clip.Source, out insight);
@@ -253,6 +254,7 @@ public static class PortraitPairs
         return PairLayout.IsLandscape(output)
             && clip.Kind == ClipKind.Photo
             && clip.Pair is null
+            && clip.Depth3d is not { Enabled: true }
             && !PlaysMotion(film, clip)
             && Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight) == PanoramaModes.Off
             && IsPortrait(EffectiveAspect(clip.SourceWidth, clip.SourceHeight, clip.Look), output);

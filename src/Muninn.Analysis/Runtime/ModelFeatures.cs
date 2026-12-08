@@ -26,6 +26,7 @@ public static class ModelFeatures
     public const string Beats = "beats";
     public const string Search = "search";
     public const string Captions = "captions";
+    public const string Depth3d = "depth";
     public const string Erase = "erase";
     public const string EraseSelect = "erase-select";
     public const string EraseHigh = "erase-high";
@@ -35,6 +36,8 @@ public static class ModelFeatures
     public const string Colorize = "colorize";
     public const string Style = "style";
     public const string SoundSeparation = "sound-separation";
+
+    private const string Depth3dModel = Depth.DepthAnythingRunner.ModelFile;
 
     private static readonly string[] SearchFiles = { "clip_vit_l14_text.onnx", "clip_vocab.json", "clip_merges.txt" };
     private static readonly string[] FaceFiles = { "yunet.onnx", "sface.onnx" };
@@ -49,6 +52,7 @@ public static class ModelFeatures
             new ModelFeature(Beats, new[] { "beat_this.onnx", "beat_this_melfb_513x128.f32" }),
             new ModelFeature(Search, SearchFiles),
             new ModelFeature(Captions, FlorenceCaptioner.Files),
+            new ModelFeature(Depth3d, new[] { Depth3dModel }),
             new ModelFeature(Erase, new[] { LamaInpainter.ModelFile }),
             new ModelFeature(EraseSelect, new[] { Sam2Segmenter.EncoderFile, Sam2Segmenter.DecoderFile }),
             new ModelFeature(EraseHigh, SdInpainter.Files.Concat(new[] { "clip_vocab.json", "clip_merges.txt" }).ToArray()),
