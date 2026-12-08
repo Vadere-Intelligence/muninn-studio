@@ -59,7 +59,7 @@ public sealed record ThumbnailParams(string Path, int Size = 240, double At = 0)
 /// <summary>Size of a file export before rendering (same settings as <c>render.start</c>; <c>Fps</c> null = the project's).</summary>
 public sealed record RenderEstimateParams(Project Project, string Resolution = "1080p", int Crf = 18, string Codec = "h264", double? Fps = null, string Format = "mp4");
 
-public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false, string? Reframe = null, bool SmoothFps = false);
+public sealed record RenderParams(Project Project, string Out, string Resolution = "1080p", string? Hw = null, int Crf = 18, string Codec = "h264", double? Fps = null, string Loudness = "file", string Format = "mp4", bool Hdr = false, string? Reframe = null, bool SmoothFps = false, string? Preset = null);
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
@@ -173,6 +173,7 @@ public sealed partial class AppMethods
         RegisterThemes(rpc);
         RegisterDisc(rpc);
         RegisterOutput(rpc);
+        RegisterShare(rpc);
         RegisterCovers(rpc);
         RegisterBurn(rpc);
         RegisterAudio(rpc);
@@ -609,6 +610,19 @@ public sealed partial class AppMethods
     private async Task<object?> StartRender(RpcContext ctx)
     {
         var p = ctx.Get<RenderParams>();
+        SharePlan? share = null;
+        if (p.Preset is not null)
+        {
+            // One-click export: the plan decides size, frame rate and codec; the renderer hands over a high-quality picture that the last step encodes.
+            share = PlanShare(p.Project, p.Preset);
+            if (share.Blocked)
+            {
+                throw RpcException.Say(-32000, "server.share.blocked");
+            }
+
+            p = p with { Resolution = share.Resolution, Fps = share.Fps, Crf = SharePlan.RendererCrf, Codec = "h264", Format = OutputFormats.Mp4, Hdr = false };
+        }
+
         if (!OutputSettings.TryParseResolution(p.Resolution, out _, out _))
         {
             throw new RpcException(-32602, $"Unknown resolution '{p.Resolution}'.");
@@ -695,7 +709,7 @@ public sealed partial class AppMethods
 
             // Intermediate files go to the app cache and are removed afterwards: the person's folder only ever gets the film.
             workDir = Path.Combine(_cacheDir, "render-work", Guid.NewGuid().ToString("N"));
-            var options = new RenderOptions { OutputPath = p.Out, WorkDir = workDir, ChaptersBesideVideo = false, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
+            var options = new RenderOptions { OutputPath = p.Out, WorkDir = workDir, ChaptersBesideVideo = false, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Share = share, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
             void Log(string line)
             {
                 var n = NormalisedLine.Match(line);
