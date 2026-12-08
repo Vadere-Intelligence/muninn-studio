@@ -285,6 +285,13 @@ public static class FallbackText
 
     private static SKTypeface? Installed(SKTypeface primary, int codePoint)
     {
+        // No font draws an unassigned character. The platform fallback can still hand back a font for any code point (Core Text's last-resort face
+        // draws a placeholder), which would print a box without the warning: an unassigned character is a box, so it is not looked up at all.
+        if (CharUnicodeInfo.GetUnicodeCategory(codePoint) == UnicodeCategory.OtherNotAssigned)
+        {
+            return null;
+        }
+
         // a face found for an earlier character usually has the next one too (the rest of a Japanese title); serif, sans and their bold keep their own
         var serif = IsSerif(primary.FamilyName);
         var bold = primary.FontWeight >= (int)SKFontStyleWeight.SemiBold;

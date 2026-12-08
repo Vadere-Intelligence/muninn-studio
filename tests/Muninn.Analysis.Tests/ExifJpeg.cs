@@ -67,7 +67,7 @@ internal static class ExifJpeg
         return ms.ToArray();
     }
 
-    private static byte[] Tiff(string make, string model, string? serial, DateTime? taken)
+    private static byte[] Tiff(string? make, string? model, string? serial, DateTime? taken)
     {
         var exif = new List<Entry>();
         if (taken is { } t)
@@ -80,7 +80,17 @@ internal static class ExifJpeg
             exif.Add(Text(0xA431, serial));
         }
 
-        var ifd0 = new List<Entry> { Text(0x010F, make), Text(0x0110, model) };
+        var ifd0 = new List<Entry>();
+        if (make is not null)
+        {
+            ifd0.Add(Text(0x010F, make));
+        }
+
+        if (model is not null)
+        {
+            ifd0.Add(Text(0x0110, model));
+        }
+
         byte[] first;
         if (exif.Count > 0)
         {
@@ -103,7 +113,7 @@ internal static class ExifJpeg
         return header.ToArray().Concat(first).ToArray();
     }
 
-    /// <summary>Writes a JPEG; make and model null write no EXIF at all.</summary>
+    /// <summary>Writes a JPEG. Without make, model, serial and date no EXIF is written; a date alone writes the date with no camera tags (a copied file).</summary>
     public static string Write(string path, string? make, string? model, string? serial = null, DateTime? taken = null, int seed = 0)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -111,7 +121,7 @@ internal static class ExifJpeg
         bitmap.Erase(new SKColor((byte)(40 + seed * 20 % 200), (byte)(90 + seed * 7 % 100), 160));
         using var image = SKImage.FromBitmap(bitmap);
         var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 80).ToArray();
-        if (make is null || model is null)
+        if (make is null && model is null && serial is null && taken is null)
         {
             File.WriteAllBytes(path, jpeg);
             return path;

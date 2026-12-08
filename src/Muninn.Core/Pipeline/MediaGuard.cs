@@ -239,7 +239,7 @@ public static class MediaGuard
             data.SaveTo(stream);
         }
 
-        File.Move(partial, file, overwrite: true);
+        CacheFile.Commit(partial, file);
         return Task.FromResult(file);
     }
 
@@ -260,7 +260,7 @@ public static class MediaGuard
                 "ffmpeg",
                 new[] { "-v", "error", "-nostdin", "-y", "-loop", "1", "-i", photo, "-t", "1", "-r", "25", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", partial },
                 cancellationToken: token).ConfigureAwait(false);
-            File.Move(partial, file, overwrite: true);
+            CacheFile.Commit(partial, file);
         }
         finally
         {
