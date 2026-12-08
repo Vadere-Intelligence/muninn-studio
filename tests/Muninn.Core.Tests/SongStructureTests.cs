@@ -270,6 +270,12 @@ public class SongStructureTests
     public void WithTheSettingOffTheFilmIsExactlyWhatItWasBefore()
     {
         // Hashes of the projects the director made before this setting existed (same seeds, styles and media as TestData).
+        // They were taken on Linux: on Windows the serialised project differs (paths), so there the portable tests below carry the check.
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
         Assert.Equal("002775F4CEF658C9", Hash(TestData.Project(42, "travel")));
         Assert.Equal("0216574E6C4E8F70", Hash(TestData.Project(7, "soft")));
         Assert.Equal("25DA69CF85CA2D93", Hash(TestData.Project(3, "energetic")));
