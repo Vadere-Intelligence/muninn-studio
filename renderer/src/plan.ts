@@ -81,9 +81,6 @@ export interface PlanPair {
   leftWidth: number;
   rightWidth: number;
   gutter: number;
-  /** The right half comes in this many frames after the scene starts, and takes `entranceFrames` frames to arrive. */
-  staggerFrames: number;
-  entranceFrames: number;
 }
 
 /** Suffix of the id of the right photo of a diptych (it is drawn like a scene of its own: textures, looks and camera follow that id). */

@@ -365,8 +365,6 @@ public static class TimelineResolver
             LeftWidth = left,
             RightWidth = right,
             Gutter = output.Width - left - right,
-            StaggerFrames = (int)Math.Round(PairLayout.StaggerSeconds * fps),
-            EntranceFrames = Math.Max(1, (int)Math.Round(PairLayout.EntranceSeconds * fps)),
         };
     }
 

@@ -163,10 +163,6 @@ public sealed record PlanPair
     public required int LeftWidth { get; init; }
     public required int RightWidth { get; init; }
     public required int Gutter { get; init; }
-
-    /// <summary>The right half comes in this many frames after the scene starts, and takes this many frames to arrive.</summary>
-    public int StaggerFrames { get; init; }
-    public int EntranceFrames { get; init; } = 1;
 }
 
 /// <summary>A collage with its photos resolved to the files the renderer reads.</summary>

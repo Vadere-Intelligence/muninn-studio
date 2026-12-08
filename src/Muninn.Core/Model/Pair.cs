@@ -42,11 +42,6 @@ public static class PairLayout
     /// <summary>The scene stays on screen this many times longer than a single photo does.</summary>
     public const double TimeFactor = 1.3;
 
-    /// <summary>Seconds the right half comes in after the left one (a short staggered entrance), and how long that entrance lasts.</summary>
-    public const double StaggerSeconds = 0.3;
-
-    public const double EntranceSeconds = 0.5;
-
     /// <summary>A film shows diptychs only on a canvas at least this much wider than tall (16:9, 21:9, 4:3), never on 9:16, 1:1 or 4:5.</summary>
     public const double MinCanvasRatio = 1.25;
 

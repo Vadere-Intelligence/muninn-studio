@@ -91,7 +91,7 @@ function block(frame: Uint8Array, x0: number, x1: number, y0 = H / 4, y1 = (3 * 
   return [r / n, g / n, b / n];
 }
 
-const PAIR = { leftWidth: 159, rightWidth: 159, gutter: 2, staggerFrames: 8, entranceFrames: 10 };
+const PAIR = { leftWidth: 159, rightWidth: 159, gutter: 2 };
 const scene = (frames = 40): PlanClip =>
   ({
     id: 'd',
@@ -160,7 +160,7 @@ describe('the exporter', () => {
     }
   });
 
-  it('shows the left photo at once and the right half empty before its photo comes in', () => {
+  it('shows both photos from the first frame', () => {
     if (!gl) {
       return;
     }
@@ -169,20 +169,8 @@ describe('the exporter', () => {
     const right = block(first, 180, 300);
     expect(left[0]).toBeGreaterThan(190);
     expect(left[2]).toBeLessThan(60);
-    // the half is the backdrop: dark, not the right photo
-    expect(right[2]).toBeLessThan(120);
-    expect(right[0] + right[1] + right[2]).toBeLessThan(330);
-  });
-
-  it('fades the right photo in a beat later', () => {
-    if (!gl) {
-      return;
-    }
-    const all = frames as Uint8Array[];
-    const rightBlue = (i: number): number => block(all[i] as Uint8Array, 180, 300)[2];
-    expect(rightBlue(1)).toBeLessThan(rightBlue(2));
-    expect(rightBlue(2)).toBeLessThan(rightBlue(3));
-    expect(rightBlue(3)).toBeGreaterThan(190);
+    expect(right[2]).toBeGreaterThan(190);
+    expect(right[0]).toBeLessThan(60);
   });
 
   it('fills each half with its own photo and keeps the left one where it was', () => {

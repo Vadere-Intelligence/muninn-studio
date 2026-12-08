@@ -156,7 +156,6 @@ public sealed class PairMethodsTests : IDisposable
         var pair = clip["pair"]!;
         Assert.Equal(project.Films[0].Tracks.Visual[1].Source, pair["asset"]!.GetValue<string>());
         Assert.Equal(1920, pair["leftWidth"]!.GetValue<int>() + pair["gutter"]!.GetValue<int>() + pair["rightWidth"]!.GetValue<int>());
-        Assert.True(pair["staggerFrames"]!.GetValue<int>() > 0);
     }
 
     [Fact]

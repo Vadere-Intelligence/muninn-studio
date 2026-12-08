@@ -5,7 +5,7 @@ import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
 import { drawMapInset } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
-import { ease, introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions, sceneIdOf, textLayout, windowAt } from './plan.js';
+import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions, sceneIdOf, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
@@ -426,7 +426,6 @@ export class FrameRenderer {
   private readonly introTextures = new Map<string, WebGLTexture>();
   private readonly emptyTexture: WebGLTexture;
   private readonly overlayScratch: Target;
-  private pairScratch: Target | null = null;
   private readonly overlayPass: OverlayPass;
   private readonly stickerTextures = new Map<string, Promise<ClipTexture | null>>();
   private readonly overlayWarned = new Set<string>();
@@ -738,34 +737,8 @@ export class FrameRenderer {
     }
     await this.drawLayer(left, localFrame, target, media, leftBox);
 
-    const e = pair.entranceFrames <= 0 ? 1 : Math.min(1, Math.max(0, (localFrame - pair.staggerFrames) / pair.entranceFrames));
-    if (e <= 0) {
-      return;
-    }
-    if (e >= 1) {
-      await this.drawLayer(right, localFrame, target, media, rightBox);
-      return;
-    }
-    // Entering: the right photo is drawn on its own transparent layer, shifted a little towards its place, and laid over the frame with the fade.
-    const scratch = (this.pairScratch ??= this.target(this.width, this.height));
-    this.bindTarget(scratch);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    const eased = ease('ease-out-cubic', e);
-    const shift = Math.round((1 - eased) * 0.08 * rightBox.w);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(rightBox.x, rightBox.y, rightBox.w, rightBox.h);
-    await this.drawLayer(right, localFrame, scratch, media, { ...rightBox, x: rightBox.x + shift });
-    gl.disable(gl.SCISSOR_TEST);
-    this.bindTarget(target);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(this.overlayProgram);
-    this.bindTexture(0, scratch.tex);
-    gl.uniform1i(this.loc(this.overlayProgram, 'uTex'), 0);
-    gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), Math.min(1, e * 1.6));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND);
+    // Both halves come in together, with the scene's own transition.
+    await this.drawLayer(right, localFrame, target, media, rightBox);
   }
 
   /** The right photo of a diptych as a scene of its own (its textures are cached and freed like a clip's). */

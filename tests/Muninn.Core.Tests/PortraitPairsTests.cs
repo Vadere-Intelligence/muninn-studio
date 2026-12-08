@@ -508,8 +508,6 @@ public class PortraitPairsTests
             Assert.Equal(paired.Output.Width, pair.LeftWidth + pair.Gutter + pair.RightWidth);
             Assert.InRange(pair.Gutter, 4, 40);
             Assert.True(pair.LeftWidth > 0 && pair.RightWidth > 0);
-            Assert.True(pair.StaggerFrames > 0);
-            Assert.True(pair.EntranceFrames > 0);
             Assert.NotEmpty(pair.Asset);
         }
 
