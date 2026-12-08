@@ -14,6 +14,13 @@ public static class SongStructureAnalyzer
     private const int FftSize = 2048;
     private const int Hop = 1024;
     private const int MinBars = 4;
+
+    /// <summary>A section longer than this many bars is split at its best novelty peak.</summary>
+    private const int MaxBars = 20;
+    private const int SplitMargin = 8;
+
+    /// <summary>The weakest novelty a long section is split at: below it the song really is one stretch.</summary>
+    private const double SplitFloor = 0.12;
     private static readonly double[] BandEdgesHz = { 60, 150, 300, 600, 1200, 2400, 4800, 9600 };
 
     /// <summary>Same group when the bars of two sections are this alike on average (0..1).</summary>
@@ -53,7 +60,7 @@ public static class SongStructureAnalyzer
         sections.Add((from, n));
         var groups = Group(sections, similarity, energy);
         var sectionEnergy = sections.Select(s => MeanEnergy(energy.Skip(s.From).Take(s.To - s.From))).ToList();
-        var labels = Label(sections.Count, groups, sectionEnergy);
+        var labels = Label(sections.Count, groups, sectionEnergy, sections.Select(x => (x.To - x.From) / (double)n).ToList());
 
         var result = new List<SongSection>();
         for (var i = 0; i < sections.Count; i++)
@@ -450,6 +457,52 @@ public static class SongStructureAnalyzer
         }
 
         accepted.Sort();
+
+        // Real songs rarely keep one section for more than a couple of phrases: a section longer than MaxBars is split at its strongest novelty peak
+        // (even a weak one, at least SplitMargin bars from both ends) so a long calm stretch with a small change in it is not one block.
+        while (true)
+        {
+            var edges = new List<int> { 0 };
+            edges.AddRange(accepted);
+            edges.Add(n);
+            var split = -1;
+            var splitNovelty = 0.0;
+            for (var i = 0; i < edges.Count - 1; i++)
+            {
+                if (edges[i + 1] - edges[i] <= MaxBars)
+                {
+                    continue;
+                }
+
+                for (var b = edges[i] + SplitMargin; b <= edges[i + 1] - SplitMargin; b++)
+                {
+                    var isPeak = true;
+                    for (var k = Math.Max(1, b - 2); k <= Math.Min(n - 1, b + 2); k++)
+                    {
+                        if (novelty[k] > novelty[b] || (novelty[k] == novelty[b] && k < b))
+                        {
+                            isPeak = false;
+                            break;
+                        }
+                    }
+
+                    if (isPeak && novelty[b] > Math.Max(splitNovelty, SplitFloor))
+                    {
+                        splitNovelty = novelty[b];
+                        split = b;
+                    }
+                }
+            }
+
+            if (split < 0)
+            {
+                break;
+            }
+
+            accepted.Add(split);
+            accepted.Sort();
+        }
+
         return accepted;
     }
 
@@ -503,7 +556,7 @@ public static class SongStructureAnalyzer
         return sum / shared >= SameGroup && Math.Abs(ea - eb) <= 0.3;
     }
 
-    private static string[] Label(int count, int[] groups, List<double> energy)
+    private static string[] Label(int count, int[] groups, List<double> energy, List<double> share)
     {
         var labels = Enumerable.Repeat(SectionLabels.Verse, count).ToArray();
         var members = groups.Select((g, i) => (g, i)).GroupBy(x => x.g).ToDictionary(x => x.Key, x => x.Select(y => y.i).ToList());
@@ -536,12 +589,12 @@ public static class SongStructureAnalyzer
 
         if (count > 1)
         {
-            if (labels[0] != SectionLabels.Chorus && (energy[0] < 0.6 || energy[0] <= energy[1]))
+            if (labels[0] != SectionLabels.Chorus && share[0] <= 0.45 && (energy[0] < 0.6 || energy[0] <= energy[1]))
             {
                 labels[0] = SectionLabels.Intro;
             }
 
-            if (labels[^1] != SectionLabels.Chorus && (energy[^1] < 0.5 || energy[^1] <= energy[^2]))
+            if (labels[^1] != SectionLabels.Chorus && share[^1] <= 0.45 && (energy[^1] < 0.5 || energy[^1] <= energy[^2]))
             {
                 labels[^1] = SectionLabels.Outro;
             }

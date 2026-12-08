@@ -140,6 +140,26 @@ public class SongStructureTests
     }
 
     [Fact]
+    public void AChangeOfSoundAtTheSameLoudnessIsASectionBoundary()
+    {
+        // found on real, heavily mastered tracks: the loudness is flat, only the harmony and the timbre change
+        var audio = Synthesize(new[] { new Block(40, 0.3, 0, false), new Block(40, 0.3, 3, true) });
+        var sections = SongStructureAnalyzer.Analyze(audio, Rate, Beats(audio.Length / (double)Rate)).Sections;
+
+        Assert.Contains(sections, s => Math.Abs(s.Start - 80) < 0.3);
+    }
+
+    [Fact]
+    public void AnIntroIsNeverMostOfTheSong()
+    {
+        // a long quiet stretch before a short loud one is not an "intro" (found on real tracks that stay calm for two thirds)
+        var audio = Synthesize(new[] { new Block(36, 0.05, 0, false), new Block(10, 0.6, 2, true) });
+        var sections = SongStructureAnalyzer.Analyze(audio, Rate, Beats(audio.Length / (double)Rate)).Sections;
+
+        Assert.All(sections.Where(s => s.End - s.Start > 0.45 * sections[^1].End), s => Assert.NotEqual(SectionLabels.Intro, s.Label));
+    }
+
+    [Fact]
     public void AShortClipIsOneSection()
     {
         var audio = Synthesize(new[] { new Block(3, 0.2, 0, false) });

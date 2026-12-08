@@ -62,11 +62,11 @@ How it works:
 3. A bar-to-bar self-similarity matrix (Gaussian of the distance between the standardised feature vectors) gives a Foote checkerboard novelty curve;
    the step in loudness (mean energy of the next four bars minus the previous four) is added to it.
 4. Section boundaries are the peaks of that curve (local maximum within two bars, above mean + half a standard deviation, at least 0.25), strongest first, at
-   least four bars apart and from both ends. So a boundary is always a downbeat and a section is at least four bars. Fewer than eight bars = one section.
+   least four bars apart and from both ends. A section longer than 20 bars is split at its strongest remaining peak (novelty at least 0.12, 8 bars from both ends), because real tracks are mastered flat and only the harmony changes. So a boundary is always a downbeat and a section is at least four bars. Fewer than eight bars = one section.
 5. `energy` is 0..1 relative to the song itself (5th to 95th percentile of the bar loudness, 80 %, and brightness, 20 %); a song whose loudness varies by
    less than 2.5 dB gets 0.5 everywhere.
 6. Sections whose bars match one by one from their start (mean similarity at least 0.72, energies within 0.3, lengths within 2.5x) share a `group`.
-   The repeated group with the highest mean energy (above 0.55) is the `chorus` (its energy is at least 0.8); the first section is the `intro` when it is
+   The repeated group with the highest mean energy (above 0.55) is the `chorus` (its energy is at least 0.8); the first section is the `intro` (only when it is at most 45 % of the song) when it is
    calmer than 0.6 or than the next one, the last is the `outro` when it is below 0.5 or calmer than the one before, a section that is not repeated between
    two choruses is a `bridge`, the rest are `verse`.
 
