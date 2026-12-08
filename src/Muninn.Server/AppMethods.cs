@@ -34,6 +34,9 @@ public sealed record NewProjectParams
 
     /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = every portrait photo on its own.</summary>
     public bool? PairPortraits { get; init; }
+
+    /// <summary>«Seguir la estructura de la canción»: the cuts follow the sections of each song (default off).</summary>
+    public bool FollowSongStructure { get; init; }
 }
 
 public sealed record PathParams(string Path);
@@ -260,6 +263,7 @@ public sealed partial class AppMethods
             UseAi = p.UseAi,
             MotionPhotos = MotionModes.Normalize(p.MotionPhotos),
             PairPortraits = p.PairPortraits,
+            FollowSongStructure = p.FollowSongStructure,
             AiCache = _aiCache,
             CacheDir = _cacheDir,
         };

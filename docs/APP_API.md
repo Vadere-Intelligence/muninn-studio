@@ -327,6 +327,25 @@ In a landscape film most phone photos are portrait and each one used to fill the
 
 **Canvas.** `canvas.set` and the export resolution reframe pairs: to another landscape shape they stay pairs with both halves framed again; to 9:16, 1:1 or 4:5 every pair is split into two scenes (each framed for the whole frame) and `pairPortraits` becomes `false`. Removing a diptych leaves both photos out (`project.excluded`). The photobook and the cover candidates take both photos of a diptych.
 
+### Follow the song's structure («Seguir la estructura de la canción»)
+
+A per-film setting, off by default, for any film. When it is on, the automatic edit follows the sections of the music instead of only the beat.
+
+**Model.** `films[].followSongStructure` (`bool`, written only when `true`; every project made before this reads as off). `project.new` takes `followSongStructure` (default `false`); CLI: `muninn auto --follow-song-structure` (needs the beat analysis, so not with `--no-ai`).
+
+**Method.** `structure.apply { project, enabled }` sets the field and re-fits the film to its music (the sections of each song are worked out the first time and cached); reply `{ project }`, which the client adopts as one undoable edit. Turning it off first gives every free photo scene the film's plain pace again. `project.retime` and every later edit keep following the structure while the field is `true`.
+
+**What it does** (automatic pace only: with a fixed photo time, `timing.fitToMusic` or a hand-set length the lengths stay as they are; hand-set scenes are never moved):
+
+* Cuts land on the section boundaries (they are downbeats). A cut is moved onto a boundary when a shot stays at least 40 % of its length (never under 0.9 s); the cut that starts a chapter is the first one to move.
+* The cut rate follows the energy of the section (`SongStructureTiming.Factor`): a shot is 1.55 times the film's pace in the quietest music and 0.55 times in the loudest. The first and the last section never go below 1.3 (quiet start and end).
+* The strongest photos go to the peaks (a chorus, or a section with energy 0.7 or more): a plain photo that plays in a peak swaps with a clearly better one (importance at least 0.08 higher) at most four photo scenes away that plays outside a peak. Videos, diptychs, panoramas, motion photos, pinned scenes and the first scene of a chapter do not move; without analysis scores nothing moves.
+* Chapters that come from the analysis (one song) are placed where their first photo starts, so they follow the cuts onto the section boundaries.
+
+**Sections** (`Muninn.Core/Beats/SongStructure*.cs`, cached in `<aiCache>/structure/<audio hash>.<beats fingerprint>.v1.structure.json`): `{ version, duration, sections: [{ start, end, energy, label, group }] }`, `label` is `intro | verse | chorus | bridge | outro`. See `src/Muninn.Core/BEAT_ANALYSIS.md` for how they are found and the limits.
+
+Tests: `SongStructureTests` (detection on synthetic songs; the director and the retimer with the setting on and off, including a golden hash that proves a film made with it off is the one the director made before), `StructureMethodsTests`, `SongStructureCacheTests`, `app/test/structure.test.ts`.
+
 ### Free equaliser and tone presets
 
 * `AudioClip.eq` and `AudioTrack.eq` (`AudioEq`): `{ lowGain, lowFreq, bands: [{ freq, gain, q }] (up to 3), highGain, highFreq }`, gains in dB (-18..18, the app draws +-12). It becomes ffmpeg's `bass` (low shelf, 20..1000 Hz), `equalizer` (peaking, Q 0.1..10) and `treble` (high shelf, 1..20 kHz) in the chain of the clip or track, after the noise reduction and the voice preset; a band with 0 dB adds nothing. A clip without its own `eq` takes its track's. The preview and the export use the same `AudioMixer` graph, so what you hear is what is exported.

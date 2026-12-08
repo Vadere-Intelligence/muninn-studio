@@ -49,6 +49,8 @@ import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import { isMotionPhoto, setFilmMotionMode } from '@/lib/motion';
 import { applyPairs, canvasAllowsPairs, companionClip, pairsOn } from '@/lib/pair';
+import { StructureSetting } from '@/components/inspector/StructureSetting';
+import { structureOn } from '@/lib/structure';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
@@ -639,6 +641,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.pairs')} summary={canvasAllowsPairs(project) && pairsOn(film) ? t('inspector.settings.pairsSummaryOn') : t('inspector.settings.pairsSummaryOff')} testId="fold-pairs">
           <PairSetting session={session} />
+        </SummaryFold>
+        <SummaryFold title={t('inspector.settings.structure')} summary={structureOn(film) ? t('inspector.settings.structureSummaryOn') : t('inspector.settings.structureSummaryOff')} testId="fold-structure">
+          <StructureSetting session={session} />
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
