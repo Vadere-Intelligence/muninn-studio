@@ -46,6 +46,11 @@ public static class MediaGuard
             {
                 Check(cell.Source);
             }
+
+            if (clip.Pair is { } pair)
+            {
+                Check(pair.Source);
+            }
         }
 
         foreach (var track in film.Tracks.Audio)
@@ -125,6 +130,11 @@ public static class MediaGuard
             if (clip.Collage is { } collage && collage.Cells.Any(cell => gone.Contains(cell.Source)))
             {
                 clip = clip with { Collage = collage with { Cells = collage.Cells.Select(cell => gone.Contains(cell.Source) ? cell with { Source = photo, SourceWidth = PlaceholderWidth, SourceHeight = PlaceholderHeight } : cell).ToList() } };
+            }
+
+            if (clip.Pair is { } pair && gone.Contains(pair.Source))
+            {
+                clip = clip with { Pair = pair with { Source = photo, SourceWidth = PlaceholderWidth, SourceHeight = PlaceholderHeight, Look = null } };
             }
 
             if (!gone.Contains(clip.Source))

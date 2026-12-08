@@ -10,6 +10,7 @@ import { f, useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { mergeWindowOrder, sameRange, scrollLeftFor, visibleRange, type Range } from '@/lib/virtual';
 import { motionModeOf } from '@/lib/motion';
+import { companionId } from '@/lib/pair';
 import type { Clip, Film, MotionMode } from '@/lib/types';
 import type { TKey } from '@/locales';
 import { cn } from '@/lib/utils';
@@ -95,6 +96,7 @@ const Thumb = memo(function Thumb({
   index,
   seconds,
   thumbnail,
+  secondThumbnail,
   current,
   selected,
   onClick,
@@ -107,6 +109,8 @@ const Thumb = memo(function Thumb({
   index: number;
   seconds: number;
   thumbnail: string | null;
+  /** The right photo of a diptych scene: the card shows both side by side. */
+  secondThumbnail: string | null;
   current: boolean;
   selected: boolean;
   onClick: (e: React.MouseEvent) => void;
@@ -125,7 +129,7 @@ const Thumb = memo(function Thumb({
       onFocus={onFocusStop}
       onClick={onClick}
       aria-pressed={selected}
-      aria-label={t(clip.kind === 'video' ? 'editor.storyboard.sceneVideo' : clip.kind === 'map' ? 'editor.storyboard.sceneMap' : clip.kind === 'collage' ? 'editor.storyboard.sceneCollage' : 'editor.storyboard.scene', { n: index + 1, seconds: seconds1(seconds) })}
+      aria-label={t(clip.kind === 'video' ? 'editor.storyboard.sceneVideo' : clip.kind === 'map' ? 'editor.storyboard.sceneMap' : clip.kind === 'collage' ? 'editor.storyboard.sceneCollage' : clip.pair ? 'editor.storyboard.scenePair' : 'editor.storyboard.scene', { n: index + 1, seconds: seconds1(seconds) })}
       className={cn(
         'group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-[box-shadow,opacity,transform] duration-150',
         TILE,
@@ -139,7 +143,13 @@ const Thumb = memo(function Thumb({
         </span>
       ) : null}
       {clip.kind === 'map' && clip.map ? <MapThumb spec={clip.map} className="size-full object-cover" /> : null}
-      {thumbnail && clip.kind !== 'map' ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
+      {thumbnail && clip.kind !== 'map' && !secondThumbnail ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
+      {thumbnail && secondThumbnail ? (
+        <span className="flex size-full gap-px bg-black" data-pair-thumbs="">
+          <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+          <img src={fileUrl(secondThumbnail)} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+        </span>
+      ) : null}
       {clip.kind === 'map' ? (
         <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded bg-black/60 text-white">
           <MapIcon className="size-3" />
@@ -369,6 +379,7 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
                       index={index}
                       seconds={visible[index] ?? clip.duration}
                       thumbnail={thumbnails[id] ?? null}
+                      secondThumbnail={clip.pair ? (thumbnails[companionId(id)] ?? null) : null}
                       current={currentId === id}
                       selected={selected.has(id)}
                       onClick={(e) => click(id, e)}

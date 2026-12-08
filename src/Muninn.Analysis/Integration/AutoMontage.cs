@@ -41,6 +41,9 @@ public sealed record AutoRequest
     /// <summary>What the film does with motion photos (Samsung, Google, Live Photos): <c>still</c> (default), <c>motion</c> or <c>motion-still</c>. The director gives the mode to the photos whose clip really moves.</summary>
     public string MotionPhotos { get; init; } = "still";
 
+    /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = every portrait photo on its own.</summary>
+    public bool? PairPortraits { get; init; }
+
     /// <summary>"off" (default) or "auto": an animated travel map at the start when the photos come from places far apart.</summary>
     public string Map { get; init; } = "off";
 
@@ -209,6 +212,7 @@ public static class AutoMontage
             Insights = insights,
             Intro = request.Intro != "off",
             MotionPhotos = MotionModes.Normalize(request.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(request.MotionPhotos),
+            PairPortraits = request.PairPortraits,
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));

@@ -121,6 +121,6 @@ public static class PhotoFocusService
     {
         var focus = raw.Focus.W > 0 && raw.Focus.H > 0 ? new FocusBox(raw.Focus.X, raw.Focus.Y, raw.Focus.W, raw.Focus.H, raw.Focus.Source) : null;
         var faces = raw.Faces.Select(f => new FocusBox(f.X, f.Y, f.W, f.H, FocusBox.SourceFaces)).ToList();
-        return new PhotoInsight(path, 1.0, true, Array.Empty<string>(), Array.Empty<string>(), raw.Faces.Count, focus, false, null, faces);
+        return new PhotoInsight(path, 1.0, true, Array.Empty<string>(), Array.Empty<string>(), raw.Faces.Count, focus, false, null, faces, raw.Embedding);
     }
 }

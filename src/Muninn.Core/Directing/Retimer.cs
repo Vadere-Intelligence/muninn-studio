@@ -122,7 +122,7 @@ public static class Retimer
             }
             else
             {
-                items.Add(new CutItem(Math.Max(timing.FixedPhoto ?? visible[i], MotionScenes.MinVisible(film, clip)), CutKind.Flexible));
+                items.Add(new CutItem(Math.Max(timing.FixedPhoto is { } fixedSeconds ? fixedSeconds * (clip.Pair is null ? 1.0 : PairLayout.TimeFactor) : visible[i], MotionScenes.MinVisible(film, clip)), CutKind.Flexible));
             }
         }
 

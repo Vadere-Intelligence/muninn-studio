@@ -59,6 +59,8 @@ public static class PreviewBuilder
         var draft = SourcePlan(film, preview);
         var introClip = TimelineResolver.IntroClip(film);
         var pairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind is not (ClipKind.Map or ClipKind.Collage)).ToList();
+        // The companion photo of a diptych is prepared like a scene of its own (looks, restored photos, thumbnail), under the key "<clip>#pair".
+        pairs.AddRange(pairs.Where(pair => pair.First.Pair is not null).Select(pair => (PairLayout.CompanionAsClip(pair.First), pair.Second)).ToList());
         var assets = new Dictionary<string, NormalizedAsset>();
         var thumbs = new Dictionary<string, string>();
         var sync = new object();
@@ -164,7 +166,8 @@ public static class PreviewBuilder
             }
         }
 
-        var extra = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, preview, cacheDir, true, ct).ConfigureAwait(false));
+        var overlayAssets = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, preview, cacheDir, true, ct).ConfigureAwait(false));
+        ResolvedAsset? extra(string key) => key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
 
         var audioPath = AudioPathFor(film, plan, cacheDir);

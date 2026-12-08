@@ -33,7 +33,7 @@ public static class BookInputBuilder
     /// <summary>The clips that can be printed: photos, and videos with a still. Maps and collages are drawn by the renderer and have no picture.</summary>
     public static IEnumerable<Clip> Printable(Film film)
     {
-        return film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video);
+        return film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video).SelectMany(c => c.Pair is not null && c.Kind == ClipKind.Photo ? new[] { c, PairLayout.CompanionAsClip(c) } : new[] { c });
     }
 
     /// <summary>
@@ -63,9 +63,19 @@ public static class BookInputBuilder
         var starts = TimelineResolver.ClipStarts(film);
         var photos = new Dictionary<string, BookPhoto>(StringComparer.Ordinal);
         var order = new List<(Clip Clip, double Start)>();
+        // The second photo of a diptych is a photo of the book like any other (it comes right after the first, at the same time).
+        var scenes = new List<(Clip Clip, double Start)>();
         for (var i = 0; i < clips.Count; i++)
         {
-            var clip = clips[i];
+            scenes.Add((clips[i], starts[i]));
+            if (clips[i].Kind == ClipKind.Photo && clips[i].Pair is not null)
+            {
+                scenes.Add((PairLayout.CompanionAsClip(clips[i]), starts[i]));
+            }
+        }
+
+        foreach (var (clip, start) in scenes)
+        {
             if (clip.Kind is not (ClipKind.Photo or ClipKind.Video))
             {
                 continue;
@@ -108,7 +118,7 @@ public static class BookInputBuilder
                 IsVideo = video,
                 Look = BookLook.From(film.Look, clip.Look),
             };
-            order.Add((clip, starts[i]));
+            order.Add((clip, start));
         }
 
         var chapters = new List<BookChapter>();

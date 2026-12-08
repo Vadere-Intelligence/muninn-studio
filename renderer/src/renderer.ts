@@ -5,7 +5,7 @@ import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
 import { drawMapInset } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
-import { introTextAlpha, motionStillClip, motionVideoClip, sceneIdOf, textLayout, windowAt } from './plan.js';
+import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions, sceneIdOf, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
@@ -41,6 +41,14 @@ export interface MediaProvider {
   prefetch?(clips: PlanClip[]): void;
   /** Live preview: frees whatever it holds for clips whose id is not in `keep` (also prefetched media that was never drawn). */
   retainOnly?(keep: Set<string>): void;
+}
+
+/** A part of the frame a scene is drawn into (pixels, origin bottom-left like the viewport): one half of a diptych. */
+interface Region {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Target {
@@ -614,7 +622,7 @@ export class FrameRenderer {
     return clip.motion ? [motionVideoClip(clip)] : [];
   }
 
-  private async drawLayer(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+  private async drawLayer(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider, region?: Region): Promise<void> {
     const gl = this.gl;
     if (clip.motion && clip.kind === 'photo' && !clip.intro) {
       await this.drawMotion(clip, localFrame, target, media);
@@ -632,11 +640,17 @@ export class FrameRenderer {
       await this.drawCollage(clip, localFrame, target, media);
       return;
     }
+    if (clip.pair && !region) {
+      await this.drawPairScene(clip, localFrame, target, media);
+      return;
+    }
     const tex = await this.textureFor(clip, localFrame, media);
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
-    const look = this.lookFor(clip);
+    const frameW = region?.w ?? this.width;
+    const frameH = region?.h ?? this.height;
+    const look = this.lookFor(clip, frameW, frameH);
     const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
-    const outAspect = this.width / this.height;
+    const outAspect = frameW / frameH;
     const srcAspect = lookOn ? effectiveAspect(tex.width, tex.height, look) : tex.width / tex.height;
     const rect = look.frame.rect;
     const innerAspect = look.frame.index >= 2 ? outAspect * ((rect[2] - rect[0]) / (rect[3] - rect[1])) : outAspect;
@@ -648,6 +662,9 @@ export class FrameRenderer {
     }
 
     this.bindTarget(target);
+    if (region) {
+      gl.viewport(region.x, region.y, region.w, region.h);
+    }
     const layerProgram = this.layerProgramFor(look);
     gl.useProgram(layerProgram);
     this.bindTexture(0, tex.tex);
@@ -679,7 +696,7 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(layerProgram, 'uBgGain'), 0.78);
     gl.uniform1f(this.loc(layerProgram, 'uHasBg'), 1);
     gl.uniform1i(this.loc(layerProgram, 'uLookOn'), lookOn ? 1 : 0);
-    gl.uniform1f(this.loc(layerProgram, 'uOutHeight'), this.height);
+    gl.uniform1f(this.loc(layerProgram, 'uOutHeight'), frameH);
     gl.uniform1i(this.loc(layerProgram, 'uFrameStyle'), look.frame.index);
     gl.uniform4f(this.loc(layerProgram, 'uFrameRect'), rect[0], rect[1], rect[2], rect[3]);
     gl.uniform3f(this.loc(layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
@@ -687,9 +704,46 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
     this.setLookUniforms(layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (clip.miniMap) {
+    if (clip.miniMap && !region) {
       await this.drawMiniMap(clip, localFrame, target);
     }
+  }
+
+  /**
+   * A diptych: two portrait photos side by side, each drawn like a scene of its own into half of the frame (same Ken Burns, faces, look and reframe code as a single photo,
+   * only the frame is the half). The seam between them shows a blurred, darkened copy of the left photo, like the opening slide's backdrop. The right photo comes in a beat
+   * after the left one (a short fade and slide), so the scene has some life; before it arrives the half shows the backdrop.
+   */
+  private async drawPairScene(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider): Promise<void> {
+    const gl = this.gl;
+    const pair = clip.pair;
+    if (!pair) {
+      return;
+    }
+    const left = { ...clip, pair: null };
+    const right = pairClip(clip);
+    const { left: leftBox, right: rightBox } = pairRegions(pair, this.height);
+    let backdropDrawn = false;
+    try {
+      const tex = await this.textureFor(left, localFrame, media);
+      this.drawBlurBackground(tex, tex.width / tex.height, this.width / this.height, BLUR.introIterations, NEUTRAL_LOOK, tex);
+      this.drawBackdrop(target, 1);
+      backdropDrawn = true;
+    } catch (e) {
+      this.warnOnce(left.id, e);
+    }
+    if (!backdropDrawn) {
+      this.drawBackdrop(target, 0);
+    }
+    await this.drawLayer(left, localFrame, target, media, leftBox);
+
+    // Both halves come in together, with the scene's own transition.
+    await this.drawLayer(right, localFrame, target, media, rightBox);
+  }
+
+  /** The right photo of a diptych as a scene of its own (its textures are cached and freed like a clip's). */
+  private pairClips(clip: PlanClip): PlanClip[] {
+    return clip.pair ? [pairClip(clip)] : [];
   }
 
   /** Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). */
@@ -1200,7 +1254,7 @@ export class FrameRenderer {
   // ---- looks ----
 
   /** The look of a clip: the plan's (or the live override's) merged with the film's. */
-  private lookFor(clip: PlanClip): ResolvedLook {
+  private lookFor(clip: PlanClip, width = this.width, height = this.height): ResolvedLook {
     if (!this.looksOn || clip.intro) {
       return NEUTRAL_LOOK;
     }
@@ -1208,7 +1262,7 @@ export class FrameRenderer {
     const sceneId = sceneIdOf(clip.id);
     const own = o?.clips && sceneId in o.clips ? o.clips[sceneId] : clip.look;
     const film = o && 'film' in o ? o.film : this.plan.look;
-    return resolveLook(own, film, this.width, this.height);
+    return resolveLook(own, film, width, height);
   }
 
   private lutFor(key: string): WebGLTexture | null {
@@ -1788,7 +1842,7 @@ export class FrameRenderer {
     const fps = this.plan.fps.num / this.plan.fps.den;
     const horizon = state.frame + Math.round(fps * 2);
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c)]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c)]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -1799,7 +1853,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip)]) {
+          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
             kept.add(owned.id);
           }
         }
@@ -1810,7 +1864,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip)]) {
+      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           gl.deleteTexture(cell.tex);
@@ -1839,7 +1893,7 @@ export class FrameRenderer {
     const gl = this.gl;
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip)]) {
+        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             gl.deleteTexture(entry.tex);

@@ -369,3 +369,14 @@ La base multiplataforma está hecha; cada sistema solo rellena sus huecos y no t
 - **CI**: job `dmg (macOS)` (solo en `main` y a mano) sube los DMG como artefacto `muninn-macos-dmg`.
 - **Limitación conocida**: el ffmpeg estático de macOS (martin-riedl.de) no trae libvidstab; la estabilización se omite en el Mac (sin error) hasta que se fije otra compilación. ONNX Runtime usa el paquete CPU en macOS (el paquete Gpu no trae librerías de Mac).
 - **Abrir una app sin firmar**: clic derecho sobre Muninn → Abrir → Abrir (la primera vez), o `xattr -dr com.apple.quarantine /Applications/Muninn.app`.
+
+## 12. Dos fotos verticales en una escena (07/12/2026, rama `feat/vertical-pairs`)
+
+Casi todas las fotos del móvil son verticales y en una película apaisada cada una llenaba el cuadro sobre una copia desenfocada de sí misma. Ahora el director junta dos fotos verticales consecutivas que van juntas en **una escena** (un díptico), cada una a media pantalla.
+
+- **Modelo:** un clip de foto lleva `pair` (la foto de la derecha; los campos del clip son la izquierda) y la película `pairPortraits`. Elegido frente a un collage de dos celdas porque así cada mitad conserva el Ken Burns que sigue las caras, el aspecto, el recorte y la miniatura de una foto normal, y el renderizador no necesita otro camino: dibuja cada mitad con el código de una foto en media pantalla. Los proyectos antiguos no tienen ni `pair` ni `pairPortraits` y se abren igual.
+- **Regla** (`PortraitPairs`): solo lienzos apaisados; fotos de verdad (ni vídeos, ni panorámicas, ni fotos con movimiento que se reproduce); retrato (proporción ≤ 0,85 tras recorte y giro); mismo capítulo, hechas con ≤ 15 min de diferencia (relojes de los dispositivos corregidos) y, con embeddings CLIP, parecidas (coseno ≥ 0,70); sin modelos, solo el tiempo. Nunca a través de un capítulo ni de una escena fijada. Como mucho dos parejas seguidas; la sobrante queda sola.
+- **Tiempo y aspecto:** la escena dura ×1,3 y su corte cae en el pulso; la segunda foto entra 0,3 s después (fundido y un pequeño deslizamiento); franja fina entre mitades (0,8 % del ancho) sobre el fondo difuminado de la foto izquierda.
+- **Edición:** Separar, Juntar con la siguiente, Intercambiar lados, interruptor «Juntar fotos verticales» en los ajustes de la película, encuadre y aspecto de cada mitad por separado, miniaturas dobles en el guion gráfico y la línea de tiempo, deshacer y rehacer. Pasar a un lienzo vertical o cuadrado separa todas las parejas.
+- **Pendiente / dudas:** el movimiento de cámara manual (el que se dibuja sobre la vista previa) no está disponible dentro de un díptico (la cámara se dibuja sobre el cuadro entero); «Difuminar caras» y «Panorama» solo para la foto izquierda; los pares hechos con el interruptor en una película ya montada conservan las duraciones (no se reajustan al ×1,3).
+

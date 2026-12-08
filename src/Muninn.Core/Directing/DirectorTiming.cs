@@ -121,7 +121,7 @@ public static partial class Director
             }
             else
             {
-                desired.Add(new CutItem(photoSeconds, CutKind.Flexible));
+                desired.Add(new CutItem(photoSeconds * (m.Companion is null ? 1.0 : PairLayout.TimeFactor), CutKind.Flexible));
             }
         }
 

@@ -1,6 +1,7 @@
 import labelsEs from 'muninn-renderer/transition-labels';
 import { dataLabel } from './dataLabels';
 import { f, t } from './i18n';
+import { companionClip, hostIdOf, isCompanionId, withCompanion } from './pair';
 import { editOf, rampIntegral, rampOf, sliceRamp, sourceRate } from './clipSpeed';
 import type { Clip, Film, KenBurns, OverlayItem, Project, Rect, Song, TextItem, Transition } from './types';
 
@@ -41,6 +42,16 @@ function withClips(project: Project, change: (clips: Clip[]) => Clip[]): Project
 }
 
 export function mapClip(project: Project, id: string, change: (clip: Clip) => Clip): Project {
+  if (isCompanionId(id)) {
+    // The right photo of a diptych is edited as a scene of its own: the change is made on it and written back into the pair.
+    const hostId = hostIdOf(id);
+    return withClips(project, (clips) =>
+      clips.map((c) => {
+        const second = c.id === hostId ? companionClip(c) : null;
+        return second ? withCompanion(c, change(second)) : c;
+      }),
+    );
+  }
   return withClips(project, (clips) => clips.map((c) => (c.id === id ? change(c) : c)));
 }
 
@@ -55,7 +66,12 @@ export function removeClips(project: Project, ids: string[]): Project {
   return withFilm(project, (f) => ({
     ...f,
     tracks: { ...f.tracks, visual: f.tracks.visual.filter((c) => !gone.has(c.id)) },
-    excluded: [...f.excluded.filter((e) => !removed.some((c) => c.source === e.source)), ...removed.filter((c) => c.kind !== 'collage').map((c) => ({ source: c.source, kind: c.kind, reasons: [REMOVED_BY_USER] }))],
+    excluded: [
+      ...f.excluded.filter((e) => !removed.some((c) => c.source === e.source || c.pair?.source === e.source)),
+      ...removed.filter((c) => c.kind !== 'collage').map((c) => ({ source: c.source, kind: c.kind, reasons: [REMOVED_BY_USER] })),
+      // the second photo of a removed diptych is left out with it, so it can be brought back too
+      ...removed.flatMap((c) => (c.pair ? [{ source: c.pair.source, kind: 'photo' as const, reasons: [REMOVED_BY_USER] }] : [])),
+    ],
   }));
 }
 
@@ -201,6 +217,10 @@ export function friendlyWhy(why: string[], kind: 'photo' | 'video'): string[] {
       push(t('editor.why.soundKept'));
     } else if (w.includes('original sound muted')) {
       push(t('editor.why.soundMuted'));
+    } else if (w.startsWith('shown beside')) {
+      push(w.includes('previous') ? t('editor.why.pairedSecond') : t('editor.why.paired'));
+    } else if (w.startsWith('joined with')) {
+      push(t('editor.why.joined'));
     } else if (w.includes('added by')) {
       push(t('editor.why.addedByYou'));
     } else if (w.includes('person')) {

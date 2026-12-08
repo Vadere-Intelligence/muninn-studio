@@ -64,6 +64,53 @@ export interface PlanClip {
   reframe?: PlanReframe | null;
   /** A motion photo that plays its clip: the clip at the start of the scene, then (motion-still) the still photo in `asset`. */
   motion?: PlanMotion | null;
+  /** A diptych: the scene's own photo (`asset`, `kenBurns`, `look`...) fills the left half of the frame and this is the photo of the right half. */
+  pair?: PlanPair | null;
+}
+
+/** The right half of a diptych, and where both halves sit in the frame (pixels of the plan's own size). */
+export interface PlanPair {
+  asset: string;
+  assetWidth: number;
+  assetHeight: number;
+  fit: FitMode;
+  kenBurns?: KenBurns | null;
+  look?: Look | null;
+  faceBlur?: PlanFaceBlur | null;
+  reframe?: PlanReframe | null;
+  leftWidth: number;
+  rightWidth: number;
+  gutter: number;
+}
+
+/** Suffix of the id of the right photo of a diptych (it is drawn like a scene of its own: textures, looks and camera follow that id). */
+export const PAIR_SUFFIX = '#pair';
+
+/** The right photo of a diptych as a scene of its own: same time span, its own picture, framing, look, faces and reframe. */
+export function pairClip(clip: PlanClip): PlanClip {
+  const p = clip.pair;
+  if (!p) {
+    return clip;
+  }
+  return {
+    id: clip.id + PAIR_SUFFIX,
+    kind: 'photo',
+    asset: p.asset,
+    assetWidth: p.assetWidth,
+    assetHeight: p.assetHeight,
+    startFrame: clip.startFrame,
+    frames: clip.frames,
+    fit: p.fit,
+    kenBurns: p.kenBurns ?? null,
+    look: p.look ?? null,
+    faceBlur: p.faceBlur ?? null,
+    reframe: p.reframe ?? null,
+  };
+}
+
+/** The two halves of a diptych as regions of a frame of the given height (pixels, origin bottom-left). */
+export function pairRegions(p: Pick<PlanPair, 'leftWidth' | 'rightWidth' | 'gutter'>, height: number): { left: { x: number; y: number; w: number; h: number }; right: { x: number; y: number; w: number; h: number } } {
+  return { left: { x: 0, y: 0, w: p.leftWidth, h: height }, right: { x: p.leftWidth + p.gutter, y: 0, w: p.rightWidth, h: height } };
 }
 
 /** The clip of a motion photo: a normalised video of exactly `frames` frames, drawn from the first frame of the scene. */

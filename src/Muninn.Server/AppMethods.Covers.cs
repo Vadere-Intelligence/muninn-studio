@@ -452,7 +452,7 @@ public sealed partial class AppMethods
         CacheFile.Prune(Path.Combine(_cacheDir, "covers", "frames"), StillCacheBytes, StillCacheEntries);
         var film = FirstFilm(project);
         var clips = film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video && !string.IsNullOrEmpty(c.Source) && File.Exists(c.Source)).ToList();
-        var photos = clips.Where(c => c.Kind == ClipKind.Photo).Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
+        var photos = clips.Where(c => c.Kind == ClipKind.Photo).SelectMany(c => c.Pair is { } pair && File.Exists(pair.Source) ? new[] { c.Source, pair.Source } : new[] { c.Source }).Distinct(StringComparer.Ordinal).ToList();
         if (photos.Count > MaxCoverPhotos)
         {
             photos = Enumerable.Range(0, MaxCoverPhotos).Select(i => photos[i * photos.Count / MaxCoverPhotos]).ToList();

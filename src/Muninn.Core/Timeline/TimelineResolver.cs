@@ -196,10 +196,11 @@ public static class TimelineResolver
                 Fit = clip.Fit,
                 KenBurns = clip.KenBurns,
                 Map = clip.Kind == ClipKind.Map ? clip.Map with { Online = film.Map.OnlineTiles, Track = clip.Map?.Track ?? film.Map.Track } : null,
+                Pair = clip.Kind == ClipKind.Photo && clip.Pair is not null ? PlanPairOf(clip, output, Math.Max(1, endFrames[i] - startFrames[i]), fps, extraAssetFor) : null,
                 Collage = clip.Kind == ClipKind.Collage && clip.Collage is { } collage ? PlanCollageOf(clip, collage, extraAssetFor) : null,
                 MiniMap = MiniMapFor(film, clip),
                 Look = clip.Look,
-                FaceBlur = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.Bake(clip, output, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
+                FaceBlur = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.Bake(clip, clip.Pair is not null ? PairLayout.HalfOutput(output) : output, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Reframe = clip.Kind is ClipKind.Photo or ClipKind.Video ? Faces.FaceMaskBaker.BakeReframe(clip, Math.Max(1, endFrames[i] - startFrames[i]), fps) : null,
                 Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
                 Motion = MotionOf(film, clip, Math.Max(1, endFrames[i] - startFrames[i]), fps, extraAssetFor),
@@ -335,6 +336,36 @@ public static class TimelineResolver
     public static string OverlayKey(string overlayId)
     {
         return "ov:" + overlayId;
+    }
+
+    /// <summary>Key under which the companion photo of a diptych scene is looked up.</summary>
+    public static string PairKey(string clipId)
+    {
+        return clipId + "#pair";
+    }
+
+    /// <summary>The right half of a diptych with its photo resolved, its framing and faces baked for the half frame, and where both halves sit in this output.</summary>
+    private static PlanPair PlanPairOf(Clip clip, OutputSettings output, int frames, double fps, Func<string, ResolvedAsset?>? extraAssetFor)
+    {
+        var pair = clip.Pair!;
+        var asset = extraAssetFor?.Invoke(PairKey(clip.Id)) ?? new ResolvedAsset(pair.Source, pair.SourceWidth, pair.SourceHeight);
+        var half = PairLayout.HalfOutput(output);
+        var companion = PairLayout.CompanionAsClip(clip);
+        var (left, right) = PairLayout.HalfWidths(output.Width);
+        return new PlanPair
+        {
+            Asset = asset.Path,
+            AssetWidth = asset.Width,
+            AssetHeight = asset.Height,
+            Fit = pair.Fit,
+            KenBurns = pair.KenBurns,
+            Look = pair.Look,
+            FaceBlur = Faces.FaceMaskBaker.Bake(companion, half, frames, fps),
+            Reframe = Faces.FaceMaskBaker.BakeReframe(companion, frames, fps),
+            LeftWidth = left,
+            RightWidth = right,
+            Gutter = output.Width - left - right,
+        };
     }
 
     /// <summary>Key under which the photo of a collage cell is looked up.</summary>
