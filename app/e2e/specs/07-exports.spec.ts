@@ -153,10 +153,30 @@ test.describe('extras', () => {
     await m.page.getByText('Más', { exact: true }).first().click();
     await m.page.waitForTimeout(600);
     await m.shot('extras-home', info);
-    for (const c of ['GIF animado', 'Foto de un momento', 'Secuencia de imágenes', 'Solo el sonido', 'Etiqueta y carátula']) {
+    for (const c of ['Enviar por WhatsApp', 'Enviar por Telegram', 'Para la tele (USB)', 'GIF animado', 'Foto de un momento', 'Secuencia de imágenes', 'Solo el sonido', 'Etiqueta y carátula']) {
       await expect(m.page.getByRole('listitem').filter({ hasText: c }), c).toBeVisible();
     }
   });
+
+  for (const [title, ext, preset] of [['Enviar por WhatsApp', 'WhatsApp', 'whatsapp'], ['Enviar por Telegram', 'Telegram', 'telegram'], ['Para la tele (USB)', 'TV', 'tv']] as const) {
+    test(`one-click export: ${preset}`, async ({}, info) => {
+      const m = j.m();
+      await card(m, title);
+      await expect(m.page.getByTestId('share-plan')).toContainText('fotogramas por segundo', { timeout: 30000 });
+      await m.shot(`share-${preset}`, info);
+      await finish(m);
+      const file = files(path.join(m.dir, 'extras'), '.mp4').filter((f) => f.includes(`(${ext})`))[0];
+      expect(file, 'the file is named after the destination').toBeTruthy();
+      const p = probe(file);
+      const stream = (p.raw.streams as { codec_type: string; profile?: string; pix_fmt?: string }[]).find((s) => s.codec_type === 'video')!;
+      expect(p.video!.codec).toBe('h264');
+      expect(stream.profile).toBe('High');
+      expect(stream.pix_fmt).toBe('yuv420p');
+      expect(p.audio).toMatchObject({ codec: 'aac', channels: 2 });
+      expect(statSync(file).size).toBeLessThan(preset === 'whatsapp' ? 64_000_000 : 2_000_000_000);
+      await again(m);
+    });
+  }
 
   test('animated GIF @smoke', async ({}, info) => {
     const m = j.m();
