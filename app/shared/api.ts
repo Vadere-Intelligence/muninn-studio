@@ -111,6 +111,7 @@ export const RPC_METHODS = [
   'pair.join',
   'pair.split',
   'pair.swap',
+  'structure.apply',
   'look.colorInfo',
   'look.styleInfo',
   'look.stylePreview',
