@@ -80,5 +80,6 @@
   "server.videoErase.noActive": "No hay ningún borrado activo con el objeto marcado.",
   "server.videoErase.noBackground": "No hay fondo que recuperar; puede no quedar natural.",
   "server.videoErase.packMissing": "Falta el paquete de borrado de vídeo (opcional, uso no comercial). Instálalo con tools/video-erase/setup.sh.",
-  "server.videoErase.trackModelMissing": "Falta el modelo SAM 2 para seguir el objeto en el vídeo."
+  "server.videoErase.trackModelMissing": "Falta el modelo SAM 2 para seguir el objeto en el vídeo.",
+  "server.share.blocked": "La película es demasiado larga para este destino con una calidad aceptable. Prueba con otro destino o divide la película."
 }

@@ -15,6 +15,7 @@ export const RPC_METHODS = [
   'export.formats',
   'render.cancel',
   'render.estimate',
+  'share.plan',
   'media.songs',
   'media.waveform',
   'media.info',
