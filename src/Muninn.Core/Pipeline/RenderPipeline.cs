@@ -27,6 +27,9 @@ public sealed record RenderOptions
     /// <summary>Container of the file (see <see cref="OutputFormats"/>): mp4 (default), mkv, mov, prores, webm, webm-av1, mpeg2, avi, avi-mjpeg.</summary>
     public string Format { get; init; } = OutputFormats.Mp4;
 
+    /// <summary>One-click export (WhatsApp, Telegram, TV): the final ffmpeg step encodes the picture to this plan instead of copying it. See <see cref="SharePresets"/>.</summary>
+    public SharePlan? Share { get; init; }
+
     /// <summary>Loudness target of the final mix (two-pass). Default: <see cref="LoudnessSpec.File"/> (-16 LUFS).</summary>
     public LoudnessSpec? Loudness { get; init; }
     public string? FilmId { get; init; }
@@ -315,7 +318,17 @@ public static class RenderPipeline
         var partPath = PartPath(outputFull);
         try
         {
-            var muxArgs = BuildMuxArgs(subtitles, audioPath, metaPath, partPath, options.Format);
+            var passLog = System.IO.Path.Combine(workDir, $"{film.Id}.pass");
+            if (options.Share is { TwoPass: true } twoPass)
+            {
+                // Pass 1 of 2: only the statistics, nothing is written. Pass 2 is the mux below.
+                var first = new List<string> { "-v", "error", "-y", "-i", subtitles.Video, "-an" };
+                first.AddRange(twoPass.VideoArgs(1, passLog));
+                first.AddRange(new[] { "-f", "null", "-" });
+                await ProcessRunner.RunCheckedAsync("ffmpeg", first, cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            var muxArgs = BuildMuxArgs(subtitles, audioPath, metaPath, partPath, options.Format, options.Share, passLog);
             await ProcessRunner.RunCheckedAsync(
                 "ffmpeg",
                 muxArgs,
@@ -353,10 +366,12 @@ public static class RenderPipeline
     }
 
     /// <summary>The ffmpeg arguments of the final mux: picture, soundtrack, chapters and (when the film has them and they are not burnt in) a subtitle track.</summary>
-    public static List<string> BuildMuxArgs(SubtitleOutput subtitles, string audioPath, string metaPath, string outputFull, string format = OutputFormats.Mp4)
+    public static List<string> BuildMuxArgs(SubtitleOutput subtitles, string audioPath, string metaPath, string outputFull, string format = OutputFormats.Mp4, SharePlan? share = null, string? passLog = null)
     {
-        var target = OutputFormats.Find(format);
-        var soft = subtitles.SoftSrt is not null && OutputFormats.HasSoftSubtitles(target);
+        var target = OutputFormats.Find(share is null ? format : OutputFormats.Mp4);
+
+        // The players these presets are for ignore a selectable subtitle track (and some choke on it): the sidecar .srt stays beside the file.
+        var soft = share is null && subtitles.SoftSrt is not null && OutputFormats.HasSoftSubtitles(target);
         var args = new List<string> { "-v", "error", "-y", "-i", subtitles.Video, "-i", audioPath, "-i", metaPath };
         if (soft)
         {
@@ -371,7 +386,17 @@ public static class RenderPipeline
 
         args.AddRange(new[] { "-map_metadata", "2" });
         args.AddRange(OutputFormats.HasChapters(target) ? new[] { "-map_chapters", "2" } : new[] { "-map_chapters", "-1" });
-        args.AddRange(OutputFormats.CodecArgs(target));
+        if (share is null)
+        {
+            args.AddRange(OutputFormats.CodecArgs(target));
+        }
+        else
+        {
+            args.AddRange(share.VideoArgs(share.TwoPass ? 2 : 0, share.TwoPass ? passLog : null));
+            args.AddRange(share.AudioArgs());
+            args.AddRange(new[] { "-movflags", "+faststart" });
+        }
+
         args.AddRange(new[] { "-f", target.Muxer, outputFull });
         return args;
     }

@@ -46,6 +46,8 @@ public sealed record AutoRequest
 
     /// <summary>«Fotos en 3D automáticas»: the director shows the photos with a clear foreground as 3D photos (see <see cref="Depth3dDirector"/>). Off by default; needs the depth model.</summary>
     public bool Depth3dAuto { get; init; }
+    /// <summary>«Seguir la estructura de la canción»: the cuts follow the sections of each song (off by default). Needs the beat analysis.</summary>
+    public bool FollowSongStructure { get; init; }
 
     /// <summary>"off" (default) or "auto": an animated travel map at the start when the photos come from places far apart.</summary>
     public string Map { get; init; } = "off";
@@ -184,7 +186,7 @@ public static class AutoMontage
             progress?.Invoke(new MontageProgress("music", i, request.Songs.Count, file));
             try
             {
-                songs.Add(await LoadSongAsync(file, request.UseAi, factory, request.AiCache, log, ct).ConfigureAwait(false));
+                songs.Add(await LoadSongAsync(file, request.UseAi, request.FollowSongStructure, factory, request.AiCache, log, ct).ConfigureAwait(false));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -216,6 +218,7 @@ public static class AutoMontage
             Intro = request.Intro != "off",
             MotionPhotos = MotionModes.Normalize(request.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(request.MotionPhotos),
             PairPortraits = request.PairPortraits,
+            FollowSongStructure = request.FollowSongStructure,
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
@@ -340,7 +343,7 @@ public static class AutoMontage
         var songs = new Dictionary<string, SongInput>(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            songs[file] = await LoadSongAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
+            songs[file] = await LoadSongAsync(file, useAi, project.Films.Any(f => f.FollowSongStructure), factory, aiCache, log, ct).ConfigureAwait(false);
         }
 
         // The length of every video file, so a stretched transition never runs a video past the end of its footage.
@@ -388,16 +391,16 @@ public static class AutoMontage
     /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SongInput> LoadedSongs = new(StringComparer.Ordinal);
 
-    private static async Task<SongInput> LoadSongAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    private static async Task<SongInput> LoadSongAsync(string file, bool useAi, bool structure, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
     {
         var info = new FileInfo(file);
-        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{(useAi ? "ai" : "plain")}|{aiCache}";
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{(useAi ? "ai" : "plain")}|{(structure ? "structure" : "beat")}|{aiCache}";
         if (info.Exists && LoadedSongs.TryGetValue(key, out var known))
         {
             return known;
         }
 
-        var song = await LoadSongUncachedAsync(file, useAi, factory, aiCache, log, ct).ConfigureAwait(false);
+        var song = await LoadSongUncachedAsync(file, useAi, structure, factory, aiCache, log, ct).ConfigureAwait(false);
         if (info.Exists)
         {
             LoadedSongs[key] = song;
@@ -406,7 +409,7 @@ public static class AutoMontage
         return song;
     }
 
-    private static async Task<SongInput> LoadSongUncachedAsync(string file, bool useAi, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
+    private static async Task<SongInput> LoadSongUncachedAsync(string file, bool useAi, bool structure, OnnxRuntimeFactory factory, string? aiCache, Action<string>? log, CancellationToken ct)
     {
         var tags = await MediaProbe.ProbeAudioTagsAsync(file, ct).ConfigureAwait(false);
         var duration = tags.Duration;
@@ -421,7 +424,14 @@ public static class AutoMontage
             beats = await AnalyzeBeatsAsync(file, factory, aiCache, log, ct).ConfigureAwait(false);
         }
 
-        return new SongInput(file, duration, beats, tags.Title, tags.Artist);
+        // The sections are cut on the real downbeats: without the beat analysis the film follows only the beat grid.
+        CoreBeats.SongStructure? sections = null;
+        if (structure && beats is not null)
+        {
+            sections = await Task.Run(() => Muninn.Analysis.Music.CachedSongStructure.Get(file, beats, aiCache, log, ct), ct).ConfigureAwait(false);
+        }
+
+        return new SongInput(file, duration, beats, tags.Title, tags.Artist, sections);
     }
 
     /// <summary>

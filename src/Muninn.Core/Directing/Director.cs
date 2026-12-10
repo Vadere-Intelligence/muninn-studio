@@ -20,7 +20,7 @@ public sealed record MediaItem(
     MotionSpec? Motion = null,
     MediaItem? Companion = null);
 
-public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null);
+public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null, SongStructure? Structure = null);
 
 public sealed record DirectorOptions
 {
@@ -60,6 +60,12 @@ public sealed record DirectorOptions
 
     /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = never. See <see cref="PortraitPairs"/>.</summary>
     public bool? PairPortraits { get; init; }
+
+    /// <summary>
+    /// «Seguir la estructura de la canción»: in automatic pace the cuts follow the sections of each song (see <see cref="SongStructureTiming"/>). Off by default; needs
+    /// <see cref="SongInput.Structure"/> and is ignored for a fixed photo time.
+    /// </summary>
+    public bool FollowSongStructure { get; init; }
 
     /// <summary>Choose video segments that contain speech when the scores are close, and keep their original sound.</summary>
     public bool PreferSpeech { get; init; } = true;
@@ -355,6 +361,12 @@ public static partial class Director
             }
         }
 
+        if (options.FollowSongStructure && fixedPhoto is null)
+        {
+            var playlist = Enumerable.Range(0, n).Select(i => new PlaylistEntry(i, i, songList[i], analyses[i], starts[i], used[i], used[i] - (i < n - 1 ? crossfade : 0))).ToList();
+            slots = FollowStructure(slots, playlist, lead, totalDuration, lockedVisible, lockedSources, insights, options);
+        }
+
         // The transition of the opening slide into the first clip (its own random stream: the clips do not change when the intro is on or off).
         Intro? introOut = null;
         var introTransition = 0.0;
@@ -451,6 +463,7 @@ public static partial class Director
             Intro = introOut,
             Timing = options.Timing,
             PairPortraits = PairLayout.IsLandscape(options.Output) ? options.PairPortraits ?? true : false,
+            FollowSongStructure = options.FollowSongStructure,
             MotionPhotos = MotionModes.Normalize(options.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(options.MotionPhotos),
             Excluded = excluded,
             FadeIn = 0.6,

@@ -587,5 +587,15 @@
   "inspector.settings.depth3dWorking": "Looking for photos that work in 3D…",
   "inspector.settings.depth3dOnDone_one": "{count} photo in 3D.",
   "inspector.settings.depth3dOnDone_other": "{count} photos in 3D.",
-  "inspector.settings.depth3dOffDone": "The automatic 3D photos are flat again."
+  "inspector.settings.depth3dOffDone": "The automatic 3D photos are flat again.",
+  "inspector.settings.structure": "Song structure",
+  "inspector.settings.structureSwitch": "Follow the song's structure",
+  "inspector.settings.structureHint": "Cuts land on the changes in the song: longer shots in the quiet parts, quicker ones in the choruses, and the best photos where the song peaks.",
+  "inspector.settings.structureNeedsAuto": "Only with automatic photo time. A fixed photo time or a film fitted to its music keeps its own lengths.",
+  "inspector.settings.structureSummaryOn": "On",
+  "inspector.settings.structureSummaryOff": "Off",
+  "inspector.settings.structureWorking": "Listening to the song…",
+  "inspector.settings.structureOnDone": "The cuts now follow the song's structure.",
+  "inspector.settings.structureOffDone": "The cuts follow only the beat again.",
+  "inspector.settings.structureFailed": "Could not follow the song's structure"
 }

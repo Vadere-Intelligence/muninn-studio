@@ -43,6 +43,7 @@ public sealed partial class AppMethods
         RegisterSuggest(rpc);
         RegisterOverlay(rpc);
         RegisterPairs(rpc);
+        RegisterStructure(rpc);
         RegisterShaders(rpc);
         RegisterVideo(rpc);
         RegisterClean(rpc);

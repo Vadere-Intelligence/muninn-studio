@@ -855,6 +855,12 @@ public sealed record Film
 
     /// <summary>«Fotos en 3D automáticas»: the director gives <see cref="Clip.Depth3d"/> to the photos whose depth has a clear foreground (see <c>Depth3dDirector</c>). Null or false = off, which is what every older project reads as.</summary>
     public bool? Depth3dAuto { get; init; }
+    /// <summary>
+    /// «Seguir la estructura de la canción»: in automatic pace the cuts follow the sections of the music (shorter shots in loud sections, cuts on the section changes, the best photos
+    /// in the choruses; see <c>SongStructureTiming</c>). False (also for every project made before this) = the cuts follow only the beat.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FollowSongStructure { get; init; }
 
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }

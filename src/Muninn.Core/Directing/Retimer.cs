@@ -210,6 +210,12 @@ public static class Retimer
 
             var total = MusicPlaylist.Total(entries);
             ends = TimingCutter.Cut(items, lead, total, BeatGrid.FromPlaylist(entries), true, out _);
+            if (film.FollowSongStructure)
+            {
+                var weights = clips.Select(c => c.Kind == ClipKind.Photo ? Panoramas.TimeFactor(c.Panorama ?? PanoramaModes.Off, (double)c.SourceWidth / Math.Max(1, c.SourceHeight)) * (c.Pair is null ? 1.0 : PairLayout.TimeFactor) : 1.0).ToList();
+                ends = SongStructureTiming.Shape(items, weights, lead, total, entries, true, film.Chapters.Select(c => c.Time).ToList()) ?? ends;
+            }
+
             EnforceMotionMinimums(film, clips, lead, ends);
         }
 

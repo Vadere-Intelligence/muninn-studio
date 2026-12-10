@@ -1,4 +1,4 @@
-import { AudioLines, CheckCircle2, FolderOpen, Image as ImageIcon, Images, Printer, Share2, Sparkles } from 'lucide-react';
+import { AudioLines, CheckCircle2, FolderOpen, Image as ImageIcon, Images, MessageCircle, Printer, Send, Share2, Sparkles, Tv } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Slider as RadixSlider } from 'radix-ui';
@@ -20,10 +20,48 @@ import { errorMessage, fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type View = 'home' | 'youtube' | 'gif' | 'frames' | 'audio' | 'frame' | 'print';
+type View = 'home' | 'youtube' | 'whatsapp' | 'telegram' | 'tv' | 'gif' | 'frames' | 'audio' | 'frame' | 'print';
 type Phase = { name: 'idle' } | { name: 'running'; label: string; fraction: number } | { name: 'done'; path: string; note?: string; seconds: number } | { name: 'error'; message: string };
 
 export const YOUTUBE_UPLOAD_URL = 'https://www.youtube.com/upload';
+
+/** The one-click destinations that the server plans and encodes itself (`share.plan`, `render.start` with `preset`). */
+export type SharePreset = 'whatsapp' | 'telegram' | 'tv';
+const SHARE_PRESETS: readonly View[] = ['whatsapp', 'telegram', 'tv'];
+
+/** The answer of `share.plan`: what the file will be and what to tell the person before exporting. */
+export interface SharePlanInfo {
+  preset: SharePreset;
+  resolution: string;
+  width: number;
+  height: number;
+  fps: number;
+  estimatedBytes: number;
+  limitBytes: number;
+  blocked: boolean;
+  warnings: { code: string; values: Record<string, string> }[];
+  suggestedName: string;
+}
+
+/** The sentence of one warning of a share plan, in the active language. */
+export function shareWarningText(w: { code: string; values: Record<string, string> }): string {
+  switch (w.code) {
+    case 'whatsapp.steppedDown':
+      return t('music.extras.share.whatsapp.steppedDown', w.values);
+    case 'whatsapp.tooLong':
+      return t('music.extras.share.whatsapp.tooLong', w.values);
+    case 'telegram.steppedDown':
+      return t('music.extras.share.telegram.steppedDown', w.values);
+    case 'telegram.tooLong':
+      return t('music.extras.share.telegram.tooLong', w.values);
+    case 'tv.steppedDown':
+      return t('music.extras.share.tv.steppedDown', w.values);
+    case 'tv.tooLong':
+      return t('music.extras.share.tv.tooLong', w.values);
+    default:
+      return w.code;
+  }
+}
 
 /** Seconds the film lasts, from its clips (a transition overlaps its neighbours, so this is a little long: only used to bound sliders). */
 export function filmSeconds(project: Project): number {
@@ -39,6 +77,9 @@ export function filmSeconds(project: Project): number {
 type CardView = Exclude<View, 'home'>;
 const CARDS: { view: CardView; icon: React.ReactNode }[] = [
   { view: 'youtube', icon: <Share2 /> },
+  { view: 'whatsapp', icon: <MessageCircle /> },
+  { view: 'telegram', icon: <Send /> },
+  { view: 'tv', icon: <Tv /> },
   { view: 'gif', icon: <Sparkles /> },
   { view: 'frame', icon: <ImageIcon /> },
   { view: 'frames', icon: <Images /> },
@@ -136,6 +177,24 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
   const [themes, setThemes] = useState<MenuTheme[]>([]);
   const [template, setTemplate] = useState('cine');
   const [artwork, setArtwork] = useState<{ label?: string; cover?: string } | null>(null);
+  const [share, setShare] = useState<{ preset: View; plan: SharePlanInfo | null; error?: string } | null>(null);
+  useEffect(() => {
+    if (!SHARE_PRESETS.includes(view)) {
+      setShare(null);
+      return;
+    }
+    let alive = true;
+    setShare({ preset: view, plan: null });
+    rpc<SharePlanInfo>('share.plan', { project, preset: view }).promise.then(
+      (plan) => alive && setShare({ preset: view, plan }),
+      (e: unknown) => alive && setShare({ preset: view, plan: null, error: friendlyError(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+    // The plan is made when the destination opens: it does not follow every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
   useEffect(() => {
     if (view === 'print') {
       void loadThemes(() => rpc<{ themes: MenuTheme[] }>('disc.themes', {}).promise).then(setThemes);
@@ -204,6 +263,25 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
       const r = await tracked<{ videoPath: string }>('render.start', { project, out, resolution: s.resolution, hw: info.hw, codec: s.codec, crf: s.crf, fps: s.fps, loudness: s.loudness }, progress);
       window.muninn.openExternal(YOUTUBE_UPLOAD_URL);
       return { path: r.videoPath, note: t('music.extras.youtubeNote') };
+    });
+  };
+  const shareTo = async (preset: SharePreset): Promise<void> => {
+    const plan = share?.preset === preset ? share.plan : null;
+    if (!plan || plan.blocked) {
+      return;
+    }
+    const label = preset === 'whatsapp' ? 'WhatsApp' : preset === 'telegram' ? 'Telegram' : 'TV';
+    const out = await window.muninn.pickExportPath(`${plan.suggestedName} (${label})`);
+    if (!out) {
+      return;
+    }
+    const info = await window.muninn.appInfo();
+    const working = preset === 'whatsapp' ? t('music.extras.whatsappWorking') : preset === 'telegram' ? t('music.extras.telegramWorking') : t('music.extras.tvWorking');
+    const note = preset === 'whatsapp' ? t('music.extras.whatsappNote') : preset === 'telegram' ? t('music.extras.telegramNote') : t('music.extras.tvNote');
+    await run(working, async (progress) => {
+      // The server takes size, frame rate, codec and rates from the preset; no web page is opened: the finished file is shown in its folder.
+      const r = await tracked<{ videoPath: string }>('render.start', { project, out, preset, hw: info.hw, loudness: 'file' }, progress);
+      return { path: r.videoPath, note };
     });
   };
   const gif = async (): Promise<void> => {
@@ -359,7 +437,8 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
   }
 
   const card = cardText(view as CardView);
-  const go = view === 'youtube' ? youtube : view === 'gif' ? gif : view === 'frames' ? frames : view === 'audio' ? audio : view === 'frame' ? frame : print;
+  const sharePlan = share && share.preset === view ? share : null;
+  const go = view === 'whatsapp' || view === 'telegram' || view === 'tv' ? () => shareTo(view) : view === 'youtube' ? youtube : view === 'gif' ? gif : view === 'frames' ? frames : view === 'audio' ? audio : view === 'frame' ? frame : print;
   return (
     <PanelShell
       footer={
@@ -367,7 +446,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
           <Button variant="ghost" onClick={() => setView('home')}>
             {t('music.extras.back')}
           </Button>
-          <Button variant="primary" onClick={() => void go()}>
+          <Button variant="primary" disabled={SHARE_PRESETS.includes(view) && (!sharePlan?.plan || sharePlan.plan.blocked)} onClick={() => void go()}>
             {view === 'frames' ? t('music.extras.chooseFolder') : t('music.extras.chooseWhere')}
           </Button>
         </>
@@ -380,6 +459,28 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
       </div>
 
       {view === 'youtube' ? <p className="text-sm text-muted-foreground">{t('music.extras.youtubeInfo')}</p> : null}
+
+      {SHARE_PRESETS.includes(view) ? (
+        <div className="space-y-2 text-sm" aria-live="polite" data-testid="share-plan">
+          {sharePlan?.plan ? (
+            <>
+              <p className="text-muted-foreground">
+                {t('music.extras.share.summary', { resolution: `${sharePlan.plan.width} × ${sharePlan.plan.height}`, fps: f.number(sharePlan.plan.fps, 2), size: f.bytes(Math.min(sharePlan.plan.estimatedBytes, sharePlan.plan.limitBytes)) })}
+              </p>
+              {sharePlan.plan.warnings.map((w) => (
+                <p key={w.code} className={cn(w.code.endsWith('tooLong') ? 'text-destructive' : 'text-muted-foreground')}>
+                  {shareWarningText(w)}
+                </p>
+              ))}
+              {view === 'tv' ? <p className="text-xs text-muted-foreground">{t('music.extras.share.fileName', { name: `${sharePlan.plan.suggestedName} (TV).mp4` })}</p> : null}
+            </>
+          ) : sharePlan?.error ? (
+            <p className="text-destructive">{t('music.extras.share.failed', { message: sharePlan.error })}</p>
+          ) : (
+            <p className="text-muted-foreground">{t('music.extras.share.working')}</p>
+          )}
+        </div>
+      ) : null}
 
       {view === 'gif' ? (
         <>

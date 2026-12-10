@@ -421,6 +421,8 @@ export interface Film {
   pairPortraits?: boolean | null;
   /** «Fotos en 3D automáticas»: the director gives 3D to the photos whose depth has a clear foreground. Absent = off (every older project). */
   depth3dAuto?: boolean | null;
+  /** «Seguir la estructura de la canción»: the cuts follow the sections of the music (shorter shots in the loud parts, cuts on the section changes). Absent = off. */
+  followSongStructure?: boolean;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
   /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */

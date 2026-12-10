@@ -587,5 +587,15 @@
   "inspector.settings.depth3dWorking": "Buscando fotos que funcionen en 3D…",
   "inspector.settings.depth3dOnDone_one": "{count} foto en 3D.",
   "inspector.settings.depth3dOnDone_other": "{count} fotos en 3D.",
-  "inspector.settings.depth3dOffDone": "Las fotos en 3D automáticas vuelven a verse planas."
+  "inspector.settings.depth3dOffDone": "Las fotos en 3D automáticas vuelven a verse planas.",
+  "inspector.settings.structure": "Estructura de la canción",
+  "inspector.settings.structureSwitch": "Seguir la estructura de la canción",
+  "inspector.settings.structureHint": "Los cortes caen en los cambios de la canción: planos más largos en las partes tranquilas, más rápidos en los estribillos y las mejores fotos donde la canción sube.",
+  "inspector.settings.structureNeedsAuto": "Solo con tiempo de foto automático. Con un tiempo fijo, o con la película ajustada a la música, se respetan las duraciones que ya tiene.",
+  "inspector.settings.structureSummaryOn": "Activado",
+  "inspector.settings.structureSummaryOff": "Desactivado",
+  "inspector.settings.structureWorking": "Escuchando la canción…",
+  "inspector.settings.structureOnDone": "Los cortes siguen ahora la estructura de la canción.",
+  "inspector.settings.structureOffDone": "Los cortes vuelven a seguir solo el compás.",
+  "inspector.settings.structureFailed": "No se ha podido seguir la estructura de la canción"
 }

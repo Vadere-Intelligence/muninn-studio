@@ -56,11 +56,12 @@ public static class AutoCommand
         var motionPhotos = new Option<string>("--motion-photos") { Description = "What to do with motion photos (Samsung, Google, iPhone Live Photos): still (default: the photo, as always) | motion (the short clip plays) | motion-still (the clip, then the photo). Only clips that really move get the mode; the rest stay photos.", DefaultValueFactory = _ => MotionModes.Still };
         motionPhotos.AcceptOnlyFromAmong(MotionModes.All);
         var auto3d = new Option<bool>("--auto-3d") { Description = "Show the photos with a clear foreground as 3D photos (parallax); needs the depth model. Off by default." };
+        var followStructure = new Option<bool>("--follow-song-structure") { Description = "Follow the song's structure: shorter shots in the loud sections (choruses), longer in the calm ones, cuts on the section changes, the best photos in the choruses. Needs the beat analysis (not --no-ai)." };
         var noPair = new Option<bool>("--no-pair-portraits") { Description = "Do not put two portrait photos that belong together in one scene (on by default for landscape canvases)." };
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos, noPair, auto3d })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos, noPair, followStructure, auto3d })
         {
             cmd.Options.Add(o);
         }
@@ -176,7 +177,17 @@ public static class AutoCommand
                         Console.WriteLine($"  no beat analysis for {Path.GetFileName(file)}: using the 100 BPM 4/4 fallback grid");
                     }
 
-                    songs.Add(new SongInput(file, duration, beatAnalysis));
+                    CoreBeats.SongStructure? sections = null;
+                    if (parse.GetValue(followStructure) && beatAnalysis is not null)
+                    {
+                        sections = Muninn.Analysis.Music.CachedSongStructure.Get(file, beatAnalysis, parse.GetValue(aiCache), m => Console.WriteLine("  " + m), ct);
+                        if (sections is not null)
+                        {
+                            Console.WriteLine($"  {Path.GetFileName(file)}: {sections.Sections.Count} sections ({string.Join(", ", sections.Sections.Select(x => x.Label))})");
+                        }
+                    }
+
+                    songs.Add(new SongInput(file, duration, beatAnalysis, null, null, sections));
                 }
 
                 analysisSeconds = watch.Elapsed.TotalSeconds;
@@ -216,6 +227,7 @@ public static class AutoCommand
                 IntroDate = parse.GetValue(introDate),
                 MotionPhotos = motionMode == MotionModes.Still ? null : motionMode,
                 PairPortraits = parse.GetValue(noPair) ? false : null,
+                FollowSongStructure = parse.GetValue(followStructure),
             };
             var result2 = Director.Generate(items, songs, options, previous);
             if (parse.GetValue(auto3d))
