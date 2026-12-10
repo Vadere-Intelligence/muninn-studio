@@ -9,6 +9,7 @@ import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
+import { DEPTH3D_FS, DEPTH3D_MAX_SIDE, DEPTH3D_REFERENCE, depth3dBackgroundClip, depth3dCamera, depth3dClips, depth3dDepthClip, depth3dMotion } from './depth3d.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
 import { PLANET_GLSL, planetView } from './planet.js';
@@ -417,6 +418,9 @@ export class FrameRenderer {
   private readonly blurA: Target;
   private readonly blurB: Target;
   private readonly clipTextures = new Map<string, ClipTexture>();
+  /** The picture a 3D scene is seen as by its camera, one per scene (drawn again every frame; freed with the scene). */
+  private readonly depth3dTargets = new Map<string, { target: Target; entry: ClipTexture }>();
+  private depth3dProgram: WebGLProgram | null = null;
   /** Recently used photo textures with their size, so a film with thousands of scenes cannot fill the GPU memory. */
   private readonly textureLru = new WeightedLru<string>();
   /** GPU memory the decoded photos may use before the least recently used ones are dropped (they are decoded again when needed). */
@@ -644,7 +648,7 @@ export class FrameRenderer {
       await this.drawPairScene(clip, localFrame, target, media);
       return;
     }
-    const tex = await this.textureFor(clip, localFrame, media);
+    const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const frameW = region?.w ?? this.width;
     const frameH = region?.h ?? this.height;
@@ -739,6 +743,73 @@ export class FrameRenderer {
 
     // Both halves come in together, with the scene's own transition.
     await this.drawLayer(right, localFrame, target, media, rightBox);
+  }
+
+  /**
+   * A «Foto en 3D»: the photo as its camera sees it at this frame, drawn into a picture of the photo's own proportions (see `depth3d.ts`). The scene then goes on as a photo whose
+   * picture this is. When the layers cannot be loaded the scene plays flat instead of failing.
+   */
+  private async depth3dTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture> {
+    const gl = this.gl;
+    const spec = clip.depth3d;
+    const photo = await this.textureFor(clip, localFrame, media);
+    if (!spec) {
+      return photo;
+    }
+    let background: ClipTexture;
+    let depth: ClipTexture;
+    try {
+      [background, depth] = await Promise.all([this.textureFor(depth3dBackgroundClip(clip), localFrame, media), this.textureFor(depth3dDepthClip(clip), localFrame, media)]);
+    } catch (e) {
+      this.warnOnce(clip.id + '#3d', e);
+      return photo;
+    }
+    // big enough that the scene's own crop and zoom never magnify it, small enough that it is never minified much (it has no mip levels: it is drawn again every frame)
+    const side = Math.min(DEPTH3D_MAX_SIDE, Math.max(1024, Math.round(Math.max(this.width, this.height) * 1.6)));
+    const scale = Math.min(1, side / Math.max(photo.width, photo.height));
+    const width = Math.max(2, Math.round(photo.width * scale));
+    const height = Math.max(2, Math.round(photo.height * scale));
+    let made = this.depth3dTargets.get(clip.id);
+    if (!made || made.target.width !== width || made.target.height !== height) {
+      if (made) {
+        gl.deleteTexture(made.target.tex);
+        gl.deleteFramebuffer(made.target.fbo);
+      }
+      const target = this.target(width, height);
+      made = { target, entry: { tex: target.tex, width, height, video: false } };
+      this.depth3dTargets.set(clip.id, made);
+    }
+    if (!this.depth3dProgram) {
+      this.depth3dProgram = this.program(VERTEX_SHADER, DEPTH3D_FS, 'depth3d');
+    }
+    const program = this.depth3dProgram;
+    const frames = clip.frames <= 1 ? 1 : clip.frames - 1;
+    const camera = depth3dCamera(depth3dMotion(spec.motion), spec.amount ?? 0.5, Math.min(1, Math.max(0, localFrame / frames)), photo.width / photo.height);
+    this.bindTarget(made.target);
+    gl.useProgram(program);
+    this.bindTexture(0, photo.tex);
+    this.bindTexture(1, background.tex);
+    this.bindTexture(2, depth.tex);
+    gl.uniform1i(this.loc(program, 'uPhoto'), 0);
+    gl.uniform1i(this.loc(program, 'uBg'), 1);
+    gl.uniform1i(this.loc(program, 'uDepth'), 2);
+    gl.uniform2f(this.loc(program, 'uShift'), camera.shift[0], camera.shift[1]);
+    gl.uniform1f(this.loc(program, 'uZoom'), camera.zoom);
+    gl.uniform2f(this.loc(program, 'uPad'), camera.pad[0], camera.pad[1]);
+    gl.uniform1f(this.loc(program, 'uRef'), DEPTH3D_REFERENCE);
+    gl.uniform1f(this.loc(program, 'uLod'), Math.max(0, Math.log2(Math.max(photo.width, photo.height) / Math.max(width, height))));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return made.entry;
+  }
+
+  /** Frees the picture a 3D scene was drawn into. */
+  private freeDepth3d(id: string): void {
+    const made = this.depth3dTargets.get(id);
+    if (made) {
+      this.gl.deleteTexture(made.target.tex);
+      this.gl.deleteFramebuffer(made.target.fbo);
+      this.depth3dTargets.delete(id);
+    }
   }
 
   /** The right photo of a diptych as a scene of its own (its textures are cached and freed like a clip's). */
@@ -1842,7 +1913,7 @@ export class FrameRenderer {
     const fps = this.plan.fps.num / this.plan.fps.den;
     const horizon = state.frame + Math.round(fps * 2);
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c)]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c)]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -1853,7 +1924,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
+          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
             kept.add(owned.id);
           }
         }
@@ -1864,7 +1935,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
+      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           gl.deleteTexture(cell.tex);
@@ -1872,6 +1943,9 @@ export class FrameRenderer {
           this.textureLru.remove(owned.id);
           media.release(owned);
         }
+      }
+      if (!keep.has(clip.id)) {
+        this.freeDepth3d(clip.id);
       }
       const entry = this.clipTextures.get(clip.id);
       if (entry && !keep.has(clip.id)) {
@@ -1893,7 +1967,8 @@ export class FrameRenderer {
     const gl = this.gl;
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip)]) {
+        this.freeDepth3d(clip.id);
+        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             gl.deleteTexture(entry.tex);

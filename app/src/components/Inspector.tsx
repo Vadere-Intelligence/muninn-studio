@@ -19,6 +19,7 @@ import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
 import { MOTION_LABEL, MotionSection } from '@/components/inspector/MotionSection';
+import { Depth3dIcon, Depth3dSection } from '@/components/inspector/Depth3dSection';
 import { PanoramaSection } from '@/components/inspector/PanoramaSection';
 import { PairIcon, PairSection, type PairSide } from '@/components/inspector/PairSection';
 import { MiniMapSection } from '@/components/map/GpxSection';
@@ -48,6 +49,7 @@ import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import { isMotionPhoto, setFilmMotionMode } from '@/lib/motion';
+import { applyDepth3d, depth3dAutoOn, depth3dCount } from '@/lib/depth3d';
 import { applyPairs, canvasAllowsPairs, companionClip, pairsOn } from '@/lib/pair';
 import { StructureSetting } from '@/components/inspector/StructureSetting';
 import { structureOn } from '@/lib/structure';
@@ -58,6 +60,7 @@ import { cn } from '@/lib/utils';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { useLanguage } from '@/lib/language';
 import { t, useT } from '@/lib/i18n';
+import { useModelFeature } from '@/lib/modelFeatures';
 import { dataLabel } from '@/lib/dataLabels';
 
 interface Props {
@@ -243,6 +246,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
       {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
       <SoundSeparationSection key={`separate-${first.id}`} session={session} clip={first} />
+      <Depth3dSection key={`depth3d-${first.id}`} session={session} clip={first} />
     </>
   ) : (
     <>
@@ -268,6 +272,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         {mode === 'manual' && target.kenBurns ? <KenBurnsEditor key={target.id} clip={target} thumbnail={thumbTarget} frameAspect={frameAspect} output={project.output} overlap={Math.max(0, first.duration - visible)} onFitDuration={(s) => setLength([first.id], s)} value={target.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, target.id, kb), { kind: 'update' })} /> : null}
       </Section>
       {first.pair ? null : <PanoramaSection session={session} clip={first} />}
+      <Depth3dSection key={`depth3d-${first.id}`} session={session} clip={first} />
       <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="crop" />
       {side === 'right' ? null : <FaceBlurSection session={session} clip={first} visible={visible} playhead={null} />}
     </>
@@ -580,6 +585,46 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
   );
 }
 
+/** «Fotos en 3D automáticas»: the switch of the film. On, the photos with a clear foreground against the background are shown in 3D (never more than one scene in four); off, only the ones chosen automatically go back to flat. */
+function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const film = session.project.films[0];
+  const on = depth3dAutoOn(film);
+  const hasDepth = useModelFeature('depth');
+  const count = depth3dCount(film);
+  const change = async (enabled: boolean): Promise<void> => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    const tid = toast.loading(t('inspector.settings.depth3dWorking'));
+    try {
+      const base = session.current();
+      const next = await applyDepth3d(base, enabled);
+      session.adopt(next, base);
+      const made = depth3dCount(next.films[0]).auto;
+      toast.success(enabled ? t('inspector.settings.depth3dOnDone', { count: made }) : t('inspector.settings.depth3dOffDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+    } catch (e) {
+      toast.error(t('inspector.depth3d.failed'), { id: tid, description: friendlyError(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <label className="flex min-h-10 items-center justify-between gap-4">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          <Depth3dIcon className="size-4 text-accent-text" /> {t('inspector.settings.depth3dSwitch')}
+        </span>
+        <Switch checked={on} disabled={busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.depth3dSwitch')} data-testid="depth3d-auto-switch" />
+      </label>
+      <p className="text-xs text-muted-foreground">{on ? t('inspector.settings.depth3dHintOn', { count: count.auto }) : t('inspector.settings.depth3dHint')}</p>
+      {hasDepth === false ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.noModel')}</p> : null}
+    </div>
+  );
+}
+
 const paceLabel = (style: Style): string => (style === 'soft' ? t('inspector.settings.paceSoft') : style === 'travel' ? t('inspector.settings.paceTravel') : t('inspector.settings.paceEnergetic'));
 
 function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previousVersion, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; projectName?: string; previousVersion?: { name: string; onOpen: () => void } | null; live: LiveLook }): React.JSX.Element {
@@ -641,6 +686,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.pairs')} summary={canvasAllowsPairs(project) && pairsOn(film) ? t('inspector.settings.pairsSummaryOn') : t('inspector.settings.pairsSummaryOff')} testId="fold-pairs">
           <PairSetting session={session} />
+        </SummaryFold>
+        <SummaryFold title={t('inspector.settings.depth3d')} summary={depth3dAutoOn(film) ? t('inspector.settings.pairsSummaryOn') : t('inspector.settings.pairsSummaryOff')} testId="fold-depth3d">
+          <Depth3dSetting session={session} />
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.structure')} summary={structureOn(film) ? t('inspector.settings.structureSummaryOn') : t('inspector.settings.structureSummaryOff')} testId="fold-structure">
           <StructureSetting session={session} />

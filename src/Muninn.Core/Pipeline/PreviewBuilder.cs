@@ -167,7 +167,8 @@ public static class PreviewBuilder
         }
 
         var overlayAssets = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, preview, cacheDir, true, ct).ConfigureAwait(false));
-        ResolvedAsset? extra(string key) => key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
+        var depth3d = await Depth3dPolicy.BakeAsync(film, cacheDir, Console.Error.WriteLine, ct).ConfigureAwait(false);
+        ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, preview, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
 
         var audioPath = AudioPathFor(film, plan, cacheDir);

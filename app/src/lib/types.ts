@@ -147,6 +147,17 @@ export interface SoundSeparation {
   noise: number;
 }
 
+/** «Foto en 3D» of a scene (Muninn.Core `Depth3dSpec`). */
+export interface Depth3dSpec {
+  /** False keeps the settings but plays the photo flat. */
+  enabled: boolean;
+  /** How far the camera travels, 0..1 (absent = 0.5). */
+  amount?: number | null;
+  motion?: 'orbit' | 'slide' | 'dolly' | null;
+  /** True when the director chose it («Fotos en 3D automáticas»). */
+  auto?: boolean | null;
+}
+
 /** The right photo of a diptych scene (Muninn.Core `PairSpec`): the scene's own fields describe the left one. */
 export interface PairSpec {
   source: string;
@@ -197,6 +208,8 @@ export interface Clip {
   collage?: CollageSpec | null;
   /** Photos only: a second portrait photo shown beside this one in the same scene (a diptych). The scene's own photo is the left one. */
   pair?: PairSpec | null;
+  /** Photos only: «Foto en 3D», the camera moves a little and the foreground moves against the background. Never together with `pair`. Absent = a flat photo. */
+  depth3d?: Depth3dSpec | null;
   /** Photos and videos: a small map in a corner with the position along the GPX track. */
   miniMap?: { corner: MiniMapCorner } | null;
   /** Photos: how a panoramic photo is shown (`pan`, `sweep` for 360 degrees, `off` to show it whole); absent = from its shape. */
@@ -406,6 +419,8 @@ export interface Film {
   theme?: string | null;
   /** «Juntar fotos verticales»: two consecutive portrait photos that belong together share a scene on a landscape canvas. Absent = off (every older project). */
   pairPortraits?: boolean | null;
+  /** «Fotos en 3D automáticas»: the director gives 3D to the photos whose depth has a clear foreground. Absent = off (every older project). */
+  depth3dAuto?: boolean | null;
   /** «Seguir la estructura de la canción»: the cuts follow the sections of the music (shorter shots in the loud parts, cuts on the section changes). Absent = off. */
   followSongStructure?: boolean;
   /** The default mode of every motion photo of the film; null or absent = still. */

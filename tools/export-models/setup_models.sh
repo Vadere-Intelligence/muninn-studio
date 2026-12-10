@@ -137,6 +137,9 @@ fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/
 fetch "https://huggingface.co/vietanhdev/segment-anything-2-onnx-models/resolve/main/sam2_hiera_small.decoder.onnx" sam2_small_decoder.onnx e07f799d2afe8640ef21f47096ad154d9289bb53041191499ebbea8933ef047b
 fetch "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx" isnet-general-use.onnx 60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a
 
+# 5b. "Foto en 3D": Depth Anything V2 Small (Apache-2.0, onnx-community ONNX export, fp32, pinned to a commit) gives the depth of a photo; LaMa (step 5) fills what the camera uncovers. Optional: without it the 3D effect is not offered.
+fetch "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx" depth_anything_v2_small.onnx afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c
+
 # 6. Photo descriptions for title suggestions: Florence-2 base (Microsoft, MIT), ONNX export by onnx-community (fp32). Optional: without it the suggestions use only place, date and tags.
 mkdir -p "$MODELS/florence2"
 FLO="https://huggingface.co/onnx-community/Florence-2-base/resolve/main"

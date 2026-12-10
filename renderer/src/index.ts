@@ -1,7 +1,7 @@
 // Public entry of the renderer for the desktop app's live preview (the headless exporter bundles host/ instead).
 export { FrameRenderer, layerFs, type MediaProvider } from './renderer.js';
 export { shaderCompileError } from './shaderCheck.js';
-export { describeFrame, windowAt, ease, pairClip, pairRegions, PAIR_SUFFIX, type RenderPlan, type PlanClip, type PlanPair, type PlanTransition, type FrameState } from './plan.js';
+export { describeFrame, windowAt, ease, pairClip, pairRegions, PAIR_SUFFIX, type RenderPlan, type PlanClip, type PlanPair, type PlanDepth3d, type PlanTransition, type FrameState } from './plan.js';
 export { listTransitions } from './transitionLibrary.js';
 export { ensureTextFonts, ensureFontsFor, TEXT_FONT, FONT_CATALOG, type FontInfo } from './fonts.js';
 export { measureItem, layoutText, safeRect, slotPosition, textState, drawTexts, type Rect as TextRect } from './text.js';
@@ -29,3 +29,4 @@ export { getTransition, registerTransition } from './transitionLibrary.js';
 export * from './particles.js';
 export { naturalSeconds, cameraPathAt, SECONDS_PER_UNIT } from './kenburns.js';
 export { setRendererLocale, rendererLocale, type RendererLocale } from './locale.js';
+export { depth3dCamera, depth3dClips, depth3dBackgroundClip, depth3dDepthClip, DEPTH3D_BACKGROUND_SUFFIX, DEPTH3D_DEPTH_SUFFIX, DEPTH3D_MAX_SHIFT, type Depth3dCamera } from './depth3d.js';

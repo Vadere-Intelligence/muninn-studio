@@ -50,6 +50,8 @@
   "models.pack.erase.enables": "Fills in the gap when you remove something from a photo.",
   "models.pack.erase-select.name": "Pick objects with a click",
   "models.pack.erase-select.enables": "Selects an object with one click instead of painting over it.",
+  "models.pack.depth.name": "Photos in 3D",
+  "models.pack.depth.enables": "Works out how far away things are in a photo so the camera can move a little and the foreground moves against the background. For the cleanest edges it also uses the “Remove objects” pack; without it the area the camera uncovers is filled in more simply.",
   "models.pack.captions.name": "Title ideas from the picture",
   "models.pack.captions.enables": "Describes what is in each photo to suggest titles and captions.",
   "models.pack.erase-hq.name": "Remove objects, high quality",

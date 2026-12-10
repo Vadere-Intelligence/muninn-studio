@@ -66,6 +66,21 @@ export interface PlanClip {
   motion?: PlanMotion | null;
   /** A diptych: the scene's own photo (`asset`, `kenBurns`, `look`...) fills the left half of the frame and this is the photo of the right half. */
   pair?: PlanPair | null;
+  /** A «Foto en 3D»: the camera moves a little and the foreground moves against the background. `asset` is the photo; the depth map and the background behind the foreground are here. */
+  depth3d?: PlanDepth3d | null;
+}
+
+/** The baked layers of a 3D photo (see `depth3d.ts`): depth image R = depth (near is bright), G = depth of the background layer, B = foreground opacity; background image RGBA. */
+export interface PlanDepth3d {
+  depth: string;
+  depthWidth: number;
+  depthHeight: number;
+  background: string;
+  backgroundWidth: number;
+  backgroundHeight: number;
+  /** 0..1: how far the camera travels (1 = 6 % of the frame's width between the nearest and the farthest thing). */
+  amount?: number;
+  motion?: 'orbit' | 'slide' | 'dolly' | string;
 }
 
 /** The right half of a diptych, and where both halves sit in the frame (pixels of the plan's own size). */

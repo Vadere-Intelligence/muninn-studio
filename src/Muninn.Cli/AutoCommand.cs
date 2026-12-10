@@ -55,12 +55,13 @@ public static class AutoCommand
         map.AcceptOnlyFromAmong("auto", "off");
         var motionPhotos = new Option<string>("--motion-photos") { Description = "What to do with motion photos (Samsung, Google, iPhone Live Photos): still (default: the photo, as always) | motion (the short clip plays) | motion-still (the clip, then the photo). Only clips that really move get the mode; the rest stay photos.", DefaultValueFactory = _ => MotionModes.Still };
         motionPhotos.AcceptOnlyFromAmong(MotionModes.All);
+        var auto3d = new Option<bool>("--auto-3d") { Description = "Show the photos with a clear foreground as 3D photos (parallax); needs the depth model. Off by default." };
         var followStructure = new Option<bool>("--follow-song-structure") { Description = "Follow the song's structure: shorter shots in the loud sections (choruses), longer in the calm ones, cuts on the section changes, the best photos in the choruses. Needs the beat analysis (not --no-ai)." };
         var noPair = new Option<bool>("--no-pair-portraits") { Description = "Do not put two portrait photos that belong together in one scene (on by default for landscape canvases)." };
         var noSpeech = new Option<bool>("--no-prefer-speech") { Description = "Do not prefer video segments with speech." };
 
         var cmd = new Command("auto", "Create a project automatically (director with local AI) and optionally render it.");
-        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos, noPair, followStructure })
+        foreach (Option o in new Option[] { media, music, beats, seed, style, fps, width, height, resolution, project, target, render, hw, cache, previewFrames, cards, lockFrom, name, noAi, analysis, analysisOut, aiCache, cpu, maxPhotos, minPhotoSeconds, photoSeconds, transitionSeconds, noSnap, noSpeech, intro, introPlace, introDate, chapterCaptions, credits, map, motionPhotos, noPair, followStructure, auto3d })
         {
             cmd.Options.Add(o);
         }
@@ -229,6 +230,12 @@ public static class AutoCommand
                 FollowSongStructure = parse.GetValue(followStructure),
             };
             var result2 = Director.Generate(items, songs, options, previous);
+            if (parse.GetValue(auto3d))
+            {
+                result2 = await Depth3dDirector.ApplyAsync(result2, true, cacheDir, null, ct).ConfigureAwait(false);
+                Console.WriteLine($"  3D photos: {result2.Films[0].Tracks.Visual.Count(c => c.Depth3d is not null)}");
+            }
+
             result2 = ApplyAutoText(result2, songs, parse.GetValue(chapterCaptions), parse.GetValue(credits), parse.GetValue(map));
             result2.Save(projectPath);
             var film = result2.Films[0];

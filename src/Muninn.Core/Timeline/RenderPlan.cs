@@ -98,6 +98,29 @@ public sealed record PlanClip
 
     /// <summary>A motion photo that plays its clip: the renderer draws the clip at the start of the scene and, in <c>motion-still</c>, blends into the still photo (<see cref="Asset"/>).</summary>
     public PlanMotion? Motion { get; init; }
+
+    /// <summary>A photo shown in 3D: the camera moves a little and the foreground moves against the background (null = flat).</summary>
+    public PlanDepth3d? Depth3d { get; init; }
+}
+
+/// <summary>
+/// A «Foto en 3D» as the renderer plays it. The scene's own <see cref="PlanClip.Asset"/> is the photo; <see cref="Depth"/> is an image with R = depth (near is bright), G = depth of the background
+/// layer and B = foreground opacity, and <see cref="Background"/> holds the colours behind the foreground (alpha = where they replace the photo). Both are in the photo's own proportions.
+/// </summary>
+public sealed record PlanDepth3d
+{
+    public required string Depth { get; init; }
+    public required int DepthWidth { get; init; }
+    public required int DepthHeight { get; init; }
+    public required string Background { get; init; }
+    public required int BackgroundWidth { get; init; }
+    public required int BackgroundHeight { get; init; }
+
+    /// <summary>0..1: how far the camera travels (1 = a peak parallax of 6 % of the frame's width).</summary>
+    public double Amount { get; init; } = 0.5;
+
+    /// <summary><c>orbit</c>, <c>slide</c> or <c>dolly</c>.</summary>
+    public string Motion { get; init; } = "orbit";
 }
 
 /// <summary>

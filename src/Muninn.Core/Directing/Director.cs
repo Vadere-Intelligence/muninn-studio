@@ -1366,6 +1366,7 @@ public static partial class Director
                 DurationLocked = old.DurationLocked,
                 FaceBlur = old.FaceBlur ?? current.FaceBlur,
                 Pair = old.Pair,
+                Depth3d = old.Depth3d,
             };
         }
 

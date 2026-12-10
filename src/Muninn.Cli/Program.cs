@@ -17,6 +17,7 @@ public static class Program
         Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
         Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
         Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
+        Muninn.Core.Looks.PhotoDepth3ds.Default = new Muninn.Analysis.Depth.Depth3dBaker();
         Muninn.Core.Looks.PhotoRetouchers.Default = new Muninn.Analysis.Retouch.PhotoRetoucher();
         Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
         Muninn.Core.Media.SoundSeparators.Default = new Muninn.Analysis.Audio.DemucsSeparator();
@@ -31,6 +32,7 @@ public static class Program
         root.Subcommands.Add(ArtworkCommand.Build());
         root.Subcommands.Add(RetimeCommand.Build());
         root.Subcommands.Add(EraseCommand.Build());
+        root.Subcommands.Add(Depth3dCommand.Build());
         root.Subcommands.Add(RetouchCommand.Build());
         root.Subcommands.Add(SelectCommand.Build());
         root.Subcommands.Add(PerspectiveCommand.Build());

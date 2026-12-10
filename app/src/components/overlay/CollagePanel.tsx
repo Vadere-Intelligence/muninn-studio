@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { collageTemplate, COLLAGE_TEMPLATES, type CollageSpec, type Slot } from 'muninn-renderer';
+import { Depth3dSection } from '@/components/inspector/Depth3dSection';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { Segmented } from '@/components/ui/segmented';
@@ -220,6 +221,8 @@ export function CollagePanel({ session, clipId, onClose, onRemove }: { session: 
         <SliderRow label={tr('overlay.collage.zoom')} value={spec.motion} min={0} max={2} step={0.1} format={(v) => (v === 0 ? tr('overlay.collage.still') : f.percent(v))} onCommit={(v) => patch({ motion: v })} />
         <SliderRow label={tr('overlay.collage.pause')} value={spec.stagger} min={0} max={1} step={0.05} format={(v) => tr('common.seconds_short', { value: f.number(v, 1) })} onCommit={(v) => patch({ stagger: v })} />
       </Section>
+
+      <Depth3dSection session={session} clip={clip} />
 
       <button type="button" onClick={() => onRemove([clip.id])} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-destructive/15 text-sm font-medium text-destructive hover:bg-destructive/25">
         <Trash2 className="size-4" /> {tr('overlay.collage.remove')}

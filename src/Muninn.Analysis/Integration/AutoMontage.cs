@@ -44,6 +44,8 @@ public sealed record AutoRequest
     /// <summary>«Juntar fotos verticales»: null = on when the canvas is landscape, false = every portrait photo on its own.</summary>
     public bool? PairPortraits { get; init; }
 
+    /// <summary>«Fotos en 3D automáticas»: the director shows the photos with a clear foreground as 3D photos (see <see cref="Depth3dDirector"/>). Off by default; needs the depth model.</summary>
+    public bool Depth3dAuto { get; init; }
     /// <summary>«Seguir la estructura de la canción»: the cuts follow the sections of each song (off by default). Needs the beat analysis.</summary>
     public bool FollowSongStructure { get; init; }
 
@@ -221,6 +223,12 @@ public static class AutoMontage
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
         project = AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
+        if (request.Depth3dAuto)
+        {
+            progress?.Invoke(new MontageProgress("depth3d", 0, 1, null));
+            project = await Depth3dDirector.ApplyAsync(project, true, request.CacheDir, (done, total) => progress?.Invoke(new MontageProgress("depth3d", done, Math.Max(1, total), null)), ct).ConfigureAwait(false);
+        }
+
         if (deviceClocks.All.Count > 0)
         {
             project = project with { Devices = deviceClocks.All.ToList(), DeviceFiles = deviceClocks.Files.ToList() };

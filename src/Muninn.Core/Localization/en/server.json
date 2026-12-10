@@ -10,6 +10,8 @@
   "server.burn.unreadable": "The drive wouldn’t let the disc be read. If the tray is open, close it and check the disc is inside, then try again.",
   "server.clean.choose": "Choose what you want to clean.",
   "server.clean.chooseFile": "Choose an audio or video file.",
+  "server.depth3d.modelMissing": "The model for 3D photos is missing on this computer. You can find it in Settings, in the system check.",
+  "server.depth3d.notPossible": "A 3D photo needs a single photo: it can’t be used on a video, a collage or two photos side by side.",
   "server.disc.avchdNoMenus": "AVCHD has no menus: the player shows its own list of films.",
   "server.disc.bigPlayers": "This is a {media} disc: many players can’t read recordable discs larger than 50 GB. With a shorter film it would fit on a BD-50.",
   "server.disc.needBd50": "You’ll need a BD-50 disc (dual layer).",
