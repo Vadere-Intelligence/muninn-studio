@@ -78,20 +78,17 @@ public static class FfmpegCapabilities
         return Features.Keys.ToDictionary(k => k, Has, StringComparer.Ordinal);
     }
 
-    /// <summary>The filter names of an <c>ffmpeg -filters</c> listing (" TSC name  V->V  description" after the dashed line).</summary>
+    /// <summary>
+    /// The filter names of an <c>ffmpeg -filters</c> listing (" TSC name  V->V  description"). Only ffmpeg 7 and later put a dashed line under the
+    /// legend, so the filter lines are told by their shape: flags, a name and an input-to-output column. The legend lines ("T.. = Timeline support")
+    /// have no such column.
+    /// </summary>
     public static List<string> ParseFilters(string listing)
     {
         var names = new List<string>();
-        var started = false;
         foreach (var raw in listing.Split('\n'))
         {
             var line = raw.Trim();
-            if (!started)
-            {
-                started = line.StartsWith("---", StringComparison.Ordinal);
-                continue;
-            }
-
             var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 3 && parts[2].Contains("->", StringComparison.Ordinal))
             {

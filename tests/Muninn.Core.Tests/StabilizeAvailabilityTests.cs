@@ -41,13 +41,18 @@ public sealed class StabilizeAvailabilityTests : IDisposable
     {
         const string listing = "Filters:\n  T.. = Timeline support\n  | = Source or sink filter\n  ------\n TS aap               AA->A      Apply Affine Projection.\n .. vidstabdetect     V->V       Extract relative transformations.\n .. anullsrc          |->A       Null audio source.\n";
         Assert.Equal(new[] { "aap", "vidstabdetect", "anullsrc" }, FfmpegCapabilities.ParseFilters(listing));
+
+        // ffmpeg 6 and older (the Ubuntu one): no dashed line under the legend.
+        const string old = "Filters:\n  T.. = Timeline support\n  .S. = Slice threading\n  ..C = Command support\n  A = Audio input/output\n  | = Source or sink filter\n ... abench            A->A       Benchmark part of a filtergraph.\n .S. scale             V->V       Scale the input video size.\n";
+        Assert.Equal(new[] { "abench", "scale" }, FfmpegCapabilities.ParseFilters(old));
     }
 
     [Fact]
-    public void TheRealFfmpegIsAskedOnceAndKnowsItsScaleFilter()
+    public void TheRealFfmpegIsReadWhateverItsVersion()
     {
         FfmpegCapabilities.ListFilters = _previous;
         FfmpegCapabilities.Reset();
+        // scale is in every ffmpeg build; the made-up name in none, so a listing that was read at all says no to it.
         Assert.True(FfmpegCapabilities.HasFilter("scale"));
         Assert.False(FfmpegCapabilities.HasFilter("no-such-filter-here"));
     }
