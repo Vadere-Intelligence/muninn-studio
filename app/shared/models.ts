@@ -42,6 +42,8 @@ const HTDEMUCS = 'https://huggingface.co/smank/htdemucs-onnx/resolve/fb1fd25aa62
 const MUNINN_MODELS = 'https://github.com/Vadere-Intelligence/muninn-studio/releases/download/models-1';
 const DEPTH_ANYTHING = 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d';
 const SD15 = 'https://huggingface.co/RanaLLC/stable-diffusion-v1-5-inpainting-onnx-fp16/resolve/a612b433500340de363966b9305a204e734822f6';
+// The same file as rembg's release v0.0.0 `isnet-general-use.onnx` (identical SHA-256), from a Hugging Face mirror pinned to a commit.
+const ISNET = 'https://huggingface.co/skillsafe-ai/isnet-general-use/resolve/63a3042f10276918a44e1a3f397440a7107ee398';
 
 export const MODEL_PACKS: readonly ModelPack[] = [
   {
@@ -89,6 +91,12 @@ export const MODEL_PACKS: readonly ModelPack[] = [
       { path: 'sam2_small_encoder.onnx', url: `${SAM2}/sam2_hiera_small.encoder.onnx`, sha256: 'f6a7c74dee5b2e71cce3f0475b778f0f28fa3e6c3646c79027302123d2197f40', size: 162703493 },
       { path: 'sam2_small_decoder.onnx', url: `${SAM2}/sam2_hiera_small.decoder.onnx`, sha256: 'e07f799d2afe8640ef21f47096ad154d9289bb53041191499ebbea8933ef047b', size: 20640886 },
     ],
+  },
+  {
+    id: 'select',
+    licence: 'Apache-2.0 (ISNet / DIS)',
+    download: 'free',
+    files: [{ path: 'isnet-general-use.onnx', url: `${ISNET}/isnet-general-use.onnx`, sha256: '60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a', size: 178648008 }],
   },
   {
     id: 'depth',
