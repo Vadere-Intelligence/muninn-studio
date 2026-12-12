@@ -73,7 +73,7 @@ public static class MenuPreview
     public static async Task<DiscFilm> PreviewFilmAsync(Project project, Film film, string id, string cacheDir, CancellationToken ct, int thumbSize = 480)
     {
         var plan = PreviewBuilder.SourcePlan(film, project.Output);
-        var chapters = DiscBuilder.DiscChapters(film);
+        var chapters = DiscBuilder.DiscChapters(film, plan.Duration);
         var fps = plan.Fps.Value;
         var byId = film.Tracks.Visual.ToDictionary(c => c.Id, c => c);
 

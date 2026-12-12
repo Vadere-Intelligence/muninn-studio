@@ -234,6 +234,8 @@ public class MenuAndProjectTests
         var chapters = DiscBuilder.DiscChapters(late);
         Assert.Equal(new[] { 0.0, 10.0, 30.0 }, chapters.Select(c => c.Time));
         Assert.Equal("A", chapters[1].Title);
+        // A chapter at or after the end of a 20 s film is not a mark on the disc.
+        Assert.Equal(new[] { 0.0, 10.0 }, DiscBuilder.DiscChapters(late, 20).Select(c => c.Time));
     }
 
     [Fact]

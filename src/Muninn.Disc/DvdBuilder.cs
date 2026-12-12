@@ -373,7 +373,7 @@ public static class DvdBuilder
         var key = DiscBuilder.StreamKey(project, film, options with { Format = DiscFormat.Dvd });
         var (dir, _) = DiscBuilder.StreamDir(options, work, id, key);
         var metaPath = Path.Combine(dir, "meta.txt");
-        var chapters = DiscBuilder.DiscChapters(film);
+        var chapters = DiscBuilder.DiscChapters(film, PreviewBuilder.SourcePlan(film, project.Output).Duration);
         var mpg = Path.Combine(dir, id + ".mpg");
         double renderSeconds = 0;
         double encodeSeconds = 0;

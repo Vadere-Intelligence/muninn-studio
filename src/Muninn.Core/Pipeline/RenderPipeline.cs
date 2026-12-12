@@ -351,6 +351,7 @@ public static class RenderPipeline
                 muxArgs,
                 cancellationToken: ct).ConfigureAwait(false);
             OutputFiles.Publish(partPath, outputFull);
+            subtitles.PublishSidecar(outputFull);
         }
         catch (Exception ex) when (ex is not OutputKeptException)
         {
@@ -450,7 +451,7 @@ public static class RenderPipeline
         sb.Append(";FFMETADATA1\n");
         sb.Append("title=").Append(Escape(film.Name)).Append('\n');
         sb.Append("encoder=Muninn\n");
-        var chapters = film.Chapters.OrderBy(c => c.Time).ToList();
+        var chapters = ChaptersWithin(film, duration);
         for (var i = 0; i < chapters.Count; i++)
         {
             var start = (long)Math.Round(chapters[i].Time * 1000);
@@ -464,6 +465,12 @@ public static class RenderPipeline
         return sb.ToString();
     }
 
+    /// <summary>The chapters of a film in order, without the ones at or after its end (a chapter past the end makes a dead mark on a disc and a longer file).</summary>
+    public static List<Chapter> ChaptersWithin(Film film, double duration)
+    {
+        return film.Chapters.Where(c => c.Time < duration - 0.5 || c.Time <= 0.001).OrderBy(c => c.Time).ToList();
+    }
+
     private static string Escape(string text)
     {
         return text.Replace("\\", "\\\\").Replace("=", "\\=").Replace(";", "\\;").Replace("#", "\\#").Replace("\n", "\\\n");
@@ -471,8 +478,7 @@ public static class RenderPipeline
 
     public static ChaptersFile BuildChaptersFile(Film film, RenderPlan plan, string videoPath)
     {
-        var entries = film.Chapters
-            .OrderBy(c => c.Time)
+        var entries = ChaptersWithin(film, plan.Duration)
             .Select((c, i) => new ChapterEntry(i + 1, c.Title, c.Time, Timecode(c.Time)))
             .ToList();
         return new ChaptersFile(film.Id, film.Name, plan.Duration, plan.Fps, System.IO.Path.GetFileName(videoPath), entries);

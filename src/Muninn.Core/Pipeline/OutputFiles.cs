@@ -79,21 +79,48 @@ public static class OutputFiles
         Publish(part, target);
     }
 
-    /// <summary>Deletes a file and never throws: a clean-up failure is not a failure of the work.</summary>
-    public static bool TryDelete(string path)
+    /// <summary>
+    /// Deletes a file, retrying a few times (on Windows a just-killed ffmpeg can hold its output for a moment), and never throws: a clean-up
+    /// failure is not a failure of the work.
+    /// </summary>
+    public static bool TryDelete(string path, int attempts = 4)
     {
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < attempts)
+                {
+                    Thread.Sleep(100 * attempt);
+                }
+            }
+        }
+
+        return !File.Exists(path);
+    }
+
+    /// <summary>Writes a small text file beside its target and renames it into place, so a cancel never leaves half a file or replaces a good one.</summary>
+    public static void PublishText(string target, string text)
+    {
+        var part = PartPath(target);
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-
-            return true;
+            File.WriteAllText(part, text, new System.Text.UTF8Encoding(false));
+            Publish(part, target);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutputKeptException)
         {
-            return false;
+            TryDelete(part);
+            throw;
         }
     }
 

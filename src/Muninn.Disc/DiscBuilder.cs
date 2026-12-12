@@ -582,9 +582,10 @@ public sealed class DiscBuilder
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
     }
 
-    public static List<DiscChapter> DiscChapters(Film film)
+    /// <summary>The chapter marks of a title: the film's chapters that start before its end, with a first one at 0.</summary>
+    public static List<DiscChapter> DiscChapters(Film film, double? duration = null)
     {
-        var chapters = film.Chapters.OrderBy(c => c.Time).Select(c => new DiscChapter(c.Title, c.Time)).ToList();
+        var chapters = (duration is { } d ? RenderPipeline.ChaptersWithin(film, d) : film.Chapters.OrderBy(c => c.Time).ToList()).Select(c => new DiscChapter(c.Title, c.Time)).ToList();
         if (chapters.Count == 0 || chapters[0].Time > 0.001)
         {
             chapters.Insert(0, new DiscChapter(chapters.Count == 0 ? film.Name : Loc.T("disc.chapter.start"), 0));
@@ -602,7 +603,7 @@ public sealed class DiscBuilder
         var videoExt = uhd ? ".hevc" : ".264";
         var (dir, _) = StreamDir(options, work, id, key);
         var metaPath = Path.Combine(dir, "meta.json");
-        var chapters = DiscChapters(film);
+        var chapters = DiscChapters(film, PreviewBuilder.SourcePlan(film, project.Output).Duration);
 
         double renderSeconds = 0;
         double encodeSeconds = 0;
