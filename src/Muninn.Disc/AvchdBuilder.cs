@@ -97,6 +97,7 @@ public static class AvchdBuilder
             Loc.T("disc.avchd.noMenus"),
             Loc.T("disc.avchd.musicTrackOnly"),
         };
+        warnings.AddRange(DiscBuilder.FilmWarnings(sources));
         if (plan.Warning is not null)
         {
             warnings.Add(plan.Warning);

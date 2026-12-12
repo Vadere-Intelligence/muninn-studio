@@ -161,6 +161,8 @@ public sealed partial class AppMethods
             warnings.Add(Loc.T("server.disc.playAllSize"));
         }
 
+        warnings.AddRange(DiscBuilder.FilmWarnings(sources));
+
         return new
         {
             films,

@@ -207,6 +207,7 @@ public sealed class DiscBuilder
         }
 
         warnings.AddRange(DiscSizing.Warnings(options.Format, estimate, media, explicitMedia));
+        warnings.AddRange(FilmWarnings(sources));
         // OpenBDAuth only knows BD-25 and BD-50 (it uses the figure for its own fill check); the bigger UHD media are plain BD-50 to it.
         var diskSize = media.Key is "bd25" or "bd50" ? media.Key : "bd50";
         log($"[disc] streams about {estimate / 1_000_000.0:F0} MB on the disc (play-all copies included) -> {media.Name}");
@@ -298,6 +299,25 @@ public sealed class DiscBuilder
         CleanUp(options.CleanWork ? new[] { work } : new[] { tempDir, obdaDir }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
+    }
+
+    /// <summary>
+    /// What the films ask for and the disc will not have, as sentences for the person: scenes this machine cannot stabilise, and selectable
+    /// subtitles (the disc streams carry only the picture and the sound; burnt-in subtitles are part of the picture and do reach the disc).
+    /// </summary>
+    public static List<string> FilmWarnings(IReadOnlyList<FilmSource> sources)
+    {
+        var warnings = new List<string>();
+        foreach (var (_, film) in sources)
+        {
+            warnings.AddRange(RenderPipeline.Warnings(film));
+            if (film.Subtitles is { Enabled: true, Burn: false } subs && subs.Cues.Count > 0)
+            {
+                warnings.Add(Loc.T("disc.subtitles.notOnDisc", ("film", film.Name)));
+            }
+        }
+
+        return warnings.Distinct(StringComparer.Ordinal).ToList();
     }
 
     /// <summary>The record of a finished encode, or null when there is none or it is unreadable (cut short): then the film is encoded again.</summary>

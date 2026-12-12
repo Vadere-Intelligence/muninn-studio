@@ -65,6 +65,7 @@
   "disc.menu.previous": "Anterior",
   "disc.menu.summary_one": "{count} película · {total}",
   "disc.menu.summary_other": "{count} películas · {total}",
+  "disc.subtitles.notOnDisc": "Los subtítulos de «{film}» están como pista seleccionable, y un disco hecho con Muninn todavía no puede llevarla, así que el disco no tendrá subtítulos. Para tenerlos en el disco, ponlos «En la imagen».",
   "disc.target.isFile": "«{target}» es un fichero, no una carpeta.",
   "disc.target.isRoot": "No se puede usar la raíz del disco como carpeta de destino.",
   "disc.target.notEmpty": "La carpeta «{target}» ya tiene archivos que no son de un disco Blu-ray. Elige una carpeta vacía o una nueva.",

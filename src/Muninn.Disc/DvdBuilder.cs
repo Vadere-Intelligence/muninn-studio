@@ -278,6 +278,7 @@ public static class DvdBuilder
         }
 
         warnings.AddRange(DiscSizing.Warnings(DiscFormat.Dvd, estimate, media, explicitMedia));
+        warnings.AddRange(DiscBuilder.FilmWarnings(sources));
         log($"[disc] streams about {estimate / 1_000_000.0:F0} MB -> {media.Name}");
         var folder = Path.Combine(work, "dvd");
         if (Directory.Exists(folder))
