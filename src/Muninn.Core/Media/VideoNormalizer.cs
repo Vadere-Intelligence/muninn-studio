@@ -97,7 +97,7 @@ public static class VideoNormalizer
                         "ffmpeg",
                         args,
                         cancellationToken: ct).ConfigureAwait(false);
-                    File.Move(partial, file, overwrite: true);
+                    CacheFile.Commit(partial, file);
                 }
                 finally
                 {

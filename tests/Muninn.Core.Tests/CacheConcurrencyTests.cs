@@ -37,6 +37,31 @@ public class CacheConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task The_same_photo_normalised_eight_times_at_once_is_written_once_and_leaves_no_temporary_file()
+    {
+        // A TIFF goes through ffmpeg (Skia does not read it): the slow path, where two writers used to race for the same entry.
+        var photo = Path.Combine(_dir, "same.tif");
+        await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", photo });
+        var cache = Path.Combine(_dir, "cache");
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => PhotoNormalizer.NormalizeAsync(photo, 320, cache))));
+        Assert.Single(results.Select(r => r.Path).Distinct());
+        Assert.Single(Directory.GetFiles(Path.Combine(cache, "photos")));
+        Assert.Empty(Directory.GetFiles(cache, "*.part*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Commit_keeps_the_entry_that_is_already_there_when_the_move_fails()
+    {
+        var output = Path.Combine(_dir, "entry.png");
+        File.WriteAllText(output, "first");
+        var partial = CacheFile.TempPath(output);
+        File.WriteAllText(partial, "second");
+        CacheFile.Commit(partial, output);
+        Assert.False(File.Exists(partial));
+        Assert.True(File.Exists(output));
+    }
+
+    [Fact]
     public void TempPath_is_unique_per_call_and_keeps_the_extension()
     {
         var a = CacheFile.TempPath("/c/x.mp4");

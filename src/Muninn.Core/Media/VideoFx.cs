@@ -714,7 +714,7 @@ public static class VideoFx
                             "-an", "-sn", "-vf", string.Join(',', chain), "-f", "null", "-",
                         },
                         cancellationToken: ct).ConfigureAwait(false);
-                    File.Move(partial, trf, overwrite: true);
+                    CacheFile.Commit(partial, trf);
                 }
                 catch (ToolFailedException ex) when (ex.Message.Contains("Filter not found", StringComparison.OrdinalIgnoreCase))
                 {

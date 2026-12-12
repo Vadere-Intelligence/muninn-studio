@@ -54,9 +54,9 @@ public static class VideoStills
             Directory.CreateDirectory(directory);
         }
 
-        var partial = output + ".part" + System.IO.Path.GetExtension(output);
+        var partial = CacheFile.TempPath(output);
         args.Add(partial);
         await ProcessRunner.RunCheckedAsync("ffmpeg", args, cancellationToken: ct).ConfigureAwait(false);
-        File.Move(partial, output, overwrite: true);
+        CacheFile.Commit(partial, output);
     }
 }

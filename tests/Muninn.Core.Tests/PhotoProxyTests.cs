@@ -106,11 +106,11 @@ public class PhotoProxyTests : IDisposable
         var src = MakeJpeg("cached.jpg", 2400, 1600, 1);
         var cache = Path.Combine(_dir, "cache");
         var first = await PhotoNormalizer.NormalizeProxyAndThumbnailAsync(src, 1280, 240, cache);
-        var stamp = File.GetLastWriteTimeUtc(first.Proxy.Path);
-        await Task.Delay(30);
+        // Put a recognisable picture in the cache entry: a reuse reads its size, a new write would bring back 1280.
+        File.Copy(MakeJpeg("marker.jpg", 100, 50, 1), first.Proxy.Path, overwrite: true);
         var second = await PhotoNormalizer.NormalizeProxyAndThumbnailAsync(src, 1280, 240, cache);
         Assert.Equal(first.Proxy.Path, second.Proxy.Path);
-        Assert.Equal(stamp, File.GetLastWriteTimeUtc(second.Proxy.Path));
+        Assert.Equal(100, second.Proxy.Width);
         Assert.Equal(240, second.Thumbnail.Width);
     }
 
