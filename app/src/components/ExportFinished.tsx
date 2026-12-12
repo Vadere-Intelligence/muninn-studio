@@ -64,8 +64,6 @@ function RavenEye(): React.JSX.Element {
   );
 }
 
-const PICTURE = /\.(gif|jpe?g|png)$/i;
-
 /**
  * The last screen of an export: a picture, what was made and where, and what to do next (the ✕ closes).
  * A film offers «Ver la película» and «Hacer un disco»; a disc copy goes on to burning; a GIF, a photo or the sound offer «Abrir».
@@ -98,7 +96,8 @@ export function ExportFinished({
 }): React.JSX.Element {
   const { t } = useT();
   const poster = usePoster(project);
-  const picture = kind === 'file' && PICTURE.test(path) ? fileUrl(path) : poster;
+  // The saved file itself is never shown: the page may only read the app's own folders, so every kind shows the film's poster.
+  const picture = poster;
   const [bytes, setBytes] = useState<number | null>(null);
   useEffect(() => {
     if (kind === 'folder') {
