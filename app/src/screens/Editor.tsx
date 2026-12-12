@@ -346,9 +346,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // The graphics card can drop the preview's drawing context (driver reset, suspend, too many contexts): the player is rebuilt on a new canvas.
   const [glEpoch, setGlEpoch] = useState(0);
   const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
-  const glLostRef = useRef(glLost);
-  glLostRef.current = glLost;
-  const rebuildTries = useRef(0);
   const lostAt = useRef(0);
   const firstPlayer = useRef(true);
   // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
@@ -415,16 +412,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      // The graphics process may still be starting again after a reset: while recovering, try again a few times (the 10 s limit above still holds).
-      if (glLostRef.current === 'recovering' && rebuildTries.current < 5) {
-        rebuildTries.current += 1;
-        const timer = window.setTimeout(() => setGlEpoch((n) => n + 1), 1500);
-        return () => window.clearTimeout(timer);
-      }
+      // a preview that cannot be rebuilt after a loss is not «recovering» any more
       setGlLost((g) => (g === 'recovering' ? 'failed' : g));
       return;
     }
-    rebuildTries.current = 0;
     playerRef.current = player;
     player.setMuted(mutedRef.current);
     setError(null);
