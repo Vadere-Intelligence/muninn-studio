@@ -10,18 +10,20 @@ const order = (m: ReturnType<typeof j.m>): string[] => m.visualTrack().map((c: a
 test.describe('editor', () => {
   test('rename the film from the header @smoke', async ({}, info) => {
     const m = j.m();
+    const cover = m.project().films[0].intro;
     await m.page.getByRole('button', { name: /Nombre de la película/ }).click();
     await m.page.keyboard.press('Control+a');
     await m.page.keyboard.type('Nuestro viaje de 2026');
     await m.page.keyboard.press('Enter');
+    // one title: the cover (still with Muninn's words) takes the new name too, and says so with «Deshacer»
+    if (cover && cover.enabled !== false) {
+      await expect(m.page.getByText('También ha cambiado la portada.')).toBeVisible({ timeout: 5000 });
+    }
     await m.settle();
     await m.shot('title-renamed', info);
     expect(m.project().name).toBe('Nuestro viaje de 2026');
-    // one title: the cover (still with Muninn's words) takes the new name too, and says so with «Deshacer»
-    const intro = m.project().films[0].intro;
-    if (intro && intro.enabled !== false) {
-      expect(intro.place).toBe('Nuestro viaje de 2026');
-      await expect(m.page.getByText('También ha cambiado la portada.')).toBeVisible();
+    if (cover && cover.enabled !== false) {
+      expect(m.project().films[0].intro.place).toBe('Nuestro viaje de 2026');
     }
   });
 
@@ -159,7 +161,7 @@ test.describe('editor', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Portada con el título y la fecha' }).click();
     await page.waitForTimeout(500);
-    await page.getByRole('textbox', { name: 'Título' }).fill('Port Louis');
+    await page.getByRole('textbox', { name: 'Título', exact: true }).fill('Port Louis');
     await page.getByRole('textbox', { name: 'Debajo del título' }).fill('Verano de 2026');
     await m.settle();
     await m.shot('intro-edited', info);

@@ -1163,10 +1163,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const done = renameWithCover(session.current(), name);
       session.edit(() => done.project, done.cover ? { kind: 'update' } : { kind: 'none' });
       if (done.cover) {
-        undoableToast(t('editor.toast.coverRenamed'));
+        // a plain notice: the cover is re-planned by the server, which would close a notice that goes away on the next change
+        toast(t('editor.toast.coverRenamed'), { duration: 8000, action: { label: t('common.undo'), onClick: session.undoAction() } });
       }
     },
-    [session, undoableToast],
+    [session],
   );
 
   const viewRef = useRef(view);
