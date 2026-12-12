@@ -43,6 +43,7 @@ import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
+import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobs } from '@/lib/jobs';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
@@ -1355,28 +1356,36 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     player.play();
   }, [view, plan, version]);
 
-  // Songs that were asked for but did not fit in the film: say so once, when the premiere is over.
+  // Songs that were asked for but did not fit in the film: say so once, when the editor is in view (after the premiere, never over a dialog),
+  // with the way out: every song back and the film made as long as them.
   const noticeShown = useRef(false);
   useEffect(() => {
-    if (!isNewFilm || view !== 'normal' || noticeShown.current) {
+    if (!isNewFilm || view !== 'normal' || openExport || noticeShown.current) {
       return;
     }
     noticeShown.current = true;
     const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
-    const missing = (loaded.request?.songs ?? []).filter((f) => !used.has(f));
-    if (missing.length === 0) {
+    const request = loaded.request;
+    const missing = (request?.songs ?? []).filter((f) => !used.has(f));
+    if (!request || missing.length === 0) {
       return;
     }
-    const scenes = film.tracks.visual.filter((c) => c.kind === 'photo' || c.kind === 'video').length;
+    const lengthen = async (): Promise<void> => {
+      const songs = await fullPlaylist(session.current(), request.songs, request.libraryIds).catch(() => null);
+      if (songs) {
+        session.edit((p) => setSongs(p, songs), { kind: 'update', options: { fitNow: true } });
+      }
+    };
     const say = (titles: string[]): void => {
       const names = f.list(titles.map((title) => `«${title}»`));
-      toast(t('editor.toast.songsLeftOut', { count: missing.length, scenes, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
+      toast(t('editor.toast.songsLeftOut', { count: missing.length, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.lengthen'), onClick: () => void lengthen() } });
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
       .promise.then((r) => say(missing.map((f) => r.songs.find((x) => x.file === f)?.title?.trim() || songTitle(f))))
       .catch(() => say(missing.map((f) => songTitle(f))));
-  }, [isNewFilm, view, film.tracks.audio, film.tracks.visual, loaded.request, duration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNewFilm, view, openExport, film.tracks.audio, loaded.request, duration]);
 
   // What Muninn proposes: one place for all of it (a dot in the header), shown once in the row under the preview.
   const suggestions = useMemo(() => {

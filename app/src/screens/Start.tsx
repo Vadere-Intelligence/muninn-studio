@@ -1,4 +1,4 @@
-import { ArrowRight, Camera, Clock, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, Camera, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,23 +6,24 @@ import { Brand } from '@/components/Brand';
 import { MemoriesHeader, MemoriesHint, MemoryCard, MemoryRow } from '@/components/MemoryCards';
 import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
 import { playlistLibrarySongs, useMusicSuggest, type MatchSong, type MusicSuggestReply } from '@/lib/musicMatch';
-import { RecentCard } from '@/components/RecentProjects';
+import { ContinueCard } from '@/components/RecentProjects';
 import { DEFAULT_SETTINGS, SettingsPanel, type Settings } from '@/components/SettingsPanel';
 import { ThemePicker } from '@/components/ThemePicker';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { QueueButton } from '@/components/QueuePanel';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
-import { baseName } from '@/lib/format';
-import { useT } from '@/lib/i18n';
+import { baseName, songTitle } from '@/lib/format';
+import { f, t, useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { createFilm as stageMemory, themeFor, useMemories, type Memory } from '@/lib/memories';
 import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
-import { estimateFilmSeconds, moodForTheme, proposeSongs, type LibrarySong } from '@/lib/startMusic';
+import { estimateFilmSeconds, moodForTheme, musicCut, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -90,7 +91,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
-  const { setCleanOpen } = useJobs();
+  const { setCleanOpen, queue } = useJobs();
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS, theme: prefillTheme });
   const themes = useThemes();
   const memories = useMemories(0);
@@ -109,6 +110,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const themeNames = useMemo(() => Object.fromEntries(themes.map((th) => [th.id, th.name])), [themes]);
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
   const [musicMode, setMusicMode] = useState<MusicMode | null>(null);
+  const [fillMusic, setFillMusic] = useState(false);
   const [fromLibrary, setFromLibrary] = useState<Record<string, LibrarySong>>({});
   const library = useMusicLibrary();
   const dragDepth = useRef(0);
@@ -214,16 +216,32 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
             ? t('start.missing.unusableSong')
             : '';
   const chosenTheme = themes.find((th) => th.id === settings.theme) ?? null;
-  const estimate =
-    listing && mediaCount
-      ? estimateFilmSeconds({
+  const photoSeconds = typeof settings.photoSeconds === 'number' ? settings.photoSeconds : null;
+  // Music longer than the pictures need: the film ends with them and some music is cut. Said where the songs are chosen, with the way out.
+  const cut =
+    listing && mediaCount && chosenSongs.length > 0
+      ? musicCut({
           photos: listing.photos.length,
           videos: listing.videos.length,
           style: chosenTheme?.style ?? settings.style,
-          photoSeconds: typeof settings.photoSeconds === 'number' ? settings.photoSeconds : null,
-          musicSeconds: mode === 'none' ? 0 : musicSeconds,
+          photoSeconds,
           intro: settings.intro,
+          songs: chosenSongs.map((s) => ({ title: fromLibrary[s]?.title ?? info[s]?.title ?? songTitle(s), seconds: info[s]?.duration ?? null })),
         })
+      : null;
+  const filling = fillMusic && cut !== null;
+  const estimate =
+    listing && mediaCount
+      ? filling
+        ? musicSeconds
+        : estimateFilmSeconds({
+            photos: listing.photos.length,
+            videos: listing.videos.length,
+            style: chosenTheme?.style ?? settings.style,
+            photoSeconds,
+            musicSeconds: mode === 'none' ? 0 : musicSeconds,
+            intro: settings.intro,
+          })
       : null;
 
   const approximateLength = (seconds: number): string => {
@@ -324,6 +342,8 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       timing: { photoSeconds: settings.photoSeconds, transitionSeconds: settings.transitionSeconds, snapToBeat: true },
       intro: settings.intro ? 'auto' : 'off',
       motionPhotos: settings.motionPhotos,
+      fillMusic: filling,
+      libraryIds: Object.fromEntries(Object.entries(fromLibrary).map(([file, item]) => [file, item.id])),
     });
   };
 
@@ -355,28 +375,12 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               <Sparkles /> {t('start.clean.button')}
             </Button>
           </Tip>
-          <QueueButton />
+          {queue.jobs.length > 0 ? <QueueButton /> : null}
           <Tip label={t('start.import.tip')}>
             <Button variant="outline" onClick={onImport}>
               <Camera /> {t('start.import.button')}
             </Button>
           </Tip>
-          {recent.length > 0 ? (
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="outline" className="[@media(min-height:960px)]:hidden">
-                  <Clock /> {t('start.recent.title')}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-[min(600px,calc(100vw-64px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3">
-                <div className="grid grid-cols-3 gap-2">
-                  {recent.slice(0, 6).map((r) => (
-                    <RecentCard key={r.path} project={r} onOpen={onOpen} onForget={onForgetRecent} />
-                  ))}
-                </div>
-              </PopoverContent>
-            </Popover>
-          ) : null}
           {memories.items.length > 0 ? (
             <Popover open={memoriesOpen} onOpenChange={setMemoriesOpen}>
               <Tip label={t('memories.button.tip')}>
@@ -414,10 +418,14 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
         </div>
       </header>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col justify-center gap-6 pt-2">
-        <div>
-          <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight">{t('start.hero.title')}</h1>
-          <p className="mt-2 text-base text-muted-foreground">{t('start.hero.subtitle')}</p>
+      <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col justify-center gap-6 pt-2 [@media(max-height:800px)]:gap-4">
+        <div className="flex items-end justify-between gap-6">
+          <div className="min-w-0">
+            {/* a short window gives the height to the folder and the music */}
+            <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight [@media(max-height:800px)]:text-[clamp(30px,3.2vw,40px)]">{t('start.hero.title')}</h1>
+            <p className="mt-2 text-base text-muted-foreground [@media(max-height:800px)]:mt-1">{t('start.hero.subtitle')}</p>
+          </div>
+          <ContinueCard recent={recent} onOpen={onOpen} onForget={onForgetRecent} className="w-[min(480px,42%)] shrink-0" />
         </div>
 
         {memories.items.length > 0 ? (
@@ -431,7 +439,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
           </div>
         ) : null}
 
-        <div className="grid min-h-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-6">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-6">
           <FolderScreen folder={folder} listing={listing} thumbs={thumbs} short={memories.items.length > 0} active={dropTarget === 'folder'} onChoose={() => void chooseFolder()} />
           {mode ? (
             <MusicPanel
@@ -451,6 +459,23 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               match={match}
               onAddMatch={addMatchSong}
               onPickForMe={pickForMe}
+              note={
+                cut ? (
+                  <div className="shrink-0 space-y-2 rounded-lg bg-raised/60 px-3 py-2.5 text-xs" data-testid="music-cut-note">
+                    <p>
+                      {filling
+                        ? t('start.music.fillOn', { length: approximateLength(musicSeconds) })
+                        : cut.leftOut.length > 0
+                          ? t('start.music.cutLeftOut', { count: cut.leftOut.length, length: approximateLength(cut.filmSeconds), names: f.list(cut.leftOut.map((x) => `«${x}»`)) })
+                          : t('start.music.cutShort', { length: approximateLength(cut.filmSeconds) })}
+                    </p>
+                    <label className="flex items-center justify-between gap-3 text-sm font-medium">
+                      {t('start.music.fill')}
+                      <Switch checked={fillMusic} onCheckedChange={setFillMusic} aria-label={t('start.music.fill')} data-testid="fill-music" />
+                    </label>
+                  </div>
+                ) : null
+              }
             />
           ) : (
             <section aria-label={t('start.music.label')} className="rounded-xl border border-border bg-surface p-4" />
@@ -492,18 +517,19 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
         </div>
       </div>
 
-      {recent.length > 0 ? (
-        <nav aria-label={t('start.recent.navLabel')} className="mx-auto mt-3 hidden w-full max-w-[1500px] items-start gap-4 overflow-hidden [@media(min-height:960px)]:flex">
-          <span className="shrink-0 pt-2 text-sm text-muted-foreground">{t('start.recent.title')}</span>
-          <div className="flex min-w-0 gap-3 overflow-x-auto pb-1">
-            {recent.slice(0, 6).map((r) => (
-              <RecentCard key={r.path} project={r} onOpen={onOpen} onForget={onForgetRecent} className="w-[200px] shrink-0" />
-            ))}
-          </div>
-        </nav>
-      ) : null}
     </div>
   );
+}
+
+/** «30 fotos y 2 vídeos», never «4 fotos y 0 vídeos». */
+function folderCounts(photos: number, videos: number): string {
+  if (videos === 0) {
+    return t('common.photos', { count: photos });
+  }
+  if (photos === 0) {
+    return t('common.videos', { count: videos });
+  }
+  return t('start.folder.counts', { photos: t('common.photos', { count: photos }), videos: t('common.videos', { count: videos }) });
 }
 
 function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: string[]; active: boolean; short: boolean; onChoose: () => void }): React.JSX.Element {
@@ -550,7 +576,7 @@ function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { fo
             <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-6 pb-5 pt-16 text-white">
               <div className="min-w-0">
                 <div className="truncate font-display text-2xl font-semibold tracking-tight">{baseName(folder)}</div>
-                <div className="text-sm text-white/80">{listing ? t('start.folder.counts', { photos: t('common.photos', { count: listing.photos.length }), videos: t('common.videos', { count: listing.videos.length }) }) : t('start.folder.looking')}</div>
+                <div className="text-sm text-white/80">{listing ? folderCounts(listing.photos.length, listing.videos.length) : t('start.folder.looking')}</div>
               </div>
               <span className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-sm backdrop-blur group-hover:bg-white/25">{t('start.folder.changeShort')}</span>
             </div>

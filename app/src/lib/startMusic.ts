@@ -57,6 +57,35 @@ export function estimateFilmSeconds(opts: { photos: number; videos: number; styl
   return opts.musicSeconds > 0 && opts.photoSeconds === null ? Math.min(ideal, opts.musicSeconds) : ideal;
 }
 
+/** Shortest piece of a song worth playing: a song that would start later than this before the end of the film is left out. */
+const MIN_PIECE_SECONDS = 4;
+
+/**
+ * What the automatic edit will do with the songs chosen (the engine's «pleasant pace»): when the music is longer than the pictures need by more than
+ * eight seconds or three photos, the film ends with the pictures, so trailing songs are left out and the last one heard is cut. Null when all the
+ * music will play, when a song's length is not known yet or with a fixed photo time (then the film follows the music).
+ */
+export function musicCut(opts: { photos: number; videos: number; style: Style; photoSeconds: number | null; intro: boolean; songs: { title: string; seconds: number | null }[] }): { filmSeconds: number; leftOut: string[] } | null {
+  if (opts.photoSeconds !== null || opts.songs.length === 0 || opts.songs.some((s) => !(s.seconds && s.seconds > 0))) {
+    return null;
+  }
+  const pace = PACE[opts.style];
+  const film = estimateFilmSeconds({ ...opts, musicSeconds: 0 });
+  const music = opts.songs.reduce((sum, s) => sum + (s.seconds ?? 0), 0);
+  if (music - film <= Math.max(8, 3 * pace)) {
+    return null;
+  }
+  const leftOut: string[] = [];
+  let start = 0;
+  for (const song of opts.songs) {
+    if (start > film - MIN_PIECE_SECONDS) {
+      leftOut.push(song.title);
+    }
+    start += song.seconds ?? 0;
+  }
+  return { filmSeconds: film, leftOut };
+}
+
 /** «unos 2 minutos», «menos de un minuto»... for people, never a clock. */
 export function approximateLength(seconds: number): string {
   if (seconds < 45) {

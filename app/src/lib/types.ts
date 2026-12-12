@@ -546,6 +546,13 @@ export interface NewProjectRequest {
   theme?: string | null;
   /** What the film does with its motion photos (default still). */
   motionPhotos?: MotionMode;
+  /**
+   * «Alargar la película hasta que acabe la música» (app only, never sent to the server): every chosen song plays to its end and the film is fitted
+   * to them, instead of ending with the pictures.
+   */
+  fillMusic?: boolean;
+  /** Library id of each chosen song that comes from Muninn's music (app only): a song put back by `fillMusic` keeps its credit. */
+  libraryIds?: Record<string, string>;
 }
 
 export interface Progress {
