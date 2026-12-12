@@ -220,6 +220,24 @@ public class IntroDirectorTests
     }
 
     [Fact]
+    public void AnIntroWithNoPlaceShowsTheFilmNameAsItsBigLine()
+    {
+        var project = Generate(Insights(i => null));
+        var film = project.Films[0] with { Name = "Verano · 2026" };
+        Assert.True(string.IsNullOrEmpty(film.Intro!.Place));
+        Assert.False(string.IsNullOrEmpty(film.Intro.Date));
+
+        var plan = TimelineResolver.Resolve(film, project.Output, c => new ResolvedAsset("/cache/" + c.Id, 1920, 1080));
+        Assert.Equal("Verano · 2026", plan.Clips[0].Intro!.Place);
+        Assert.Equal(film.Intro.Date, plan.Clips[0].Intro!.Date);
+
+        // a place, even a typed one, still wins; a default name is not a title
+        Assert.Equal("Gijón", IntroText.BigLine(film.Intro with { Place = "Gijón" }, film.Name));
+        Assert.Null(IntroText.BigLine(film.Intro, "Untitled"));
+        Assert.Null(IntroText.BigLine(film.Intro, "  "));
+    }
+
+    [Fact]
     public void ADisabledOrHandEditedIntroIsHonoured()
     {
         var project = Generate(Insights(i => new PlaceInfo("Gijón", null, "ES")));
