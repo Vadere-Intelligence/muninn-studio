@@ -14,7 +14,11 @@ export interface Rect {
 export type Ctx2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
 
-export const FALLBACK_FONTS = '"Noto Sans", "DejaVu Sans", sans-serif';
+/**
+ * Fonts for the letters a chosen font lacks. Plus Jakarta Sans comes first: it is bundled (Latin, Latin Extended, Vietnamese), so a missing letter looks the same on every
+ * computer; the system fonts after it only draw what no bundled font has.
+ */
+export const FALLBACK_FONTS = '"Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif';
 
 /**
  * Title-safe rectangle (pixels). Tall phone frames (9:16) keep the lowest part free for the phone's own controls; the squarer canvases
@@ -66,6 +70,13 @@ export interface TextLayoutResult {
   textRect: Rect;
   fontPx: number;
   characters: number;
+}
+
+const graphemeSegmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+/** The letters of a text as the reader sees them (an emoji, a letter with a combining accent or a flag is one), for the letter-by-letter and typewriter entrances. */
+export function graphemes(text: string): string[] {
+  return graphemeSegmenter ? Array.from(graphemeSegmenter.segment(text), (g) => g.segment) : Array.from(text);
 }
 
 function fontString(s: LineStyle): string {
@@ -154,8 +165,18 @@ export function layoutText(ctx: Ctx2D, item: TextItem, width: number, height: nu
       }
     }
   });
-  base = Math.max(8, base * Math.max(0.4, shrink));
+  base = Math.max(8, base * shrink);
+  let laid = placeBlock(ctx, item, width, height, base, rawLines, maxWidth, safe);
+  // A block taller than the safe area is made smaller until it fits (a roll is meant to be taller than the frame). Wrapping changes with the size, so a few rounds.
+  for (let round = 0; round < 4 && item.animation.in !== 'roll' && laid.rect.h > safe.h && base > 8; round++) {
+    base = Math.max(8, base * (safe.h / laid.rect.h) * 0.98);
+    laid = placeBlock(ctx, item, width, height, base, rawLines, maxWidth, safe);
+  }
+  return laid;
+}
 
+/** Wraps and places the block of an item at the font size `base`. */
+function placeBlock(ctx: Ctx2D, item: TextItem, width: number, height: number, base: number, rawLines: string[], maxWidth: number, safe: Rect): TextLayoutResult {
   const pieces: { text: string; style: LineStyle; blank: boolean }[] = [];
   rawLines.forEach((raw, i) => {
     const { style, text } = styleFor(item, i, raw, base);
@@ -178,7 +199,7 @@ export function layoutText(ctx: Ctx2D, item: TextItem, width: number, height: nu
     const width = piece.blank ? 0 : measure(ctx, piece.text, piece.style);
     blockWidth = Math.max(blockWidth, width);
     lines.push({ text: piece.text, style: piece.style, x: 0, baseline: y + lineHeight * 0.5 + piece.style.px * 0.34, width, top: y, height: lineHeight, first: characters, blank: piece.blank });
-    characters += piece.text.length;
+    characters += graphemes(piece.text).length;
     y += lineHeight;
     cursor++;
   }
@@ -495,8 +516,9 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
       continue;
     }
     if (state.chars >= 0) {
-      const count = Math.max(0, Math.min(line.text.length, reveal - line.first));
-      drawGlyphs(ctx, item, line, line.text.slice(0, count), line.x, line.baseline, 1);
+      const letters = graphemes(line.text);
+      const count = Math.max(0, Math.min(letters.length, reveal - line.first));
+      drawGlyphs(ctx, item, line, letters.slice(0, count).join(''), line.x, line.baseline, 1);
       continue;
     }
     if (!unit) {
@@ -510,8 +532,10 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
     const pieces: { text: string; offset: number }[] = [];
     if (unit.kind === 'letters') {
       setFont(ctx, line.style);
-      for (let i = 0; i < line.text.length; i++) {
-        pieces.push({ text: line.text[i] as string, offset: i === 0 ? 0 : ctx.measureText(shown(line.text.slice(0, i), line.style)).width });
+      let before = '';
+      for (const letter of graphemes(line.text)) {
+        pieces.push({ text: letter, offset: before === '' ? 0 : ctx.measureText(shown(before, line.style)).width });
+        before += letter;
       }
     } else {
       setFont(ctx, line.style);
@@ -532,6 +556,20 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
       drawGlyphs(ctx, item, line, piece.text, line.x + piece.offset, line.baseline + (1 - e) * line.style.px * (unit.kind === 'letters' ? 0.45 : 0.55), e);
     });
   }
+}
+
+/** Vertical shift of a credits roll at `roll` (0..1): it starts with the top of the block at the bottom edge of the frame and ends with its bottom at the top edge. */
+export function rollOffsetAt(roll: number, rect: Rect, height: number): number {
+  return (1 - roll) * (height - rect.y) - roll * (rect.y + rect.h);
+}
+
+/** The part of the frame a block (moved down by `dy`, with a margin for shadows and outlines) covers, in whole pixels; null when it is all outside the frame. */
+export function visibleBand(rect: Rect, dy: number, margin: number, width: number, height: number): Rect | null {
+  const x = Math.max(0, Math.floor(rect.x - margin));
+  const y = Math.max(0, Math.floor(rect.y + dy - margin));
+  const w = Math.min(width, Math.ceil(rect.x + rect.w + margin)) - x;
+  const h = Math.min(height, Math.ceil(rect.y + dy + rect.h + margin)) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
 /**
@@ -557,39 +595,46 @@ export function drawTexts(ctx: Ctx2D, width: number, height: number, texts: Acti
     }
     const layout = layoutText(ctx, item, width, height);
     const margin = Math.ceil(layout.fontPx * 1.2 + ref * 0.06);
-    const rollOffset = state.roll === null ? 0 : (1 - state.roll) * (height - layout.rect.y) - state.roll * (layout.rect.y + layout.rect.h);
-    const src: Rect = {
-      x: Math.max(0, Math.floor(layout.rect.x - margin)),
-      y: Math.max(0, Math.floor(layout.rect.y - margin)),
-      w: 0,
-      h: 0,
-    };
-    src.w = Math.min(width, Math.ceil(layout.rect.x + layout.rect.w + margin)) - src.x;
-    src.h = Math.min(height, Math.ceil(layout.rect.y + layout.rect.h + margin)) - src.y;
-    if (src.w <= 0 || src.h <= 0) {
+    // A roll is drawn into the scratch already moved to where it is now: the scratch has the size of the frame, so a block taller than the frame
+    // drawn at its natural place would lose every line above and below the frame (only the part of the scratch inside the frame is copied).
+    const rollOffset = state.roll === null ? 0 : rollOffsetAt(state.roll, layout.rect, height);
+    const src = visibleBand(layout.rect, rollOffset, margin, width, height);
+    if (!src) {
       continue;
     }
     const sc = scratchFor(width, height);
     sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
     sc.ctx.clearRect(src.x, src.y, src.w, src.h);
+    sc.ctx.setTransform(1, 0, 0, 1, 0, rollOffset);
     drawBlock(sc.ctx, item, layout, state, active.t);
+    sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const cx = layout.rect.x + layout.rect.w / 2;
-    const cy = layout.rect.y + layout.rect.h / 2;
+    const cy = layout.rect.y + layout.rect.h / 2 + rollOffset;
     ctx.save();
     ctx.globalAlpha = state.alpha;
     if (state.blur > 0.0001) {
       (ctx as unknown as { filter: string }).filter = `blur(${(state.blur * ref).toFixed(2)}px)`;
     }
-    ctx.translate(cx + state.dx * ref, cy + state.dy * ref + rollOffset);
+    ctx.translate(cx + state.dx * ref, cy + state.dy * ref);
     ctx.scale(state.scale, state.scale);
     ctx.translate(-cx, -cy);
-    // Roll items start below the frame and leave above it: clip to the frame, they are bigger than the safe area.
     ctx.drawImage(sc.canvas as CanvasImageSource, src.x, src.y, src.w, src.h, src.x, src.y, src.w, src.h);
     ctx.restore();
     any = true;
   }
   return any;
+}
+
+/** Indexes of the words of a karaoke item being said at `t` (the ones `drawLit` draws in the highlight colour). */
+function litWords(hl: NonNullable<TextItem['highlight']>, t: number): string {
+  const lit: number[] = [];
+  hl.words.forEach((w, i) => {
+    if (t >= w.start && t < w.end) {
+      lit.push(i);
+    }
+  });
+  return lit.join(',');
 }
 
 /** A string that changes exactly when the pixels of the text layer change (to skip re-uploading identical frames). */
@@ -604,7 +649,10 @@ export function textLayerKey(width: number, height: number, texts: ActiveText[])
     const followed = !!a.text.item.path?.length;
     const { path: _path, ...rest } = a.text.item;
     void _path;
-    return `${a.text.id}:${state.still && !followed && !a.text.item.highlight ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
+    // At rest, a karaoke item only changes when the lit word does.
+    const hl = a.text.item.highlight;
+    const still = !state.still || followed ? null : hl ? `W${litWords(hl, a.t)}` : 'S';
+    return `${a.text.id}:${still ?? Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
   }).join('|');
 }
 

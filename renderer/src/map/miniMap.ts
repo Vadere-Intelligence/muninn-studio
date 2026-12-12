@@ -57,15 +57,42 @@ export function miniMapCamera(track: [number, number][], rw: number, rh: number)
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, scale };
 }
 
+/** Part of the frame the inset can paint (its card and the soft shadow under it), in frame pixels from the top left. */
+export function miniMapPaintRect(w: number, h: number, corner: PlanMiniMap['corner']): { x: number; y: number; w: number; h: number } {
+  const r = miniMapRect(w, h, corner);
+  const m = Math.ceil(r.h * 0.25);
+  return { x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m };
+}
+
+/**
+ * What of the inset changes with the progress `p`: where the marker is (to a quarter of a pixel) and how much of the track is behind it. Two progresses with the same
+ * string draw the same inset.
+ */
+export function miniMapState(mini: PlanMiniMap, w: number, h: number, p: number): string {
+  if (mini.track.length < 2) {
+    return '';
+  }
+  const r = miniMapRect(w, h, mini.corner);
+  const cam = miniMapCamera(mini.track, r.w, r.h);
+  const at = miniMapPosition(mini, p);
+  const s = worldToScreen(cam, r.w, r.h, project(at[0], at[1]));
+  return `${Math.round(s.x * 4)},${Math.round(s.y * 4)},${nearestTrackIndex(mini.track, at)}`;
+}
+
 /** Draws the inset straight onto the frame canvas (`w` x `h`); `p` is the progress of the clip, 0..1. */
 export function drawMapInset(ctx: Ctx2D, w: number, h: number, mini: PlanMiniMap, geo: GeoData, p: number): void {
+  drawMapInsetBase(ctx, w, h, mini, geo);
+  drawMapInsetTrack(ctx, w, h, mini, p);
+}
+
+/** The part of the inset that does not change over the clip: the card with its shadow and the map. */
+export function drawMapInsetBase(ctx: Ctx2D, w: number, h: number, mini: PlanMiniMap, geo: GeoData): void {
   const pal = PALETTES[mini.style] ?? PALETTES.classic;
   const r = miniMapRect(w, h, mini.corner);
   const track = mini.track;
   if (track.length < 2) {
     return;
   }
-  const worlds = track.map((t) => project(t[0], t[1]));
   const cam = miniMapCamera(track, r.w, r.h);
   const half = { x: r.w / 2 / cam.scale, y: r.h / 2 / cam.scale };
   const view: MapView = {
@@ -96,6 +123,24 @@ export function drawMapInset(ctx: Ctx2D, w: number, h: number, mini: PlanMiniMap
   roundRectPath(ctx, 0, 0, r.w, r.h, radius);
   ctx.clip();
   drawBaseMap(ctx, geo, view, pal);
+  ctx.restore();
+}
+
+/** The part of the inset that moves with the progress `p`: the track done so far, the marker and the border, over `drawMapInsetBase`. */
+export function drawMapInsetTrack(ctx: Ctx2D, w: number, h: number, mini: PlanMiniMap, p: number): void {
+  const pal = PALETTES[mini.style] ?? PALETTES.classic;
+  const r = miniMapRect(w, h, mini.corner);
+  const track = mini.track;
+  if (track.length < 2) {
+    return;
+  }
+  const worlds = track.map((t) => project(t[0], t[1]));
+  const cam = miniMapCamera(track, r.w, r.h);
+  const radius = r.h * 0.12;
+  ctx.save();
+  ctx.translate(r.x, r.y);
+  roundRectPath(ctx, 0, 0, r.w, r.h, radius);
+  ctx.clip();
 
   const screen = (q: World): { x: number; y: number } => worldToScreen(cam, r.w, r.h, q);
   const at = miniMapPosition(mini, p);

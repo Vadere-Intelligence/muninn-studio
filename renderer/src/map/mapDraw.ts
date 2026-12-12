@@ -3,6 +3,7 @@
 import type { MapSpec, MapStyle, PlanMiniMap } from '../plan.js';
 import { countryName, type GeoData, type PolyLine } from './geoData.js';
 import { rendererLocale } from '../locale.js';
+import { FALLBACK_FONTS } from '../text.js';
 import type { TileSet } from './tiles.js';
 import { buildLegs, buildTimeline, cameraAt, legSamples, markerAt, project, worldToScreen, type Camera, type Leg, type World } from './mapRoute.js';
 import { drawVehicle, vehicleColors } from './vehicles.js';
@@ -63,7 +64,7 @@ export const PALETTES: Record<MapStyle, MapPalette> = {
   },
 };
 
-const FALLBACK = '"Noto Sans", "DejaVu Sans", sans-serif';
+const FALLBACK = FALLBACK_FONTS;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 

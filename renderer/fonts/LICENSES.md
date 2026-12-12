@@ -1,6 +1,6 @@
 # Bundled fonts
 
-All fonts are licensed under the SIL Open Font License 1.1 (OFL), except Special Elite, which is licensed under the Apache License 2.0. The full texts ship next to the fonts: `OFL-1.1-text.txt` and `Apache-2.0-text.txt`. Files are the Latin subset (covers Spanish) of the Fontsource packages, copied on 01/12/2026.
+All fonts are licensed under the SIL Open Font License 1.1 (OFL), except Special Elite, which is licensed under the Apache License 2.0. The full texts ship next to the fonts: `OFL-1.1-text.txt` and `Apache-2.0-text.txt`. Files are the Latin and Latin Extended subsets of the Fontsource packages (5.3.1), plus the Vietnamese subset of Plus Jakarta Sans; the Latin files were copied on 01/12/2026 and the others on 12/12/2026 from the same versions. `fonts.css` gives every file its `unicode-range`.
 
 ## @fontsource-variable/plus-jakarta-sans
     Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) PlusJakartaSans-Italic[wght].ttf: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
@@ -46,6 +46,11 @@ All fonts are licensed under the SIL Open Font License 1.1 (OFL), except Special
     Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved.
 
     Licensed under the Apache License, Version 2.0 (full text: `Apache-2.0-text.txt`).
+
+## @fontsource/courier-prime (only the Romanian letters ș ț of Special Elite, which has none)
+    Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime)
+    
+    This Font Software is licensed under the SIL Open Font License, Version 1.1.
 
 Full OFL 1.1 text: https://openfontlicense.org/open-font-license-official-text/ (also in each package LICENSE file of Fontsource).
 

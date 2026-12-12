@@ -470,7 +470,10 @@ export function fxGlsl(custom?: string | null): string {
 /** Index the shader switches on for an imported effect. */
 export const FX_CUSTOM_INDEX = 1000;
 
-/** GLSL of an imported image effect: the user writes `vec4 effect(vec2 uv)` and may call `getColor(uv)`; `amount`, `time` and `ratio` are provided. */
+/**
+ * GLSL of an imported image effect: the user writes `vec4 effect(vec2 uv)` and may call `getColor(uv)`; `amount`, `time` and `ratio` are provided as macros that are
+ * undefined again after the user's code, so they never rewrite the rest of the layer shader.
+ */
 export function customEffectSource(userCode: string, params: ShaderParam[]): string {
   const decls = params
     .map((p) => {
@@ -491,6 +494,9 @@ vec4 getColor(vec2 uv) {
   return vec4(tone(textureLod(uSrc, vec2(s.x, 1.0 - s.y), gLod).rgb), 1.0);
 }
 ${body}
+#undef amount
+#undef time
+#undef ratio
 vec3 fxCustomApply(vec2 uv, vec3 g) {
   return clamp(effect(uv).rgb, 0.0, 1.0);
 }
