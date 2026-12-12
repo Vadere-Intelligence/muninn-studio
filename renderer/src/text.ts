@@ -72,6 +72,13 @@ export interface TextLayoutResult {
   characters: number;
 }
 
+const graphemeSegmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+/** The letters of a text as the reader sees them (an emoji, a letter with a combining accent or a flag is one), for the letter-by-letter and typewriter entrances. */
+export function graphemes(text: string): string[] {
+  return graphemeSegmenter ? Array.from(graphemeSegmenter.segment(text), (g) => g.segment) : Array.from(text);
+}
+
 function fontString(s: LineStyle): string {
   return `${s.italic ? 'italic ' : ''}${s.weight} ${s.px}px "${s.font}", ${FALLBACK_FONTS}`;
 }
@@ -158,8 +165,18 @@ export function layoutText(ctx: Ctx2D, item: TextItem, width: number, height: nu
       }
     }
   });
-  base = Math.max(8, base * Math.max(0.4, shrink));
+  base = Math.max(8, base * shrink);
+  let laid = placeBlock(ctx, item, width, height, base, rawLines, maxWidth, safe);
+  // A block taller than the safe area is made smaller until it fits (a roll is meant to be taller than the frame). Wrapping changes with the size, so a few rounds.
+  for (let round = 0; round < 4 && item.animation.in !== 'roll' && laid.rect.h > safe.h && base > 8; round++) {
+    base = Math.max(8, base * (safe.h / laid.rect.h) * 0.98);
+    laid = placeBlock(ctx, item, width, height, base, rawLines, maxWidth, safe);
+  }
+  return laid;
+}
 
+/** Wraps and places the block of an item at the font size `base`. */
+function placeBlock(ctx: Ctx2D, item: TextItem, width: number, height: number, base: number, rawLines: string[], maxWidth: number, safe: Rect): TextLayoutResult {
   const pieces: { text: string; style: LineStyle; blank: boolean }[] = [];
   rawLines.forEach((raw, i) => {
     const { style, text } = styleFor(item, i, raw, base);
@@ -182,7 +199,7 @@ export function layoutText(ctx: Ctx2D, item: TextItem, width: number, height: nu
     const width = piece.blank ? 0 : measure(ctx, piece.text, piece.style);
     blockWidth = Math.max(blockWidth, width);
     lines.push({ text: piece.text, style: piece.style, x: 0, baseline: y + lineHeight * 0.5 + piece.style.px * 0.34, width, top: y, height: lineHeight, first: characters, blank: piece.blank });
-    characters += piece.text.length;
+    characters += graphemes(piece.text).length;
     y += lineHeight;
     cursor++;
   }
@@ -499,8 +516,9 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
       continue;
     }
     if (state.chars >= 0) {
-      const count = Math.max(0, Math.min(line.text.length, reveal - line.first));
-      drawGlyphs(ctx, item, line, line.text.slice(0, count), line.x, line.baseline, 1);
+      const letters = graphemes(line.text);
+      const count = Math.max(0, Math.min(letters.length, reveal - line.first));
+      drawGlyphs(ctx, item, line, letters.slice(0, count).join(''), line.x, line.baseline, 1);
       continue;
     }
     if (!unit) {
@@ -514,8 +532,10 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
     const pieces: { text: string; offset: number }[] = [];
     if (unit.kind === 'letters') {
       setFont(ctx, line.style);
-      for (let i = 0; i < line.text.length; i++) {
-        pieces.push({ text: line.text[i] as string, offset: i === 0 ? 0 : ctx.measureText(shown(line.text.slice(0, i), line.style)).width });
+      let before = '';
+      for (const letter of graphemes(line.text)) {
+        pieces.push({ text: letter, offset: before === '' ? 0 : ctx.measureText(shown(before, line.style)).width });
+        before += letter;
       }
     } else {
       setFont(ctx, line.style);
@@ -606,6 +626,17 @@ export function drawTexts(ctx: Ctx2D, width: number, height: number, texts: Acti
   return any;
 }
 
+/** Indexes of the words of a karaoke item being said at `t` (the ones `drawLit` draws in the highlight colour). */
+function litWords(hl: NonNullable<TextItem['highlight']>, t: number): string {
+  const lit: number[] = [];
+  hl.words.forEach((w, i) => {
+    if (t >= w.start && t < w.end) {
+      lit.push(i);
+    }
+  });
+  return lit.join(',');
+}
+
 /** A string that changes exactly when the pixels of the text layer change (to skip re-uploading identical frames). */
 export function textLayerKey(width: number, height: number, texts: ActiveText[]): string {
   if (texts.length === 0) {
@@ -618,7 +649,10 @@ export function textLayerKey(width: number, height: number, texts: ActiveText[])
     const followed = !!a.text.item.path?.length;
     const { path: _path, ...rest } = a.text.item;
     void _path;
-    return `${a.text.id}:${state.still && !followed && !a.text.item.highlight ? 'S' : Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
+    // At rest, a karaoke item only changes when the lit word does.
+    const hl = a.text.item.highlight;
+    const still = !state.still || followed ? null : hl ? `W${litWords(hl, a.t)}` : 'S';
+    return `${a.text.id}:${still ?? Math.round(a.t * 1000)}:${JSON.stringify(followed ? rest : a.text.item)}`;
   }).join('|');
 }
 
