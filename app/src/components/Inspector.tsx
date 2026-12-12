@@ -43,7 +43,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
 import { friendlyError } from '@/lib/errors';
-import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
+import { coverFallbackTitle, friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
@@ -499,7 +499,7 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
           className="w-full"
           value={place}
           // An empty title shows the film's name on the cover (the render draws it), so the field shows that name too.
-          placeholder={session.project.name.trim() || t('inspector.intro.placePlaceholder')}
+          placeholder={coverFallbackTitle(film) ?? t('inspector.intro.placePlaceholder')}
           onChange={(e) => {
             setPlace(e.target.value);
             later();

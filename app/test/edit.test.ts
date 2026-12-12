@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { friendlyWhy, humanize, musicLength, orderClips, pushHistory, redoHistory, removeClips, setIntro, setName, sameKenBurns, startHistory, undoHistory, visibleSeconds } from '../src/lib/edit';
+import { coverFallbackTitle, friendlyWhy, humanize, musicLength, orderClips, pushHistory, redoHistory, removeClips, setIntro, setName, sameKenBurns, startHistory, undoHistory, visibleSeconds } from '../src/lib/edit';
 import type { Clip, Project } from '../src/lib/types';
 
 const clip = (id: string, duration: number, transitionSeconds: number | null): Clip => ({
@@ -109,5 +109,15 @@ describe('film name follows the opening slide', () => {
     expect(moved.name).toBe('Isla Mauricio');
     const custom = setIntro(setName(moved, 'Nuestro viaje'), { place: 'Caracas' });
     expect(custom.name).toBe('Nuestro viaje');
+  });
+});
+
+describe('the cover title when it is empty', () => {
+  it('is the film name, unless the name is an automatic one', () => {
+    const film = (name: string) => ({ id: 'f', name, tracks: { visual: [], audio: [] }, chapters: [], timing: { photoSeconds: 'auto' as const, snapToBeat: true, transitionSeconds: 'auto' as const }, excluded: [] });
+    expect(coverFallbackTitle(film('  Verano en Gijón '))).toBe('Verano en Gijón');
+    expect(coverFallbackTitle(film('Mi película'))).toBeNull();
+    expect(coverFallbackTitle(film('Film'))).toBeNull();
+    expect(coverFallbackTitle(film(''))).toBeNull();
   });
 });
