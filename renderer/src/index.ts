@@ -11,7 +11,7 @@ export { VEHICLES, VEHICLE_BY_ID, VEHICLE_COLORS, vehicleFor, vehicleOrientation
 export { loadGeo, type GeoData } from './map/geoData.js';
 export { buildLegs, buildTimeline, cameraAt, markerAt, legVehicle, project as projectMercator, distanceKm } from './map/mapRoute.js';
 export type { TextItem, TextAnimation, TextSecondary, PlanText, MapSpec, MapStop, MapStyle, MapTransport, MiniMapCorner, PlanMiniMap, ActiveText } from './plan.js';
-export { default as TEXT_TEMPLATES } from './text-templates.json';
+export { TEXT_TEMPLATES, templateText } from './textTemplates.js';
 export { setTileProvider, planTiles, MAX_TILES, type TileProvider } from './map/tiles.js';
 export * from './look.js';
 export * from './develop.js';

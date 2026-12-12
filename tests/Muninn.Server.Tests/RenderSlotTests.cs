@@ -1,0 +1,78 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Muninn.Core.Model;
+using Muninn.Server;
+
+namespace Muninn.Server.Tests;
+
+/// <summary>A GIF, the pictures of the film and a single frame render the film too: they share the one render slot of <c>render.start</c> (review 03, finding 24).</summary>
+public sealed class RenderSlotTests : IDisposable
+{
+    private readonly List<string> _lines = new();
+    private readonly RpcDispatcher _rpc;
+    private readonly AppMethods _methods;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-render-slot-tests-" + Guid.NewGuid().ToString("N"));
+
+    public RenderSlotTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _rpc = new RpcDispatcher(line =>
+        {
+            lock (_lines)
+            {
+                _lines.Add(line);
+            }
+        });
+        _methods = new AppMethods(Path.Combine(_dir, "cache"));
+        _methods.Register(_rpc);
+    }
+
+    public void Dispose()
+    {
+        TestFiles.DeleteDirectory(_dir);
+    }
+
+    private async Task<JsonObject> Call(string method, JsonNode? p)
+    {
+        lock (_lines)
+        {
+            _lines.Clear();
+        }
+
+        await _rpc.HandleLineAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = p }.ToJsonString());
+        lock (_lines)
+        {
+            return JsonNode.Parse(_lines.Last(l => l.Contains("\"id\"", StringComparison.Ordinal)))!.AsObject();
+        }
+    }
+
+    private static JsonNode OnePhotoProject()
+    {
+        var clip = new Clip { Id = "c1", Kind = ClipKind.Photo, Source = "/definitely/not/here.jpg", SourceWidth = 1920, SourceHeight = 1080, Duration = 4 };
+        var project = new Project { Name = "Prueba", Films = new List<Film> { new() { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = new List<Clip> { clip } } } } };
+        return JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options))!;
+    }
+
+    [Fact]
+    public async Task AFrameOrAGifWaitsForTheRenderThatIsRunning()
+    {
+        using (_methods.TakeRenderSlot(CancellationToken.None))
+        {
+            var frame = await Call("export.frame", new JsonObject { ["project"] = OnePhotoProject(), ["at"] = 1.0, ["out"] = Path.Combine(_dir, "frame.png") });
+            Assert.Equal("render-busy", frame["error"]!["data"]!["code"]!.GetValue<string>());
+
+            var gif = await Call("export.extra", new JsonObject { ["kind"] = "gif", ["project"] = OnePhotoProject(), ["out"] = Path.Combine(_dir, "film.gif") });
+            Assert.Equal("render-busy", gif["error"]!["data"]!["code"]!.GetValue<string>());
+
+            // render.cancel reaches whoever holds the slot
+            var cancel = await Call("render.cancel", new JsonObject());
+            Assert.True(cancel["result"]!["cancelled"]!.GetValue<bool>());
+        }
+
+        // given back: the next render may start
+        using (var again = _methods.TakeRenderSlot(CancellationToken.None))
+        {
+            Assert.False(again.Token.IsCancellationRequested);
+        }
+    }
+}

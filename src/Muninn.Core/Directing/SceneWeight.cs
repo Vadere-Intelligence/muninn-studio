@@ -28,6 +28,6 @@ public static class SceneWeight
             return 1.0;
         }
 
-        return Panoramas.TimeFactor(media.Path, media.Width, media.Height) * (media.Companion is null ? 1.0 : PairLayout.TimeFactor);
+        return Panoramas.TimeFactor(media) * (media.Companion is null ? 1.0 : PairLayout.TimeFactor);
     }
 }

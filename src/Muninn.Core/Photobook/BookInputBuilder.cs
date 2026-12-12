@@ -1,5 +1,7 @@
 using Muninn.Core.Directing;
+using Muninn.Core.Faces;
 using Muninn.Core.Localization;
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Timeline;
@@ -22,6 +24,9 @@ public sealed record PhotoFacts
 
     /// <summary>A video: the picture chosen to stand for it (a file) and its size.</summary>
     public string? StillPath { get; init; }
+
+    /// <summary>A video: the second of the source file the still was taken at (where the faces it hides are), when known.</summary>
+    public double? StillAt { get; init; }
 
     public int Width { get; init; }
     public int Height { get; init; }
@@ -55,6 +60,32 @@ public static class BookInputBuilder
         var sharp = facts.Sharpness ?? 0.5;
         var value = (0.62 * score) + (0.22 * sharp) + (facts.Faces.Count > 0 ? 0.08 : 0) + (facts.Favourite ? 0.18 : 0);
         return Math.Clamp(value, 0, 1);
+    }
+
+    /// <summary>
+    /// The faces the scene hides, where they are on its printed picture. A video whose still has no known moment hides the faces of the whole
+    /// stretch the film shows, so a face that the film hides is never printed (a little too much blur is better than a face).
+    /// </summary>
+    internal static BookFaceHide? HideOf(Clip clip, double? sourceSeconds)
+    {
+        if (clip.FaceBlur is not { Enabled: true } spec)
+        {
+            return null;
+        }
+
+        IEnumerable<(double X, double Y, double Rx, double Ry)> masks;
+        if (sourceSeconds is { } at)
+        {
+            masks = FaceMaskBaker.StillMasks(clip, at);
+        }
+        else
+        {
+            var span = Math.Max(0.5, clip.Duration);
+            masks = Enumerable.Range(0, 9).SelectMany(i => FaceMaskBaker.StillMasks(clip, VideoFx.SourceTimeAt(clip, span * i / 8.0)));
+        }
+
+        var list = masks.Select(m => new BookFaceMask(Math.Round(m.X, 4), Math.Round(m.Y, 4), Math.Round(m.Rx, 4), Math.Round(m.Ry, 4))).Distinct().ToList();
+        return list.Count == 0 ? null : new BookFaceHide { Style = spec.Style, Strength = spec.Strength, Masks = list };
     }
 
     public static BookInput Build(Project project, Film film, IReadOnlyDictionary<string, PhotoFacts> facts)
@@ -117,6 +148,7 @@ public static class BookInputBuilder
                 Caption = caption,
                 IsVideo = video,
                 Look = BookLook.From(film.Look, clip.Look),
+                Hide = HideOf(clip, video ? f?.StillAt : 0),
             };
             order.Add((clip, start));
         }

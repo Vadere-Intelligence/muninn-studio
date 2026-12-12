@@ -24,7 +24,8 @@ public sealed record ProbedMedia(
     int Orientation,
     TimeSpan? CaptureOffset = null,
     DateTimeOffset? CapturedUtc = null,
-    MotionSpec? Motion = null);
+    MotionSpec? Motion = null,
+    string? Panorama = null);
 
 public sealed record AudioTags(string? Title, string? Artist, double Duration);
 
@@ -127,7 +128,7 @@ public static class MediaProbe
 
     public static MediaItem ToMediaItem(ProbedMedia p)
     {
-        return new MediaItem(p.Path, p.Kind, p.Width, p.Height, p.Duration, p.HasAudio, p.CapturedAt, p.Modified, p.Hdr, p.Motion);
+        return new MediaItem(p.Path, p.Kind, p.Width, p.Height, p.Duration, p.HasAudio, p.CapturedAt, p.Modified, p.Hdr, p.Motion, Panorama: p.Kind == ClipKind.Photo ? p.Panorama : null);
     }
 
     /// <summary>Probe results of this run by file, size and date: opening the excluded list or adding photos asks for the same files again and again.</summary>
@@ -480,7 +481,8 @@ public static class MediaProbe
 
         captured = CaptureDates.Plausible(captured);
         var motion = await ProbeMotionAsync(path, contentId, captured, cacheDir, cancellationToken).ConfigureAwait(false);
-        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation, captured is null ? null : offset, null, motion);
+        // a panorama is told once, here: the 360° tag is in the file, and the director never reads files (same input, same film)
+        return new ProbedMedia(path, ClipKind.Photo, width, height, 0, false, captured, modified, false, 0, orientation, captured is null ? null : offset, null, motion, Panoramas.Detect(path, width, height));
     }
 
     /// <summary>JPEG and HEIC can carry a clip (Samsung, Google) or have a Live Photo video beside them; everything else is a plain photo.</summary>

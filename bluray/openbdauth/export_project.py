@@ -24,7 +24,8 @@ if os.environ.get("MUNINN_UHD") == "1":
 
     import json  # noqa: E402
 
-    uhd_patch.apply(float(json.load(open(project_json, encoding="utf-8"))["films"][0]["fps"]))
+    raw = json.load(open(project_json, encoding="utf-8"))
+    uhd_patch.apply(float(raw["films"][0]["fps"]), uhd_patch.disc_language(raw))
 os.makedirs(out_dir, exist_ok=True)
 project.settings.output_path = out_dir
 project.settings.export_format = fmt

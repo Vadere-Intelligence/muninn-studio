@@ -31,7 +31,7 @@ public class Lot6eTests
     [InlineData(20000, 2000, 2.5)]
     public void PanoramasStayLongerInProportionToTheirWidth(int w, int h, double expected)
     {
-        Assert.Equal(expected, Panoramas.TimeFactor("/missing.jpg", w, h), 3);
+        Assert.Equal(expected, Panoramas.TimeFactor(new MediaItem("/missing.jpg", ClipKind.Photo, w, h, 0, false, null, DateTimeOffset.UnixEpoch, false)), 3);
     }
 
     [Fact]

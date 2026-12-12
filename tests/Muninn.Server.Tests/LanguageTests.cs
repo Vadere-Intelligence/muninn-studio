@@ -94,6 +94,25 @@ public sealed class LanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_render_limit_is_sent_as_a_sentence_already_in_the_language()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"app.setLocale","params":{"locale":"en"}}""");
+        var project = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(new Muninn.Core.Model.Project { Name = "Prueba" }, RpcJson.Options));
+        var request = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 2,
+            ["method"] = "render.start",
+            ["params"] = new JsonObject { ["project"] = project, ["out"] = Path.Combine(_dir, "eight.mp4"), ["resolution"] = "8k", ["codec"] = "h264" },
+        };
+        await _rpc.HandleLineAsync(request.ToJsonString());
+        var error = Last()["error"]!;
+        Assert.Contains(Loc.T("core.limits.8kNeedsHevc"), error["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        // the app shows a localised message as it is instead of its generic sentence (review 03, finding 16)
+        Assert.True(error["data"]!["localized"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Error_codes_do_not_depend_on_the_language()
     {
         foreach (var lang in new[] { "en", "es" })

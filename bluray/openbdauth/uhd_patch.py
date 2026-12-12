@@ -145,7 +145,24 @@ def uhdify_bdmv(bdmv_dir: str, fps: float) -> int:
 
 # ---------------------------------------------------------------------------------------------- run-time patches
 
-def _hevc_menu_background(tool_path, ffmpeg_name, find_tsmuxer, fps, bg_image_path, output_m2ts_path, output_clpi_path, duration_sec, bg_audio_path):
+def disc_language(project):
+    """The ISO 639-2 language of the disc's sound (the one the films' tracks carry), for the menu clip's silent track: "und" when none is set."""
+    for film in project.get("films") or []:
+        for track in film.get("audio_tracks") or []:
+            lang = str(track.get("lang") or "").strip().lower()
+            if len(lang) == 3 and lang.isalpha():
+                return lang
+    return "und"
+
+
+def menu_meta(hevc, ac3, fps, lang):
+    """tsMuxeR meta of the menu background clip."""
+    return ("MUXOPT --no-pcr-on-video-pid --new-audio-pes --vbr --disc-cdb --blu-ray-v3\n"
+            f'V_MPEGH/ISO/HEVC, "{hevc}", fps={fps}, insertSEI, contSPS\n'
+            f'A_AC3, "{ac3}", lang={lang}\n')
+
+
+def _hevc_menu_background(tool_path, ffmpeg_name, find_tsmuxer, fps, bg_image_path, output_m2ts_path, output_clpi_path, duration_sec, bg_audio_path, lang="und"):
     """Menu background clip as 2160p HEVC Main10 SDR + silent AC-3, muxed as a UHD disc clip. Returns True when it worked."""
     ffmpeg = tool_path(ffmpeg_name)
     tsmuxer = find_tsmuxer()
@@ -171,9 +188,7 @@ def _hevc_menu_background(tool_path, ffmpeg_name, find_tsmuxer, fps, bg_image_pa
                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         meta = os.path.join(tmp, "bg.meta")
         with open(meta, "w", encoding="utf-8") as f:
-            f.write("MUXOPT --no-pcr-on-video-pid --new-audio-pes --vbr --disc-cdb --blu-ray-v3\n")
-            f.write(f'V_MPEGH/ISO/HEVC, "{hevc}", fps={fps}, insertSEI, contSPS\n')
-            f.write(f'A_AC3, "{ac3}", lang=spa\n')
+            f.write(menu_meta(hevc, ac3, fps, lang))
         out = os.path.join(tmp, "mux_out")
         subprocess.run([tsmuxer, meta, out], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         stream_dir = os.path.join(out, "BDMV", "STREAM")
@@ -183,8 +198,8 @@ def _hevc_menu_background(tool_path, ffmpeg_name, find_tsmuxer, fps, bg_image_pa
     return True
 
 
-def apply(fps: float) -> None:
-    """Patch the OpenBDAuth modules already importable on sys.path for a UHD export at the given frame rate."""
+def apply(fps: float, lang: str = "und") -> None:
+    """Patch the OpenBDAuth modules already importable on sys.path for a UHD export at the given frame rate; ``lang`` is the disc's sound language (see disc_language)."""
     rate_code(fps)  # fail early for a frame rate the format does not have
     import core.meta_builder as meta_builder
     import modules.menu_author as menu_author
@@ -206,7 +221,7 @@ def apply(fps: float) -> None:
     def uhd_bg(bg_image_path, output_m2ts_path, output_clpi_path, duration_sec=30.0, fps=23.976, bg_video_path=None, bg_audio_path=None):
         if bg_image_path and os.path.exists(bg_image_path) and not bg_video_path:
             if _hevc_menu_background(menu_author.tool_path, menu_author.FFMPEG, menu_author.find_tsmuxer, fps, bg_image_path, output_m2ts_path,
-                                     output_clpi_path, duration_sec, bg_audio_path):
+                                     output_clpi_path, duration_sec, bg_audio_path, lang):
                 return True
         raise RuntimeError("the UHD menu background needs a still image, ffmpeg with libx265 and tsMuxeR")
 

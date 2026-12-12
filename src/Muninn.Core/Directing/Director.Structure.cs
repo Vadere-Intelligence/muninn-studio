@@ -93,7 +93,7 @@ public static partial class Director
             return m.Kind == ClipKind.Photo
                 && m.Companion is null
                 && !lockedSources.Contains(m.Path)
-                && Panoramas.Detect(m.Path, m.Width, m.Height) == PanoramaModes.Off
+                && Panoramas.Of(m) == PanoramaModes.Off
                 && m.Motion is not { Moving: true }
                 && !opening.Contains(index);
         }

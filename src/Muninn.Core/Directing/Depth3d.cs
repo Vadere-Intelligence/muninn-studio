@@ -53,7 +53,7 @@ public static class Depth3dDirector
         }
 
         var aspect = PortraitPairs.EffectiveAspect(clip.SourceWidth, clip.SourceHeight, clip.Look);
-        if (aspect is < 0.5 or > 2.0 || Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight) != PanoramaModes.Off)
+        if (aspect is < 0.5 or > 2.0 || Panoramas.IsPanorama(clip))
         {
             return false;
         }

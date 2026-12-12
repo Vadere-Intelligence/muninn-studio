@@ -50,5 +50,15 @@ class UhdPatchTests(unittest.TestCase):
         self.assertEqual(uhd_patch.convert_mobj(b"MOBJ0200" + b"y" * 8), b"MOBJ0300" + b"y" * 8)
 
 
+    def test_menu_clip_takes_the_language_of_the_disc_sound(self):
+        english = {"films": [{"fps": 25.0, "audio_tracks": [{"id": "a1", "path": "a.ac3", "lang": "eng"}]}]}
+        self.assertEqual(uhd_patch.disc_language(english), "eng")
+        self.assertEqual(uhd_patch.disc_language({"films": [{"audio_tracks": [{"lang": ""}]}]}), "und")
+        self.assertEqual(uhd_patch.disc_language({"films": []}), "und")
+        meta = uhd_patch.menu_meta("bg.hevc", "bg.ac3", 25.0, uhd_patch.disc_language(english))
+        self.assertIn('A_AC3, "bg.ac3", lang=eng', meta)
+        self.assertNotIn("spa", meta)
+
+
 if __name__ == "__main__":
     unittest.main()

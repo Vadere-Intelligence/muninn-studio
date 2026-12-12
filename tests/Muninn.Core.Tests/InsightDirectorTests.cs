@@ -337,8 +337,9 @@ public class InsightDirectorTests
         Assert.Equal(2, film.Chapters.Count);
         foreach (var chapter in film.Chapters)
         {
-            Assert.StartsWith("Montaña · ", chapter.Title);
-            Assert.Contains("/07/2026", chapter.Title);
+            // no place is known: the dates in words, never an image tag
+            Assert.EndsWith("de julio de 2026", chapter.Title);
+            Assert.DoesNotContain("Montaña", chapter.Title);
         }
 
         Assert.All(film.Tracks.Audio[0].Songs, s => Assert.False(string.IsNullOrEmpty(s.Title)));
@@ -352,12 +353,16 @@ public class InsightDirectorTests
     }
 
     [Fact]
-    public void ChapterTitlesCombineTagsAndDateRanges()
+    public void ChapterTitlesSayWhereAndWhenBeforeWhatThePhotosShow()
     {
-        static ChapterMeta M(int day, int month, int year, params string[] tags) => new("/m/" + day + month + ".jpg", new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero), tags);
-        Assert.Equal("Montaña · 12–14/07/2026", ChapterTitles.Describe(new[] { M(12, 7, 2026, "montaña"), M(14, 7, 2026, "montaña") }));
-        Assert.Equal("Ciudad y comida · 03/12/2016", ChapterTitles.Describe(new[] { M(3, 12, 2016, "ciudad", "comida"), M(3, 12, 2016, "comida", "ciudad") }));
-        Assert.Equal("30/12/2026–02/01/2027", ChapterTitles.Describe(new[] { new ChapterMeta("/a", new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()), new ChapterMeta("/b", new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()) }));
+        static ChapterMeta M(int day, int month, int year, PlaceInfo? place, params string[] tags) => new("/m/" + day + month + ".jpg", new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero), tags, place);
+        var maracaibo = new PlaceInfo("Maracaibo", "Zulia", "VE");
+        Assert.Equal("Maracaibo · 12–14 de julio de 2026", ChapterTitles.Describe(new[] { M(12, 7, 2026, maracaibo, "noche"), M(14, 7, 2026, maracaibo, "noche") }));
+        Assert.Equal("3 de diciembre de 2016", ChapterTitles.Describe(new[] { M(3, 12, 2016, null, "ciudad", "comida"), M(3, 12, 2016, null, "comida", "ciudad") }));
+        Assert.Equal("Maracaibo", ChapterTitles.Describe(new[] { new ChapterMeta("/a", null, new[] { "noche" }, maracaibo) }));
+        Assert.Equal("30 de diciembre de 2026 – 2 de enero de 2027", ChapterTitles.Describe(new[] { new ChapterMeta("/a", new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()), new ChapterMeta("/b", new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero), Array.Empty<string>()) }));
+        // an image tag only when nothing says where or when
+        Assert.Equal("Ciudad y comida", ChapterTitles.Describe(new[] { new ChapterMeta("/a", null, new[] { "ciudad", "comida" }), new ChapterMeta("/b", null, new[] { "comida", "ciudad" }) }));
         Assert.Null(ChapterTitles.Describe(Array.Empty<ChapterMeta>()));
     }
 
@@ -371,7 +376,7 @@ public class InsightDirectorTests
             new ChapterMeta("/b", null, new[] { "montaña" }),
             new ChapterMeta("/c", new DateTimeOffset(2021, 6, 13, 0, 0, 0, TimeSpan.Zero), new[] { "montaña" }),
         };
-        Assert.Equal("Montaña · 13/06/2021", ChapterTitles.Describe(items));
+        Assert.Equal("13 de junio de 2021", ChapterTitles.Describe(items));
         Assert.Equal("Montaña", ChapterTitles.Describe(items.Take(2).ToList()));
     }
 

@@ -15,6 +15,12 @@ public sealed record DiscOptions
 {
     public required string OutputIso { get; init; }
 
+    /// <summary>
+    /// Selectable (soft) subtitles of the films are painted on the picture of the disc (a disc made by Muninn cannot carry a subtitle track):
+    /// see <see cref="DiscBuilder.WithBurntSubtitles"/>. Off: those films go on the disc without subtitles, with a warning.
+    /// </summary>
+    public bool BurnSubtitles { get; init; }
+
     /// <summary>Also write the BDMV folder here.</summary>
     public string? BdmvDirectory { get; init; }
     public string? Title { get; init; }
@@ -88,6 +94,29 @@ public sealed class DiscBuilder
 
     public sealed record FilmSource(Project Project, Film Film);
 
+    /// <summary>
+    /// The films with their projects passed once each through <paramref name="refresh"/> (the face search of the scenes that hide faces, so a disc
+    /// never shows a face the MP4 of the same project hides), each film taken from its refreshed project. The app and <c>muninn disc</c> both use it.
+    /// </summary>
+    public static async Task<List<FilmSource>> RefreshProjectsAsync(IReadOnlyList<FilmSource> sources, Func<Project, CancellationToken, Task<Project>> refresh, CancellationToken ct)
+    {
+        var refreshed = new Dictionary<Project, Project>(ReferenceEqualityComparer.Instance);
+        var result = new List<FilmSource>();
+        foreach (var (project, film) in sources)
+        {
+            if (!refreshed.TryGetValue(project, out var done))
+            {
+                done = await refresh(project, ct).ConfigureAwait(false);
+                refreshed[project] = done;
+            }
+
+            var index = project.Films.IndexOf(film);
+            result.Add(new FilmSource(done, index >= 0 && index < done.Films.Count ? done.Films[index] : film));
+        }
+
+        return result;
+    }
+
     /// <summary>The size plan of the films on the chosen medium (or the smallest that keeps the normal quality).</summary>
     public static DiscPlan PlanFor(IReadOnlyList<FilmSource> sources, DiscOptions options)
     {
@@ -100,6 +129,11 @@ public sealed class DiscBuilder
         if (sources.Count == 0)
         {
             throw new ArgumentException("A disc needs at least one film.", nameof(sources));
+        }
+
+        if (options.BurnSubtitles)
+        {
+            sources = WithBurntSubtitles(sources);
         }
 
         if (options.Format == DiscFormat.Dvd)
@@ -308,9 +342,41 @@ public sealed class DiscBuilder
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
     }
 
+    /// <summary>True when a film has selectable subtitles that only reach the disc burnt into the picture (<see cref="DiscOptions.BurnSubtitles"/>).</summary>
+    public static bool HasSoftSubtitles(Film film)
+    {
+        return film.Subtitles is { Enabled: true, Burn: false } subs && subs.Cues.Count > 0;
+    }
+
+    /// <summary>
+    /// The films with their selectable subtitles burnt into the picture, as «En la imagen» does: the renderer paints the cues through the text layer,
+    /// and the changed film gives another stream key, so an encode made without them is never reused. Films without soft subtitles are unchanged.
+    /// The film changes inside its project too (the render takes the film from the project by its id), once per project.
+    /// </summary>
+    public static List<FilmSource> WithBurntSubtitles(IReadOnlyList<FilmSource> sources)
+    {
+        static Film Burnt(Film film) => HasSoftSubtitles(film) ? film with { Subtitles = film.Subtitles! with { Burn = true } } : film;
+        var projects = new Dictionary<Project, Project>(ReferenceEqualityComparer.Instance);
+        var result = new List<FilmSource>();
+        foreach (var (project, film) in sources)
+        {
+            if (!projects.TryGetValue(project, out var changed))
+            {
+                changed = project.Films.Any(HasSoftSubtitles) ? project with { Films = project.Films.Select(Burnt).ToList() } : project;
+                projects[project] = changed;
+            }
+
+            var index = project.Films.IndexOf(film);
+            result.Add(new FilmSource(changed, index >= 0 && index < changed.Films.Count ? changed.Films[index] : Burnt(film)));
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// What the films ask for and the disc will not have, as sentences for the person: scenes this machine cannot stabilise, and selectable
-    /// subtitles (the disc streams carry only the picture and the sound; burnt-in subtitles are part of the picture and do reach the disc).
+    /// subtitles (the disc streams carry only the picture and the sound; burnt-in subtitles are part of the picture and do reach the disc, and the
+    /// sentence says how: <see cref="DiscOptions.BurnSubtitles"/>).
     /// </summary>
     public static List<string> FilmWarnings(IReadOnlyList<FilmSource> sources)
     {
@@ -318,7 +384,7 @@ public sealed class DiscBuilder
         foreach (var (_, film) in sources)
         {
             warnings.AddRange(RenderPipeline.Warnings(film));
-            if (film.Subtitles is { Enabled: true, Burn: false } subs && subs.Cues.Count > 0)
+            if (HasSoftSubtitles(film))
             {
                 warnings.Add(Loc.T("disc.subtitles.notOnDisc", ("film", film.Name)));
             }
