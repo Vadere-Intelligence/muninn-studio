@@ -112,6 +112,38 @@ public sealed class EraseTests
     }
 
     [Fact]
+    public void AHoleLongerThanThePhotosShortSideIsFilledWhole()
+    {
+        // a person close to the camera in a vertical photo: 1000 x 2400 of a 2160 x 3840 picture
+        var (w, h) = (2160, 3840);
+        var data = new byte[w * h * 3];
+        Array.Fill(data, (byte)128);
+        var image = new RgbImage(w, h, data);
+        var mask = Square(w, h, 580, 720, 1579, 3119);
+        var result = EraseEngine.Fill(image, mask, new GreenInpainter(), new EraseSettings { MatchColour = false, MatchGrain = false, TransferTexture = false });
+        var untouched = 0;
+        for (var p = 0; p < mask.Length; p++)
+        {
+            if (mask[p] != 0 && result.Data[(p * 3) + 1] == 128)
+            {
+                untouched++;
+            }
+        }
+
+        Assert.Equal(0, untouched);
+    }
+
+    [Fact]
+    public void TilesCoverTheBoxAndFitInAWindow()
+    {
+        var tiles = EraseEngine.Tiles((10, 100, 2009, 5099), 3000, 1500);
+        Assert.True(tiles.Count > 1);
+        Assert.All(tiles, t => Assert.True(t.X1 - t.X0 + 1 <= 1500 && t.Y1 - t.Y0 + 1 <= 1500));
+        Assert.Equal(2000L * 5000, tiles.Sum(t => (long)(t.X1 - t.X0 + 1) * (t.Y1 - t.Y0 + 1)));
+        Assert.Single(EraseEngine.Tiles((0, 0, 99, 99), 3000, 1500));
+    }
+
+    [Fact]
     public void PasteBackTouchesOnlyTheMaskedPixels()
     {
         var image = Gradient(400, 300);
