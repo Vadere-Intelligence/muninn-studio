@@ -32,7 +32,7 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
     {
         _factory = factory ?? new OnnxRuntimeFactory();
         // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
-        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile);
@@ -129,9 +129,12 @@ public sealed class DdColorizer : IPhotoColorizer, IDisposable
     {
         using var input = OrtValue.CreateTensorValueFromMemory(gray, new long[] { 1, 3, ModelSize, ModelSize });
         using var run = new RunOptions();
-        using var lease = _model.Use();
-        using var result = lease.Value.Run(run, new[] { "gray" }, new[] { input }, new[] { "ab" });
-        return result[0].GetTensorDataAsSpan<float>().ToArray();
+        // a full graphics card: the idle models make room, else the colouring runs on the processor
+        return _model.Run(session =>
+        {
+            using var result = session.Run(run, new[] { "gray" }, new[] { input }, new[] { "ab" });
+            return result[0].GetTensorDataAsSpan<float>().ToArray();
+        });
     }
 
     public void Dispose()

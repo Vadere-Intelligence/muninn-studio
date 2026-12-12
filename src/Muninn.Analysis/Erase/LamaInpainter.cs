@@ -20,7 +20,7 @@ public sealed class LamaInpainter : IInpainter
     {
         _factory = factory ?? new OnnxRuntimeFactory();
         // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
-        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public static bool ModelInstalled => ModelLocator.HasModel(ModelFile);
@@ -51,22 +51,24 @@ public sealed class LamaInpainter : IInpainter
         }
 
         ct.ThrowIfCancellationRequested();
-        using var lease = _model.Use();
-        var session = lease.Value;
-        using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, Size, Size });
-        using var holeInput = OrtValue.CreateTensorValueFromMemory(hole, new long[] { 1, 1, Size, Size });
-        using var run = new RunOptions();
-        using var result = session.Run(run, new[] { "image", "mask" }, new[] { input, holeInput }, new[] { "output" });
-        var span = result[0].GetTensorDataAsSpan<float>();
-        var data = new byte[plane * 3];
-        for (var i = 0; i < plane; i++)
+        // a full graphics card: the idle models make room, else LaMa runs on the processor
+        return _model.Run(session =>
         {
-            data[i * 3] = ToByte(span[i]);
-            data[(i * 3) + 1] = ToByte(span[plane + i]);
-            data[(i * 3) + 2] = ToByte(span[(2 * plane) + i]);
-        }
+            using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, Size, Size });
+            using var holeInput = OrtValue.CreateTensorValueFromMemory(hole, new long[] { 1, 1, Size, Size });
+            using var run = new RunOptions();
+            using var result = session.Run(run, new[] { "image", "mask" }, new[] { input, holeInput }, new[] { "output" });
+            var span = result[0].GetTensorDataAsSpan<float>();
+            var data = new byte[plane * 3];
+            for (var i = 0; i < plane; i++)
+            {
+                data[i * 3] = ToByte(span[i]);
+                data[(i * 3) + 1] = ToByte(span[plane + i]);
+                data[(i * 3) + 2] = ToByte(span[(2 * plane) + i]);
+            }
 
-        return new RgbImage(Size, Size, data);
+            return new RgbImage(Size, Size, data);
+        });
     }
 
     private static byte ToByte(float v)

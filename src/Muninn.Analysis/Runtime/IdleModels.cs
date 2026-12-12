@@ -82,15 +82,87 @@ public sealed class IdleModel<T> : IIdleReleasable
     where T : class, IDisposable
 {
     private readonly object _gate = new();
-    private readonly Func<T> _create;
+    private readonly Func<T>? _createOnCpu;
+    private readonly List<T> _retired = new();
+    private Func<T> _create;
     private T? _value;
     private int _users;
     private long _lastUsed = Environment.TickCount64;
 
-    public IdleModel(Func<T> create)
+    /// <param name="create">Loads the model (on the graphics card when it can).</param>
+    /// <param name="createOnCpu">Loads it on the processor: used by <see cref="Run{TResult}"/> when the card runs out of memory. Null = no such fallback.</param>
+    public IdleModel(Func<T> create, Func<T>? createOnCpu = null)
     {
         _create = create;
+        _createOnCpu = createOnCpu;
         IdleModels.Register(this);
+    }
+
+    /// <summary>True once the model was moved to the processor because the graphics card ran out of memory.</summary>
+    public bool OnCpu { get; private set; }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> with the model. When the graphics card runs out of memory (loading or running), the other idle models give
+    /// their memory back and the work is tried again; when the card is still full, the model is loaded on the processor for good and the work is
+    /// tried a last time, so the job finishes (slower) instead of failing.
+    /// </summary>
+    public TResult Run<TResult>(Func<T, TResult> work)
+    {
+        try
+        {
+            using var lease = Use();
+            return work(lease.Value);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && Muninn.Core.Processing.Failures.IsGpuOutOfMemory(ex))
+        {
+            IdleModels.ReleaseIdle(TimeSpan.Zero, keep: this);
+        }
+
+        try
+        {
+            using var lease = Use();
+            return work(lease.Value);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && _createOnCpu is not null && !OnCpu && Muninn.Core.Processing.Failures.IsGpuOutOfMemory(ex))
+        {
+            Console.Error.WriteLine($"[onnx] {typeof(T).Name}: no room on the graphics card, running on the CPU");
+        }
+
+        using (var lease = FallBackToCpu())
+        {
+            return work(lease.Value);
+        }
+    }
+
+    /// <summary>
+    /// From now on the model runs on the processor (see the constructor): the graphics card copy is freed as soon as nobody uses it. Returns a lease
+    /// of the processor copy. Without a processor loader it is the same as <see cref="Use"/>.
+    /// </summary>
+    public Lease FallBackToCpu()
+    {
+        lock (_gate)
+        {
+            if (_createOnCpu is not null && !OnCpu)
+            {
+                OnCpu = true;
+                _create = _createOnCpu;
+                if (_value is not null)
+                {
+                    if (_users == 0)
+                    {
+                        _value.Dispose();
+                    }
+                    else
+                    {
+                        _retired.Add(_value);
+                    }
+
+                    _value = null;
+                }
+            }
+        }
+
+        return Use();
     }
 
     public bool Loaded
@@ -117,7 +189,13 @@ public sealed class IdleModel<T> : IIdleReleasable
 
     public bool ReleaseIfIdle(TimeSpan idle)
     {
-        lock (_gate)
+        // Never waits: a holder busy loading is not idle, and a model that frees the others while it loads must not wait for one that does the same.
+        if (!Monitor.TryEnter(_gate))
+        {
+            return false;
+        }
+
+        try
         {
             if (_value is null || _users > 0 || Environment.TickCount64 - _lastUsed < idle.TotalMilliseconds)
             {
@@ -128,6 +206,10 @@ public sealed class IdleModel<T> : IIdleReleasable
             _value = null;
             return true;
         }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
     }
 
     private void Return()
@@ -136,6 +218,15 @@ public sealed class IdleModel<T> : IIdleReleasable
         {
             _users--;
             _lastUsed = Environment.TickCount64;
+            if (_users == 0 && _retired.Count > 0)
+            {
+                foreach (var old in _retired)
+                {
+                    old.Dispose();
+                }
+
+                _retired.Clear();
+            }
         }
     }
 

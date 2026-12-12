@@ -25,7 +25,7 @@ public sealed class DepthAnythingRunner
     public DepthAnythingRunner(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
-        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public static bool ModelInstalled => ModelLocator.HasModel(ModelFile);
@@ -58,19 +58,22 @@ public sealed class DepthAnythingRunner
         }
 
         ct.ThrowIfCancellationRequested();
-        using var lease = _model.Use();
-        var session = lease.Value;
-        var inputName = session.InputMetadata.Keys.First();
-        var outputName = session.OutputMetadata.Keys.First();
-        using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, h, w });
-        using var run = new RunOptions();
-        using var result = session.Run(run, new[] { inputName }, new[] { input }, new[] { outputName });
-        var span = result[0].GetTensorDataAsSpan<float>();
-        if (span.Length != plane)
+        // a full graphics card: the idle models make room, else the depth runs on the processor
+        var depth = _model.Run(session =>
         {
-            throw new InvalidOperationException($"Depth model answered {span.Length} values for a {w}x{h} photo.");
-        }
+            var inputName = session.InputMetadata.Keys.First();
+            var outputName = session.OutputMetadata.Keys.First();
+            using var input = OrtValue.CreateTensorValueFromMemory(pixels, new long[] { 1, 3, h, w });
+            using var run = new RunOptions();
+            using var result = session.Run(run, new[] { inputName }, new[] { input }, new[] { outputName });
+            var span = result[0].GetTensorDataAsSpan<float>();
+            if (span.Length != plane)
+            {
+                throw new InvalidOperationException($"Depth model answered {span.Length} values for a {w}x{h} photo.");
+            }
 
-        return (span.ToArray(), w, h);
+            return span.ToArray();
+        });
+        return (depth, w, h);
     }
 }

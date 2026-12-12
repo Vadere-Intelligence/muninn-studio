@@ -26,7 +26,7 @@ public sealed class RifeInterpolator : IMotionInterpolator
     {
         _factory = factory ?? new OnnxRuntimeFactory();
         // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
-        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile);
@@ -178,102 +178,122 @@ public sealed class RifeInterpolator : IMotionInterpolator
             Kill(encoder);
         });
 
-        using var lease = _model.Use();
-        var ranOut = false;
-        var session = lease.Value;
-        var tiles = RifeMath.Tiles(width, height);
-        var size = width * height * 3;
-        var input = decoder.StandardOutput.BaseStream;
-        var sink = encoder.StandardInput.BaseStream;
-
-        // Window of two source frames: previous (index prevIndex) and next; cutBefore says whether a scene cut lies between them.
-        byte[]? previous = null;
-        byte[]? next = null;
-        var nextIndex = -1;
-        var cut = false;
-        var ended = false;
-        var timer = Stopwatch.StartNew();
-
-        bool Advance()
+        var lease = _model.Use();
+        try
         {
-            if (ended)
+            var ranOut = false;
+            var session = lease.Value;
+            var tiles = RifeMath.Tiles(width, height);
+            var size = width * height * 3;
+            var input = decoder.StandardOutput.BaseStream;
+            var sink = encoder.StandardInput.BaseStream;
+
+            // Window of two source frames: previous (index prevIndex) and next; cutBefore says whether a scene cut lies between them.
+            byte[]? previous = null;
+            byte[]? next = null;
+            var nextIndex = -1;
+            var cut = false;
+            var ended = false;
+            var timer = Stopwatch.StartNew();
+
+            bool Advance()
             {
-                return false;
+                if (ended)
+                {
+                    return false;
+                }
+
+                var buffer = previous ?? new byte[size];
+                if (!ReadFrame(input, buffer))
+                {
+                    ended = true;
+                    return false;
+                }
+
+                // Slide the window: what was next becomes previous, the new frame is next (the old previous buffer is reused for it).
+                previous = next;
+                next = buffer;
+                nextIndex++;
+                cut = previous is not null && RifeMath.IsCut(RifeMath.Difference(previous, next, width, height));
+                return true;
             }
 
-            var buffer = previous ?? new byte[size];
-            if (!ReadFrame(input, buffer))
+            var work = new byte[size];
+            for (var j = 0; j < stageFrames; j++)
             {
-                ended = true;
-                return false;
+                ct.ThrowIfCancellationRequested();
+                var seconds = VideoFx.SourceTimeAt(forward, j / output.Fps.Value) - clip.In;
+                var position = MotionInterpolation.Position(seconds, sourceFps, 0);
+                // Read until the window holds the frame at position.Index (previous) and the one after it (next).
+                while (nextIndex < position.Index + 1 && Advance())
+                {
+                }
+
+                byte[] frame;
+                if (nextIndex < position.Index + 1)
+                {
+                    // The source ran out: hold its last frame (checked below: a decoder that died is an error, not a frozen ending).
+                    ranOut = true;
+                    frame = next ?? previous ?? work;
+                }
+                else if (position.IsWhole)
+                {
+                    frame = previous!;
+                }
+                else if (cut)
+                {
+                    frame = position.T < 0.5 ? previous! : next!;
+                }
+                else
+                {
+                    try
+                    {
+                        Interpolate(session, tiles, previous!, next!, width, height, (float)position.T, work);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && Failures.IsGpuOutOfMemory(ex) && !_model.OnCpu)
+                    {
+                        // The card ran out half way (another job took it): the rest of the stage runs on the processor instead of failing the export.
+                        Console.Error.WriteLine("[rife] no room on the graphics card, going on on the CPU");
+                        lease.Dispose();
+                        lease = _model.FallBackToCpu();
+                        session = lease.Value;
+                        Interpolate(session, tiles, previous!, next!, width, height, (float)position.T, work);
+                    }
+
+                    frame = work;
+                }
+
+                sink.Write(frame, 0, size);
+                if (j % 4 == 3 || j == stageFrames - 1)
+                {
+                    MotionInterpolation.ReportProgress(clip.Id, (j + 1) / (double)stageFrames);
+                }
             }
 
-            // Slide the window: what was next becomes previous, the new frame is next (the old previous buffer is reused for it).
-            previous = next;
-            next = buffer;
-            nextIndex++;
-            cut = previous is not null && RifeMath.IsCut(RifeMath.Difference(previous, next, width, height));
-            return true;
+            if (ranOut && decoder.WaitForExit(5000) && decoder.ExitCode != 0)
+            {
+                Kill(encoder);
+                throw new InvalidOperationException("ffmpeg could not decode the clip: " + decoderErrors.GetAwaiter().GetResult().Trim());
+            }
+
+            sink.Flush();
+            encoder.StandardInput.Close();
+            // Stop the decoder (it may have more frames than the stage needs) and wait for the encoder to finish the file.
+            Kill(decoder);
+            encoder.WaitForExit();
+            LastFps = stageFrames / Math.Max(0.001, timer.Elapsed.TotalSeconds);
+            Console.Error.WriteLine($"[rife] {stageFrames} frames {width}x{height} in {timer.Elapsed.TotalSeconds:F1} s ({LastFps:F1} fps) on {_factory.DeviceDescription}{(_factory.UsesGpu ? string.Empty : " (" + _factory.CudaUnavailableReason + ")")}");
+            if (encoder.ExitCode != 0)
+            {
+                throw new InvalidOperationException("ffmpeg failed: " + encoderErrors.GetAwaiter().GetResult().Trim());
+            }
+
+            _ = decoderErrors;
         }
-
-        var work = new byte[size];
-        for (var j = 0; j < stageFrames; j++)
+        finally
         {
-            ct.ThrowIfCancellationRequested();
-            var seconds = VideoFx.SourceTimeAt(forward, j / output.Fps.Value) - clip.In;
-            var position = MotionInterpolation.Position(seconds, sourceFps, 0);
-            // Read until the window holds the frame at position.Index (previous) and the one after it (next).
-            while (nextIndex < position.Index + 1 && Advance())
-            {
-            }
-
-            byte[] frame;
-            if (nextIndex < position.Index + 1)
-            {
-                // The source ran out: hold its last frame (checked below: a decoder that died is an error, not a frozen ending).
-                ranOut = true;
-                frame = next ?? previous ?? work;
-            }
-            else if (position.IsWhole)
-            {
-                frame = previous!;
-            }
-            else if (cut)
-            {
-                frame = position.T < 0.5 ? previous! : next!;
-            }
-            else
-            {
-                Interpolate(session, tiles, previous!, next!, width, height, (float)position.T, work);
-                frame = work;
-            }
-
-            sink.Write(frame, 0, size);
-            if (j % 4 == 3 || j == stageFrames - 1)
-            {
-                MotionInterpolation.ReportProgress(clip.Id, (j + 1) / (double)stageFrames);
-            }
+            lease.Dispose();
         }
-
-        if (ranOut && decoder.WaitForExit(5000) && decoder.ExitCode != 0)
-        {
-            Kill(encoder);
-            throw new InvalidOperationException("ffmpeg could not decode the clip: " + decoderErrors.GetAwaiter().GetResult().Trim());
-        }
-
-        sink.Flush();
-        encoder.StandardInput.Close();
-        // Stop the decoder (it may have more frames than the stage needs) and wait for the encoder to finish the file.
-        Kill(decoder);
-        encoder.WaitForExit();
-        LastFps = stageFrames / Math.Max(0.001, timer.Elapsed.TotalSeconds);
-        Console.Error.WriteLine($"[rife] {stageFrames} frames {width}x{height} in {timer.Elapsed.TotalSeconds:F1} s ({LastFps:F1} fps) on {_factory.DeviceDescription}{(_factory.UsesGpu ? string.Empty : " (" + _factory.CudaUnavailableReason + ")")}");
-        if (encoder.ExitCode != 0)
-        {
-            throw new InvalidOperationException("ffmpeg failed: " + encoderErrors.GetAwaiter().GetResult().Trim());
-        }
-
-        _ = decoderErrors;
     }
 
     private static void Interpolate(InferenceSession session, IReadOnlyList<RifeTile> tiles, byte[] a, byte[] b, int width, int height, float t, byte[] result)

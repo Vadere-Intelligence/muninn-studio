@@ -287,6 +287,26 @@ public sealed class StyleTests : IDisposable
     // ---- the model runner, on the tiny generated model ----
 
     [Fact]
+    public void AStyleThatFailedToLoadIsLoadedAgainAndIsFreedWhenIdle()
+    {
+        var models = ModelsWithTinyStyle();
+        var file = Path.Combine(models, ArtStyles.Find("candy")!.ModelFile);
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var stylizer = new OnnxStylizer(new OnnxRuntimeFactory(ComputeMode.Cpu), models);
+        var style = ArtStyles.Find("candy")!;
+        Assert.ThrowsAny<Exception>(() => stylizer.Paint(style, Gradient(16, 12)));
+
+        // the file is repaired (a download finished): the next paint loads it instead of repeating the first error
+        File.WriteAllBytes(file, TinyModel(0.5f));
+        var painted = stylizer.Paint(style, Gradient(16, 12));
+        Assert.Equal((16, 12), (painted.Width, painted.Height));
+        Assert.True(stylizer.IsLoaded("candy"));
+        Muninn.Analysis.Runtime.IdleModels.ReleaseIdle(TimeSpan.Zero);
+        Assert.False(stylizer.IsLoaded("candy"));
+        stylizer.Dispose();
+    }
+
+    [Fact]
     public void ThePaintRunHalvesEveryPixelAndKeepsTheSizeOfAnyPicture()
     {
         var stylizer = new OnnxStylizer(new OnnxRuntimeFactory(ComputeMode.Cpu), ModelsWithTinyStyle("mosaic"));
