@@ -164,11 +164,15 @@ public class I18nCatalogTests
             try
             {
                 Muninn.Core.Directing.ChapterMeta M(int day, params string[] tags) => new("/m/" + day + ".jpg", new DateTimeOffset(2026, 7, day, 12, 0, 0, TimeSpan.Zero), tags);
+                Muninn.Core.Directing.ChapterMeta Undated(params string[] tags) => new("/m/x.jpg", null, tags);
                 Loc.Current = "en";
-                Assert.Equal("Mountain · 12–14/07/2026", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña"), M(14, "montaña") }));
-                Assert.StartsWith("City and food · ", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(3, "ciudad", "comida"), M(3, "comida", "ciudad") }));
+                // the dates in words come first; the tags name a chapter only when nothing says where or when
+                Assert.Equal("12–14 July 2026", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña"), M(14, "montaña") }));
+                Assert.Equal("Mountain", Muninn.Core.Directing.ChapterTitles.Describe(new[] { Undated("montaña") }));
+                Assert.Equal("City and food", Muninn.Core.Directing.ChapterTitles.Describe(new[] { Undated("ciudad", "comida"), Undated("comida", "ciudad") }));
                 Loc.Current = "es";
-                Assert.StartsWith("Montaña · ", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña") }));
+                Assert.Equal("Montaña", Muninn.Core.Directing.ChapterTitles.Describe(new[] { Undated("montaña") }));
+                Assert.Equal("12 de julio de 2026", Muninn.Core.Directing.ChapterTitles.Describe(new[] { M(12, "montaña") }));
             }
             finally
             {
