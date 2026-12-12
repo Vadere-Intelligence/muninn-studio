@@ -1,4 +1,4 @@
-import { Heart, Minimize2, Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { Download, Minimize2, Pause, Pencil, Play, Volume2, VolumeX, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Scrubber } from '@/components/Scrubber';
@@ -54,7 +54,7 @@ export function FullOverlay({ mode, playing, time, duration, chapters, clipStart
             <p className="font-display text-3xl font-semibold tracking-tight text-white">{t('editor.fullOverlay.filmReady')}</p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Button variant="primary" size="lg" onClick={onSave} autoFocus>
-                <Heart className="fill-current" /> {t('editor.fullOverlay.keep')}
+                <Download /> {t('editor.fullOverlay.keep')}
               </Button>
               <Button variant="secondary" size="lg" onClick={onExit}>
                 <Pencil /> {t('editor.fullOverlay.touchUp')}
@@ -64,7 +64,7 @@ export function FullOverlay({ mode, playing, time, duration, chapters, clipStart
         </div>
       ) : null}
       <div className={`pointer-events-auto absolute right-5 top-5 flex items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none ${showBar ? 'opacity-100' : 'opacity-0'}`}>
-        {mode === 'premiere' ? (
+        {mode === 'premiere' && showEnd ? null : mode === 'premiere' ? (
           <Button variant="secondary" className="bg-black/55 text-white hover:bg-black/75" onClick={onExit}>
             {t('editor.fullOverlay.skip')}
           </Button>
