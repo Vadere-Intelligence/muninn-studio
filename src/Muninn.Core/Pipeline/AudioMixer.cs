@@ -587,8 +587,19 @@ public static class AudioMixer
             return;
         }
 
-        log?.Invoke($"loudness: measured {measured.InputI:F1} LUFS (true peak {measured.InputTp:F1} dBTP), target {target.IntegratedLufs:F0} LUFS");
-        await MixAsync(film, plan, outputPath, cancellationToken, kind, target with { Measured = measured }).ConfigureAwait(false);
+        var reached = CapMakeUp(target, measured);
+        log?.Invoke($"loudness: measured {measured.InputI:F1} LUFS (true peak {measured.InputTp:F1} dBTP), target {target.IntegratedLufs:F0} LUFS{(reached.IntegratedLufs < target.IntegratedLufs ? $", raised by {MaxMakeUpDb:F0} dB at most" : string.Empty)}");
+        await MixAsync(film, plan, outputPath, cancellationToken, kind, reached with { Measured = measured }).ConfigureAwait(false);
+    }
+
+    /// <summary>Most a quiet mix is raised by the loudness normalisation: a film of faint ambience is not pushed up to programme level, with its hiss.</summary>
+    public const double MaxMakeUpDb = 12;
+
+    /// <summary>The target a measured mix is normalised to: the asked level, or the measured level plus <see cref="MaxMakeUpDb"/> when that is lower.</summary>
+    public static LoudnessSpec CapMakeUp(LoudnessSpec target, LoudnessMeasurement measured)
+    {
+        var highest = measured.InputI + MaxMakeUpDb;
+        return target.IntegratedLufs > highest ? target with { IntegratedLufs = Math.Round(highest, 1) } : target;
     }
 
     /// <summary>Reads the JSON block that <c>loudnorm print_format=json</c> writes to stderr. Null when it is missing or the audio is silent (-inf).</summary>

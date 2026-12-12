@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Muninn.Core.Tests;
 
-/// <summary>A failed disc encode stops its siblings (review 02, M-15); long mixes are written as RF64 (ID-3).</summary>
+/// <summary>A failed disc encode stops its siblings (review 02, M-15); quiet mixes are not pushed to programme level (M-2); long mixes are written as RF64 (ID-3).</summary>
 public sealed class LinkedTasksTests
 {
     [Fact]
@@ -33,6 +33,17 @@ public sealed class LinkedTasksTests
         Assert.Equal("x265 failed", error.Message);
         Assert.Equal(2, cancelled);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void AQuietMixIsRaisedByTwelveDecibelsAtMost()
+    {
+        var quiet = new LoudnessMeasurement(-48.9, -30, 5, -59, 0);
+        Assert.Equal(-36.9, AudioMixer.CapMakeUp(LoudnessSpec.File, quiet).IntegratedLufs, 1);
+        Assert.Equal(-36.9, AudioMixer.CapMakeUp(LoudnessSpec.Disc, quiet).IntegratedLufs, 1);
+        var normal = new LoudnessMeasurement(-20, -3, 7, -30, 0);
+        Assert.Equal(-16, AudioMixer.CapMakeUp(LoudnessSpec.File, normal).IntegratedLufs);
+        Assert.Equal(-23, AudioMixer.CapMakeUp(LoudnessSpec.Disc, normal).IntegratedLufs);
     }
 
     [Fact]
