@@ -7,6 +7,15 @@ namespace Muninn.Core.Library;
 
 public sealed record ScannerDevice(string Id, string Name);
 
+/// <summary>A scan that failed for a reason already written for people (in the language in use).</summary>
+public sealed class ScannerException : IOException
+{
+    public ScannerException(string message)
+        : base(message)
+    {
+    }
+}
+
 /// <summary>
 /// Flatbed scanners through SANE (<c>scanimage</c>). Without <c>scanimage</c> on the machine scanners are simply «not supported» and nothing else
 /// changes. A scan is written to a file in the destination folder and the library picks it up like any other photo.
@@ -17,19 +26,10 @@ public static class ScannerSupport
 
     public static bool Available => FindTool("scanimage") is not null;
 
+    /// <summary>The tool as every other one is found (its MUNINN_ variable, the bundled tools, then PATH): a packaged ffmpeg converts scans too.</summary>
     public static string? FindTool(string name)
     {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var dir in path.Split(':', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = Path.Combine(dir, name);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
+        return Muninn.Core.Platforms.ToolLocator.Find(name);
     }
 
     private static readonly Regex Line = new(@"^device `(?<id>[^']+)' is a (?<name>.+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -72,7 +72,7 @@ public static class ScannerSupport
     public static async Task<string> ScanAsync(string deviceId, string folder, CancellationToken ct = default)
     {
         Directory.CreateDirectory(folder);
-        var stem = "Escaneo " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture);
+        var stem = Loc.T("core.scanner.fileName") + " " + DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture);
         var tiff = Path.Combine(folder, stem + ".tiff");
         var fake = Environment.GetEnvironmentVariable(FakeScannerEnv);
         if (!string.IsNullOrWhiteSpace(fake) && deviceId == "fake:0")
@@ -86,7 +86,7 @@ public static class ScannerSupport
         if (code != 0 || !File.Exists(tiff) || new FileInfo(tiff).Length == 0)
         {
             TryDelete(tiff);
-            throw new IOException(Loc.T("core.scanner.nothing"));
+            throw new ScannerException(Loc.T("core.scanner.nothing"));
         }
 
         if (FindTool("ffmpeg") is not null)
@@ -116,13 +116,13 @@ public static class ScannerSupport
 
     private static async Task<(int Code, string Output)> RunAsync(string tool, IEnumerable<string> args, string? ignored, int timeoutSeconds, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(FindTool(tool) ?? tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args)
         {
             psi.ArgumentList.Add(a);
         }
 
-        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new IOException(Loc.T("core.scanner.start", ("tool", tool)));
+        using var process = Muninn.Core.Processing.ChildProcesses.Start(psi) ?? throw new ScannerException(Loc.T("core.scanner.start", ("tool", tool)));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);

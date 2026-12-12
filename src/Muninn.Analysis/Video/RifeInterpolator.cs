@@ -263,7 +263,18 @@ public sealed class RifeInterpolator : IMotionInterpolator
                     frame = work;
                 }
 
-                sink.Write(frame, 0, size);
+                try
+                {
+                    sink.Write(frame, 0, size);
+                }
+                catch (IOException)
+                {
+                    // The encoder died (a full disk, a missing encoder): its own words say why, not «Broken pipe».
+                    Kill(decoder);
+                    encoder.WaitForExit(5000);
+                    throw new ToolFailedException("ffmpeg", encoder.HasExited ? encoder.ExitCode : -1, "ffmpeg (slow-motion encoder)", Tail(encoderErrors), clip.Source);
+                }
+
                 if (j % 4 == 3 || j == stageFrames - 1)
                 {
                     MotionInterpolation.ReportProgress(clip.Id, (j + 1) / (double)stageFrames);
@@ -273,7 +284,7 @@ public sealed class RifeInterpolator : IMotionInterpolator
             if (ranOut && decoder.WaitForExit(5000) && decoder.ExitCode != 0)
             {
                 Kill(encoder);
-                throw new InvalidOperationException("ffmpeg could not decode the clip: " + decoderErrors.GetAwaiter().GetResult().Trim());
+                throw new ToolFailedException("ffmpeg", decoder.ExitCode, "ffmpeg (slow-motion decoder)", Tail(decoderErrors), clip.Source);
             }
 
             sink.Flush();
@@ -285,7 +296,7 @@ public sealed class RifeInterpolator : IMotionInterpolator
             Console.Error.WriteLine($"[rife] {stageFrames} frames {width}x{height} in {timer.Elapsed.TotalSeconds:F1} s ({LastFps:F1} fps) on {_factory.DeviceDescription}{(_factory.UsesGpu ? string.Empty : " (" + _factory.CudaUnavailableReason + ")")}");
             if (encoder.ExitCode != 0)
             {
-                throw new InvalidOperationException("ffmpeg failed: " + encoderErrors.GetAwaiter().GetResult().Trim());
+                throw new ToolFailedException("ffmpeg", encoder.ExitCode, "ffmpeg (slow-motion encoder)", Tail(encoderErrors), clip.Source);
             }
 
             _ = decoderErrors;
@@ -293,6 +304,19 @@ public sealed class RifeInterpolator : IMotionInterpolator
         finally
         {
             lease.Dispose();
+        }
+    }
+
+    /// <summary>What a finished ffmpeg wrote on its error output (empty when it cannot be read).</summary>
+    private static string Tail(Task<string> errors)
+    {
+        try
+        {
+            return errors.Wait(TimeSpan.FromSeconds(5)) ? errors.Result.Trim() : string.Empty;
+        }
+        catch (AggregateException)
+        {
+            return string.Empty;
         }
     }
 

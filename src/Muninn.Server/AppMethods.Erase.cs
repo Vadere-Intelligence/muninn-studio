@@ -60,7 +60,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<EraseSelectParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
@@ -170,7 +170,7 @@ public sealed partial class AppMethods
     {
         if (!File.Exists(source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {source}");
+            throw MissingFileError(source);
         }
 
         if (PhotoErasers.Default is not { Available: true })
@@ -181,7 +181,7 @@ public sealed partial class AppMethods
         var removals = all.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.Mask.Length > 0).ToList();
         if (removals.Count == 0)
         {
-            throw new RpcException(-32602, "Nothing to remove.");
+            throw RpcException.Say(-32602, "server.erase.nothing");
         }
 
         return removals;

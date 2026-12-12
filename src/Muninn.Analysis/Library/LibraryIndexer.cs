@@ -217,7 +217,12 @@ public sealed class LibraryIndexer : IDisposable
 
             if (modelFailure is not null)
             {
-                // the models, not the photos: stop, and leave the photos pending for the next run
+                // the models, not the photos: stop, and leave the photos pending for the next run (a missing model keeps its own type, so the app says which)
+                if (modelFailure is ModelMissingException)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(modelFailure).Throw();
+                }
+
                 throw new InvalidOperationException($"The analysis models failed: {modelFailure.Message}", modelFailure);
             }
 

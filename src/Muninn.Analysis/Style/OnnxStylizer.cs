@@ -121,7 +121,8 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         var style = ArtStyles.Find(styleId) ?? throw new ArgumentException($"Unknown style '{styleId}'.", nameof(styleId));
         if (!IsAvailable(styleId))
         {
-            throw new FileNotFoundException($"The model of the style '{styleId}' is not installed.", ModelPath(style));
+            // the app turns this into «the model is missing, download it in Settings»
+            throw new ModelMissingException(style.ModelFile, System.IO.Path.GetDirectoryName(ModelPath(style)) ?? string.Empty, ModelPath(style));
         }
 
         // the same normalised picture the export and the editor preview start from, so the painting is shared with them

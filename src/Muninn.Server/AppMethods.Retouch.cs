@@ -51,7 +51,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<RetouchFacesParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (PhotoRetouchers.Default is not PhotoRetoucher { PortraitAvailable: true } retoucher)
@@ -85,7 +85,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<RetouchPreviewParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var spots = (p.Spots ?? []).Where(RetouchPolicy.IsUsable).Take(RetouchPolicy.MaxSpots).ToList();

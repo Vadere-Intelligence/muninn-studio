@@ -70,6 +70,30 @@ public sealed class LanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task Errors_a_person_reaches_are_in_their_language()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"app.setLocale","params":{"locale":"en"}}""");
+
+        // a file that was deleted: the catalogue sentence with its name, and the code the app branches on
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":2,"method":"media.info","params":{"path":"/definitely/not/gone.jpg"}}""");
+        var missing = Last()["error"]!;
+        Assert.Contains("gone.jpg", missing["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain("does not exist", missing["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("missing-file", missing["data"]!["code"]!.GetValue<string>());
+        Assert.True(missing["data"]!["localized"]!.GetValue<bool>());
+
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":3,"method":"preview.photos","params":{"token":"never-was"}}""");
+        var replaced = Last()["error"]!;
+        Assert.Equal(Loc.T("server.preview.jobReplaced"), replaced["message"]!.GetValue<string>());
+        Assert.True(replaced["data"]!["localized"]!.GetValue<bool>());
+
+        Loc.Current = Loc.Spanish;
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":4,"method":"media.info","params":{"path":"/definitely/not/gone.jpg"}}""");
+        Assert.Contains("gone.jpg", Last()["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.DoesNotContain("does not exist", Last()["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Error_codes_do_not_depend_on_the_language()
     {
         foreach (var lang in new[] { "en", "es" })

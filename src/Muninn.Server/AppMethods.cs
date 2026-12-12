@@ -498,7 +498,7 @@ public sealed partial class AppMethods
             // a token that never existed or was replaced before it ended: the client must not take that for "done"
             if (!known)
             {
-                throw new RpcException(-32000, "The job was replaced by a newer one.");
+                throw RpcException.Say(-32000, "server.preview.jobReplaced");
             }
 
             return new { done = true, failed = finished };
@@ -511,7 +511,7 @@ public sealed partial class AppMethods
         }
         catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
         {
-            throw new RpcException(-32000, "The job was replaced by a newer one.");
+            throw RpcException.Say(-32000, "server.preview.jobReplaced");
         }
 
         return new { done = true, failed };
@@ -575,13 +575,13 @@ public sealed partial class AppMethods
             }
             catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
             {
-                throw new RpcException(-32000, "The mix was replaced by a newer one.");
+                throw RpcException.Say(-32000, "server.preview.mixReplaced");
             }
         }
 
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32000, "The mix is not available.");
+            throw RpcException.Say(-32000, "server.preview.mixMissing");
         }
 
         return new { audio = p.Path };

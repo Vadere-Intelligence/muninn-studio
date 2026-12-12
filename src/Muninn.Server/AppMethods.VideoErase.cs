@@ -87,7 +87,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseSelectParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
@@ -133,7 +133,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseTrackParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (!Sam2Segmenter.ModelsInstalled)
@@ -221,7 +221,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseRunParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var ops = VideoEraseResult.Active(p.Removals);

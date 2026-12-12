@@ -57,7 +57,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<ColorInfoParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var key = FileKey(p.Source);
@@ -99,7 +99,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<FacesParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var key = FileKey(p.Source);
@@ -143,7 +143,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<RestorePreviewParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var mode = p.Mode switch
@@ -168,7 +168,7 @@ public sealed partial class AppMethods
 
         if (!restoring && !p.Colorize)
         {
-            throw new RpcException(-32602, "Nothing to preview: choose a restoration or colour.");
+            throw RpcException.Say(-32602, "server.looks.nothingToPreview");
         }
 
         var dir = Path.Combine(_cacheDir, "restore-preview");
@@ -223,7 +223,7 @@ public sealed partial class AppMethods
     {
         if (!File.Exists(source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {source}");
+            throw MissingFileError(source);
         }
 
         var image = ImageLoader.Load(source, 320);
@@ -313,7 +313,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<ImportLutParams>();
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Path}");
+            throw MissingFileError(p.Path);
         }
 
         try

@@ -59,8 +59,14 @@ public sealed partial class AppMethods
     {
         if (!File.Exists(path))
         {
-            throw new RpcException(-32602, $"The file does not exist: {path}");
+            throw MissingFileError(path);
         }
+    }
+
+    /// <summary>A file the request names is gone (moved or deleted): the catalogue sentence in the language in use, with its name.</summary>
+    private static RpcException MissingFileError(string path)
+    {
+        return ErrorCatalog.Error(ErrorCatalog.MissingFile, path, detail: $"The file does not exist: {path}", rpcCode: -32602);
     }
 
     private async Task<object?> Songs(RpcContext ctx)
