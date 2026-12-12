@@ -357,7 +357,8 @@ public static class HeifDecoder
         try
         {
             Directory.CreateDirectory(CacheDirectory);
-            var temp = System.IO.Path.Combine(CacheDirectory, key + ".tmp.jpg");
+            // unique per writer: two decodes of the same photo at once must not share their temporary file
+            var temp = System.IO.Path.Combine(CacheDirectory, $"{key}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp.jpg");
             string? produced = null;
             try
             {
@@ -383,7 +384,7 @@ public static class HeifDecoder
                 throw new InvalidOperationException(Loc.T("core.heif.failed", ("name", System.IO.Path.GetFileName(source))));
             }
 
-            File.Move(produced, output, overwrite: true);
+            CacheFile.Commit(produced, output);
             foreach (var leftover in Directory.GetFiles(CacheDirectory, key + ".tmp*.jpg"))
             {
                 File.Delete(leftover);

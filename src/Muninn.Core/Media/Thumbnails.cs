@@ -48,7 +48,7 @@ public static class Thumbnails
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (File.Exists(partial) && new FileInfo(partial).Length > 0)
                 {
-                    File.Move(partial, output, overwrite: true);
+                    CacheFile.Commit(partial, output);
                     return output;
                 }
             }

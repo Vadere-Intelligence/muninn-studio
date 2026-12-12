@@ -17,21 +17,16 @@ public static class MediaGuard
     private const int PlaceholderWidth = 1280;
     private const int PlaceholderHeight = 720;
 
-    /// <summary>Every file the film reads that does not exist (distinct, in order of appearance). Silent tracks are not counted: they can always be made again.</summary>
-    public static IReadOnlyList<string> Missing(Film film)
+    /// <summary>Every file the film reads (distinct, in order of appearance): scene sources, collage cells, diptych companions, songs, sound clips and overlays.</summary>
+    public static IReadOnlyList<string> Files(Film film)
     {
-        var missing = new List<string>();
+        var files = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Check(string? path)
+        void Add(string? path)
         {
-            if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path) || !seen.Add(path))
+            if (!string.IsNullOrEmpty(path) && Path.IsPathRooted(path) && seen.Add(path))
             {
-                return;
-            }
-
-            if (!File.Exists(path) && !SilentTrack.IsSilentTrack(path, out _))
-            {
-                missing.Add(path);
+                files.Add(path);
             }
         }
 
@@ -39,17 +34,17 @@ public static class MediaGuard
         {
             if (clip.Kind is ClipKind.Photo or ClipKind.Video)
             {
-                Check(clip.Source);
+                Add(clip.Source);
             }
 
             foreach (var cell in clip.Collage?.Cells ?? new List<CollageCell>())
             {
-                Check(cell.Source);
+                Add(cell.Source);
             }
 
             if (clip.Pair is { } pair)
             {
-                Check(pair.Source);
+                Add(pair.Source);
             }
         }
 
@@ -57,12 +52,12 @@ public static class MediaGuard
         {
             foreach (var song in track.Songs)
             {
-                Check(song.File);
+                Add(song.File);
             }
 
             foreach (var piece in track.Clips)
             {
-                Check(piece.File);
+                Add(piece.File);
             }
         }
 
@@ -70,11 +65,17 @@ public static class MediaGuard
         {
             if (overlay.Kind is OverlayKind.Photo or OverlayKind.Video)
             {
-                Check(overlay.Source);
+                Add(overlay.Source);
             }
         }
 
-        return missing;
+        return files;
+    }
+
+    /// <summary>Every file the film reads that does not exist (distinct, in order of appearance). Silent tracks are not counted: they can always be made again.</summary>
+    public static IReadOnlyList<string> Missing(Film film)
+    {
+        return Files(film).Where(path => !File.Exists(path) && !SilentTrack.IsSilentTrack(path, out _)).ToList();
     }
 
     /// <summary>Every file of every film of the project that does not exist.</summary>
