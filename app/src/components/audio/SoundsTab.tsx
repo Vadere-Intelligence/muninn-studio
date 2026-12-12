@@ -14,6 +14,7 @@ import { clock } from '@/lib/format';
 import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
 import { toastError } from '@/lib/errors';
 import { tDynamic, useT } from '@/lib/i18n';
+import { originalTitles, shownTitle } from '@/lib/libraryTitles';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip, Song } from '@/lib/types';
@@ -41,8 +42,8 @@ interface ListReply {
 
 const HIDDEN_CATEGORY = 'ui';
 
-/** Titles come in both languages from the library: the English one for English, the Spanish one (when there is one) otherwise. */
-const titleOf = (item: Item, locale: string): string => (locale === 'en' ? item.title : item.titleEs || item.title);
+/** Songs keep their original title in every language; sounds are described, so they come in the person's language (Spanish when there is one). */
+const titleOf = (item: Item, locale: string): string => (item.kind === 'music' || locale === 'en' ? item.title : item.titleEs || item.title);
 const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
 
 export function SoundsTab({ session, transport, onSelect }: { session: Session; transport: Transport; onSelect: (id: string) => void }): React.JSX.Element {
@@ -121,7 +122,9 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       const used = await rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }).promise;
       if (used.song) {
         const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
-        session.edit((p) => setSongs(p, [...current, used.song!]));
+        // the server names library songs in Spanish: the film keeps the original title
+        const song: Song = { ...used.song, title: shownTitle(await originalTitles(), item.id, used.song.title ?? '') || used.song.title };
+        session.edit((p) => setSongs(p, [...current, song]));
         toast.success(t('audio.sounds.songAdded'));
       } else if (used.clip) {
         const film = session.project.films[0]!;

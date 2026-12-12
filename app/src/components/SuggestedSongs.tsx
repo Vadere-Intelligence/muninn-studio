@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { friendlyError } from '@/lib/errors';
 import { clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { freshSuggestions, moodLine, pace, type MatchSong, type MatchState } from '@/lib/musicMatch';
 import { fileUrl, rpc } from '@/lib/rpc';
 
@@ -28,6 +29,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const titles = useOriginalTitles();
 
   useEffect(
     () => () => {
@@ -97,7 +99,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
           <h3 className="flex items-center gap-1.5 text-sm font-semibold">
             <Sparkles className="size-4 shrink-0 text-accent-text" aria-hidden="true" /> {t('music.suggested.title')}
           </h3>
-          {line ? <p className="truncate text-xs text-muted-foreground">{line}</p> : null}
+          {line ? <p className="line-clamp-2 text-xs text-muted-foreground">{line}</p> : null}
         </div>
         {onPickForMe ? (
           <Button variant="outline" className="h-8 shrink-0 px-3" disabled={busy !== null || list.length === 0} onClick={() => void run('pick', onPickForMe)}>
@@ -109,14 +111,15 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
         {reply.suggestions.map((s) => {
           const added = s.song.source === 'library' && taken.has(s.song.id);
           const rhythm = pace(s.song.bpm);
+          const title = shownTitle(titles, s.song.source === 'library' ? s.song.id : null, s.song.title);
           return (
             <li key={s.song.id} className="flex min-h-12 items-center gap-2 rounded-lg bg-raised py-1 pl-1.5 pr-2">
-              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t(playing === s.song.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title: s.song.title })} onClick={() => void preview(s.song)}>
+              <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t(playing === s.song.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title })} onClick={() => void preview(s.song)}>
                 {playing === s.song.id ? <Pause /> : <Play />}
               </Button>
+              {/* the reason is the same mood line as the heading: it stays as the row's tooltip */}
               <span className="min-w-0 flex-1" title={s.reason}>
-                <span className="block truncate text-sm font-medium">{s.song.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">{s.reason}</span>
+                <span className="block truncate text-sm font-medium">{title}</span>
                 <span className="block truncate text-[11px] text-muted-foreground/80">
                   {clock(s.song.duration)}
                   {rhythm ? ` · ${rhythm}` : ''}
@@ -126,7 +129,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
                 variant={added ? 'secondary' : 'outline'}
                 className="h-8 shrink-0 px-3"
                 aria-pressed={added}
-                aria-label={added ? t('music.suggested.alreadyAdded', { title: s.song.title }) : t('music.panel.addTitle', { title: s.song.title })}
+                aria-label={added ? t('music.suggested.alreadyAdded', { title }) : t('music.panel.addTitle', { title })}
                 disabled={busy !== null || added}
                 onClick={() => void run(s.song.id, () => onAdd(s.song))}
               >

@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName } from '@/lib/format';
-import { getLocale, useT } from '@/lib/i18n';
+import { useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 import { useJobs } from '@/lib/jobs';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
@@ -135,7 +135,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
     for (const item of items) {
       const used = await rpc<{ file: string }>('library.use', { id: item.id }).promise;
       setFromLibrary((prev) => ({ ...prev, [used.file]: item }));
-      setInfo((prev) => ({ ...prev, [used.file]: { file: used.file, title: getLocale() === 'en' ? item.title : item.titleEs || item.title, artist: item.author, duration: item.duration } }));
+      setInfo((prev) => ({ ...prev, [used.file]: { file: used.file, title: item.title, artist: item.author, duration: item.duration } }));
       setSongs((prev) => (prev.includes(used.file) ? prev : [...prev, used.file]));
     }
   }, []);
