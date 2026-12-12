@@ -139,6 +139,7 @@ async function dumpFrames(plan: RenderPlan, frames: number[], dir: string): Prom
       throw new Error(`ffmpeg PNG dump failed: ${String(r.stderr)}`);
     }
     log(`frame ${f} -> ${out}`);
+    log(`TEXTURES ${f} ${JSON.stringify(renderer.cacheSizes())}`);
   }
 }
 

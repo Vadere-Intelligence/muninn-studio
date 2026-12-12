@@ -436,8 +436,12 @@ export class FrameRenderer {
   /** GPU memory the decoded photos may use before the least recently used ones are dropped (they are decoded again when needed). */
   textureBudgetBytes = 640 * 1024 * 1024;
   private readonly loading = new Map<string, Promise<ClipTexture>>();
+  /** Frame-sized text of the chapter cards and the opening slides, by text: only the ones drawn in the current frame are kept (each is shown for one span). */
   private readonly titleTextures = new Map<string, WebGLTexture>();
   private readonly introTextures = new Map<string, WebGLTexture>();
+  private readonly introsDrawn = new Set<string>();
+  /** Photo textures drawn in the current frame: the texture budget never drops them while the frame still needs them. */
+  private readonly frameTextures = new Set<string>();
   private readonly emptyTexture: WebGLTexture;
   private readonly overlayScratch: Target;
   private readonly overlayPass: OverlayPass;
@@ -547,6 +551,8 @@ export class FrameRenderer {
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
+    this.frameTextures.clear();
+    this.introsDrawn.clear();
 
     this.prefetchAhead(state, media);
 
@@ -570,6 +576,18 @@ export class FrameRenderer {
     await this.drawOverlays(state, media);
     this.drawPost(state);
     this.release(state, media);
+    this.releaseText(state);
+  }
+
+  /** How many textures each cache holds (diagnostics: the exporter logs it with `--frames`). */
+  cacheSizes(): Record<string, number> {
+    return {
+      clips: this.clipTextures.size,
+      depth3d: this.depth3dTargets.size,
+      titles: this.titleTextures.size,
+      intros: this.introTextures.size,
+      maps: this.mapTextures.size,
+    };
   }
 
   /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
@@ -1698,6 +1716,7 @@ export class FrameRenderer {
   private async textureFor(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture> {
     const gl = this.gl;
     if (clip.kind === 'photo') {
+      this.frameTextures.add(clip.id);
       const existing = this.clipTextures.get(clip.id);
       if (existing) {
         this.textureLru.touch(clip.id);
@@ -1761,14 +1780,14 @@ export class FrameRenderer {
     return entry;
   }
 
-  /** Drops the least recently used photo textures while the budget is exceeded (never the one just used, nor the last few). */
+  /** Drops the least recently used photo textures while the budget is exceeded (never one the current frame uses, nor the last few). */
   private enforceTextureBudget(justUsed: string, media: MediaProvider): void {
     // The pictures of the 3D scenes being drawn take their share of the budget (they are freed with their scene, not by the LRU).
     let reserved = 0;
     for (const { target } of this.depth3dTargets.values()) {
       reserved += target.width * target.height * 4 * 1.34;
     }
-    for (const id of this.textureLru.evict(Math.max(0, this.textureBudgetBytes - reserved), new Set([justUsed]), 6)) {
+    for (const id of this.textureLru.evict(Math.max(0, this.textureBudgetBytes - reserved), new Set([justUsed, ...this.frameTextures]), 6)) {
       const entry = this.clipTextures.get(id);
       if (entry) {
         this.gl.deleteTexture(entry.tex);
@@ -1802,6 +1821,32 @@ export class FrameRenderer {
     return tex;
   }
 
+  /** A frame-sized canvas as a new texture, without mip levels (it is only ever drawn at its own size). */
+  private canvasTexture(canvas: OffscreenCanvas): WebGLTexture {
+    const tex = this.gl.createTexture();
+    if (!tex) {
+      throw new Error('Cannot create a texture');
+    }
+    this.uploadCanvas(tex, canvas);
+    return tex;
+  }
+
+  /** Frees the chapter cards and opening slides this frame did not draw. */
+  private releaseText(state: FrameState): void {
+    for (const [text, tex] of this.titleTextures) {
+      if (state.title?.title.text !== text) {
+        this.gl.deleteTexture(tex);
+        this.titleTextures.delete(text);
+      }
+    }
+    for (const [key, tex] of this.introTextures) {
+      if (!this.introsDrawn.has(key)) {
+        this.gl.deleteTexture(tex);
+        this.introTextures.delete(key);
+      }
+    }
+  }
+
   private titleTexture(text: string): WebGLTexture {
     const cached = this.titleTextures.get(text);
     if (cached) {
@@ -1832,7 +1877,7 @@ export class FrameRenderer {
     ctx.shadowBlur = size * 0.2;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(text, this.width * 0.08, this.height * layout.titleBaseline);
-    const tex = this.createTexture(this.width, this.height, canvas as unknown as TexImageSource);
+    const tex = this.canvasTexture(canvas);
     this.titleTextures.set(text, tex);
     return tex;
   }
@@ -1842,6 +1887,7 @@ export class FrameRenderer {
     const style = INTRO_STYLES[styleId] ?? (INTRO_STYLES.classic as IntroStyle);
     const place = style.uppercase ? placeText.toUpperCase() : placeText;
     const key = `${place}\u0000${date}\u0000${styleId}`;
+    this.introsDrawn.add(key);
     const cached = this.introTextures.get(key);
     if (cached) {
       return cached;
@@ -1924,7 +1970,7 @@ export class FrameRenderer {
       ctx.font = introDateFont(style, dateSize);
       ctx.fillText(date, cx, y + dateSize * 0.9);
     }
-    const tex = this.createTexture(w, h, canvas as unknown as TexImageSource);
+    const tex = this.canvasTexture(canvas);
     this.introTextures.set(key, tex);
     return tex;
   }
@@ -1991,6 +2037,11 @@ export class FrameRenderer {
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
         this.freeDepth3d(clip.id);
+        const mapTex = this.mapTextures.get(clip.id);
+        if (mapTex) {
+          gl.deleteTexture(mapTex);
+          this.mapTextures.delete(clip.id);
+        }
         for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
