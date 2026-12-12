@@ -122,7 +122,7 @@ public static class Retimer
         var songs = files.Select(f =>
         {
             var input = songFor(f);
-            var analysis = input.Beats ?? BeatAnalysis.Fallback(f, input.Duration);
+            var analysis = BeatAnalysis.Usable(input.Beats, f, input.Duration);
             var start = music.Songs.First(s => s.File == f).In;
             if (start <= 0.001)
             {

@@ -103,4 +103,33 @@ public class DirectorEdgeCaseTests
         Assert.Equal(media.Count, Shown(film).Count + film.Excluded.Count);
         Assert.Equal(film.Excluded.Count, film.Excluded.Select(e => e.Source).Distinct().Count());
     }
+
+    [Fact]
+    public void ADamagedBeatAnalysisFallsBackToAPlainGrid()
+    {
+        // Bpm 0 and no beats gave one photo for the whole song and dropped the other 19 without a word.
+        var broken = new BeatAnalysis { File = "broken.mp3", Duration = 90, Bpm = 0 };
+        var song = new SongInput("/music/broken.mp3", 90, broken);
+
+        var film = Director.Generate(Photos(20), new[] { song }, Options()).Films[0];
+
+        Assert.Equal(20, film.Tracks.Visual.Count);
+        Assert.Empty(film.Excluded);
+        var retimed = Retimer.Retime(new Project { Name = "t", Output = TestData.Options(1).Output, Films = new List<Film> { film } }, _ => song);
+        Assert.Equal(20, retimed.Films[0].Tracks.Visual.Count);
+        Assert.True(ClipTimes.Visible(retimed.Films[0]).Min() > 1, $"shortest {ClipTimes.Visible(retimed.Films[0]).Min():0.00} s");
+    }
+
+    [Fact]
+    public void AStructureThatStartsPastTheMusicIsIgnored()
+    {
+        // A damaged structure cache (its first section starts after the part that is heard) threw from the structure timing.
+        var structure = new SongStructure { Duration = 200, Sections = new List<SongSection> { new(120, 200, 0.9, SectionLabels.Chorus, 0) } };
+        var song = Song(90) with { Structure = structure };
+
+        var film = Director.Generate(Photos(20), new[] { song }, Options() with { FollowSongStructure = true }).Films[0];
+
+        Assert.Equal(20, film.Tracks.Visual.Count);
+        Assert.Equal(90, Slots(film)[^1].End, 1);
+    }
 }

@@ -176,7 +176,7 @@ public static partial class Director
         // Songs: never more songs than media.
         var songList = songs.Take(Math.Max(1, Math.Min(songs.Count, sorted.Count))).ToList();
         var distinctSongs = songList.Count;
-        var analyses = songList.Select(s => s.Beats ?? BeatAnalysis.Fallback(s.File, s.Duration)).ToList();
+        var analyses = songList.Select(s => BeatAnalysis.Usable(s.Beats, s.File, s.Duration)).ToList();
         var n = songList.Count;
         var crossfade = options.Crossfade ?? style.Crossfade;
         if (n > 1)

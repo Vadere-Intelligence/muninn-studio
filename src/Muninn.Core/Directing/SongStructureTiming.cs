@@ -55,6 +55,13 @@ public static class SongStructureTiming
             }
 
             var used = structure.Sections.Where(s => s.Start < entry.Visible - 0.5).ToList();
+            if (used.Count == 0)
+            {
+                // a damaged structure (its first section starts past what is heard): one neutral span, as without a structure
+                spans.Add(new Span(entry.Start, end, 0.5, SectionLabels.Verse, false, false));
+                continue;
+            }
+
             for (var i = 0; i < used.Count; i++)
             {
                 var section = used[i];
