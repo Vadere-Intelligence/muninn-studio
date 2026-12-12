@@ -22,6 +22,9 @@ public static class Program
         Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
         Muninn.Core.Media.SoundSeparators.Default = new Muninn.Analysis.Audio.DemucsSeparator();
         var root = new RootCommand("Muninn: turn photos, videos and music into a film.");
+        var lang = new Option<string?>("--lang") { Description = "Language of the texts written into the film and the disc (en | es). Default: MUNINN_LANG, else the system language.", Recursive = true };
+        lang.AcceptOnlyFromAmong("en", "es");
+        root.Options.Add(lang);
         root.Subcommands.Add(AutoCommand.Build());
         foreach (var command in AnalysisCommands.Build())
         {
@@ -57,6 +60,8 @@ public static class Program
         root.Subcommands.Add(SeparateCommand.Build());
         root.Subcommands.Add(BuildTransitions());
         var parse = root.Parse(args);
+        // credits, chapter texts, disc menus and scan names follow the person's language, as in the app
+        Muninn.Core.Localization.Loc.Current = Muninn.Core.Localization.Loc.FromEnvironment(parse.GetValue(lang), Environment.GetEnvironmentVariable, System.Globalization.CultureInfo.CurrentUICulture);
         try
         {
             return await parse.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }).ConfigureAwait(false);

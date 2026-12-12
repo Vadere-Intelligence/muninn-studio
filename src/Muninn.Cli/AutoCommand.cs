@@ -50,7 +50,7 @@ public static class AutoCommand
         var introPlace = new Option<string?>("--intro-place") { Description = "Text of the opening slide's first line (replaces the town found from GPS)." };
         var introDate = new Option<string?>("--intro-date") { Description = "Text of the opening slide's second line (replaces the date from the photos)." };
         var chapterCaptions = new Option<bool>("--chapter-captions") { Description = "A \"place · date\" lower third at the start of every chapter (town from GPS, real capture dates)." };
-        var credits = new Option<bool>("--credits") { Description = "End credits: \"Fin\" and the music credits from the song tags." };
+        var credits = new Option<bool>("--credits") { Description = "End credits: \"The End\" (\"Fin\" with --lang es) and the music credits from the song tags." };
         var map = new Option<string>("--map") { Description = "Animated travel map at the start when the photos come from places more than 30 km apart: auto | off (default). Drawn offline; photo coordinates never leave the machine.", DefaultValueFactory = _ => "off" };
         map.AcceptOnlyFromAmong("auto", "off");
         var motionPhotos = new Option<string>("--motion-photos") { Description = "What to do with motion photos (Samsung, Google, iPhone Live Photos): still (default: the photo, as always) | motion (the short clip plays) | motion-still (the clip, then the photo). Only clips that really move get the mode; the rest stay photos.", DefaultValueFactory = _ => MotionModes.Still };
