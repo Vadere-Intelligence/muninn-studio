@@ -88,6 +88,29 @@ public sealed class DiscBuilder
 
     public sealed record FilmSource(Project Project, Film Film);
 
+    /// <summary>
+    /// The films with their projects passed once each through <paramref name="refresh"/> (the face search of the scenes that hide faces, so a disc
+    /// never shows a face the MP4 of the same project hides), each film taken from its refreshed project. The app and <c>muninn disc</c> both use it.
+    /// </summary>
+    public static async Task<List<FilmSource>> RefreshProjectsAsync(IReadOnlyList<FilmSource> sources, Func<Project, CancellationToken, Task<Project>> refresh, CancellationToken ct)
+    {
+        var refreshed = new Dictionary<Project, Project>(ReferenceEqualityComparer.Instance);
+        var result = new List<FilmSource>();
+        foreach (var (project, film) in sources)
+        {
+            if (!refreshed.TryGetValue(project, out var done))
+            {
+                done = await refresh(project, ct).ConfigureAwait(false);
+                refreshed[project] = done;
+            }
+
+            var index = project.Films.IndexOf(film);
+            result.Add(new FilmSource(done, index >= 0 && index < done.Films.Count ? done.Films[index] : film));
+        }
+
+        return result;
+    }
+
     /// <summary>The size plan of the films on the chosen medium (or the smallest that keeps the normal quality).</summary>
     public static DiscPlan PlanFor(IReadOnlyList<FilmSource> sources, DiscOptions options)
     {

@@ -343,21 +343,7 @@ public sealed partial class AppMethods
     internal static async Task<List<DiscBuilder.FilmSource>> CheckFaceBlurAsync(List<DiscBuilder.FilmSource> sources, string cacheDir, CancellationToken ct, Func<Project, string, CancellationToken, Task<Project>>? ensure = null)
     {
         ensure ??= Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync;
-        var checkedProjects = new Dictionary<Project, Project>(ReferenceEqualityComparer.Instance);
-        var result = new List<DiscBuilder.FilmSource>();
-        foreach (var (project, film) in sources)
-        {
-            if (!checkedProjects.TryGetValue(project, out var done))
-            {
-                done = await ensure(project, cacheDir, ct).ConfigureAwait(false);
-                checkedProjects[project] = done;
-            }
-
-            var index = project.Films.IndexOf(film);
-            result.Add(new DiscBuilder.FilmSource(done, index >= 0 && index < done.Films.Count ? done.Films[index] : film));
-        }
-
-        return result;
+        return await DiscBuilder.RefreshProjectsAsync(sources, (project, token) => ensure(project, cacheDir, token), ct).ConfigureAwait(false);
     }
 
     private Task<object?> DiscCancel(RpcContext ctx)

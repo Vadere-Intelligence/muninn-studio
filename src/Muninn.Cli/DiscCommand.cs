@@ -49,16 +49,7 @@ public static class DiscCommand
 
         cmd.SetAction(async (parse, ct) =>
         {
-            var sources = new List<DiscBuilder.FilmSource>();
-            foreach (var path in parse.GetValue(projects)!)
-            {
-                var project = Project.Load(path);
-                foreach (var film in project.Films)
-                {
-                    sources.Add(new DiscBuilder.FilmSource(project, film));
-                }
-            }
-
+            var sources = await LoadSourcesAsync(parse.GetValue(projects)!, parse.GetValue(cache)!, ct).ConfigureAwait(false);
             if (sources.Count == 0)
             {
                 Console.Error.WriteLine("The projects contain no film.");
@@ -146,5 +137,25 @@ public static class DiscCommand
             return 0;
         });
         return cmd;
+    }
+
+    /// <summary>
+    /// Every film of every project, in order, after the scenes that hide faces were searched again where the search no longer covers them (as
+    /// <c>muninn render</c> and the app's <c>disc.start</c> do): the disc must not show a face the MP4 of the same project hides.
+    /// </summary>
+    internal static async Task<List<DiscBuilder.FilmSource>> LoadSourcesAsync(IEnumerable<string> paths, string cacheDir, CancellationToken ct, Func<Project, string, CancellationToken, Task<Project>>? ensure = null)
+    {
+        ensure ??= Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync;
+        var sources = new List<DiscBuilder.FilmSource>();
+        foreach (var path in paths)
+        {
+            var project = Project.Load(path);
+            foreach (var film in project.Films)
+            {
+                sources.Add(new DiscBuilder.FilmSource(project, film));
+            }
+        }
+
+        return await DiscBuilder.RefreshProjectsAsync(sources, (project, token) => ensure(project, cacheDir, token), ct).ConfigureAwait(false);
     }
 }
