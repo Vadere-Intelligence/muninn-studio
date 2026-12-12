@@ -16,6 +16,10 @@ public class BluRayEncodingTests
     [InlineData(50, 1, "25/1", true, "1080i50 (25 progressive frames)")]
     [InlineData(60, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
     [InlineData(60000, 1001, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    [InlineData(48, 1, "24/1", false, "1080p24")]
+    [InlineData(48000, 1001, "24000/1001", false, "1080p23.976")]
+    [InlineData(100, 1, "25/1", true, "1080i50 (25 progressive frames)")]
+    [InlineData(120, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
     public void ProjectFrameRateMapsToABlurayFormat(int num, int den, string rate, bool fake, string label)
     {
         var format = BluRayEncoding.ChooseFormat(new Fps(num, den));
