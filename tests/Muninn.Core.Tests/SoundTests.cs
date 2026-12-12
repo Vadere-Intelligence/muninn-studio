@@ -73,8 +73,10 @@ public class SoundTests
     public void AClipIsTrimmedAndFaded()
     {
         var clip = new AudioClip { Id = "v1", File = "/v/a.wav", Start = 1, In = 0.5, Duration = 3, FadeIn = 0.2, FadeOut = 0.4, Volume = 0.8 };
-        var graph = Graph(SmallFilm(new[] { Voice(clip) }));
-        Assert.Contains("atrim=start=0.5:duration=3", graph);
+        var film = SmallFilm(new[] { Voice(clip) });
+        var graph = Graph(film);
+        Assert.Contains("-ss 0.25 -t 3.75 -i /v/a.wav", string.Join(' ', AudioMixer.BuildArgs(film, Plan(film), "/out/a.wav")));
+        Assert.Contains("atrim=start=0.25:duration=3", graph);
         Assert.Contains("afade=t=in:d=0.2", graph);
         Assert.Contains("afade=t=out:st=2.6:d=0.4", graph);
         Assert.Contains("volume=0.8", graph);
@@ -150,11 +152,15 @@ public class SoundTests
     public void ALoopedSongRepeatsItsSectionUntilTheLengthIsFilled()
     {
         var song = new Song { File = "/m/a.mp3", In = 2, Duration = 20, Loop = new LoopRange(4, 8) };
-        var graph = Graph(SmallFilm(new[] { Music(song) }, seconds: 20));
-        // 6 s to the end of the loop, then 14 s more in 4 s loops: 4 repeats.
-        Assert.Contains("atrim=start=2:end=8", graph);
-        Assert.Equal(4, graph.Split("atrim=start=4:end=8").Length - 1);
-        Assert.Contains("concat=n=5:v=0:a=1,atrim=end=20", graph);
+        var film = SmallFilm(new[] { Music(song) }, seconds: 20);
+        var graph = Graph(film);
+        var args = string.Join(' ', AudioMixer.BuildArgs(film, Plan(film), "/out/a.wav"));
+        // 6 s to the end of the loop, then 14 s more in 4 s loops: 4 plays of the section, read once and repeated in memory.
+        Assert.Contains("-ss 1.75 -t 6.75 -i /m/a.mp3", args);
+        Assert.Contains("-ss 3.75 -t 4.75 -i /m/a.mp3", args);
+        Assert.Equal(2, args.Split("-i /m/a.mp3").Length - 1);
+        Assert.Contains("aloop=loop=3:size=192000", graph);
+        Assert.Contains("concat=n=2:v=0:a=1,atrim=end=20", graph);
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public static class AudioMixer
     }
 
     /// <summary>Adds the own sound of the videos laid on the film: each one plays from its in point for as long as it is on screen.</summary>
-    private static void AddOverlaySound(Film film, RenderPlan plan, string track, Func<string, int> addInput, List<string> filters, List<string> labels, string normalise, string? clean, double trackVolume)
+    private static void AddOverlaySound(Film film, RenderPlan plan, string track, Source addInput, List<string> filters, List<string> labels, string normalise, string? clean, double trackVolume)
     {
         var fps = plan.Fps.Value;
         foreach (var planned in plan.Overlays)
@@ -118,14 +118,14 @@ public static class AudioMixer
                 continue;
             }
 
-            var input = addInput(item.Source);
             var duration = planned.Frames / fps;
+            var input = addInput(item.Source, item.In, duration);
             var delay = (int)Math.Round(planned.StartFrame / fps * 1000);
             var label = $"ov{track[0]}{labels.Count}";
             var fade = Math.Min(Math.Max(item.Animation.InSeconds, 0.05), duration / 4);
             var fadeOut = Math.Min(Math.Max(item.Animation.OutSeconds, 0.05), duration / 4);
             filters.Add(
-                $"[{input}:a]atrim=start={F(item.In)}:duration={F(duration)},asetpts=PTS-STARTPTS,{normalise},{Chain(clean, $"volume={F(item.Volume * trackVolume)}")}," +
+                $"{input}atrim={input.Trim(duration)},asetpts=PTS-STARTPTS,{normalise},{Chain(clean, $"volume={F(item.Volume * trackVolume)}")}," +
                 $"afade=t=in:d={F(fade)},afade=t=out:st={F(Math.Max(0, duration - fadeOut))}:d={F(fadeOut)},adelay={delay}|{delay}[{label}]");
             labels.Add(label);
         }
@@ -135,7 +135,7 @@ public static class AudioMixer
     /// The stems of a scene at the levels of its «Separar sonido» settings, cut to what the scene plays and summed into one stream (returns its label). A stem at 0 is not read at all;
     /// when all are 0 the voices stem is read at 0, so the scene is silent but keeps its length.
     /// </summary>
-    private static string AddStems(List<string> filters, Media.SoundStemSet stems, SoundSeparation separation, double offset, double seconds, Func<string, int> addInput, string name)
+    private static string AddStems(List<string> filters, Media.SoundStemSet stems, SoundSeparation separation, double offset, double seconds, Source addInput, string name)
     {
         var parts = new List<(string File, double Gain, string Kind)> { (stems.Voices, separation.Voices, "v"), (stems.Music, separation.Music, "m"), (stems.Noise, separation.Noise, "n") }
             .Where(p => p.Gain > 0.0005)
@@ -148,9 +148,9 @@ public static class AudioMixer
         var labels = new List<string>();
         foreach (var (file, gain, kind) in parts)
         {
-            var input = addInput(file);
+            var input = addInput(file, Math.Max(0, offset), seconds);
             var label = parts.Count == 1 ? name : $"{name}{kind}";
-            filters.Add($"[{input}:a]atrim=start={F(Math.Max(0, offset))}:duration={F(seconds)},asetpts=PTS-STARTPTS,volume={F(gain)}[{label}]");
+            filters.Add($"{input}atrim={input.Trim(seconds)},asetpts=PTS-STARTPTS,volume={F(gain)}[{label}]");
             labels.Add(label);
         }
 
@@ -168,6 +168,50 @@ public static class AudioMixer
         return string.Join(',', parts.Where(p => !string.IsNullOrEmpty(p)));
     }
 
+    /// <summary>
+    /// The inputs of a mix may take this many characters of the command line; above it they are opened inside the filter graph instead
+    /// (<c>amovie</c>), which goes to a file. Windows stops a whole command line at 32,767 characters, and a film has one input per piece of sound.
+    /// </summary>
+    internal static int MaxInputChars { get; set; } = 20000;
+
+    /// <summary>Seconds read before the point a piece of sound starts, so the decoder is settled (AAC needs the frame before) when the piece begins.</summary>
+    private const double Preroll = 0.25;
+
+    /// <summary>Replaceable by tests: the start time of a file (ffprobe's <c>format=start_time</c>), which <c>amovie</c> timestamps carry and <c>-i</c> ones do not.</summary>
+    internal static Func<string, double> StartTimeOf { get; set; } = ProbeStartTime;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> StartTimes = new(StringComparer.Ordinal);
+
+    private static double ProbeStartTime(string path)
+    {
+        var info = new FileInfo(path);
+        var key = $"{info.FullName}|{(info.Exists ? info.Length : -1)}|{(info.Exists ? info.LastWriteTimeUtc.Ticks : 0)}";
+        return StartTimes.GetOrAdd(key, _ =>
+        {
+            var result = ProcessRunner.RunAsync("ffprobe", new[] { "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", path }).GetAwaiter().GetResult();
+            return result.ExitCode == 0 && double.TryParse(result.StdOut.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var start) && double.IsFinite(start) ? start : 0;
+        });
+    }
+
+    /// <summary>
+    /// The stream of one piece of sound, already positioned a little before where the piece starts in its file (see <see cref="Preroll"/>): the
+    /// label to use in the graph, and the <c>atrim</c> options that cut the piece out of it.
+    /// </summary>
+    private sealed record SourceRef(string Label, double Skip)
+    {
+        public override string ToString() => Label;
+
+        /// <summary><c>atrim</c> options for a piece of <paramref name="seconds"/> (null: to the end of the file).</summary>
+        public string Trim(double? seconds)
+        {
+            var start = Skip > 0.0005 ? $"start={F(Skip)}" : "start=0";
+            return seconds is { } s ? $"{start}:duration={F(s)}" : start;
+        }
+    }
+
+    /// <summary>Opens a file for a piece that starts <c>start</c> seconds into it and lasts <c>seconds</c> (null: to the end).</summary>
+    private delegate SourceRef Source(string path, double start, double? seconds);
+
     /// <param name="loudness">Target of the final <c>loudnorm</c> (default: -16 LUFS, one dynamic pass, as used by the preview).</param>
     /// <param name="measureOnly">Builds the first pass of the two-pass normalisation: measures the mix and writes nothing (read the JSON from stderr).</param>
     public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath, AudioMix kind = AudioMix.Full, LoudnessSpec? loudness = null, bool measureOnly = false)
@@ -178,12 +222,33 @@ public static class AudioMixer
         (film, plan) = MotionScenes.ForAudio(film, plan);
         var fps = plan.Fps.Value;
         var total = plan.TotalFrames / fps;
-        var inputs = new List<string>();
+        var inputs = new List<(string Path, double Seek, double? Seconds)>();
         var filters = new List<string>();
-        int AddInput(string path)
+        var sources = new List<string>();
+        var inputChars = 0;
+
+        // Each piece of sound is its own input, seeked to where the piece starts (a filter trim would decode the whole file up to it, for every piece).
+        // Once the inputs would pass MaxInputChars (a film with hundreds of pieces), the rest are opened inside the graph, which goes to a file.
+        // amovie is the fallback only: it cannot follow a decoder that changes its sample format half way (MP2 in MPEG-TS does).
+        SourceRef AddInput(string path, double start, double? seconds)
         {
-            inputs.Add(path);
-            return inputs.Count - 1;
+            var skip = Math.Min(Math.Max(0, start), Preroll);
+            var seek = Math.Max(0, start) - skip;
+            var read = seconds is { } s ? s + skip + 0.5 : (double?)null;
+            var chars = path.Length + 4 + (seek > 0.0005 ? F(seek).Length + 5 : 0) + (read is { } t ? F(t).Length + 4 : 0);
+            if (inputChars + chars > MaxInputChars)
+            {
+                // amovie timestamps start at the file's start time, and its seek point is counted from there.
+                var label = $"src{sources.Count}";
+                var origin = StartTimeOf(path) + seek;
+                var end = read is { } r ? $":end={F(origin + r)}" : string.Empty;
+                sources.Add($"amovie=filename={Media.VideoFx.EscapeFilterPath(path)}{(seek > 0.0005 ? $":seek_point={F(seek)}" : string.Empty)},atrim=start={F(origin)}{end},asetpts=PTS-STARTPTS[{label}]");
+                return new SourceRef($"[{label}]", skip);
+            }
+
+            inputChars += chars;
+            inputs.Add((path, seek, read));
+            return new SourceRef($"[{inputs.Count - 1}:a]", skip);
         }
 
         const string Normalise = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
@@ -256,7 +321,8 @@ public static class AudioMixer
                 }
                 else
                 {
-                    head = $"[{AddInput(clip.Source)}:a]atrim=start={F(clip.In)}:duration={F(duration * speed)},asetpts=PTS-STARTPTS,";
+                    var source = AddInput(clip.Source, clip.In, duration * speed);
+                    head = $"{source}atrim={source.Trim(duration * speed)},asetpts=PTS-STARTPTS,";
                 }
 
                 filters.Add(
@@ -361,10 +427,12 @@ public static class AudioMixer
         }
 
         var fadeOut = Math.Clamp(Math.Max(film.FadeOut, 3.0), 0.5, Math.Max(0.5, total / 4));
-        var master = $"atrim=end={F(total)},{loudness.Filter()},aresample=48000,afade=t=out:st={F(total - fadeOut)}:d={F(fadeOut)}:curve=qsin,apad=whole_dur={F(total)},atrim=end={F(total)}";
+        // adelay leaves its output without usable timestamps (ffmpeg 9): a mix of one placed piece went straight into the trim and was cut
+        // as if it started earlier. The timestamps are rebuilt from the sample count first.
+        var master = $"asetpts=N/SR/TB,atrim=end={F(total)},{loudness.Filter()},aresample=48000,afade=t=out:st={F(total - fadeOut)}:d={F(fadeOut)}:curve=qsin,apad=whole_dur={F(total)},atrim=end={F(total)}";
         if (measureOnly)
         {
-            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]atrim=end={F(total)},{loudness.Filter()}:print_format=json[out]");
+            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]asetpts=N/SR/TB,atrim=end={F(total)},{loudness.Filter()}:print_format=json[out]");
         }
         else if (mix is null)
         {
@@ -375,11 +443,24 @@ public static class AudioMixer
             filters.Add($"[{mix}]{master}[out]");
         }
 
+        filters.InsertRange(0, sources);
         var args = new List<string> { "-v", "error", "-y" };
-        foreach (var input in inputs)
+        foreach (var (path, seek, read) in inputs)
         {
+            if (seek > 0.0005)
+            {
+                args.Add("-ss");
+                args.Add(F(seek));
+            }
+
+            if (read is { } r)
+            {
+                args.Add("-t");
+                args.Add(F(r));
+            }
+
             args.Add("-i");
-            args.Add(input);
+            args.Add(path);
         }
 
         if (measureOnly)
@@ -393,7 +474,7 @@ public static class AudioMixer
         return args;
     }
 
-    private static void AddSong(List<string> filters, Song song, string label, Func<string, int> addInput, string normalise)
+    private static void AddSong(List<string> filters, Song song, string label, Source addInput, string normalise)
     {
         var shaping = Chain(song.Volume is > 0.999 and < 1.001 ? null : $"volume={F(song.Volume)}", AudioFx.Envelope(song.Envelope), string.Join(',', AudioFx.Fades(song.FadeIn, song.FadeOut, song.Duration)));
         if (song.Loop is { } loop && loop.End > loop.Start + 0.25 && loop.End > song.In + 0.25 && song.Duration > loop.End - song.In + 0.01)
@@ -403,27 +484,22 @@ public static class AudioMixer
             var head = loop.End - song.In;
             var body = loop.End - start;
             var repeats = (int)Math.Ceiling((song.Duration - head) / body);
-            var parts = new List<string>();
-            var firstInput = addInput(song.File);
-            filters.Add($"[{firstInput}:a]atrim=start={F(song.In)}:end={F(loop.End)},asetpts=PTS-STARTPTS,{normalise},afade=t=out:st={F(Math.Max(0, head - 0.03))}:d=0.03[{label}h]");
-            parts.Add($"{label}h");
-            for (var k = 0; k < repeats; k++)
-            {
-                var input = addInput(song.File);
-                filters.Add($"[{input}:a]atrim=start={F(start)}:end={F(loop.End)},asetpts=PTS-STARTPTS,{normalise},afade=t=in:d=0.03,afade=t=out:st={F(Math.Max(0, body - 0.03))}:d=0.03[{label}l{k}]");
-                parts.Add($"{label}l{k}");
-            }
-
-            filters.Add($"{string.Concat(parts.Select(l => $"[{l}]"))}concat=n={parts.Count}:v=0:a=1,{Chain($"atrim=end={F(song.Duration)}", "asetpts=PTS-STARTPTS", shaping)}[{label}]");
+            var first = addInput(song.File, song.In, head);
+            filters.Add($"{first}atrim={first.Trim(head)},asetpts=PTS-STARTPTS,{normalise},afade=t=out:st={F(Math.Max(0, head - 0.03))}:d=0.03[{label}h]");
+            // The loop section is read once and repeated in memory (aloop), however short it is: one input, not one per repeat.
+            var section = addInput(song.File, start, body);
+            var samples = (long)Math.Round(body * 48000);
+            filters.Add($"{section}atrim={section.Trim(body)},asetpts=PTS-STARTPTS,{normalise},afade=t=in:d=0.03,afade=t=out:st={F(Math.Max(0, body - 0.03))}:d=0.03,aloop=loop={repeats - 1}:size={samples}[{label}l]");
+            filters.Add($"[{label}h][{label}l]concat=n=2:v=0:a=1,{Chain($"atrim=end={F(song.Duration)}", "asetpts=PTS-STARTPTS", shaping)}[{label}]");
             return;
         }
 
-        var inputIndex = addInput(song.File);
-        filters.Add($"[{inputIndex}:a]atrim=start={F(song.In)}:duration={F(song.Duration)},asetpts=PTS-STARTPTS,{Chain(normalise, shaping)}[{label}]");
+        var input = addInput(song.File, song.In, song.Duration);
+        filters.Add($"{input}atrim={input.Trim(song.Duration)},asetpts=PTS-STARTPTS,{Chain(normalise, shaping)}[{label}]");
     }
 
     /// <summary>The clips of all audible tracks of a kind, placed on the timeline and mixed into one stream (null when there are none).</summary>
-    private static string? ClipTracks(List<string> filters, List<AudioTrack> audible, AudioTrackKind kind, string name, Func<string, int> addInput, string normalise)
+    private static string? ClipTracks(List<string> filters, List<AudioTrack> audible, AudioTrackKind kind, string name, Source addInput, string normalise)
     {
         var trackLabels = new List<string>();
         var number = 0;
@@ -432,15 +508,16 @@ public static class AudioMixer
             var labels = new List<string>();
             foreach (var clip in track.Clips)
             {
-                var input = addInput(clip.File);
+                var seconds = clip.Duration > 0.01 ? clip.Duration : (double?)null;
+                var input = addInput(clip.File, clip.In, seconds);
                 var delay = (int)Math.Round(Math.Max(0, clip.Start) * 1000);
                 var label = $"{name}{number}c{labels.Count}";
-                var trim = clip.Duration > 0.01 || clip.In > 0.001
-                    ? $"atrim=start={F(clip.In)}{(clip.Duration > 0.01 ? $":duration={F(clip.Duration)}" : string.Empty)},asetpts=PTS-STARTPTS"
+                var trim = seconds is not null || input.Skip > 0.0005
+                    ? $"atrim={input.Trim(seconds)},asetpts=PTS-STARTPTS"
                     : "asetpts=PTS-STARTPTS";
                 var fades = string.Join(',', AudioFx.Fades(clip.FadeIn, clip.FadeOut, clip.Duration));
                 filters.Add(
-                    $"[{input}:a]{Chain(trim, normalise, AudioFx.Clean(clip.Denoise || track.Denoise, clip.Enhance ?? track.Enhance, clip.Eq ?? track.Eq), $"volume={F(clip.Volume * track.Volume)}", AudioFx.Envelope(clip.Envelope), fades, $"adelay={delay}|{delay}")}[{label}]");
+                    $"{input}{Chain(trim, normalise, AudioFx.Clean(clip.Denoise || track.Denoise, clip.Enhance ?? track.Enhance, clip.Eq ?? track.Eq), $"volume={F(clip.Volume * track.Volume)}", AudioFx.Envelope(clip.Envelope), fades, $"adelay={delay}|{delay}")}[{label}]");
                 labels.Add(label);
             }
 

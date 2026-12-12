@@ -266,7 +266,9 @@ public class Lot6dTests
         var pip = OverlayFactory_Item("o1") with { Anchor = TextAnchor.Time, Start = 2, Duration = 4, In = 1.5, Volume = 0.6 };
         var graph = Graph(FilmWithPip(pip));
         Assert.Contains("/v/pip.mp4", graph, StringComparison.Ordinal);
-        Assert.Contains("atrim=start=1.5:duration=4", graph, StringComparison.Ordinal);
+        // Seeked on the input (a quarter of a second early, for the decoder), then cut exactly.
+        Assert.Contains("-ss 1.25 -t 4.75 -i /v/pip.mp4", graph, StringComparison.Ordinal);
+        Assert.Contains("atrim=start=0.25:duration=4", graph, StringComparison.Ordinal);
         Assert.Contains("volume=0.6", graph, StringComparison.Ordinal);
         Assert.Contains("adelay=2000|2000", graph, StringComparison.Ordinal);
         // It is part of the original sound, so the music ducks under it like under any other video.
@@ -325,7 +327,8 @@ public class Lot6dTests
             Chapters = new List<Chapter> { new("a", 0) },
         };
         var graph = Graph(film);
-        Assert.Contains("atrim=start=2:duration=3", graph, StringComparison.Ordinal);
+        Assert.Contains("-ss 1.75 -t 3.75 -i", graph, StringComparison.Ordinal);
+        Assert.Contains("atrim=start=0.25:duration=3", graph, StringComparison.Ordinal);
         Assert.Contains("atempo=0.5", graph, StringComparison.Ordinal);
         var frozen = film with { Tracks = film.Tracks with { Visual = new List<Clip> { Video(seconds: 6, freeze: true) } } };
         Assert.DoesNotContain("/v/a.mp4", Graph(frozen), StringComparison.Ordinal);
