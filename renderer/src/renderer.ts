@@ -1,5 +1,5 @@
 import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
-import { ensureTextFonts, ensureFontsFor } from './fonts.js';
+import { ensureFontFaces, ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
@@ -294,7 +294,7 @@ void main() {
 const LAYER_FS = layerFs();
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
-interface IntroStyle {
+export interface IntroStyle {
   place: string;
   date: string;
   placeWeight: number;
@@ -304,7 +304,7 @@ interface IntroStyle {
 }
 
 /** Looks of the opening slide: the font pair of the place and the date. */
-const INTRO_STYLES: Record<string, IntroStyle> = {
+export const INTRO_STYLES: Record<string, IntroStyle> = {
   classic: { place: 'Plus Jakarta Sans', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
   serif: { place: 'Playfair Display', date: 'Cormorant Garamond', placeWeight: 600, dateWeight: 500, italic: true, uppercase: false },
   script: { place: 'Dancing Script', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
@@ -312,6 +312,16 @@ const INTRO_STYLES: Record<string, IntroStyle> = {
   typewriter: { place: 'Special Elite', date: 'Special Elite', placeWeight: 400, dateWeight: 400, italic: false, uppercase: false },
   bold: { place: 'Oswald', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: true },
 };
+
+/** Font of the place of the opening slide (the same string measures and draws it, so it is drawn at the width it was fitted to). */
+export function introPlaceFont(style: IntroStyle, px: number): string {
+  return `${style.italic ? 'italic ' : ''}${style.placeWeight} ${px}px "${style.place}", ${FALLBACK_FONTS}`;
+}
+
+/** Font of the date of the opening slide. */
+export function introDateFont(style: IntroStyle, px: number): string {
+  return `${style.dateWeight} ${px}px "${style.date}", ${FALLBACK_FONTS}`;
+}
 
 const COVER_FS = `#version 300 es
 precision highp float;
@@ -977,7 +987,8 @@ export class FrameRenderer {
     }
     // Text first: uploading its texture rebinds the active texture unit.
     const introStyle = INTRO_STYLES[intro.style ?? 'classic'] ?? (INTRO_STYLES.classic as IntroStyle);
-    await ensureTextFonts([introStyle.place, introStyle.date]);
+    // The exact faces (weight and italic): the texture is cached, so a face still loading would stay in a fallback font for the whole slide.
+    await ensureFontFaces([introPlaceFont(introStyle, 40), introDateFont(introStyle, 40)]);
     const text = this.introTexture(intro.place ?? '', intro.date ?? '', intro.style ?? 'classic');
     this.drawBackdrop(target, hasBg);
 
@@ -1814,7 +1825,7 @@ export class FrameRenderer {
   private introTexture(placeText: string, date: string, styleId = 'classic'): WebGLTexture {
     const style = INTRO_STYLES[styleId] ?? (INTRO_STYLES.classic as IntroStyle);
     const place = style.uppercase ? placeText.toUpperCase() : placeText;
-    const key = `${place}\u0000${date}\u0000${style.place}`;
+    const key = `${place}\u0000${date}\u0000${styleId}`;
     const cached = this.introTextures.get(key);
     if (cached) {
       return cached;
@@ -1828,41 +1839,37 @@ export class FrameRenderer {
       throw new Error('2D canvas not available');
     }
     ctx.clearRect(0, 0, w, h);
-    const fallback = FALLBACK_FONTS;
     const maxWidth = w * 0.78; // inside the 90 % title-safe width with a margin
     const maxLines = 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
     // Place: as large as fits on one line; below a minimum size it wraps on spaces (two lines at most).
-    let isDate = false;
-    const fontAt = (px: number, weight: number): string => (isDate ? `${weight} ${px}px "${style.date}", ${fallback}` : `${style.italic ? 'italic ' : ''}${weight === 400 ? style.dateWeight : style.placeWeight} ${px}px "${style.place}", ${fallback}`);
     const placeMin = Math.round(ref * 0.06);
     let placeSize = Math.round(ref * 0.12);
     let placeLines: string[] = place ? [place] : [];
     const fits = (lines: string[]): boolean => lines.every((l) => ctx.measureText(l).width <= maxWidth);
-    ctx.font = fontAt(placeSize, 700);
+    ctx.font = introPlaceFont(style, placeSize);
     while (place && !fits(placeLines) && placeSize > placeMin) {
       placeSize -= 2;
-      ctx.font = fontAt(placeSize, 700);
+      ctx.font = introPlaceFont(style, placeSize);
     }
     if (place && !fits(placeLines)) {
       placeLines = wrapText(ctx, place, maxWidth, maxLines);
       placeSize = Math.round(ref * 0.085);
-      ctx.font = fontAt(placeSize, 700);
+      ctx.font = introPlaceFont(style, placeSize);
       while (!fits(placeLines) && placeSize > 12) {
         placeSize -= 2;
-        ctx.font = fontAt(placeSize, 700);
+        ctx.font = introPlaceFont(style, placeSize);
       }
     }
 
     let dateSize = Math.round(Math.min(placeSize * 0.4, ref * 0.052));
     dateSize = Math.max(dateSize, Math.round(ref * 0.034));
-    isDate = true;
-    ctx.font = fontAt(dateSize, 400);
+    ctx.font = introDateFont(style, dateSize);
     while (date && ctx.measureText(date).width > maxWidth && dateSize > 12) {
       dateSize -= 2;
-      ctx.font = fontAt(dateSize, 400);
+      ctx.font = introDateFont(style, dateSize);
     }
 
     const lineHeight = placeSize * 1.12;
@@ -1879,7 +1886,7 @@ export class FrameRenderer {
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = placeSize * 0.18;
     ctx.shadowOffsetY = placeSize * 0.04;
-    ctx.font = fontAt(placeSize, 700);
+    ctx.font = introPlaceFont(style, placeSize);
     for (const line of placeLines) {
       y += lineHeight;
       ctx.fillText(line, cx, y - (lineHeight - placeSize) * 0.4);
@@ -1898,7 +1905,7 @@ export class FrameRenderer {
       ctx.shadowColor = 'rgba(0,0,0,0.5)';
       ctx.shadowBlur = dateSize * 0.3;
       ctx.shadowOffsetY = dateSize * 0.05;
-      ctx.font = fontAt(dateSize, 400);
+      ctx.font = introDateFont(style, dateSize);
       ctx.fillText(date, cx, y + dateSize * 0.9);
     }
     const tex = this.createTexture(w, h, canvas as unknown as TexImageSource);
