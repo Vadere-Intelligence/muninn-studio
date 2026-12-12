@@ -263,7 +263,9 @@ public static partial class Director
             }
         }
 
-        if (insights is not null || options.MaxPhotos is not null || (fixedPhoto is not null && options.TargetDuration is not null))
+        // Density: never more photos than the music holds at MinPhotoSeconds each (with or without analysis; without it the photos left out are spread evenly).
+        // A fixed photo time without a target keeps every photo: the pictures decide the length.
+        if (fixedPhoto is null || options.TargetDuration is not null || options.MaxPhotos is not null)
         {
             var videoSeconds = sorted.Where(m => m.Kind == ClipKind.Video).Sum(m => lockedVisible.TryGetValue(m.Path, out var held) ? held : NaturalSeconds(m, videoPlans, options));
             var capacity = Math.Max(1, (int)Math.Floor((spans.Sum() - lead - videoSeconds) / Math.Max(0.5, options.MinPhotoSeconds)));
@@ -345,7 +347,7 @@ public static partial class Director
             {
                 var songItems = sorted.GetRange(cursor, counts[i]);
                 cursor += counts[i];
-                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path)), pairUp));
+                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path)), pairUp, excluded));
             }
 
             // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
@@ -713,7 +715,8 @@ public static partial class Director
         Prng rng,
         double lead = 0,
         Func<MediaItem, double>? importance = null,
-        Func<List<MediaItem>, List<MediaItem>>? pairUp = null)
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = null,
+        List<ExcludedMedia>? excluded = null)
     {
         var result = new List<Slot>();
         if (songItems.Count == 0)
@@ -740,7 +743,7 @@ public static partial class Director
         var items = songItems;
         if (cellCount < items.Count)
         {
-            items = DropPhotos(items, cellCount, lockedSources);
+            items = DropPhotos(items, cellCount, lockedSources, excluded);
         }
 
         // Beat mode: with a bar grid every shot would be a whole number of bars (5,0 s or 7,5 s and nothing in between). When the song has enough
@@ -830,7 +833,7 @@ public static partial class Director
         return result;
     }
 
-    private static List<MediaItem> DropPhotos(List<MediaItem> items, int keep, HashSet<string> lockedSources)
+    private static List<MediaItem> DropPhotos(List<MediaItem> items, int keep, HashSet<string> lockedSources, List<ExcludedMedia>? excluded)
     {
         var drop = items.Count - keep;
         var photoIndexes = Enumerable.Range(0, items.Count)
@@ -852,7 +855,21 @@ public static partial class Director
             }
         }
 
-        return result.Take(keep).ToList();
+        var kept = result.Take(keep).ToList();
+        if (excluded is not null)
+        {
+            // Every photo that does not get a beat goes to the "left out" list (both photos of a diptych), so the app can say why and bring it back.
+            var shown = kept.ToHashSet();
+            foreach (var m in items.Where(m => !shown.Contains(m)))
+            {
+                foreach (var dropped in m.Companion is { } c ? new[] { m, c } : new[] { m })
+                {
+                    excluded.Add(new ExcludedMedia(dropped.Path, dropped.Kind, new List<string> { $"{InsightSelection.DroppedEvenly} the beats of the song (at most one scene per beat)" }));
+                }
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>How much a photo deserves to be held, 0..1 (0.5 without analysis): its quality, with a bonus for people.</summary>

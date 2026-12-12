@@ -65,6 +65,7 @@
   "core.reason.lowScore": "It was one of the weaker ones and didn't fit the music",
   "core.reason.meme": "It looks like a meme",
   "core.reason.missing": "It is no longer in the folder",
+  "core.reason.noRoom": "There was no room for it in the music",
   "core.reason.other": "Muninn left it out because of its quality",
   "core.reason.removed": "You took it out",
   "core.reason.screenshot": "It is a screenshot",

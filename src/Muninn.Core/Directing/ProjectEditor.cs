@@ -335,9 +335,10 @@ public static class ExcludedReasons
                 : new Described("duplicate", Loc.T("core.reason.duplicate"), name);
         }
 
-        if (r.StartsWith("dropped to fit", StringComparison.Ordinal))
+        if (r.StartsWith(InsightSelection.DroppedEvenly, StringComparison.Ordinal))
         {
-            return new Described("low-score", Loc.T("core.reason.lowScore"), null);
+            // Ranked by the analysis (the reason quotes the score), or simply no room left (no analysis, or one scene per beat at most).
+            return new Described("low-score", Loc.T(r.Contains("score", StringComparison.Ordinal) ? "core.reason.lowScore" : "core.reason.noRoom"), null);
         }
 
         return new Described("other", Loc.T("core.reason.other"), null);

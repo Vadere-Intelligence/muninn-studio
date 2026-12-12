@@ -58,4 +58,49 @@ public class DirectorEdgeCaseTests
         Assert.All(slots, s => Assert.True(s.End - s.Start > 0.1, $"slot {s.Start:0.00}-{s.End:0.00}"));
         Assert.Equal(3600, slots[^1].End, 1);
     }
+
+    private static HashSet<string> Shown(Film film)
+    {
+        return film.Tracks.Visual.SelectMany(c => c.Pair is { } pair ? new[] { c.Source, pair.Source } : new[] { c.Source }).ToHashSet(StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutAnalysisTheDensityFloorStillHolds()
+    {
+        // 1200 photos on ten minutes of music used to be 1200 scenes of half a second each.
+        var film = Director.Generate(Photos(1200), new[] { Song(600) }, Options()).Films[0];
+
+        var visible = ClipTimes.Visible(film);
+        Assert.True(visible.Average() >= 1.9, $"average {visible.Average():0.00} s");
+        Assert.True(film.Tracks.Visual.Count <= 600 / 2.0, $"{film.Tracks.Visual.Count} scenes");
+    }
+
+    [Fact]
+    public void WithoutAnalysisThePhotosLeftOutAreSpreadEvenlyAndListed()
+    {
+        var media = Photos(1200);
+        var film = Director.Generate(media, new[] { Song(600) }, Options()).Films[0];
+
+        var shown = Shown(film);
+        Assert.Equal(media.Count, shown.Count + film.Excluded.Count);
+        Assert.All(film.Excluded, e => Assert.Equal("low-score", ExcludedReasons.Describe(e.Reasons[0]).Code));
+        Assert.All(film.Excluded, e => Assert.Equal(Localization.Loc.T("core.reason.noRoom"), ExcludedReasons.Describe(e.Reasons[0]).Text));
+
+        // evenly: every tenth of the trip keeps about the same number of photos
+        var perTenth = media.Select((m, i) => (Tenth: i * 10 / media.Count, Shown: shown.Contains(m.Path))).Where(x => x.Shown).GroupBy(x => x.Tenth).Select(g => g.Count()).ToList();
+        Assert.Equal(10, perTenth.Count);
+        Assert.True(perTenth.Max() - perTenth.Min() <= 2, string.Join(",", perTenth));
+    }
+
+    [Fact]
+    public void APhotoThatGetsNoBeatIsListedAsLeftOut()
+    {
+        // Half a second per photo is allowed on a slow song (one beat a second): the density cull keeps twice as many photos as there are beats and the beat grid drops the rest. Those must be listed too.
+        var media = Photos(2000);
+        var film = Director.Generate(media, new[] { Song(240, bpm: 60) }, Options() with { MinPhotoSeconds = 0.5 }).Films[0];
+
+        Assert.Contains(film.Excluded, e => e.Reasons[0].Contains("beats of the song", StringComparison.Ordinal));
+        Assert.Equal(media.Count, Shown(film).Count + film.Excluded.Count);
+        Assert.Equal(film.Excluded.Count, film.Excluded.Select(e => e.Source).Distinct().Count());
+    }
 }
