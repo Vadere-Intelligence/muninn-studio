@@ -8,6 +8,7 @@ using Muninn.Core.Timeline;
 namespace Muninn.Core.Tests;
 
 /// <summary>Lot 4: parallel audio tracks, envelopes, ducking, effects, subtitles, speech adapters and the library.</summary>
+[Collection("RnnoiseModel")]
 public class SoundTests
 {
     private static Film SmallFilm(IEnumerable<AudioTrack> tracks, Ducking? ducking = null, double seconds = 8)
