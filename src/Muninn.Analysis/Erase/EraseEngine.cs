@@ -45,6 +45,41 @@ public static class EraseEngine
         var work = (byte[])image.Data.Clone();
         var pending = (byte[])mask.Clone();
         var minPixels = Math.Max(4, (int)(w * (long)h / 200000));
+        var windows = Windows(mask, w, h, minPixels, settings, split: true);
+        for (var i = 0; i < windows.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            onWindow?.Invoke(i, windows.Count);
+            FillWindow(work, w, h, pending, windows[i], inpainter, settings, ct);
+        }
+
+        // Whatever no window reached (it should not happen: the tiles cover every box) gets windows of its own; never a hard cut through the object.
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var rest = Windows(pending, w, h, minPixels, settings, split: false);
+            if (rest.Count == 0)
+            {
+                break;
+            }
+
+            foreach (var window in rest)
+            {
+                ct.ThrowIfCancellationRequested();
+                FillWindow(work, w, h, pending, window, inpainter, settings, ct);
+            }
+        }
+
+        if (Windows(pending, w, h, minPixels, settings, split: false).Count > 0)
+        {
+            throw new InvalidOperationException("Part of the area to remove could not be filled.");
+        }
+
+        return new RgbImage(w, h, work) { OriginalWidth = image.OriginalWidth, OriginalHeight = image.OriginalHeight };
+    }
+
+    /// <summary>The windows that cover every hole of <paramref name="mask"/> (holes smaller than <paramref name="minPixels"/> are specks and left alone).</summary>
+    private static List<CropWindow> Windows(byte[] mask, int w, int h, int minPixels, EraseSettings settings, bool split)
+    {
         var windows = new List<CropWindow>();
         foreach (var component in MaskOps.Components(mask, w, h, minPixels))
         {
@@ -53,20 +88,51 @@ public static class EraseEngine
                 continue;
             }
 
-            foreach (var piece in Pieces(box, settings, w, h))
+            var pieces = split ? Pieces(box, settings, w, h) : new List<(int X0, int Y0, int X1, int Y1)> { box };
+            foreach (var piece in pieces)
             {
-                windows.Add(CropWindow.Around(piece.X0, piece.Y0, piece.X1, piece.Y1, w, h, settings.Context, settings.MinSide));
+                foreach (var tile in Tiles(piece, w, h))
+                {
+                    windows.Add(CropWindow.Around(tile.X0, tile.Y0, tile.X1, tile.Y1, w, h, settings.Context, settings.MinSide));
+                }
             }
         }
 
-        for (var i = 0; i < windows.Count; i++)
+        return windows;
+    }
+
+    /// <summary>
+    /// A window is a square no bigger than the photo's short side, so a hole longer than that (a person close to the camera in a vertical photo,
+    /// anything in a panorama) is cut into tiles that each fit in one window with room around them, filled one after the other.
+    /// </summary>
+    public static List<(int X0, int Y0, int X1, int Y1)> Tiles((int X0, int Y0, int X1, int Y1) box, int width, int height)
+    {
+        var limit = Math.Min(width, height);
+        var bw = box.X1 - box.X0 + 1;
+        var bh = box.Y1 - box.Y0 + 1;
+        if (bw <= limit && bh <= limit)
         {
-            ct.ThrowIfCancellationRequested();
-            onWindow?.Invoke(i, windows.Count);
-            FillWindow(work, w, h, pending, windows[i], inpainter, settings, ct);
+            return new List<(int, int, int, int)> { box };
         }
 
-        return new RgbImage(w, h, work) { OriginalWidth = image.OriginalWidth, OriginalHeight = image.OriginalHeight };
+        // two thirds of a window: each tile keeps some of the photo around it as context
+        var step = Math.Max(1, limit * 2 / 3);
+        var columns = (int)Math.Ceiling(bw / (double)step);
+        var rows = (int)Math.Ceiling(bh / (double)step);
+        var tiles = new List<(int, int, int, int)>();
+        for (var r = 0; r < rows; r++)
+        {
+            for (var c = 0; c < columns; c++)
+            {
+                var x0 = box.X0 + (c * bw / columns);
+                var x1 = box.X0 + ((c + 1) * bw / columns) - 1;
+                var y0 = box.Y0 + (r * bh / rows);
+                var y1 = box.Y0 + ((r + 1) * bh / rows) - 1;
+                tiles.Add((x0, y0, x1, y1));
+            }
+        }
+
+        return tiles;
     }
 
     /// <summary>

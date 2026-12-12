@@ -2,6 +2,7 @@ import { Pause, Play, Plus, Search } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { SoundsRequest } from '@/components/audio/AudioPanel';
 import { type Transport } from '@/components/audio/shared';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
@@ -14,6 +15,7 @@ import { clock } from '@/lib/format';
 import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
 import { toastError } from '@/lib/errors';
 import { tDynamic, useT } from '@/lib/i18n';
+import { originalTitles, shownTitle } from '@/lib/libraryTitles';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip, Song } from '@/lib/types';
@@ -41,16 +43,24 @@ interface ListReply {
 
 const HIDDEN_CATEGORY = 'ui';
 
-/** Titles come in both languages from the library: the English one for English, the Spanish one (when there is one) otherwise. */
-const titleOf = (item: Item, locale: string): string => (locale === 'en' ? item.title : item.titleEs || item.title);
+/** Songs keep their original title in every language; sounds are described, so they come in the person's language (Spanish when there is one). */
+const titleOf = (item: Item, locale: string): string => (item.kind === 'music' || locale === 'en' ? item.title : item.titleEs || item.title);
 const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
 
-export function SoundsTab({ session, transport, onSelect }: { session: Session; transport: Transport; onSelect: (id: string) => void }): React.JSX.Element {
+export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
   const { t, locale } = useT();
   const tools = useAudioTools();
-  const [kind, setKind] = useState<'sound' | 'music'>('sound');
+  // the tab is «Música»: songs first, sound effects one click away
+  const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'music');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  // opened again from the music label or «Añadir → Música de Muninn»: straight to that list
+  useEffect(() => {
+    if (request) {
+      setKind(request.kind);
+      setCategory(null);
+    }
+  }, [request]);
   const [data, setData] = useState<ListReply | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -121,7 +131,9 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       const used = await rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }).promise;
       if (used.song) {
         const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
-        session.edit((p) => setSongs(p, [...current, used.song!]));
+        // the server names library songs in Spanish: the film keeps the original title
+        const song: Song = { ...used.song, title: shownTitle(await originalTitles(), item.id, used.song.title ?? '') || used.song.title };
+        session.edit((p) => setSongs(p, [...current, song]));
         toast.success(t('audio.sounds.songAdded'));
       } else if (used.clip) {
         const film = session.project.films[0]!;
@@ -160,13 +172,13 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
           setCategory(null);
         }}
         options={[
-          { value: 'sound', label: t('audio.sounds.kindSounds') },
           { value: 'music', label: t('audio.sounds.kindMusic') },
+          { value: 'sound', label: t('audio.sounds.kindSounds') },
         ]}
       />
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={kind === 'music' ? t('audio.sounds.searchMusicPlaceholder') : t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />
       </div>
       {kind === 'music' ? <SuggestedSongs state={match} taken={takenIds} onAdd={addSuggested} onPickForMe={pickForMe} onBeforePlay={() => transport.pause()} /> : null}
       {data && categories.length > 1 ? (

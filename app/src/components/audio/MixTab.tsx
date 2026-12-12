@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { creditLines, DUCK_LEVELS, duckLevel, musicUnderVideoOf, setDucking, setMusicUnderVideo, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 
@@ -32,6 +33,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   const songs = trackOf(film, 'music')?.songs ?? [];
   const [index, setIndex] = useState(0);
   const [full, setFull] = useState<Record<string, number>>({});
+  const titles = useOriginalTitles();
   const song = songs[Math.min(index, songs.length - 1)];
   useEffect(() => {
     if (!song || full[song.file]) {
@@ -56,10 +58,10 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   return (
     <div className="space-y-4">
       {songs.length > 1 ? (
-        <Select<string> label={t('audio.mix.song')} className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: s.title?.trim() || songTitle(s.file) }))} />
+        <Select<string> label={t('audio.mix.song')} className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: shownTitle(titles, s.libraryId, s.title?.trim() || songTitle(s.file)) }))} />
       ) : (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Music2 className="size-4" /> {song.title?.trim() || songTitle(song.file)}
+          <Music2 className="size-4" /> {shownTitle(titles, song.libraryId, song.title?.trim() || songTitle(song.file))}
         </p>
       )}
       <CommitSlider label={t('audio.mix.songVolume')} value={song.volume ?? 1} min={0} max={1.5} step={0.05} onCommit={(v) => edit({ volume: v }, false)} format={percent} />

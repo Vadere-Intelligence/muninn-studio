@@ -29,7 +29,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<PerspectiveDetectParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var watch = Stopwatch.StartNew();

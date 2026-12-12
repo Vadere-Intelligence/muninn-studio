@@ -1,5 +1,6 @@
 import { syncTransitionPrefs } from '@/lib/transitionPrefs';
-import { introTitle } from './lib/edit';
+import { introTitle, setSongs } from './lib/edit';
+import { fullPlaylist } from './lib/fillMusic';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -19,7 +20,7 @@ import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
-import type { Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
+import type { EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
 import { Editor } from '@/screens/Editor';
 import { Import } from '@/screens/Import';
@@ -116,9 +117,22 @@ export function App(): React.JSX.Element {
     run: (onProgress) => {
       let current: { cancel: () => void } = { cancel: () => undefined };
       const promise = (async (): Promise<Loaded> => {
-        const created = rpc<ProjectReply>('project.new', request, onProgress);
+        // what only the app uses stays here
+        const { fillMusic, libraryIds, ...server } = request;
+        const created = rpc<ProjectReply>('project.new', server, onProgress);
         current = created;
-        const { project, skipped } = (await created.promise) as ProjectReply & { skipped?: Loaded['skipped'] };
+        const reply = (await created.promise) as ProjectReply & { skipped?: Loaded['skipped'] };
+        const { skipped } = reply;
+        let project = reply.project;
+        if (fillMusic) {
+          // «Alargar la película hasta que acabe la música»: every song back to its end and the film fitted to them
+          const songs = await fullPlaylist(project, request.songs, libraryIds).catch(() => null);
+          if (songs) {
+            const filled = rpc<EditReply>('project.update', { project: setSongs(project, songs), includePlan: false, fitNow: true });
+            current = filled;
+            project = (await filled.promise).project;
+          }
+        }
         const prep = preparePreview(project, onProgress);
         current = prep;
         return { project, preview: await prep.promise, path: null, request, skipped };
@@ -321,6 +335,14 @@ export function App(): React.JSX.Element {
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}
+            onReopen={() => {
+              const path = editorPath.current;
+              if (path) {
+                open(path);
+              } else {
+                goHome();
+              }
+            }}
           />
         );
       }

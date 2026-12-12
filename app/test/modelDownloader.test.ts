@@ -81,6 +81,33 @@ describe('model downloader', () => {
     expect((await packStates(dir, packs())).map((s) => s.status)).toEqual(['installed', 'installed']);
   });
 
+  it('fetches again a file whose size is wrong and does not count it as installed', async () => {
+    await fs.mkdir(path.join(dir, 'sub'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'sub', 'big.bin'), big.subarray(0, 1000));
+    expect((await packStates(dir, packs()))[0]!.status).not.toBe('installed');
+    await run(['a']);
+    expect(await fs.readFile(path.join(dir, 'sub', 'big.bin'))).toEqual(big);
+    expect((await packStates(dir, packs()))[0]!.status).toBe('installed');
+  });
+
+  it('can be cancelled while it re-reads a part to resume', async () => {
+    await fs.mkdir(path.join(dir, 'sub'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'sub', 'big.bin.part'), big.subarray(0, 200_000));
+    const controller = new AbortController();
+    let events = 0;
+    requests.length = 0;
+    // the first event announces the file; the next ones come while the part is re-read: cancel there, before anything is asked of the server
+    const onProgress = (): void => {
+      events++;
+      if (events === 2) {
+        controller.abort();
+      }
+    };
+    await expect(run(['a'], { signal: controller.signal, onProgress })).rejects.toMatchObject({ name: expect.stringMatching(/Abort/) });
+    expect(requests).toEqual([]);
+    expect((await fs.stat(path.join(dir, 'sub', 'big.bin.part'))).size).toBe(200_000);
+  });
+
   it('skips files that are already there', async () => {
     await run(['a']);
     requests.length = 0;

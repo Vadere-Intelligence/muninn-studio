@@ -58,11 +58,11 @@ public static class CacheFile
                 if (info is DirectoryInfo d)
                 {
                     var files = d.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
-                    entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(f => f.LastWriteTimeUtc)));
+                    entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(LastUsed)));
                 }
                 else if (info is FileInfo f)
                 {
-                    entries.Add((f.FullName, false, f.Length, f.LastWriteTimeUtc));
+                    entries.Add((f.FullName, false, f.Length, LastUsed(f)));
                 }
             }
 
@@ -106,17 +106,26 @@ public static class CacheFile
         }
     }
 
-    /// <summary>Marks a cache file as just used, so <see cref="Prune"/> keeps it longest. Never throws.</summary>
+    /// <summary>
+    /// Marks a cache file as just used, so <see cref="Prune"/> and <see cref="CacheJanitor"/> keep it longest. Only its access time changes: the
+    /// write time is part of the cache keys of what is made from the file (the AI steps of a normalised photo), which must not change. Never throws.
+    /// </summary>
     public static void Touch(string path)
     {
         try
         {
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+            File.SetLastAccessTimeUtc(path, DateTime.UtcNow);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // only the order of pruning is affected
         }
+    }
+
+    /// <summary>When a cache file was last used: written, or marked by <see cref="Touch"/> (or read, where the system records it).</summary>
+    public static DateTime LastUsed(FileInfo file)
+    {
+        return file.LastAccessTimeUtc > file.LastWriteTimeUtc ? file.LastAccessTimeUtc : file.LastWriteTimeUtc;
     }
 
     public static void DeleteQuietly(string path)

@@ -12,8 +12,8 @@ const out = process.env.E2E_I18N_SHOTS;
 test.skip(!out, 'set E2E_I18N_SHOTS=<folder> to take the language screenshots');
 
 const TEXT = {
-  en: { scene: 'Scene', chooseFolder: 'Choose the photo folder', mySongs: 'My songs', dragSongs: 'Drag your songs here', create: /Create film/, preview: 'Film preview', saved: 'Saved', settings: 'Settings', export: 'Export', more: 'More', erase: /^Remove objects/, board: 'Storyboard', skip: 'Skip' },
-  es: { scene: 'Escena', chooseFolder: 'Elegir la carpeta de fotos', mySongs: 'Mis canciones', dragSongs: 'Arrastra tus canciones aquí', create: /Crear película/, preview: 'Vista previa de la película', saved: 'Guardado', settings: 'Ajustes', export: 'Exportar', more: 'Más', erase: /^Borrar objetos/, board: 'Guion gráfico', skip: 'Saltar' },
+  en: { scene: 'Scene', chooseFolder: 'Choose the photo folder', mySongs: 'My songs', dragSongs: 'Drag your songs here', create: /Create film/, preview: 'Film preview', saved: 'Saved', settings: 'Settings', export: 'Export', more: 'More', erase: /^Remove objects/, board: 'Scenes', skip: 'Skip' },
+  es: { scene: 'Escena', chooseFolder: 'Elegir la carpeta de fotos', mySongs: 'Mis canciones', dragSongs: 'Arrastra tus canciones aquí', create: /Crear película/, preview: 'Vista previa de la película', saved: 'Guardado', settings: 'Ajustes', export: 'Exportar', more: 'Más', erase: /^Borrar objetos/, board: 'Escenas', skip: 'Saltar' },
 } as const;
 
 for (const lang of ['en', 'es'] as const) {

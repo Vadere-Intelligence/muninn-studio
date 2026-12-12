@@ -74,6 +74,8 @@ interface Props {
   onAddMatch?: (song: MatchSong) => Promise<void>;
   /** «Elegir por mí»: adds the playlist Muninn would choose. */
   onPickForMe?: () => Promise<void>;
+  /** A line about what the film will do with this music (and the way out), under the songs. */
+  note?: React.ReactNode;
 }
 
 /** «Música alegre» -> «Alegre»: the mood of a library category, in the active language. */
@@ -87,7 +89,7 @@ function chipName(id: string, labelEs: string): string {
   return tDynamic(`music.mood.chip.${id}`, moodName(id, labelEs));
 }
 
-export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info, fromLibrary, onAddLibrary, themeId, themeName, musicSeconds, dropActive, onPickOwn, match, onAddMatch, onPickForMe }: Props): React.JSX.Element {
+export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info, fromLibrary, onAddLibrary, themeId, themeName, musicSeconds, dropActive, onPickOwn, match, onAddMatch, onPickForMe, note }: Props): React.JSX.Element {
   const { t } = useT();
   const hasLibrary = library?.installed === true && library.items.length > 0;
   const options: { value: MusicMode; label: string }[] = [
@@ -102,6 +104,7 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
         <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
       ) : null}
       {mode === 'mine' ? <OwnList songs={songs} setSongs={setSongs} info={info} fromLibrary={fromLibrary} musicSeconds={musicSeconds} onPickOwn={onPickOwn} /> : null}
+      {mode !== 'none' ? note : null}
       {mode === 'none' ? (
         <div className="grid min-h-[132px] flex-1 place-items-center rounded-lg border border-dashed border-border text-center">
           <span className="flex flex-col items-center gap-2 px-6">
@@ -145,7 +148,8 @@ function LibraryList({
   const [picked, setPicked] = useState<{ theme: string | null; mood: string | null } | null>(null);
   // The mood follows the style until the person picks one by hand.
   const mood = picked && picked.theme === themeId ? picked.mood : suggested;
-  const shown = useMemo(() => (mood ? library.items.filter((i) => i.category === mood) : library.items), [library.items, mood]);
+  // Songs keep their original title in every language (see `libraryTitles`), so they are listed in its order.
+  const shown = useMemo(() => (mood ? library.items.filter((i) => i.category === mood) : library.items).slice().sort((a, b) => a.title.localeCompare(b.title, locale)), [library.items, mood, locale]);
   const proposal = useMemo(() => (suggested ? proposeSongs(library.items, suggested) : []), [library.items, suggested]);
   const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -217,7 +221,7 @@ function LibraryList({
 
   return (
     <>
-      <div role="group" aria-label={t('music.panel.moodGroup')} className="flex shrink-0 gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <div role="group" aria-label={t('music.panel.moodGroup')} className="flex shrink-0 flex-wrap gap-1.5">
         {chips.map((c) => (
           <button
             key={c.id ?? 'all'}
@@ -246,7 +250,7 @@ function LibraryList({
         <ul className="flex flex-col gap-1.5" aria-label={t('music.panel.libraryList')}>
           {shown.map((item) => {
           const added = fileOf(item) !== null;
-          const title = locale === 'en' ? item.title : item.titleEs || item.title;
+          const title = item.title;
           return (
             <li key={item.id} className="flex h-12 shrink-0 items-center gap-2 rounded-lg bg-raised pl-1.5 pr-2">
               <Tip label={playing === item.id ? t('music.panel.stop') : t('music.panel.listen')}>
@@ -295,7 +299,7 @@ function LibraryList({
 }
 
 function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }: Pick<Props, 'songs' | 'setSongs' | 'info' | 'fromLibrary' | 'musicSeconds' | 'onPickOwn'>): React.JSX.Element {
-  const { t, locale } = useT();
+  const { t } = useT();
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const moveSong = (from: number, to: number): void => {
@@ -331,7 +335,7 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
       <ul className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-1.5 overflow-y-auto pr-2" aria-label={t('music.panel.ownList')}>
         {songs.map((s, i) => {
           const known = fromLibrary[s];
-          const title = known ? (locale === 'en' ? known.title : known.titleEs || known.title) : (info[s]?.title ?? songTitle(s));
+          const title = known ? known.title : (info[s]?.title ?? songTitle(s));
           const subtitle = known ? known.author : (info[s]?.artist ?? '');
           const length = info[s]?.duration ?? known?.duration;
           const problem = info[s]?.error ?? null;

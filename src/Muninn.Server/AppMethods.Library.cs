@@ -601,12 +601,17 @@ public sealed partial class AppMethods
         var device = devices.FirstOrDefault(d => d.Id == p.Device) ?? devices[0];
         var store = Library;
         var root = string.IsNullOrWhiteSpace(p.Destination) ? ImportRoot(store) : Path.GetFullPath(p.Destination);
-        var folder = Path.Combine(root, "Escaneos");
+        var folder = Path.Combine(root, Loc.T("core.scanner.folder"));
         ctx.Notify("progress", new { requestId = ctx.Id, task = "import", stage = "scanning", done = 0, total = 1, current = device.Name });
         string file;
         try
         {
             file = await ScannerSupport.ScanAsync(device.Id, folder, ctx.Cancellation).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ScannerException or TimeoutException)
+        {
+            // written for people already: the app shows it as it is
+            throw new RpcException(-32000, ex.Message) { Localized = true };
         }
         catch (IOException ex)
         {

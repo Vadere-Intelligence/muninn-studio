@@ -247,15 +247,20 @@ export class Muninn {
     await this.page.waitForTimeout(1200);
     // a film that was just made opens with its premiere: skip it
     const skip = this.page.getByRole('button', { name: 'Saltar', exact: true });
+    // once the premiere has ended its end screen has no «Saltar»: «Retocarla antes» goes to the editor
+    const touchUp = this.page.getByRole('button', { name: 'Retocarla antes', exact: true });
     if ((await skip.count()) > 0) {
       await skip.click();
+      await this.page.waitForTimeout(400);
+    } else if ((await touchUp.count()) > 0) {
+      await touchUp.click();
       await this.page.waitForTimeout(400);
     }
     // the window may have been resized by the app while it was loading: put it back
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
     // a remembered timeline mode would hide the storyboard the journeys use
-    const board = this.page.getByRole('tab', { name: 'Guion gráfico' });
+    const board = this.page.getByRole('tab', { name: 'Escenas' });
     if ((await board.count()) > 0 && (await board.getAttribute('aria-selected')) !== 'true') {
       await board.click();
     }
@@ -266,8 +271,12 @@ export class Muninn {
     await this.page.getByLabel(preview).waitFor({ timeout: 900000 });
     await this.page.waitForTimeout(1200);
     const skipButton = this.page.getByRole('button', { name: skip, exact: true });
+    const touchUp = this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ });
     if ((await skipButton.count()) > 0) {
       await skipButton.click();
+      await this.page.waitForTimeout(400);
+    } else if ((await touchUp.count()) > 0) {
+      await touchUp.click();
       await this.page.waitForTimeout(400);
     }
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);

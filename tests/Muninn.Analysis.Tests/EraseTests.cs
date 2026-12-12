@@ -112,6 +112,38 @@ public sealed class EraseTests
     }
 
     [Fact]
+    public void AHoleLongerThanThePhotosShortSideIsFilledWhole()
+    {
+        // a person close to the camera in a vertical photo: 1000 x 2400 of a 2160 x 3840 picture
+        var (w, h) = (2160, 3840);
+        var data = new byte[w * h * 3];
+        Array.Fill(data, (byte)128);
+        var image = new RgbImage(w, h, data);
+        var mask = Square(w, h, 580, 720, 1579, 3119);
+        var result = EraseEngine.Fill(image, mask, new GreenInpainter(), new EraseSettings { MatchColour = false, MatchGrain = false, TransferTexture = false });
+        var untouched = 0;
+        for (var p = 0; p < mask.Length; p++)
+        {
+            if (mask[p] != 0 && result.Data[(p * 3) + 1] == 128)
+            {
+                untouched++;
+            }
+        }
+
+        Assert.Equal(0, untouched);
+    }
+
+    [Fact]
+    public void TilesCoverTheBoxAndFitInAWindow()
+    {
+        var tiles = EraseEngine.Tiles((10, 100, 2009, 5099), 3000, 1500);
+        Assert.True(tiles.Count > 1);
+        Assert.All(tiles, t => Assert.True(t.X1 - t.X0 + 1 <= 1500 && t.Y1 - t.Y0 + 1 <= 1500));
+        Assert.Equal(2000L * 5000, tiles.Sum(t => (long)(t.X1 - t.X0 + 1) * (t.Y1 - t.Y0 + 1)));
+        Assert.Single(EraseEngine.Tiles((0, 0, 99, 99), 3000, 1500));
+    }
+
+    [Fact]
     public void PasteBackTouchesOnlyTheMaskedPixels()
     {
         var image = Gradient(400, 300);
@@ -135,6 +167,21 @@ public sealed class EraseTests
     }
 
     [Fact]
+    public void RemovalsFromAProjectAreBounded()
+    {
+        var ok = new EraseOp { Id = "a", MaskWidth = 10, MaskHeight = 10, Mask = "5,3,92" };
+        Assert.True(ErasePolicy.IsUsable(ok));
+        Assert.False(ErasePolicy.IsUsable(ok with { MaskHeight = 0 }));
+        Assert.False(ErasePolicy.IsUsable(ok with { MaskWidth = 46000, MaskHeight = 46000 }));
+        Assert.Equal(ErasePolicy.MaxGrow, LamaEraser.GrowFor(ok with { Grow = 1e9 }, new byte[100]));
+        Assert.Equal(ErasePolicy.DefaultGrow, LamaEraser.GrowFor(ok with { Grow = double.NaN }, new byte[100]));
+
+        // a run of two thousand million pixels does not overflow
+        var grid = MaskOps.Decode("5,2147483647,3", 10, 10);
+        Assert.Equal(95, MaskOps.Count(grid));
+    }
+
+    [Fact]
     public void CacheKeyChangesWithMaskGrowAndOrder()
     {
         var a = new EraseOp { Id = "a", MaskWidth = 10, MaskHeight = 10, Mask = "5,3,92" };
@@ -144,6 +191,8 @@ public sealed class EraseTests
         Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { b }));
         Assert.NotEqual(ErasePolicy.Key(new[] { a, b }), ErasePolicy.Key(new[] { b, a }));
         Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { a with { Grow = 12 } }));
+        // «automatic» picks its own growth (3 to 6): the slider at 6 is another picture
+        Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { a with { Grow = ErasePolicy.DefaultGrow } }));
     }
 
     [Fact]

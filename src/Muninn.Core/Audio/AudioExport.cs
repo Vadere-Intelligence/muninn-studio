@@ -50,7 +50,7 @@ public static class AudioExport
         _ = Extension(format);
         Directory.CreateDirectory(workDir);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)) ?? ".");
-        var mix = Path.Combine(workDir, $"{film.Id}.export-mix.wav");
+        var mix = Path.Combine(workDir, $"{Muninn.Core.Pipeline.OutputFiles.SafeName(film.Id)}.export-mix.wav");
         try
         {
             // «Separar sonido»: the scenes that ask for it get their stems first (cached ones cost nothing)

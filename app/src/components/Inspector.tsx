@@ -50,7 +50,9 @@ import { markTheme, useThemes } from '@/lib/themes';
 import { fileUrl } from '@/lib/rpc';
 import { isMotionPhoto, setFilmMotionMode } from '@/lib/motion';
 import { applyDepth3d, depth3dAutoOn, depth3dCount } from '@/lib/depth3d';
-import { applyPairs, canvasAllowsPairs, companionClip, pairsOn } from '@/lib/pair';
+import { applyPairs, canvasAllowsPairs, closePortraitNeighbours, companionClip, PAIR_MAX_GAP_MINUTES, pairsOn } from '@/lib/pair';
+import { WorkingNote } from '@/components/WorkingNote';
+import { useEditBusy } from '@/lib/editBusy';
 import { StructureSetting } from '@/components/inspector/StructureSetting';
 import { structureOn } from '@/lib/structure';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
@@ -222,14 +224,11 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         )}
         {info && info.duration > MIN_BEST_MOMENTS_SOURCE && !isFrozen(first) ? <BestMoments key={first.id} session={session} clip={first} film={film} sourceDuration={info.duration} /> : null}
       </Section>
-      <VideoTools
-        session={session}
-        clip={first}
-        visible={visible}
-        sourceDuration={info?.duration ?? 0}
-        playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
-      />
-      <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
+      {/* «I can't hear my video» is the commonest question about a video scene: its sound comes right after what is shown of it */}
+      {first.hasAudio && !isFrozen(first) ? (
+        <VolumeRow key={first.id} value={first.volume ?? 1} mutedByMuninn={(first.why ?? []).some((w) => /no speech/i.test(w))} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} />
+      ) : null}
+      <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
       <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.videoFramingHint')}>
         <Segmented
           label={t('inspector.clip.videoFramingLabel')}
@@ -243,10 +242,15 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
-      <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
-      {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
+      <VideoTools
+        session={session}
+        clip={first}
+        visible={visible}
+        sourceDuration={info?.duration ?? 0}
+        playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
+      />
       <SoundSeparationSection key={`separate-${first.id}`} session={session} clip={first} />
-      <Depth3dSection key={`depth3d-${first.id}`} session={session} clip={first} />
+      <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
     </>
   ) : (
     <>
@@ -324,7 +328,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
 }
 
 /** Volume of one video scene: a slider (the old on/off switch could only mute). */
-function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) => void }): React.JSX.Element {
+function VolumeRow({ value, mutedByMuninn = false, onCommit }: { value: number; mutedByMuninn?: boolean; onCommit: (v: number) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
@@ -335,6 +339,7 @@ function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) =
         <Slider aria-label={t('inspector.clip.volume')} min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onCommit(v); } }} />
         <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(shown)}</span>
       </div>
+      {mutedByMuninn && shown === 0 ? <p className="text-xs text-muted-foreground" data-testid="video-muted-why">{t('inspector.clip.mutedNoSpeech')}</p> : null}
     </Section>
   );
 }
@@ -550,6 +555,8 @@ function SecondsLockSlider({ label, value, min, max, step, onDraft, onCommit }: 
 function PairSetting({ session }: { session: Session }): React.JSX.Element {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
+  /** Why the switch paired nothing (shown under it until it is switched again). */
+  const [none, setNone] = useState<string | null>(null);
   const film = session.project.films[0];
   const allowed = canvasAllowsPairs(session.project);
   const on = allowed && pairsOn(film);
@@ -559,15 +566,22 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
       return;
     }
     setBusy(true);
-    const tid = toast.loading(t('inspector.settings.pairsWorking'));
+    setNone(null);
     try {
       const base = session.current();
       const next = await applyPairs(base, enabled);
       session.adopt(next, base);
       const made = next.films[0]?.tracks.visual.filter((c) => c.pair).length ?? 0;
-      toast.success(enabled ? t('inspector.settings.pairsOnDone', { count: made }) : t('inspector.settings.pairsOffDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      if (enabled && made === 0) {
+        // the time and the shape can be checked here; when they are right, the photos did not look like the same moment
+        const reason = closePortraitNeighbours(base.films[0]) === 0 ? t('inspector.settings.pairsNoneClose', { minutes: PAIR_MAX_GAP_MINUTES }) : t('inspector.settings.pairsNoneAlike');
+        setNone(reason);
+        toast(t('inspector.settings.pairsNone'), { description: reason, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      } else {
+        toast.success(enabled ? t('inspector.settings.pairsOnDone', { count: made }) : t('inspector.settings.pairsOffDone'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
+      }
     } catch (e) {
-      toast.error(t('inspector.pair.failed'), { id: tid, description: friendlyError(e) });
+      toast.error(t('inspector.pair.failed'), { description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
@@ -580,7 +594,13 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
         </span>
         <Switch checked={on} disabled={!allowed || busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.pairsSwitch')} data-testid="pair-switch" />
       </label>
-      <p className="text-xs text-muted-foreground">{allowed ? (on ? t('inspector.settings.pairsHintOn', { count: pairs }) : t('inspector.settings.pairsHint')) : t('inspector.settings.pairsOnlyWide')}</p>
+      {busy ? <WorkingNote text={t('inspector.settings.pairsWorking')} /> : null}
+      <p className="text-xs text-muted-foreground">{allowed ? (on ? t('inspector.settings.pairsHintOn', { count: pairs, minutes: PAIR_MAX_GAP_MINUTES }) : t('inspector.settings.pairsHint', { minutes: PAIR_MAX_GAP_MINUTES })) : t('inspector.settings.pairsOnlyWide')}</p>
+      {on && pairs === 0 && none ? (
+        <p className="rounded-lg bg-raised/60 p-2.5 text-xs" data-testid="pairs-none">
+          {none}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -589,6 +609,8 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
 function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
+  /** The switch found no photo for 3D: say why and what to do, under it, until it is switched again. */
+  const [none, setNone] = useState(false);
   const film = session.project.films[0];
   const on = depth3dAutoOn(film);
   const hasDepth = useModelFeature('depth');
@@ -598,15 +620,20 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
       return;
     }
     setBusy(true);
-    const tid = toast.loading(t('inspector.settings.depth3dWorking'));
+    setNone(false);
     try {
       const base = session.current();
       const next = await applyDepth3d(base, enabled);
       session.adopt(next, base);
       const made = depth3dCount(next.films[0]).auto;
-      toast.success(enabled ? t('inspector.settings.depth3dOnDone', { count: made }) : t('inspector.settings.depth3dOffDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      if (enabled && made === 0 && hasDepth !== false) {
+        setNone(true);
+        toast(t('inspector.settings.depth3dNone'), { description: t('inspector.settings.depth3dNoneHint'), action: { label: t('common.undo'), onClick: session.undoAction() } });
+      } else {
+        toast.success(enabled ? t('inspector.settings.depth3dOnDone', { count: made }) : t('inspector.settings.depth3dOffDone'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
+      }
     } catch (e) {
-      toast.error(t('inspector.depth3d.failed'), { id: tid, description: friendlyError(e) });
+      toast.error(t('inspector.depth3d.failed'), { description: friendlyError(e) });
     } finally {
       setBusy(false);
     }
@@ -619,7 +646,13 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
         </span>
         <Switch checked={on} disabled={busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.depth3dSwitch')} data-testid="depth3d-auto-switch" />
       </label>
+      {busy ? <WorkingNote text={t('inspector.settings.depth3dWorking')} /> : null}
       <p className="text-xs text-muted-foreground">{on ? t('inspector.settings.depth3dHintOn', { count: count.auto }) : t('inspector.settings.depth3dHint')}</p>
+      {on && none && count.auto === 0 ? (
+        <p className="rounded-lg bg-raised/60 p-2.5 text-xs" data-testid="depth3d-none">
+          {t('inspector.settings.depth3dNone')} {t('inspector.settings.depth3dNoneHint')}
+        </p>
+      ) : null}
       {hasDepth === false ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.noModel')}</p> : null}
     </div>
   );
@@ -638,6 +671,9 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
   const themes = useThemes();
   const theme = themes.find((th) => th.id === film.theme) ?? null;
   const [confirmVary, setConfirmVary] = useState(false);
+  // a new style or pace re-cuts the whole film (several seconds): said under the control that was touched
+  const styleWork = useEditBusy(session.saveState);
+  const paceWork = useEditBusy(session.saveState);
   const retime = (change: Partial<typeof timing>): void => {
     const next = { ...timing, ...change };
     edit((p) => setTiming(p, next), { kind: 'retime', timing: next });
@@ -662,7 +698,16 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         {themes.length > 0 ? (
           <SummaryFold title={t('inspector.settings.style')} summary={theme ? dataLabel('theme', theme.id, theme.name) : t('inspector.clip.modeAuto')}>
             <Section title={t('inspector.settings.styleOfFilm')} hint={theme ? dataLabel('themeBlurb', theme.id, theme.blurb) : t('inspector.settings.styleHint')}>
-              <ThemePicker compact themes={themes} value={film.theme ?? null} onChange={(id) => edit((p) => markTheme(p, id), { kind: 'update', options: { theme: id ?? 'none' } })} />
+              <ThemePicker
+                compact
+                themes={themes}
+                value={film.theme ?? null}
+                onChange={(id) => {
+                  styleWork.start();
+                  edit((p) => markTheme(p, id), { kind: 'update', options: { theme: id ?? 'none' } });
+                }}
+              />
+              {styleWork.busy ? <WorkingNote text={t('inspector.settings.styleWorking')} /> : null}
             </Section>
           </SummaryFold>
         ) : null}
@@ -672,13 +717,17 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
               label={t('inspector.settings.pace')}
               className="w-full [&>button]:flex-1"
               value={style}
-              onChange={(v) => edit((p) => ({ ...p, style: v }), { kind: 'update', options: { style: v } })}
+              onChange={(v) => {
+                paceWork.start();
+                edit((p) => ({ ...p, style: v }), { kind: 'update', options: { style: v } });
+              }}
               options={[
                 { value: 'soft', label: paceLabel('soft') },
                 { value: 'travel', label: paceLabel('travel') },
                 { value: 'energetic', label: paceLabel('energetic') },
               ]}
             />
+            {paceWork.busy ? <WorkingNote text={t('inspector.settings.paceWorking')} /> : null}
           </Section>
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.format')} summary={canvasOf(project.output)} testId="fold-canvas">

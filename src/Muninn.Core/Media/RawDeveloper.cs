@@ -90,7 +90,7 @@ public static class RawDeveloper
                 throw new InvalidDataException(Loc.T("core.raw.failed", ("name", info.Name)));
             }
 
-            File.Move(partial, output, overwrite: true);
+            Muninn.Core.Processing.CacheFile.Commit(partial, output);
             return output;
         }
     }

@@ -9,6 +9,10 @@
     <InternalsVisibleTo Include="Muninn.Analysis.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The tiny graph that checks CUDA works (tools/export-models/make_cuda_probe.py): no downloaded model needed. -->
+    <EmbeddedResource Include="Runtime\cuda-probe.onnx" LogicalName="Muninn.Analysis.Runtime.cuda-probe.onnx" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

@@ -102,10 +102,18 @@ public static class TimingCutter
     /// <summary>Shortest slot that is ever produced, seconds.</summary>
     public const double MinSlot = 0.5;
 
+    /// <summary>Shortest share of its wanted length a flexible item is squeezed to.</summary>
+    private const double MinFlexScale = 0.2;
+
     /// <summary>
     /// Returns the end time of every item; the first item starts at <paramref name="lead"/> and the last one ends at <paramref name="total"/>.
     /// <paramref name="scale"/> is the factor applied to the flexible items.
     /// </summary>
+    /// <remarks>
+    /// When the hand-set and rigid lengths do not leave the flexible items even their shortest share, nothing is squeezed further: every locked item keeps its
+    /// exact length, every flexible one gets its shortest share (never under <see cref="MinSlot"/>) and the last item ends after <paramref name="total"/>
+    /// (the film runs past its music).
+    /// </remarks>
     public static double[] Cut(IReadOnlyList<CutItem> items, double lead, double total, BeatGrid grid, bool snap, out double scale)
     {
         var count = items.Count;
@@ -122,13 +130,23 @@ public static class TimingCutter
         var available = total - lead;
         var rigidScale = 1.0;
         var flexScale = 1.0;
+
+        // What the items need at the least: locked and rigid ones their own length, flexible ones their shortest share.
+        var flexFloor = items.Where(i => i.Kind == CutKind.Flexible).Sum(i => Math.Max(MinSlot, MinFlexScale * i.Desired));
+        var overfull = locked + rigid + flexFloor > available + 1e-6;
+        if (overfull)
+        {
+            available = locked + rigid + flexFloor;
+            total = lead + available;
+        }
+
         if (flexible > 0)
         {
-            flexScale = Math.Max(0.2, (available - locked - rigid) / flexible);
+            flexScale = Math.Max(MinFlexScale, (available - locked - rigid) / flexible);
         }
         else if (rigid > 0)
         {
-            rigidScale = Math.Max(0.2, (available - locked) / rigid);
+            rigidScale = Math.Max(MinFlexScale, (available - locked) / rigid);
         }
 
         double Wanted(CutItem item)
@@ -137,7 +155,7 @@ public static class TimingCutter
             {
                 CutKind.Locked => item.Desired,
                 CutKind.Rigid => item.Desired * rigidScale,
-                _ => item.Desired * flexScale,
+                _ => overfull ? Math.Max(MinSlot, MinFlexScale * item.Desired) : item.Desired * flexScale,
             };
         }
 

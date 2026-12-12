@@ -38,6 +38,11 @@ public sealed partial class AppMethods
             throw RpcException.Say(-32602, "server.clean.chooseFile");
         }
 
+        if (p.Options.StabilizeLevel != Muninn.Core.Model.StabilizeLevel.Off && !Muninn.Core.Processing.FfmpegCapabilities.CanStabilize)
+        {
+            throw RpcException.Say(-32602, "core.clean.noStabilize");
+        }
+
         var progress = new DirectProgress<(string Stage, double Fraction)>(x => ctx.Notify("progress", new { requestId = ctx.Id, task = "clean", stage = x.Stage, done = (int)Math.Round(x.Fraction * 1000), total = 1000 }));
         string output;
         try

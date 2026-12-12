@@ -44,14 +44,14 @@ function groups(t: ReturnType<typeof useT>['t']): { title: string; items: AddIte
 }
 
 /** "Añadir" in the editor's header: the one place to add anything to the film, each entry with one line of explanation. */
-export function AddMenu({ active, onPick, compact = false }: { active: AddKind | null; onPick: (kind: AddKind) => void; compact?: boolean }): React.JSX.Element {
+export function AddMenu({ active, onPick, compact = false, tight = false }: { active: AddKind | null; onPick: (kind: AddKind) => void; compact?: boolean; tight?: boolean }): React.JSX.Element {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tip label={t('overlay.add.tooltip')}>
         <PopoverTrigger asChild>
-          <Button variant="outline" size={compact ? 'icon' : 'default'} aria-label={t('overlay.add.button')} aria-haspopup="menu" aria-expanded={open} className={cn(active && 'border-accent text-accent-text')}>
+          <Button variant="outline" size={compact ? 'icon' : 'default'} aria-label={t('overlay.add.button')} aria-haspopup="menu" aria-expanded={open} className={cn(tight && !compact && 'px-3', active && 'border-accent text-accent-text')}>
             <Plus /> {compact ? null : t('overlay.add.button')}
           </Button>
         </PopoverTrigger>

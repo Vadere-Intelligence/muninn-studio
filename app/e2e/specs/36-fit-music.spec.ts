@@ -67,7 +67,7 @@ test.describe('fit to the music', () => {
     await page.getByText('Línea de tiempo', { exact: true }).click();
     await page.waitForTimeout(600);
     await m.shot('timeline-view-button', info);
-    await page.getByText('Guion gráfico', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Escenas' }).click();
     await page.waitForTimeout(400);
 
     await page.getByTestId('fit-music-button').click();
@@ -87,7 +87,7 @@ test.describe('fit to the music', () => {
     const ratios = after.visible.map((v, i) => v / before.visible[i]).filter((_, i) => i !== video);
     expect(Math.max(...ratios) - Math.min(...ratios), 'every photo grew by the same factor').toBeLessThan(0.08);
     expect(Math.min(...ratios), 'the music was longer, so the photos grew').toBeGreaterThan(1.05);
-    await expect(panel(m).getByTestId('fit-music-status')).toContainText('Duran lo mismo');
+    await expect(panel(m).getByTestId('fit-music-status')).toContainText('Ya duran lo mismo');
     await m.shot('fitted', info);
     expect(m.project().films[0].timing.fitToMusic ?? false, 'the button alone does not turn the mode on').toBe(false);
 
@@ -154,7 +154,9 @@ test.describe('fit to the music', () => {
     const { file } = writeFilm(m, 'fit-dos', 40, [14]);
     await m.openProject(file);
     await page.getByTestId('fit-music-button').click();
-    await panel(m).getByTestId('fit-music-apply').click();
+    // the song is cut to 14 s: the panel offers the whole song first, and the music as it sounds now below
+    await expect(panel(m).getByTestId('fit-music-status')).toContainText('se cortan');
+    await panel(m).getByTestId('fit-music-apply-current').click();
     await m.settle();
     const crowded = numbers(m);
     expect(crowded.total, 'it gets as close as the limits allow, never under 1 s a photo').toBeGreaterThan(crowded.music);
@@ -182,7 +184,7 @@ test.describe('fit to the music', () => {
     const { file } = writeFilm(m, 'fit-tres', 1, [4]);
     await m.openProject(file);
     await page.getByTestId('fit-music-button').click();
-    await panel(m).getByTestId('fit-music-apply').click();
+    await panel(m).getByTestId('fit-music-apply-current').click();
     await m.settle();
     const short = numbers(m);
     const video = short.kinds.indexOf('video');

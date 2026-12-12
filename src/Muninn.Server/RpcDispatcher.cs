@@ -79,14 +79,73 @@ public sealed class RpcContext
             throw new RpcException(-32602, "Missing params.");
         }
 
+        T value;
         try
         {
-            return Params.Deserialize<T>(RpcJson.Options) ?? throw new RpcException(-32602, "Empty params.");
+            value = Params.Deserialize<T>(RpcJson.Options) ?? throw new RpcException(-32602, "Empty params.");
         }
         catch (JsonException ex)
         {
             throw new RpcException(-32602, "Invalid params: " + ex.Message);
         }
+
+        if (RequiredParams.FirstMissing(value) is { } missing)
+        {
+            // an answer the client can act on, not a NullReferenceException deep in the handler with a stack trace in the log
+            throw new RpcException(-32602, $"Invalid params: '{JsonNamingPolicy.CamelCase.ConvertName(missing)}' is required.");
+        }
+
+        return value;
+    }
+}
+
+/// <summary>
+/// The members of a params record that a client must send: constructor parameters with no default whose type cannot be null (a positional
+/// record leaves an absent list or string null, whatever its declared type says).
+/// </summary>
+internal static class RequiredParams
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (string Name, System.Reflection.PropertyInfo Property)[]> Cache = new();
+
+    /// <summary>The name of the first required member that is null, or null when every one is there.</summary>
+    public static string? FirstMissing(object value)
+    {
+        foreach (var (name, property) in Cache.GetOrAdd(value.GetType(), Find))
+        {
+            if (property.GetValue(value) is null)
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Name, System.Reflection.PropertyInfo Property)[] Find(Type type)
+    {
+        var constructor = type.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();
+        if (constructor is null || type.IsValueType)
+        {
+            return Array.Empty<(string, System.Reflection.PropertyInfo)>();
+        }
+
+        var nullability = new System.Reflection.NullabilityInfoContext();
+        var list = new List<(string, System.Reflection.PropertyInfo)>();
+        foreach (var parameter in constructor.GetParameters())
+        {
+            if (parameter.HasDefaultValue || parameter.ParameterType.IsValueType || parameter.Name is null)
+            {
+                continue;
+            }
+
+            var property = type.GetProperty(parameter.Name);
+            if (property is not null && nullability.Create(parameter).WriteState == System.Reflection.NullabilityState.NotNull)
+            {
+                list.Add((parameter.Name, property));
+            }
+        }
+
+        return list.ToArray();
     }
 }
 

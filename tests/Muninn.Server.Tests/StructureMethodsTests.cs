@@ -80,4 +80,22 @@ public sealed class StructureMethodsTests : IDisposable
         var off = Back(await Call("structure.apply", new JsonObject { ["project"] = back, ["enabled"] = false }));
         Assert.False(off.Films[0].FollowSongStructure);
     }
+
+    [Theory]
+    [InlineData("fitted")]
+    [InlineData("fixed")]
+    public async Task Turning_it_on_is_refused_with_a_reason_when_the_film_keeps_its_own_lengths(string mode)
+    {
+        // The setting used to come back on while a fitted or fixed film ignored it, so the app showed it as working.
+        var project = Film();
+        var timing = mode == "fitted" ? new Timing { FitToMusic = true } : new Timing { PhotoSeconds = TimeSetting.Parse("3") };
+        project = project with { Films = project.Films.Select(f => f with { Timing = timing }).ToList() };
+
+        var node = JsonNode.Parse(JsonSerializer.Serialize(project, RpcJson.Options))!;
+        var reply = await Call("structure.apply", new JsonObject { ["project"] = node, ["enabled"] = true });
+
+        Assert.Equal(-32602, reply["error"]!["code"]!.GetValue<int>());
+        var key = mode == "fitted" ? "server.structure.fitted" : "server.structure.fixedTime";
+        Assert.Equal(Muninn.Core.Localization.Loc.T(key), reply["error"]!["message"]!.GetValue<string>());
+    }
 }
