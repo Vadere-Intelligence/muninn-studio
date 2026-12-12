@@ -1,6 +1,6 @@
 import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
 import { ensureTextFonts, ensureFontsFor } from './fonts.js';
-import { drawTexts, textLayerKey } from './text.js';
+import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
 import { drawMapInset } from './map/miniMap.js';
@@ -1794,10 +1794,10 @@ export class FrameRenderer {
     ctx.fillStyle = band;
     ctx.fillRect(0, bandTop, this.width, this.height - bandTop);
     let size = Math.round(layout.ref * 0.075);
-    ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+    ctx.font = `600 ${size}px ${FALLBACK_FONTS}`;
     while (ctx.measureText(text).width > this.width * layout.maxTextWidth && size > 12) {
       size -= 2;
-      ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+      ctx.font = `600 ${size}px ${FALLBACK_FONTS}`;
     }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1828,7 +1828,7 @@ export class FrameRenderer {
       throw new Error('2D canvas not available');
     }
     ctx.clearRect(0, 0, w, h);
-    const fallback = '"Noto Sans", "DejaVu Sans", sans-serif';
+    const fallback = FALLBACK_FONTS;
     const maxWidth = w * 0.78; // inside the 90 % title-safe width with a margin
     const maxLines = 2;
     ctx.textAlign = 'center';

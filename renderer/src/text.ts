@@ -14,7 +14,11 @@ export interface Rect {
 export type Ctx2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
 
-export const FALLBACK_FONTS = '"Noto Sans", "DejaVu Sans", sans-serif';
+/**
+ * Fonts for the letters a chosen font lacks. Plus Jakarta Sans comes first: it is bundled (Latin, Latin Extended, Vietnamese), so a missing letter looks the same on every
+ * computer; the system fonts after it only draw what no bundled font has.
+ */
+export const FALLBACK_FONTS = '"Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif';
 
 /**
  * Title-safe rectangle (pixels). Tall phone frames (9:16) keep the lowest part free for the phone's own controls; the squarer canvases

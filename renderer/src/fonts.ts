@@ -40,7 +40,9 @@ async function load(spec: string, sample: string): Promise<void> {
   loaded.add(spec);
 }
 
-const SAMPLE = 'Áéíóúñ¿¡ 0123456789 –·';
+// One letter of every subset a family can have (Latin, Latin Extended, Vietnamese): `document.fonts.load` only fetches the files whose unicode-range the sample touches,
+// and a file that is still loading when a texture is drawn leaves that letter in a fallback font for as long as the texture is cached.
+const SAMPLE = 'Áéíóúñ¿¡ 0123456789 –· ŁČİșő ạ';
 
 /** Waits until the text fonts are ready, so the first title is not drawn in a fallback font. Never fails: without a font the fallbacks of the font stack are used. */
 export function ensureTextFonts(families: string[] = [TEXT_FONT]): Promise<void> {
