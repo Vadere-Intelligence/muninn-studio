@@ -6,12 +6,10 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { TRANSITION_FAMILIES, transitionLabel } from '@/lib/edit';
 import { t, useT } from '@/lib/i18n';
-import { LanguageSelect } from '@/components/LanguageSelect';
 import { prefState, togglePref, useTransitionPrefs, type PrefState } from '@/lib/transitionPrefs';
 import type { MotionMode, Style, TimeSetting } from '@/lib/types';
-import { X } from 'lucide-react';
-import { ModelsSection } from '@/components/ModelsPanel';
-import { LICENCE_URL, NOTICES_URL } from '@/lib/about';
+import { Settings as SettingsIcon, X } from 'lucide-react';
+import { openAppSettings } from '@/lib/appSettings';
 
 export interface Settings {
   style: Style;
@@ -127,47 +125,12 @@ export function TransitionPrefsSection(): React.JSX.Element {
   );
 }
 
-/** Version, licence and the link to the third-party notices. */
-function AboutSection(): React.JSX.Element {
-  const { t } = useT();
-  const [version, setVersion] = React.useState('');
-  React.useEffect(() => {
-    let alive = true;
-    void window.muninn.appInfo().then((info) => alive && setVersion(info.version)).catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-  // The copy shipped with the app first (it matches this build); the repository's web copy when there is none.
-  const open = async (name: 'LICENSE' | 'THIRD_PARTY_NOTICES.md', url: string): Promise<void> => {
-    const opened = await window.muninn.openLegal(name).catch(() => false);
-    if (!opened) {
-      window.muninn.openExternal(url);
-    }
-  };
-  const link = (name: 'LICENSE' | 'THIRD_PARTY_NOTICES.md', url: string, label: string): React.JSX.Element => (
-    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void open(name, url)}>
-      {label}
-    </button>
-  );
-  return (
-    <div className="space-y-1 border-t border-border pt-4 text-xs text-muted-foreground" data-testid="about">
-      <div className="text-sm font-medium text-foreground">{t('settings.about.title')}</div>
-      <p>{t('settings.about.version', { version: version || '1.0.0' })}</p>
-      <p>{t('settings.about.licence')}</p>
-      <p className="flex flex-wrap gap-x-3">
-        {link('LICENSE', LICENCE_URL, t('settings.about.licenceLink'))}
-        {link('THIRD_PARTY_NOTICES.md', NOTICES_URL, t('settings.about.noticesLink'))}
-      </p>
-    </div>
-  );
-}
-
 export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
   const { t } = useT();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-5">
+      <h2 className="font-display text-lg font-semibold tracking-tight">{t('settings.film.title')}</h2>
       <div className="space-y-2">
         <div className="text-sm font-medium">{t('settings.pace.title')}</div>
         <div className={themeName ? 'pointer-events-none opacity-45' : undefined} aria-disabled={themeName ? true : undefined}>
@@ -203,20 +166,17 @@ export function SettingsPanel({ value, onChange, themeName }: { value: Settings;
           options={[
             { value: 'still', label: t('settings.motion.still') },
             { value: 'motion', label: t('inspector.motion.motion') },
-            { value: 'motion-still', label: t('inspector.motion.motionStill') },
+            { value: 'motion-still', label: t('settings.motion.both') },
           ]}
         />
         <p className="text-xs text-muted-foreground">{t('settings.motion.hint')}</p>
       </div>
-      <div className="space-y-2">
-        <div className="text-sm font-medium">{t('settings.language.label')}</div>
-        <LanguageSelect />
+      <div className="border-t border-border pt-4">
+        <Button variant="ghost" className="-ml-2" onClick={() => openAppSettings()}>
+          <SettingsIcon /> {t('settings.app.more')}
+        </Button>
+        <p className="text-xs text-muted-foreground">{t('settings.app.moreHint')}</p>
       </div>
-      <div className="space-y-2 border-t border-border pt-4">
-        <div className="text-sm font-medium">{t('models.title')}</div>
-        <ModelsSection />
-      </div>
-      <AboutSection />
     </div>
   );
 }

@@ -1,5 +1,7 @@
-import { Download, FolderOpen, X } from 'lucide-react';
+import { Check, Download, FolderOpen, Trash2, X } from 'lucide-react';
 import * as React from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { bytesToDownload, missingFreeIds, useModels, type ModelsController, type PackView } from '@/lib/models';
@@ -7,25 +9,45 @@ import { useT } from '@/lib/i18n';
 import { MODELS_DOC_URL, packBytes } from '@shared/models';
 import { cn } from '@/lib/utils';
 
-/** The one line that says how far a download is, read out politely by screen readers. */
+/** The extras in three groups, by what they are for. A pack the list does not name goes to the last group. */
+const GROUPS: { id: 'film' | 'photos' | 'search'; packs: string[] }[] = [
+  { id: 'film', packs: ['photos', 'beats', 'speech', 'faces', 'slow-motion'] },
+  { id: 'photos', packs: ['erase', 'erase-select', 'erase-hq', 'restore', 'colorize', 'upscale', 'style', 'depth'] },
+  { id: 'search', packs: ['search', 'captions', 'sound-separation'] },
+];
+
+function groupsOf(views: PackView[]): { id: string; views: PackView[] }[] {
+  const named = new Set(GROUPS.flatMap((g) => g.packs));
+  return GROUPS.map((g, i) => ({
+    id: g.id,
+    views: [...g.packs.map((id) => views.find((v) => v.pack.id === id)).filter((v): v is PackView => v !== undefined), ...(i === GROUPS.length - 1 ? views.filter((v) => !named.has(v.pack.id)) : [])],
+  })).filter((g) => g.views.length > 0);
+}
+
+/** The bar and the figures of the download running now. */
 function ProgressLine({ models }: { models: ModelsController }): React.JSX.Element | null {
   const { t, f } = useT();
-  if (models.active.length === 0) {
-    return models.message ? (
-      <p className={cn('text-xs', models.message.failed ? 'text-destructive' : 'text-muted-foreground')} role={models.message.failed ? 'alert' : 'status'}>
-        {models.message.text}
-      </p>
-    ) : null;
-  }
   const p = models.progress;
   const fraction = p && p.overallTotal > 0 ? p.overallDone / p.overallTotal : 0;
   return (
     <div className="space-y-1.5">
       <Progress value={fraction} label={t('models.progress')} />
-      <p className="text-xs text-muted-foreground" aria-live="polite">
+      <p className="text-xs text-muted-foreground tabular" aria-live="polite">
         {p ? `${t('models.overall', { done: f.bytes(p.overallDone), total: f.bytes(p.overallTotal) })} · ${f.percent(fraction)}` : t('models.state.queued')}
       </p>
     </div>
+  );
+}
+
+/** What the last download left to say: only a failure or a stop (a finished pack shows its tick). */
+function Message({ models }: { models: ModelsController & { doneText: string } }): React.JSX.Element | null {
+  if (models.active.length > 0 || !models.message || models.message.text === '' || (!models.message.failed && models.message.text === models.doneText)) {
+    return null;
+  }
+  return (
+    <p className={cn('text-xs', models.message.failed ? 'text-destructive' : 'text-muted-foreground')} role={models.message.failed ? 'alert' : 'status'}>
+      {models.message.text}
+    </p>
   );
 }
 
@@ -38,93 +60,138 @@ function CancelButton({ models }: { models: ModelsController }): React.JSX.Eleme
   );
 }
 
-function stateText(view: PackView, models: ModelsController, t: ReturnType<typeof useT>['t'], percent: (v: number) => string): string {
-  const { pack } = view;
-  if (models.active.includes(pack.id)) {
-    const p = models.progress;
-    return p?.packId === pack.id && p.packTotal > 0 ? t('models.state.downloading', { percent: percent(p.packDone / p.packTotal) }) : t('models.state.queued');
-  }
-  if (pack.download === 'none' && view.status !== 'installed') {
-    return t('models.state.notAvailable');
-  }
-  return t(`models.state.${view.status}`);
-}
-
-function PackRow({ view, models }: { view: PackView; models: ModelsController }): React.JSX.Element {
+function PackRow({ view, models, onRemove }: { view: PackView; models: ModelsController & { doneText: string }; onRemove: (id: string, name: string) => void }): React.JSX.Element {
   const { t, f } = useT();
   const { pack } = view;
   const busy = models.active.length > 0;
   const own = models.active.includes(pack.id);
   const left = Math.max(0, packBytes(pack) - view.bytesOnDisk);
   const needs = (pack.requires ?? []).filter((id) => models.views.find((v) => v.pack.id === id)?.status !== 'installed').map((id) => t(`models.pack.${id}.name` as 'models.pack.faces.name'));
-  const downloadable = pack.download !== 'none' && view.status !== 'installed';
+  const installed = view.status === 'installed';
+  const downloadable = pack.download !== 'none' && !installed;
   const name = t(`models.pack.${pack.id}.name` as 'models.pack.faces.name');
+  const state = own ? (models.progress?.packId === pack.id && models.progress.packTotal > 0 ? t('models.state.downloading', { percent: f.percent(models.progress.packDone / models.progress.packTotal) }) : t('models.state.queued')) : installed ? t('models.state.installed') : view.status === 'partial' ? t('models.state.partial') : pack.download === 'none' ? t('models.state.notAvailable') : null;
   return (
-    <li className="space-y-1.5 py-3" data-testid={`model-pack-${pack.id}`}>
+    <li className="space-y-2 py-3" data-testid={`model-pack-${pack.id}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm font-medium">{name}</div>
+          <div className="flex items-center gap-2 text-sm font-medium">
+            {installed ? <Check className="size-4 shrink-0 text-accent-text" aria-hidden /> : null}
+            {name}
+          </div>
           <p className="text-xs text-muted-foreground">{t(`models.pack.${pack.id}.enables` as 'models.pack.faces.enables')}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground tabular">{[f.bytes(packBytes(pack)), state, pack.download === 'separate' && !installed ? t('models.separate') : null].filter(Boolean).join(' · ')}</p>
+          {downloadable && needs.length > 0 ? <p className="text-xs text-muted-foreground">{t('models.needs', { names: f.list(needs) })}</p> : null}
         </div>
-        <span className={cn('shrink-0 text-xs', view.status === 'installed' ? 'text-accent-text' : 'text-muted-foreground')}>{stateText(view, models, t, (v) => f.percent(v))}</span>
+        {installed ? (
+          <Button variant="ghost" className="shrink-0" disabled={busy} aria-label={t('models.removeLabel', { name })} onClick={() => onRemove(pack.id, name)}>
+            <Trash2 /> {t('models.remove')}
+          </Button>
+        ) : downloadable && !own ? (
+          <Button variant="secondary" className="shrink-0" disabled={busy} aria-label={`${name}: ${view.status === 'partial' ? t('models.resume', { size: f.bytes(left) }) : t('models.download', { size: f.bytes(left) })}`} onClick={() => void models.start([pack.id])}>
+            <Download /> {view.status === 'partial' ? t('models.resume', { size: f.bytes(left) }) : t('models.download', { size: f.bytes(left) })}
+          </Button>
+        ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {[f.bytes(packBytes(pack)), t('models.licence', { licence: pack.licence }), pack.download === 'separate' ? t('models.separate') : null].filter(Boolean).join(' · ')}
-      </p>
-      {downloadable && needs.length > 0 ? <p className="text-xs text-muted-foreground">{t('models.needs', { names: f.list(needs) })}</p> : null}
-      {pack.download === 'none' && view.status !== 'installed' ? <p className="text-xs text-muted-foreground">{t('models.notAvailable.why')}</p> : null}
-      {downloadable && !own ? (
-        <Button variant="secondary" className="h-9" disabled={busy} aria-label={`${name}: ${view.status === 'partial' ? t('models.resume', { size: f.bytes(left) }) : t('models.download', { size: f.bytes(left) })}`} onClick={() => void models.start([pack.id])}>
-          <Download /> {view.status === 'partial' ? t('models.resume', { size: f.bytes(left) }) : t('models.download', { size: f.bytes(left) })}
-        </Button>
-      ) : null}
+      {own ? <ProgressLine models={models} /> : null}
     </li>
   );
 }
 
-/** The full list of model packs, for Settings. */
+/** The extras (packs of AI models) for «Ajustes de Muninn»: what each one adds, its size, download and remove, and where they are kept. */
 export function ModelsSection(): React.JSX.Element {
   const { t, f } = useT();
   const models = useModels();
   const free = missingFreeIds(models.views);
   const busy = models.active.length > 0;
+  const [freeBytes, setFreeBytes] = useState<number | null>(null);
+  const readFree = useCallback(() => {
+    void window.muninn.models
+      .freeSpace()
+      .then(setFreeBytes)
+      .catch(() => setFreeBytes(null));
+  }, []);
+  useEffect(() => {
+    if (!busy) {
+      readFree();
+    }
+  }, [busy, models.snapshot, readFree]);
+  const installedBytes = models.views.filter((v) => v.status === 'installed').reduce((n, v) => n + packBytes(v.pack), 0);
   const choose = async (): Promise<void> => {
     if (await window.muninn.pickModelsFolder()) {
       await models.refresh();
     }
   };
+  const remove = async (id: string, name: string): Promise<void> => {
+    const r = await window.muninn.models.remove(id).catch(() => ({ ok: false, freed: 0, code: 'write' as const }));
+    await models.refresh();
+    readFree();
+    if (r.ok) {
+      toast.success(t('models.removed', { name }), { description: t('models.removedFreed', { size: f.bytes(r.freed) }) });
+    } else {
+      toast.error(t('models.removeFailed', { name }), { description: r.code === 'busy' ? t('models.error.busy') : undefined });
+    }
+  };
+  const dir = models.snapshot?.dir ?? '';
+  const folderName = dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
+  const withDone = { ...models, doneText: t('models.done') };
   return (
-    <div className="space-y-3" data-testid="models-section">
-      <p className="text-xs text-muted-foreground">{t('models.intro')}</p>
-      {models.snapshot ? <p className="break-all text-xs text-muted-foreground select-text">{t('models.folder', { dir: models.snapshot.dir })}</p> : null}
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-4" data-testid="models-section">
+      <div className="space-y-1">
+        <p className="text-sm">{t('models.intro')}</p>
+        <p className="text-xs text-muted-foreground tabular" data-testid="models-space">
+          {[installedBytes > 0 ? t('models.installedSize', { size: f.bytes(installedBytes) }) : t('models.noneInstalled'), freeBytes !== null ? t('models.freeSize', { size: f.bytes(freeBytes) }) : null].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         {busy ? (
           <CancelButton models={models} />
-        ) : (
-          <>
-            <Button variant="primary" disabled={free.length === 0} onClick={() => void models.start(free)}>
-              <Download /> {free.length > 0 ? t('models.downloadAllSize', { size: f.bytes(bytesToDownload(free, models.views)) }) : t('models.downloadAll')}
-            </Button>
-            <Button variant="secondary" onClick={() => void choose()}>
-              <FolderOpen /> {t('models.chooseFolder')}
-            </Button>
-          </>
-        )}
+        ) : free.length > 0 ? (
+          <Button variant="primary" onClick={() => void models.start(free)}>
+            <Download /> {t('models.downloadAllSize', { size: f.bytes(bytesToDownload(free, models.views)) })}
+          </Button>
+        ) : models.snapshot ? (
+          <p className="flex h-10 items-center gap-2 text-sm text-accent-text">
+            <Check className="size-4" aria-hidden /> {t('models.allInstalled')}
+          </p>
+        ) : null}
       </div>
-      <ProgressLine models={models} />
-      <ul className="divide-y divide-border" aria-label={t('models.title')}>
-        {models.views.map((view) => (
-          <PackRow key={view.pack.id} view={view} models={models} />
-        ))}
-      </ul>
-      <button type="button" className="text-xs underline underline-offset-2 text-muted-foreground hover:text-foreground" onClick={() => window.muninn.openExternal(MODELS_DOC_URL)}>
-        {t('models.moreInfo')}
-      </button>
+      <Message models={withDone} />
+      {groupsOf(models.views).map((g) => (
+        <section key={g.id} aria-labelledby={`models-group-${g.id}`}>
+          <h3 id={`models-group-${g.id}`} className="border-b border-border pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t(`models.group.${g.id}` as 'models.group.film')}
+          </h3>
+          <ul className="divide-y divide-border">
+            {g.views.map((view) => (
+              <PackRow key={view.pack.id} view={view} models={withDone} onRemove={(id, name) => void remove(id, name)} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      <div className="space-y-2 border-t border-border pt-4">
+        <p className="text-sm">{t('models.folderPlain', { name: folderName })}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={!dir} onClick={() => void window.muninn.openPath(dir)}>
+            <FolderOpen /> {t('models.openFolder')}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void choose()}>
+            {t('models.changeFolder')}
+          </Button>
+        </div>
+        <details className="text-xs text-muted-foreground">
+          <summary className="flex h-8 cursor-pointer items-center">{t('models.details')}</summary>
+          <p className="break-all select-text">{t('models.folder', { dir })}</p>
+          <button type="button" className="mt-1 underline underline-offset-2 hover:text-foreground" onClick={() => window.muninn.openExternal(MODELS_DOC_URL)}>
+            {t('models.moreInfo')}
+          </button>
+        </details>
+      </div>
     </div>
   );
 }
 
-/** The short card on the first-run check: one button for everything that can be downloaded, and the way to pick a folder. */
+/** The short card on the first-run check: one button for every extra that can be downloaded, and the way to point at a folder that has them. */
 export function ModelsPrompt({ onChanged }: { onChanged: () => void }): React.JSX.Element | null {
   const { t, f } = useT();
   const models = useModels(onChanged);
@@ -157,12 +224,11 @@ export function ModelsPrompt({ onChanged }: { onChanged: () => void }): React.JS
         ) : null}
         {!busy ? (
           <Button variant="secondary" onClick={() => void choose()}>
-            <FolderOpen /> {t('start.check.chooseModels')}
+            <FolderOpen /> {t('models.check.haveThem')}
           </Button>
         ) : null}
       </div>
-      <ProgressLine models={models} />
+      {busy ? <ProgressLine models={models} /> : <Message models={{ ...models, doneText: '' }} />}
     </section>
   );
 }
-

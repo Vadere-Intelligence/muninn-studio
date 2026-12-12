@@ -1,10 +1,12 @@
-import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, Loader2, RefreshCw } from 'lucide-react';
+import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, ClipboardCopy, Download, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import * as React from 'react';
 import { Collapsible } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ModelsPrompt } from '@/components/ModelsPanel';
-import { missingSentence, plainLabel, readyLine, shouldShow, sortItems, summary, type CheckItem, type CheckReply } from '@/lib/check';
+import { missingSentence, packOf, plainDetail, plainLabel, readyLine, shouldShow, sortItems, summary, technicalReport, type CheckItem, type CheckReply } from '@/lib/check';
+import { bytesToDownload, useModels, type ModelsController } from '@/lib/models';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
@@ -131,11 +133,19 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
               <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
             </Collapsible.Trigger>
             <Collapsible.Content className="min-h-0 overflow-y-auto pt-2">
-              <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label={t('start.check.itemsList')}>
-                {sortItems(reply.items).map((item) => (
-                  <Row key={item.id} item={item} />
-                ))}
-              </ul>
+              <ItemList reply={reply} onChanged={() => void refreshItems()} />
+              <Button
+                variant="ghost"
+                className="mt-2"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(technicalReport(reply))
+                    .then(() => toast.success(t('start.check.reportCopied')))
+                    .catch(() => toast.error(t('start.check.reportFailed')))
+                }
+              >
+                <ClipboardCopy /> {t('start.check.copyReport')}
+              </Button>
             </Collapsible.Content>
           </Collapsible.Root>
         ) : null}
@@ -153,21 +163,46 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
   );
 }
 
-function Row({ item }: { item: CheckItem }): React.JSX.Element {
+function ItemList({ reply, onChanged }: { reply: CheckReply; onChanged: () => void }): React.JSX.Element {
   const { t } = useT();
+  const models = useModels(onChanged);
   return (
-    <li className="flex items-start gap-3 px-4 py-2.5">
-      <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden="true">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-surface" aria-label={t('start.check.itemsList')}>
+      {sortItems(reply.items).map((item) => (
+        <Row key={item.id} item={item} models={models} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * One thing Muninn uses, in one state: ready, missing (required) or not there (optional). An optional extra that can be downloaded ends in
+ * its «Descargar» button; program names, files and paths are only in the technical report.
+ */
+function Row({ item, models }: { item: CheckItem; models: ModelsController }): React.JSX.Element {
+  const { t, f } = useT();
+  const pack = item.ok ? null : packOf(item.id);
+  const view = pack ? models.views.find((v) => v.pack.id === pack && v.pack.download !== 'none') : undefined;
+  const offer = view && view.status !== 'installed' ? view : null;
+  const busy = models.active.length > 0;
+  const detail = plainDetail(item);
+  return (
+    <li className="flex items-center gap-3 px-4 py-2.5">
+      <span className={cn('grid size-5 shrink-0 place-items-center rounded-full', item.ok ? 'bg-accent/15 text-accent-text' : item.required ? 'bg-destructive/15 text-destructive' : 'bg-raised text-muted-foreground')} aria-hidden="true">
         {item.ok ? <CheckIcon className="size-3.5" /> : item.required ? <CircleAlert className="size-3.5" /> : <CircleDashed className="size-3.5" />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="text-sm font-medium">{plainLabel(item)}</span>
-          {!item.required ? <span className="text-xs text-muted-foreground">{t('start.check.optional')}</span> : null}
+          {!item.required && !item.ok ? <span className="text-xs text-muted-foreground">{t('start.check.optional')}</span> : null}
         </span>
-        {item.detail ? <span className="mt-0.5 block break-words text-xs text-muted-foreground select-text">{item.detail}</span> : null}
-        {item.hint ? <span className="mt-1.5 block break-words rounded-md bg-raised px-2.5 py-1.5 font-mono text-xs select-text">{item.hint}</span> : null}
+        {detail ? <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span> : null}
       </span>
+      {offer ? (
+        <Button variant="secondary" className="shrink-0" disabled={busy} onClick={() => void models.start([offer.pack.id])}>
+          <Download /> {models.active.includes(offer.pack.id) ? t('models.state.downloading', { percent: f.percent(models.progress && models.progress.overallTotal > 0 ? models.progress.overallDone / models.progress.overallTotal : 0) }) : t('models.download', { size: f.bytes(bytesToDownload([offer.pack.id], models.views)) })}
+        </Button>
+      ) : null}
       <span className="sr-only">{item.ok ? t('start.check.srReady') : item.required ? t('start.check.srMissing') : t('start.check.srAbsent')}</span>
     </li>
   );

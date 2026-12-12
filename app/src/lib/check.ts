@@ -59,3 +59,42 @@ export function readyLine(reply: CheckReply): string {
 export function shouldShow(reply: CheckReply, seenBefore: boolean, forced: boolean): boolean {
   return forced || !seenBefore || !reply.ok;
 }
+
+/** The extra (pack of the models list) that makes a check item work, when it can be downloaded from Muninn. */
+const ITEM_PACK: Record<string, string> = {
+  'models-photos': 'photos',
+  'models-faces': 'faces',
+  'models-speech': 'speech',
+  'models-beats': 'beats',
+  'enhance-upscale': 'upscale',
+  'enhance-restore': 'restore',
+  'enhance-colorize': 'colorize',
+  'enhance-style': 'style',
+  'sound-separation': 'sound-separation',
+  captions: 'captions',
+  'erase-fill': 'erase',
+  'erase-high': 'erase-hq',
+  'erase-select': 'erase-select',
+  'motion-rife': 'slow-motion',
+  'search-text': 'search',
+};
+
+export function packOf(itemId: string): string | null {
+  return ITEM_PACK[itemId] ?? null;
+}
+
+/**
+ * The one line under a check, in plain words, or null: what is missing says what that means; a ready item says nothing more, except the
+ * graphics card, which says what it is for. The engine's hints (commands, files, folders) only go to the technical report.
+ */
+export function plainDetail(item: CheckItem): string | null {
+  if (item.ok) {
+    return item.id === 'gpu-encode' ? t('start.check.gpuEncodeUsed') : null;
+  }
+  return item.detail;
+}
+
+/** Everything the engine said, with names, files and paths, to paste in a message to whoever helps. */
+export function technicalReport(reply: CheckReply): string {
+  return reply.items.map((i) => [`${i.ok ? '[ok]' : i.required ? '[missing]' : '[optional]'} ${i.label}`, i.detail ? `  ${i.detail}` : null, i.hint ? `  ${i.hint}` : null].filter(Boolean).join('\n')).join('\n');
+}

@@ -42,7 +42,21 @@
   "settings.about.licence": "Software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. Sin garantía.",
   "settings.about.licenceLink": "Licencia",
   "settings.about.noticesLink": "Avisos de terceros",
+  "settings.about.noticesHint": "Ahí están también las licencias de los extras.",
   "settings.motion.title": "Fotos en movimiento",
   "settings.motion.still": "Fijas",
-  "settings.motion.hint": "Fotos del móvil que llevan un clip corto. Fijas las deja como fotos; luego puedes cambiar cada escena."
+  "settings.motion.hint": "Fotos del móvil que llevan un clip corto. Fijas las deja como fotos; luego puedes cambiar cada escena.",
+  "settings.motion.both": "Las dos cosas",
+  "settings.app.open": "Ajustes de Muninn",
+  "settings.app.title": "Ajustes de Muninn",
+  "settings.app.section.general": "Idioma y aspecto",
+  "settings.app.section.extras": "Extras",
+  "settings.app.section.about": "Acerca de",
+  "settings.app.theme": "Aspecto",
+  "settings.app.themeLight": "Claro",
+  "settings.app.themeDark": "Oscuro",
+  "settings.app.themeSystem": "Como el sistema",
+  "settings.app.more": "Más ajustes de Muninn…",
+  "settings.app.moreHint": "Idioma, aspecto y extras.",
+  "settings.film.title": "Cómo quieres la película"
 }

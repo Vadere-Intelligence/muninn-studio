@@ -7,6 +7,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { CleanDialog } from '@/components/CleanDialog';
 import { QueuePanel } from '@/components/QueuePanel';
+import { AppSettings } from '@/components/AppSettings';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { busyLabel } from '@/lib/busy';
@@ -360,6 +361,7 @@ export function App(): React.JSX.Element {
       </ErrorBoundary>
       <QueuePanel />
       <CleanDialog />
+      <AppSettings />
       </JobsProvider>
       <Toaster theme={theme} />
     </TooltipProvider>
