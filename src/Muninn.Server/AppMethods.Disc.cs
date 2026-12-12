@@ -283,6 +283,7 @@ public sealed partial class AppMethods
             }
 
             Send("render", 0, 0);
+            sources = await CheckFaceBlurAsync(sources, _cacheDir, cts.Token).ConfigureAwait(false);
             var options = new DiscOptions
             {
                 Format = format,
@@ -322,6 +323,30 @@ public sealed partial class AppMethods
             // best effort: a leftover is swept at the next start, never the result of the build
             DeleteQuietly(work);
         }
+    }
+
+    /// <summary>
+    /// Scenes that hide faces and whose search no longer covers what they show (lengthened, or never searched) are searched again before the
+    /// films are rendered, as <c>render.start</c> does: a disc must not show a face the MP4 of the same project hides. Cached stretches cost nothing.
+    /// </summary>
+    internal static async Task<List<DiscBuilder.FilmSource>> CheckFaceBlurAsync(List<DiscBuilder.FilmSource> sources, string cacheDir, CancellationToken ct, Func<Project, string, CancellationToken, Task<Project>>? ensure = null)
+    {
+        ensure ??= Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync;
+        var checkedProjects = new Dictionary<Project, Project>(ReferenceEqualityComparer.Instance);
+        var result = new List<DiscBuilder.FilmSource>();
+        foreach (var (project, film) in sources)
+        {
+            if (!checkedProjects.TryGetValue(project, out var done))
+            {
+                done = await ensure(project, cacheDir, ct).ConfigureAwait(false);
+                checkedProjects[project] = done;
+            }
+
+            var index = project.Films.IndexOf(film);
+            result.Add(new DiscBuilder.FilmSource(done, index >= 0 && index < done.Films.Count ? done.Films[index] : film));
+        }
+
+        return result;
     }
 
     private Task<object?> DiscCancel(RpcContext ctx)
