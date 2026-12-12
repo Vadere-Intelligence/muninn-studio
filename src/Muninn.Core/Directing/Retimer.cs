@@ -19,6 +19,13 @@ public static class Retimer
     /// <param name="videoLength">Length in seconds of a video file (0 or unknown = no limit). A video never shows more than the footage it has left after its in point: the transitions next to it are shortened to fit.</param>
     public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false, Func<string, double>? videoLength = null)
     {
+        // Zero, negative or not a number is no wanted length; a very short one gives every scene at least a second.
+        if (target is { } asked)
+        {
+            var scenes = project.Films.Count == 0 ? 0 : project.Films.Max(f => f.Tracks.Visual.Count);
+            target = double.IsFinite(asked) && asked > 0 ? Math.Max(Math.Max(Directing.Director.MinTarget, scenes * 2 * TimingCutter.MinSlot), asked) : null;
+        }
+
         var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength)).ToList();
         return project with { Films = films };
     }

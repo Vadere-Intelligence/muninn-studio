@@ -119,6 +119,9 @@ public static partial class Director
         public VideoPlan? Plan { get; init; }
     }
 
+    /// <summary>Shortest film a wanted length can ask for, in seconds.</summary>
+    public const double MinTarget = 5.0;
+
     public static Project Generate(
         IReadOnlyList<MediaItem> media,
         IReadOnlyList<SongInput> songs,
@@ -128,6 +131,12 @@ public static partial class Director
         if (media.Count == 0)
         {
             throw new ArgumentException("The director needs at least one photo or video.", nameof(media));
+        }
+
+        // A wanted length that is not a length (zero, negative, not a number) is no wish at all; a very short one is at least a few seconds.
+        if (options.TargetDuration is { } asked)
+        {
+            options = options with { TargetDuration = double.IsFinite(asked) && asked > 0 ? Math.Max(MinTarget, asked) : null };
         }
 
         if (songs.Count == 0)

@@ -120,6 +120,52 @@ public class DirectorEdgeCaseTests
         Assert.True(ClipTimes.Visible(retimed.Films[0]).Min() > 1, $"shortest {ClipTimes.Visible(retimed.Films[0]).Min():0.00} s");
     }
 
+    [Theory]
+    [InlineData(-5.0)]
+    [InlineData(0.0)]
+    [InlineData(double.NaN)]
+    public void AWantedLengthThatIsNotALengthIsIgnored(double target)
+    {
+        // A target of -5 s gave a film whose only clip lasted -5 s; 0 gave a clip of 0 s.
+        var plain = Director.Generate(Photos(20), new[] { Song(90) }, Options()).Films[0];
+        var film = Director.Generate(Photos(20), new[] { Song(90) }, Options() with { TargetDuration = target }).Films[0];
+
+        Assert.Equal(ClipTimes.Visible(plain).Sum(), ClipTimes.Visible(film).Sum(), 2);
+        Assert.All(film.Tracks.Visual, c => Assert.True(c.Duration > 0.5, $"{c.Id} {c.Duration}"));
+    }
+
+    [Theory]
+    [InlineData(-5.0)]
+    [InlineData(0.0)]
+    [InlineData(1.0)]
+    public void ARetimeToATinyOrNegativeLengthNeverMakesFlashFrames(double target)
+    {
+        // A target of 0, -5 or 1 s gave an 8 s film of 18 scenes, the shortest 0.05 s.
+        var song = Song(90);
+        var project = Director.Generate(Photos(18), new[] { song }, Options());
+
+        var retimed = Retimer.Retime(project, _ => song, null, target);
+
+        var visible = ClipTimes.Visible(retimed.Films[0]);
+        Assert.Equal(18, visible.Length);
+        Assert.True(visible.Min() >= TimingCutter.MinSlot, $"shortest {visible.Min():0.000} s");
+    }
+
+    [Fact]
+    public void AHandSetLengthIsAFiniteLengthAProjectMayHold()
+    {
+        var project = Director.Generate(Photos(6), new[] { Song(60) }, Options());
+        var ids = project.Films[0].Tracks.Visual.Select(c => c.Id).ToList();
+
+        var edited = ProjectEditor.Normalize(project, new Dictionary<string, double?> { [ids[1]] = 1e12, [ids[2]] = double.NaN }, null, null);
+
+        var clips = edited.Films[0].Tracks.Visual;
+        Assert.True(clips[1].Duration <= ProjectSanitizer.MaxStillSeconds + 2, $"{clips[1].Duration}");
+        Assert.True(double.IsFinite(clips[2].Duration));
+        Assert.Equal(project.Films[0].Tracks.Visual[2].Duration, clips[2].Duration);
+        Assert.False(clips[2].DurationLocked);
+    }
+
     [Fact]
     public void AStructureThatStartsPastTheMusicIsIgnored()
     {

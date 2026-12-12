@@ -104,6 +104,15 @@ public static class ProjectEditor
                     continue;
                 }
 
+                // a length that is not a number is ignored; one past what a project may hold is the longest it may hold
+                if (!double.IsFinite(wanted.Value))
+                {
+                    continue;
+                }
+
+                var longest = clips[i].Kind == ClipKind.Video ? ProjectSanitizer.MaxVideoSeconds : ProjectSanitizer.MaxStillSeconds;
+                wanted = Math.Min(wanted.Value, longest);
+
                 var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
                 var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
                 // a scene that plays the clip of a motion photo is never shorter than the clip
