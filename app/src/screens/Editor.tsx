@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, Frame, GalleryHorizontal, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, Search, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Disc3, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +43,7 @@ import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
+import { useJobs } from '@/lib/jobs';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
@@ -213,11 +214,12 @@ function useNarrow(width: number): boolean {
   return narrow;
 }
 
-/** A button of the header: icon and name, or only the icon (with the name as tooltip and accessible name) when the window is narrow. */
+/** A button of the header: icon and name, or only the icon (with the name as accessible name) when the window is narrow. The tooltip always starts with the name. */
 function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const iconOnly = narrow && variant !== 'primary';
   return (
-    <Tip label={tip ?? label} shortcut={shortcut}>
+    <Tip label={tip ? t('editor.header.tipNamed', { name: label, tip }) : label} shortcut={shortcut}>
       <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', pressed && 'border-accent text-accent-text')} onClick={onClick}>
         {icon}
         {iconOnly ? null : label}
@@ -276,7 +278,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [canRelink, setCanRelink] = useState(true);
   const [lanesOpen, setLanesOpen] = useState(false);
   const [inlineSeen, setInlineSeen] = useState<string[]>([]);
+  // Under 1400 px the less used buttons of the header keep only their icon; the ones used while editing keep their names down to 1100 px.
   const narrow = useNarrow(1400);
+  const cramped = useNarrow(1100);
+  const { queue } = useJobs();
   const planRef = useRef(plan);
   planRef.current = plan;
   const projectRef = useRef(project);
@@ -1499,18 +1504,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <AddMenu compact={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
+          <AddMenu compact={cramped} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
           <HeaderButton
             label={t('editor.header.photos')}
             tip={excludedCount > 0 ? t('editor.header.photosTipOut', { count: excludedCount }) : t('editor.header.photosTip')}
-            icon={<Search />}
-            narrow={narrow}
-            badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', narrow ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
+            icon={<Images />}
+            narrow={cramped}
+            badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', cramped ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
             onClick={() => setExcludedOpen(true)}
           />
           {suggestions.length > 0 ? (
             <Popover>
-              <Tip label={t('editor.header.suggestions')}>
+              <Tip label={t('editor.header.tipNamed', { name: t('editor.header.suggestionsShort'), tip: t('editor.header.suggestionsTip') })}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" size={narrow ? 'icon' : 'default'} aria-label={t('editor.header.suggestionsCount', { count: suggestions.length })} className="relative">
                     <Sparkles />
@@ -1542,7 +1547,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             label={t('editor.header.sound')}
             tip={t('editor.header.soundTip')}
             icon={<AudioLines />}
-            narrow={narrow}
+            narrow={cramped}
             pressed={audioOpen}
             onClick={() => {
               if (audioOpen) {
@@ -1556,7 +1561,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             label={t('editor.header.settings')}
             tip={t('editor.header.settingsTip')}
             icon={<SlidersHorizontal />}
-            narrow={narrow}
+            narrow={cramped}
             pressed={settingsOpen}
             onClick={() => {
               setSettingsOpen((o) => !o);
@@ -1564,11 +1569,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               setAudioOpen(false);
             }}
           />
-          <HeaderButton label={t('covers.open')} tip={t('covers.openTip')} icon={<Frame />} narrow={narrow} pressed={coversOpen} onClick={() => {
+          <HeaderButton label={t('covers.open')} tip={t('editor.header.coversTip')} icon={<Disc3 />} narrow={narrow} pressed={coversOpen} onClick={() => {
               setCoversTemplate(null);
               setCoversOpen(true);
             }} />
-          <QueueButton iconOnly={narrow} />
+          {/* The queue only matters once something has been sent to it. */}
+          {queue.jobs.length > 0 ? <QueueButton iconOnly={narrow} /> : null}
           <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
