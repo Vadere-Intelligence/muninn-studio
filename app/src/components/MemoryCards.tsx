@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/lib/i18n';
-import { formatSpan, kindKey, type Memory, type MemoryPhoto } from '@/lib/memories';
+import { formatSpan, labelKey, type Memory, type MemoryPhoto } from '@/lib/memories';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
@@ -94,7 +94,7 @@ export function MemoryCard({ memory, themeName, busy, compact = false, layout = 
       <Mosaic memory={memory} compact={compact} wide={wide} />
       <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-1.5', compact || wide ? 'p-3' : 'p-3.5')}>
         <span className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-accent-text">
-          <span className="shrink-0">{t(kindKey(memory.kind))}</span>
+          <span className="shrink-0">{t(labelKey(memory))}</span>
           {themeName ? <span className="truncate font-normal normal-case tracking-normal text-muted-foreground">· {t('memories.theme', { name: themeName })}</span> : null}
         </span>
         <h3 className="line-clamp-2 break-words font-display text-[17px] font-semibold leading-snug tracking-tight" title={memory.title}>

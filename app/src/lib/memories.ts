@@ -6,6 +6,7 @@ import { rpc } from './rpc';
 import type { ThemeInfo } from './themes';
 
 export type MemoryKind = 'trip' | 'ago' | 'day' | 'person' | 'season';
+export type MemorySeason = 'spring' | 'summer' | 'autumn' | 'winter';
 
 export interface MemoryPhoto {
   id: number;
@@ -16,6 +17,8 @@ export interface Memory {
   /** Stable across rescans: kind, subject and day range. */
   key: string;
   kind: MemoryKind;
+  /** Which season a `season` suggestion is about (null or missing for the other kinds). */
+  season?: MemorySeason | null;
   title: string;
   /** One line in the style of «¿Por qué?». */
   reason: string;
@@ -61,6 +64,21 @@ const KIND_KEYS = {
 /** The catalogue key of the small label of a kind. */
 export function kindKey(kind: MemoryKind): (typeof KIND_KEYS)[MemoryKind] {
   return KIND_KEYS[kind] ?? KIND_KEYS.day;
+}
+
+const SEASON_KEYS = {
+  spring: 'memories.season.spring',
+  summer: 'memories.season.summer',
+  autumn: 'memories.season.autumn',
+  winter: 'memories.season.winter',
+} as const;
+
+/** The small label of a card: the kind, or for a season its name («Verano» rather than «Estación»). */
+export function labelKey(memory: Pick<Memory, 'kind' | 'season'>): (typeof KIND_KEYS)[MemoryKind] | (typeof SEASON_KEYS)[MemorySeason] {
+  if (memory.kind === 'season' && memory.season && memory.season in SEASON_KEYS) {
+    return SEASON_KEYS[memory.season];
+  }
+  return kindKey(memory.kind);
 }
 
 function parseDay(day: string): Date | null {
