@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ModelsDownloadResult, ModelsProgress, ModelsSnapshot } from '@shared/api';
 import { MODEL_PACKS, packBytes, resolvePacks, type ModelPack } from '@shared/models';
-import { t } from './i18n';
+import { f, t } from './i18n';
 
 export type PackView = { pack: ModelPack; status: 'installed' | 'partial' | 'missing'; bytesOnDisk: number };
 
@@ -39,6 +39,10 @@ export function downloadMessage(result: ModelsDownloadResult): string {
   }
   if (result.cancelled) {
     return t('models.cancelled');
+  }
+  if (result.code === 'disk-full' && result.needBytes !== undefined && result.freeBytes !== undefined) {
+    // Checked before anything was fetched: say how much it needs and how much there is.
+    return t('models.error.diskFullSizes', { need: f.bytes(result.needBytes), free: f.bytes(result.freeBytes) });
   }
   return t(`models.error.${result.code}` as 'models.error.network', { file: result.file });
 }

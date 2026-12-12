@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CheckCircle2, CircleAlert, FolderOpen, ListTodo, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronRight, CircleAlert, FolderOpen, ListTodo, Pause, Play, RotateCcw, X } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -92,66 +92,139 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
   );
 }
 
+/** The queue's jobs with the paused notice above them: the body of the queue dialog and of the queue screen in «Exportar». */
+export function QueueList(): React.JSX.Element {
+  const { t } = useT();
+  const { queue, resume, estimate } = useJobs();
+  const etas = queue.jobs.map((j) => estimate(j.input));
+  const waiting = queue.jobs.some((j) => j.state === 'pending');
+  return (
+    <>
+      {queue.paused && waiting ? (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm" data-testid="queue-paused">
+          <span>{t('export.queue.panel.paused')}</span>
+          <Button variant="primary" className="h-8 px-3" onClick={resume}>
+            {t('export.queue.panel.resume')}
+          </Button>
+        </div>
+      ) : null}
+      {queue.jobs.length === 0 ? (
+        <div className="grid h-full place-items-center text-center text-sm text-muted-foreground">
+          <p>
+            {t('export.queue.panel.empty')}
+            <br />
+            {t('export.queue.panel.emptyHint')}
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-1.5">
+          {queue.jobs.map((j, i) => (
+            <JobRow key={j.id} job={j} index={i} last={queue.jobs.length - 1} eta={etas[i]!} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** The total time left and the power choice, above the buttons of the queue. */
+export function QueueSummary(): React.JSX.Element {
+  const { t } = useT();
+  const { queue, estimate } = useJobs();
+  const remaining = queue.jobs.flatMap((j) => {
+    if (isFinished(j)) {
+      return [];
+    }
+    const eta = estimate(j.input);
+    return [{ ...eta, seconds: j.state === 'running' ? eta.seconds * (1 - j.progress) : eta.seconds }];
+  });
+  const total = totalEstimate(remaining);
+  return (
+    <>
+      {remaining.length > 0 ? (
+        <p className="text-xs text-muted-foreground tabular" data-testid="queue-total">
+          {t(total.approx ? 'export.queue.panel.totalApprox' : 'export.queue.panel.total', { time: durationText(total.seconds) })}
+        </p>
+      ) : null}
+      <PowerOption />
+    </>
+  );
+}
+
+/** «Quitar los terminados» and «Pausar» / «Reanudar»: the queue's own buttons, before the one that leaves it. */
+export function QueueButtons(): React.JSX.Element {
+  const { t } = useT();
+  const { queue, pause, resume, clearFinished } = useJobs();
+  const waiting = queue.jobs.some((j) => j.state === 'pending');
+  const finished = queue.jobs.some(isFinished);
+  const open = queue.jobs.some((j) => !isFinished(j));
+  return (
+    <>
+      {finished ? (
+        <Button variant="ghost" onClick={clearFinished}>
+          {t('export.queue.panel.clearFinished')}
+        </Button>
+      ) : null}
+      {queue.paused ? (
+        <Button variant="secondary" disabled={!waiting} onClick={resume}>
+          <Play /> {t('export.queue.panel.resume')}
+        </Button>
+      ) : (
+        <Button variant="secondary" disabled={!open} onClick={pause}>
+          <Pause /> {t('export.queue.panel.pause')}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The queue's row on the first screen of «Exportar»: how many jobs wait or run (or how the last ones ended), and it opens the queue.
+ * Shown only while the queue has jobs.
+ */
+export function QueueEntry({ onOpen }: { onOpen: () => void }): React.JSX.Element | null {
+  const { t } = useT();
+  const { queue } = useJobs();
+  if (queue.jobs.length === 0) {
+    return null;
+  }
+  const count = activeCount(queue);
+  const running = queue.jobs.some((j) => j.state === 'running');
+  const bad = queue.jobs.filter((j) => j.state === 'failed' || j.state === 'interrupted').length;
+  const hint = count > 0 ? (running ? t('export.queue.entry.running', { count }) : t('export.queue.entry.waiting', { count })) : bad > 0 ? t('export.queue.entry.failed', { count: bad }) : t('export.queue.entry.done');
+  return (
+    <button type="button" onClick={onOpen} aria-labelledby="export-queue-title" aria-describedby="export-queue-hint" data-testid="export-queue-entry" className="flex min-h-16 w-full items-center gap-4 rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-raised">
+      <span aria-hidden className="relative grid size-10 shrink-0 place-items-center rounded-lg bg-raised text-accent-text [&_svg]:size-5">
+        <ListTodo />
+        {count > 0 ? <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold leading-none text-accent-foreground tabular">{count}</span> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span id="export-queue-title" className="block text-sm font-medium">
+          {t('export.queue.panel.title')}
+        </span>
+        <span id="export-queue-hint" className={cn('block text-xs', bad > 0 && count === 0 ? 'text-destructive' : 'text-muted-foreground')}>
+          {hint}
+        </span>
+      </span>
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
 /** The queue: what is waiting, running and done, with the time each takes and the total. */
 export function QueuePanel(): React.JSX.Element {
   const { t } = useT();
-  const { queue, panelOpen, setPanelOpen, pause, resume, clearFinished, estimate } = useJobs();
-  const etas = queue.jobs.map((j) => estimate(j.input));
-  const open = queue.jobs.filter((j) => !isFinished(j));
-  const remaining = queue.jobs.flatMap((j, i) => (isFinished(j) ? [] : [{ ...etas[i]!, seconds: j.state === 'running' ? etas[i]!.seconds * (1 - j.progress) : etas[i]!.seconds }]));
-  const total = totalEstimate(remaining);
-  const waiting = queue.jobs.some((j) => j.state === 'pending');
-  const finished = queue.jobs.some(isFinished);
+  const { panelOpen, setPanelOpen } = useJobs();
   return (
     <Dialog open={panelOpen} onOpenChange={setPanelOpen}>
       <DialogContent title={t('export.queue.panel.title')} description={t('export.queue.panel.description')} bodyClassName="flex min-h-0 flex-1 flex-col" className="flex h-[min(640px,calc(100vh-48px))] w-[min(640px,calc(100vw-48px))] flex-col" data-testid="queue-panel">
-        {queue.paused && waiting ? (
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm" data-testid="queue-paused">
-            <span>{t('export.queue.panel.paused')}</span>
-            <Button variant="primary" className="h-8 px-3" onClick={resume}>
-              {t('export.queue.panel.resume')}
-            </Button>
-          </div>
-        ) : null}
         <div className="-mr-3 min-h-0 flex-1 overflow-y-auto pr-3">
-          {queue.jobs.length === 0 ? (
-            <div className="grid h-full place-items-center text-center text-sm text-muted-foreground">
-              <p>
-                {t('export.queue.panel.empty')}
-                <br />
-                {t('export.queue.panel.emptyHint')}
-              </p>
-            </div>
-          ) : (
-            <ul className="space-y-1.5">
-              {queue.jobs.map((j, i) => (
-                <JobRow key={j.id} job={j} index={i} last={queue.jobs.length - 1} eta={etas[i]!} />
-              ))}
-            </ul>
-          )}
+          <QueueList />
         </div>
         <div className="mt-4 shrink-0 space-y-3 border-t border-border pt-4">
-          {open.length > 0 ? (
-            <p className="text-xs text-muted-foreground tabular" data-testid="queue-total">
-              {t(total.approx ? 'export.queue.panel.totalApprox' : 'export.queue.panel.total', { time: durationText(total.seconds) })}
-            </p>
-          ) : null}
-          <PowerOption />
+          <QueueSummary />
           <div className="flex items-center justify-end gap-2">
-            {finished ? (
-              <Button variant="ghost" onClick={clearFinished}>
-                {t('export.queue.panel.clearFinished')}
-              </Button>
-            ) : null}
-            {queue.paused ? (
-              <Button variant="secondary" disabled={!waiting} onClick={resume}>
-                <Play /> {t('export.queue.panel.resume')}
-              </Button>
-            ) : (
-              <Button variant="secondary" disabled={open.length === 0} onClick={pause}>
-                <Pause /> {t('export.queue.panel.pause')}
-              </Button>
-            )}
+            <QueueButtons />
             <Button variant="primary" onClick={() => setPanelOpen(false)}>
               {t('common.close')}
             </Button>

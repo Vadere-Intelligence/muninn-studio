@@ -14,6 +14,8 @@ import { thumbnail } from '@/lib/media';
 import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmounts, isFaceSelected, makeSpot, MAX_RADIUS, MIN_RADIUS, offsetBetween, portraitPatch, toggleFaceChoice, type Point, type SpotKind } from '@/lib/retouch';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 export interface RetouchInfo {
   spots: boolean;
@@ -71,13 +73,14 @@ export function RetouchPanel({
   const [live, setLive] = useState<PortraitRetouch | null>(portrait);
   const [more, setMore] = useState(false);
   useEffect(() => setLive(portrait), [portrait]);
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
     void rpc<RetouchInfo>('retouch.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ spots: false, portrait: false, lama: false }));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
   const portraitOn = portrait?.enabled === true;
   useEffect(() => {
     if (!portraitOn || !info?.portrait) {
@@ -108,7 +111,7 @@ export function RetouchPanel({
           </span>
           <Switch checked={portraitOn} disabled={info?.portrait === false} onCheckedChange={(on) => onPortrait(portraitPatch(portrait ?? null, { enabled: on }))} aria-label={t('tools.retouch.portrait')} data-testid="portrait-switch" />
         </label>
-        {info?.portrait === false ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.retouch.noFaceModel')}</p> : null}
+        {info?.portrait === false ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
         {portraitOn ? (
           <>
             <Row label={t('tools.retouch.amount')} shown={pct(master)}>

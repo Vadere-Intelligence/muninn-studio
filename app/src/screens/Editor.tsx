@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Disc3, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,10 +7,8 @@ import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab, type SoundsRequest } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
-import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportDialog } from '@/components/ExportDialog';
 import { applyCanvas } from '@/components/inspector/CanvasSection';
-import { QueueButton } from '@/components/QueuePanel';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
@@ -45,6 +43,7 @@ import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobs } from '@/lib/jobs';
+import { activeCount } from '@/lib/queue';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
@@ -216,12 +215,12 @@ function useNarrow(width: number): boolean {
 }
 
 /** A button of the header: icon and name, or only the icon (with the name as accessible name) when the window is narrow. The tooltip always starts with the name. */
-function HeaderButton({ label, tip, shortcut, icon, narrow, tight = false, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; tight?: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+function HeaderButton({ label, ariaLabel, tip, shortcut, icon, narrow, tight = false, pressed, variant = 'outline', badge, onClick }: { label: string; /** The accessible name when it says more than the label (a count). */ ariaLabel?: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; tight?: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
   const { t } = useT();
   const iconOnly = narrow && variant !== 'primary';
   return (
     <Tip label={tip ? t('editor.header.tipNamed', { name: label, tip }) : label} shortcut={shortcut}>
-      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', tight && !iconOnly && 'px-3', pressed && 'border-accent text-accent-text')} onClick={onClick}>
+      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={ariaLabel ?? label} aria-pressed={pressed} className={cn('relative', tight && !iconOnly && 'px-3', pressed && 'border-accent text-accent-text')} onClick={onClick}>
         {icon}
         {iconOnly ? null : label}
         {badge}
@@ -241,8 +240,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     return () => controller.abort();
   }, []);
   const { project, preview } = session;
-  const [coversOpen, setCoversOpen] = useState(false);
-  const [coversTemplate, setCoversTemplate] = useState<string | null>(null);
   const film = project.films[0]!;
   const plan = preview.plan;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -284,6 +281,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const narrow = useNarrow(1400);
   const cramped = useNarrow(1180);
   const { queue } = useJobs();
+  const queued = activeCount(queue);
   const planRef = useRef(plan);
   planRef.current = plan;
   const projectRef = useRef(project);
@@ -350,6 +348,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const firstPlayer = useRef(true);
   // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
   const [retried, setRetried] = useState(false);
+  // The last way out: Muninn starts again (the graphics driver gives a fresh process a new preview). The restart does not ask, so the film
+  // is written first; if it cannot be saved the restart does not happen (the save error is already on screen).
+  const [restarting, setRestarting] = useState(false);
+  const restartMuninn = useCallback(async () => {
+    setRestarting(true);
+    if (await session.flush()) {
+      await window.muninn.restart();
+    } else {
+      setRestarting(false);
+    }
+  }, [session]);
   const retryPreview = useCallback(() => {
     setRetried(true);
     lostAt.current = 0;
@@ -1601,13 +1610,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               setAudioOpen(false);
             }}
           />
-          <HeaderButton label={t('covers.open')} tip={t('editor.header.coversTip')} icon={<Disc3 />} narrow={narrow} pressed={coversOpen} onClick={() => {
-              setCoversTemplate(null);
-              setCoversOpen(true);
-            }} />
-          {/* The queue only matters once something has been sent to it. */}
-          {queue.jobs.length > 0 ? <QueueButton iconOnly={narrow} /> : null}
-          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} tight={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
+          {/* The covers and the queue live in «Exportar»; the count on it says that jobs are waiting there. */}
+          <HeaderButton
+            label={t('editor.header.export')}
+            ariaLabel={queued > 0 ? t('editor.header.exportQueued', { count: queued }) : undefined}
+            tip={t('editor.header.exportTip')}
+            shortcut="Ctrl+E"
+            icon={<Download />}
+            narrow={narrow}
+            tight={narrow}
+            variant="primary"
+            badge={queued > 0 ? <span aria-hidden="true" data-testid="export-queue-count" className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1 text-[11px] font-semibold leading-none text-background tabular">{queued}</span> : null}
+            onClick={() => onExportOpenChange(true)}
+          />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
@@ -1699,6 +1714,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                               {t('editor.preview.reopen')}
                             </Button>
                           ) : null}
+                          <Button variant="secondary" disabled={restarting} onClick={() => void restartMuninn()}>
+                            {restarting ? <Loader2 className="animate-spin" /> : null}
+                            {t('editor.preview.restart')}
+                          </Button>
                         </div>
                         {retried ? <p className="text-xs text-muted-foreground">{t('editor.preview.restartHint')}</p> : null}
                         <details className="text-left text-xs text-muted-foreground">
@@ -1926,13 +1945,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         projectPath={loaded.path}
         playhead={time}
         onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)}
-        onCovers={(template) => {
-          onExportOpenChange(false);
-          setCoversTemplate(template ?? null);
-          setCoversOpen(true);
-        }}
       />
-      <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={project} projectPath={loaded.path} menuTemplate={coversTemplate} />
       <ExcludedDrawer
         open={excludedOpen}
         onOpenChange={setExcludedOpen}

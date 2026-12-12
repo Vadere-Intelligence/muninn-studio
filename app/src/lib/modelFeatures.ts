@@ -8,9 +8,20 @@ export interface ModelFeatureStatus {
   missing: string[];
 }
 
+/**
+ * A number that changes every time a model download ends (whichever screen started it). A screen that asks the engine what it can do adds
+ * it to the effect that asks, so an extra downloaded on the spot («Descargar ahora») switches the feature on without reopening anything.
+ */
+export function useModelsRevision(): number {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => window.muninn.models.onFinished(() => setRevision((n) => n + 1)), []);
+  return revision;
+}
+
 /** True/false once the engine has answered, null while it has not (a screen should not block anything until it knows). */
 export function useModelFeature(id: string): boolean | null {
   const [available, setAvailable] = useState<boolean | null>(null);
+  const revision = useModelsRevision();
   useEffect(() => {
     let alive = true;
     void rpc<{ features: ModelFeatureStatus[] }>('models.status', {})
@@ -23,6 +34,6 @@ export function useModelFeature(id: string): boolean | null {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, revision]);
   return available;
 }

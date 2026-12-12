@@ -43,7 +43,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
 import { friendlyError } from '@/lib/errors';
-import { friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
+import { coverFallbackTitle, friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
@@ -58,12 +58,14 @@ import { structureOn } from '@/lib/structure';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
+import { durationWords } from '@/components/ExportShell';
+import { clock } from '@/lib/format';
+import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
-import { LanguageSelect } from '@/components/LanguageSelect';
-import { useLanguage } from '@/lib/language';
 import { t, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
 import { dataLabel } from '@/lib/dataLabels';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface Props {
   session: Session;
@@ -150,6 +152,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         </div>
         <Section title={t('inspector.clip.eachLength')}>
           <SecondsLock label={t('inspector.clip.length')} value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel={t('inspector.clip.auto')} onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
+          <PastMusicNote film={film} />
         </Section>
         <MotionSection session={session} film={film} clips={chosen} />
         <BulkSections session={session} ids={ids} autoKenBurns={autoKenBurns} />
@@ -258,6 +261,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       <MotionSection session={session} film={film} clips={[first]} />
       <Section title={t('inspector.clip.howLong')} hint={t('inspector.clip.howLongHint')}>
         <SecondsLock label={t('inspector.clip.length')} value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
+        <PastMusicNote film={film} />
       </Section>
       <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.photoFramingHint')}>
         <Segmented
@@ -446,6 +450,20 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
   );
 }
 
+/** «Con las duraciones puestas a mano la película dura 1:06 y la música 0:40…»: said next to the controls that set the lengths. */
+function PastMusicNote({ film }: { film: Film }): React.JSX.Element | null {
+  const { t } = useT();
+  const past = runsPastMusic(film);
+  if (!past) {
+    return null;
+  }
+  return (
+    <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="past-music" role="status">
+      {t('inspector.clip.pastMusic', { film: clock(past.filmSeconds), music: clock(past.musicSeconds), past: durationWords(past.past) })}
+    </p>
+  );
+}
+
 // ---- intro ----
 
 function IntroPanel({ session, onClose }: { session: Session; onClose: () => void }): React.JSX.Element {
@@ -481,7 +499,8 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
         <Input
           className="w-full"
           value={place}
-          placeholder={t('inspector.intro.placePlaceholder')}
+          // An empty title shows the film's name on the cover (the render draws it), so the field shows that name too.
+          placeholder={coverFallbackTitle(film) ?? t('inspector.intro.placePlaceholder')}
           onChange={(e) => {
             setPlace(e.target.value);
             later();
@@ -653,7 +672,7 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
           {t('inspector.settings.depth3dNone')} {t('inspector.settings.depth3dNoneHint')}
         </p>
       ) : null}
-      {hasDepth === false ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.noModel')}</p> : null}
+      {hasDepth === false ? <ModelOffer pack="depth" note={t('inspector.depth3d.noModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
     </div>
   );
 }
@@ -662,7 +681,6 @@ const paceLabel = (style: Style): string => (style === 'soft' ? t('inspector.set
 
 function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previousVersion, live }: { session: Session; onClose: () => void; onSelect: (s: Selection) => void; onVary: () => void; projectName?: string; previousVersion?: { name: string; onOpen: () => void } | null; live: LiveLook }): React.JSX.Element {
   const { t, f } = useT();
-  const language = useLanguage();
   const seconds = (v: TimeSetting): string => (v === 'auto' ? t('inspector.settings.automatic') : t('common.seconds_short', { value: f.number(v, 1) }));
   const { project, edit } = session;
   const film = project.films[0]!;
@@ -745,6 +763,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
           <TimeRow label={t('inspector.settings.transitionTime')} hint={timing.transitionSeconds === 0 ? t('inspector.settings.transitionTimeCut') : t('inspector.settings.transitionTimeHint')} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
+          <PastMusicNote film={film} />
         </SummaryFold>
         <SummaryFold title={t('highlights.settings.title')} summary={longVideosSummary(film)} testId="fold-long-videos">
           <LongVideosSettings session={session} film={film} />
@@ -788,9 +807,6 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.wholeLook')} summary={preset ?? (film.look && hasLook(film.look) ? t('inspector.settings.withAdjustments') : t('inspector.settings.noFilter'))} testId="fold-look">
           <LookSection session={session} ids={null} live={live} />
-        </SummaryFold>
-        <SummaryFold title={t('settings.language.label')} summary={language.pref === 'auto' ? t('settings.language.auto', { language: language.system === 'en' ? t('settings.language.english') : t('settings.language.spanish') }) : language.pref === 'en' ? t('settings.language.english') : t('settings.language.spanish')} testId="fold-language">
-          <LanguageSelect />
         </SummaryFold>
       </div>
       <div className="space-y-2">

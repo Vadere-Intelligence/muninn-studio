@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
+import { ModelOffer } from '@/components/ModelOffer';
 
 /** What the server found out about the colour of a photo (`look.colorInfo`). */
 export interface ColorInfo {
@@ -48,7 +49,7 @@ export function ColorizePanel({ on, amount, colorInfo, onOn, onAmount, preview }
   };
   return (
     <div className="space-y-3" data-testid="colorize-panel">
-      {!available ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.colorize.noModel')}</p> : null}
+      {!available ? <ModelOffer pack="colorize" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {available && colorInfo && !colorInfo.info.suggest && !on ? <p className="text-xs text-muted-foreground">{t('tools.colorize.alreadyColour')}</p> : null}
       <Segmented<'off' | 'on'>
         label={t('tools.colorize.label')}

@@ -111,6 +111,8 @@ test.describe('memories', () => {
     await expect(trip).toContainText(/km de casa/);
     await expect(card(m.page, 'Hace un año')).toBeVisible();
     await expect(card(m.page, /El verano de 2025/)).toBeVisible();
+    // a season card is labelled with its season, not «Estación»
+    await expect(card(m.page, /El verano de 2025/)).toContainText('Verano');
     await expect(card(m.page, /Un gran día · 14 de junio de 2025/)).toBeVisible();
     // 3 or 4 pictures in each card, loaded
     await expect.poll(async () => trip.locator('img').count(), { timeout: 30000 }).toBeGreaterThanOrEqual(3);

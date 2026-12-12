@@ -43,5 +43,10 @@ describe('models in the page', () => {
     expect(downloadMessage({ ok: true })).toBeTruthy();
     expect(downloadMessage({ ok: false, cancelled: true })).toBeTruthy();
     expect(downloadMessage({ ok: false, cancelled: false, code: 'sha-mismatch', file: 'yunet.onnx' })).toContain('yunet.onnx');
+    // a full disk found before the download says both sizes
+    const full = downloadMessage({ ok: false, cancelled: false, code: 'disk-full', file: '', needBytes: 2.5 * 1024 ** 3, freeBytes: 800 * 1024 ** 2 });
+    expect(full).toMatch(/2[,.]5 GB/);
+    expect(full).toMatch(/800 MB/);
+    expect(downloadMessage({ ok: false, cancelled: false, code: 'disk-full', file: 'a.onnx' })).toContain('a.onnx');
   });
 });

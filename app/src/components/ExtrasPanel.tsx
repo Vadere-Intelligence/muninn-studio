@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Slider as RadixSlider } from 'radix-ui';
 import { toast } from 'sonner';
 import { ExportFinished } from '@/components/ExportFinished';
-import { PanelShell, renderFraction, renderLines, RunningPanel, type DialogHeader, type RenderStatus } from '@/components/ExportShell';
+import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, RunningPanel, type DialogHeader, type RenderStatus } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -13,12 +13,13 @@ import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
 import { fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
+import { plainWarnings } from '@/lib/serverInfo';
 import { cn } from '@/lib/utils';
 
 /** The places of «Exportar» that this panel makes: the share presets and the small extras. */
 export type ExtraView = 'whatsapp' | 'telegram' | 'usb' | 'gif' | 'frame' | 'frames' | 'audio';
 
-type Phase = { name: 'idle' } | { name: 'running'; label: string; status: RenderStatus | null; started: number } | { name: 'done'; path: string; note?: string; seconds: number } | { name: 'error'; message: string };
+type Phase = { name: 'idle' } | { name: 'running'; label: string; status: RenderStatus | null; started: number } | { name: 'done'; path: string; note?: string; warnings?: string[]; seconds: number } | { name: 'error'; message: string };
 
 export const YOUTUBE_UPLOAD_URL = 'https://www.youtube.com/upload';
 
@@ -239,7 +240,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
-  const run = async (label: string, renders: boolean, work: (progress: (p: ProgressEvent) => void) => Promise<{ path: string; note?: string }>): Promise<void> => {
+  const run = async (label: string, renders: boolean, work: (progress: (p: ProgressEvent) => void) => Promise<{ path: string; note?: string; warnings?: string[] }>): Promise<void> => {
     const started = Date.now();
     setPhase({ name: 'running', label, status: renders ? { stage: 'preparing', done: 0, total: 0, fps: 0 } : null, started });
     try {
@@ -248,7 +249,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
           setPhase({ name: 'running', label, status: { stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0 }, started });
         }
       });
-      setPhase({ name: 'done', path: r.path, note: r.note, seconds: (Date.now() - started) / 1000 });
+      setPhase({ name: 'done', path: r.path, note: r.note, warnings: r.warnings, seconds: (Date.now() - started) / 1000 });
     } catch (e) {
       if (isCancelled(e)) {
         setPhase({ name: 'idle' });
@@ -279,8 +280,8 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
     const note = target === 'whatsapp' ? t('music.extras.whatsappNote') : target === 'telegram' ? t('music.extras.telegramNote') : t('music.extras.tvNote');
     await run(working, true, async (progress) => {
       // The server takes size, frame rate, codec and rates from the preset; no web page is opened: the finished file is shown in its folder.
-      const r = await tracked<{ videoPath: string }>('render.start', { project, out, preset: target, hw: info.hw, loudness: 'file' }, progress);
-      return { path: r.videoPath, note };
+      const r = await tracked<{ videoPath: string; warnings?: string[] }>('render.start', { project, out, preset: target, hw: info.hw, loudness: 'file' }, progress);
+      return { path: r.videoPath, note, warnings: r.warnings };
     });
   };
   const gif = async (): Promise<void> => {
@@ -330,10 +331,10 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
       return <RunningPanel title={phase.label} fraction={null} started={phase.started} onCancel={() => call.current?.cancel()} what="file" />;
     }
     const lines = renderLines(phase.status, total, phase.label);
-    return <RunningPanel title={lines.title} fraction={renderFraction(phase.status)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what={preset ? 'film' : 'file'} />;
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase.status)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what={preset ? 'film' : 'file'} picture={preset ? <RenderPeek project={project} at={renderAt(phase.status, total)} /> : undefined} />;
   }
   if (phase.name === 'done') {
-    return <ExportFinished project={project} kind={preset ? 'film' : view === 'frames' ? 'folder' : 'file'} path={phase.path} seconds={phase.seconds} extra={phase.note ? [phase.note] : undefined} onAnother={onHome} />;
+    return <ExportFinished project={project} kind={preset ? 'film' : view === 'frames' ? 'folder' : 'file'} path={phase.path} seconds={phase.seconds} extra={[...plainWarnings(phase.warnings), ...(phase.note ? [phase.note] : [])]} onAnother={onHome} />;
   }
   if (phase.name === 'error') {
     return (

@@ -11,6 +11,8 @@ import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 /** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
 export const BIG_MASK = 0.35;
@@ -93,18 +95,19 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<EraseInfo | null>(null);
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
     void rpc<EraseInfo>('erase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ fill: false, select: false }));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
   const set = (next: EraseOp[]): void => onChange(next.length > 0 ? next : null);
   return (
     <div className="space-y-3" data-testid="erase-panel">
-      {info && !info.fill ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.erase.noModel')}</p> : null}
-      {info?.fill && !info.select ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.erase.noSelectModel')}</p> : null}
+      {info && !info.fill ? <ModelOffer pack="erase" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+      {info?.fill && !info.select ? <ModelOffer pack="erase-select" note={t('tools.erase.noSelectModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {ops.length > 0 ? (
         <ul className="space-y-1.5" data-testid="erase-list">
           {ops.map((o, i) => (

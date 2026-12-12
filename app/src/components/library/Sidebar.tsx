@@ -8,6 +8,7 @@ import { useT } from '@/lib/i18n';
 import { personLabel, type LibAlbum, type LibFacets, type LibFilter, type LibStatus } from '@/lib/library';
 import { cn } from '@/lib/utils';
 import { FaceAvatar } from './bits';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface Props {
   status: LibStatus;
@@ -126,7 +127,7 @@ export function Sidebar({ status, facets, filter, busy, onFilter, onAddFolder, o
       </Section>
 
       <Section icon={<Users />} title={t('library.sidebar.people')}>
-        {status.facesAvailable === false ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleNoAi')}</p> : null}
+        {status.facesAvailable === false ? <ModelOffer pack="faces" note={t('library.sidebar.peopleNoAi')} className="mx-2 space-y-2 rounded-lg bg-raised p-2.5" /> : null}
         {status.facesAvailable !== false && facets.people.length === 0 ? <p className="px-2 text-xs leading-relaxed text-muted-foreground">{t('library.sidebar.peopleEmpty')}</p> : null}
         {people.map((p, i) => {
           const active = filter.people?.includes(p.id) ?? false;

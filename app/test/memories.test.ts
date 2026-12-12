@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRange, formatSpan, kindKey, themeFor, visibleMemories, without, type Memory } from '../src/lib/memories';
+import { formatRange, formatSpan, kindKey, labelKey, themeFor, visibleMemories, without, type Memory } from '../src/lib/memories';
 import { en, es } from '../src/locales';
 
 function memory(over: Partial<Memory> = {}): Memory {
@@ -76,6 +76,15 @@ describe('themes and the row', () => {
       expect(es[key]).toBeTruthy();
       expect(en[key]).toBeTruthy();
     }
+  });
+
+  it('a season card is labelled with the season, not «Estación»', () => {
+    expect(labelKey({ kind: 'season', season: 'summer' })).toBe('memories.season.summer');
+    expect(es[labelKey({ kind: 'season', season: 'autumn' })]).toBe('Otoño');
+    expect(en[labelKey({ kind: 'season', season: 'autumn' })]).toBe('Autumn');
+    expect(es[labelKey({ kind: 'season', season: 'winter' })]).toBe('Invierno');
+    expect(labelKey({ kind: 'season', season: null })).toBe('memories.kind.season');
+    expect(labelKey({ kind: 'trip', season: null })).toBe('memories.kind.trip');
   });
 
   it('the texts of the section read naturally in both languages', () => {

@@ -27,6 +27,18 @@ export function hasIntroText(film: Film): boolean {
 /** The default film name in every language: a film still carrying one of them has an automatic name. */
 const DEFAULT_NAMES = ['Mi película', 'My film'];
 
+/** Names the engine gives a film or project that nobody named (`Project.Name`, `DirectorOptions.FilmName`): never a title. */
+const ENGINE_DEFAULT_NAMES = ['Untitled', 'Film'];
+
+/**
+ * What the cover's big line shows when its title is empty: the film's name, as the engine draws it (`IntroText.BigLine`); null for an
+ * automatic or blank name, which is not drawn.
+ */
+export function coverFallbackTitle(film: Film): string | null {
+  const name = film.name?.trim() ?? '';
+  return name && !DEFAULT_NAMES.includes(name) && !ENGINE_DEFAULT_NAMES.includes(name) ? name : null;
+}
+
 export const REMOVED_BY_USER = 'removed by you';
 
 function withFilm(project: Project, change: (film: Film) => Film): Project {

@@ -7,6 +7,8 @@ import { loadStylePreviews, styleInfo, type StyleChoice, type StyleInfo } from '
 import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 export interface StylePanelProps {
   /** Path of the photo the styles are painted on. */
@@ -61,13 +63,22 @@ export function StylePanel({ source, thumb, style, amount, onStyle, onAmount }: 
   const [live, setLive] = useState(amount);
   useEffect(() => setLive(amount), [amount]);
 
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
-    void styleInfo().then((i) => alive && setInfo(i)).catch(() => alive && setInfoFailed(true));
+    // asked again after a download: the styles may have just arrived
+    void styleInfo(models > 0)
+      .then((i) => {
+        if (alive) {
+          setInfoFailed(false);
+          setInfo(i);
+        }
+      })
+      .catch(() => alive && setInfoFailed(true));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
 
   useEffect(() => {
     setPictures({});
@@ -88,9 +99,7 @@ export function StylePanel({ source, thumb, style, amount, onStyle, onAmount }: 
 
   if (infoFailed || (info && !info.available)) {
     return (
-      <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="style-missing">
-        {t('tools.style.missing')}
-      </p>
+      <ModelOffer pack="style" className="space-y-2 rounded-lg bg-raised p-2.5" testId="style-missing" />
     );
   }
 

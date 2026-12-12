@@ -8,6 +8,8 @@ import { backdropPatch, backdropValues, enableBackdrop, subjectRasterFrom } from
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 interface SelectReply {
   width: number;
@@ -37,13 +39,14 @@ export function BackdropPanel({ source, blur, masks, onLive, onCommit }: { sourc
   const [problem, setProblem] = useState<string | null>(null);
   const [live, setLive] = useState<BackgroundBlur | null>(blur);
   useEffect(() => setLive(blur), [blur]);
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
     void rpc<{ subject: boolean }>('masks.info', {}).promise.then((i) => alive && setAvailable(i.subject)).catch(() => alive && setAvailable(false));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
 
   const on = blur?.enabled === true;
   const own = subjectRasterFrom(masks);
@@ -93,7 +96,7 @@ export function BackdropPanel({ source, blur, masks, onLive, onCommit }: { sourc
           <Switch checked={on} disabled={available === false && !own} onCheckedChange={(next) => (next ? void turnOn() : onCommit(backdropPatch(blur, { enabled: false })))} aria-label={t('tools.backdrop.switch')} data-testid="backdrop-switch" />
         )}
       </label>
-      {available === false && !own ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.backdrop.noModel')}</p> : null}
+      {available === false && !own ? <ModelOffer pack="select" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
       {on ? (
         <>

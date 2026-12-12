@@ -11,6 +11,7 @@ import { errorMessage, isCancelled } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
 
 const REASONS = ['faces', 'motion', 'sound', 'picture', 'look'] as const;
 
@@ -203,7 +204,12 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
               </div>
             </div>
           ) : null}
-          {missing ? <p className="text-xs text-muted-foreground">{t('highlights.fewModels')}</p> : null}
+          {missing ? (
+            <div className="space-y-2">
+              {!reply.signals.look ? <ModelOffer pack="photos" note={t('highlights.fewModels')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+              {!reply.signals.faces ? <ModelOffer pack="faces" note={reply.signals.look ? t('highlights.fewModels') : undefined} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

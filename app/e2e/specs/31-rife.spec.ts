@@ -33,7 +33,7 @@ test.describe('AI slow motion', () => {
     await picker.getByRole('radio', { name: 'IA' }).click();
     await m.settle();
     await expect.poll(() => video(m).video?.slowQuality ?? video(m).slowQuality, { timeout: 15000 }).toBe('rife');
-    const missing = await m.page.getByText(/Falta el modelo de IA/).count();
+    const missing = await m.page.getByTestId('model-offer-slow-motion').count();
     test.skip(missing > 0, 'the RIFE model is not installed here');
     await m.shot('slow-quality-rife', info);
     const file = await m.exportMp4(/Alta calidad/, 'rife');

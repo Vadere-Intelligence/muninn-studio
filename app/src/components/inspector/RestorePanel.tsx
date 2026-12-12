@@ -7,6 +7,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
+import { ModelOffer } from '@/components/ModelOffer';
 
 export interface RestorePair {
   before: string;
@@ -100,7 +101,7 @@ export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, previe
   };
   return (
     <div className="space-y-3" data-testid="restore-panel">
-      {!faceModel ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.restore.noModel')}</p> : null}
+      {!faceModel ? <ModelOffer pack="restore" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       <Segmented<RestoreMode>
         label={t('tools.restore.label')}
         className="w-full [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1"

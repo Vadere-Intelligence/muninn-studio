@@ -83,7 +83,7 @@
   "text.suggest.list": "Sugerencias",
   "text.suggest.use": "Usar este texto",
   "text.suggest.pickOne": "Elige una; hasta entonces no se cambia nada.",
-  "text.suggest.modelMissing": "Las ideas salen solo del lugar, la fecha y las etiquetas. Para que también miren lo que se ve en cada foto, descarga el modelo de descripciones en Ajustes, en Modelos de IA.",
+  "text.suggest.modelMissing": "Las ideas salen solo del lugar, la fecha y las etiquetas; también pueden mirar lo que se ve en cada foto.",
   "text.picker.style": "Estilo {name}",
   "text.overlay.label": "Textos de la imagen",
   "text.overlay.item": "Texto: {text}",

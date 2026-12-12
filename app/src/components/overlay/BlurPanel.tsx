@@ -16,6 +16,7 @@ import { f, t, useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
 
 const pct = (v: number): string => f.percent(v);
 const secs = (v: number): string => t('common.seconds_short', { value: f.number(v, 1) });
@@ -160,7 +161,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
           <Button variant="secondary" className="w-full" disabled={busy || !facesReady} onClick={() => void findFaces()}>
             {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {t('overlay.blur.blurFaces')}
           </Button>
-          {!facesReady ? <p className="text-xs text-muted-foreground">{t('models.hint.faces')}</p> : null}
+          {!facesReady ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
         </Section>
       ) : null}
 

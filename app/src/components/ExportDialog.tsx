@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, BookImage, CheckCircle2, ChevronRight, Disc3, Ellipsis, Image as ImageIcon, Images, ListPlus, MessageCircle, Monitor, Plus, Printer, Send, Share2, SlidersHorizontal, Smartphone, Sparkles, Tv, Usb, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, BookImage, CheckCircle2, ChevronRight, Disc3, Ellipsis, Image as ImageIcon, Images, ListPlus, ListTodo, MessageCircle, Monitor, Plus, Printer, Send, Share2, SlidersHorizontal, Smartphone, Sparkles, Tv, Usb, X } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -13,13 +13,14 @@ import { timeText } from '@/lib/estimate';
 import { discInput, filmInput } from '@/lib/exportEstimate';
 import { useJobs, useKeepAwake } from '@/lib/jobs';
 import { PowerOption } from '@/components/PowerOption';
+import { QueueButtons, QueueEntry, QueueList, QueueSummary } from '@/components/QueuePanel';
 import { ModelOffer } from '@/components/ModelOffer';
 import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint, profileHint, profileTitle, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
 import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportFinished } from '@/components/ExportFinished';
-import { PanelShell, renderFraction, renderLines, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
+import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
 import { ExtrasPanel, filmSeconds, YOUTUBE_UPLOAD_URL, type ExtraView } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
 import { PhotobookPanel } from '@/components/PhotobookPanel';
@@ -27,6 +28,7 @@ import type { DiscImageKind } from '@/lib/burn';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
+import { plainWarnings } from '@/lib/serverInfo';
 import { useThemes } from '@/lib/themes';
 import { baseName, clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
@@ -44,6 +46,8 @@ interface Estimate {
   fits: boolean;
   reduced?: boolean;
   suggestedMedia?: { key: string; name: string; usableBytes: number } | null;
+  /** A film has selectable subtitles, which a disc cannot carry: they only reach it painted on the picture. */
+  softSubtitles?: boolean;
   warnings: string[];
 }
 
@@ -226,7 +230,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number; warnings?: string[] }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -237,7 +241,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
       if (profile === 'youtube') {
         window.muninn.openExternal(YOUTUBE_UPLOAD_URL);
       }
-      setPhase({ name: 'done', path: r.videoPath, seconds: took, extra: profile === 'youtube' ? [t('music.extras.youtubeNote')] : undefined });
+      setPhase({ name: 'done', path: r.videoPath, seconds: took, extra: [...plainWarnings(r.warnings), ...(profile === 'youtube' ? [t('music.extras.youtubeNote')] : [])] });
       jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e) || isCancelledError(e)) {
@@ -250,8 +254,9 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
   };
 
   if (phase.name === 'running') {
-    const lines = renderLines(phase, sizes[profile]?.seconds ?? filmSeconds(project));
-    return <RunningPanel title={lines.title} fraction={renderFraction(phase)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what="film" />;
+    const length = sizes[profile]?.seconds ?? filmSeconds(project);
+    const lines = renderLines(phase, length);
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what="film" picture={<RenderPeek project={project} at={renderAt(phase, length)} />} />;
   }
   if (phase.name === 'done') {
     return <ExportFinished project={project} kind="film" path={phase.path} seconds={phase.seconds} extra={phase.extra} onDisc={onDisc} />;
@@ -468,6 +473,8 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   const [burned, setBurned] = useState<{ dryRun: boolean } | null>(null);
   const [existingIso, setExistingIso] = useState<string | null>(null);
   const [coversOpen, setCoversOpen] = useState(false);
+  // Selectable subtitles cannot go on a disc: «Poner los subtítulos en la imagen» paints them on its picture (the project is not changed).
+  const [burnSubtitles, setBurnSubtitles] = useState(false);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
@@ -508,7 +515,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
     let alive = true;
     setEstimating(true);
     const timer = window.setTimeout(() => {
-      rpc<Estimate>('disc.estimate', { films: filmsParam, format })
+      rpc<Estimate>('disc.estimate', { films: filmsParam, format, burnSubtitles: burnSubtitles || undefined })
         .promise.then((r) => alive && setEstimate(r))
         .catch(() => alive && setEstimate(null))
         .finally(() => alive && setEstimating(false));
@@ -517,7 +524,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [filmsParam, format]);
+  }, [filmsParam, format, burnSubtitles]);
 
   const addOther = async (): Promise<void> => {
     const path = await window.muninn.pickProject();
@@ -542,7 +549,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       return next;
     });
 
-  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title: discTitle, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined });
+  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title: discTitle, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined, burnSubtitles: burnSubtitles || undefined });
 
   /** Puts the disc in the queue as it is now (project and menu are copied), so the film can be edited while it waits. */
   const enqueue = async (): Promise<void> => {
@@ -579,7 +586,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       } else {
         const took = (Date.now() - started) / 1000;
         jobs.record(discInput(project, format, discSeconds, info.hw !== null), took);
-        setPhase({ name: 'done', path: r.isoPath, seconds: took, extra: r.warnings });
+        setPhase({ name: 'done', path: r.isoPath, seconds: took, extra: plainWarnings(r.warnings) });
         jobs.afterDirect(true);
       }
     } catch (e) {
@@ -749,6 +756,12 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
               {w}
             </p>
           ))}
+          {estimate?.softSubtitles || burnSubtitles ? (
+            <label className="mt-2 flex min-h-8 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+              <input type="checkbox" data-testid="disc-burn-subtitles" checked={burnSubtitles} onChange={(e) => setBurnSubtitles(e.target.checked)} className="size-4 shrink-0 accent-[var(--accent)]" />
+              {t('export.disc.burnSubtitles')}
+            </label>
+          ) : null}
         </div>
         <PowerOption className="border-t border-border pt-4" />
         <Button variant="ghost" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))}>
@@ -764,7 +777,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
 /** The lists of the first screen and its groups. */
 type Menu = 'home' | 'phone' | 'tv' | 'print' | 'more';
 /** The places a film can go: each opens its own screen. */
-type Leaf = 'computer' | 'vertical' | 'youtube' | 'custom' | 'bluray' | 'dvd' | 'photobook' | 'covers' | ExtraView;
+type Leaf = 'computer' | 'vertical' | 'youtube' | 'custom' | 'bluray' | 'dvd' | 'photobook' | 'covers' | 'queue' | ExtraView;
 type Dest = Menu | Leaf;
 
 const MENUS: Record<Menu, Exclude<Dest, 'home'>[]> = {
@@ -804,6 +817,7 @@ const ICONS: Record<Exclude<Dest, 'home'>, React.ReactNode> = {
   dvd: <Disc3 />,
   photobook: <BookImage />,
   covers: <Printer />,
+  queue: <ListTodo />,
   gif: <Sparkles />,
   frame: <ImageIcon />,
   frames: <Images />,
@@ -820,7 +834,7 @@ function destHint(d: Dest): string {
 }
 
 /** A list of big rows, one per place the film can go; a row that opens a group ends in an arrow. Real buttons in a real list. */
-function DestinationList({ menu, onPick, onBack }: { menu: Menu; onPick: (d: Dest) => void; onBack?: () => void }): React.JSX.Element {
+function DestinationList({ menu, onPick, onBack, extra }: { menu: Menu; onPick: (d: Dest) => void; onBack?: () => void; /** Below the list (the queue on the first screen). */ extra?: React.ReactNode }): React.JSX.Element {
   const { t } = useT();
   return (
     <PanelShell
@@ -852,11 +866,38 @@ function DestinationList({ menu, onPick, onBack }: { menu: Menu; onPick: (d: Des
           </li>
         ))}
       </ul>
+      {extra ? <div className="mt-4 border-t border-border pt-4">{extra}</div> : null}
     </PanelShell>
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Kept for callers that still pass it: the covers now open on top of this dialog. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+/** The queue inside «Exportar»: the same list as the queue dialog, with «Atrás» to the first screen. */
+function QueueScreen({ onBack }: { onBack: () => void }): React.JSX.Element {
+  const { t } = useT();
+  return (
+    <PanelShell
+      footer={
+        <>
+          <Button variant="ghost" className="mr-auto" onClick={onBack}>
+            {t('common.back')}
+          </Button>
+          <QueueButtons />
+        </>
+      }
+    >
+      <div className="flex min-h-full flex-col gap-4">
+        <div className="flex-1">
+          <QueueList />
+        </div>
+        <div className="space-y-3 border-t border-border pt-4">
+          <QueueSummary />
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
   const [dest, setDest] = useState<Dest>('home');
   const [coversOpen, setCoversOpen] = useState(false);
@@ -906,7 +947,7 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
       return null;
     }
     if (isMenu(dest)) {
-      return <DestinationList key={dest} menu={dest} onPick={go} onBack={dest === 'home' ? undefined : back} />;
+      return <DestinationList key={dest} menu={dest} onPick={go} onBack={dest === 'home' ? undefined : back} extra={dest === 'home' ? <QueueEntry onOpen={() => go('queue')} /> : undefined} />;
     }
     switch (dest) {
       case 'computer':
@@ -925,6 +966,8 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
         return <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} />;
       case 'covers':
         return null;
+      case 'queue':
+        return <QueueScreen key="queue" onBack={back} />;
       default:
         return <ExtrasPanel key={dest} view={dest} project={project} onBack={back} onHome={() => go('home')} onClose={close} setBusy={setBusy} setHeader={setHeader} playhead={playhead} />;
     }

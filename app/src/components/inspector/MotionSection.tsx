@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n';
 import { isMotionPhoto, minVisibleSeconds, motionModeOf, motionStillReason, type MotionStillReason, setMotionMode, setMotionSound, setMotionStabilize } from '@/lib/motion';
 import type { Session } from '@/lib/session';
 import type { Clip, Film, MotionMode } from '@/lib/types';
+import { useServerCapabilities } from '@/lib/serverInfo';
 import type { TKey } from '@/locales';
 
 export const MOTION_LABEL: Record<MotionMode, TKey> = {
@@ -43,6 +44,7 @@ function Switchy({ label, hint, checked, disabled, onChange }: { label: string; 
 export function MotionSection({ session, film, clips }: { session: Session; film: Film; clips: Clip[] }): React.JSX.Element | null {
   const { t, f } = useT();
   const [draft, setDraft] = useState<number | null>(null);
+  const canStabilize = useServerCapabilities()?.stabilize !== false;
   const motion = clips.filter(isMotionPhoto);
   if (motion.length === 0) {
     return null;
@@ -123,7 +125,7 @@ export function MotionSection({ session, film, clips }: { session: Session; film
               <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(volume)}</span>
             </div>
           ) : null}
-          <Switchy label={t('inspector.motion.stabilize')} hint={t('inspector.motion.stabilizeHint')} checked={stabilised} onChange={(on) => edit((p) => setMotionStabilize(p, playing.map((c) => c.id), on), { kind: 'update' })} />
+          <Switchy label={t('inspector.motion.stabilize')} hint={canStabilize ? t('inspector.motion.stabilizeHint') : t('tools.stabilize.unavailable')} checked={stabilised} disabled={!canStabilize && !stabilised} onChange={(on) => edit((p) => setMotionStabilize(p, playing.map((c) => c.id), on), { kind: 'update' })} />
         </>
       ) : null}
     </Section>

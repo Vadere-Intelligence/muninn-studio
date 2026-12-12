@@ -31,6 +31,7 @@ import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
+import { ModelOffer } from '@/components/ModelOffer';
 
 export interface LookEditorProps {
   scope: 'clip' | 'film';
@@ -590,6 +591,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
           <p className="text-xs text-muted-foreground" data-testid="redeye-state">
             {(draft?.redEye?.length ?? 0) > 0 ? t('inspector.look.marks', { count: draft?.redEye?.length ?? 0 }) : faces && faces.spots.length > 0 ? t('inspector.look.redEyeDetected') : faces?.available === false ? t('inspector.look.noFaceModel') : faces && faces.faces > 0 ? t('inspector.look.noRedEyes') : t('inspector.look.noFaces')}
           </p>
+          {faces?.available === false ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" className="h-9" disabled={!faces || faces.spots.length === 0} onClick={() => faces && commit({ redEye: faces.spots })}>
               {t('inspector.look.removeRedEye')}
@@ -675,6 +677,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
               </span>
             </p>
           ) : null}
+          {smallPhoto && !smallPhoto.available ? <ModelOffer pack="upscale" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
           <Segmented
             label={t('inspector.look.upscale')}
             className="w-full [&>button]:flex-1 [&>button]:px-2"

@@ -98,6 +98,24 @@ export function fitReport(film: Film): FitReport {
   return { active: film.timing.fitToMusic === true, scope: fitScopeOf(film.timing), musicSeconds: music, filmSeconds, miss, videoSeconds: videos, photos, shortest, longest, problem, photosToDrop };
 }
 
+/** Seconds past the music under which the film still counts as ending with it (a fade, a last frame). */
+const PAST_MUSIC_SLACK = 1;
+
+/**
+ * The film runs past its music because of lengths set by hand (outside «Ajustar a la música», which says so itself): how long each is and
+ * by how much. Null when there is no music, nothing is set by hand, or the film ends with the music.
+ */
+export function runsPastMusic(film: Film): { filmSeconds: number; musicSeconds: number; past: number } | null {
+  if (film.timing.fitToMusic === true || !film.tracks.visual.some((c) => c.durationLocked)) {
+    return null;
+  }
+  const report = fitReport(film);
+  if (report.musicSeconds <= 0 || report.miss <= PAST_MUSIC_SLACK) {
+    return null;
+  }
+  return { filmSeconds: report.filmSeconds, musicSeconds: report.musicSeconds, past: report.miss };
+}
+
 /** Timing with the fit switched on or off; the factors the engine wrote are dropped when it goes off. */
 export function withFit(timing: Timing, change: { on?: boolean; scope?: FitScope }): Timing {
   const on = change.on ?? timing.fitToMusic ?? false;
