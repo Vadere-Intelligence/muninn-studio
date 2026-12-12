@@ -320,6 +320,14 @@ export function App(): React.JSX.Element {
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}
+            onReopen={() => {
+              const path = editorPath.current;
+              if (path) {
+                open(path);
+              } else {
+                goHome();
+              }
+            }}
           />
         );
       }

@@ -63,6 +63,8 @@ interface Props {
   onSaved: (path: string, name: string) => void;
   openExport: boolean;
   onExportOpenChange: (open: boolean) => void;
+  /** Closes the film and opens it again (the way out when the preview cannot come back); null while it has never been saved. */
+  onReopen?: (() => void) | null;
 }
 
 declare global {
@@ -225,7 +227,7 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
   // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
@@ -345,6 +347,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     setGlLost(null);
     setGlEpoch((n) => n + 1);
   }, []);
+  // Getting the preview back has a limit: after it the person gets a way out instead of a spinner that never ends.
+  useEffect(() => {
+    if (glLost !== 'recovering') {
+      return;
+    }
+    const timer = window.setTimeout(() => setGlLost((g) => (g === 'recovering' ? 'failed' : g)), 10000);
+    return () => window.clearTimeout(timer);
+  }, [glLost, glEpoch]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -392,6 +402,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // a preview that cannot be rebuilt after a loss is not «recovering» any more
+      setGlLost((g) => (g === 'recovering' ? 'failed' : g));
       return;
     }
     playerRef.current = player;
@@ -1632,23 +1644,30 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </button>
                 ) : null}
                 {error || glLost ? (
-                  <div role="alert" data-testid="preview-problem" className="absolute inset-0 grid place-items-center rounded-2xl bg-black/70 p-8 text-center text-sm">
-                    <div className="max-w-[440px] space-y-3">
-                      {glLost === 'recovering' ? (
-                        <p className="flex items-center justify-center gap-2 text-white">
-                          <Loader2 className="size-4 animate-spin" /> {t('editor.preview.gpuRestarted')}
-                        </p>
-                      ) : (
-                        <>
-                          <p className="text-destructive">
-                            {glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}
-                          </p>
-                          <Button variant="secondary" onClick={retryPreview}>
-                            {t('common.retry')}
+                  <div role="alert" data-testid="preview-problem" className={cn('absolute inset-0 z-30 grid place-items-center bg-black/70 p-6 text-center text-sm', view === 'normal' && 'rounded-2xl')}>
+                    {glLost === 'recovering' ? (
+                      <p className="flex items-center justify-center gap-2 text-white">
+                        <Loader2 className="size-4 animate-spin" /> {t('editor.preview.recovering')}
+                      </p>
+                    ) : (
+                      <div className="w-full max-w-[420px] space-y-4 rounded-xl border border-border bg-surface p-5 text-foreground shadow-xl">
+                        <p className="font-medium">{t('editor.preview.stopped')}</p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <Button variant="primary" onClick={retryPreview}>
+                            {t('editor.preview.tryAgain')}
                           </Button>
-                        </>
-                      )}
-                    </div>
+                          {onReopen ? (
+                            <Button variant="secondary" onClick={onReopen}>
+                              {t('editor.preview.reopen')}
+                            </Button>
+                          ) : null}
+                        </div>
+                        <details className="text-left text-xs text-muted-foreground">
+                          <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1 hover:text-foreground">{t('misc.app.viewDetails')}</summary>
+                          <p className="mt-2 max-h-28 overflow-y-auto break-words rounded-lg bg-raised p-2.5 font-mono select-text">{glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}</p>
+                        </details>
+                      </div>
+                    )}
                   </div>
                 ) : null}
               </div>
