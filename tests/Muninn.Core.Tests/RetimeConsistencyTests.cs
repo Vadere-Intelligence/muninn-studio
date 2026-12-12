@@ -92,4 +92,42 @@ public class RetimeConsistencyTests
         Near(Length(project), Length(again), 2.1);
         Assert.True(ClipTimes.Visible(again.Films[0]).Min() >= 2.0, $"shortest {ClipTimes.Visible(again.Films[0]).Min():0.00} s");
     }
+
+    [Fact]
+    public void HandSetLengthsLongerThanTheMusicAreKeptAndTheFilmRunsPastIt()
+    {
+        // Six scenes set to 60 s on 90 s of music came out as 0.1, 0.1, 11.9, 24, 24, 24 s and the other scenes as flash frames of 0.05 s.
+        var song = DirectorEdgeCaseTests.Song(90, 120, "short");
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(20), new[] { song }, Options());
+        var ids = project.Films[0].Tracks.Visual.Where((c, i) => i % 3 == 0).Take(6).Select(c => c.Id).ToList();
+        var edited = ProjectEditor.Normalize(project, ids.ToDictionary(id => id, _ => (double?)60), null, null);
+
+        var retimed = Retimer.Retime(edited, _ => song);
+
+        var film = retimed.Films[0];
+        var visible = ClipTimes.Visible(film);
+        for (var i = 0; i < visible.Length; i++)
+        {
+            if (ids.Contains(film.Tracks.Visual[i].Id))
+            {
+                Assert.Equal(60, visible[i], 2);
+            }
+        }
+
+        Assert.True(visible.Min() >= TimingCutter.MinSlot - 0.001, $"shortest {visible.Min():0.000} s");
+        Assert.True(Length(retimed) > 360, $"film {Length(retimed):0.0} s");
+    }
+
+    [Fact]
+    public void TheCutterNeverSqueezesALockedItem()
+    {
+        var entries = new List<PlaylistEntry> { new(0, 0, SongA, SongA.Beats!, 0, 30, 30) };
+        var items = new List<CutItem> { new(4, CutKind.Flexible), new(20, CutKind.Locked), new(4, CutKind.Flexible), new(20, CutKind.Locked), new(4, CutKind.Flexible) };
+
+        var ends = TimingCutter.Cut(items, 0, 30, BeatGrid.FromPlaylist(entries), true, out _);
+
+        Assert.Equal(20, ends[1] - ends[0], 3);
+        Assert.Equal(20, ends[3] - ends[2], 3);
+        Assert.True(ends[0] >= TimingCutter.MinSlot && ends[2] - ends[1] >= TimingCutter.MinSlot && ends[4] - ends[3] >= TimingCutter.MinSlot, string.Join(" ", ends));
+    }
 }
