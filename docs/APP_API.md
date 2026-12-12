@@ -240,7 +240,7 @@ Methods:
 | `subtitles.save` | `{ cues[], path, format? }` (`srt` or `vtt`) | `{ path }` |
 | `library.list` | `{ query?, kind?, category? }` (`kind`: `music`, `effect`, `ambience`, `sound` = effects and ambiences) | `{ installed, total, items[], categories[] }` |
 | `library.preview` | `{ id }` | `{ path, duration }` (a copy in `<cache>/library-preview` that the UI can play) |
-| `library.use` | `{ id }` | `{ item, file, song \| null, clip \| null }` ready to put in the project, with its `credit` |
+| `library.use` | `{ id }` | `{ item, file, song \| null, clip \| null }` ready to put in the project, with its `credit`. `song.title` is the song's own title (`item.title`, never the Spanish `titleEs`); an effect's `clip.label` is a description, `titleEs` when the engine speaks Spanish and `title` otherwise (the rule of the sounds tab) |
 | `audio.credits` | `{ project }` | `{ lines[] }` credit lines for CC BY music and sounds |
 | `audio.export` | `{ project, out, format?, loudness? }` (`wav`, `mp3`, `flac`; `file`, `online`, `disc`) | `{ path, seconds, bytes }`; the same mix and two-pass loudness as the film |
 
@@ -622,7 +622,7 @@ Inspector, tab «Aspecto», fold «Histograma»: RGB or luminance histogram of t
 
 * `folder` is the start screen (the photos of a film to be); `project` is the editor (the clips of the first film, its chapters and its length). Error -32602 when neither is given or the folder does not exist.
 * `mood` and `chapters[].mood`: `{ top: [{ id, labelEs, weight }] (3), energy (0..1), year (median capture year), phrase («de playa y verano», or null), photos }`. Mood ids: `calm`, `joyful`, `nostalgic`, `epic`, `romantic`, `playful`, `festive`.
-* `suggestions[]`: `{ song, score, moodMatch, reason }` best first, varied (a song close to one already picked is held back). `song`: `{ id, source (library \| own), title, file, category, categoryEs, author, duration, bpm, moods[2] }`; for `own`, `id` is the file. `reason` is one Spanish line («Nostálgica, como tus fotos de 1998»).
+* `suggestions[]`: `{ song, score, moodMatch, reason }` best first, varied (a song close to one already picked is held back). `song`: `{ id, source (library \| own), title, file, category, categoryEs, author, duration, bpm, moods[2] }`; for `own`, `id` is the file. `title` of a library song is its own title (a name, never translated, the same in both languages). `reason` is one Spanish line («Nostálgica, como tus fotos de 1998»).
 * `playlist[]`: `{ song, start, duration, reason }`: songs in playing order, `start` in film seconds, no repeats. A film whose chapters share a mood gets its best songs one after another until covered; chapters whose moods differ (cosine under 0.8) start a new song where they begin.
 * The photos are read from the analysis cache when the film was analysed; otherwise at most 36 evenly spaced photos get a quick CLIP pass (the embedding is kept next to the cache, in `analysis/mood/`). Videos only raise the energy a little.
 * Songs: library songs combine their manifest tags with audio features (tempo from beat_this when the model is there, loudness, brightness, a major/minor estimate); the person's songs only have the features. Features are cached by file hash in `<cache>/music-features/`; the first call over the whole library listens to the first 150 s of every song (a few seconds each) and sends `progress` notifications with `task: "music"`, stage `songs`. One call runs at a time.

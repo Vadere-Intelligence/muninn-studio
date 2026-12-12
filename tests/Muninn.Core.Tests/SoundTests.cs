@@ -556,6 +556,9 @@ public class SoundTests
         Assert.Equal(30, clip.Duration);
         Assert.True(clip.FadeOut > 1);
         Assert.Null(clip.Credit);
+        // an effect is a description: in the language of the interface
+        Assert.Equal("Olas del mar", AudioLibrary.ToClip(library.Find("waves")!, "/lib/waves.mp3", 3, "e1", "es").Label);
+        Assert.Equal("Sea", AudioLibrary.ToClip(library.Find("waves")!, "/lib/waves.mp3", 3, "e1", "en").Label);
         Assert.Empty(new AudioLibrary(Path.Combine(dir.Path, "none")).Items());
     }
 

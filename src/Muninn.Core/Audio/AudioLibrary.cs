@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Audio;
@@ -130,8 +131,24 @@ public sealed class AudioLibrary
         return Muninn.Core.Library.TextFold.Fold(sb.ToString());
     }
 
+    /// <summary>
+    /// The name of a library item as the person reads it: a song keeps its own title (a name, never translated); an effect or an ambience is a
+    /// description, in Spanish for a Spanish interface and in English otherwise (<paramref name="language"/>, default the language in use).
+    /// The same rule as the app's sounds tab.
+    /// </summary>
+    public static string TitleOf(LibraryItem item, string? language = null)
+    {
+        var spanish = Loc.Normalize(language ?? Loc.Current) == Loc.Spanish;
+        if (item.Kind != "music" && spanish && !string.IsNullOrWhiteSpace(item.TitleEs))
+        {
+            return item.TitleEs;
+        }
+
+        return string.IsNullOrWhiteSpace(item.Title) ? item.TitleEs : item.Title;
+    }
+
     /// <summary>The clip a library effect becomes on a track.</summary>
-    public static AudioClip ToClip(LibraryItem item, string filePath, double start, string id)
+    public static AudioClip ToClip(LibraryItem item, string filePath, double start, string id, string? language = null)
     {
         return new AudioClip
         {
@@ -139,7 +156,7 @@ public sealed class AudioLibrary
             File = filePath,
             Start = Math.Round(start, 3),
             Duration = Math.Round(item.Duration, 3),
-            Label = string.IsNullOrWhiteSpace(item.TitleEs) ? item.Title : item.TitleEs,
+            Label = TitleOf(item, language),
             Origin = AudioOrigin.Library,
             LibraryId = item.Id,
             Credit = string.IsNullOrWhiteSpace(item.Credit) ? null : item.Credit,
@@ -154,7 +171,7 @@ public sealed class AudioLibrary
         {
             File = filePath,
             Duration = Math.Round(item.Duration, 3),
-            Title = string.IsNullOrWhiteSpace(item.TitleEs) ? item.Title : item.TitleEs,
+            Title = TitleOf(item),
             Artist = item.Author,
             LibraryId = item.Id,
             Credit = string.IsNullOrWhiteSpace(item.Credit) ? null : item.Credit,
