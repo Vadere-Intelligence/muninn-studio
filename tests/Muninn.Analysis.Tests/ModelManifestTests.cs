@@ -18,7 +18,7 @@ public sealed class ModelManifestTests
         }
 
         Assert.NotNull(dir);
-        var text = File.ReadAllText(Path.Combine(dir!.FullName, "app", "shared", "models.ts"));
+        var text = File.ReadAllText(Path.Combine(dir!.FullName, "app", "shared", "models.ts")).Replace("\r\n", "\n", StringComparison.Ordinal);
         var list = text[text.IndexOf("export const MODEL_PACKS", StringComparison.Ordinal)..];
         list = list[..list.IndexOf("\n];", StringComparison.Ordinal)];
         var packs = new List<Pack>();
