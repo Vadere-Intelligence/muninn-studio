@@ -244,6 +244,7 @@
   "editor.preview.stopped": "La vista previa se ha parado. Tu película está guardada.",
   "editor.preview.tryAgain": "Volver a intentarlo",
   "editor.preview.reopen": "Cerrar y volver a abrir la película",
+  "editor.preview.restartHint": "Si sigue sin verse, cierra Muninn y vuelve a abrirlo: tu película te espera en la pantalla de inicio.",
   "editor.preview.gpuFailed": "La tarjeta gráfica ha perdido la vista previa dos veces seguidas (contexto WebGL perdido).",
   "editor.preview.cannotShow": "{error}",
   "editor.lanes.textsAndLayers": "Textos y capas",

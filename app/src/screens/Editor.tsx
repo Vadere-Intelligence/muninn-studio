@@ -216,12 +216,12 @@ function useNarrow(width: number): boolean {
 }
 
 /** A button of the header: icon and name, or only the icon (with the name as accessible name) when the window is narrow. The tooltip always starts with the name. */
-function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+function HeaderButton({ label, tip, shortcut, icon, narrow, tight = false, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; tight?: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
   const { t } = useT();
   const iconOnly = narrow && variant !== 'primary';
   return (
     <Tip label={tip ? t('editor.header.tipNamed', { name: label, tip }) : label} shortcut={shortcut}>
-      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', pressed && 'border-accent text-accent-text')} onClick={onClick}>
+      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', tight && !iconOnly && 'px-3', pressed && 'border-accent text-accent-text')} onClick={onClick}>
         {icon}
         {iconOnly ? null : label}
         {badge}
@@ -282,7 +282,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [inlineSeen, setInlineSeen] = useState<string[]>([]);
   // Under 1400 px the less used buttons of the header keep only their icon; the ones used while editing keep their names down to 1100 px.
   const narrow = useNarrow(1400);
-  const cramped = useNarrow(1100);
+  const cramped = useNarrow(1180);
   const { queue } = useJobs();
   const planRef = useRef(plan);
   planRef.current = plan;
@@ -348,7 +348,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
   const lostAt = useRef(0);
   const firstPlayer = useRef(true);
+  // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
+  const [retried, setRetried] = useState(false);
   const retryPreview = useCallback(() => {
+    setRetried(true);
     lostAt.current = 0;
     setError(null);
     setGlLost(null);
@@ -1528,12 +1531,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <AddMenu compact={cramped} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
+          <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
           <HeaderButton
             label={t('editor.header.photos')}
             tip={excludedCount > 0 ? t('editor.header.photosTipOut', { count: excludedCount }) : t('editor.header.photosTip')}
             icon={<Images />}
             narrow={cramped}
+            tight={narrow}
             badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', cramped ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
             onClick={() => setExcludedOpen(true)}
           />
@@ -1572,6 +1576,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             tip={t('editor.header.soundTip')}
             icon={<AudioLines />}
             narrow={cramped}
+            tight={narrow}
             pressed={audioOpen}
             onClick={() => {
               if (audioOpen) {
@@ -1586,6 +1591,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             tip={t('editor.header.settingsTip')}
             icon={<SlidersHorizontal />}
             narrow={cramped}
+            tight={narrow}
             pressed={settingsOpen}
             onClick={() => {
               setSettingsOpen((o) => !o);
@@ -1599,7 +1605,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             }} />
           {/* The queue only matters once something has been sent to it. */}
           {queue.jobs.length > 0 ? <QueueButton iconOnly={narrow} /> : null}
-          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
+          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} tight={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
@@ -1692,6 +1698,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                             </Button>
                           ) : null}
                         </div>
+                        {retried ? <p className="text-xs text-muted-foreground">{t('editor.preview.restartHint')}</p> : null}
                         <details className="text-left text-xs text-muted-foreground">
                           <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1 hover:text-foreground">{t('misc.app.viewDetails')}</summary>
                           <p className="mt-2 max-h-28 overflow-y-auto break-words rounded-lg bg-raised p-2.5 font-mono select-text">{glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}</p>
