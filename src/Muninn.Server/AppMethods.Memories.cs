@@ -143,6 +143,7 @@ public sealed partial class AppMethods
     {
         key = m.Key,
         kind = m.Kind,
+        season = m.Season,
         title = m.Title,
         reason = m.Reason,
         from = m.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),

@@ -55,7 +55,11 @@ public sealed record Memory(
     double Score,
     MemoryPhoto Cover,
     IReadOnlyList<MemoryPhoto> Thumbs,
-    IReadOnlyList<long> ItemIds);
+    IReadOnlyList<long> ItemIds)
+{
+    /// <summary>For a <c>season</c>: which one (<c>spring</c>, <c>summer</c>, <c>autumn</c> or <c>winter</c>, by the hemisphere of the photos), so the card can be labelled with its name. Null for the other kinds.</summary>
+    public string? Season { get; init; }
+}
 
 /// <summary>Zero-shot CLIP labels (<c>wedding</c>, <c>party</c>...) of some library items, by id. Items without labels are left out.</summary>
 public delegate IReadOnlyDictionary<long, IReadOnlyList<string>> MemoryLabeler(IReadOnlyList<long> ids);

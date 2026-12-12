@@ -459,7 +459,7 @@ The library proposes ready-made films, offline: `Muninn.Core.Library.MemoryEngin
 
 | Method | Params | Result |
 |---|---|---|
-| `memories.list` | none | `{ items: [{ key, kind, title, reason, from, to, photos, videos, theme, score, cover: { id, path }, thumbs: [{ id, path }] }] }`, best first. Without a library file it answers `{ items: [] }` and creates nothing |
+| `memories.list` | none | `{ items: [{ key, kind, season, title, reason, from, to, photos, videos, theme, score, cover: { id, path }, thumbs: [{ id, path }] }] }`, best first. Without a library file it answers `{ items: [] }` and creates nothing |
 | `memories.dismiss` | `{ key }` | `{ dismissed, items[] }`: «No me interesa». The suggestion is stored in the library database (`memory_dismissed`) and never comes back; `items` is the list again, so the next one fills the gap. -32602 for a key that is not one of ours |
 | `memories.create` | `{ key, theme? }` | `{ folder, count, photos, videos, name, theme }`: the same as `library.stage` (the photos and videos of the suggestion, in capture order, as links in a new folder under `<library folder>/selections/<title>`), plus the `theme` to preselect (the one asked for, otherwise the suggestion's own). The app starts the film from there exactly like a dropped folder (`project.new` with `mediaFolder`: auto montage, music, culling of blurry photos and duplicates). -32602 `server.memories.gone` when the library changed and the suggestion is no longer there |
 
@@ -477,6 +477,7 @@ A photo is **good** when it is a video, has 4 or more stars, has no aesthetic sc
 * **Theme** (ids of `theme.list`): wedding labels (CLIP zero-shot `wedding` in at least 25 % of a sample, or a tag such as «boda») give `boda`; at least 60 % of the photos between 20 December and 6 January give `navidad`; party labels or tags («cumpleaños») give `cumpleanos`; otherwise trips `viaje`, weeks `retro` and the rest `familia`. The labels are computed on the fly from the CLIP embeddings the library already stores (`clip_tags.json`); without that file only tags and dates count.
 * **Keys** are stable: `kind[:subject]:from..to` with ISO days (`trip:2025-05-10..2025-05-14`, `person:7:2025-01-01..2025-12-31`, `season:2025-06-01..2025-08-31`). A hidden suggestion also stays hidden when a rescan moves its edges: the same kind and person over at least half of the same days count as the same suggestion.
 * **Cache**: the list is kept in memory and recomputed when the library fingerprint (`LibraryStore.Revision()`), the language or the day change, and when a scan ends. The aesthetic score is copied from the analysis cache into `items.aesthetic` (library schema 4) in the background the first time the list is asked for.
+* **Season**: `season` is `spring`, `summer`, `autumn` or `winter` for a `season` suggestion (by the hemisphere of the photos) and null for the other kinds, so the card can be labelled «Verano» / “Summer” instead of a generic «Estación».
 * **Text**: titles and reasons come from the server catalogue (`memories.json`, English and Spanish); month names follow the language chosen with `app.setLocale`. The app formats the date range itself.
 
 ## Several phones in one film («Varios móviles»)

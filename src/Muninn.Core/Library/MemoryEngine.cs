@@ -565,33 +565,32 @@ public static class MemoryEngine
 
         var photos = items.Count(i => !i.IsVideo);
         var videos = items.Count - photos;
-        var what = Counted(photos, videos);
         string title;
         string reason;
         switch (c.Kind)
         {
             case "trip":
                 title = TripTitle(c);
-                reason = Loc.T("memories.trip.reason", ("what", what), ("km", c.Km), ("count", c.Days));
+                reason = Loc.T("memories.trip.reason", ("km", c.Km), ("count", c.Days));
                 break;
             case "ago":
                 title = Loc.T("memories.ago.title", ("count", c.AgoYears));
-                reason = Loc.T("memories.ago.reason", ("year", c.Year), ("what", what));
+                reason = Loc.T("memories.ago.reason", ("count", c.AgoYears));
                 break;
             case "day":
                 var date = LongDate(c.KeyFrom);
                 var variant = wedding ? "wedding" : party ? "party" : christmas ? "christmas" : "plain";
                 title = Loc.T("memories.day.title." + variant, ("date", date));
-                reason = Loc.T("memories.day.reason", ("what", what), ("ratio", c.Ratio));
+                reason = Loc.T("memories.day.reason");
                 break;
             case "person":
                 title = Loc.T("memories.person.title", ("name", c.PersonName), ("year", c.Year));
-                reason = Loc.T("memories.person.reason", ("name", c.PersonName), ("what", what), ("year", c.Year), ("months", c.Months));
+                reason = Loc.T("memories.person.reason", ("name", c.PersonName), ("year", c.Year));
                 break;
             default:
                 var years = c.SeasonId == "winter" ? $"{c.Year}-{(c.SeasonYearEnd % 100):D2}" : c.Year.ToString(CultureInfo.InvariantCulture);
                 title = Loc.T("memories.season.title." + c.SeasonId, ("year", years));
-                reason = Loc.T("memories.season.reason", ("what", what), ("weeks", c.Weeks));
+                reason = Loc.T("memories.season.reason", ("from", MonthName(c.KeyFrom.Month)), ("to", MonthName(c.KeyTo.Month)));
                 break;
         }
 
@@ -611,7 +610,10 @@ public static class MemoryEngine
             c.Score,
             cover,
             thumbs,
-            film.Select(i => i.Id).ToList());
+            film.Select(i => i.Id).ToList())
+        {
+            Season = c.Kind == "season" ? c.SeasonId : null,
+        };
     }
 
     private static bool IsChristmas(DateOnly d) => (d.Month == 12 && d.Day >= 20) || (d.Month == 1 && d.Day <= 6);
@@ -667,12 +669,6 @@ public static class MemoryEngine
     }
 
     // ---------- names ----------
-
-    private static string Counted(int photos, int videos)
-    {
-        var text = Loc.T("memories.photos", ("count", photos));
-        return videos > 0 ? Loc.T("memories.and", ("a", text), ("b", Loc.T("memories.videos", ("count", videos)))) : text;
-    }
 
     private static string MonthName(int month) => Loc.T("memories.month." + month.ToString(CultureInfo.InvariantCulture));
 
