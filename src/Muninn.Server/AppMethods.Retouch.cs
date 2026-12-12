@@ -110,7 +110,8 @@ public sealed partial class AppMethods
             asset = await eraser.EraseAsync(asset, erase, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        FaceRestorer.SaveJpeg(ImageLoader.Load(asset.Path, 2400), before, 92);
+        var beforePicture = ImageLoader.Load(asset.Path, 2400);
+        WriteCacheFile(before, partial => FaceRestorer.SaveJpeg(beforePicture, partial, 92));
         var retoucher = PhotoRetouchers.Default;
         if (retoucher is not null && spots.Count > 0)
         {
@@ -122,7 +123,8 @@ public sealed partial class AppMethods
             asset = await retoucher.PortraitAsync(asset, portrait, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        FaceRestorer.SaveJpeg(ImageLoader.Load(asset.Path, 2400), after, 92);
+        var afterPicture = ImageLoader.Load(asset.Path, 2400);
+        WriteCacheFile(after, partial => FaceRestorer.SaveJpeg(afterPicture, partial, 92));
         return new { before, after, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
 }

@@ -185,7 +185,7 @@ public sealed partial class AppMethods
         var watch = Stopwatch.StartNew();
         var asset = await PhotoNormalizer.NormalizeAsync(p.Source, 3840, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(p.Source, 1600, _cacheDir, ctx.Cancellation, jpeg: true).ConfigureAwait(false);
-        File.Copy(original.Path, before, overwrite: true);
+        WriteCacheFile(before, partial => File.Copy(original.Path, partial, overwrite: true));
         var faces = 0;
         if (restoring)
         {
@@ -214,8 +214,8 @@ public sealed partial class AppMethods
         }
 
         var result = ImageLoader.Load(asset.Path, 2400);
-        FaceRestorer.SaveJpeg(result, after, 92);
-        File.WriteAllText(meta, faces.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        WriteCacheFile(after, partial => FaceRestorer.SaveJpeg(result, partial, 92));
+        WriteCacheFile(meta, partial => File.WriteAllText(partial, faces.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return new { before, after, faces, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
 

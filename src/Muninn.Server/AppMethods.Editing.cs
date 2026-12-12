@@ -63,6 +63,39 @@ public sealed partial class AppMethods
         }
     }
 
+    /// <summary>
+    /// Writes a cache file under a name of its own and moves it into place when it is complete: two identical requests in flight, a cancel or a kill
+    /// never leave a half-written file that later calls would take for finished. <paramref name="write"/> gets the temporary path (same extension).
+    /// </summary>
+    internal static void WriteCacheFile(string file, Action<string> write)
+    {
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(file);
+        try
+        {
+            write(partial);
+            Muninn.Core.Processing.CacheFile.Commit(partial, file);
+        }
+        finally
+        {
+            Muninn.Core.Processing.CacheFile.DeleteQuietly(partial);
+        }
+    }
+
+    /// <summary>The asynchronous <see cref="WriteCacheFile"/>.</summary>
+    internal static async Task WriteCacheFileAsync(string file, Func<string, Task> write)
+    {
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(file);
+        try
+        {
+            await write(partial).ConfigureAwait(false);
+            Muninn.Core.Processing.CacheFile.Commit(partial, file);
+        }
+        finally
+        {
+            Muninn.Core.Processing.CacheFile.DeleteQuietly(partial);
+        }
+    }
+
     /// <summary>A file the request names is gone (moved or deleted): the catalogue sentence in the language in use, with its name.</summary>
     private static RpcException MissingFileError(string path)
     {

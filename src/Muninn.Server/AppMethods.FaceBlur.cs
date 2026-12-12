@@ -126,7 +126,7 @@ public sealed partial class AppMethods
             {
                 if (made.TryGetValue(id, out var bytes))
                 {
-                    await File.WriteAllBytesAsync(FileFor(id, face), bytes, ct).ConfigureAwait(false);
+                    await WriteCacheFileAsync(FileFor(id, face), partial => File.WriteAllBytesAsync(partial, bytes, ct)).ConfigureAwait(false);
                 }
             }
         }

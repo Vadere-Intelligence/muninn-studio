@@ -75,9 +75,7 @@ public sealed partial class AppMethods
             },
             ctx.Cancellation).ConfigureAwait(false);
         var raster = MaskRaster.Encode(bytes, w, h);
-        var partial = file + ".part";
-        File.WriteAllText(partial, ProjectJson.Serialize(raster));
-        File.Move(partial, file, overwrite: true);
+        WriteCacheFile(file, partial => File.WriteAllText(partial, ProjectJson.Serialize(raster)));
         return Reply(raster, bytes, watch.Elapsed.TotalSeconds);
     }
 
