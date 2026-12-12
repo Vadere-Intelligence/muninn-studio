@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { journey } from '../lib/app';
+import { journey, Muninn } from '../lib/app';
 import { runDir } from '../lib/env';
 import { probe } from '../lib/media-tools';
 
@@ -13,10 +13,13 @@ const requests = (): string[] => (existsSync(fake) ? readFileSync(fake, 'utf8').
 
 test('the export dialog says how long it will take, one line per profile @smoke', async ({}, info) => {
   const m = j.m();
-  await m.page.getByRole('button', { name: 'Exportar' }).click();
-  await m.page.waitForTimeout(700);
-  for (const id of ['hq', 'small', 'mobile', 'youtube']) {
-    await expect(m.page.getByTestId(`time-${id}`), id).toHaveText(/^· Tardará (aprox\. )?(menos de un minuto|\d+ min|\d+ h( \d+ min)?)$/, { timeout: 20000 });
+  const time = /^· Tardará (aprox\. )?(menos de un minuto|\d+ min|\d+ h( \d+ min)?)$/;
+  for (const [steps, ids] of [[['En el móvil', 'En vertical'], ['mobile']], [['En YouTube'], ['youtube']], [['En este ordenador'], ['hq', 'small']]] as const) {
+    await m.closeDialogs();
+    await m.openExport(...steps);
+    for (const id of ids) {
+      await expect(m.page.getByTestId(`time-${id}`), id).toHaveText(time, { timeout: 20000 });
+    }
   }
   await expect(m.page.getByRole('button', { name: 'Añadir a la cola' })).toBeVisible();
   await expect(m.page.getByRole('switch', { name: /Apagar el ordenador/ })).toBeVisible();
@@ -33,9 +36,11 @@ test('two exports in the queue both get made, then the countdown and «Apagar ya
 
   const enqueue = async (profile: RegExp, prefix: string, shutdown: boolean): Promise<void> => {
     await m.saveTo(dir, { prefix });
-    await page.getByRole('button', { name: 'Exportar' }).click();
-    await page.waitForTimeout(600);
-    await page.getByRole('radio', { name: profile }).click();
+    const route = Muninn.exportSteps(profile);
+    await m.openExport(...route.steps);
+    if (route.radio) {
+      await page.getByRole('radio', { name: route.radio }).click();
+    }
     if (shutdown) {
       await page.getByRole('switch', { name: /Apagar el ordenador/ }).click();
       await expect(page.getByRole('radiogroup', { name: 'Qué hacer al terminar' }).or(page.getByRole('group', { name: 'Qué hacer al terminar' }))).toBeVisible();
@@ -55,7 +60,9 @@ test('two exports in the queue both get made, then the countdown and «Apagar ya
 
   // Both finish (one after the other), and only then the countdown opens.
   await expect(page.getByTestId('power-countdown')).toBeVisible({ timeout: 600000 });
-  await expect(page.getByText(/El ordenador se apagará en \d+ s/)).toBeVisible();
+  await expect(page.getByText(/El ordenador se apagará en \d+ segundos?/)).toBeVisible();
+  // The safe choice is the highlighted, focused one: pressing Enter keeps the computer on.
+  await expect(page.getByTestId('power-countdown').getByRole('button', { name: 'No apagar' })).toBeFocused();
   expect(requests(), 'nothing is requested during the countdown').toEqual([]);
   await m.shot('power-countdown', info);
   await page.getByRole('button', { name: 'Apagar ya' }).click();
@@ -85,8 +92,7 @@ test('cancelling the countdown after a direct export keeps the computer on', asy
   mkdirSync(dir, { recursive: true });
   const before = requests();
   await m.saveTo(dir, { prefix: 'd-' });
-  await page.getByRole('button', { name: 'Exportar' }).click();
-  await page.waitForTimeout(600);
+  await m.openExport('En este ordenador');
   // The first queue job measured 1080p H.264 on this machine: the same settings no longer say «aprox.» (a short film says «menos de un minuto»).
   await expect(page.getByTestId('time-hq')).toHaveText(/^· Tardará (unos \d+ min|menos de un minuto)$/, { timeout: 20000 });
   await page.getByRole('radio', { name: /Alta calidad/ }).click();
@@ -94,7 +100,7 @@ test('cancelling the countdown after a direct export keeps the computer on', asy
   await page.getByRole('button', { name: 'Guardar película…' }).click();
   await expect(page.getByTestId('power-countdown')).toBeVisible({ timeout: 600000 });
   await m.shot('power-countdown-direct', info);
-  await page.getByTestId('power-countdown').getByRole('button', { name: 'Cancelar' }).click();
+  await page.getByTestId('power-countdown').getByRole('button', { name: 'No apagar' }).click();
   await expect(page.getByTestId('power-countdown')).toHaveCount(0);
   await page.waitForTimeout(1500);
   expect(requests(), 'cancelling asks for nothing').toEqual(before);

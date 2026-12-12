@@ -8,30 +8,45 @@ import { frameAt, loudness, probe } from '../lib/media-tools';
 const j = journey({ name: '07-exports' }, (m) => m.openBaseProject().then(() => undefined));
 
 test.describe('MP4 profiles', () => {
-  test('the export dialog lists the profiles @smoke', async ({}, info) => {
-    const m = j.m();
-    await m.page.getByRole('button', { name: 'Exportar' }).click();
-    await m.page.waitForTimeout(700);
-    await m.shot('export-dialog', info);
-    for (const p of ['Alta calidad', 'Más pequeño', 'Para el móvil', 'YouTube 4K', 'Personalizado']) {
-      await expect(m.page.getByRole('radio', { name: new RegExp(p) }), p).toBeVisible();
-      // Every profile says how big the file will be, in Spanish, before anything is exported.
-      await expect(m.page.getByTestId(`size-${({ 'Alta calidad': 'hq', 'Más pequeño': 'small', 'Para el móvil': 'mobile', 'YouTube 4K': 'youtube', Personalizado: 'custom' } as Record<string, string>)[p]}`), p).toHaveText(/^Ocupará unos [\d.,–]+( MB| GB)?(–[\d.,]+)? (MB|GB)$/, { timeout: 20000 });
-    }
-    await m.page.keyboard.press('Escape');
-  });
-
-  test('the dialog keeps its size and its footer on every tab @smoke', async () => {
+  test('the export dialog opens on where the film will be watched @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;
-    await page.getByRole('button', { name: 'Exportar' }).click();
-    await page.waitForTimeout(700);
+    await m.openExport();
+    await m.shot('export-dialog', info);
+    await expect(page.getByRole('dialog').getByRole('heading', { name: '¿Dónde la vas a ver?' })).toBeVisible();
+    // Real buttons in a real list, named by their title (a screen reader hears «botón, En el móvil»).
+    const home = page.getByTestId('export-menu-home');
+    await expect(home.getByRole('listitem')).toHaveCount(6);
+    for (const name of ['En este ordenador', 'En el móvil', 'En la tele', 'En YouTube', 'Imprimirla', 'Más opciones']) {
+      await expect(home.getByRole('button', { name, exact: true }), name).toBeVisible();
+    }
+    await home.getByRole('button', { name: 'En el móvil', exact: true }).click();
+    for (const name of ['Enviar por WhatsApp', 'Enviar por Telegram', 'En vertical, para historias']) {
+      await expect(page.getByTestId('export-menu-phone').getByRole('button', { name, exact: true }), name).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Atrás' }).click();
+    await home.getByRole('button', { name: 'En este ordenador', exact: true }).click();
+    for (const [name, id] of [['Alta calidad', 'hq'], ['Más pequeño', 'small']] as const) {
+      await expect(page.getByRole('radio', { name: new RegExp(name) }), name).toBeVisible();
+      // Every choice says how big the file will be, in Spanish, before anything is exported.
+      await expect(page.getByTestId(`size-${id}`), name).toHaveText(/^Ocupará unos [\d.,–]+( MB| GB)?(–[\d.,]+)? (MB|GB)$/, { timeout: 20000 });
+    }
+    // One stop for the group, arrows to choose: the focused row is not drawn as a second chosen one.
+    await page.getByRole('radio', { name: /Alta calidad/ }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('radio', { name: /Más pequeño/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Alta calidad/ })).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Exportar' }), 'focus goes back to the button that opened it').toBeFocused();
+  });
+
+  test('the dialog uses the window and keeps one size on every screen @smoke', async () => {
+    const m = j.m();
+    const page = m.page;
     const dialog = page.getByRole('dialog');
-    const tabs = page.getByRole('radiogroup', { name: 'Formato' });
     const sizes: string[] = [];
-    for (const name of ['Vídeo MP4', 'Blu-ray', 'DVD', 'Más']) {
-      await tabs.getByRole('radio', { name }).click();
-      // Wait until the box stops moving (open and tab animations) before measuring.
+    const measure = async (): Promise<string> => {
+      // Wait until the box stops moving (open and screen animations) before measuring.
       let last = '';
       for (let i = 0; i < 20; i++) {
         await page.waitForTimeout(150);
@@ -42,14 +57,17 @@ test.describe('MP4 profiles', () => {
         }
         last = now;
       }
-      const box = (await dialog.boundingBox())!;
-      sizes.push(`${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}`);
-      expect(await tabs.getByRole('radio', { name }).isVisible(), `${name} tab stays where it was`).toBe(true);
+      return last;
+    };
+    for (const steps of [[], ['En este ordenador'], ['En la tele', 'En un Blu-ray'], ['En el móvil', 'Enviar por WhatsApp'], ['Más opciones', 'Formato a medida']]) {
+      await m.openExport(...steps);
+      sizes.push(await measure());
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
     }
-    expect(new Set(sizes).size, `one size for every tab: ${sizes.join(' | ')}`).toBe(1);
-    // The dialog remembers its tab: leave it on the first one for the next tests.
-    await tabs.getByRole('radio', { name: 'Vídeo MP4' }).click();
-    await page.keyboard.press('Escape');
+    expect(new Set(sizes).size, `one size for every screen: ${sizes.join(' | ')}`).toBe(1);
+    const [, , , h] = sizes[0]!.split(',').map(Number);
+    expect(h, 'at 1280x720 the dialog takes the height of the window, not 640 px').toBeGreaterThan(660);
   });
 
   test('Alta calidad: H.264 1080p, AAC, -16 LUFS, a real picture @smoke', async ({}, info) => {
@@ -89,15 +107,15 @@ test.describe('MP4 profiles', () => {
     const m = j.m();
     const page = m.page;
     await m.saveTo(path.join(m.dir, 'exports'), { prefix: 'custom-' });
-    await page.getByRole('button', { name: 'Exportar' }).click();
-    await page.getByRole('radio', { name: /Personalizado/ }).click();
+    await m.openExport('Más opciones', 'Formato a medida');
     await page.waitForTimeout(500);
+    await expect(page.getByTestId('size-custom')).toBeVisible({ timeout: 20000 });
     await m.shot('export-custom', info);
     await page.getByRole('radiogroup', { name: 'Tamaño' }).getByRole('radio', { name: 'HD', exact: true }).click();
     const fps = page.getByRole('radiogroup', { name: 'Fotogramas por segundo' }).getByRole('radio');
     await fps.nth(1).click();
     await page.getByRole('radiogroup', { name: 'Calidad' }).getByRole('radio', { name: 'Ligera' }).click();
-    await page.getByRole('radiogroup', { name: 'Formato de vídeo' }).getByRole('radio').nth(1).click();
+    await page.getByRole('radiogroup', { name: 'Compresión' }).getByRole('radio').nth(1).click();
     await page.getByRole('button', { name: 'Guardar película…' }).click();
     await m.waitExportDone();
     const dir = path.join(m.dir, 'exports');
@@ -121,48 +139,64 @@ test.describe('MP4 profiles', () => {
 });
 
 test.describe('extras', () => {
-  const card = async (m: ReturnType<typeof j.m>, title: string | RegExp) => {
-    const item = m.page.getByRole('listitem').filter({ hasText: title });
-    if ((await item.count()) === 0) {
+  /** Where each place is in the «¿Dónde la vas a ver?» lists. */
+  const ROUTE: Record<string, string[]> = {
+    'Enviar por WhatsApp': ['En el móvil', 'Enviar por WhatsApp'],
+    'Enviar por Telegram': ['En el móvil', 'Enviar por Telegram'],
+    'En un pendrive': ['En la tele', 'En un pendrive'],
+    'GIF animado': ['Más opciones', 'GIF animado'],
+    'Foto de un momento': ['Más opciones', 'Foto de un momento'],
+    'Imágenes sueltas': ['Más opciones', 'Imágenes sueltas'],
+    'Solo el sonido': ['Más opciones', 'Solo el sonido'],
+  };
+  const card = async (m: ReturnType<typeof j.m>, title: string) => {
+    const steps = ROUTE[title]!;
+    if (await m.page.getByTestId('export-menu-home').isVisible()) {
+      // «Hacer otra cosa» left the dialog on its first list.
+      for (const step of steps) {
+        await m.page.getByRole('dialog').getByRole('button', { name: step, exact: true }).click();
+        await m.page.waitForTimeout(300);
+      }
+    } else {
       await m.saveTo(path.join(m.dir, 'extras'));
       await m.setDialogs({ folder: path.join(m.dir, 'extras') });
       await m.closeDialogs();
-      await m.page.getByRole('button', { name: 'Exportar' }).click();
-      await m.page.waitForTimeout(500);
-      await m.page.getByText('Más', { exact: true }).first().click();
-      await m.page.waitForTimeout(600);
+      await m.openExport(...steps);
     }
-    await m.page.getByRole('listitem').filter({ hasText: title }).click();
     await m.page.waitForTimeout(400);
   };
   const finish = async (m: ReturnType<typeof j.m>) => {
     await m.page.getByRole('button', { name: /Elegir/ }).last().click();
-    await expect(m.page.getByText('Ya está')).toBeVisible({ timeout: 900000 });
+    // The same progress as a film: a percentage on the way.
+    await m.waitExportDone(900000);
   };
   const again = async (m: ReturnType<typeof j.m>) => {
     await m.page.getByRole('button', { name: 'Hacer otra cosa' }).click();
   };
   const files = (dir: string, ext: string) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(ext)).map((f) => path.join(dir, f)) : []);
 
-  test('open the Más tab', async ({}, info) => {
+  test('the TV and «Más opciones» lists', async ({}, info) => {
     const m = j.m();
     await m.saveTo(path.join(m.dir, 'extras'));
     await m.setDialogs({ folder: path.join(m.dir, 'extras') });
-    await m.page.getByRole('button', { name: 'Exportar' }).click();
-    await m.page.waitForTimeout(500);
-    await m.page.getByText('Más', { exact: true }).first().click();
-    await m.page.waitForTimeout(600);
-    await m.shot('extras-home', info);
-    for (const c of ['Enviar por WhatsApp', 'Enviar por Telegram', 'Para la tele (USB)', 'GIF animado', 'Foto de un momento', 'Secuencia de imágenes', 'Solo el sonido', 'Etiqueta y carátula']) {
-      await expect(m.page.getByRole('listitem').filter({ hasText: c }), c).toBeVisible();
+    await m.openExport('En la tele');
+    for (const c of ['En un pendrive', 'En un Blu-ray', 'En un DVD']) {
+      await expect(m.page.getByTestId('export-menu-tv').getByRole('button', { name: c, exact: true }), c).toBeVisible();
     }
+    await m.page.getByRole('button', { name: 'Atrás' }).click();
+    await m.page.getByRole('button', { name: 'Más opciones', exact: true }).click();
+    await m.shot('extras-more', info);
+    for (const c of ['GIF animado', 'Foto de un momento', 'Solo el sonido', 'Imágenes sueltas', 'Formato a medida']) {
+      await expect(m.page.getByTestId('export-menu-more').getByRole('button', { name: c, exact: true }), c).toBeVisible();
+    }
+    await m.closeDialogs();
   });
 
-  for (const [title, ext, preset] of [['Enviar por WhatsApp', 'WhatsApp', 'whatsapp'], ['Enviar por Telegram', 'Telegram', 'telegram'], ['Para la tele (USB)', 'TV', 'tv']] as const) {
+  for (const [title, ext, preset] of [['Enviar por WhatsApp', 'WhatsApp', 'whatsapp'], ['Enviar por Telegram', 'Telegram', 'telegram'], ['En un pendrive', 'TV', 'tv']] as const) {
     test(`one-click export: ${preset}`, async ({}, info) => {
       const m = j.m();
       await card(m, title);
-      await expect(m.page.getByTestId('share-plan')).toContainText('fotogramas por segundo', { timeout: 30000 });
+      await expect(m.page.getByTestId('share-plan')).toContainText('Ocupará unos', { timeout: 30000 });
       await m.shot(`share-${preset}`, info);
       await finish(m);
       const file = files(path.join(m.dir, 'extras'), '.mp4').filter((f) => f.includes(`(${ext})`))[0];
@@ -204,7 +238,7 @@ test.describe('extras', () => {
 
   test('picture sequence', async () => {
     const m = j.m();
-    await card(m, 'Secuencia de imágenes');
+    await card(m, 'Imágenes sueltas');
     const before = readdirSync(path.join(m.dir, 'extras')).length;
     await finish(m);
     expect(readdirSync(path.join(m.dir, 'extras')).length, 'a folder of frames appeared').toBeGreaterThan(before);
@@ -224,15 +258,14 @@ test.describe('extras', () => {
     await again(m);
   });
 
-  test('printable label and case cover', async ({}, info) => {
+  test('the disc cover opens «Carátulas» on top and comes back to Export', async ({}, info) => {
     const m = j.m();
-    await card(m, 'Etiqueta y carátula');
-    await expect(m.page.getByTestId('artwork-preview').getByRole('img').first(), 'a live picture of what will be printed').toBeVisible({ timeout: 90000 });
-    await m.shot('print-config', info);
-    await finish(m);
-    const out = readdirSync(path.join(m.dir, 'extras'));
-    expect(out.some((f) => f.endsWith('.pdf')) || out.some((f) => /etiqueta|label|caratula|cover/i.test(f)), `label files: ${out.join(', ')}`).toBe(true);
-    await m.shot('print-done', info);
-    await again(m);
+    await m.closeDialogs();
+    await m.openExport('Imprimirla', 'Carátula y etiqueta del disco');
+    await expect(m.page.getByTestId('covers-dialog')).toBeVisible();
+    await m.shot('covers-from-export', info);
+    await m.page.getByTestId('covers-dialog').getByRole('button', { name: /Cerrar/ }).first().click();
+    await expect(m.page.getByTestId('export-menu-print'), 'Export is still there, on the same list').toBeVisible();
+    await m.closeDialogs();
   });
 });

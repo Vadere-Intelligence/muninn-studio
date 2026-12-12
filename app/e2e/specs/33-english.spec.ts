@@ -43,20 +43,26 @@ test.describe('the app in English', () => {
     await m.shot('start-ready-en', info);
     await expectNoSpanish(m.page, 'the start screen with photos and music');
 
-    await m.page.getByRole('button', { name: 'Settings' }).click();
-    await expect(m.page.getByText('Idioma / Language')).toBeVisible();
+    await m.page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(m.page.getByRole('heading', { name: 'How you want the film' })).toBeVisible();
     await m.shot('settings-en', info);
     await expectNoSpanish(m.page, 'the settings panel');
+    await m.page.keyboard.press('Escape');
+    // The language lives in the app's own preferences, reachable from every screen.
+    await m.page.getByRole('button', { name: 'Muninn preferences' }).first().click();
+    await expect(m.page.getByText('Idioma / Language')).toBeVisible();
+    await m.shot('preferences-en', info);
+    await expectNoSpanish(m.page, 'the preferences');
 
     // the language changes at once, with no restart, and back again
     await m.choose('Idioma / Language', /^Español$/);
     await expect(m.page.locator('html')).toHaveAttribute('lang', 'es');
-    await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled();
+    await expect(m.page.getByRole('dialog').getByRole('heading', { name: 'Preferencias de Muninn' })).toBeVisible();
     await m.shot('settings-switched-es', info);
     await m.choose('Idioma / Language', /^English$/);
     await expect(m.page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(m.page.getByRole('button', { name: /Create film/ })).toBeEnabled();
     await m.page.keyboard.press('Escape');
+    await expect(m.page.getByRole('button', { name: /Create film/ })).toBeEnabled();
   });
 
   test('create the film: analysis, editor and export dialog are English @smoke', async ({}, info) => {
@@ -84,6 +90,8 @@ test.describe('the app in English', () => {
     await m.page.keyboard.press('Escape');
 
     await m.page.getByRole('button', { name: 'Export' }).click();
+    await expect(m.page.getByRole('dialog').getByRole('heading', { name: 'Where will you watch it?' })).toBeVisible();
+    await m.page.getByRole('button', { name: 'On this computer', exact: true }).click();
     await expect(m.page.getByRole('radio', { name: /High quality/ })).toBeVisible();
     await expect(m.page.getByRole('button', { name: 'Save film…' })).toBeVisible();
     await m.shot('export-en', info);

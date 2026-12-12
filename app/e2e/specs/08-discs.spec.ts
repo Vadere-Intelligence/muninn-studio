@@ -9,10 +9,9 @@ const j = journey({ name: '08-discs' }, (m) => m.openBaseProject().then(() => un
 
 const isoDir = (m: ReturnType<typeof j.m>): string => path.join(m.dir, 'discs');
 
+/** Export › «En la tele» › the disc. */
 async function openDiscTab(m: ReturnType<typeof j.m>, name: RegExp): Promise<void> {
-  await m.page.getByRole('button', { name: 'Exportar' }).click();
-  await m.page.waitForTimeout(600);
-  await m.page.getByRole('radiogroup', { name: 'Formato' }).getByRole('radio', { name }).click();
+  await m.openExport('En la tele', name.test('Blu-ray') ? 'En un Blu-ray' : 'En un DVD');
   await m.page.waitForTimeout(1200);
 }
 
@@ -22,19 +21,19 @@ async function makeDisc(m: ReturnType<typeof j.m>, prefix: string, viaMenu: bool
     await m.page.getByRole('button', { name: /Siguiente: el menú/ }).click();
     await m.page.getByRole('application').waitFor({ timeout: 90000 });
     await m.page.waitForTimeout(1200);
-    // Outside the first step the format tabs are gone and the steps are shown.
-    await expect(m.page.getByRole('radiogroup', { name: 'Formato' })).toHaveCount(0);
+    // Outside the first step the steps are shown.
     await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Menú/);
   }
   await m.page.getByRole('button', { name: 'Crear el disco' }).click();
   // A failed build shows its message at once: do not sit out the whole timeout waiting for the heading that will never come.
-  const ready = m.page.getByRole('heading', { name: 'Tu disco está listo' });
-  const failed = m.page.getByText(/No ha podido crearse/);
+  // Nothing is burned yet: the screen says it is ready to burn, never «Tu disco está listo».
+  const ready = m.page.getByRole('heading', { name: 'Todo preparado para grabar' });
+  const failed = m.page.getByText(/No se ha podido crear el disco/);
   await expect(ready.or(failed).first()).toBeVisible({ timeout: 1800000 });
   expect(await failed.count(), `the disc reported a failure: ${(await failed.allTextContents()).join(' ')}`).toBe(0);
   await expect(ready).toBeVisible();
-  await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Crear/);
-  await expect(m.page.getByRole('button', { name: 'Grabar en disco' })).toBeVisible();
+  await expect(m.page.getByRole('list', { name: 'Pasos para hacer el disco' }).locator('[aria-current="step"]')).toHaveText(/Grabar/);
+  await expect(m.page.getByRole('button', { name: 'Grabar', exact: true })).toBeVisible();
   return newestFile(isoDir(m), `${prefix}-`, '.iso');
 }
 
@@ -43,9 +42,12 @@ test.describe('discs', () => {
     const m = j.m();
     await openDiscTab(m, /Blu-ray/);
     await m.shot('bluray-config', info);
-    await expect(m.page.getByRole('radiogroup', { name: 'Tipo de disco' }).getByRole('radio', { name: 'Blu-ray Full HD' })).toBeVisible();
-    await expect(m.page.getByRole('radiogroup', { name: 'Tipo de disco' }).getByRole('radio', { name: '4K Ultra HD' })).toBeVisible();
-    await expect(m.page.getByText(/Ocupará unos/)).toBeVisible({ timeout: 60000 });
+    await expect(m.page.getByRole('radiogroup', { name: 'Calidad del disco' }).getByRole('radio', { name: 'Blu-ray Full HD' })).toBeVisible();
+    await expect(m.page.getByRole('radiogroup', { name: 'Calidad del disco' }).getByRole('radio', { name: '4K Ultra HD' })).toBeVisible();
+    // The size and the disc it fits on stay in the footer, never below the fold.
+    await expect(m.page.getByTestId('disc-footer-size')).toHaveText(/Ocupará unos/, { timeout: 60000 });
+    await expect(m.page.getByTestId('disc-footer-size')).toBeInViewport();
+    await expect(m.page.getByText(/Primero se prepara una copia del disco/)).toBeVisible();
     await expect(m.page.getByRole('button', { name: /Siguiente: el menú/ })).toBeEnabled();
     await m.page.keyboard.press('Escape');
   });
@@ -79,11 +81,13 @@ test.describe('discs', () => {
     expect(await focusLabel()).toBe(f0);
     await page.getByRole('button', { name: /Personalizar/ }).click();
     await page.getByLabel('Título del menú').fill('Nuestro viaje');
-    await page.getByLabel('Línea de debajo').fill('Verano de 2026');
+    await page.getByLabel('Subtítulo').fill('Verano de 2026');
     await page.waitForTimeout(1800);
     await m.shot('menu-customised', info);
+    // While the form is filled in, the preview and its keys stay in view.
+    await expect(sim).toBeInViewport({ ratio: 0.95 });
     await page.getByRole('button', { name: 'Atrás' }).click();
-    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await m.closeDialogs();
   });
 
   test('Blu-ray Full HD ISO: valid structure, a main title and the menu @smoke', async ({}, info) => {
@@ -103,14 +107,26 @@ test.describe('discs', () => {
     expect(mainDuration, 'title 1 has a duration').toBeTruthy();
     const secs = Number(mainDuration![1]) * 3600 + Number(mainDuration![2]) * 60 + Number(mainDuration![3]);
     expect(Math.abs(secs - (await m.duration())), 'the title is as long as the film').toBeLessThan(4);
-    // the burn dialog, from the "disc is ready" screen: always a dry run
-    await m.page.getByRole('button', { name: 'Grabar en disco' }).click();
+    // The covers open on top and the ready screen is still there afterwards.
+    await m.page.getByRole('button', { name: 'Hacer la carátula y la etiqueta del disco' }).click();
+    await expect(m.page.getByTestId('covers-dialog')).toBeVisible();
+    await m.page.getByTestId('covers-dialog').getByRole('button', { name: /Cerrar/ }).first().click();
+    await expect(m.page.getByRole('heading', { name: 'Todo preparado para grabar' })).toBeVisible();
+    // the burn dialog, from the ready screen: always a dry run
+    await m.page.getByRole('button', { name: 'Grabar', exact: true }).click();
     await m.page.getByText('Grabar en disco').first().waitFor();
+    await expect(m.page.getByText('Pon un Blu-ray virgen (BD-R) o regrabable (BD-RE) en la grabadora.')).toBeVisible();
+    await expect(m.page.getByText(/Ocupa [\d,]+ MB y cabe en el disco/)).toBeVisible({ timeout: 20000 });
     await m.page.waitForTimeout(1200);
     await m.shot('burn-dialog', info);
     await m.page.getByRole('button', { name: 'Grabar el disco' }).click();
-    await expect(m.page.getByText(/Grabación de prueba terminada/)).toBeVisible({ timeout: 90000 });
+    await expect(m.page.getByText(/Grabación de prueba terminada/).first()).toBeVisible({ timeout: 90000 });
+    // The end is not a dead end: another copy, and the cover.
+    await expect(m.page.getByRole('button', { name: 'Grabar otra copia' })).toBeVisible();
+    await expect(m.page.getByRole('button', { name: 'Hacer la carátula' })).toBeVisible();
     await m.shot('burn-dryrun-done', info);
+    await m.page.getByRole('button', { name: 'Grabar otra copia' }).click();
+    await expect(m.page.getByRole('button', { name: 'Grabar el disco' })).toBeVisible();
     await m.page.keyboard.press('Escape');
   });
 
@@ -124,14 +140,14 @@ test.describe('discs', () => {
     await m.page.waitForTimeout(1200);
     await m.shot('burn-existing-iso', info);
     await m.page.getByRole('button', { name: 'Grabar el disco' }).click();
-    await expect(m.page.getByText(/Grabación de prueba terminada/)).toBeVisible({ timeout: 90000 });
+    await expect(m.page.getByText(/Grabación de prueba terminada/).first()).toBeVisible({ timeout: 90000 });
     await m.page.keyboard.press('Escape');
   });
 
   test('4K Ultra HD ISO', async ({}, info) => {
     const m = j.m();
     await openDiscTab(m, /Blu-ray/);
-    await m.page.getByRole('radiogroup', { name: 'Tipo de disco' }).getByRole('radio', { name: '4K Ultra HD' }).click();
+    await m.page.getByRole('radiogroup', { name: 'Calidad del disco' }).getByRole('radio', { name: '4K Ultra HD' }).click();
     await m.page.waitForTimeout(1500);
     await m.shot('uhd-config', info);
     const iso = await makeDisc(m, 'uhd', true);
@@ -155,6 +171,22 @@ test.describe('discs', () => {
     expect(ls.stdout, 'DVD-Video structure').toMatch(/VIDEO_TS/i);
     expect(ls.stdout).toMatch(/VTS_01_1\.VOB|VIDEO_TS\.IFO/i);
     await m.shot('dvd-ready', info);
+    // A DVD asks for a blank DVD: the pretend drive holds a BD-R, so the burn is refused with the reason (it used to ask for a Blu-ray).
+    await m.page.getByRole('button', { name: 'Grabar', exact: true }).click();
+    await expect(m.page.getByText('Pon un DVD virgen (DVD-R o DVD+R) en la grabadora.')).toBeVisible();
+    await expect(m.page.getByText(/El disco que hay es un Blu-ray\. Para este disco hace falta un DVD virgen/)).toBeVisible({ timeout: 20000 });
+    await expect(m.page.getByRole('button', { name: 'Grabar el disco' })).toBeDisabled();
+    await m.shot('dvd-burn-needs-dvd', info);
+    await m.page.keyboard.press('Escape');
+  });
+
+  test('the DVD tab also burns a disc made earlier', async () => {
+    const m = j.m();
+    await m.setDialogs({ iso: newestFile(isoDir(m), 'dvd-', '.iso') });
+    await openDiscTab(m, /^DVD/);
+    await m.page.getByRole('button', { name: 'Grabar un disco que ya creaste antes' }).click();
+    await m.page.getByText('Grabar en disco').first().waitFor();
+    await expect(m.page.getByText('Pon un DVD virgen (DVD-R o DVD+R) en la grabadora.')).toBeVisible();
     await m.page.keyboard.press('Escape');
   });
 

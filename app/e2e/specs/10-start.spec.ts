@@ -66,12 +66,15 @@ test.describe('check screen with missing parts', () => {
       await expect(m.page.getByRole('button', { name: 'Empezar' })).toBeEnabled();
       // one plain offer and the way out (download, or pick a folder that already has them); the list of files is folded away
       await expect(m.page.getByTestId('models-prompt')).toBeVisible();
-      await expect(m.page.getByRole('heading', { name: '¿Quieres los modelos de IA?' })).toBeVisible();
-      await expect(m.page.getByRole('button', { name: /Descargar modelos de IA/ })).toBeVisible();
-      await expect(m.page.getByRole('button', { name: /Elegir la carpeta de modelos/ })).toBeVisible();
+      await expect(m.page.getByRole('heading', { name: '¿Quieres los extras?' })).toBeVisible();
+      await expect(m.page.getByRole('button', { name: /Descargar los extras/ })).toBeVisible();
+      await expect(m.page.getByRole('button', { name: /Ya los tengo en una carpeta/ })).toBeVisible();
       await expect(m.page.getByText('clip_vit_l14_image.onnx')).toBeHidden();
       await m.page.getByRole('button', { name: 'Ver detalles' }).click();
-      await expect(m.page.getByText(/clip_vit_l14_image\.onnx/)).toBeVisible();
+      // Plain rows, each optional extra with its own «Descargar»; file names, commands and folders only in the technical report.
+      await expect(m.page.getByRole('listitem').filter({ hasText: 'Elegir las mejores fotos' }).getByRole('button', { name: /^Descargar \(/ })).toBeVisible();
+      await expect(m.page.getByText(/clip_vit_l14_image\.onnx|setup_models\.sh|todavía no se puede descargar/i)).toHaveCount(0);
+      await expect(m.page.getByRole('button', { name: 'Copiar informe técnico' })).toBeVisible();
       await m.shot('check-missing-details', info);
     } finally {
       await m.close();
