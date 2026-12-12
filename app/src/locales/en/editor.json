@@ -83,7 +83,7 @@
   "editor.drawer.showNamed": "Show {name} in the film",
   "editor.drawer.show": "Show",
   "editor.drawer.searching": "Searching…",
-  "editor.drawer.noTextModel": "Only very common single words are understood. Download the search model in Settings, under AI models.",
+  "editor.drawer.noTextModel": "For now only very common single words are understood.",
   "editor.drawer.withFilters": "With: {filters}",
   "editor.drawer.noMatch": "No photos like that.",
   "editor.drawer.tryAnother": "Try another word, a place or a month.",

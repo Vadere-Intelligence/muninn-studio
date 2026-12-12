@@ -34,9 +34,9 @@ export function styleLabel(styles: StyleChoice[], id: string | null | undefined)
 
 const infoPromise: { current: Promise<StyleInfo> | null } = { current: null };
 
-/** Which styles are installed, asked once per session. */
-export function styleInfo(): Promise<StyleInfo> {
-  if (!infoPromise.current) {
+/** Which styles are installed, asked once per session (again with `fresh`, after a download). */
+export function styleInfo(fresh = false): Promise<StyleInfo> {
+  if (!infoPromise.current || fresh) {
     const p = rpc<StyleInfo>('look.styleInfo', {}).promise;
     infoPromise.current = p;
     p.catch(() => {

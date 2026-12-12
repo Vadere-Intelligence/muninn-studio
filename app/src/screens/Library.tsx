@@ -42,6 +42,7 @@ import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import { useThemes } from '@/lib/themes';
 import type { Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface Props {
   theme: Theme;
@@ -331,11 +332,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
         </div>
       ) : null}
 
-      {status && !status.aiAvailable && !emptyLibrary ? (
-        <p className="mx-auto mt-2 w-full max-w-[1900px] rounded-lg bg-raised px-4 py-2 text-sm text-muted-foreground">
-          {t('library.noAi')}
-        </p>
-      ) : null}
+      {status && !status.aiAvailable && !emptyLibrary ? <ModelOffer pack="photos" note={t('library.noAi')} className="mx-auto mt-2 flex w-full max-w-[1900px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-raised px-4 py-2" /> : null}
 
       <div className={cn('mx-auto mt-3 grid min-h-0 w-full max-w-[1900px] flex-1 gap-5', selection.ids.length > 0 ? 'grid-cols-[230px_minmax(0,1fr)_320px]' : 'grid-cols-[230px_minmax(0,1fr)]')}>
         {status ? (

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n';
 import { errorMessage, isCancelled } from '@/lib/rpc';
 import { shownSoFar, type SuggestOption } from '@/lib/suggest';
+import { ModelOffer } from '@/components/ModelOffer';
 
 export interface Suggestions {
   options: SuggestOption[];
@@ -99,7 +100,7 @@ export function SuggestBox({ label, load, onPick, hint }: { label?: string; load
       ) : null}
       {options ? <p className="text-xs text-muted-foreground">{hint ?? t('text.suggest.pickOne')}</p> : null}
       {problem ? <p className="text-xs text-muted-foreground" role="status">{problem}</p> : null}
-      {missing ? <p className="text-xs text-muted-foreground">{t('text.suggest.modelMissing')}</p> : null}
+      {missing ? <ModelOffer pack="captions" note={t('text.suggest.modelMissing')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
     </div>
   );
 }

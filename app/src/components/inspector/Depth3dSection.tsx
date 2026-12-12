@@ -12,6 +12,7 @@ import { useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
 import type { Session } from '@/lib/session';
 import type { Clip } from '@/lib/types';
+import { ModelOffer } from '@/components/ModelOffer';
 
 /** Icon of the effect, for the film setting too. */
 export const Depth3dIcon = Box;
@@ -51,7 +52,7 @@ export function Depth3dSection({ session, clip }: { session: Session; clip: Clip
       </label>
       {on && work.busy ? <WorkingNote text={t('inspector.depth3d.working')} /> : null}
       {on && clip.depth3d?.auto ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.auto')}</p> : null}
-      {on && hasDepth === false ? <p className="text-xs text-muted-foreground" data-testid="depth3d-model-missing">{t('inspector.depth3d.noModel')}</p> : null}
+      {on && hasDepth === false ? <ModelOffer pack="depth" note={t('inspector.depth3d.noModel')} className="space-y-2 rounded-lg bg-raised p-2.5" testId="depth3d-model-missing" /> : null}
       {on && hasDepth !== false && hasFill === false ? <p className="text-xs text-muted-foreground" data-testid="depth3d-simple-fill">{t('inspector.depth3d.simpleFill')}</p> : null}
       {on ? (
         <>

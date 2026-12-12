@@ -10,6 +10,8 @@ import { f, useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
 import { activeErases, clipWindow, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newVideoEraseId, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 const DRAG_PIXELS = 8;
 /** Same as VideoEraseSettings.DefaultGrow on the server. */
@@ -86,13 +88,14 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusKey]);
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
     void rpc<VideoEraseInfo>('videoErase.info', {}).promise.then((i) => alive && setInfo(i)).catch(() => alive && setInfo({ pack: false, select: false, device: null, licence: t('tools.videoErase.licenceNote') }));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
 
   /** Fills the new set of removals (instant when it was done before) and only then puts it in the film, so the preview already finds the file. */
   const apply = async (next: VideoEraseOp[]): Promise<void> => {
@@ -128,7 +131,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
       </p>
       {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-nopack">{t('tools.videoErase.noPack')}</p> : null}
       {info?.pack && info.device === 'cpu' ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noGpu')}</p> : null}
-      {info && !info.select ? <p className="rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">{t('tools.videoErase.noSam')}</p> : null}
+      {info && !info.select ? <ModelOffer pack="erase-select" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {ops.length > 0 ? (
         <ul className="space-y-1.5" data-testid="video-erase-list">
           {ops.map((o, i) => (

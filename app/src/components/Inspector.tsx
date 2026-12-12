@@ -64,6 +64,7 @@ import { useLanguage } from '@/lib/language';
 import { t, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
 import { dataLabel } from '@/lib/dataLabels';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface Props {
   session: Session;
@@ -653,7 +654,7 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
           {t('inspector.settings.depth3dNone')} {t('inspector.settings.depth3dNoneHint')}
         </p>
       ) : null}
-      {hasDepth === false ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.noModel')}</p> : null}
+      {hasDepth === false ? <ModelOffer pack="depth" note={t('inspector.depth3d.noModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
     </div>
   );
 }

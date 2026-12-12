@@ -28,7 +28,7 @@ import {
 } from '@/lib/soundSeparation';
 import type { StemWork } from '@/lib/stemRuns';
 import type { Clip } from '@/lib/types';
-import { MODEL_PACKS, packBytes } from '@shared/models';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface SeparateInfo {
   available: boolean;
@@ -84,7 +84,6 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
   const seconds = Math.max(0.1, range.end - range.start);
   const estimate = info ? seconds * (info.gpu ? GPU_SECONDS_PER_SECOND : CPU_SECONDS_PER_SECOND) + (info.gpu ? 4 : 1) : 0;
   const slow = info !== null && !info.gpu && estimate > 120;
-  const packSize = packBytes(MODEL_PACKS.find((p) => p.id === 'sound-separation') ?? { id: '', files: [], licence: '', download: 'none' });
 
   return (
     <Section title={t('inspector.separate.title')} hint={t('inspector.separate.hint')} className="space-y-3">
@@ -136,11 +135,7 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
           </div>
         ))}
       </div>
-      {unavailable ? (
-        <p className="text-xs text-muted-foreground" data-testid="separate-missing">
-          {t('inspector.separate.modelMissing', { size: f.bytes(packSize) })}
-        </p>
-      ) : null}
+      {unavailable ? <ModelOffer pack="sound-separation" className="space-y-2 rounded-lg bg-raised p-2.5" testId="separate-missing" /> : null}
       {work.state === 'working' ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status" data-testid="separate-progress">
           <Loader2 className="size-3.5 shrink-0 animate-spin" />

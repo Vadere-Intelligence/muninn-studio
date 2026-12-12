@@ -16,6 +16,7 @@ import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, FaceBlurScope, FaceBlurSpec, FaceBlurStyle, Progress } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { ModelOffer } from '@/components/ModelOffer';
 
 interface PersonTile {
   id: string;
@@ -135,7 +136,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
           <Switch checked={on} disabled={busy !== null || (!on && !facesReady)} onCheckedChange={toggle} aria-label={t('tools.faceBlur.title')} data-testid="faceblur-toggle" />
         </span>
       </label>
-      {!facesReady ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="faceblur-no-model">{t('models.hint.faces')}</p> : null}
+      {!facesReady ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" testId="faceblur-no-model" /> : null}
       {busy !== null && video && busy > 0 ? <p className="text-xs text-muted-foreground">{t('tools.faceBlur.progress', { percent: f.percent(busy, 0) })}</p> : null}
 
       {on && spec ? (

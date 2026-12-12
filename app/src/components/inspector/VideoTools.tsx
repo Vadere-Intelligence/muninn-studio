@@ -37,6 +37,8 @@ import {
 import { cn } from '@/lib/utils';
 import { activeErases, erasesOf } from '@/lib/videoErase';
 import { useServerCapabilities } from '@/lib/serverInfo';
+import { ModelOffer } from '@/components/ModelOffer';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 const shakeCache = new Map<string, Promise<boolean>>();
 
@@ -106,6 +108,7 @@ function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: S
   const { t, f } = useT();
   const [model, setModel] = useState<boolean | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  const models = useModelsRevision();
   useEffect(() => {
     let alive = true;
     rpc<{ rife: boolean }>('video.motion', {})
@@ -114,7 +117,7 @@ function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: S
     return () => {
       alive = false;
     };
-  }, []);
+  }, [models]);
   useEffect(() => {
     setProgress(null);
     return window.muninn.onEvent((event) => {
@@ -141,7 +144,7 @@ function SlowQualityPicker({ clip, quality, onChange }: { clip: Clip; quality: S
           { value: 'rife', label: t('tools.video.qualityAi') },
         ]}
       />
-      <p className="text-xs text-muted-foreground">{needsModel ? t('tools.video.noModel') : t(SLOW_QUALITY_HINT[quality])}</p>
+      {needsModel ? <ModelOffer pack="slow-motion" note={t('tools.video.noModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : <p className="text-xs text-muted-foreground">{t(SLOW_QUALITY_HINT[quality])}</p>}
       {progress !== null ? (
         <div role="progressbar" aria-label={t('tools.video.rifeProgressLabel')} aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} className="space-y-1" data-testid="rife-progress">
           <div className="h-1.5 overflow-hidden rounded-full bg-raised">

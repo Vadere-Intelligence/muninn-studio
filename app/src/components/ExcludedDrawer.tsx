@@ -13,6 +13,7 @@ import { getLocale, useT } from '@/lib/i18n';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { ExcludedItem, Project } from '@/lib/types';
 import type { TKey } from '@/locales';
+import { ModelOffer } from '@/components/ModelOffer';
 
 const GROUPS: { id: string; key: TKey; test: (codes: string[]) => boolean }[] = [
   { id: 'removed', key: 'editor.drawer.groupRemoved', test: (c) => c.includes('removed') },
@@ -190,17 +191,14 @@ function SearchResults({ found, searching, busy, error, onAdd, onShow }: { found
   if (!found) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.searching')}</p>;
   }
-  const note =
-    found.contentSearch && !found.textModel && found.english
-      ? t('editor.drawer.noTextModel')
-      : found.filters.length > 0
-        ? t('editor.drawer.withFilters', { filters: found.filters.join(', ') })
-        : null;
+  const noTextModel = found.contentSearch && !found.textModel && found.english;
+  const note = !noTextModel && found.filters.length > 0 ? t('editor.drawer.withFilters', { filters: found.filters.join(', ') }) : null;
   return (
     <div className={searching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
       <p className="mb-2 text-xs text-muted-foreground" aria-live="polite">
         {found.hits.length === 0 ? t('editor.drawer.noMatch') : t('common.photos', { count: found.hits.length })} {note ? `· ${note}` : ''}
       </p>
+      {noTextModel ? <ModelOffer pack="search" note={t('editor.drawer.noTextModel')} className="mb-3 space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {found.hits.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t('editor.drawer.tryAnother')}</p> : null}
       <HitList hits={found.hits} busy={busy} onAdd={onAdd} onShow={onShow} />
     </div>

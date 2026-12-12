@@ -13,6 +13,7 @@ import { rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
 import { useT } from '@/lib/i18n';
+import { useModelsRevision } from '@/lib/modelFeatures';
 
 /** What the editor screen gives the inspector to preview looks on the live player without waiting for the server. */
 export interface LiveLook {
@@ -61,6 +62,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
   const [upscale, setUpscale] = useState<UpscaleInfo | null>(null);
   const [faces, setFaces] = useState<{ source: string; info: FaceInfo } | null>(null);
   const [color, setColor] = useState<{ source: string; info: ColorInfo } | null>(null);
+  const models = useModelsRevision();
   // the right photo of a diptych is listed as a scene of its own, so its look is edited like any photo's
   const clips = film ? sceneClips(film) : [];
   const targets = ids ? clips.filter((c) => ids.includes(c.id) && (c.kind === 'photo' || c.kind === 'video')) : [];
@@ -79,9 +81,9 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
     return () => {
       alive = false;
     };
-    // The answer depends on the clips and the output size, not on every look tweak.
+    // The answer depends on the clips, the output size and the models on disk, not on every look tweak.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids?.join(','), outputKey, clips.length]);
+  }, [ids?.join(','), outputKey, clips.length, models]);
 
   const singleSource = ids && targets.length === 1 && !video ? targets[0]?.source : undefined;
   useEffect(() => {
@@ -89,22 +91,29 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       return;
     }
     let alive = true;
+    if (models > 0) {
+      // a download just ended: what the photo shows may be known now
+      faceCache.delete(singleSource);
+    }
     void photoFaces(singleSource).then((info) => alive && setFaces({ source: singleSource, info })).catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [singleSource]);
+  }, [singleSource, models]);
 
   useEffect(() => {
     if (!singleSource) {
       return;
     }
     let alive = true;
+    if (models > 0) {
+      colorCache.delete(singleSource);
+    }
     void photoColor(singleSource).then((info) => alive && setColor({ source: singleSource, info })).catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [singleSource]);
+  }, [singleSource, models]);
 
   if (!film || (ids && targets.length === 0)) {
     return null;

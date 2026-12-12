@@ -72,7 +72,6 @@
   "models.pack.style.name": "Art styles",
   "models.pack.style.enables": "Paints a photo in styles such as mosaic or candy.",
   "models.state.queued": "Waiting",
-  "models.hint.faces": "Finding faces needs the face models, which aren’t installed. Download them in Settings, under AI models.",
   "models.pack.sound-separation.name": "Separate voices, music and noise",
   "models.pack.sound-separation.enables": "Splits the sound of a video into voices, music and noise so you can set each level.",
   "models.offer.needs": "This needs the “{name}” extra ({size}).",

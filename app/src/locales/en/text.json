@@ -83,7 +83,7 @@
   "text.suggest.list": "Suggestions",
   "text.suggest.use": "Use this text",
   "text.suggest.pickOne": "Pick one; nothing changes until you do.",
-  "text.suggest.modelMissing": "Ideas come only from the place, the date and the tags. To make them look at what is in each photo too, download the description model in Settings, under AI models.",
+  "text.suggest.modelMissing": "The ideas only come from the place, the date and the tags; they can also look at what is in each photo.",
   "text.picker.style": "Style: {name}",
   "text.overlay.label": "Texts on the picture",
   "text.overlay.item": "Text: {text}",
