@@ -44,7 +44,7 @@ public sealed class LamaEraser : IPhotoEraser
     {
         if (op.Grow is { } own)
         {
-            return Math.Max(0, own);
+            return double.IsFinite(own) ? Math.Clamp(own, 0, ErasePolicy.MaxGrow) : ErasePolicy.DefaultGrow;
         }
 
         if (MaskOps.Bounds(grid, op.MaskWidth, op.MaskHeight) is not { } box)

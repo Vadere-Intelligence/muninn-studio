@@ -57,7 +57,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<ColorInfoParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var key = FileKey(p.Source);
@@ -99,7 +99,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<FacesParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var key = FileKey(p.Source);
@@ -143,7 +143,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<RestorePreviewParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var mode = p.Mode switch
@@ -168,7 +168,7 @@ public sealed partial class AppMethods
 
         if (!restoring && !p.Colorize)
         {
-            throw new RpcException(-32602, "Nothing to preview: choose a restoration or colour.");
+            throw RpcException.Say(-32602, "server.looks.nothingToPreview");
         }
 
         var dir = Path.Combine(_cacheDir, "restore-preview");
@@ -185,7 +185,7 @@ public sealed partial class AppMethods
         var watch = Stopwatch.StartNew();
         var asset = await PhotoNormalizer.NormalizeAsync(p.Source, 3840, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(p.Source, 1600, _cacheDir, ctx.Cancellation, jpeg: true).ConfigureAwait(false);
-        File.Copy(original.Path, before, overwrite: true);
+        WriteCacheFile(before, partial => File.Copy(original.Path, partial, overwrite: true));
         var faces = 0;
         if (restoring)
         {
@@ -214,8 +214,8 @@ public sealed partial class AppMethods
         }
 
         var result = ImageLoader.Load(asset.Path, 2400);
-        FaceRestorer.SaveJpeg(result, after, 92);
-        File.WriteAllText(meta, faces.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        WriteCacheFile(after, partial => FaceRestorer.SaveJpeg(result, partial, 92));
+        WriteCacheFile(meta, partial => File.WriteAllText(partial, faces.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return new { before, after, faces, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
 
@@ -223,7 +223,7 @@ public sealed partial class AppMethods
     {
         if (!File.Exists(source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {source}");
+            throw MissingFileError(source);
         }
 
         var image = ImageLoader.Load(source, 320);
@@ -313,7 +313,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<ImportLutParams>();
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Path}");
+            throw MissingFileError(p.Path);
         }
 
         try

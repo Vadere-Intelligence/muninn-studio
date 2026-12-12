@@ -287,6 +287,26 @@ public sealed class StyleTests : IDisposable
     // ---- the model runner, on the tiny generated model ----
 
     [Fact]
+    public void AStyleThatFailedToLoadIsLoadedAgainAndIsFreedWhenIdle()
+    {
+        var models = ModelsWithTinyStyle();
+        var file = Path.Combine(models, ArtStyles.Find("candy")!.ModelFile);
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var stylizer = new OnnxStylizer(new OnnxRuntimeFactory(ComputeMode.Cpu), models);
+        var style = ArtStyles.Find("candy")!;
+        Assert.ThrowsAny<Exception>(() => stylizer.Paint(style, Gradient(16, 12)));
+
+        // the file is repaired (a download finished): the next paint loads it instead of repeating the first error
+        File.WriteAllBytes(file, TinyModel(0.5f));
+        var painted = stylizer.Paint(style, Gradient(16, 12));
+        Assert.Equal((16, 12), (painted.Width, painted.Height));
+        Assert.True(stylizer.IsLoaded("candy"));
+        Muninn.Analysis.Runtime.IdleModels.ReleaseIdle(TimeSpan.Zero);
+        Assert.False(stylizer.IsLoaded("candy"));
+        stylizer.Dispose();
+    }
+
+    [Fact]
     public void ThePaintRunHalvesEveryPixelAndKeepsTheSizeOfAnyPicture()
     {
         var stylizer = new OnnxStylizer(new OnnxRuntimeFactory(ComputeMode.Cpu), ModelsWithTinyStyle("mosaic"));
@@ -364,7 +384,7 @@ public sealed class StyleTests : IDisposable
         Assert.Equal(path, await stylizer.PreviewAsync(asset.Path, "mosaic", 256, cache, CancellationToken.None));
         Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
 
-        await Assert.ThrowsAsync<FileNotFoundException>(() => stylizer.PreviewAsync(asset.Path, "candy", 256, cache, CancellationToken.None));
+        await Assert.ThrowsAsync<Muninn.Analysis.Runtime.ModelMissingException>(() => stylizer.PreviewAsync(asset.Path, "candy", 256, cache, CancellationToken.None));
         stylizer.Dispose();
     }
 

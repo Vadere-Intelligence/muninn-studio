@@ -151,16 +151,16 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<TrackParams>();
         var film = FirstFilm(p.Project);
-        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == p.ClipId) ?? throw new RpcException(-32602, "That scene is not in the film.");
+        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == p.ClipId) ?? throw RpcException.Say(-32602, "server.scene.notInFilm");
         if (clip.Kind != ClipKind.Video)
         {
-            throw new RpcException(-32602, "Only videos can be tracked.");
+            throw RpcException.Say(-32602, "server.tracking.videosOnly");
         }
 
         RequireFile(clip.Source);
         if (p.Box.W < 0.01 || p.Box.H < 0.01 || p.Box.X < -0.01 || p.Box.Y < -0.01 || p.Box.X + p.Box.W > 1.01 || p.Box.Y + p.Box.H > 1.01)
         {
-            throw new RpcException(-32602, "The box is not inside the picture.");
+            throw RpcException.Say(-32602, "server.faces.areaOutside");
         }
 
         var speed = Muninn.Core.Media.VideoFx.IsFrozen(clip) ? 1 : Muninn.Core.Media.VideoFx.SpeedOf(clip);

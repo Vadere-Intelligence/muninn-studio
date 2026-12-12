@@ -85,5 +85,13 @@
   "server.videoErase.noBackground": "There is no background to recover from, so the result may look unnatural.",
   "server.videoErase.packMissing": "The video removal pack is missing (optional, non-commercial use). Install it with tools/video-erase/setup.sh.",
   "server.videoErase.trackModelMissing": "The SAM 2 model for following the object through the video is missing.",
-  "server.share.blocked": "This film is too long for this destination at an acceptable quality. Try another destination or split the film."
+  "server.share.blocked": "This film is too long for this destination at an acceptable quality. Try another destination or split the film.",
+  "server.preview.jobReplaced": "A newer preview replaced this one.",
+  "server.preview.mixReplaced": "A newer sound mix replaced this one.",
+  "server.preview.mixMissing": "The sound mix isn’t ready any more. Try again.",
+  "server.tracking.videosOnly": "Only video scenes can be tracked.",
+  "server.erase.nothing": "Mark what you want to remove first.",
+  "server.looks.nothingToPreview": "Choose a restoration or colourising to see how it looks.",
+  "server.share.unknownPreset": "Unknown destination “{preset}”.",
+  "server.project.noFilm": "The project has no film."
 }

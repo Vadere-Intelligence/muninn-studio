@@ -456,7 +456,7 @@ public sealed class VideoEraseTests : IDisposable
             File.WriteAllText(Path.Combine(d, "full.rgb"), "x");
         }
 
-        var part = Path.Combine(root, "abc.mp4.1.2.part.mp4");
+        var part = Path.Combine(root, "abc.mp4.999999999.2.part.mp4");
         var done = Path.Combine(root, "abc.mp4");
         File.WriteAllText(part, "x");
         File.WriteAllText(done, "x");
@@ -475,6 +475,37 @@ public sealed class VideoEraseTests : IDisposable
         VideoEraser.SweepOrphans(_dir);
         Assert.False(Directory.Exists(young));
         Assert.False(Directory.Exists(keep));
+    }
+
+    [Fact]
+    public void Sweep_leaves_the_running_job_of_another_window_alone()
+    {
+        var root = Path.Combine(_dir, "video-erase");
+        var theirs = Path.Combine(root, "work-theirs");
+        var gone = Path.Combine(root, "work-gone");
+        Directory.CreateDirectory(theirs);
+        Directory.CreateDirectory(gone);
+        using var other = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("sleep", "30") { UseShellExecute = false })!;
+        try
+        {
+            File.WriteAllText(Path.Combine(theirs, "owner.pid"), other.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.WriteAllText(Path.Combine(gone, "owner.pid"), "999999999");
+            var part = Path.Combine(root, $"x.mp4.{other.Id}.abc.part.mp4");
+            var stale = Path.Combine(root, "y.mp4.999999999.abc.part.mp4");
+            File.WriteAllText(part, "x");
+            File.WriteAllText(stale, "x");
+
+            // the dialog of this window closes: no minimum age, as videoErase.cleanup sweeps
+            VideoEraser.SweepOrphans(_dir);
+            Assert.True(Directory.Exists(theirs));
+            Assert.True(File.Exists(part));
+            Assert.False(Directory.Exists(gone));
+            Assert.False(File.Exists(stale));
+        }
+        finally
+        {
+            other.Kill();
+        }
     }
 
     [Fact]

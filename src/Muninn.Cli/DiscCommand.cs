@@ -15,7 +15,8 @@ public static class DiscCommand
         var title = new Option<string?>("--title") { Description = "Disc title shown in the main menu (default: name of the first project)." };
         var cache = new Option<string>("--cache") { Description = "Cache folder for normalised inputs.", DefaultValueFactory = _ => "cache" };
         var work = new Option<string?>("--work") { Description = "Work folder: encoded streams are kept here and reused (default: disc-work next to the ISO)." };
-        var hw = new Option<string?>("--hw") { Description = "Hardware encoder for the intermediate render: vaapi | nvenc (the Blu-ray encode itself is always x264)." };
+        var hw = new Option<string?>("--hw") { Description = "Hardware encoder for the intermediate render: auto | nvenc | vaapi | qsv | amf | videotoolbox | none (default: software; the Blu-ray encode itself is always x264)." };
+        hw.AcceptOnlyFromAmong("auto", "none", "software", "nvenc", "vaapi", "qsv", "amf", "videotoolbox");
         var crf = new Option<int>("--crf") { Description = "Quality of the intermediate render (lower = better).", DefaultValueFactory = _ => 16 };
         var preset = new Option<string>("--x264-preset") { Description = "x264 preset of the Blu-ray encode.", DefaultValueFactory = _ => "medium" };
         var rebuild = new Option<bool>("--rebuild") { Description = "Render and encode again even when a matching encode exists in the work folder." };

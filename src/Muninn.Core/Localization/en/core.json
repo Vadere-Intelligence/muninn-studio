@@ -73,6 +73,8 @@
   "core.reason.stitched": "Joined into a panorama",
   "core.reason.tooShort": "It is too short",
   "core.reason.unreadable": "Can't be read: it is damaged or isn't a photo or video",
+  "core.scanner.fileName": "Scan",
+  "core.scanner.folder": "Scans",
   "core.scanner.nothing": "The scanner returned nothing. Check that it is switched on and that no other program is using it.",
   "core.scanner.start": "{tool} couldn't be started.",
   "core.scanner.test": "Test scanner",

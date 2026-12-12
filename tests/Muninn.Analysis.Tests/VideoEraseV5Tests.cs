@@ -257,4 +257,18 @@ public sealed class VideoEraseV5Tests
         Assert.True(with < 6, $"with tile alignment the error is {with:0.0}");
         Assert.True(with < without, $"without {without:0.0}, with {with:0.0}");
     }
+
+    [Fact]
+    public void Plate_caches_are_bounded_by_bytes_not_only_by_frames()
+    {
+        var options = new PlateOptions();
+        var frame4k = 3840L * 2160 * 3;
+        var frameHd = 1920L * 1080 * 3;
+        var cached4k = CleanPlate.CacheLimit(options.Window, 128, options.CacheBudget, 0.6, frame4k);
+        Assert.True(cached4k * frame4k <= options.CacheBudget * 0.6, "4K frames stay within their share of the budget");
+        Assert.True(cached4k >= 4);
+        Assert.Equal(128, CleanPlate.CacheLimit(options.Window, 128, options.CacheBudget, 0.6, frameHd));
+        var masks4k = CleanPlate.CacheLimit(options.Window, 260, options.CacheBudget, 0.2, 3840L * 2160);
+        Assert.True((cached4k * frame4k) + (2 * masks4k * 3840L * 2160) <= options.CacheBudget);
+    }
 }

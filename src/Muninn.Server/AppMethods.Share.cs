@@ -18,7 +18,7 @@ public sealed partial class AppMethods
     {
         if (!SharePresets.IsPreset(preset))
         {
-            throw new RpcException(-32602, $"Unknown preset '{preset}': use {string.Join(", ", SharePresets.All)}.");
+            throw RpcException.Say(-32602, "server.share.unknownPreset", ("preset", preset));
         }
 
         var film = FirstFilm(project);

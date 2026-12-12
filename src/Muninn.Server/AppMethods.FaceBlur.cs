@@ -105,7 +105,9 @@ public sealed partial class AppMethods
         var missing = new List<(string Id, FaceKey Face)>();
         string FileFor(string id, FaceKey k)
         {
-            return Path.Combine(folder, $"{baseKey}-{id}-{k.T:F2}-{k.X:F3}-{k.Y:F3}.jpg");
+            // The id comes from the project (a file someone else may have made): it is hashed, never used as text, so it cannot pick the folder.
+            var face = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{id}|{k.T:F2}|{k.X:F3}|{k.Y:F3}"))))[..24];
+            return Path.Combine(folder, $"{baseKey}-{face}.jpg");
         }
 
         foreach (var (id, face, _, _) in wanted)
@@ -124,7 +126,7 @@ public sealed partial class AppMethods
             {
                 if (made.TryGetValue(id, out var bytes))
                 {
-                    await File.WriteAllBytesAsync(FileFor(id, face), bytes, ct).ConfigureAwait(false);
+                    await WriteCacheFileAsync(FileFor(id, face), partial => File.WriteAllBytesAsync(partial, bytes, ct)).ConfigureAwait(false);
                 }
             }
         }

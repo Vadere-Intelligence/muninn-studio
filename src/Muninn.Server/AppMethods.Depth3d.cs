@@ -50,7 +50,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<Depth3dBakeParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (PhotoDepth3ds.Default is not { Available: true } baker)

@@ -73,6 +73,8 @@
   "core.reason.stitched": "Unida en una panorámica",
   "core.reason.tooShort": "Dura demasiado poco",
   "core.reason.unreadable": "No se puede leer: está dañado o no es una foto ni un vídeo",
+  "core.scanner.fileName": "Escaneo",
+  "core.scanner.folder": "Escaneos",
   "core.scanner.nothing": "El escáner no ha devuelto nada. Comprueba que está encendido y que no lo usa otro programa.",
   "core.scanner.start": "{tool} no se ha podido iniciar.",
   "core.scanner.test": "Escáner de prueba",

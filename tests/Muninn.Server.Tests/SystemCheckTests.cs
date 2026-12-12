@@ -123,7 +123,8 @@ public class SystemCheckTests
         Assert.False(string.IsNullOrWhiteSpace(json["dir"]!.GetValue<string>()));
         var features = json["features"]!.AsArray();
         Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "faces");
-        Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "erase-high");
+        Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "erase-hq");
+        Assert.Contains(features, f => f!["id"]!.GetValue<string>() == "select");
         Assert.All(features, f => Assert.Equal(f!["available"]!.GetValue<bool>(), f["missing"]!.AsArray().Count == 0));
     }
 }

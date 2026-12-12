@@ -51,7 +51,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<RetouchFacesParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (PhotoRetouchers.Default is not PhotoRetoucher { PortraitAvailable: true } retoucher)
@@ -85,11 +85,11 @@ public sealed partial class AppMethods
         var p = ctx.Get<RetouchPreviewParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var spots = (p.Spots ?? []).Where(RetouchPolicy.IsUsable).Take(RetouchPolicy.MaxSpots).ToList();
-        var erase = (p.Erase ?? []).Where(o => o.Enabled != false && o.MaskWidth > 0 && o.Mask.Length > 0).ToList();
+        var erase = (p.Erase ?? []).Where(ErasePolicy.IsUsable).ToList();
         var portrait = p.Portrait is { Enabled: true } pr && RetouchPolicy.PortraitKey(pr).Length > 0 && PhotoRetouchers.Default is { PortraitAvailable: true } ? pr : null;
         // The photo is reduced to the size the export uses for this film's output, so the heals (and the automatic source) come out the same.
         var side = p.Output is { } output ? RenderPipeline.ExportPhotoSide(output, p.Source) : 3840;
@@ -110,7 +110,8 @@ public sealed partial class AppMethods
             asset = await eraser.EraseAsync(asset, erase, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        FaceRestorer.SaveJpeg(ImageLoader.Load(asset.Path, 2400), before, 92);
+        var beforePicture = ImageLoader.Load(asset.Path, 2400);
+        WriteCacheFile(before, partial => FaceRestorer.SaveJpeg(beforePicture, partial, 92));
         var retoucher = PhotoRetouchers.Default;
         if (retoucher is not null && spots.Count > 0)
         {
@@ -122,7 +123,8 @@ public sealed partial class AppMethods
             asset = await retoucher.PortraitAsync(asset, portrait, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         }
 
-        FaceRestorer.SaveJpeg(ImageLoader.Load(asset.Path, 2400), after, 92);
+        var afterPicture = ImageLoader.Load(asset.Path, 2400);
+        WriteCacheFile(after, partial => FaceRestorer.SaveJpeg(afterPicture, partial, 92));
         return new { before, after, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
     }
 }

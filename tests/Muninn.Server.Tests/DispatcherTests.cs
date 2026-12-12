@@ -49,6 +49,26 @@ public sealed class DispatcherTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("media.songs", "{}", "files")]
+    [InlineData("subtitles.save", "{\"path\":\"/tmp/x.srt\"}", "cues")]
+    [InlineData("pano.stitch", "{\"project\":{\"name\":\"t\",\"films\":[]}}", "clipIds")]
+    public async Task A_missing_required_param_is_an_invalid_params_answer(string method, string json, string member)
+    {
+        await _rpc.HandleLineAsync($"{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"{method}\",\"params\":{json}}}");
+        var error = Sent().Last()["error"]!;
+        Assert.Equal(-32602, error["code"]!.GetValue<int>());
+        Assert.Contains($"'{member}'", error["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("invalid-params", error["data"]!["code"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SetLocale_without_params_falls_back_to_spanish()
+    {
+        await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":8,"method":"app.setLocale"}""");
+        Assert.Equal("es", Sent().Last()["result"]!["locale"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Request_returns_result_with_the_same_id()
     {

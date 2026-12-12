@@ -377,15 +377,38 @@ public static class GoogleTakeout
     {
         if (e.ValueKind == JsonValueKind.String && long.TryParse(e.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s))
         {
-            return s > 0 ? s : null;
+            return InRange(s);
         }
 
         if (e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var n))
         {
-            return n > 0 ? n : null;
+            return InRange(n);
         }
 
         return null;
+    }
+
+    /// <summary>Last second <see cref="DateTimeOffset.FromUnixTimeSeconds"/> accepts (31/12/9999).</summary>
+    private const long MaxUnixSeconds = 253402300799;
+
+    /// <summary>
+    /// Seconds within what a date can hold. Some exports write milliseconds: such a value is read as milliseconds; anything else out of range
+    /// is no date at all (it used to throw and stop the whole library index).
+    /// </summary>
+    private static long? InRange(long value)
+    {
+        if (value <= 0)
+        {
+            return null;
+        }
+
+        if (value <= MaxUnixSeconds)
+        {
+            return value;
+        }
+
+        var seconds = value / 1000;
+        return seconds <= MaxUnixSeconds ? seconds : null;
     }
 
     private static double? ReadDouble(JsonElement o, string name)

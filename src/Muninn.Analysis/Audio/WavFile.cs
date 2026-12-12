@@ -57,8 +57,19 @@ public static class WavFile
         {
             var id = Encoding.ASCII.GetString(bytes, pos, 4);
             var size = BitConverter.ToInt32(bytes, pos + 4);
+            if (size < 0 && id != "data")
+            {
+                // a damaged chunk size would never move on (or move backwards)
+                throw new InvalidDataException("The WAV file is damaged.");
+            }
+
             if (id == "fmt ")
             {
+                if (pos + 24 > bytes.Length)
+                {
+                    throw new InvalidDataException("The WAV file is damaged.");
+                }
+
                 format = BitConverter.ToInt16(bytes, pos + 8);
                 channels = BitConverter.ToInt16(bytes, pos + 10);
                 rate = BitConverter.ToInt32(bytes, pos + 12);
@@ -66,6 +77,12 @@ public static class WavFile
             }
             else if (id == "data")
             {
+                if (channels <= 0 || bits < 8 || rate <= 0)
+                {
+                    // data before its format, or a format with no channels: nothing to divide by
+                    throw new InvalidDataException("The WAV file is damaged.");
+                }
+
                 var available = Math.Min(size < 0 ? int.MaxValue : size, bytes.Length - pos - 8);
                 var bytesPerSample = bits / 8;
                 var frames = available / (bytesPerSample * channels);
@@ -101,6 +118,10 @@ public static class WavFile
             }
 
             pos += 8 + size + (size & 1);
+            if (pos < 0)
+            {
+                break;
+            }
         }
 
         throw new InvalidDataException("No audio data in the WAV file.");
