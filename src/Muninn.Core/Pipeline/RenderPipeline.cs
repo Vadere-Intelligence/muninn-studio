@@ -136,6 +136,9 @@ public static class RenderPipeline
             results.Add(await RenderFilmAsync(project, film, options with { OutputPath = output }, log, cancellationToken).ConfigureAwait(false));
         }
 
+        // Every export adds normalised clips and photos to the cache: keep it within its bound (in the background, never failing the export).
+        var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
+        _ = Task.Run(() => CacheJanitor.PruneDerived(cacheDir, CacheJanitor.MaxBytes(), CacheJanitor.Recent), CancellationToken.None);
         return results;
     }
 

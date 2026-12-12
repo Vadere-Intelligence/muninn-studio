@@ -113,8 +113,9 @@ public sealed partial class AppMethods
     internal static readonly TimeSpan StaleWorkAge = TimeSpan.FromHours(12);
 
     /// <summary>
-    /// Removes the work folders that an earlier run could not delete (a crash, or a file held by a scanner on Windows): <c>disc-work-*</c> and
-    /// <c>render-work/*</c> older than <see cref="StaleWorkAge"/>. Best effort, in the background.
+    /// Removes what an earlier run could not delete (a crash, or a file held by a scanner on Windows): work folders, temporary films and
+    /// <c>.part</c> files in which nothing changed for <see cref="StaleWorkAge"/>, then bounds the derived media of the cache
+    /// (<see cref="Muninn.Core.Processing.CacheJanitor"/>). Best effort, in the background.
     /// </summary>
     internal static Task SweepStaleWork(string cacheDir)
     {
@@ -122,16 +123,9 @@ public sealed partial class AppMethods
         {
             try
             {
-                var limit = DateTime.UtcNow - StaleWorkAge;
-                var renderWork = Path.Combine(cacheDir, "render-work");
-                var stale = Directory.EnumerateDirectories(cacheDir, "disc-work-*")
-                    .Concat(Directory.Exists(renderWork) ? Directory.EnumerateDirectories(renderWork) : Enumerable.Empty<string>())
-                    .Where(d => Directory.GetLastWriteTimeUtc(d) < limit)
-                    .ToList();
-                foreach (var dir in stale)
-                {
-                    Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir);
-                }
+                Muninn.Core.Processing.CacheJanitor.SweepStale(cacheDir, StaleWorkAge);
+                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, Muninn.Core.Processing.CacheJanitor.MaxBytes(), Muninn.Core.Processing.CacheJanitor.Recent);
+                Muninn.Disc.DiscBuilder.PruneStreams(Path.Combine(cacheDir, DiscStreamsFolder), Array.Empty<string>(), DiscStreamsAge);
 
                 // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.
                 Muninn.Analysis.Erase.Video.VideoEraser.SweepOrphans(cacheDir, null, TimeSpan.FromHours(1));

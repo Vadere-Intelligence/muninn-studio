@@ -66,7 +66,12 @@ public static class VideoNormalizer
         var filter = BuildFilter(clip, output, prep);
         var key = PhotoNormalizer.CacheKey(clip.Source, $"{CacheVersion}|{clip.In.ToString("F3", CultureInfo.InvariantCulture)}|{frames}|{filter}|{prep.StageFile}{(prep.Erased is { } erasedSource ? "|" + erasedSource.Key : string.Empty)}");
         var file = System.IO.Path.Combine(dir, key + ".mp4");
-        if (!File.Exists(file))
+        if (File.Exists(file))
+        {
+            // used now: the cache bound keeps it longest
+            CacheFile.Touch(file);
+        }
+        else
         {
             // One encode per cache key: two identical clips wait for the first instead of encoding twice.
             await CacheFile.SingleFlightAsync(file, async ct =>

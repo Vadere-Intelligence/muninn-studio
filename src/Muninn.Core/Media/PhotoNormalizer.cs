@@ -24,6 +24,8 @@ public static class PhotoNormalizer
         var output = System.IO.Path.Combine(dir, key + (jpeg ? ".jpg" : ".png"));
         if (File.Exists(output))
         {
+            // used now: the cache bound keeps it longest
+            CacheFile.Touch(output);
             return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
