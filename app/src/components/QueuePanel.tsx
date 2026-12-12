@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CheckCircle2, CircleAlert, FolderOpen, ListTodo, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, CircleAlert, FolderOpen, ListTodo, Pause, Play, RotateCcw, X } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -48,7 +48,9 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{job.title}</span>
-          <span className="block truncate text-xs text-muted-foreground">{job.detail}</span>
+          <span className="block truncate text-xs text-muted-foreground" title={job.detail}>
+            {job.detail}
+          </span>
         </span>
         <span className={cn('shrink-0 text-xs tabular', job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted' ? 'text-destructive' : 'text-muted-foreground')}>
           {job.state === 'pending' || job.state === 'running' ? t(eta.approx ? 'export.queue.statusEtaApprox' : 'export.queue.statusEta', { state: stateText(job.state), time: durationText(left) }) : job.state === 'done' && job.seconds ? t('export.queue.doneIn', { time: durationText(job.seconds) }) : stateText(job.state)}
@@ -93,7 +95,7 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
 /** The queue: what is waiting, running and done, with the time each takes and the total. */
 export function QueuePanel(): React.JSX.Element {
   const { t } = useT();
-  const { queue, panelOpen, setPanelOpen, pause, resume, clearFinished, estimate, setCleanOpen } = useJobs();
+  const { queue, panelOpen, setPanelOpen, pause, resume, clearFinished, estimate } = useJobs();
   const etas = queue.jobs.map((j) => estimate(j.input));
   const open = queue.jobs.filter((j) => !isFinished(j));
   const remaining = queue.jobs.flatMap((j, i) => (isFinished(j) ? [] : [{ ...etas[i]!, seconds: j.state === 'running' ? etas[i]!.seconds * (1 - j.progress) : etas[i]!.seconds }]));
@@ -136,9 +138,6 @@ export function QueuePanel(): React.JSX.Element {
           ) : null}
           <PowerOption />
           <div className="flex items-center justify-end gap-2">
-            <Button variant="ghost" className="mr-auto" onClick={() => setCleanOpen(true)}>
-              <Sparkles /> {t('export.queue.panel.clean')}
-            </Button>
             {finished ? (
               <Button variant="ghost" onClick={clearFinished}>
                 {t('export.queue.panel.clearFinished')}
