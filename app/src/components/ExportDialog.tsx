@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, BookImage, CheckCircle2, ChevronRight, Disc3, Ellipsis, Image as ImageIcon, Images, ListPlus, MessageCircle, Monitor, Plus, Printer, Send, Share2, SlidersHorizontal, Smartphone, Sparkles, Tv, Usb, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, BookImage, CheckCircle2, ChevronRight, Disc3, Ellipsis, Image as ImageIcon, Images, ListPlus, ListTodo, MessageCircle, Monitor, Plus, Printer, Send, Share2, SlidersHorizontal, Smartphone, Sparkles, Tv, Usb, X } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { timeText } from '@/lib/estimate';
 import { discInput, filmInput } from '@/lib/exportEstimate';
 import { useJobs, useKeepAwake } from '@/lib/jobs';
 import { PowerOption } from '@/components/PowerOption';
+import { QueueButtons, QueueEntry, QueueList, QueueSummary } from '@/components/QueuePanel';
 import { ModelOffer } from '@/components/ModelOffer';
 import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint, profileHint, profileTitle, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
@@ -764,7 +765,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
 /** The lists of the first screen and its groups. */
 type Menu = 'home' | 'phone' | 'tv' | 'print' | 'more';
 /** The places a film can go: each opens its own screen. */
-type Leaf = 'computer' | 'vertical' | 'youtube' | 'custom' | 'bluray' | 'dvd' | 'photobook' | 'covers' | ExtraView;
+type Leaf = 'computer' | 'vertical' | 'youtube' | 'custom' | 'bluray' | 'dvd' | 'photobook' | 'covers' | 'queue' | ExtraView;
 type Dest = Menu | Leaf;
 
 const MENUS: Record<Menu, Exclude<Dest, 'home'>[]> = {
@@ -804,6 +805,7 @@ const ICONS: Record<Exclude<Dest, 'home'>, React.ReactNode> = {
   dvd: <Disc3 />,
   photobook: <BookImage />,
   covers: <Printer />,
+  queue: <ListTodo />,
   gif: <Sparkles />,
   frame: <ImageIcon />,
   frames: <Images />,
@@ -820,7 +822,7 @@ function destHint(d: Dest): string {
 }
 
 /** A list of big rows, one per place the film can go; a row that opens a group ends in an arrow. Real buttons in a real list. */
-function DestinationList({ menu, onPick, onBack }: { menu: Menu; onPick: (d: Dest) => void; onBack?: () => void }): React.JSX.Element {
+function DestinationList({ menu, onPick, onBack, extra }: { menu: Menu; onPick: (d: Dest) => void; onBack?: () => void; /** Below the list (the queue on the first screen). */ extra?: React.ReactNode }): React.JSX.Element {
   const { t } = useT();
   return (
     <PanelShell
@@ -852,11 +854,38 @@ function DestinationList({ menu, onPick, onBack }: { menu: Menu; onPick: (d: Des
           </li>
         ))}
       </ul>
+      {extra ? <div className="mt-4 border-t border-border pt-4">{extra}</div> : null}
     </PanelShell>
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Kept for callers that still pass it: the covers now open on top of this dialog. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+/** The queue inside «Exportar»: the same list as the queue dialog, with «Atrás» to the first screen. */
+function QueueScreen({ onBack }: { onBack: () => void }): React.JSX.Element {
+  const { t } = useT();
+  return (
+    <PanelShell
+      footer={
+        <>
+          <Button variant="ghost" className="mr-auto" onClick={onBack}>
+            {t('common.back')}
+          </Button>
+          <QueueButtons />
+        </>
+      }
+    >
+      <div className="flex min-h-full flex-col gap-4">
+        <div className="flex-1">
+          <QueueList />
+        </div>
+        <div className="space-y-3 border-t border-border pt-4">
+          <QueueSummary />
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
   const [dest, setDest] = useState<Dest>('home');
   const [coversOpen, setCoversOpen] = useState(false);
@@ -906,7 +935,7 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
       return null;
     }
     if (isMenu(dest)) {
-      return <DestinationList key={dest} menu={dest} onPick={go} onBack={dest === 'home' ? undefined : back} />;
+      return <DestinationList key={dest} menu={dest} onPick={go} onBack={dest === 'home' ? undefined : back} extra={dest === 'home' ? <QueueEntry onOpen={() => go('queue')} /> : undefined} />;
     }
     switch (dest) {
       case 'computer':
@@ -925,6 +954,8 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
         return <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} />;
       case 'covers':
         return null;
+      case 'queue':
+        return <QueueScreen key="queue" onBack={back} />;
       default:
         return <ExtrasPanel key={dest} view={dest} project={project} onBack={back} onHome={() => go('home')} onClose={close} setBusy={setBusy} setHeader={setHeader} playhead={playhead} />;
     }

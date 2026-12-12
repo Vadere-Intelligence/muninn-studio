@@ -52,8 +52,12 @@ test('two exports in the queue both get made, then the countdown and «Apagar ya
   await enqueue(/Alta calidad/, 'q1-', true);
   await enqueue(/Para el móvil/, 'q2-', false);
 
-  await page.getByRole('button', { name: /^Cola/ }).click();
-  const jobs = page.getByTestId('queue-job');
+  // The queue lives in «Exportar»: the button counts the jobs and the first screen opens them.
+  await expect(page.getByTestId('export-queue-count')).toHaveText(/^[12]$/);
+  await expect(page.getByRole('button', { name: /^Exportar, [12] trabajos? en la cola$/ })).toBeVisible();
+  await m.openExport();
+  await page.getByTestId('export-queue-entry').click();
+  const jobs = page.getByRole('dialog').getByTestId('queue-job');
   await expect(jobs).toHaveCount(2);
   await expect(page.getByTestId('queue-total')).toContainText(/Total: (aprox\. )?/);
   await m.shot('queue-panel', info);

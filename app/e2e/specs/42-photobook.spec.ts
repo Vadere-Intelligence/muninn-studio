@@ -58,11 +58,11 @@ function readPdf(file: string): { pages: number; width: number; height: number }
 test.describe('Photobook', () => {
   test('lays the film out in spreads @smoke', async ({}, info) => {
     const m = j.m();
-    // the editor header at the smallest supported window keeps «Carátulas» and «Exportar» visible
+    // the editor header at the smallest supported window keeps «Exportar» visible; the covers live in Export → «Imprimirla»
     await m.size(1280, 720);
     for (const t of ['dark', 'light'] as const) {
       await m.theme(t);
-      await expect(m.page.getByRole('button', { name: 'Carátulas' })).toBeInViewport();
+      await expect(m.page.getByRole('button', { name: 'Carátulas' })).toHaveCount(0);
       await expect(m.page.getByRole('button', { name: 'Exportar' })).toBeInViewport();
       keep(await m.shot(`editor-header-${t}-1280x720`, info), `editor-header-${t}-1280x720.png`);
     }
