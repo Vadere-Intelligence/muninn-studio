@@ -95,7 +95,7 @@ public static class OutputReframer
         var (shownWidth, shownHeight) = Media.VideoFx.DisplaySize(clip);
         var aspect = (double)shownWidth / Math.Max(1, shownHeight);
         var ratio = (double)target.Width / target.Height;
-        var panorama = clip.Kind == ClipKind.Photo ? (clip.Panorama ?? Panoramas.Detect(clip.Source, clip.SourceWidth, clip.SourceHeight)) : PanoramaModes.Off;
+        var panorama = Panoramas.Of(clip);
         var similar = Math.Abs((aspect / ratio) - 1.0) < 0.08;
         var cropped = !similar && mode != ReframeModes.Bands && panorama == PanoramaModes.Off;
         var fit = panorama != PanoramaModes.Off || similar || cropped ? FitMode.Cover : FitMode.ContainBlur;

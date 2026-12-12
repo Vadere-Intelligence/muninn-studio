@@ -18,7 +18,8 @@ public sealed record MediaItem(
     DateTimeOffset Modified,
     bool Hdr,
     MotionSpec? Motion = null,
-    MediaItem? Companion = null);
+    MediaItem? Companion = null,
+    string? Panorama = null);
 
 public sealed record SongInput(string File, double Duration, BeatAnalysis? Beats = null, string? Title = null, string? Artist = null, SongStructure? Structure = null);
 
@@ -1151,7 +1152,7 @@ public static partial class Director
             var isVideo = m.Kind == ClipKind.Video;
             var aspectRatio = (double)m.Width / Math.Max(1, m.Height);
             var outputRatio = (double)options.Output.Width / options.Output.Height;
-            var panorama = isVideo ? PanoramaModes.Off : Panoramas.Detect(m.Path, m.Width, m.Height);
+            var panorama = isVideo ? PanoramaModes.Off : Panoramas.Of(m);
             var fit = !isVideo ? Panoramas.FitFor(m.Width, m.Height, options.Output, panorama) : (Math.Abs((aspectRatio / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur);
 
             var why = new List<string>();

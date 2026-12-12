@@ -11,7 +11,7 @@ public static partial class Director
     /// <summary>Ken Burns for a photo: aimed at its focus region (faces / subject) when the analysis has one, otherwise random.</summary>
     internal static KenBurns? MakeClipKenBurns(Prng rng, StyleProfile style, MediaItem media, FitMode fit, OutputSettings output, PhotoInsight? insight, List<string> why, string? panoramaMode = null)
     {
-        var panorama = panoramaMode ?? Panoramas.Detect(media.Path, media.Width, media.Height);
+        var panorama = panoramaMode ?? Panoramas.Of(media);
         if (media.Kind == ClipKind.Photo && panorama != PanoramaModes.Off && fit == FitMode.Cover && Panoramas.Move(panorama, media.Width, media.Height, output, rng.NextDouble() < 0.5) is { } pan)
         {
             why.Add(panorama == PanoramaModes.Sweep ? "360° picture: smooth sweep across the whole width" : "Panoramic photo: smooth pan from one end to the other");

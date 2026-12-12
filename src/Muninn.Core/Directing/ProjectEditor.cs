@@ -165,7 +165,7 @@ public static class ProjectEditor
         var isVideo = media.Kind == ClipKind.Video;
         var aspect = (double)media.Width / Math.Max(1, media.Height);
         var outputRatio = (double)output.Width / output.Height;
-        var panorama = isVideo ? PanoramaModes.Off : Panoramas.Detect(media.Path, media.Width, media.Height);
+        var panorama = isVideo ? PanoramaModes.Off : Panoramas.Of(media);
         var fit = isVideo ? (Math.Abs((aspect / outputRatio) - 1.0) < 0.08 ? FitMode.Cover : FitMode.ContainBlur) : Panoramas.FitFor(media.Width, media.Height, output, panorama);
         var why = new List<string> { Loc.T("core.editor.addedByYou") };
         var kenBurns = isVideo ? null : Director.MakeClipKenBurns(rng, style, media, fit, output, insight, why, panorama);
