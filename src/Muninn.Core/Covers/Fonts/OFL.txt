@@ -1,4 +1,4 @@
-Fonts embedded for the covers (static Latin subsets made with fontTools from the files in renderer/fonts; see renderer/fonts/LICENSES.md):
+Fonts embedded for the covers (static instances with the Latin and Latin Extended ranges, made with fontTools from the upstream variable fonts of google/fonts, the same versions as the files in renderer/fonts; see renderer/fonts/LICENSES.md):
 
 Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
 Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
