@@ -15,8 +15,8 @@ test.describe('sound', () => {
     await m.page.getByRole('button', { name: 'Sonido', exact: true }).click();
     await m.page.waitForTimeout(700);
     await m.shot('sound-panel', info);
-    for (const tab of ['Voz', 'Sonidos y música', 'Subtítulos', 'Mezcla']) {
-      await expect(radio(m, tab), `tab ${tab}`).toBeVisible();
+    for (const tab of ['Voz', 'Música', 'Subtítulos', 'Mezcla']) {
+      await expect(radio(m, tab).first(), `tab ${tab}`).toBeVisible();
     }
   });
 
@@ -54,11 +54,13 @@ test.describe('sound', () => {
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
 
-  test('library effect from the «Sonidos y música» tab', async ({}, info) => {
+  test('library effect from the «Música» tab', async ({}, info) => {
     const m = j.m();
     const page = m.page;
     await m.seek(12);
-    await radio(m, 'Sonidos y música').click();
+    // the tab opens on the songs; the sound effects are its other half
+    await radio(m, 'Música').first().click();
+    await radio(m, 'Efectos de sonido').click();
     await page.waitForTimeout(800);
     const search = page.getByRole('textbox', { name: 'Buscar' });
     test.skip((await search.count()) === 0, 'sound library not installed');

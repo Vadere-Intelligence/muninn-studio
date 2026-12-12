@@ -23,8 +23,9 @@ test.describe('music match', () => {
     test.skip(!shown, 'no sound library or no photo models on this machine');
     const rows = list.getByRole('listitem');
     await expect(rows).toHaveCount(5);
+    // the reason is said once, in full, in the heading; each row keeps it as its tooltip
     for (let i = 0; i < 5; i++) {
-      await expect(rows.nth(i), 'every suggestion says why').toContainText(/como tus fotos/);
+      await expect(rows.nth(i).locator('[title]').first(), 'every suggestion says why').toHaveAttribute('title', /como tus fotos/);
     }
     await expect(suggested(m)).toContainText(/Tus fotos piden música/);
     await expect(page.getByRole('button', { name: 'Elegir por mí' })).toBeEnabled();
@@ -82,11 +83,12 @@ test.describe('music match', () => {
     const page = m.page;
     const before = songsOf(m).map((s) => s.libraryId);
     await page.getByRole('button', { name: 'Sonido', exact: true }).click();
-    await page.getByRole('radio', { name: 'Sonidos y música', exact: true }).click();
-    await page.getByRole('radio', { name: 'Música', exact: true }).click();
+    // the «Música» tab opens on the songs (the first «Música» radio is the tab, the second the switch inside it)
+    await page.getByRole('radio', { name: 'Música', exact: true }).first().click();
+    await expect(page.getByRole('radio', { name: 'Música', exact: true }).nth(1)).toHaveAttribute('aria-checked', 'true');
     const panel = suggested(m);
     await expect(panel.getByRole('listitem').first()).toBeVisible({ timeout: 120000 });
-    await expect(panel.getByRole('listitem').first()).toContainText(/como tus fotos/);
+    await expect(panel.getByRole('listitem').first().locator('[title]').first()).toHaveAttribute('title', /como tus fotos/);
     await m.shot('editor-suggestions', info);
     const fresh = panel.getByRole('button', { name: /^Añadir / }).first();
     await fresh.click();

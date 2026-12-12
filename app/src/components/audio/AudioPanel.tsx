@@ -71,7 +71,7 @@ export function AudioPanel({
               onTab(v);
             }}
             options={TABS.map((k) => ({ value: k, label: t(`audio.panel.tab.${k}` as const) }))}
-            className="w-full [&>button]:flex-auto [&>button]:px-2"
+            className="w-full [&>button]:flex-1 [&>button]:px-1"
           />
         </div>
       )}

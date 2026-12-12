@@ -50,7 +50,8 @@ const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.cate
 export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
   const { t, locale } = useT();
   const tools = useAudioTools();
-  const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'sound');
+  // the tab is «Música»: songs first, sound effects one click away
+  const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'music');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
   // opened again from the music label or «Añadir → Música de Muninn»: straight to that list
@@ -171,8 +172,8 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
           setCategory(null);
         }}
         options={[
-          { value: 'sound', label: t('audio.sounds.kindSounds') },
           { value: 'music', label: t('audio.sounds.kindMusic') },
+          { value: 'sound', label: t('audio.sounds.kindSounds') },
         ]}
       />
       <div className="relative">
