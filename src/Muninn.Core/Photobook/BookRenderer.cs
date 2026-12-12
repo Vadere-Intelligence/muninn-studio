@@ -116,6 +116,8 @@ public sealed class BookRenderer
             return null;
         }
 
+        // the faces the film hides are hidden in print too, on the picture as decoded (where their positions are), before the look turns it
+        BookFaceHider.Apply(loaded, photo.Hide);
         var source = loaded;
         SKBitmap? turned = null;
         if (look is { Rotate: 90 or 180 or 270 })

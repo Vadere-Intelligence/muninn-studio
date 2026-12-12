@@ -157,6 +157,44 @@ public static class FaceMaskBaker
         return clip.Kind == ClipKind.Video ? VideoFx.SourceTimeAt(clip, u) : 0;
     }
 
+    /// <summary>
+    /// The faces to hide on one still picture of the scene (the photo itself, or the frame of a video at <paramref name="sourceSeconds"/> taken out
+    /// turned and flipped like the film shows it): centre and ellipse radii, with the margin, as fractions of that picture. Empty when it hides nothing.
+    /// The photobook uses it so a printed page never shows a face the film hides.
+    /// </summary>
+    public static List<(double X, double Y, double Rx, double Ry)> StillMasks(Clip clip, double sourceSeconds)
+    {
+        var masks = new List<(double X, double Y, double Rx, double Ry)>();
+        if (clip.FaceBlur is not { Enabled: true } spec)
+        {
+            return masks;
+        }
+
+        var photo = clip.Kind != ClipKind.Video;
+        var t = photo ? 0 : sourceSeconds;
+        foreach (var track in SelectedTracks(spec))
+        {
+            if (track.Keys.Count == 0)
+            {
+                continue;
+            }
+
+            var keys = track.Keys.OrderBy(k => k.T).ToList();
+            if (!photo && (t < keys[0].T - Lead || t > keys[^1].T + Lead))
+            {
+                continue;
+            }
+
+            var f = Interpolate(keys, t);
+            var (x, y) = Orient(clip, f.X, f.Y);
+            var (w, h) = Turned(clip) ? (f.H, f.W) : (f.W, f.H);
+            var (rx, ry) = Radii(w, h, spec.Margin);
+            masks.Add((x, y, rx, ry));
+        }
+
+        return masks;
+    }
+
     /// <summary>The masks of a scene for the render plan, or null when it hides nothing.</summary>
     public static PlanFaceBlur? Bake(Clip clip, OutputSettings output, int frames, double fps)
     {

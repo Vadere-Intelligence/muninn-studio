@@ -98,8 +98,25 @@ public sealed record BookPhoto
 
     public BookLook? Look { get; init; }
 
+    /// <summary>The faces the film hides on this scene («Difuminar caras»), hidden the same way in print. Null when it hides none.</summary>
+    public BookFaceHide? Hide { get; init; }
+
     [JsonIgnore]
     public double Aspect => (double)Width / Math.Max(1, Height);
+}
+
+/// <summary>An ellipse over a face: centre and radii as fractions of the picture of <see cref="BookPhoto.Path"/> as it is decoded (upright, before the look's turn and crop).</summary>
+public sealed record BookFaceMask(double X, double Y, double Rx, double Ry);
+
+/// <summary>How the faces of a printed picture are hidden: the scene's own style and strength (<see cref="FaceBlurSpec"/>) and where the faces are.</summary>
+public sealed record BookFaceHide
+{
+    public FaceBlurStyle Style { get; init; } = FaceBlurStyle.Blur;
+
+    /// <summary>0.1 (light) .. 1 (unrecognisable).</summary>
+    public double Strength { get; init; } = 0.8;
+
+    public List<BookFaceMask> Masks { get; init; } = new();
 }
 
 public sealed record BookChapter
