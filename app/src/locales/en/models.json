@@ -28,6 +28,7 @@
   "models.error.http": "The server refused “{file}”. Try again in a while.",
   "models.error.network": "The connection dropped while downloading “{file}”. Try again: it carries on where it stopped.",
   "models.error.disk-full": "There is no space left to save “{file}”. Free some up and try again.",
+  "models.error.diskFullSizes": "There isn’t room on the disk: the download needs {need} and only {free} is free. Free up some space and try again.",
   "models.error.write": "Couldn’t write “{file}” in the models folder. Check that you can save there.",
   "models.error.size": "“{file}” is not the size expected and was deleted. Try again.",
   "models.error.unsafe-path": "A file in the list has an unsafe location, so nothing was downloaded.",

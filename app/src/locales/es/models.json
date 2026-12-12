@@ -28,6 +28,7 @@
   "models.error.http": "El servidor ha rechazado «{file}». Prueba de nuevo dentro de un rato.",
   "models.error.network": "Se cortó la conexión al descargar «{file}». Vuelve a intentarlo: sigue por donde se quedó.",
   "models.error.disk-full": "No queda espacio para guardar «{file}». Libera algo y vuelve a probar.",
+  "models.error.diskFullSizes": "No hay sitio en el disco: la descarga necesita {need} y quedan {free} libres. Libera algo de espacio y vuelve a probar.",
   "models.error.write": "No se ha podido escribir «{file}» en la carpeta de modelos. Comprueba que puedes guardar ahí.",
   "models.error.size": "«{file}» no tiene el tamaño esperado y se ha borrado. Inténtalo otra vez.",
   "models.error.unsafe-path": "Un archivo de la lista tiene una ubicación no segura, así que no se ha descargado nada.",
