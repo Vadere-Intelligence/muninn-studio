@@ -19,6 +19,12 @@ public static class SongStructureAnalyzer
     private const int MaxBars = 20;
     private const int SplitMargin = 8;
 
+    /// <summary>
+    /// Most bars that are compared with each other: the similarity matrix grows with the square of the bars (a four-hour file at 120 BPM would need about 1 GB),
+    /// so a longer song is analysed in groups of whole bars (still cut on downbeats). Songs up to about an hour at 120 BPM are analysed bar by bar as before.
+    /// </summary>
+    internal const int MaxAnalysedBars = 2048;
+
     /// <summary>The weakest novelty a long section is split at: below it the song really is one stretch.</summary>
     private const double SplitFloor = 0.12;
     private static readonly double[] BandEdgesHz = { 60, 150, 300, 600, 1200, 2400, 4800, 9600 };
@@ -205,8 +211,11 @@ public static class SongStructureAnalyzer
 
     // ---- bars ----
 
-    /// <summary>Bar boundaries in seconds: 0, the downbeats (a regular grid when there are too few) and the end of the audio. Bars shorter than half a bar are merged.</summary>
-    private static List<double> BarEdges(BeatAnalysis beats, double duration)
+    /// <summary>
+    /// Bar boundaries in seconds: 0, the downbeats (a regular grid when there are too few) and the end of the audio. Bars shorter than half a bar are merged, and a song
+    /// of more than <see cref="MaxAnalysedBars"/> bars keeps every second (third...) downbeat so it has at most that many.
+    /// </summary>
+    internal static List<double> BarEdges(BeatAnalysis beats, double duration)
     {
         var barLength = beats.Bpm > 0 ? 240.0 / beats.Bpm : 2.4;
         var downs = beats.EffectiveDownbeats().Where(d => d > 0 && d < duration).OrderBy(d => d).ToList();
@@ -233,7 +242,20 @@ public static class SongStructureAnalyzer
         }
 
         merged.Add(duration);
-        return merged;
+        if (merged.Count - 1 <= MaxAnalysedBars)
+        {
+            return merged;
+        }
+
+        var step = (int)Math.Ceiling((merged.Count - 1) / (double)MaxAnalysedBars);
+        var thinned = new List<double> { 0 };
+        for (var i = step; i < merged.Count - 1; i += step)
+        {
+            thinned.Add(merged[i]);
+        }
+
+        thinned.Add(duration);
+        return thinned;
     }
 
     private sealed record Bar(double Loud, double Centroid, double[] Bands, double[] Chroma);
@@ -373,16 +395,17 @@ public static class SongStructureAnalyzer
 
         all.Sort();
         var sigma = all.Count == 0 ? 1.0 : Math.Max(1e-6, all[all.Count / 2]);
-        var result = new double[n, n];
+
+        // in place: one n x n matrix instead of two
         for (var i = 0; i < n; i++)
         {
             for (var j = 0; j < n; j++)
             {
-                result[i, j] = i == j ? 1.0 : Math.Exp(-distance[i, j] / (2 * sigma));
+                distance[i, j] = i == j ? 1.0 : Math.Exp(-distance[i, j] / (2 * sigma));
             }
         }
 
-        return result;
+        return distance;
     }
 
     /// <summary>Bar numbers (1..n-1) where a new section starts: peaks of the novelty curve, strongest first, at least <see cref="MinBars"/> bars apart and from both ends.</summary>

@@ -186,6 +186,22 @@ public class SongStructureTests
     }
 
     [Fact]
+    public void AVeryLongSongIsAnalysedInGroupsOfWholeBars()
+    {
+        // Four hours at 120 BPM is 7200 bars: two 7200 x 7200 matrices and a sorted list of every pair, about 1 GB.
+        var hours = BeatAnalysis.Grid("mix.mp3", 4 * 3600, 120, 0);
+        var edges = SongStructureAnalyzer.BarEdges(hours, 4 * 3600);
+        Assert.True(edges.Count - 1 <= SongStructureAnalyzer.MaxAnalysedBars, $"{edges.Count - 1} bars");
+        var downbeats = hours.EffectiveDownbeats().ToHashSet();
+        Assert.All(edges.Skip(1).SkipLast(1), e => Assert.Contains(e, downbeats));
+        Assert.Equal(4 * 3600, edges[^1]);
+
+        // a normal song keeps every bar
+        var song = BeatAnalysis.Grid("song.mp3", 180, 120, 0);
+        Assert.Equal(90, SongStructureAnalyzer.BarEdges(song, 180).Count - 1);
+    }
+
+    [Fact]
     public void ARepeatedBlockWithoutBeatsStillWorksOnAGrid()
     {
         // the director's fixed grid (no analysis) has downbeats every 2.4 s: the song still gets sections, just not on the real bars
