@@ -189,7 +189,7 @@ test('ux walk', async () => {
       }
     });
     await page.waitForTimeout(600);
-    await page.getByLabel('Portada con el lugar y la fecha').click();
+    await page.getByLabel('Portada con el título y la fecha').click();
     await page.waitForTimeout(1200);
     await both('11-inspector-intro');
     await esc();

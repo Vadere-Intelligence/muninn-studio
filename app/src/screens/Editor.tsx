@@ -32,7 +32,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, setKenBurns, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
@@ -1154,7 +1154,16 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [addPictureOnTop, addBlur, addParticles, film, selection, currentId, pickAndAdd, addSongs, openAudio, addMap],
   );
 
-  const rename = useCallback((name: string) => session.edit((p: Project) => setName(p, name), { kind: 'none' }), [session]);
+  const rename = useCallback(
+    (name: string) => {
+      const done = renameWithCover(session.current(), name);
+      session.edit(() => done.project, done.cover ? { kind: 'update' } : { kind: 'none' });
+      if (done.cover) {
+        undoableToast(t('editor.toast.coverRenamed'));
+      }
+    },
+    [session, undoableToast],
+  );
 
   const viewRef = useRef(view);
   viewRef.current = view;

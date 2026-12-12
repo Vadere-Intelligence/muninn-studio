@@ -17,6 +17,12 @@ test.describe('editor', () => {
     await m.settle();
     await m.shot('title-renamed', info);
     expect(m.project().name).toBe('Nuestro viaje de 2026');
+    // one title: the cover (still with Muninn's words) takes the new name too, and says so with «Deshacer»
+    const intro = m.project().films[0].intro;
+    if (intro && intro.enabled !== false) {
+      expect(intro.place).toBe('Nuestro viaje de 2026');
+      await expect(m.page.getByText('También ha cambiado la portada.')).toBeVisible();
+    }
   });
 
   test('select a scene: duration lock, hand framing, why this photo @smoke', async ({}, info) => {
@@ -147,20 +153,20 @@ test.describe('editor', () => {
     await m.shot('transition-picked', info);
   });
 
-  test('opening slide: place and date follow the header title', async ({}, info) => {
+  test('opening slide: title and date follow the header title', async ({}, info) => {
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Portada con el lugar y la fecha' }).click();
+    await page.getByRole('button', { name: 'Portada con el título y la fecha' }).click();
     await page.waitForTimeout(500);
-    await page.getByRole('textbox', { name: 'Lugar' }).fill('Port Louis');
-    await page.getByRole('textbox', { name: 'Fecha' }).fill('Verano de 2026');
+    await page.getByRole('textbox', { name: 'Título' }).fill('Port Louis');
+    await page.getByRole('textbox', { name: 'Debajo del título' }).fill('Verano de 2026');
     await m.settle();
     await m.shot('intro-edited', info);
     const intro = m.project().films[0].intro;
     expect(intro.place).toBe('Port Louis');
     expect(intro.date).toBe('Verano de 2026');
-    await expect(page.getByRole('button', { name: 'Portada con el lugar y la fecha' })).toContainText('Port Louis');
+    await expect(page.getByRole('button', { name: 'Portada con el título y la fecha' })).toContainText('Port Louis');
   });
 
   test('film settings: pace, transition time, vary @smoke', async ({}, info) => {

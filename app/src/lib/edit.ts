@@ -115,6 +115,21 @@ export function setIntro(project: Project, change: Partial<NonNullable<Film['int
   return automatic && after && after !== project.name ? setName(next, after) : next;
 }
 
+/**
+ * Renames the film and, while the cover still shows Muninn's own words (or the old name, or no title line at all), puts the new name on the
+ * cover too: one title for the film, not one in the header and another one on screen. `cover` says whether the cover changed.
+ */
+export function renameWithCover(project: Project, name: string): { project: Project; cover: boolean } {
+  const intro = project.films[0]?.intro;
+  const next = setName(project, name);
+  const line = intro?.place?.trim() ?? '';
+  const follows = !!intro && intro.enabled !== false && (!intro.locked || !line || line === project.name.trim());
+  if (!follows || line === next.name) {
+    return { project: next, cover: false };
+  }
+  return { project: withFilm(next, (f) => ({ ...f, intro: { ...(f.intro ?? { enabled: true }), place: next.name, locked: true } })), cover: true };
+}
+
 export function setName(project: Project, name: string): Project {
   const clean = name.trim() || t('misc.app.defaultFilmName');
   return { ...withFilm(project, (film) => ({ ...film, name: clean })), name: clean };

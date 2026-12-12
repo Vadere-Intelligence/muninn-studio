@@ -16,7 +16,7 @@ test.describe('suggested titles', () => {
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Portada con el lugar y la fecha' }).click();
+    await page.getByRole('button', { name: 'Portada con el título y la fecha' }).click();
     await page.waitForTimeout(500);
     const before = m.project().films[0].intro?.place;
     await page.getByRole('button', { name: 'Sugerir un título' }).click();
