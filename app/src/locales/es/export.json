@@ -338,6 +338,7 @@
   "export.disc.queueBusyHint": "¿Pongo este disco a continuación?",
   "export.disc.stepReadyDescription": "Pon un disco virgen en la grabadora y pulsa Grabar.",
   "export.disc.copyFirst": "Primero se prepara una copia del disco en tu ordenador; después la grabas las veces que quieras.",
+  "export.disc.burnSubtitles": "Poner los subtítulos en la imagen",
   "export.progress.minuteOf": "Va por el minuto {at} de {total}.",
   "export.progress.preparingCount_one": "Preparando la foto o el vídeo…",
   "export.progress.preparingCount_other": "Preparando {count} fotos y vídeos…",

@@ -338,6 +338,7 @@
   "export.disc.queueBusyHint": "Shall I do this disc next?",
   "export.disc.stepReadyDescription": "Put a blank disc in the writer and press Burn.",
   "export.disc.copyFirst": "First a copy of the disc is prepared on your computer; then you can burn it as many times as you like.",
+  "export.disc.burnSubtitles": "Put the subtitles in the picture",
   "export.progress.minuteOf": "At {at} of {total}.",
   "export.progress.preparingCount_one": "Getting the photo or video ready…",
   "export.progress.preparingCount_other": "Getting {count} photos and videos ready…",

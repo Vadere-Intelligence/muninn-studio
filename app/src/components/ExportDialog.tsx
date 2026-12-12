@@ -45,6 +45,8 @@ interface Estimate {
   fits: boolean;
   reduced?: boolean;
   suggestedMedia?: { key: string; name: string; usableBytes: number } | null;
+  /** A film has selectable subtitles, which a disc cannot carry: they only reach it painted on the picture. */
+  softSubtitles?: boolean;
   warnings: string[];
 }
 
@@ -469,6 +471,8 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   const [burned, setBurned] = useState<{ dryRun: boolean } | null>(null);
   const [existingIso, setExistingIso] = useState<string | null>(null);
   const [coversOpen, setCoversOpen] = useState(false);
+  // Selectable subtitles cannot go on a disc: «Poner los subtítulos en la imagen» paints them on its picture (the project is not changed).
+  const [burnSubtitles, setBurnSubtitles] = useState(false);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
@@ -509,7 +513,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
     let alive = true;
     setEstimating(true);
     const timer = window.setTimeout(() => {
-      rpc<Estimate>('disc.estimate', { films: filmsParam, format })
+      rpc<Estimate>('disc.estimate', { films: filmsParam, format, burnSubtitles: burnSubtitles || undefined })
         .promise.then((r) => alive && setEstimate(r))
         .catch(() => alive && setEstimate(null))
         .finally(() => alive && setEstimating(false));
@@ -518,7 +522,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [filmsParam, format]);
+  }, [filmsParam, format, burnSubtitles]);
 
   const addOther = async (): Promise<void> => {
     const path = await window.muninn.pickProject();
@@ -543,7 +547,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       return next;
     });
 
-  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title: discTitle, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined });
+  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title: discTitle, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined, burnSubtitles: burnSubtitles || undefined });
 
   /** Puts the disc in the queue as it is now (project and menu are copied), so the film can be edited while it waits. */
   const enqueue = async (): Promise<void> => {
@@ -750,6 +754,12 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
               {w}
             </p>
           ))}
+          {estimate?.softSubtitles || burnSubtitles ? (
+            <label className="mt-2 flex min-h-8 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+              <input type="checkbox" data-testid="disc-burn-subtitles" checked={burnSubtitles} onChange={(e) => setBurnSubtitles(e.target.checked)} className="size-4 shrink-0 accent-[var(--accent)]" />
+              {t('export.disc.burnSubtitles')}
+            </label>
+          ) : null}
         </div>
         <PowerOption className="border-t border-border pt-4" />
         <Button variant="ghost" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))}>
