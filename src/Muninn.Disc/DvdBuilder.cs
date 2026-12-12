@@ -84,8 +84,21 @@ public static class DvdEncoding
 
     public static string VideoFilter(DvdSystem system)
     {
-        // Anamorphic: a 1920x1080 picture squeezed into 720 columns; the player stretches it back with the 16:9 flag.
-        return $"scale={system.Width}:{system.Height}:flags=lanczos,fps={system.FrameRate},setsar={(system.Name == "pal" ? "64/45" : "32/27")},format=yuv420p";
+        // Anamorphic: the picture is first fitted (and padded) into a square-pixel 16:9 frame so a film that is not 16:9 keeps its shape,
+        // then squeezed into 720 columns; the player stretches it back with the 16:9 flag.
+        // DVD-Video is BT.601 and players decode it as such whatever the stream says, so the BT.709 picture of the renderer is converted.
+        var wide = system.Height * 16 / 9 / 2 * 2;
+        return $"scale={wide}:{system.Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={wide}:{system.Height}:(ow-iw)/2:(oh-ih)/2,"
+            + $"scale={system.Width}:{system.Height}:flags=lanczos:in_color_matrix=bt709:out_color_matrix=bt601:out_range=tv,"
+            + $"fps={system.FrameRate},setsar={(system.Name == "pal" ? "64/45" : "32/27")},format=yuv420p";
+    }
+
+    /// <summary>The colour tags of a DVD stream: BT.601 with the primaries of the television system.</summary>
+    public static string[] ColourTags(DvdSystem system)
+    {
+        return system.Name == "pal"
+            ? new[] { "-colorspace", "bt470bg", "-color_primaries", "bt470bg", "-color_trc", "gamma28", "-color_range", "tv" }
+            : new[] { "-colorspace", "smpte170m", "-color_primaries", "smpte170m", "-color_trc", "smpte170m", "-color_range", "tv" };
     }
 
     private static List<string> VideoCodec(DvdSystem system, int kbps, int maxKbps = MaxKbps)
@@ -94,7 +107,7 @@ public static class DvdEncoding
         {
             "-c:v", "mpeg2video", "-b:v", kbps + "k", "-maxrate", maxKbps + "k", "-minrate", "0", "-bufsize", "1835k", "-g", system.Gop.ToString(CultureInfo.InvariantCulture), "-bf", "2",
             "-aspect", "16:9", "-mpv_flags", "+strict_gop",
-        };
+        }.Concat(ColourTags(system)).ToList();
     }
 
     /// <summary>One program stream with the film and its AC-3 tracks (<paramref name="audioInputs"/> in disc order).</summary>
