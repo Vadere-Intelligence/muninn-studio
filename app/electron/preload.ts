@@ -36,6 +36,8 @@ const api: MuninnApi = {
     states: () => ipcRenderer.invoke('models:states'),
     download: (ids) => ipcRenderer.invoke('models:download', ids),
     cancel: () => ipcRenderer.send('models:cancel'),
+    remove: (id) => ipcRenderer.invoke('models:remove', id),
+    freeSpace: () => ipcRenderer.invoke('models:free-space'),
     onProgress: (listener) => {
       const handler = (_event: unknown, payload: ModelsProgress): void => listener(payload);
       ipcRenderer.on('models:progress', handler);

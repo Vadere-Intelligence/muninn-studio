@@ -7,6 +7,7 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
 import { ModelDownloadManager, packStates } from './modelDownloader';
+import { registerModelRemoval } from './modelRemoval';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
@@ -530,6 +531,7 @@ function registerIpc(): void {
   ipcMain.on('models:cancel', () => {
     modelsManager.cancel();
   });
+  registerModelRemoval(ipcMain, { getDir: () => modelsDirectory(), busy: () => modelsManager.current() !== null });
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
   });
