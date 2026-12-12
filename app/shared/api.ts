@@ -270,6 +270,11 @@ export interface MuninnApi {
   cancel(callId: number): void;
   onEvent(listener: (event: RpcEvent) => void): () => void;
   appInfo(): Promise<AppInfo>;
+  /**
+   * Closes Muninn and opens it again at once (main process `app:restart`: the engine is stopped, the download cancelled, then relaunch and exit).
+   * It does not ask about unsaved work: save first. Meant for when the graphics stopped working and only a new process brings them back.
+   */
+  restart(): Promise<void>;
   /** Saves the language (`auto`, `en`, `es`), tells the engine and returns what is in use now. */
   setLanguage(pref: 'auto' | 'en' | 'es'): Promise<LanguageInfo>;
   /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */

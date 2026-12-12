@@ -7,6 +7,7 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
 import { ModelDownloadManager, packStates } from './modelDownloader';
+import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
@@ -40,6 +41,9 @@ if (angle !== 'default') {
 }
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// A page whose WebGL context was lost (a driver reset, a GPU under pressure) may create a new one: Chromium otherwise blocks 3D for the
+// whole app after a couple of losses, and the preview stays black until Muninn is started again. Must be called before the app is ready.
+app.disableDomainBlockingFor3DAPIs();
 
 // Files the UI may load (proxies, thumbnails, mixed audio) live in the cache folder and are served through muninn-file://.
 protocol.registerSchemesAsPrivileged([{ scheme: 'muninn-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
@@ -278,6 +282,13 @@ function registerIpc(): void {
   ipcMain.handle('map:tile', async (_event, z: number, x: number, y: number): Promise<Uint8Array | null> => {
     const bytes = await fetchTileBytes(z, x, y);
     return bytes ? new Uint8Array(bytes) : null;
+  });
+  // Starts Muninn again (the page saves first, then asks): the engine is stopped like on a normal quit and a new instance opens.
+  ipcMain.handle('app:restart', (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      return;
+    }
+    restartApp({ cleanups: [() => modelsManager.cancel(), () => rpc?.stop()], relaunch: () => app.relaunch(), exit: (code) => app.exit(code) });
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
