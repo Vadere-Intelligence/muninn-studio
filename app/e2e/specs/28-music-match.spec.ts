@@ -82,7 +82,7 @@ test.describe('music match', () => {
     const page = m.page;
     const before = songsOf(m).map((s) => s.libraryId);
     await page.getByRole('button', { name: 'Sonido', exact: true }).click();
-    await page.getByRole('radio', { name: 'Sonidos', exact: true }).click();
+    await page.getByRole('radio', { name: 'Sonidos y música', exact: true }).click();
     await page.getByRole('radio', { name: 'Música', exact: true }).click();
     const panel = suggested(m);
     await expect(panel.getByRole('listitem').first()).toBeVisible({ timeout: 120000 });

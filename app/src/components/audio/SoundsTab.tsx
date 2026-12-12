@@ -2,6 +2,7 @@ import { Pause, Play, Plus, Search } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { SoundsRequest } from '@/components/audio/AudioPanel';
 import { type Transport } from '@/components/audio/shared';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
@@ -46,12 +47,19 @@ const HIDDEN_CATEGORY = 'ui';
 const titleOf = (item: Item, locale: string): string => (item.kind === 'music' || locale === 'en' ? item.title : item.titleEs || item.title);
 const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
 
-export function SoundsTab({ session, transport, onSelect }: { session: Session; transport: Transport; onSelect: (id: string) => void }): React.JSX.Element {
+export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
   const { t, locale } = useT();
   const tools = useAudioTools();
-  const [kind, setKind] = useState<'sound' | 'music'>('sound');
+  const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'sound');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  // opened again from the music label or «Añadir → Música de Muninn»: straight to that list
+  useEffect(() => {
+    if (request) {
+      setKind(request.kind);
+      setCategory(null);
+    }
+  }, [request]);
   const [data, setData] = useState<ListReply | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -169,7 +177,7 @@ export function SoundsTab({ session, transport, onSelect }: { session: Session; 
       />
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={kind === 'music' ? t('audio.sounds.searchMusicPlaceholder') : t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />
       </div>
       {kind === 'music' ? <SuggestedSongs state={match} taken={takenIds} onAdd={addSuggested} onPickForMe={pickForMe} onBeforePlay={() => transport.pause()} /> : null}
       {data && categories.length > 1 ? (

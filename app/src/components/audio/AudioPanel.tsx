@@ -15,6 +15,12 @@ import type { AudioClip } from '@/lib/types';
 
 export type AudioTab = 'voice' | 'sounds' | 'subtitles' | 'mix';
 
+/** What the «Sonidos y música» tab shows when it is opened from somewhere that asks for one list (`n` tells two requests apart). */
+export interface SoundsRequest {
+  kind: 'sound' | 'music';
+  n: number;
+}
+
 const TABS: AudioTab[] = ['voice', 'sounds', 'subtitles', 'mix'];
 
 /** Side panel for everything about sound: record or write a voice-over, library, subtitles, mix and music. */
@@ -27,6 +33,7 @@ export function AudioPanel({
   clipId,
   onClip,
   onClose,
+  soundsRequest = null,
 }: {
   session: Session;
   transport: Transport;
@@ -36,6 +43,7 @@ export function AudioPanel({
   clipId: string | null;
   onClip: (id: string | null) => void;
   onClose: () => void;
+  soundsRequest?: SoundsRequest | null;
 }): React.JSX.Element {
   const { t } = useT();
   const [replace, setReplace] = useState<AudioClip | null>(null);
@@ -63,7 +71,7 @@ export function AudioPanel({
               onTab(v);
             }}
             options={TABS.map((k) => ({ value: k, label: t(`audio.panel.tab.${k}` as const) }))}
-            className="w-full [&>button]:flex-1 [&>button]:px-1"
+            className="w-full [&>button]:flex-auto [&>button]:px-2"
           />
         </div>
       )}
@@ -82,7 +90,7 @@ export function AudioPanel({
         ) : tab === 'voice' ? (
           <VoiceTab session={session} transport={transport} replace={replace} onDone={() => setReplace(null)} onSelect={(id) => onClip(id)} />
         ) : tab === 'sounds' ? (
-          <SoundsTab session={session} transport={transport} onSelect={(id) => onClip(id)} />
+          <SoundsTab session={session} transport={transport} onSelect={(id) => onClip(id)} request={soundsRequest} />
         ) : tab === 'subtitles' ? (
           <SubtitlesTab session={session} transport={transport} time={time} />
         ) : (

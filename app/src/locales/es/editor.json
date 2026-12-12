@@ -14,6 +14,7 @@
   "editor.musicLane.emptyAdd": "Sin música. Añadir canciones",
   "editor.musicLane.add": "Añadir canciones",
   "editor.musicLane.none": "Sin música",
+  "editor.musicLane.change": "Cambiar la música",
   "editor.camera.goToPoint": "Ir al punto {n}",
   "editor.combinedLane.particles": "Partículas",
   "editor.combinedLane.particlesNamed": "Partículas: {name}",

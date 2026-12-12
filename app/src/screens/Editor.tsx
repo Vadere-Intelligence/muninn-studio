@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AudioLanes } from '@/components/audio/AudioLanes';
-import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
+import { AudioPanel, type AudioTab, type SoundsRequest } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { CoversDialog } from '@/components/covers/CoversDialog';
@@ -260,6 +260,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [audioOpen, setAudioOpen] = useState(false);
   const [audioTab, setAudioTab] = useState<AudioTab>('voice');
   const [audioClip, setAudioClip] = useState<string | null>(null);
+  const [soundsRequest, setSoundsRequest] = useState<SoundsRequest | null>(null);
   const [dropping, setDropping] = useState(false);
   const [textRevision, setTextRevision] = useState(0);
   const [editingEnd, setEditingEnd] = useState(false);
@@ -589,7 +590,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
   // Subtitles painted on the picture come in the plan like any other text; the HTML line is only the preview of the selectable track.
   const subtitle = film.subtitles?.burn ? null : cueAt(film, time);
-  const openAudio = useCallback((tab: AudioTab, clip: string | null = null) => {
+  const openAudio = useCallback((tab: AudioTab, clip: string | null = null, sounds?: SoundsRequest['kind']) => {
+    if (sounds) {
+      setSoundsRequest((prev) => ({ kind: sounds, n: (prev?.n ?? 0) + 1 }));
+    }
     setAudioTab(tab);
     setAudioClip(clip);
     setAudioOpen(true);
@@ -1127,7 +1131,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       } else if (kind === 'music') {
         void addSongs();
       } else if (kind === 'library') {
-        openAudio('sounds');
+        openAudio('sounds', null, 'music');
       } else if (kind === 'voice') {
         openAudio('voice');
       } else if (kind === 'map') {
@@ -1765,7 +1769,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
               <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
-              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
+              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
               <MusicLane compact film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
               {hasLayers ? (
                 <>
@@ -1834,7 +1838,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
             {audioOpen ? (
-              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} />
+              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
             ) : (
             <Inspector
               session={session}
