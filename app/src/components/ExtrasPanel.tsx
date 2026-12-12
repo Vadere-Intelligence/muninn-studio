@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Slider as RadixSlider } from 'radix-ui';
 import { toast } from 'sonner';
 import { ExportFinished } from '@/components/ExportFinished';
-import { PanelShell, renderFraction, renderLines, RunningPanel, type DialogHeader, type RenderStatus } from '@/components/ExportShell';
+import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, RunningPanel, type DialogHeader, type RenderStatus } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -331,7 +331,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
       return <RunningPanel title={phase.label} fraction={null} started={phase.started} onCancel={() => call.current?.cancel()} what="file" />;
     }
     const lines = renderLines(phase.status, total, phase.label);
-    return <RunningPanel title={lines.title} fraction={renderFraction(phase.status)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what={preset ? 'film' : 'file'} />;
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase.status)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what={preset ? 'film' : 'file'} picture={preset ? <RenderPeek project={project} at={renderAt(phase.status, total)} /> : undefined} />;
   }
   if (phase.name === 'done') {
     return <ExportFinished project={project} kind={preset ? 'film' : view === 'frames' ? 'folder' : 'file'} path={phase.path} seconds={phase.seconds} extra={[...plainWarnings(phase.warnings), ...(phase.note ? [phase.note] : [])]} onAnother={onHome} />;

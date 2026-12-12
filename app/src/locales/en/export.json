@@ -344,6 +344,7 @@
   "export.progress.preparingCount_one": "Getting the photo or video ready…",
   "export.progress.preparingCount_other": "Getting {count} photos and videos ready…",
   "export.progress.noFigure": "Working: this part can’t tell how much is left.",
+  "export.progress.peekAlt": "The scene being made now",
   "export.progress.cancelAsk.film": "Stop making the film?",
   "export.progress.cancelAsk.disc": "Stop making the disc?",
   "export.progress.cancelAsk.burn": "Stop burning the disc?",

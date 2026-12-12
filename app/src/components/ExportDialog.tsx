@@ -20,7 +20,7 @@ import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint
 import { BurnPanel } from '@/components/BurnPanel';
 import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportFinished } from '@/components/ExportFinished';
-import { PanelShell, renderFraction, renderLines, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
+import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
 import { ExtrasPanel, filmSeconds, YOUTUBE_UPLOAD_URL, type ExtraView } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
 import { PhotobookPanel } from '@/components/PhotobookPanel';
@@ -254,8 +254,9 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
   };
 
   if (phase.name === 'running') {
-    const lines = renderLines(phase, sizes[profile]?.seconds ?? filmSeconds(project));
-    return <RunningPanel title={lines.title} fraction={renderFraction(phase)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what="film" />;
+    const length = sizes[profile]?.seconds ?? filmSeconds(project);
+    const lines = renderLines(phase, length);
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what="film" picture={<RenderPeek project={project} at={renderAt(phase, length)} />} />;
   }
   if (phase.name === 'done') {
     return <ExportFinished project={project} kind="film" path={phase.path} seconds={phase.seconds} extra={phase.extra} onDisc={onDisc} />;

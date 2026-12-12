@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
+import { visibleSeconds } from '@/lib/edit';
 import { clock } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
+import { thumbnail } from '@/lib/media';
+import { fileUrl } from '@/lib/rpc';
+import type { Film, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** What the export dialog shows above its content: the dialog title and, inside a disc flow, which step of it this is. */
@@ -110,6 +114,11 @@ export function renderLines(p: RenderStatus, filmSeconds: number, working?: stri
   return { title: working ?? t('export.mp4.preparing'), detail: null, seconds: null };
 }
 
+/** Seconds into the film a render has drawn (null while it is still preparing the photos and videos). */
+export function renderAt(p: RenderStatus, filmSeconds: number): number | null {
+  return p.stage === 'rendering' && p.total > 0 && filmSeconds > 0 ? Math.min(1, p.done / p.total) * filmSeconds : null;
+}
+
 /** What is being stopped, for the question before stopping it. */
 export type CancelWhat = 'film' | 'disc' | 'burn' | 'file';
 
@@ -117,7 +126,7 @@ export type CancelWhat = 'film' | 'disc' | 'burn' | 'file';
  * The screen of a job that is running: what it is doing with its percentage, a bar (moving on its own when there is no figure), where it is
  * and the time left. «Cancelar» asks first once the job has been going for a minute (a burn always asks: a half-burned disc is lost).
  */
-export function RunningPanel({ title, fraction, detail, started, secondsLeft, note, onCancel, what, children }: { title: string; /** 0..1, or null when there is no figure: the bar moves on its own. */ fraction: number | null; detail?: string | null; started: number; /** Seconds left when the job knows them; otherwise they are worked out from the fraction. */ secondsLeft?: number | null; note?: string; onCancel: () => void; what: CancelWhat; children?: React.ReactNode }): React.JSX.Element {
+export function RunningPanel({ title, fraction, detail, started, secondsLeft, note, onCancel, what, picture, children }: { title: string; /** 0..1, or null when there is no figure: the bar moves on its own. */ fraction: number | null; detail?: string | null; started: number; /** Seconds left when the job knows them; otherwise they are worked out from the fraction. */ secondsLeft?: number | null; note?: string; onCancel: () => void; what: CancelWhat; /** Shown above the bar (the scene being drawn): the screen is centred around it instead of leaving the dialog empty. */ picture?: React.ReactNode; children?: React.ReactNode }): React.JSX.Element {
   const { t } = useT();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -154,7 +163,8 @@ export function RunningPanel({ title, fraction, detail, started, secondsLeft, no
         </Button>
       }
     >
-      <div className="space-y-5">
+      <div className={cn('space-y-5', picture ? 'flex min-h-full flex-col justify-center' : undefined)}>
+        {picture}
         {children}
         <div>
           <p className="flex items-baseline justify-between gap-3 font-medium" aria-live="polite">
@@ -197,6 +207,57 @@ export function RunningPanel({ title, fraction, detail, started, secondsLeft, no
         </DialogContent>
       </Dialog>
     </PanelShell>
+  );
+}
+
+/** Which scene of the film is on screen at `at` seconds (the opening slide counts as the first scene); the middle one without a time. */
+export function sceneAt(film: Film, at: number | null): number {
+  const clips = film.tracks.visual;
+  if (at === null) {
+    return Math.floor(clips.length / 2);
+  }
+  let end = 0;
+  for (let i = 0; i < clips.length; i++) {
+    end += visibleSeconds(film, i);
+    if (at < end) {
+      return i;
+    }
+  }
+  return clips.length - 1;
+}
+
+/**
+ * The scene a film render is drawing now (the middle one while the photos are prepared), so the wait shows the film instead of an empty
+ * box. A map or a collage keeps the picture before it.
+ */
+export function RenderPeek({ project, at }: { project: Project; /** Seconds into the film, or null before the drawing starts. */ at: number | null }): React.JSX.Element {
+  const { t } = useT();
+  const film = project.films[0];
+  const clip = film ? film.tracks.visual[sceneAt(film, at)] : undefined;
+  const source = clip && (clip.kind === 'photo' || clip.kind === 'video') ? clip.source : null;
+  const offset = clip?.kind === 'video' ? (clip.in ?? 0) : 0;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!source) {
+      return;
+    }
+    let alive = true;
+    void thumbnail(source, 480, offset)
+      .then((p) => {
+        if (alive) {
+          setUrl(fileUrl(p));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [source, offset]);
+  const { width, height } = project.output;
+  return (
+    <div className="mx-auto h-[min(280px,36vh)] max-w-full shrink-0 overflow-hidden rounded-xl bg-raised shadow-[0_12px_40px_-16px_rgb(0_0_0/0.55)]" style={{ aspectRatio: `${width} / ${height}` }} data-testid="render-peek">
+      {url ? <img key={url} src={url} alt={t('export.progress.peekAlt')} className="size-full object-cover duration-300 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
+    </div>
   );
 }
 
