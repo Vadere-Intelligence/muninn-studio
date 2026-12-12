@@ -85,9 +85,14 @@ public static class Retimer
     {
         var clips = film.Tracks.Visual;
         var music = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0);
-        if (clips.Count == 0 || music is null)
+        if (clips.Count == 0)
         {
             return film with { Timing = timing };
+        }
+
+        if (music is null)
+        {
+            return RetimeSilent(film, project, songFor, timing, target, videoLength);
         }
 
         var style = FilmThemes.For(project);
@@ -385,6 +390,59 @@ public static class Retimer
             FadeOut = Math.Min(musicTrimmed || (fitted is not null && fitted.Miss < -MusicFit.Tolerance) ? 3.0 : 2.0, totalDuration / 4),
         };
         return fitted is null ? result : result with { Timing = newTiming with { FitStamp = FitSignature(result, newTiming) } };
+    }
+
+    /// <summary>The file name of the silent stand-in song of a film without music (no real file can have it).</summary>
+    private const string SilentStandIn = "\u0000silence";
+
+    /// <summary>
+    /// A film without music: the pictures decide the length, as when the director made it (photos at the style's pace, or the fixed photo time, videos and hand-set
+    /// scenes at their own length; or the wanted length). The film is re-timed against a silent stand-in song of that length, which is then taken out again.
+    /// </summary>
+    private static Film RetimeSilent(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, Func<string, double>? videoLength)
+    {
+        var clips = film.Tracks.Visual;
+        var style = FilmThemes.For(project);
+        var visible = ClipTimes.Visible(film);
+        var pictures = ClipTimes.Lead(film);
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var clip = clips[i];
+            var minimum = clip.Kind == ClipKind.Video ? 0 : MotionScenes.MinVisible(film, clip);
+            if (clip.DurationLocked || clip.Kind == ClipKind.Video || MotionScenes.IsRigid(film, clip))
+            {
+                pictures += Math.Max(visible[i], minimum);
+            }
+            else
+            {
+                var seconds = timing.FixedPhoto is { } fixedSeconds ? fixedSeconds * (clip.Pair is null ? 1.0 : PairLayout.TimeFactor) : style.PaceSeconds * SceneWeight.Of(clip);
+                pictures += Math.Max(seconds, minimum);
+            }
+        }
+
+        var fixedTime = timing.FixedPhoto is not null;
+        var length = Math.Max(1.0, fixedTime ? Math.Max(pictures, target ?? 0) : target is > 0 ? target.Value : pictures);
+        var standIn = new SongInput(SilentStandIn, length, null, "Silencio");
+        var silentTiming = timing with { FitToMusic = false, FitStamp = null, FitFactor = null, FitTransitionFactor = null };
+        var song = new Song { File = SilentStandIn, Duration = Directing.Director.Round(length) };
+        var hasTrack = film.Tracks.Audio.Any(t => t.Kind == AudioTrackKind.Music);
+        var audio = hasTrack
+            ? film.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = new List<Song> { song }, Crossfade = 0 } : t).ToList()
+            : film.Tracks.Audio.Append(new AudioTrack { Id = "music", Kind = AudioTrackKind.Music, Volume = 1.0, Songs = new List<Song> { song } }).ToList();
+        var withMusic = film with { Tracks = film.Tracks with { Audio = audio }, Timing = silentTiming };
+
+        // Only the fixed photo time takes the wanted length itself (the pictures may be fewer than it asks for); the automatic pace fills the stand-in.
+        var retimed = RetimeFilm(withMusic, project, file => file == SilentStandIn ? standIn : songFor(file), silentTiming, fixedTime ? target : null, false, videoLength);
+        var silentAudio = retimed.Tracks.Audio
+            .Where(t => hasTrack || t.Kind != AudioTrackKind.Music)
+            .Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = new List<Song>(), Crossfade = 0 } : t)
+            .ToList();
+        return retimed with
+        {
+            Tracks = retimed.Tracks with { Audio = silentAudio },
+            Chapters = retimed.Chapters.Select(c => c with { Song = null }).ToList(),
+            Timing = timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null },
+        };
     }
 
     /// <summary>
