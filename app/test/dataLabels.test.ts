@@ -45,7 +45,6 @@ const rows: Row[] = [
   ...listTransitions().map((t): Row => ['transition', t.name, transitionLabels[t.name]?.label ?? t.name]),
   ...textTemplates.map((t): Row => ['textTemplate', t.id, t.name]),
   ...[...new Set(textTemplates.map((t) => t.group))].map((g): Row => ['textTemplateGroup', g, g]),
-  ...textTemplates.map((t): Row => ['textTemplateText', t.id, '']),
   ...STICKER_CATALOG.map((s): Row => ['sticker', s.id, s.name]),
   ...STICKER_GROUPS.map((g): Row => ['stickerGroup', g, g]),
   ...COLLAGE_TEMPLATES.map((c): Row => ['collage', c.id, c.name]),

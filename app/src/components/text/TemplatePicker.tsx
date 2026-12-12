@@ -28,13 +28,15 @@ function useBackdrop(src: string | null): HTMLImageElement | null {
 
 /** One template, drawn with the same renderer as the film. Hover (or focus) plays its entrance. */
 export function TemplateThumb({ template, backdrop, selected, onPick }: { template: TextTemplate; backdrop: HTMLImageElement | null; selected?: boolean; onPick: () => void }): React.JSX.Element {
-  const { t } = useT();
+  const { t, locale } = useT();
   const ref = useRef<HTMLCanvasElement>(null);
   // A thumbnail is a small frame: the text is drawn bigger than in the film so the style can be read.
   const item = useMemo<TextItem>(() => {
     const base = itemFromTemplate(template.id, 'thumb', { anchor: 'time', clipId: null, start: 0 });
     return { ...base, size: Math.min(0.2, base.size * 1.75), maxWidth: 1, scrim: base.scrim * 0.6 };
-  }, [template]);
+    // The sample text follows the language: a switch draws the thumbnail again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template, locale]);
   const [ready, setReady] = useState(0);
   const raf = useRef(0);
 

@@ -22,7 +22,6 @@ export type DataKind =
   | 'frame'
   | 'curvePreset'
   | 'vehicleColor'
-  | 'textTemplateText'
   | 'themeBlurb'
   | 'theme'
   | 'preset';
