@@ -47,7 +47,7 @@
   "start.check.title.ready": "All set",
   "start.check.title.needs": "This is what Muninn needs",
   "start.check.title.checking": "Checking what Muninn needs…",
-  "start.check.engineFailed": "A piece is missing: Muninn's engine won’t start, so nothing else could be checked.",
+  "start.check.engineFailed": "A piece is missing: Muninn’s engine won’t start, so nothing else could be checked.",
   "start.check.moment": "One moment.",
   "start.check.checkingLabel": "Checking",
   "start.check.missingList": "What is missing",

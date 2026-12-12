@@ -30,7 +30,7 @@
   "overlay.sound.none": "This video has no sound.",
   "overlay.sound.hintOn": "Plays with the film, and the music dips while it speaks.",
   "overlay.sound.hintOff": "It is muted for now.",
-  "overlay.sound.listen": "Play this video's sound",
+  "overlay.sound.listen": "Play this video’s sound",
   "overlay.sound.volume": "Volume",
   "overlay.sound.goesTo": "Goes to",
   "overlay.sound.trackOriginal": "Video sound",

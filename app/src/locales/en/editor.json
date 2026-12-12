@@ -227,7 +227,7 @@
   "editor.header.photosTip": "find your photos and videos",
   "editor.header.photosTipOut_one": "find your photos and videos · 1 isn’t in the film",
   "editor.header.photosTipOut_other": "find your photos and videos · {count} aren’t in the film",
-  "editor.header.suggestions": "Muninn's suggestions",
+  "editor.header.suggestions": "Muninn’s suggestions",
   "editor.header.suggestionsCount": "Suggestions ({count})",
   "editor.header.suggestionsShort": "Suggestions",
   "editor.header.suggestionsTip": "Muninn’s ideas for your film",
