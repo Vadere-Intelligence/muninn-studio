@@ -184,9 +184,28 @@ public static class Retimer
                 var analyses = sources.Select((i, k) => ShiftBeats(songs[i].Analysis, music.Songs[k].In)).ToList();
                 var used = music.Songs.Select(s => s.Duration).ToArray();
                 crossfade = inputs.Count > 1 ? music.Crossfade : 0;
-                var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (items.Count(i => i.Kind == CutKind.Flexible) * style.PaceSeconds);
+                // The pictures at the style's pace, scene by scene as the director counts them (a diptych is worth PairLayout.TimeFactor photos, a panorama its factor).
+                var flexibleWeight = Enumerable.Range(0, clips.Count).Where(i => items[i].Kind == CutKind.Flexible).Sum(i => SceneWeight.Of(clips[i]));
+                var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (flexibleWeight * style.PaceSeconds);
                 var musicTotal = used.Sum() - ((inputs.Count - 1) * crossfade);
-                if (musicTotal - ideal > Math.Max(8.0, 3 * style.PaceSeconds))
+                var slack = Math.Max(8.0, 3 * style.PaceSeconds);
+                if (ideal - musicTotal > slack)
+                {
+                    // The pictures need clearly more music than the film has (scenes were added back, a diptych was split): the last song plays further again,
+                    // up to the whole of it, and ends on the downbeat nearest to where the pictures end. The same margin as the trim keeps a re-fit stable.
+                    var last = inputs.Count - 1;
+                    var whole = songs[sources[last]].Song.Duration - music.Songs[last].In;
+                    if (whole > used[last] + 0.01)
+                    {
+                        var longer = inputs.Select((input, k) => k == last ? input with { Duration = whole } : input).ToList();
+                        var grown = Directing.Director.TrimMusic(longer, analyses, crossfade, ideal);
+                        if (grown.Songs.Count == inputs.Count && grown.Used[^1] > used[last] + 0.01)
+                        {
+                            used[last] = grown.Used[^1];
+                        }
+                    }
+                }
+                else if (musicTotal - ideal > slack)
                 {
                     var trimmed = Directing.Director.TrimMusic(inputs, analyses, crossfade, ideal);
                     if (trimmed.Songs.Count < inputs.Count || trimmed.Used[^1] < inputs[trimmed.Songs.Count - 1].Duration - 0.01)
@@ -212,7 +231,7 @@ public static class Retimer
             ends = TimingCutter.Cut(items, lead, total, BeatGrid.FromPlaylist(entries), true, out _);
             if (film.FollowSongStructure)
             {
-                var weights = clips.Select(c => c.Kind == ClipKind.Photo ? Panoramas.TimeFactor(c.Panorama ?? PanoramaModes.Off, (double)c.SourceWidth / Math.Max(1, c.SourceHeight)) * (c.Pair is null ? 1.0 : PairLayout.TimeFactor) : 1.0).ToList();
+                var weights = clips.Select(SceneWeight.Of).ToList();
                 ends = SongStructureTiming.Shape(items, weights, lead, total, entries, true, film.Chapters.Select(c => c.Time).ToList()) ?? ends;
             }
 

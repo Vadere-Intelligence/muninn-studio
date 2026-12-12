@@ -30,7 +30,7 @@ public static class SongStructureSwitch
     {
         var clips = film.Tracks.Visual;
         var visible = ClipTimes.Visible(film);
-        double Weight(Clip c) => Panoramas.TimeFactor(c.Panorama ?? PanoramaModes.Off, (double)c.SourceWidth / Math.Max(1, c.SourceHeight)) * (c.Pair is null ? 1.0 : PairLayout.TimeFactor);
+        double Weight(Clip c) => SceneWeight.Of(c);
         bool Free(Clip c) => c.Kind == ClipKind.Photo && !c.DurationLocked && !MotionScenes.IsRigid(film, c);
         var free = Enumerable.Range(0, clips.Count).Where(i => Free(clips[i])).ToList();
         if (free.Count == 0)

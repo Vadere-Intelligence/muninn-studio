@@ -231,6 +231,11 @@ public static partial class Director
         var videoPlans = insights is null
             ? new Dictionary<string, VideoPlan>(StringComparer.Ordinal)
             : InsightSelection.PlanVideos(sorted, insights, options);
+        // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
+        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
+        var chapterOf = ChapterIndex(insights);
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
+
         var musicTrimmed = false;
         if (fixedPhoto is null && options.TargetDuration is null)
         {
@@ -238,13 +243,15 @@ public static partial class Director
             // (whole trailing songs go first, then the last one is trimmed on a downbeat) instead of stretching every photo.
             var heldSeconds = sorted.Where(m => lockedVisible.ContainsKey(m.Path)).Sum(m => lockedVisible[m.Path]);
             var videoTime = sorted.Where(m => m.Kind == ClipKind.Video && !lockedVisible.ContainsKey(m.Path)).Sum(m => NaturalSeconds(m, videoPlans, options));
+            // Counted in scenes, as the retimer counts them: a diptych is one scene worth PairLayout.TimeFactor photos, a panorama its own factor.
             var freePhotos = sorted.Count(m => m.Kind == ClipKind.Photo && !lockedVisible.ContainsKey(m.Path));
-            if (options.MaxPhotos is { } cap)
+            var freeWeight = (pairUp is null ? sorted : pairUp(sorted)).Where(m => m.Kind == ClipKind.Photo && !lockedVisible.ContainsKey(m.Path)).Sum(SceneWeight.Of);
+            if (options.MaxPhotos is { } cap && freePhotos > Math.Max(1, cap))
             {
-                freePhotos = Math.Min(freePhotos, Math.Max(1, cap));
+                freeWeight *= (double)Math.Max(1, cap) / freePhotos;
             }
 
-            var ideal = lead + heldSeconds + videoTime + (freePhotos * style.PaceSeconds);
+            var ideal = lead + heldSeconds + videoTime + (freeWeight * style.PaceSeconds);
             var musicTotal = used.Sum() - ((n - 1) * crossfade);
             if (musicTotal - ideal > Math.Max(8.0, 3 * style.PaceSeconds))
             {
@@ -296,11 +303,6 @@ public static partial class Director
             }
         }
 
-        // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
-        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
-        var chapterOf = ChapterIndex(insights);
-        Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
-
         List<Slot> slots;
         double[] starts;
         double totalDuration;
@@ -320,10 +322,14 @@ public static partial class Director
         {
             var counts = Allocate(sorted.Count, Enumerable.Range(0, n).Select(Effective).ToArray());
 
-            // Do not stretch a few photos over a long song: trim the music instead.
+            // Do not stretch a few photos over a long song: trim the music instead. Scenes are weighed as above (a diptych may hold 1.3 times the longest shot).
+            var songStart = 0;
             for (var i = 0; i < n; i++)
             {
-                var maxSpan = Math.Max(counts[i], 1) * style.MaxShot;
+                var songItems = sorted.GetRange(songStart, counts[i]);
+                songStart += counts[i];
+                var weight = (pairUp is null ? songItems : pairUp(songItems)).Sum(SceneWeight.Of);
+                var maxSpan = Math.Max(weight, 1) * style.MaxShot;
                 if (Effective(i) > maxSpan && counts[i] > 0)
                 {
                     var snapped = SnapDown(analyses[i], maxSpan + (i == 0 ? lead : 0));
@@ -789,7 +795,7 @@ public static partial class Director
             }
             else if (beatMode)
             {
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
+                var stretch = SceneWeight.Of(m);
                 var beats = PhotoBeats(bars, stretch, importance?.Invoke(m) ?? 0.5, analysis, grid, isDown, Math.Min(position, grid.Count - 1), rng);
                 item.Wanted = beats;
                 item.Cells = (int)Math.Round(beats);
@@ -799,7 +805,7 @@ public static partial class Director
             else
             {
                 var wantedBars = rng.NextInt(bars.Min, bars.Max);
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
+                var stretch = SceneWeight.Of(m);
                 item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars * stretch / cellBars));
                 item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max * stretch / cellBars));
                 item.Wanted = item.Cells;

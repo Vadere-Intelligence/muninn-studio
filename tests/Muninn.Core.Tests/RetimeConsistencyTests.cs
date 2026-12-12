@@ -1,0 +1,95 @@
+using Muninn.Core.Beats;
+using Muninn.Core.Directing;
+using Muninn.Core.Model;
+
+namespace Muninn.Core.Tests;
+
+/// <summary>The retimer re-fits a film the way the director made it: same pace, same music, nothing lost on the way and nothing that cannot be undone.</summary>
+public class RetimeConsistencyTests
+{
+    private static readonly SongInput SongA = DirectorEdgeCaseTests.Song(600, 120, "a");
+    private static readonly SongInput SongB = DirectorEdgeCaseTests.Song(600, 120, "b");
+
+    private static SongInput SongFor(string file)
+    {
+        return file == SongA.File ? SongA : SongB;
+    }
+
+    private static DirectorOptions Options()
+    {
+        return TestData.Options(3, "travel") with { Intro = false };
+    }
+
+    private static double Length(Project project)
+    {
+        var film = project.Films[0];
+        return ClipTimes.Lead(film) + ClipTimes.Visible(film).Sum();
+    }
+
+    private static double MusicLength(Project project)
+    {
+        var music = project.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        return music.Songs.Sum(s => s.Duration) - (Math.Max(0, music.Songs.Count - 1) * music.Crossfade);
+    }
+
+    private static void Near(double expected, double actual, double tolerance)
+    {
+        Assert.True(Math.Abs(expected - actual) <= tolerance, $"expected {expected:0.00}, got {actual:0.00}");
+    }
+
+    [Fact]
+    public void ADiptychIsOneSceneOfOnePointThreePhotosAtGenerationToo()
+    {
+        // 80 portrait photos a minute apart: 32 diptychs and 16 single photos. The director used to keep music for 80 photos, so every pair held 8 s.
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(80, portrait: true), new[] { SongA, SongB }, Options());
+        var film = project.Films[0];
+        var visible = ClipTimes.Visible(film);
+        var pairs = Enumerable.Range(0, visible.Length).Where(i => film.Tracks.Visual[i].Pair is not null).Select(i => visible[i]).ToList();
+
+        Assert.NotEmpty(pairs);
+        var style = StyleProfile.Get("travel");
+        Assert.True(pairs.Average() <= style.PaceSeconds * PairLayout.TimeFactor * 1.15, $"pairs {pairs.Average():0.00} s");
+        Assert.True(visible.Max() <= style.MaxShot * PairLayout.TimeFactor + 1.0, $"longest {visible.Max():0.00} s");
+    }
+
+    [Fact]
+    public void TheFirstRetimeKeepsTheLengthOfAFilmWithDiptychs()
+    {
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(80, portrait: true), new[] { SongA, SongB }, Options());
+
+        var again = Retimer.Retime(project, SongFor);
+
+        Near(Length(project), Length(again), 2.1);
+        Near(MusicLength(project), MusicLength(again), 2.1);
+    }
+
+    [Fact]
+    public void SplittingTheDiptychsAgainGivesThePhotosTheirPaceBack()
+    {
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(80, portrait: true), new[] { SongA, SongB }, Options());
+        var paired = Retimer.Retime(project, SongFor);
+
+        var single = Retimer.Retime(PortraitPairs.UnpairAll(paired, null), SongFor);
+
+        var visible = ClipTimes.Visible(single.Films[0]);
+        Assert.Equal(80, visible.Length);
+        Assert.True(visible.Average() >= 0.85 * StyleProfile.Get("travel").PaceSeconds, $"average {visible.Average():0.00} s");
+    }
+
+    [Fact]
+    public void ScenesPutBackGetTheirMusicBack()
+    {
+        // 60 photos at the travel pace; 30 taken out and re-fitted (the song is trimmed), then put back: the song grows again instead of squeezing 60 photos into half the time.
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(60), new[] { SongA }, Options());
+        var film = project.Films[0];
+        var half = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Take(30).ToList() } };
+        var fewer = Retimer.Retime(ProjectEditor.Normalize(project with { Films = new List<Film> { half } }, null, null, null), SongFor);
+        Assert.True(MusicLength(fewer) < 0.6 * MusicLength(project), $"{MusicLength(fewer):0.0} of {MusicLength(project):0.0}");
+
+        var putBack = film with { Tracks = film.Tracks with { Audio = fewer.Films[0].Tracks.Audio } };
+        var again = Retimer.Retime(project with { Films = new List<Film> { putBack } }, SongFor);
+
+        Near(Length(project), Length(again), 2.1);
+        Assert.True(ClipTimes.Visible(again.Films[0]).Min() >= 2.0, $"shortest {ClipTimes.Visible(again.Films[0]).Min():0.00} s");
+    }
+}

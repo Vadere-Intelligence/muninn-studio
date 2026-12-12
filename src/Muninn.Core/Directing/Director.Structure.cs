@@ -34,9 +34,7 @@ public static partial class Director
         var items = slots.Select(s => lockedVisible.TryGetValue(s.Media.Path, out var held)
             ? new CutItem(held, CutKind.Locked)
             : new CutItem(s.End - s.Start, s.Media.Kind == ClipKind.Video ? CutKind.Rigid : CutKind.Flexible)).ToList();
-        var weights = slots.Select(s => s.Media.Kind == ClipKind.Photo
-            ? Panoramas.TimeFactor(s.Media.Path, s.Media.Width, s.Media.Height) * (s.Media.Companion is null ? 1.0 : PairLayout.TimeFactor)
-            : 1.0).ToList();
+        var weights = slots.Select(s => SceneWeight.Of(s.Media)).ToList();
 
         // Where the analysis would start its chapters (one song): those cuts are the first to move onto a section boundary.
         List<double>? chapterTimes = null;
