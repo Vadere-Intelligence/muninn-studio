@@ -58,6 +58,8 @@ import { structureOn } from '@/lib/structure';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
+import { clock } from '@/lib/format';
+import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
 import { t, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
@@ -149,6 +151,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         </div>
         <Section title={t('inspector.clip.eachLength')}>
           <SecondsLock label={t('inspector.clip.length')} value={average} locked={allLocked} min={1} max={15} step={0.5} autoLabel={t('inspector.clip.auto')} onCommit={(s) => setLength(chosen.filter((c) => c.kind === 'photo').map((c) => c.id), s)} onUnlock={() => setLength(chosen.map((c) => c.id), null)} />
+          <PastMusicNote film={film} />
         </Section>
         <MotionSection session={session} film={film} clips={chosen} />
         <BulkSections session={session} ids={ids} autoKenBurns={autoKenBurns} />
@@ -257,6 +260,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       <MotionSection session={session} film={film} clips={[first]} />
       <Section title={t('inspector.clip.howLong')} hint={t('inspector.clip.howLongHint')}>
         <SecondsLock label={t('inspector.clip.length')} value={visible} locked={!!first.durationLocked} min={1} max={15} step={0.5} autoValue onCommit={(s) => setLength([first.id], s)} onUnlock={() => setLength([first.id], null)} />
+        <PastMusicNote film={film} />
       </Section>
       <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.photoFramingHint')}>
         <Segmented
@@ -442,6 +446,20 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
         {fromThumb && toThumb ? <TransitionPicker current={transition.name} style={style} fromThumb={fromThumb} toThumb={toThumb} onPick={(name) => apply({ name, locked: true })} /> : null}
       </Section>
     </Shell>
+  );
+}
+
+/** «Con las duraciones puestas a mano la película dura 1:06 y la música 0:40…»: said next to the controls that set the lengths. */
+function PastMusicNote({ film }: { film: Film }): React.JSX.Element | null {
+  const { t, f } = useT();
+  const past = runsPastMusic(film);
+  if (!past) {
+    return null;
+  }
+  return (
+    <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="past-music" role="status">
+      {t('inspector.clip.pastMusic', { film: clock(past.filmSeconds), music: clock(past.musicSeconds), past: f.duration(past.past) })}
+    </p>
   );
 }
 
@@ -744,6 +762,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
         <SummaryFold title={t('inspector.settings.timings')} summary={t('inspector.settings.timingsSummary', { photo: seconds(timing.photoSeconds), transition: seconds(timing.transitionSeconds) })}>
           <TimeRow label={t('inspector.settings.photoTime')} hint={t('inspector.settings.photoTimeHint')} value={timing.photoSeconds} min={1} max={12} step={0.5} fallback={style === 'energetic' ? 3 : style === 'travel' ? 4.5 : 5.5} onChange={(v) => retime({ photoSeconds: v })} />
           <TimeRow label={t('inspector.settings.transitionTime')} hint={timing.transitionSeconds === 0 ? t('inspector.settings.transitionTimeCut') : t('inspector.settings.transitionTimeHint')} value={timing.transitionSeconds} min={0} max={3} step={0.1} fallback={1} onChange={(v) => retime({ transitionSeconds: v })} />
+          <PastMusicNote film={film} />
         </SummaryFold>
         <SummaryFold title={t('highlights.settings.title')} summary={longVideosSummary(film)} testId="fold-long-videos">
           <LongVideosSettings session={session} film={film} />

@@ -16,6 +16,7 @@
   "inspector.clip.zoomOrMove": "Acercar o mover",
   "inspector.clip.howLong": "Cuánto dura",
   "inspector.clip.howLongHint": "Si la fijas, Muninn no la cambia al ajustar el resto.",
+  "inspector.clip.pastMusic": "Con las duraciones que has puesto a mano, la película dura {film} y la música {music}: la película sigue {past} cuando la música ya ha acabado.",
   "inspector.clip.photoFramingHint": "El movimiento lento de cámara sobre la foto.",
   "inspector.clip.modeAuto": "Automático",
   "inspector.clip.modeStill": "Quieta",

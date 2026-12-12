@@ -16,6 +16,7 @@
   "inspector.clip.zoomOrMove": "Zoom or move",
   "inspector.clip.howLong": "How long it lasts",
   "inspector.clip.howLongHint": "Lock it and Muninn won’t change it when it adjusts the rest.",
+  "inspector.clip.pastMusic": "With the lengths you set by hand, the film lasts {film} and the music {music}: the film carries on for {past} after the music has ended.",
   "inspector.clip.photoFramingHint": "The slow camera movement over the photo.",
   "inspector.clip.modeAuto": "Automatic",
   "inspector.clip.modeStill": "Still",

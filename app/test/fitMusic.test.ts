@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearFit, fadeMusicEnd, fitReport, neededSeconds, photosToLeaveOut, repeatMusic, trimMusicTo, withFit } from '../src/lib/fitMusic';
+import { clearFit, fadeMusicEnd, fitReport, neededSeconds, photosToLeaveOut, repeatMusic, runsPastMusic, trimMusicTo, withFit } from '../src/lib/fitMusic';
 import { mergeSteps } from '../src/lib/session';
 import type { Clip, Film, Project, Song, Timing } from '../src/lib/types';
 
@@ -30,6 +30,22 @@ const project = (f: Film): Project => ({ version: 1, name: 'x', seed: 1, style: 
 
 // Ten photos of 5 s with 1 s transitions: 10 x 5 - 9 x 1 = 41 s.
 const photos = (n: number, seconds = 5): Clip[] => Array.from({ length: n }, (_, i) => clip(`p${i}`, 'photo', seconds, i < n - 1 ? 1 : null));
+
+describe('a film that runs past its music because of hand-set lengths', () => {
+  it('says how long the film and the music are, only when a length was set by hand', () => {
+    const long = photos(10);
+    long[3] = { ...long[3]!, duration: 30, durationLocked: true };
+    // 41 s + 25 s = 66 s of film against 40 s of music
+    const past = runsPastMusic(film(long, [song('a', 40)]));
+    expect(past?.filmSeconds).toBeCloseTo(66);
+    expect(past?.musicSeconds).toBeCloseTo(40);
+    expect(past?.past).toBeCloseTo(26);
+    expect(runsPastMusic(film(photos(10), [song('a', 20)])), 'nothing set by hand').toBeNull();
+    expect(runsPastMusic(film(long, [])), 'no music').toBeNull();
+    expect(runsPastMusic(film(long, [song('a', 90)])), 'the music is longer').toBeNull();
+    expect(runsPastMusic(film(long, [song('a', 40)], { fitToMusic: true })), 'the fit says it itself').toBeNull();
+  });
+});
 
 describe('fit report', () => {
   it('compares the film with the music as played, crossfades included', () => {
