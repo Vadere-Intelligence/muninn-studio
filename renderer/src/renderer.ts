@@ -3,7 +3,7 @@ import { ensureFontFaces, ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
-import { drawMapInset } from './map/miniMap.js';
+import { drawMapInsetBase, drawMapInsetTrack, miniMapPaintRect, miniMapState } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
 import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions, sceneIdOf, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
@@ -455,6 +455,11 @@ export class FrameRenderer {
   private readonly mapTextures = new Map<string, WebGLTexture>();
   private miniCanvas: OffscreenCanvas | null = null;
   private miniTexture: WebGLTexture | null = null;
+  /** What the inset texture shows (clip, size and marker), so it is only drawn again when the marker moves. */
+  private miniKey = '';
+  /** The card and map of the inset, which do not change over a clip (drawn once, then the track goes on top of a copy). */
+  private miniBase: OffscreenCanvas | null = null;
+  private miniBaseKey = '';
   private readonly emptyLut: WebGLTexture;
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
@@ -771,6 +776,10 @@ export class FrameRenderer {
 
     // Both halves come in together, with the scene's own transition.
     await this.drawLayer(right, localFrame, target, media, rightBox);
+    // The halves are drawn as regions, which skip the inset: it goes once over the whole frame.
+    if (clip.miniMap) {
+      await this.drawMiniMap(clip, localFrame, target);
+    }
   }
 
   /**
@@ -856,7 +865,10 @@ export class FrameRenderer {
     return clip.pair ? [pairClip(clip)] : [];
   }
 
-  /** Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). */
+  /**
+   * Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). Only the corner it paints is drawn with
+   * Canvas 2D and uploaded, and only when the marker has moved.
+   */
   private async drawMiniMap(clip: PlanClip, localFrame: number, target: Target): Promise<void> {
     const gl = this.gl;
     const mini = clip.miniMap;
@@ -865,12 +877,10 @@ export class FrameRenderer {
     }
     const geo = await loadGeo();
     await ensureTextFonts([(PALETTES[mini.style] ?? PALETTES.classic).fontLabel]);
-    if (!this.miniCanvas) {
-      this.miniCanvas = new OffscreenCanvas(this.width, this.height);
-    }
-    const ctx = this.miniCanvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('2D canvas not available');
+    const box = miniMapPaintRect(this.width, this.height, mini.corner);
+    if (!this.miniCanvas || this.miniCanvas.width !== box.w || this.miniCanvas.height !== box.h) {
+      this.miniCanvas = new OffscreenCanvas(box.w, box.h);
+      this.miniKey = '';
     }
     if (!this.miniTexture) {
       const made = gl.createTexture();
@@ -879,12 +889,36 @@ export class FrameRenderer {
       }
       this.miniTexture = made;
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.width, this.height);
     const p = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
-    drawMapInset(ctx, this.width, this.height, mini, geo, p);
-    this.uploadCanvas(this.miniTexture, this.miniCanvas);
+    const baseKey = `${clip.id}|${mini.corner}|${mini.style}|${box.x},${box.y},${box.w},${box.h}`;
+    const key = `${baseKey}|${mini.color ?? ''}|${miniMapState(mini, this.width, this.height, p)}`;
+    if (key !== this.miniKey) {
+      if (!this.miniBase || baseKey !== this.miniBaseKey) {
+        this.miniBase = new OffscreenCanvas(box.w, box.h);
+        const base = this.miniBase.getContext('2d');
+        if (!base) {
+          throw new Error('2D canvas not available');
+        }
+        base.setTransform(1, 0, 0, 1, -box.x, -box.y);
+        drawMapInsetBase(base, this.width, this.height, mini, geo);
+        this.miniBaseKey = baseKey;
+      }
+      const ctx = this.miniCanvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('2D canvas not available');
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, box.w, box.h);
+      ctx.drawImage(this.miniBase, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, -box.x, -box.y);
+      drawMapInsetTrack(ctx, this.width, this.height, mini, p);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.uploadCanvas(this.miniTexture, this.miniCanvas);
+      this.miniKey = key;
+    }
     this.bindTarget(target);
+    // The quad covers just the corner: the viewport is that rectangle (GL rows go up from the bottom).
+    gl.viewport(box.x, target.height - (box.y + box.h), box.w, box.h);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.overlayProgram);
@@ -893,6 +927,7 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
+    gl.viewport(0, 0, target.width, target.height);
   }
 
   /** Travel map: drawn with Canvas 2D from the bundled offline data, then composited like a photo. */
