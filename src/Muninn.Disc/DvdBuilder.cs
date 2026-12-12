@@ -210,6 +210,7 @@ public static class DvdBuilder
         }
 
         options = options with { VideoCapKbps = plan.CapKbps };
+        DiscBuilder.EnsureSpace(sources, options with { Format = DiscFormat.Dvd }, plan, work, isoPath);
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -370,7 +371,7 @@ public static class DvdBuilder
     {
         var (project, film) = source;
         var key = DiscBuilder.StreamKey(project, film, options with { Format = DiscFormat.Dvd });
-        var dir = Path.Combine(work, "streams", $"{id}-{key}");
+        var (dir, _) = DiscBuilder.StreamDir(options, work, id, key);
         var metaPath = Path.Combine(dir, "meta.txt");
         var chapters = DiscBuilder.DiscChapters(film);
         var mpg = Path.Combine(dir, id + ".mpg");
@@ -384,6 +385,7 @@ public static class DvdBuilder
             var parts = File.ReadAllText(metaPath).Split('|');
             duration = double.Parse(parts[0], CultureInfo.InvariantCulture);
             hasOriginal = parts[1] == "1";
+            DiscBuilder.Touch(dir);
         }
         else
         {
@@ -434,7 +436,10 @@ public static class DvdBuilder
 
             duration = plan.Duration;
             encodeSeconds = watch.Elapsed.TotalSeconds;
-            File.WriteAllText(metaPath, string.Create(CultureInfo.InvariantCulture, $"{duration}|{(hasOriginal ? 1 : 0)}"));
+            // written last and atomically: it says the encode is complete
+            var metaPart = CacheFile.TempPath(metaPath);
+            File.WriteAllText(metaPart, string.Create(CultureInfo.InvariantCulture, $"{duration}|{(hasOriginal ? 1 : 0)}"));
+            File.Move(metaPart, metaPath, overwrite: true);
             DiscBuilder.CleanUp(new[] { renderDir }, log);
             OutputFiles.TryDelete(Path.Combine(dir, "film.mp4"));
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");

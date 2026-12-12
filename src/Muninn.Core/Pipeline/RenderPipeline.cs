@@ -208,6 +208,11 @@ public static class RenderPipeline
 
         // 1. frame-accurate layout, then normalise every clip to exactly the frames it needs.
         var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
+        if (options.PreviewFrames <= 0)
+        {
+            EnsureSpace(draft.Duration, output, options, workDir, outputFull);
+        }
+
         log($"[{film.Id}] {draft.TotalFrames} frames, {draft.Duration:F1} s, {output.Width}x{output.Height}@{output.Fps}, {film.Tracks.Visual.Count} clips");
 
         var assets = new Dictionary<string, NormalizedAsset>();
@@ -373,6 +378,19 @@ public static class RenderPipeline
             Plan = plan,
             Warnings = warnings,
         };
+    }
+
+    /// <summary>
+    /// Refuses a render that would not fit, before anything is drawn: the renderer's video and the sound mix in the work folder, the film at its
+    /// target (the high end of <see cref="ExportSizeEstimator"/>). The normalised scenes are not counted (most are usually cached already).
+    /// </summary>
+    public static void EnsureSpace(double seconds, OutputSettings output, RenderOptions options, string workDir, string outputFull)
+    {
+        var fps = output.Fps.Value;
+        var intermediate = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, OutputFormats.Mp4, options.Codec, options.Crf).High;
+        var mix = (long)Math.Ceiling(seconds * 48000 * 2 * 4);
+        var film = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, options.Format, options.Codec, options.Crf).High;
+        DiskSpace.Ensure(new[] { (workDir, intermediate + mix), (outputFull, film) });
     }
 
     /// <summary>What the film asks for and this machine cannot do, as sentences for the person (empty when everything can be done).</summary>

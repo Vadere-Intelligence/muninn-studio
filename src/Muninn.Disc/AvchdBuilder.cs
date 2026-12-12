@@ -78,6 +78,7 @@ public static class AvchdBuilder
         }
 
         options = options with { VideoCapKbps = plan.CapKbps };
+        DiscBuilder.EnsureSpace(sources, options with { Format = DiscFormat.Avchd }, plan, work, isoPath);
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();

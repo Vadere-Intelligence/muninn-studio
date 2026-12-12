@@ -20,8 +20,14 @@ public sealed record DiscOptions
     public string? Title { get; init; }
     public string CacheDir { get; init; } = "cache";
 
-    /// <summary>Encoded streams of every film are kept here and reused while the project and its media do not change.</summary>
+    /// <summary>Work folder of the build (menus, authoring, ISO before it is moved to its place).</summary>
     public string? WorkDirectory { get; init; }
+
+    /// <summary>
+    /// Encoded streams of every film, reused while the film, its media and the encode settings do not change (a menu edit, another template or a
+    /// retry after a failed authoring does not render and encode again). Null: <c>streams</c> inside <see cref="WorkDirectory"/>.
+    /// </summary>
+    public string? StreamsDirectory { get; init; }
     public string? Hardware { get; init; }
     public int Crf { get; init; } = 16;
     public string X264Preset { get; init; } = "medium";
@@ -140,6 +146,7 @@ public sealed class DiscBuilder
         }
 
         options = options with { VideoCapKbps = plan.CapKbps };
+        EnsureSpace(sources, options, plan, work, isoPath);
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -320,6 +327,90 @@ public sealed class DiscBuilder
         return warnings.Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>The folder that holds the encoded streams of the films (see <see cref="DiscOptions.StreamsDirectory"/>).</summary>
+    internal static string StreamsRoot(DiscOptions options, string work)
+    {
+        return Path.GetFullPath(options.StreamsDirectory ?? Path.Combine(work, "streams"));
+    }
+
+    /// <summary>The stream folder of a film (<c>film1-&lt;key&gt;</c>), and whether it holds a finished encode.</summary>
+    internal static (string Dir, bool Done) StreamDir(DiscOptions options, string work, string id, string key)
+    {
+        var dir = Path.Combine(StreamsRoot(options, work), $"{id}-{key}");
+        return (dir, File.Exists(Path.Combine(dir, "meta.json")) || File.Exists(Path.Combine(dir, "meta.txt")));
+    }
+
+    /// <summary>
+    /// Refuses a build that would not fit on its disks, before anything is rendered. In the work disk: the render of the largest film not yet
+    /// encoded, the streams still to encode and the image (twice with the Blu-ray folder); in the target disk, when it is another one, the image
+    /// (and the folder). Every figure is bounded by the size plan of the disc.
+    /// </summary>
+    internal static void EnsureSpace(IReadOnlyList<FilmSource> sources, DiscOptions options, DiscPlan plan, string work, string isoPath)
+    {
+        var missing = 0;
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var key = StreamKey(sources[i].Project, sources[i].Film, options);
+            if (!StreamDir(options, work, $"film{i + 1}", key).Done || options.Rebuild)
+            {
+                missing++;
+            }
+        }
+
+        var share = sources.Count == 0 ? 0 : plan.Bytes / sources.Count;
+        var toEncode = missing == sources.Count ? plan.Bytes : share * missing;
+        var render = missing == 0 ? 0 : share * 2;
+        var images = plan.Bytes * (options.BdmvDirectory is null ? 1 : 2);
+        var needs = new List<(string, long)> { (StreamsRoot(options, work), toEncode + render), (work, images) };
+        var workVolume = DiskSpace.Probe(work)?.Volume;
+        if (DiskSpace.Probe(isoPath)?.Volume is { } target && target != workVolume)
+        {
+            needs.Add((isoPath, plan.Bytes));
+        }
+
+        if (options.BdmvDirectory is { } bdmv && DiskSpace.Probe(bdmv)?.Volume is { } folderVolume && folderVolume != workVolume)
+        {
+            needs.Add((bdmv, plan.Bytes));
+        }
+
+        DiskSpace.Ensure(needs);
+    }
+
+    /// <summary>
+    /// Stream folders that no build used for <paramref name="maxAge"/> are removed (the ones in <paramref name="keep"/> never). Folders are marked as used by
+    /// their modification time, which <see cref="Touch"/> sets.
+    /// </summary>
+    public static void PruneStreams(string root, IReadOnlyCollection<string> keep, TimeSpan maxAge)
+    {
+        if (!Directory.Exists(root))
+        {
+            return;
+        }
+
+        var limit = DateTime.UtcNow - maxAge;
+        var kept = new HashSet<string>(keep.Select(Path.GetFullPath), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            if (!kept.Contains(Path.GetFullPath(dir)) && Directory.GetLastWriteTimeUtc(dir) < limit)
+            {
+                OutputFiles.TryDeleteDirectory(dir);
+            }
+        }
+    }
+
+    /// <summary>Marks a stream folder as just used.</summary>
+    internal static void Touch(string dir)
+    {
+        try
+        {
+            Directory.SetLastWriteTimeUtc(dir, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // only the pruning order depends on it
+        }
+    }
+
     /// <summary>The record of a finished encode, or null when there is none or it is unreadable (cut short): then the film is encoded again.</summary>
     private static FilmMeta? ReadMeta(string metaPath)
     {
@@ -447,19 +538,39 @@ public sealed class DiscBuilder
         return media.UsableBytes > 46_000_000_000 ? 109000 : 81700;
     }
 
-    /// <summary>Hash of everything an encode depends on: the film, the output settings, the encoder version and the media files (size and time). A Blu-ray key is unchanged by the UHD support.</summary>
-    public static string StreamKey(Project project, Film film, DiscOptions? uhd = null)
+    /// <summary>
+    /// Hash of everything an encode depends on: the film, the output settings, the encoder and its settings (quality, preset, hardware, DVD
+    /// system, rate cap) and every file the film reads, LUTs included (size and time).
+    /// </summary>
+    public static string StreamKey(Project project, Film film, DiscOptions? options = null)
     {
         var sb = new StringBuilder();
-        sb.Append(uhd is { Format: DiscFormat.Uhd } ? $"{UhdEncodeVersion}:{uhd.X265Preset}:{uhd.UhdCrf}:{uhd.UhdMaxRateKbps}" : uhd is { Format: DiscFormat.Dvd } ? $"dvd1:{DvdSystem.For(project.Output.Fps).Name}" : uhd is { Format: DiscFormat.Avchd } ? $"avchd1:{AvchdBuilder.MaxRateKbps}" : EncodeVersion).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
-        if (uhd?.VideoCapKbps is { } cap)
+        var encoder = options switch
+        {
+            { Format: DiscFormat.Uhd } => $"{UhdEncodeVersion}:{options.X265Preset}:{options.UhdCrf}:{options.UhdMaxRateKbps}",
+            { Format: DiscFormat.Dvd } => $"dvd2:{DvdSystem.Parse(options.DvdSystem, project.Output.Fps).Name}",
+            { Format: DiscFormat.Avchd } => $"avchd1:{AvchdBuilder.MaxRateKbps}:{options.X264Preset}",
+            null => EncodeVersion,
+            _ => $"{EncodeVersion}:{options.X264Preset}",
+        };
+        sb.Append(encoder).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
+        if (options is not null)
+        {
+            // The render feeds every encode: its quality and encoder change the picture the disc gets.
+            sb.Append("|crf").Append(options.Crf).Append("|hw").Append(options.Hardware ?? "none");
+        }
+
+        if (options?.VideoCapKbps is { } cap)
         {
             sb.Append("|cap").Append(cap);
         }
 
-        var files = film.Tracks.Visual.Select(c => c.Source).Where(f => f.Length > 0)
-            .Concat(film.Tracks.Audio.SelectMany(t => t.Songs.Select(s => s.File)))
-            .Concat(film.Tracks.Audio.SelectMany(t => t.Clips.Select(c => c.File)))
+        var luts = new[] { film.Look?.Lut }
+            .Concat(film.Tracks.Visual.Select(c => c.Look?.Lut))
+            .Concat(film.Tracks.Visual.Select(c => c.Pair?.Look?.Lut))
+            .Where(l => !string.IsNullOrEmpty(l) && Path.IsPathRooted(l))
+            .Select(l => l!);
+        var files = MediaGuard.Files(film).Concat(luts)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(f => f, StringComparer.Ordinal);
         foreach (var file in files)
@@ -489,7 +600,7 @@ public sealed class DiscBuilder
         var format = uhd ? UhdEncoding.ChooseFormat(project.Output.Fps) : BluRayEncoding.ChooseFormat(project.Output.Fps);
         var key = StreamKey(project, film, options);
         var videoExt = uhd ? ".hevc" : ".264";
-        var dir = Path.Combine(work, "streams", $"{id}-{key}");
+        var (dir, _) = StreamDir(options, work, id, key);
         var metaPath = Path.Combine(dir, "meta.json");
         var chapters = DiscChapters(film);
 
@@ -500,6 +611,7 @@ public sealed class DiscBuilder
         {
             log($"[{id}] reusing the encode of '{film.Name}' ({Path.GetFileName(dir)})");
             meta = cached;
+            Touch(dir);
         }
         else
         {

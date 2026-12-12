@@ -92,6 +92,7 @@
   "core.silent.title": "Sin música",
   "core.sound.noSound": "El archivo no tiene sonido en ese tramo.",
   "core.sound.separationFailed": "No se ha podido separar el sonido de «{file}» ({error}). Sus escenas conservan el sonido original.",
+  "core.space.notEnough": "No hay espacio suficiente en {volume}: hacen falta unos {needed} y quedan {free} libres. Libera {missing} o elige otro disco.",
   "core.speech.sharvard": "Voz «Sharvard» (Universidad de Edimburgo), licencia CC BY 3.0",
   "core.stabilize.unavailable": "Estabilizar no está disponible en esta instalación (su ffmpeg no incluye vid.stab), así que las escenas marcadas con «Estabilizar» se usan tal como se grabaron.",
   "core.style.candy.hint": "Colores vivos y dulces",

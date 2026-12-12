@@ -24,6 +24,12 @@ public sealed partial class AppMethods
     public const int BdVideoKbps = 15000;
     public const int UhdVideoKbps = 30000;
 
+    /// <summary>Folder of the cache that keeps the encoded streams of the disc films between builds (see <see cref="DiscOptions.StreamsDirectory"/>).</summary>
+    internal const string DiscStreamsFolder = "disc-streams";
+
+    /// <summary>Encoded streams that no disc build used for this long are removed.</summary>
+    internal static readonly TimeSpan DiscStreamsAge = TimeSpan.FromDays(30);
+
     private readonly object _discLock = new();
     private CancellationTokenSource? _disc;
 
@@ -203,6 +209,8 @@ public sealed partial class AppMethods
         }
 
         var sources = LoadSources(p.Films);
+        // A read-only folder, an over-long name or a file open in another program shows now, not after hours of rendering and encoding.
+        CheckWritable(p.Out);
         OpenBdAuthTools tools;
         try
         {
@@ -291,6 +299,7 @@ public sealed partial class AppMethods
                 Title = string.IsNullOrWhiteSpace(p.Title) ? null : p.Title,
                 CacheDir = _cacheDir,
                 WorkDirectory = work,
+                StreamsDirectory = Path.Combine(_cacheDir, DiscStreamsFolder),
                 Hardware = p.Hw,
                 Verify = true,
                 CleanWork = true,
@@ -301,6 +310,8 @@ public sealed partial class AppMethods
             var started = DateTime.UtcNow;
             var result = await DiscBuilder.BuildAsync(sources, options, Log, cts.Token).ConfigureAwait(false);
             _ = stage;
+            // Streams of films that no build has used for a month go; the ones of this disc stay for the next build of it.
+            DiscBuilder.PruneStreams(options.StreamsDirectory, result.Films.Select(f => Path.GetDirectoryName(f.VideoStream)!).ToList(), DiscStreamsAge);
             ctx.Notify("progress", new { requestId = ctx.Id, task = "disc", stage = "done", done = 1, total = 1, film = sources.Count, films = sources.Count });
             return new
             {

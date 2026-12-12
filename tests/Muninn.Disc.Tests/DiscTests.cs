@@ -326,12 +326,12 @@ public class UhdEncodingTests
     }
 
     [Fact]
-    public void StreamKeyOfABlurayIsUnchangedAndAUhdKeyDiffersByEveryEncoderSetting()
+    public void StreamKeyIgnoresTheTargetAndAUhdKeyDiffersByEveryEncoderSetting()
     {
         var project = new Project { Output = new OutputSettings { Fps = new Fps(25, 1) } };
         var film = new Film { Id = "film-1", Name = "A" };
-        var bd = DiscBuilder.StreamKey(project, film);
-        Assert.Equal(bd, DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "x.iso" }));
+        var bd = DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "x.iso" });
+        Assert.Equal(bd, DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "/elsewhere/y.iso", Title = "Other" }));
         var uhd = new DiscOptions { OutputIso = "x.iso", Format = DiscFormat.Uhd };
         var key = DiscBuilder.StreamKey(project, film, uhd);
         Assert.NotEqual(bd, key);
