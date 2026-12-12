@@ -538,6 +538,20 @@ function drawBlock(ctx: Ctx2D, item: TextItem, layout: TextLayoutResult, state: 
   }
 }
 
+/** Vertical shift of a credits roll at `roll` (0..1): it starts with the top of the block at the bottom edge of the frame and ends with its bottom at the top edge. */
+export function rollOffsetAt(roll: number, rect: Rect, height: number): number {
+  return (1 - roll) * (height - rect.y) - roll * (rect.y + rect.h);
+}
+
+/** The part of the frame a block (moved down by `dy`, with a margin for shadows and outlines) covers, in whole pixels; null when it is all outside the frame. */
+export function visibleBand(rect: Rect, dy: number, margin: number, width: number, height: number): Rect | null {
+  const x = Math.max(0, Math.floor(rect.x - margin));
+  const y = Math.max(0, Math.floor(rect.y + dy - margin));
+  const w = Math.min(width, Math.ceil(rect.x + rect.w + margin)) - x;
+  const h = Math.min(height, Math.ceil(rect.y + dy + rect.h + margin)) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
 /**
  * Draws every active text item onto `ctx` (a transparent canvas of the frame's size). Returns true when something was drawn.
  * `width`/`height` are the frame's pixels.
@@ -561,34 +575,30 @@ export function drawTexts(ctx: Ctx2D, width: number, height: number, texts: Acti
     }
     const layout = layoutText(ctx, item, width, height);
     const margin = Math.ceil(layout.fontPx * 1.2 + ref * 0.06);
-    const rollOffset = state.roll === null ? 0 : (1 - state.roll) * (height - layout.rect.y) - state.roll * (layout.rect.y + layout.rect.h);
-    const src: Rect = {
-      x: Math.max(0, Math.floor(layout.rect.x - margin)),
-      y: Math.max(0, Math.floor(layout.rect.y - margin)),
-      w: 0,
-      h: 0,
-    };
-    src.w = Math.min(width, Math.ceil(layout.rect.x + layout.rect.w + margin)) - src.x;
-    src.h = Math.min(height, Math.ceil(layout.rect.y + layout.rect.h + margin)) - src.y;
-    if (src.w <= 0 || src.h <= 0) {
+    // A roll is drawn into the scratch already moved to where it is now: the scratch has the size of the frame, so a block taller than the frame
+    // drawn at its natural place would lose every line above and below the frame (only the part of the scratch inside the frame is copied).
+    const rollOffset = state.roll === null ? 0 : rollOffsetAt(state.roll, layout.rect, height);
+    const src = visibleBand(layout.rect, rollOffset, margin, width, height);
+    if (!src) {
       continue;
     }
     const sc = scratchFor(width, height);
     sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
     sc.ctx.clearRect(src.x, src.y, src.w, src.h);
+    sc.ctx.setTransform(1, 0, 0, 1, 0, rollOffset);
     drawBlock(sc.ctx, item, layout, state, active.t);
+    sc.ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     const cx = layout.rect.x + layout.rect.w / 2;
-    const cy = layout.rect.y + layout.rect.h / 2;
+    const cy = layout.rect.y + layout.rect.h / 2 + rollOffset;
     ctx.save();
     ctx.globalAlpha = state.alpha;
     if (state.blur > 0.0001) {
       (ctx as unknown as { filter: string }).filter = `blur(${(state.blur * ref).toFixed(2)}px)`;
     }
-    ctx.translate(cx + state.dx * ref, cy + state.dy * ref + rollOffset);
+    ctx.translate(cx + state.dx * ref, cy + state.dy * ref);
     ctx.scale(state.scale, state.scale);
     ctx.translate(-cx, -cy);
-    // Roll items start below the frame and leave above it: clip to the frame, they are bigger than the safe area.
     ctx.drawImage(sc.canvas as CanvasImageSource, src.x, src.y, src.w, src.h, src.x, src.y, src.w, src.h);
     ctx.restore();
     any = true;
