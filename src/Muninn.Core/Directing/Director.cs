@@ -119,6 +119,9 @@ public static partial class Director
         public VideoPlan? Plan { get; init; }
     }
 
+    /// <summary>Shortest film a wanted length can ask for, in seconds.</summary>
+    public const double MinTarget = 5.0;
+
     public static Project Generate(
         IReadOnlyList<MediaItem> media,
         IReadOnlyList<SongInput> songs,
@@ -128,6 +131,12 @@ public static partial class Director
         if (media.Count == 0)
         {
             throw new ArgumentException("The director needs at least one photo or video.", nameof(media));
+        }
+
+        // A wanted length that is not a length (zero, negative, not a number) is no wish at all; a very short one is at least a few seconds.
+        if (options.TargetDuration is { } asked)
+        {
+            options = options with { TargetDuration = double.IsFinite(asked) && asked > 0 ? Math.Max(MinTarget, asked) : null };
         }
 
         if (songs.Count == 0)
@@ -161,8 +170,10 @@ public static partial class Director
             }
         }
 
-        // A photo that a locked diptych of the earlier film shows beside its own is not a scene of its own again.
-        var lockedCompanions = lockedClips.Where(c => c.Pair is not null).Select(c => c.Pair!.Source).ToHashSet(StringComparer.Ordinal);
+        // A photo that a locked diptych of the earlier film shows beside its own is not a scene of its own again, as long as the film shows diptychs at all
+        // (with the setting off or on a vertical canvas the locked diptych is split and both photos are scenes of their own).
+        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
+        var lockedCompanions = pairing ? lockedClips.Where(c => c.Pair is not null).Select(c => c.Pair!.Source).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         if (lockedCompanions.Count > 0)
         {
             candidates = candidates.Where(m => !lockedCompanions.Contains(m.Path)).ToList();
@@ -176,7 +187,7 @@ public static partial class Director
         // Songs: never more songs than media.
         var songList = songs.Take(Math.Max(1, Math.Min(songs.Count, sorted.Count))).ToList();
         var distinctSongs = songList.Count;
-        var analyses = songList.Select(s => s.Beats ?? BeatAnalysis.Fallback(s.File, s.Duration)).ToList();
+        var analyses = songList.Select(s => BeatAnalysis.Usable(s.Beats, s.File, s.Duration)).ToList();
         var n = songList.Count;
         var crossfade = options.Crossfade ?? style.Crossfade;
         if (n > 1)
@@ -231,6 +242,10 @@ public static partial class Director
         var videoPlans = insights is null
             ? new Dictionary<string, VideoPlan>(StringComparer.Ordinal)
             : InsightSelection.PlanVideos(sorted, insights, options);
+        // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
+        var chapterOf = ChapterIndex(insights);
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
+
         var musicTrimmed = false;
         if (fixedPhoto is null && options.TargetDuration is null)
         {
@@ -238,13 +253,15 @@ public static partial class Director
             // (whole trailing songs go first, then the last one is trimmed on a downbeat) instead of stretching every photo.
             var heldSeconds = sorted.Where(m => lockedVisible.ContainsKey(m.Path)).Sum(m => lockedVisible[m.Path]);
             var videoTime = sorted.Where(m => m.Kind == ClipKind.Video && !lockedVisible.ContainsKey(m.Path)).Sum(m => NaturalSeconds(m, videoPlans, options));
+            // Counted in scenes, as the retimer counts them: a diptych is one scene worth PairLayout.TimeFactor photos, a panorama its own factor.
             var freePhotos = sorted.Count(m => m.Kind == ClipKind.Photo && !lockedVisible.ContainsKey(m.Path));
-            if (options.MaxPhotos is { } cap)
+            var freeWeight = (pairUp is null ? sorted : pairUp(sorted)).Where(m => m.Kind == ClipKind.Photo && !lockedVisible.ContainsKey(m.Path)).Sum(SceneWeight.Of);
+            if (options.MaxPhotos is { } cap && freePhotos > Math.Max(1, cap))
             {
-                freePhotos = Math.Min(freePhotos, Math.Max(1, cap));
+                freeWeight *= (double)Math.Max(1, cap) / freePhotos;
             }
 
-            var ideal = lead + heldSeconds + videoTime + (freePhotos * style.PaceSeconds);
+            var ideal = lead + heldSeconds + videoTime + (freeWeight * style.PaceSeconds);
             var musicTotal = used.Sum() - ((n - 1) * crossfade);
             if (musicTotal - ideal > Math.Max(8.0, 3 * style.PaceSeconds))
             {
@@ -263,7 +280,9 @@ public static partial class Director
             }
         }
 
-        if (insights is not null || options.MaxPhotos is not null || (fixedPhoto is not null && options.TargetDuration is not null))
+        // Density: never more photos than the music holds at MinPhotoSeconds each (with or without analysis; without it the photos left out are spread evenly).
+        // A fixed photo time without a target keeps every photo: the pictures decide the length.
+        if (fixedPhoto is null || options.TargetDuration is not null || options.MaxPhotos is not null)
         {
             var videoSeconds = sorted.Where(m => m.Kind == ClipKind.Video).Sum(m => lockedVisible.TryGetValue(m.Path, out var held) ? held : NaturalSeconds(m, videoPlans, options));
             var capacity = Math.Max(1, (int)Math.Floor((spans.Sum() - lead - videoSeconds) / Math.Max(0.5, options.MinPhotoSeconds)));
@@ -294,11 +313,6 @@ public static partial class Director
             }
         }
 
-        // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
-        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
-        var chapterOf = ChapterIndex(insights);
-        Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
-
         List<Slot> slots;
         double[] starts;
         double totalDuration;
@@ -318,10 +332,14 @@ public static partial class Director
         {
             var counts = Allocate(sorted.Count, Enumerable.Range(0, n).Select(Effective).ToArray());
 
-            // Do not stretch a few photos over a long song: trim the music instead.
+            // Do not stretch a few photos over a long song: trim the music instead. Scenes are weighed as above (a diptych may hold 1.3 times the longest shot).
+            var songStart = 0;
             for (var i = 0; i < n; i++)
             {
-                var maxSpan = Math.Max(counts[i], 1) * style.MaxShot;
+                var songItems = sorted.GetRange(songStart, counts[i]);
+                songStart += counts[i];
+                var weight = (pairUp is null ? songItems : pairUp(songItems)).Sum(SceneWeight.Of);
+                var maxSpan = Math.Max(weight, 1) * style.MaxShot;
                 if (Effective(i) > maxSpan && counts[i] > 0)
                 {
                     var snapped = SnapDown(analyses[i], maxSpan + (i == 0 ? lead : 0));
@@ -345,7 +363,7 @@ public static partial class Director
             {
                 var songItems = sorted.GetRange(cursor, counts[i]);
                 cursor += counts[i];
-                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path)), pairUp));
+                slots.AddRange(CutSong(songItems, analyses[i], spans[i], starts[i], i, style, options, lockedSources, videoPlans, rng, i == 0 ? lead : 0, m => Importance(insights?.Photo(m.Path)), pairUp, excluded));
             }
 
             // Fix tiny float drift so the slots tile [0, totalDuration] exactly.
@@ -398,7 +416,7 @@ public static partial class Director
 
         if (lockedClips.Count > 0)
         {
-            clips = ApplyLocks(clips, lockedClips, style, rng.NextUInt());
+            clips = ApplyLocks(clips, lockedClips, style, rng.NextUInt(), pairing);
         }
 
         if (lockedVisible.Count > 0)
@@ -713,7 +731,8 @@ public static partial class Director
         Prng rng,
         double lead = 0,
         Func<MediaItem, double>? importance = null,
-        Func<List<MediaItem>, List<MediaItem>>? pairUp = null)
+        Func<List<MediaItem>, List<MediaItem>>? pairUp = null,
+        List<ExcludedMedia>? excluded = null)
     {
         var result = new List<Slot>();
         if (songItems.Count == 0)
@@ -740,7 +759,7 @@ public static partial class Director
         var items = songItems;
         if (cellCount < items.Count)
         {
-            items = DropPhotos(items, cellCount, lockedSources);
+            items = DropPhotos(items, cellCount, lockedSources, excluded);
         }
 
         // Beat mode: with a bar grid every shot would be a whole number of bars (5,0 s or 7,5 s and nothing in between). When the song has enough
@@ -786,7 +805,7 @@ public static partial class Director
             }
             else if (beatMode)
             {
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
+                var stretch = SceneWeight.Of(m);
                 var beats = PhotoBeats(bars, stretch, importance?.Invoke(m) ?? 0.5, analysis, grid, isDown, Math.Min(position, grid.Count - 1), rng);
                 item.Wanted = beats;
                 item.Cells = (int)Math.Round(beats);
@@ -796,7 +815,7 @@ public static partial class Director
             else
             {
                 var wantedBars = rng.NextInt(bars.Min, bars.Max);
-                var stretch = Panoramas.TimeFactor(m.Path, m.Width, m.Height) * (m.Companion is null ? 1.0 : PairLayout.TimeFactor);
+                var stretch = SceneWeight.Of(m);
                 item.Cells = Math.Max(1, (int)Math.Ceiling(wantedBars * stretch / cellBars));
                 item.MaxCells = Math.Max(1, (int)Math.Ceiling(bars.Max * stretch / cellBars));
                 item.Wanted = item.Cells;
@@ -820,7 +839,8 @@ public static partial class Director
         var index = 0;
         foreach (var item in list)
         {
-            var start = grid[index];
+            // Never past the end of the grid: when even one cell per item is too many (locked scenes and videos are never dropped) the last items get no time.
+            var start = grid[Math.Min(index, grid.Count - 1)];
             index += item.Cells;
             var end = grid[Math.Min(index, grid.Count - 1)];
             result.Add(new Slot { Media = item.Media, Start = songStart + start, End = songStart + end, Song = songIndex, Bpm = analysis.Bpm, Plan = videoPlans.GetValueOrDefault(item.Media.Path) });
@@ -829,7 +849,7 @@ public static partial class Director
         return result;
     }
 
-    private static List<MediaItem> DropPhotos(List<MediaItem> items, int keep, HashSet<string> lockedSources)
+    private static List<MediaItem> DropPhotos(List<MediaItem> items, int keep, HashSet<string> lockedSources, List<ExcludedMedia>? excluded)
     {
         var drop = items.Count - keep;
         var photoIndexes = Enumerable.Range(0, items.Count)
@@ -851,7 +871,21 @@ public static partial class Director
             }
         }
 
-        return result.Take(keep).ToList();
+        var kept = result.Take(keep).ToList();
+        if (excluded is not null)
+        {
+            // Every photo that does not get a beat goes to the "left out" list (both photos of a diptych), so the app can say why and bring it back.
+            var shown = kept.ToHashSet();
+            foreach (var m in items.Where(m => !shown.Contains(m)))
+            {
+                foreach (var dropped in m.Companion is { } c ? new[] { m, c } : new[] { m })
+                {
+                    excluded.Add(new ExcludedMedia(dropped.Path, dropped.Kind, new List<string> { $"{InsightSelection.DroppedEvenly} the beats of the song (at most one scene per beat)" }));
+                }
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>How much a photo deserves to be held, 0..1 (0.5 without analysis): its quality, with a bonus for people.</summary>
@@ -996,14 +1030,28 @@ public static partial class Director
     /// </summary>
     private static void FitCells(List<Item> items, int cellCount, Prng rng)
     {
+        const int LargeExcess = 10000;
+
         double Ratio(Item i)
         {
             return i.Cells / Math.Max(0.5, i.Wanted);
         }
 
         var sum = items.Sum(i => i.Cells);
-        var guard = 0;
-        while (sum > cellCount && guard++ < 10000)
+        if (sum - cellCount > LargeExcess)
+        {
+            // A big library over a long song asks for many times the cells the grid has: every shot is scaled down in proportion first,
+            // so the one-by-one fit below only fine-tunes (and stays fast). Smaller excesses go straight to the one-by-one fit, as they always did.
+            var factor = (double)cellCount / sum;
+            foreach (var item in items)
+            {
+                item.Cells = Math.Max(1, (int)Math.Floor(item.Cells * factor));
+            }
+
+            sum = items.Sum(i => i.Cells);
+        }
+
+        while (sum > cellCount)
         {
             var photos = items.Where(i => !i.IsVideo && i.Cells > i.MinCells).ToList();
             var pool = photos.Count > 0 ? photos : items.Where(i => i.Cells > 1).ToList();
@@ -1018,8 +1066,7 @@ public static partial class Director
             sum--;
         }
 
-        guard = 0;
-        while (sum < cellCount && guard++ < 10000)
+        while (sum < cellCount)
         {
             var pool = items.Where(i => i.Cells < i.MaxCells).ToList();
             if (pool.Count == 0)
@@ -1335,7 +1382,7 @@ public static partial class Director
 
     // ---- locks ----
 
-    private static List<Clip> ApplyLocks(List<Clip> fresh, List<Clip> locked, StyleProfile style, uint repairSeed)
+    private static List<Clip> ApplyLocks(List<Clip> fresh, List<Clip> locked, StyleProfile style, uint repairSeed, bool pairing)
     {
         var result = new List<Clip>(fresh);
         var catalog = TransitionCatalog.Default;
@@ -1355,17 +1402,19 @@ public static partial class Director
             transition = lockedTransition with { Duration = current.Transition.Duration };
             }
 
+            // A locked diptych on a film that shows none any more is the left photo alone, framed again for the whole frame (its companion is a scene of its own).
+            var split = old.Pair is not null && !pairing;
             result[i] = current with
             {
-                Fit = old.Fit,
-                KenBurns = old.KenBurns ?? current.KenBurns,
+                Fit = split ? current.Fit : old.Fit,
+                KenBurns = split ? current.KenBurns : old.KenBurns ?? current.KenBurns,
                 Volume = old.Volume,
                 In = old.In,
                 Transition = transition,
                 Locked = true,
                 DurationLocked = old.DurationLocked,
                 FaceBlur = old.FaceBlur ?? current.FaceBlur,
-                Pair = old.Pair,
+                Pair = split ? null : old.Pair,
                 Depth3d = old.Depth3d,
             };
         }

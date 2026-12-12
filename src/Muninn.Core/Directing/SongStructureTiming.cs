@@ -55,6 +55,13 @@ public static class SongStructureTiming
             }
 
             var used = structure.Sections.Where(s => s.Start < entry.Visible - 0.5).ToList();
+            if (used.Count == 0)
+            {
+                // a damaged structure (its first section starts past what is heard): one neutral span, as without a structure
+                spans.Add(new Span(entry.Start, end, 0.5, SectionLabels.Verse, false, false));
+                continue;
+            }
+
             for (var i = 0; i < used.Count; i++)
             {
                 var section = used[i];
@@ -92,7 +99,11 @@ public static class SongStructureTiming
     /// </summary>
     /// <param name="items">One per scene, as <see cref="TimingCutter.Cut"/> takes them; the lengths of the flexible ones are only used as the film's pace (their mean per weight).</param>
     /// <param name="weights">How many normal shots each scene is worth (a diptych 1.3, a panorama more); 1 when null. Only flexible scenes use it.</param>
-    /// <param name="chapterTimes">Where chapters start: a cut there is the first to be moved onto a section boundary.</param>
+    /// <param name="chapterStarts">Indexes of the scenes that start a chapter: the cut before one is the first to be moved onto a section boundary.</param>
+    /// <remarks>
+    /// The result depends only on the pace, the weights and the music, never on where the cuts are now: shaping a shaped film gives the same film, so a re-fit
+    /// does not move every cut back and forth.
+    /// </remarks>
     public static double[]? Shape(
         IReadOnlyList<CutItem> items,
         IReadOnlyList<double>? weights,
@@ -100,7 +111,7 @@ public static class SongStructureTiming
         double total,
         IReadOnlyList<PlaylistEntry> entries,
         bool snap,
-        IReadOnlyList<double>? chapterTimes = null)
+        IReadOnlyCollection<int>? chapterStarts = null)
     {
         if (items.Count == 0 || entries.Count == 0 || !HasStructure(entries))
         {
@@ -119,7 +130,9 @@ public static class SongStructureTiming
         var floor = Math.Max(1.0, 2 * beat);
         var grid = BeatGrid.FromPlaylist(entries);
 
-        var ends = TimingCutter.Cut(items, lead, total, grid, snap, out _);
+        // The first layout is the plain pace (every flexible scene its weight's share), not the lengths the scenes have now.
+        var plain = items.Select((item, i) => item.Kind == CutKind.Flexible ? new CutItem(pace * Weight(i), CutKind.Flexible) : item).ToList();
+        var ends = TimingCutter.Cut(plain, lead, total, grid, snap, out _);
         for (var round = 0; round < 3 && flexible.Count > 0; round++)
         {
             var wanted = new List<CutItem>(items.Count);
@@ -143,19 +156,40 @@ public static class SongStructureTiming
             ends = TimingCutter.Cut(wanted, lead, total, grid, snap, out _);
         }
 
-        SnapToBoundaries(items, spans, ends, lead, total, chapterTimes);
+        SnapToBoundaries(items, spans, ends, lead, total, chapterStarts);
         return ends;
     }
 
     /// <summary>Moves cuts onto the section boundaries (which are downbeats) when one is close enough that no shot becomes much shorter; a cut at the start of a chapter is preferred. A shot may become 40 % of its length (30 % for a chapter cut), never under 0.9 s.</summary>
-    private static void SnapToBoundaries(IReadOnlyList<CutItem> items, IReadOnlyList<Span> spans, double[] ends, double lead, double total, IReadOnlyList<double>? chapterTimes)
+    private static void SnapToBoundaries(IReadOnlyList<CutItem> items, IReadOnlyList<Span> spans, double[] ends, double lead, double total, IReadOnlyCollection<int>? chapterStarts)
     {
+        const double Reach = 4.0;
         var taken = new HashSet<int>();
+
+        // cut i (the end of scene i) opens a chapter when scene i + 1 starts one
+        var chapterCut = new bool[items.Count];
+        foreach (var start in chapterStarts ?? Array.Empty<int>())
+        {
+            if (start >= 1 && start < items.Count)
+            {
+                chapterCut[start - 1] = true;
+            }
+        }
+
         foreach (var boundary in spans.Skip(1).Select(s => s.Start).Where(t => t > lead + 1.0 && t < total - 1.0))
         {
             var best = -1;
             var bestScore = double.MaxValue;
-            for (var i = 0; i < items.Count - 1; i++)
+
+            // The cuts are in time order: only the ones within reach of the boundary are looked at.
+            var first = Array.BinarySearch(ends, 0, Math.Max(0, items.Count - 1), boundary - Reach);
+            first = first < 0 ? ~first : first;
+            while (first > 0 && ends[first - 1] >= boundary - Reach)
+            {
+                first--;
+            }
+
+            for (var i = first; i < items.Count - 1 && ends[i] <= boundary + Reach; i++)
             {
                 if (taken.Contains(i) || items[i].Kind == CutKind.Locked || items[i + 1].Kind == CutKind.Locked)
                 {
@@ -165,10 +199,10 @@ public static class SongStructureTiming
                 var previous = i == 0 ? lead : ends[i - 1];
                 var lengthA = ends[i] - previous;
                 var lengthB = ends[i + 1] - ends[i];
-                var chapter = chapterTimes is not null && chapterTimes.Any(c => Math.Abs(c - ends[i]) < 0.35);
+                var chapter = chapterCut[i];
                 var distance = Math.Abs(ends[i] - boundary);
                 var keep = chapter ? 0.3 : 0.4;
-                if (distance > 4.0 || boundary - previous < Math.Max(0.9, keep * lengthA) || ends[i + 1] - boundary < Math.Max(0.9, keep * lengthB))
+                if (distance > Reach || boundary - previous < Math.Max(0.9, keep * lengthA) || ends[i + 1] - boundary < Math.Max(0.9, keep * lengthB))
                 {
                     continue;
                 }

@@ -34,7 +34,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<StylePreviewParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (ArtStyles.Find(p.Style) is null)

@@ -114,9 +114,10 @@ public sealed class LibraryIndexer : IDisposable
                 motion = Muninn.Core.Media.MotionPhotos.LooksLikeMotionPhoto(item.Path);
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or KeyNotFoundException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // a file the tools cannot read stays in the library with the date of the file
+            // A file the tools cannot read (or an odd sidecar) stays in the library with the date of the file: one item never stops the whole index.
+            Console.Error.WriteLine($"library: {Path.GetFileName(item.Path)}: metadata not read: {ex.GetType().Name}: {ex.Message}");
         }
 
         taken ??= Muninn.Core.Media.CaptureClock.FromUtc(DateTimeOffset.FromUnixTimeSeconds(item.Mtime)).ToUnixTimeSeconds();
@@ -216,7 +217,12 @@ public sealed class LibraryIndexer : IDisposable
 
             if (modelFailure is not null)
             {
-                // the models, not the photos: stop, and leave the photos pending for the next run
+                // the models, not the photos: stop, and leave the photos pending for the next run (a missing model keeps its own type, so the app says which)
+                if (modelFailure is ModelMissingException)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(modelFailure).Throw();
+                }
+
                 throw new InvalidOperationException($"The analysis models failed: {modelFailure.Message}", modelFailure);
             }
 

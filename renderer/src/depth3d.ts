@@ -20,8 +20,18 @@ export const DEPTH3D_MAX_SHIFT = 0.06;
 /** The depth that does not move at all: the camera pivots around a plane near the background, so the foreground travels the most and the far side a little the other way. */
 export const DEPTH3D_REFERENCE = 0.3;
 
-/** Longest side of the picture the 3D pass makes (a bigger photo is drawn at this size; the scene's own crop and zoom come after). */
-export const DEPTH3D_MAX_SIDE = 2048;
+/** Longest side of the picture the 3D pass makes, whatever the GPU allows (a bigger photo is drawn at this size; the scene's own crop and zoom come after). */
+export const DEPTH3D_MAX_SIDE = 8192;
+
+/**
+ * Size of the picture the 3D pass draws a photo into: 1.6 times the longest side of the output (the same margin the photo itself is decoded with, so the scene's
+ * crop and zoom do not magnify it more than they would a flat photo), never bigger than the photo, nor than `maxTextureSize` and `DEPTH3D_MAX_SIDE`.
+ */
+export function depth3dTargetSize(outWidth: number, outHeight: number, photoWidth: number, photoHeight: number, maxTextureSize: number): { width: number; height: number } {
+  const side = Math.min(DEPTH3D_MAX_SIDE, maxTextureSize, Math.max(1024, Math.round(Math.max(outWidth, outHeight) * 1.6)));
+  const scale = Math.min(1, side / Math.max(photoWidth, photoHeight));
+  return { width: Math.max(2, Math.round(photoWidth * scale)), height: Math.max(2, Math.round(photoHeight * scale)) };
+}
 
 export type Depth3dMotion = 'orbit' | 'slide' | 'dolly';
 

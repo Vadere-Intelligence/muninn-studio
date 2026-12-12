@@ -275,7 +275,13 @@ public sealed class SdInpainter : IIdleReleasable
     /// <summary>Frees the UNet (the biggest model Muninn runs) when no picture is being painted and none was for <paramref name="idle"/>.</summary>
     public bool ReleaseIfIdle(TimeSpan idle)
     {
-        lock (_gate)
+        // Never waits (see IdleModel.ReleaseIfIdle): a painter busy loading is not idle.
+        if (!Monitor.TryEnter(_gate))
+        {
+            return false;
+        }
+
+        try
         {
             if (_unet is null || _users > 0 || Environment.TickCount64 - _lastUsed < idle.TotalMilliseconds)
             {
@@ -286,6 +292,10 @@ public sealed class SdInpainter : IIdleReleasable
             _unet = null;
             _embeddings = null;
             return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 

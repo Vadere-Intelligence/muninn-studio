@@ -50,6 +50,8 @@
   "models.pack.erase.enables": "Rellena el hueco cuando quitas algo de una foto.",
   "models.pack.erase-select.name": "Elegir objetos con un clic",
   "models.pack.erase-select.enables": "Selecciona un objeto con un solo clic, sin pintar encima.",
+  "models.pack.select.name": "Sujeto y fondo",
+  "models.pack.select.enables": "Encuentra el sujeto principal de una foto para aplicar un ajuste solo a él o solo al fondo.",
   "models.pack.depth.name": "Fotos en 3D",
   "models.pack.depth.enables": "Calcula a qué distancia está cada cosa de una foto para que la cámara se mueva un poco y el primer plano se desplace frente al fondo. Para bordes más limpios usa también el paquete «Borrar objetos»; sin él, la zona que la cámara descubre se rellena de forma más sencilla.",
   "models.pack.captions.name": "Ideas de título según la foto",

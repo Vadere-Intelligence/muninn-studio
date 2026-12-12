@@ -24,9 +24,25 @@ public static class PhotoNormalizer
         var output = System.IO.Path.Combine(dir, key + (jpeg ? ".jpg" : ".png"));
         if (File.Exists(output))
         {
+            // used now: the cache bound keeps it longest
+            CacheFile.Touch(output);
             return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
         }
 
+        // One writer per cache entry: the same photo in two scenes (or as a scene and a diptych companion) is normalised in parallel by the export.
+        return await CacheFile.SingleFlightAsync(output, async ct =>
+        {
+            if (File.Exists(output))
+            {
+                return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
+            }
+
+            return await WriteAsync(source, maxSide, output, jpeg, ct).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<NormalizedAsset> WriteAsync(string source, int maxSide, string output, bool jpeg, CancellationToken cancellationToken)
+    {
         // HEIC / HEIF / AVIF: libheif decodes the file once into a full-size upright JPEG shared by every request; from there it is an ordinary photo
         var decodeFrom = source;
         if (HeifDecoder.IsHeif(source))
@@ -63,7 +79,7 @@ public static class PhotoNormalizer
                     ? new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-q:v", "4", partial }
                     : new[] { "-v", "error", "-y", "-noautorotate", "-i", input, "-frames:v", "1", "-vf", string.Join(',', filters), "-compression_level", "1", partial },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            File.Move(partial, output, overwrite: true);
+            CacheFile.Commit(partial, output);
         }
         finally
         {

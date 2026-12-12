@@ -62,15 +62,24 @@ public sealed record RenderResult(string FilmId, string? VideoPath, double Rende
     public string? WorkVideoPath { get; init; }
     public string? WorkAudioPath { get; init; }
     public RenderPlan? Plan { get; init; }
+
+    /// <summary>Sentences for the person about what the film could not get (a scene left unstabilised, subtitles a format cannot carry...).</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 }
 
-/// <summary>Runs two jobs together; when one fails the other is cancelled and the first real error surfaces.</summary>
+/// <summary>Runs jobs together; when one fails the others are cancelled and the first real error surfaces.</summary>
 public static class LinkedTasks
 {
-    public static async Task RunTogetherAsync(Func<CancellationToken, Task> first, Func<CancellationToken, Task> second, CancellationToken cancellationToken)
+    public static Task RunTogetherAsync(Func<CancellationToken, Task> first, Func<CancellationToken, Task> second, CancellationToken cancellationToken)
+    {
+        return RunAllAsync(new[] { first, second }, cancellationToken);
+    }
+
+    /// <summary>Any number of jobs (a disc film's video and sound encodes): a failed one does not leave the others running for hours.</summary>
+    public static async Task RunAllAsync(IEnumerable<Func<CancellationToken, Task>> jobs, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pending = new List<Task> { Task.Run(() => first(linked.Token), CancellationToken.None), Task.Run(() => second(linked.Token), CancellationToken.None) };
+        var pending = jobs.Select(job => Task.Run(() => job(linked.Token), CancellationToken.None)).ToList();
         Exception? firstError = null;
         while (pending.Count > 0)
         {
@@ -129,10 +138,13 @@ public static class RenderPipeline
         var results = new List<RenderResult>();
         foreach (var film in films)
         {
-            var output = films.Count == 1 ? options.OutputPath : SuffixPath(options.OutputPath, film.Id);
+            var output = films.Count == 1 ? options.OutputPath : SuffixPath(options.OutputPath, OutputFiles.SafeName(film.Id));
             results.Add(await RenderFilmAsync(project, film, options with { OutputPath = output }, log, cancellationToken).ConfigureAwait(false));
         }
 
+        // Every export adds normalised clips and photos to the cache: keep it within its bound (in the background, never failing the export).
+        var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
+        _ = Task.Run(() => CacheJanitor.PruneDerived(cacheDir, CacheJanitor.MaxBytes(), CacheJanitor.Recent), CancellationToken.None);
         return results;
     }
 
@@ -205,6 +217,11 @@ public static class RenderPipeline
 
         // 1. frame-accurate layout, then normalise every clip to exactly the frames it needs.
         var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
+        if (options.PreviewFrames <= 0)
+        {
+            EnsureSpace(draft.Duration, output, options, workDir, outputFull);
+        }
+
         log($"[{film.Id}] {draft.TotalFrames} frames, {draft.Duration:F1} s, {output.Width}x{output.Height}@{output.Fps}, {film.Tracks.Visual.Count} clips");
 
         var assets = new Dictionary<string, NormalizedAsset>();
@@ -240,6 +257,12 @@ public static class RenderPipeline
                 }
             }).ConfigureAwait(false);
 
+        var warnings = Warnings(film);
+        foreach (var warning in warnings)
+        {
+            log($"[{film.Id}] {warning}");
+        }
+
         if (introClip is { Source.Length: > 0 })
         {
             // The backdrop of the opening slide is the normalised photo of the clip that shows it: no extra work.
@@ -250,7 +273,7 @@ public static class RenderPipeline
         var depth3d = await Depth3dPolicy.BakeAsync(film, cacheDir, log, ct).ConfigureAwait(false);
         ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
-        var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
+        var planPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));
 
         var renderer = RendererLocator.Find();
@@ -270,12 +293,12 @@ public static class RenderPipeline
                 files.Add(to);
             }
 
-            return new RenderResult(film.Id, null, 0, 0, files);
+            return new RenderResult(film.Id, null, 0, 0, files) { Warnings = warnings };
         }
 
         // 2. GPU render (video only) and audio mix in parallel.
-        var videoPath = System.IO.Path.Combine(workDir, $"{film.Id}.video.mp4");
-        var audioPath = System.IO.Path.Combine(workDir, $"{film.Id}.audio.wav");
+        var videoPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.video.mp4");
+        var audioPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.audio.wav");
         // "auto" (or a back end this machine cannot use) is resolved here, so the renderer only ever gets one that works.
         var hardware = options.Hardware is null ? null : HardwareEncoders.Resolve(options.Hardware, options.Codec);
         if (options.Hardware is not null and not "auto" && hardware is null)
@@ -310,7 +333,7 @@ public static class RenderPipeline
             ct).ConfigureAwait(false);
 
         // 3. mux with chapters.
-        var metaPath = System.IO.Path.Combine(workDir, $"{film.Id}.ffmetadata");
+        var metaPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.ffmetadata");
         File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
         var subtitles = await SubtitleOutput.PrepareAsync(film, plan, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
 
@@ -318,7 +341,7 @@ public static class RenderPipeline
         var partPath = PartPath(outputFull);
         try
         {
-            var passLog = System.IO.Path.Combine(workDir, $"{film.Id}.pass");
+            var passLog = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.pass");
             if (options.Share is { TwoPass: true } twoPass)
             {
                 // Pass 1 of 2: only the statistics, nothing is written. Pass 2 is the mux below.
@@ -334,6 +357,7 @@ public static class RenderPipeline
                 muxArgs,
                 cancellationToken: ct).ConfigureAwait(false);
             OutputFiles.Publish(partPath, outputFull);
+            subtitles.PublishSidecar(outputFull);
         }
         catch (Exception ex) when (ex is not OutputKeptException)
         {
@@ -345,7 +369,7 @@ public static class RenderPipeline
         subtitles.Cleanup();
 
         // 4. chapters.json for the Blu-ray step (next to the video, or in the work folder when only the film should land in the person's folder).
-        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{film.Id}.chapters.json");
+        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.chapters.json");
         File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
         log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
 
@@ -362,7 +386,33 @@ public static class RenderPipeline
             WorkVideoPath = options.KeepWork ? videoPath : null,
             WorkAudioPath = options.KeepWork ? audioPath : null,
             Plan = plan,
+            Warnings = warnings,
         };
+    }
+
+    /// <summary>
+    /// Refuses a render that would not fit, before anything is drawn: the renderer's video and the sound mix in the work folder, the film at its
+    /// target (the high end of <see cref="ExportSizeEstimator"/>). The normalised scenes are not counted (most are usually cached already).
+    /// </summary>
+    public static void EnsureSpace(double seconds, OutputSettings output, RenderOptions options, string workDir, string outputFull)
+    {
+        var fps = output.Fps.Value;
+        var intermediate = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, OutputFormats.Mp4, options.Codec, options.Crf).High;
+        var mix = (long)Math.Ceiling(seconds * 48000 * 2 * 4);
+        var film = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, options.Format, options.Codec, options.Crf).High;
+        DiskSpace.Ensure(new[] { (workDir, intermediate + mix), (outputFull, film) });
+    }
+
+    /// <summary>What the film asks for and this machine cannot do, as sentences for the person (empty when everything can be done).</summary>
+    public static List<string> Warnings(Film film)
+    {
+        var warnings = new List<string>();
+        if (VideoFx.UnstabilisedClips(film.Tracks.Visual).Count > 0)
+        {
+            warnings.Add(Localization.Loc.T("core.stabilize.unavailable"));
+        }
+
+        return warnings;
     }
 
     /// <summary>The ffmpeg arguments of the final mux: picture, soundtrack, chapters and (when the film has them and they are not burnt in) a subtitle track.</summary>
@@ -407,7 +457,7 @@ public static class RenderPipeline
         sb.Append(";FFMETADATA1\n");
         sb.Append("title=").Append(Escape(film.Name)).Append('\n');
         sb.Append("encoder=Muninn\n");
-        var chapters = film.Chapters.OrderBy(c => c.Time).ToList();
+        var chapters = ChaptersWithin(film, duration);
         for (var i = 0; i < chapters.Count; i++)
         {
             var start = (long)Math.Round(chapters[i].Time * 1000);
@@ -421,6 +471,12 @@ public static class RenderPipeline
         return sb.ToString();
     }
 
+    /// <summary>The chapters of a film in order, without the ones at or after its end (a chapter past the end makes a dead mark on a disc and a longer file).</summary>
+    public static List<Chapter> ChaptersWithin(Film film, double duration)
+    {
+        return film.Chapters.Where(c => c.Time < duration - 0.5 || c.Time <= 0.001).OrderBy(c => c.Time).ToList();
+    }
+
     private static string Escape(string text)
     {
         return text.Replace("\\", "\\\\").Replace("=", "\\=").Replace(";", "\\;").Replace("#", "\\#").Replace("\n", "\\\n");
@@ -428,8 +484,7 @@ public static class RenderPipeline
 
     public static ChaptersFile BuildChaptersFile(Film film, RenderPlan plan, string videoPath)
     {
-        var entries = film.Chapters
-            .OrderBy(c => c.Time)
+        var entries = ChaptersWithin(film, plan.Duration)
             .Select((c, i) => new ChapterEntry(i + 1, c.Title, c.Time, Timecode(c.Time)))
             .ToList();
         return new ChaptersFile(film.Id, film.Name, plan.Duration, plan.Fps, System.IO.Path.GetFileName(videoPath), entries);

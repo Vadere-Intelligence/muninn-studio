@@ -36,6 +36,11 @@ public static class PhotoPipeline
             log($"[{filmId}] removing {removals.Count} object(s) from {name}");
             asset = await eraser.EraseAsync(asset, removals, cacheDir, token).ConfigureAwait(false);
         }
+        else if (ErasePolicy.Active(clip) is { Count: > 0 } skipped)
+        {
+            // never in silence: the removed object is back in this picture
+            log($"[{filmId}] WARNING: {skipped.Count} removal(s) of {name} skipped: the model for removing objects is not installed");
+        }
 
         if (PhotoRetouchers.Default is { } retoucher && RetouchPolicy.ActiveSpots(clip) is { Count: > 0 } spots)
         {
@@ -124,8 +129,19 @@ public static class PhotoPipeline
             return null;
         }
 
-        var path = File.ReadAllText(marker).Trim();
-        return File.Exists(path) ? path : null;
+        var lines = File.ReadAllText(marker).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0)
+        {
+            return null;
+        }
+
+        if (lines.Length > 1 && lines[1] == FailedTag && DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) > FailedPreviewLife)
+        {
+            // the failure is old: the background job is run again
+            return null;
+        }
+
+        return File.Exists(lines[0]) ? lines[0] : null;
     }
 
     /// <summary>
@@ -145,16 +161,24 @@ public static class PhotoPipeline
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            WriteMarker(marker, plain.Path);
+            WriteMarker(marker, plain.Path, failed: true);
             throw;
         }
     }
 
-    private static void WriteMarker(string marker, string path)
+    /// <summary>
+    /// How long a preview that failed shows the untouched photo before it is tried again: the editor stops waiting at once, and one passing
+    /// failure (a full graphics card) does not pin the photo without its removal or restoration until the look changes.
+    /// </summary>
+    internal static TimeSpan FailedPreviewLife { get; set; } = TimeSpan.FromMinutes(2);
+
+    private const string FailedTag = "failed";
+
+    private static void WriteMarker(string marker, string path, bool failed = false)
     {
-        var partial = marker + ".part";
-        File.WriteAllText(partial, path);
-        File.Move(partial, marker, overwrite: true);
+        var partial = Muninn.Core.Processing.CacheFile.TempPath(marker);
+        File.WriteAllText(partial, failed ? path + "\n" + FailedTag : path);
+        Muninn.Core.Processing.CacheFile.Commit(partial, marker);
     }
 
     /// <summary>Stable text for the pending list of a preview (used by the server to recognise the same job).</summary>

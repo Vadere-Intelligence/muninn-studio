@@ -10,4 +10,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.0" />
     <ProjectReference Include="..\Muninn.Core\Muninn.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Muninn.Disc.Tests" />
+  </ItemGroup>
 </Project>

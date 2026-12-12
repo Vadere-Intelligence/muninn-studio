@@ -294,16 +294,26 @@ public sealed class Sam2Segmenter : IIdleReleasable
     /// <summary>Frees the models after <paramref name="idle"/> without a click (every use holds the same lock, so none is running now).</summary>
     public bool ReleaseIfIdle(TimeSpan idle)
     {
-        lock (_gate)
+        // Never waits (see IdleModel.ReleaseIfIdle): a segmenter busy encoding is not idle.
+        if (!Monitor.TryEnter(_gate))
+        {
+            return false;
+        }
+
+        try
         {
             if ((_encoder is null && _decoder is null) || Environment.TickCount64 - _lastUsed < idle.TotalMilliseconds)
             {
                 return false;
             }
-        }
 
-        Release();
-        return true;
+            Release();
+            return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
     }
 
     /// <summary>Frees the models and the cached embeddings (and their graphics memory); the next use loads them again. For jobs that need the card for something else, like the video fill.</summary>

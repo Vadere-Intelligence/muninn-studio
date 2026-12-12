@@ -18,6 +18,24 @@ public sealed class SubtitleOutput
 
     public string Language { get; set; } = "spa";
 
+    /// <summary>Text of the sidecar <c>.srt</c> beside the film, written by <see cref="PublishSidecar"/> once the film itself is in place.</summary>
+    public string? SidecarText { get; set; }
+
+    /// <summary>Writes the sidecar next to the finished film. Called after the film is published: a cancelled or failed export leaves the earlier one alone.</summary>
+    public void PublishSidecar(string outputFull)
+    {
+        if (SidecarText is { } text)
+        {
+            OutputFiles.PublishText(Path.ChangeExtension(outputFull, ".srt"), text);
+        }
+    }
+
+    /// <summary>The cues that start before the end of the film, the last one cut at the end (a cue past it makes MKV and WebM report a longer film).</summary>
+    public static List<SubtitleCue> WithinFilm(IEnumerable<SubtitleCue> cues, double duration)
+    {
+        return cues.Where(c => c.Start < duration - 0.01).Select(c => c.End > duration ? c with { End = duration } : c).ToList();
+    }
+
     public void Cleanup()
     {
         foreach (var file in _temporary.Where(File.Exists))
@@ -52,13 +70,13 @@ public sealed class SubtitleOutput
             return result;
         }
 
-        var srt = Path.Combine(workDir, $"{film.Id}.srt");
-        var text = SubtitleWriter.ToSrt(subs.Cues);
+        var srt = Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.srt");
+        var text = SubtitleWriter.ToSrt(WithinFilm(subs.Cues, plan.Duration));
         await File.WriteAllTextAsync(srt, text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         result._temporary.Add(srt);
 
-        // A sidecar next to the film, for players and for YouTube.
-        await File.WriteAllTextAsync(Path.ChangeExtension(outputFull, ".srt"), text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        // A sidecar next to the film, for players and for YouTube: written once the film is in place (see PublishSidecar).
+        result.SidecarText = text;
         result.Language = Iso3(subs.Language);
         if (!subs.Burn)
         {

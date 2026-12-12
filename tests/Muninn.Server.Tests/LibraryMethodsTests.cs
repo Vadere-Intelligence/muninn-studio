@@ -240,6 +240,7 @@ public sealed class LibraryMethodsTests : IDisposable
             Assert.Equal("Escáner de prueba", devices["devices"]![0]!["name"]!.GetValue<string>());
             var scan = Ok(await Call("scan.start"));
             Assert.EndsWith(".jpg", scan["path"]!.GetValue<string>());
+            Assert.StartsWith("Escaneo ", Path.GetFileName(scan["path"]!.GetValue<string>()));
             Assert.True(File.Exists(scan["path"]!.GetValue<string>()));
             Assert.Equal(1, Ok(await Call("library.status"))["counts"]!["items"]!.GetValue<int>());
         }

@@ -91,7 +91,8 @@ public sealed partial class AppMethods
 
         if (!p.ForFilm || !File.Exists(output))
         {
-            await VideoStills.ExtractSourceAsync(clip, sourceTime, output, ctx.Cancellation).ConfigureAwait(false);
+            // under a name of its own until it is complete: a cancel never leaves a damaged still that the film would reuse
+            await WriteCacheFileAsync(output, partial => VideoStills.ExtractSourceAsync(clip, sourceTime, partial, ctx.Cancellation)).ConfigureAwait(false);
         }
 
         var (width, height) = VideoFx.DisplaySize(clip);

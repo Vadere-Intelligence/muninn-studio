@@ -38,7 +38,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<MaskSelectParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var kind = p.Kind switch
@@ -75,9 +75,7 @@ public sealed partial class AppMethods
             },
             ctx.Cancellation).ConfigureAwait(false);
         var raster = MaskRaster.Encode(bytes, w, h);
-        var partial = file + ".part";
-        File.WriteAllText(partial, ProjectJson.Serialize(raster));
-        File.Move(partial, file, overwrite: true);
+        WriteCacheFile(file, partial => File.WriteAllText(partial, ProjectJson.Serialize(raster)));
         return Reply(raster, bytes, watch.Elapsed.TotalSeconds);
     }
 

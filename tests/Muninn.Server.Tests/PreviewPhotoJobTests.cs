@@ -48,6 +48,6 @@ public sealed class PreviewPhotoJobTests : IDisposable
         }
 
         Assert.NotNull(reply["error"]);
-        Assert.Contains("replaced", reply["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(Muninn.Core.Localization.Loc.T("server.preview.jobReplaced"), reply["error"]!["message"]!.GetValue<string>());
     }
 }

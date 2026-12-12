@@ -25,7 +25,8 @@ public class Lot6eTests
 
     [Theory]
     [InlineData(1920, 1080, 1.0)]
-    [InlineData(4400, 2000, 1.6)]
+    [InlineData(4400, 2000, 1.0)]
+    [InlineData(4800, 2000, 1.6 + ((2.4 - 2.2) * 0.3))]
     [InlineData(6000, 2000, 1.6 + ((3.0 - 2.2) * 0.3))]
     [InlineData(20000, 2000, 2.5)]
     public void PanoramasStayLongerInProportionToTheirWidth(int w, int h, double expected)

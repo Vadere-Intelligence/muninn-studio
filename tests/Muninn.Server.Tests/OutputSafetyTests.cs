@@ -27,6 +27,7 @@ public sealed class OutputSafetyTests : IDisposable
         var other = Directory.CreateDirectory(Path.Combine(cache, "analysis")).FullName;
         File.WriteAllText(Path.Combine(oldDisc, "a.m2ts"), "x");
         var longAgo = DateTime.UtcNow - AppMethods.StaleWorkAge - TimeSpan.FromHours(1);
+        File.SetLastWriteTimeUtc(Path.Combine(oldDisc, "a.m2ts"), longAgo);
         Directory.SetLastWriteTimeUtc(oldDisc, longAgo);
         Directory.SetLastWriteTimeUtc(oldRender, longAgo);
         Directory.SetLastWriteTimeUtc(other, longAgo);

@@ -35,13 +35,13 @@ public static class BluRayEncoding
     /// <summary>
     /// 1080 Blu-ray allows 24p (23.976 or 24), 1080i50 and 1080i59.94. Mapping of the project frame rate:
     /// 23.976 -> 1080p23.976; 24 -> 1080p24; 25 -> 1080i50 (25 progressive frames flagged as 50 fields); 29.97 and 30 -> 1080i59.94;
-    /// above 50 the rate is halved (50 -> 25, 60 -> 30) because 1080p50/60 does not exist on the disc.
-    /// Anything between 24.5 and 27 counts as 25, below 23 as 23.976.
+    /// above 33 the rate is halved until it is a disc rate (48 -> 24, 50 -> 25, 60 -> 30, 100 -> 25, 120 -> 30) because 1080p48/50/60 does not exist
+    /// on the disc. Anything between 24.5 and 27 counts as 25, below 23 as 23.976.
     /// </summary>
     public static BdVideoFormat ChooseFormat(Fps fps)
     {
         var v = fps.Value;
-        if (v > 49)
+        while (v > 33)
         {
             v /= 2;
         }

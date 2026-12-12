@@ -16,12 +16,13 @@ public sealed class SubjectSegmenter : IDisposable
     private const int ModelSize = 1024;
 
     private readonly OnnxRuntimeFactory _factory;
-    private readonly object _gate = new();
-    private InferenceSession? _session;
+    private readonly IdleModel<InferenceSession> _model;
 
     public SubjectSegmenter(OnnxRuntimeFactory? factory = null)
     {
         _factory = factory ?? new OnnxRuntimeFactory();
+        // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free; the processor when the card is full
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public static bool ModelInstalled => ModelLocator.HasModel(ModelFile);
@@ -55,9 +56,11 @@ public sealed class SubjectSegmenter : IDisposable
         ct.ThrowIfCancellationRequested();
         using var tensor = OrtValue.CreateTensorValueFromMemory(input, [1, 3, ModelSize, ModelSize]);
         using var run = new RunOptions();
-        var session = Session();
-        using var result = session.Run(run, [session.InputNames[0]], [tensor], [session.OutputNames[0]]);
-        var raw = result[0].GetTensorDataAsSpan<float>().ToArray();
+        var raw = _model.Run(session =>
+        {
+            using var result = session.Run(run, [session.InputNames[0]], [tensor], [session.OutputNames[0]]);
+            return result[0].GetTensorDataAsSpan<float>().ToArray();
+        });
         float min = float.MaxValue, max = float.MinValue;
         foreach (var v in raw)
         {
@@ -74,16 +77,11 @@ public sealed class SubjectSegmenter : IDisposable
         return raw;
     }
 
-    private InferenceSession Session()
-    {
-        lock (_gate)
-        {
-            return _session ??= _factory.Create(ModelLocator.Model(ModelFile));
-        }
-    }
+    /// <summary>True while the network is loaded (it is freed after a few idle minutes).</summary>
+    public bool Loaded => _model.Loaded;
 
     public void Dispose()
     {
-        _session?.Dispose();
+        _model.ReleaseIfIdle(TimeSpan.Zero);
     }
 }

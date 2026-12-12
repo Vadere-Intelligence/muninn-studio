@@ -23,8 +23,11 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
 
     private readonly OnnxRuntimeFactory _factory;
     private readonly string? _modelsDirectory;
-    private readonly ConcurrentDictionary<string, Lazy<InferenceSession>> _sessions = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    // One holder per style: loaded on first use, freed when idle (IdleModels), loaded again after a failure instead of failing for good.
+    private readonly ConcurrentDictionary<string, IdleModel<InferenceSession>> _models = new(StringComparer.Ordinal);
+
+    // A fixed set of locks picked by the painted file: two jobs on the same painting wait for each other, and nothing grows per photo.
+    private readonly SemaphoreSlim[] _locks = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     /// <param name="modelsDirectory">Where the <c>style_*.onnx</c> files are (null: the usual models folder).</param>
     public OnnxStylizer(OnnxRuntimeFactory? factory = null, string? modelsDirectory = null)
@@ -118,7 +121,8 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         var style = ArtStyles.Find(styleId) ?? throw new ArgumentException($"Unknown style '{styleId}'.", nameof(styleId));
         if (!IsAvailable(styleId))
         {
-            throw new FileNotFoundException($"The model of the style '{styleId}' is not installed.", ModelPath(style));
+            // the app turns this into «the model is missing, download it in Settings»
+            throw new ModelMissingException(style.ModelFile, System.IO.Path.GetDirectoryName(ModelPath(style)) ?? string.Empty, ModelPath(style));
         }
 
         // the same normalised picture the export and the editor preview start from, so the painting is shared with them
@@ -161,7 +165,7 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
     private RgbImage LoadOrPaint(NormalizedAsset source, ArtStyle style, RgbImage reduced, string cacheDir, CancellationToken ct)
     {
         var path = PaintedPath(source, style.Id, cacheDir);
-        var gate = _locks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
+        var gate = _locks[(int)((uint)StringComparer.Ordinal.GetHashCode(path) % (uint)_locks.Length)];
         gate.Wait(ct);
         try
         {
@@ -190,13 +194,14 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         var padded = StyleBlend.PadReflect(StyleBlend.ToPlanar(picture), picture.Width, picture.Height, StyleBlend.Padding);
         var pw = picture.Width + (2 * StyleBlend.Padding);
         var ph = picture.Height + (2 * StyleBlend.Padding);
-        var session = Session(style);
-        var inputName = session.InputNames[0];
-        var outputName = session.OutputNames[0];
         using var input = OrtValue.CreateTensorValueFromMemory(padded, new long[] { 1, 3, ph, pw });
         using var run = new RunOptions();
-        using var result = session.Run(run, new[] { inputName }, new[] { input }, new[] { outputName });
-        var output = result[0].GetTensorDataAsSpan<float>().ToArray();
+        // a full graphics card: the idle models make room, else the style runs on the processor
+        var output = Model(style).Run(session =>
+        {
+            using var result = session.Run(run, new[] { session.InputNames[0] }, new[] { input }, new[] { session.OutputNames[0] });
+            return result[0].GetTensorDataAsSpan<float>().ToArray();
+        });
         if (output.Length != padded.Length)
         {
             throw new InvalidOperationException($"The style model answered with {output.Length} values for {padded.Length} expected.");
@@ -205,16 +210,22 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         return StyleBlend.FromPlanar(StyleBlend.CropPadding(output, pw, ph, StyleBlend.Padding), picture.Width, picture.Height);
     }
 
-    private InferenceSession Session(ArtStyle style)
+    private IdleModel<InferenceSession> Model(ArtStyle style)
     {
-        return _sessions.GetOrAdd(style.Id, _ => new Lazy<InferenceSession>(() => _factory.Create(ModelPath(style)), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        return _models.GetOrAdd(style.Id, _ => new IdleModel<InferenceSession>(() => _factory.Create(ModelPath(style)), () => _factory.Create(ModelPath(style), allowGpu: false)));
+    }
+
+    /// <summary>True while the network of the style is loaded.</summary>
+    internal bool IsLoaded(string styleId)
+    {
+        return _models.TryGetValue(styleId, out var model) && model.Loaded;
     }
 
     public void Dispose()
     {
-        foreach (var session in _sessions.Values.Where(s => s.IsValueCreated))
+        foreach (var model in _models.Values)
         {
-            session.Value.Dispose();
+            model.ReleaseIfIdle(TimeSpan.Zero);
         }
     }
 }

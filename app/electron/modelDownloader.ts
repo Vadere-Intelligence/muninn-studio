@@ -77,7 +77,7 @@ async function sizeOf(file: string): Promise<number | null> {
   }
 }
 
-/** Installed (every file there), partial (some there or a resumable part) or missing, for each pack. */
+/** Installed (every file there with its exact size), partial (some there or a resumable part) or missing, for each pack. A file of the wrong size (cut short, copied by hand, from another release) does not count as there. */
 export async function packStates(dir: string, packs: readonly ModelPack[] = MODEL_PACKS): Promise<PackState[]> {
   const states: PackState[] = [];
   for (const pack of packs) {
@@ -86,7 +86,7 @@ export async function packStates(dir: string, packs: readonly ModelPack[] = MODE
     for (const file of pack.files) {
       const dest = resolveInside(dir, file.path);
       const size = await sizeOf(dest);
-      if (size !== null) {
+      if (size === file.size) {
         present++;
         bytes += size;
         continue;
@@ -102,9 +102,11 @@ export async function packStates(dir: string, packs: readonly ModelPack[] = MODE
   return states;
 }
 
-async function hashInto(hash: Hash, file: string): Promise<void> {
-  for await (const chunk of createReadStream(file)) {
+/** Hashes what a resumed download already has. Cancel works while it reads (a 1.7 GB part takes seconds), and `onChunk` keeps the progress alive. */
+async function hashInto(hash: Hash, file: string, signal?: AbortSignal, onChunk?: () => void): Promise<void> {
+  for await (const chunk of createReadStream(file, { signal })) {
     hash.update(chunk as Buffer);
+    onChunk?.();
   }
 }
 
@@ -153,7 +155,7 @@ async function downloadFile(file: ModelFile, dest: string, ctx: FileContext): Pr
       await fs.rm(part, { force: true });
     } else {
       offset = existing;
-      await hashInto(hash, part);
+      await hashInto(hash, part, ctx.options.signal, () => ctx.report(0));
     }
   }
   const startedAt = offset;
@@ -256,6 +258,13 @@ async function downloadFile(file: ModelFile, dest: string, ctx: FileContext): Pr
     throw new ModelDownloadError('sha-mismatch', file.path, `expected ${file.sha256}, got ${digest}`);
   }
   try {
+    // on the disk before the name says it is complete: a power cut just after never leaves a short file that counts as installed
+    const synced = await fs.open(part, 'r+');
+    try {
+      await synced.sync();
+    } finally {
+      await synced.close();
+    }
     await fs.rename(part, dest);
   } catch (e) {
     throw writeFailure(e, file.path);
@@ -288,7 +297,7 @@ export async function downloadPacks(options: DownloadOptions): Promise<string[]>
   for (const pack of packs) {
     for (const file of pack.files) {
       const dest = resolveInside(dir, file.path);
-      if ((await sizeOf(dest)) !== null) {
+      if ((await sizeOf(dest)) === file.size) {
         continue;
       }
       const part = await sizeOf(`${dest}.part`);

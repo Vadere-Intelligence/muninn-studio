@@ -1,15 +1,15 @@
 import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
-import { ensureTextFonts, ensureFontsFor } from './fonts.js';
-import { drawTexts, textLayerKey } from './text.js';
+import { ensureFontFaces, ensureTextFonts, ensureFontsFor } from './fonts.js';
+import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
 import { loadGeo } from './map/geoData.js';
-import { drawMapInset } from './map/miniMap.js';
+import { drawMapInsetBase, drawMapInsetTrack, miniMapPaintRect, miniMapState } from './map/miniMap.js';
 import { loadTiles } from './map/tiles.js';
 import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions, sceneIdOf, textLayout, windowAt } from './plan.js';
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
-import { DEPTH3D_FS, DEPTH3D_MAX_SIDE, DEPTH3D_REFERENCE, depth3dBackgroundClip, depth3dCamera, depth3dClips, depth3dDepthClip, depth3dMotion } from './depth3d.js';
+import { DEPTH3D_FS, DEPTH3D_REFERENCE, depth3dBackgroundClip, depth3dCamera, depth3dClips, depth3dDepthClip, depth3dMotion, depth3dTargetSize } from './depth3d.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
 import { PLANET_GLSL, planetView } from './planet.js';
@@ -294,7 +294,7 @@ void main() {
 const LAYER_FS = layerFs();
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
-interface IntroStyle {
+export interface IntroStyle {
   place: string;
   date: string;
   placeWeight: number;
@@ -304,7 +304,7 @@ interface IntroStyle {
 }
 
 /** Looks of the opening slide: the font pair of the place and the date. */
-const INTRO_STYLES: Record<string, IntroStyle> = {
+export const INTRO_STYLES: Record<string, IntroStyle> = {
   classic: { place: 'Plus Jakarta Sans', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
   serif: { place: 'Playfair Display', date: 'Cormorant Garamond', placeWeight: 600, dateWeight: 500, italic: true, uppercase: false },
   script: { place: 'Dancing Script', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: false },
@@ -312,6 +312,16 @@ const INTRO_STYLES: Record<string, IntroStyle> = {
   typewriter: { place: 'Special Elite', date: 'Special Elite', placeWeight: 400, dateWeight: 400, italic: false, uppercase: false },
   bold: { place: 'Oswald', date: 'Plus Jakarta Sans', placeWeight: 700, dateWeight: 400, italic: false, uppercase: true },
 };
+
+/** Font of the place of the opening slide (the same string measures and draws it, so it is drawn at the width it was fitted to). */
+export function introPlaceFont(style: IntroStyle, px: number): string {
+  return `${style.italic ? 'italic ' : ''}${style.placeWeight} ${px}px "${style.place}", ${FALLBACK_FONTS}`;
+}
+
+/** Font of the date of the opening slide. */
+export function introDateFont(style: IntroStyle, px: number): string {
+  return `${style.dateWeight} ${px}px "${style.date}", ${FALLBACK_FONTS}`;
+}
 
 const COVER_FS = `#version 300 es
 precision highp float;
@@ -426,8 +436,12 @@ export class FrameRenderer {
   /** GPU memory the decoded photos may use before the least recently used ones are dropped (they are decoded again when needed). */
   textureBudgetBytes = 640 * 1024 * 1024;
   private readonly loading = new Map<string, Promise<ClipTexture>>();
+  /** Frame-sized text of the chapter cards and the opening slides, by text: only the ones drawn in the current frame are kept (each is shown for one span). */
   private readonly titleTextures = new Map<string, WebGLTexture>();
   private readonly introTextures = new Map<string, WebGLTexture>();
+  private readonly introsDrawn = new Set<string>();
+  /** Photo textures drawn in the current frame: the texture budget never drops them while the frame still needs them. */
+  private readonly frameTextures = new Set<string>();
   private readonly emptyTexture: WebGLTexture;
   private readonly overlayScratch: Target;
   private readonly overlayPass: OverlayPass;
@@ -441,6 +455,11 @@ export class FrameRenderer {
   private readonly mapTextures = new Map<string, WebGLTexture>();
   private miniCanvas: OffscreenCanvas | null = null;
   private miniTexture: WebGLTexture | null = null;
+  /** What the inset texture shows (clip, size and marker), so it is only drawn again when the marker moves. */
+  private miniKey = '';
+  /** The card and map of the inset, which do not change over a clip (drawn once, then the track goes on top of a copy). */
+  private miniBase: OffscreenCanvas | null = null;
+  private miniBaseKey = '';
   private readonly emptyLut: WebGLTexture;
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
@@ -537,6 +556,8 @@ export class FrameRenderer {
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
+    this.frameTextures.clear();
+    this.introsDrawn.clear();
 
     this.prefetchAhead(state, media);
 
@@ -560,6 +581,18 @@ export class FrameRenderer {
     await this.drawOverlays(state, media);
     this.drawPost(state);
     this.release(state, media);
+    this.releaseText(state);
+  }
+
+  /** How many textures each cache holds (diagnostics: the exporter logs it with `--frames`). */
+  cacheSizes(): Record<string, number> {
+    return {
+      clips: this.clipTextures.size,
+      depth3d: this.depth3dTargets.size,
+      titles: this.titleTextures.size,
+      intros: this.introTextures.size,
+      maps: this.mapTextures.size,
+    };
   }
 
   /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
@@ -743,6 +776,10 @@ export class FrameRenderer {
 
     // Both halves come in together, with the scene's own transition.
     await this.drawLayer(right, localFrame, target, media, rightBox);
+    // The halves are drawn as regions, which skip the inset: it goes once over the whole frame.
+    if (clip.miniMap) {
+      await this.drawMiniMap(clip, localFrame, target);
+    }
   }
 
   /**
@@ -764,11 +801,8 @@ export class FrameRenderer {
       this.warnOnce(clip.id + '#3d', e);
       return photo;
     }
-    // big enough that the scene's own crop and zoom never magnify it, small enough that it is never minified much (it has no mip levels: it is drawn again every frame)
-    const side = Math.min(DEPTH3D_MAX_SIDE, Math.max(1024, Math.round(Math.max(this.width, this.height) * 1.6)));
-    const scale = Math.min(1, side / Math.max(photo.width, photo.height));
-    const width = Math.max(2, Math.round(photo.width * scale));
-    const height = Math.max(2, Math.round(photo.height * scale));
+    // as sharp as a flat photo of the scene would be (see depth3dTargetSize)
+    const { width, height } = depth3dTargetSize(this.width, this.height, photo.width, photo.height, this.maxTextureSize());
     let made = this.depth3dTargets.get(clip.id);
     if (!made || made.target.width !== width || made.target.height !== height) {
       if (made) {
@@ -776,6 +810,9 @@ export class FrameRenderer {
         gl.deleteFramebuffer(made.target.fbo);
       }
       const target = this.target(width, height);
+      // With a mip chain, like a photo: soft focus, denoise, sharpen, clarity, glow and face blur read its coarser levels, and the blurred backdrop minifies it.
+      gl.bindTexture(gl.TEXTURE_2D, target.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       made = { target, entry: { tex: target.tex, width, height, video: false } };
       this.depth3dTargets.set(clip.id, made);
     }
@@ -799,7 +836,18 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(program, 'uRef'), DEPTH3D_REFERENCE);
     gl.uniform1f(this.loc(program, 'uLod'), Math.max(0, Math.log2(Math.max(photo.width, photo.height) / Math.max(width, height))));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, made.target.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
     return made.entry;
+  }
+
+  private maxTextureSizeValue = 0;
+
+  private maxTextureSize(): number {
+    if (this.maxTextureSizeValue <= 0) {
+      this.maxTextureSizeValue = Number(this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE)) || 4096;
+    }
+    return this.maxTextureSizeValue;
   }
 
   /** Frees the picture a 3D scene was drawn into. */
@@ -817,7 +865,10 @@ export class FrameRenderer {
     return clip.pair ? [pairClip(clip)] : [];
   }
 
-  /** Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). */
+  /**
+   * Corner inset with the position along the GPX track, drawn over the picture of the clip (so transitions carry it along). Only the corner it paints is drawn with
+   * Canvas 2D and uploaded, and only when the marker has moved.
+   */
   private async drawMiniMap(clip: PlanClip, localFrame: number, target: Target): Promise<void> {
     const gl = this.gl;
     const mini = clip.miniMap;
@@ -826,12 +877,10 @@ export class FrameRenderer {
     }
     const geo = await loadGeo();
     await ensureTextFonts([(PALETTES[mini.style] ?? PALETTES.classic).fontLabel]);
-    if (!this.miniCanvas) {
-      this.miniCanvas = new OffscreenCanvas(this.width, this.height);
-    }
-    const ctx = this.miniCanvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('2D canvas not available');
+    const box = miniMapPaintRect(this.width, this.height, mini.corner);
+    if (!this.miniCanvas || this.miniCanvas.width !== box.w || this.miniCanvas.height !== box.h) {
+      this.miniCanvas = new OffscreenCanvas(box.w, box.h);
+      this.miniKey = '';
     }
     if (!this.miniTexture) {
       const made = gl.createTexture();
@@ -840,12 +889,36 @@ export class FrameRenderer {
       }
       this.miniTexture = made;
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.width, this.height);
     const p = clip.frames <= 1 ? 1 : Math.min(1, Math.max(0, localFrame / (clip.frames - 1)));
-    drawMapInset(ctx, this.width, this.height, mini, geo, p);
-    this.uploadCanvas(this.miniTexture, this.miniCanvas);
+    const baseKey = `${clip.id}|${mini.corner}|${mini.style}|${box.x},${box.y},${box.w},${box.h}`;
+    const key = `${baseKey}|${mini.color ?? ''}|${miniMapState(mini, this.width, this.height, p)}`;
+    if (key !== this.miniKey) {
+      if (!this.miniBase || baseKey !== this.miniBaseKey) {
+        this.miniBase = new OffscreenCanvas(box.w, box.h);
+        const base = this.miniBase.getContext('2d');
+        if (!base) {
+          throw new Error('2D canvas not available');
+        }
+        base.setTransform(1, 0, 0, 1, -box.x, -box.y);
+        drawMapInsetBase(base, this.width, this.height, mini, geo);
+        this.miniBaseKey = baseKey;
+      }
+      const ctx = this.miniCanvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('2D canvas not available');
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, box.w, box.h);
+      ctx.drawImage(this.miniBase, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, -box.x, -box.y);
+      drawMapInsetTrack(ctx, this.width, this.height, mini, p);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.uploadCanvas(this.miniTexture, this.miniCanvas);
+      this.miniKey = key;
+    }
     this.bindTarget(target);
+    // The quad covers just the corner: the viewport is that rectangle (GL rows go up from the bottom).
+    gl.viewport(box.x, target.height - (box.y + box.h), box.w, box.h);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.overlayProgram);
@@ -854,6 +927,7 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(this.overlayProgram, 'uAlpha'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
+    gl.viewport(0, 0, target.width, target.height);
   }
 
   /** Travel map: drawn with Canvas 2D from the bundled offline data, then composited like a photo. */
@@ -977,7 +1051,8 @@ export class FrameRenderer {
     }
     // Text first: uploading its texture rebinds the active texture unit.
     const introStyle = INTRO_STYLES[intro.style ?? 'classic'] ?? (INTRO_STYLES.classic as IntroStyle);
-    await ensureTextFonts([introStyle.place, introStyle.date]);
+    // The exact faces (weight and italic): the texture is cached, so a face still loading would stay in a fallback font for the whole slide.
+    await ensureFontFaces([introPlaceFont(introStyle, 40), introDateFont(introStyle, 40)]);
     const text = this.introTexture(intro.place ?? '', intro.date ?? '', intro.style ?? 'classic');
     this.drawBackdrop(target, hasBg);
 
@@ -1676,6 +1751,7 @@ export class FrameRenderer {
   private async textureFor(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture> {
     const gl = this.gl;
     if (clip.kind === 'photo') {
+      this.frameTextures.add(clip.id);
       const existing = this.clipTextures.get(clip.id);
       if (existing) {
         this.textureLru.touch(clip.id);
@@ -1739,9 +1815,14 @@ export class FrameRenderer {
     return entry;
   }
 
-  /** Drops the least recently used photo textures while the budget is exceeded (never the one just used, nor the last few). */
+  /** Drops the least recently used photo textures while the budget is exceeded (never one the current frame uses, nor the last few). */
   private enforceTextureBudget(justUsed: string, media: MediaProvider): void {
-    for (const id of this.textureLru.evict(this.textureBudgetBytes, new Set([justUsed]), 6)) {
+    // The pictures of the 3D scenes being drawn take their share of the budget (they are freed with their scene, not by the LRU).
+    let reserved = 0;
+    for (const { target } of this.depth3dTargets.values()) {
+      reserved += target.width * target.height * 4 * 1.34;
+    }
+    for (const id of this.textureLru.evict(Math.max(0, this.textureBudgetBytes - reserved), new Set([justUsed, ...this.frameTextures]), 6)) {
       const entry = this.clipTextures.get(id);
       if (entry) {
         this.gl.deleteTexture(entry.tex);
@@ -1775,6 +1856,32 @@ export class FrameRenderer {
     return tex;
   }
 
+  /** A frame-sized canvas as a new texture, without mip levels (it is only ever drawn at its own size). */
+  private canvasTexture(canvas: OffscreenCanvas): WebGLTexture {
+    const tex = this.gl.createTexture();
+    if (!tex) {
+      throw new Error('Cannot create a texture');
+    }
+    this.uploadCanvas(tex, canvas);
+    return tex;
+  }
+
+  /** Frees the chapter cards and opening slides this frame did not draw. */
+  private releaseText(state: FrameState): void {
+    for (const [text, tex] of this.titleTextures) {
+      if (state.title?.title.text !== text) {
+        this.gl.deleteTexture(tex);
+        this.titleTextures.delete(text);
+      }
+    }
+    for (const [key, tex] of this.introTextures) {
+      if (!this.introsDrawn.has(key)) {
+        this.gl.deleteTexture(tex);
+        this.introTextures.delete(key);
+      }
+    }
+  }
+
   private titleTexture(text: string): WebGLTexture {
     const cached = this.titleTextures.get(text);
     if (cached) {
@@ -1794,10 +1901,10 @@ export class FrameRenderer {
     ctx.fillStyle = band;
     ctx.fillRect(0, bandTop, this.width, this.height - bandTop);
     let size = Math.round(layout.ref * 0.075);
-    ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+    ctx.font = `600 ${size}px ${FALLBACK_FONTS}`;
     while (ctx.measureText(text).width > this.width * layout.maxTextWidth && size > 12) {
       size -= 2;
-      ctx.font = `600 ${size}px "Plus Jakarta Sans", "Noto Sans", "DejaVu Sans", sans-serif`;
+      ctx.font = `600 ${size}px ${FALLBACK_FONTS}`;
     }
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1805,7 +1912,7 @@ export class FrameRenderer {
     ctx.shadowBlur = size * 0.2;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(text, this.width * 0.08, this.height * layout.titleBaseline);
-    const tex = this.createTexture(this.width, this.height, canvas as unknown as TexImageSource);
+    const tex = this.canvasTexture(canvas);
     this.titleTextures.set(text, tex);
     return tex;
   }
@@ -1814,7 +1921,8 @@ export class FrameRenderer {
   private introTexture(placeText: string, date: string, styleId = 'classic'): WebGLTexture {
     const style = INTRO_STYLES[styleId] ?? (INTRO_STYLES.classic as IntroStyle);
     const place = style.uppercase ? placeText.toUpperCase() : placeText;
-    const key = `${place}\u0000${date}\u0000${style.place}`;
+    const key = `${place}\u0000${date}\u0000${styleId}`;
+    this.introsDrawn.add(key);
     const cached = this.introTextures.get(key);
     if (cached) {
       return cached;
@@ -1828,41 +1936,37 @@ export class FrameRenderer {
       throw new Error('2D canvas not available');
     }
     ctx.clearRect(0, 0, w, h);
-    const fallback = '"Noto Sans", "DejaVu Sans", sans-serif';
     const maxWidth = w * 0.78; // inside the 90 % title-safe width with a margin
     const maxLines = 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
     // Place: as large as fits on one line; below a minimum size it wraps on spaces (two lines at most).
-    let isDate = false;
-    const fontAt = (px: number, weight: number): string => (isDate ? `${weight} ${px}px "${style.date}", ${fallback}` : `${style.italic ? 'italic ' : ''}${weight === 400 ? style.dateWeight : style.placeWeight} ${px}px "${style.place}", ${fallback}`);
     const placeMin = Math.round(ref * 0.06);
     let placeSize = Math.round(ref * 0.12);
     let placeLines: string[] = place ? [place] : [];
     const fits = (lines: string[]): boolean => lines.every((l) => ctx.measureText(l).width <= maxWidth);
-    ctx.font = fontAt(placeSize, 700);
+    ctx.font = introPlaceFont(style, placeSize);
     while (place && !fits(placeLines) && placeSize > placeMin) {
       placeSize -= 2;
-      ctx.font = fontAt(placeSize, 700);
+      ctx.font = introPlaceFont(style, placeSize);
     }
     if (place && !fits(placeLines)) {
       placeLines = wrapText(ctx, place, maxWidth, maxLines);
       placeSize = Math.round(ref * 0.085);
-      ctx.font = fontAt(placeSize, 700);
+      ctx.font = introPlaceFont(style, placeSize);
       while (!fits(placeLines) && placeSize > 12) {
         placeSize -= 2;
-        ctx.font = fontAt(placeSize, 700);
+        ctx.font = introPlaceFont(style, placeSize);
       }
     }
 
     let dateSize = Math.round(Math.min(placeSize * 0.4, ref * 0.052));
     dateSize = Math.max(dateSize, Math.round(ref * 0.034));
-    isDate = true;
-    ctx.font = fontAt(dateSize, 400);
+    ctx.font = introDateFont(style, dateSize);
     while (date && ctx.measureText(date).width > maxWidth && dateSize > 12) {
       dateSize -= 2;
-      ctx.font = fontAt(dateSize, 400);
+      ctx.font = introDateFont(style, dateSize);
     }
 
     const lineHeight = placeSize * 1.12;
@@ -1879,7 +1983,7 @@ export class FrameRenderer {
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = placeSize * 0.18;
     ctx.shadowOffsetY = placeSize * 0.04;
-    ctx.font = fontAt(placeSize, 700);
+    ctx.font = introPlaceFont(style, placeSize);
     for (const line of placeLines) {
       y += lineHeight;
       ctx.fillText(line, cx, y - (lineHeight - placeSize) * 0.4);
@@ -1898,10 +2002,10 @@ export class FrameRenderer {
       ctx.shadowColor = 'rgba(0,0,0,0.5)';
       ctx.shadowBlur = dateSize * 0.3;
       ctx.shadowOffsetY = dateSize * 0.05;
-      ctx.font = fontAt(dateSize, 400);
+      ctx.font = introDateFont(style, dateSize);
       ctx.fillText(date, cx, y + dateSize * 0.9);
     }
-    const tex = this.createTexture(w, h, canvas as unknown as TexImageSource);
+    const tex = this.canvasTexture(canvas);
     this.introTextures.set(key, tex);
     return tex;
   }
@@ -1968,6 +2072,11 @@ export class FrameRenderer {
     for (const clip of this.plan.clips) {
       if (clip.startFrame + clip.frames < state.frame - 2) {
         this.freeDepth3d(clip.id);
+        const mapTex = this.mapTextures.get(clip.id);
+        if (mapTex) {
+          gl.deleteTexture(mapTex);
+          this.mapTextures.delete(clip.id);
+        }
         for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {

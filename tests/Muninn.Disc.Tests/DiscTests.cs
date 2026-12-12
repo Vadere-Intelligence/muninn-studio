@@ -16,6 +16,10 @@ public class BluRayEncodingTests
     [InlineData(50, 1, "25/1", true, "1080i50 (25 progressive frames)")]
     [InlineData(60, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
     [InlineData(60000, 1001, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
+    [InlineData(48, 1, "24/1", false, "1080p24")]
+    [InlineData(48000, 1001, "24000/1001", false, "1080p23.976")]
+    [InlineData(100, 1, "25/1", true, "1080i50 (25 progressive frames)")]
+    [InlineData(120, 1, "30000/1001", true, "1080i59.94 (29.97 progressive frames)")]
     public void ProjectFrameRateMapsToABlurayFormat(int num, int den, string rate, bool fake, string label)
     {
         var format = BluRayEncoding.ChooseFormat(new Fps(num, den));
@@ -230,6 +234,8 @@ public class MenuAndProjectTests
         var chapters = DiscBuilder.DiscChapters(late);
         Assert.Equal(new[] { 0.0, 10.0, 30.0 }, chapters.Select(c => c.Time));
         Assert.Equal("A", chapters[1].Title);
+        // A chapter at or after the end of a 20 s film is not a mark on the disc.
+        Assert.Equal(new[] { 0.0, 10.0 }, DiscBuilder.DiscChapters(late, 20).Select(c => c.Time));
     }
 
     [Fact]
@@ -326,12 +332,12 @@ public class UhdEncodingTests
     }
 
     [Fact]
-    public void StreamKeyOfABlurayIsUnchangedAndAUhdKeyDiffersByEveryEncoderSetting()
+    public void StreamKeyIgnoresTheTargetAndAUhdKeyDiffersByEveryEncoderSetting()
     {
         var project = new Project { Output = new OutputSettings { Fps = new Fps(25, 1) } };
         var film = new Film { Id = "film-1", Name = "A" };
-        var bd = DiscBuilder.StreamKey(project, film);
-        Assert.Equal(bd, DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "x.iso" }));
+        var bd = DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "x.iso" });
+        Assert.Equal(bd, DiscBuilder.StreamKey(project, film, new DiscOptions { OutputIso = "/elsewhere/y.iso", Title = "Other" }));
         var uhd = new DiscOptions { OutputIso = "x.iso", Format = DiscFormat.Uhd };
         var key = DiscBuilder.StreamKey(project, film, uhd);
         Assert.NotEqual(bd, key);

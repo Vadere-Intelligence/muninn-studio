@@ -11,7 +11,8 @@ namespace Muninn.Analysis.Integration;
 public sealed class PlaceEnricher
 {
     private readonly ReverseGeocoder? _geocoder;
-    private readonly Dictionary<string, (ClipPlace? Place, DateTimeOffset? TakenAt)> _cache = new(StringComparer.Ordinal);
+    // one enricher serves concurrent requests (text suggestions and automatic texts at once)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (ClipPlace? Place, DateTimeOffset? TakenAt)> _cache = new(StringComparer.Ordinal);
 
     public PlaceEnricher(ReverseGeocoder? geocoder)
     {

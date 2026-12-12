@@ -29,7 +29,8 @@ public static class ModelFeatures
     public const string Depth3d = "depth";
     public const string Erase = "erase";
     public const string EraseSelect = "erase-select";
-    public const string EraseHigh = "erase-high";
+    public const string EraseHigh = "erase-hq";
+    public const string Select = "select";
     public const string SlowMotion = "slow-motion";
     public const string Upscale = "upscale";
     public const string Restore = "restore";
@@ -55,6 +56,7 @@ public static class ModelFeatures
             new ModelFeature(Depth3d, new[] { Depth3dModel }),
             new ModelFeature(Erase, new[] { LamaInpainter.ModelFile }),
             new ModelFeature(EraseSelect, new[] { Sam2Segmenter.EncoderFile, Sam2Segmenter.DecoderFile }),
+            new ModelFeature(Select, new[] { Muninn.Analysis.Select.SubjectSegmenter.ModelFile }),
             new ModelFeature(EraseHigh, SdInpainter.Files.Concat(new[] { "clip_vocab.json", "clip_merges.txt" }).ToArray()),
             new ModelFeature(SlowMotion, new[] { RifeInterpolator.ModelFile }),
             new ModelFeature(Upscale, new[] { RealEsrganUpscaler.ModelFile }),

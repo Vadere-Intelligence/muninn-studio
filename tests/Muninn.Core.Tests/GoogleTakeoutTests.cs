@@ -207,6 +207,24 @@ public sealed class GoogleTakeoutTests : IDisposable
         Assert.Null(sc!.TakenUtc);
     }
 
+    [Theory]
+    [InlineData("1700000000000")]
+    [InlineData("\"1700000000000\"")]
+    public void Millisecond_timestamps_are_read_as_milliseconds(string raw)
+    {
+        var sc = GoogleTakeout.Parse("{\"photoTakenTime\":{\"timestamp\":" + raw + "}}");
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000), sc!.TakenUtc);
+    }
+
+    [Theory]
+    [InlineData("9223372036854775807")]
+    [InlineData("\"999999999999999999\"")]
+    public void Timestamps_beyond_any_date_are_no_date(string raw)
+    {
+        var sc = GoogleTakeout.Parse("{\"photoTakenTime\":{\"timestamp\":" + raw + "}}");
+        Assert.Null(sc!.TakenUtc);
+    }
+
     [Fact]
     public void Zero_zero_location_is_unknown()
     {

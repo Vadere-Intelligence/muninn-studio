@@ -139,6 +139,7 @@ async function dumpFrames(plan: RenderPlan, frames: number[], dir: string): Prom
       throw new Error(`ffmpeg PNG dump failed: ${String(r.stderr)}`);
     }
     log(`frame ${f} -> ${out}`);
+    log(`TEXTURES ${f} ${JSON.stringify(renderer.cacheSizes())}`);
   }
 }
 
@@ -221,6 +222,9 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbos[f % RING] as WebGLBuffer);
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      // Hand the frame's commands to the GPU now: Chromium would otherwise keep them buffered until the read-back of this frame, two frames later, which then
+      // waits for the whole frame to be drawn instead of finding it ready.
+      gl.flush();
       if (f >= RING - 1) {
         await writeFrame((f - (RING - 1)) % RING, f - (RING - 1));
       }
