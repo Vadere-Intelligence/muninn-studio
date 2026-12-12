@@ -1,33 +1,33 @@
-import { AudioLines, CheckCircle2, FolderOpen, Image as ImageIcon, Images, MessageCircle, Printer, Send, Share2, Sparkles, Tv } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Slider as RadixSlider } from 'radix-ui';
 import { toast } from 'sonner';
-import { folderOf, PanelShell } from '@/components/ExportShell';
+import { ExportFinished } from '@/components/ExportFinished';
+import { PanelShell, renderFraction, renderLines, RunningPanel, type DialogHeader, type RenderStatus } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
-import { fileName, loadThemes, type MenuTheme } from '@/lib/disc';
-import { settingsFor, DEFAULT_CUSTOM } from '@/lib/exportProfiles';
 import { clock } from '@/lib/format';
-import { useJobs } from '@/lib/jobs';
 import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
-import { errorMessage, fileUrl, isCancelled, rpc } from '@/lib/rpc';
+import { fileUrl, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type View = 'home' | 'youtube' | 'whatsapp' | 'telegram' | 'tv' | 'gif' | 'frames' | 'audio' | 'frame' | 'print';
-type Phase = { name: 'idle' } | { name: 'running'; label: string; fraction: number } | { name: 'done'; path: string; note?: string; seconds: number } | { name: 'error'; message: string };
+/** The places of «Exportar» that this panel makes: the share presets and the small extras. */
+export type ExtraView = 'whatsapp' | 'telegram' | 'usb' | 'gif' | 'frame' | 'frames' | 'audio';
+
+type Phase = { name: 'idle' } | { name: 'running'; label: string; status: RenderStatus | null; started: number } | { name: 'done'; path: string; note?: string; seconds: number } | { name: 'error'; message: string };
 
 export const YOUTUBE_UPLOAD_URL = 'https://www.youtube.com/upload';
 
 /** The one-click destinations that the server plans and encodes itself (`share.plan`, `render.start` with `preset`). */
 export type SharePreset = 'whatsapp' | 'telegram' | 'tv';
-const SHARE_PRESETS: readonly View[] = ['whatsapp', 'telegram', 'tv'];
+
+function presetOf(view: ExtraView): SharePreset | null {
+  return view === 'whatsapp' ? 'whatsapp' : view === 'telegram' ? 'telegram' : view === 'usb' ? 'tv' : null;
+}
 
 /** The answer of `share.plan`: what the file will be and what to tell the person before exporting. */
 export interface SharePlanInfo {
@@ -74,30 +74,52 @@ export function filmSeconds(project: Project): number {
   return Math.max(1, Math.round((total - overlap) * 10) / 10);
 }
 
-type CardView = Exclude<View, 'home'>;
-const CARDS: { view: CardView; icon: React.ReactNode }[] = [
-  { view: 'youtube', icon: <Share2 /> },
-  { view: 'whatsapp', icon: <MessageCircle /> },
-  { view: 'telegram', icon: <Send /> },
-  { view: 'tv', icon: <Tv /> },
-  { view: 'gif', icon: <Sparkles /> },
-  { view: 'frame', icon: <ImageIcon /> },
-  { view: 'frames', icon: <Images /> },
-  { view: 'audio', icon: <AudioLines /> },
-  { view: 'print', icon: <Printer /> },
-];
-
-/** The name and the one-line description of a tool, in the active language. */
-function cardText(view: CardView): { title: string; hint: string } {
-  return { title: t(`music.extras.${view}.title` as const), hint: t(`music.extras.${view}.hint` as const) };
-}
-
 function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }): React.JSX.Element {
   return (
     <div className="space-y-1.5">
       <div className="text-sm font-medium">{label}</div>
       {children}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** A picture of the film at a moment (the renderer draws it into the cache), redrawn a little after the moment stops changing. */
+function useFrameAt(project: Project, at: number, enabled: boolean): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const info = await window.muninn.appInfo();
+          const out = `${info.cache}/moments/at-${Math.round(at * 10)}-${Date.now()}.jpg`;
+          await rpc('export.frame', { project, at, out }).promise;
+          if (alive) {
+            setUrl(fileUrl(out));
+          }
+        } catch {
+          // No picture: the slider still works.
+        }
+      })();
+    }, 400);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // The film is read when the moment changes: it does not follow every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at, enabled]);
+  return url;
+}
+
+function MomentPicture({ url, label }: { url: string | null; label: string }): React.JSX.Element {
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-raised" data-testid="moment-picture">
+      {url ? <img src={url} alt={label} className="size-full object-contain" /> : null}
     </div>
   );
 }
@@ -150,16 +172,39 @@ function NumberInput({ value, onChange, min, max, step = 1, label, suffix }: { v
   );
 }
 
-export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; /** Where the editor's playhead is, in seconds: the GIF and the photo start there. */ playhead?: number }): React.JSX.Element {
+/** The title of the finished screen: what was made. */
+function readyTitle(view: ExtraView): string {
+  switch (view) {
+    case 'gif':
+      return t('music.extras.ready.gif');
+    case 'frame':
+      return t('music.extras.ready.frame');
+    case 'frames':
+      return t('music.extras.ready.frames');
+    case 'audio':
+      return t('music.extras.ready.audio');
+    default:
+      return t('export.mp4.ready');
+  }
+}
+
+/**
+ * One of the small destinations of «Exportar»: WhatsApp, Telegram, the TV pendrive, a GIF, a photo of a moment, the frames or only the sound.
+ * Progress, the finished screen and errors look like the film's.
+ */
+export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, setHeader, playhead = 0 }: { view: ExtraView; project: Project; /** «Atrás»: the list this place was chosen from. */ onBack: () => void; /** «Hacer otra cosa»: the first list. */ onHome: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** Where the editor's playhead is, in seconds: the GIF and the photo start there. */ playhead?: number }): React.JSX.Element {
   useT();
-  const jobs = useJobs();
-  const [view, setView] = useState<View>('home');
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
   const call = useRef<{ cancel: () => void } | null>(null);
   const total = filmSeconds(project);
   const name = project.name || t('music.extras.defaultName');
+  const preset = presetOf(view);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   useEffect(() => () => call.current?.cancel(), []);
+  useEffect(() => {
+    setHeader(phase.name === 'done' ? { title: readyTitle(view), hideTabs: true } : phase.name === 'error' ? { title: t('export.failed.headerTitle'), hideTabs: true } : null);
+  }, [phase.name, view, setHeader]);
+  useEffect(() => () => setHeader(null), [setHeader]);
 
   // settings of each tool
   const startAt = Math.min(Math.max(0, Math.round(playhead * 2) / 2), Math.max(0, total - 2));
@@ -171,71 +216,38 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
   const [audioFormat, setAudioFormat] = useState<'mp3' | 'flac' | 'm4a' | 'wav'>('mp3');
   const [at, setAt] = useState(Math.min(Math.max(0, playhead), Math.max(1, total)));
   const [stillFormat, setStillFormat] = useState<'jpg' | 'png'>('jpg');
-  const [kind, setKind] = useState<'bd' | 'dvd'>('bd');
-  const [what, setWhat] = useState<'both' | 'label' | 'cover'>('both');
-  const [bleed, setBleed] = useState(false);
-  const [themes, setThemes] = useState<MenuTheme[]>([]);
-  const [template, setTemplate] = useState('cine');
-  const [artwork, setArtwork] = useState<{ label?: string; cover?: string } | null>(null);
-  const [share, setShare] = useState<{ preset: View; plan: SharePlanInfo | null; error?: string } | null>(null);
+  const [share, setShare] = useState<{ plan: SharePlanInfo | null; error?: string } | null>(null);
+  const idle = phase.name === 'idle';
+  const momentPicture = useFrameAt(project, at, idle && view === 'frame');
+  const gifFirst = useFrameAt(project, gifStart, idle && view === 'gif');
+  const gifLast = useFrameAt(project, Math.max(0, Math.min(total, gifStart + gifLength) - 0.1), idle && view === 'gif');
   useEffect(() => {
-    if (!SHARE_PRESETS.includes(view)) {
+    if (!preset) {
       setShare(null);
       return;
     }
     let alive = true;
-    setShare({ preset: view, plan: null });
-    rpc<SharePlanInfo>('share.plan', { project, preset: view }).promise.then(
-      (plan) => alive && setShare({ preset: view, plan }),
-      (e: unknown) => alive && setShare({ preset: view, plan: null, error: friendlyError(e) }),
+    setShare({ plan: null });
+    rpc<SharePlanInfo>('share.plan', { project, preset }).promise.then(
+      (plan) => alive && setShare({ plan }),
+      (e: unknown) => alive && setShare({ plan: null, error: friendlyError(e) }),
     );
     return () => {
       alive = false;
     };
     // The plan is made when the destination opens: it does not follow every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
-  useEffect(() => {
-    if (view === 'print') {
-      void loadThemes(() => rpc<{ themes: MenuTheme[] }>('disc.themes', {}).promise).then(setThemes);
-    }
-  }, [view]);
+  }, [preset]);
 
-  // A small picture of what would be printed, redrawn when a choice changes (the server draws the same artwork it will print).
-  useEffect(() => {
-    if (view !== 'print') {
-      return;
-    }
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const info = await window.muninn.appInfo();
-          const outDir = `${info.cache}/artwork-preview/${what}-${kind}-${template}-${bleed ? 'b' : 'n'}`;
-          const r = await rpc<{ files: string[] }>('disc.artwork', { project, outDir, what, template, case: kind, bleed, preview: true }).promise;
-          if (alive) {
-            setArtwork({ label: r.files.find((f) => f.endsWith('-etiqueta.png')), cover: r.files.find((f) => f.endsWith('-caratula.png')) });
-          }
-        } catch {
-          if (alive) {
-            setArtwork(null);
-          }
-        }
-      })();
-    }, 350);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-    // The project only matters when the dialog opens: the picture does not follow every edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, what, kind, template, bleed]);
-
-  const run = async (label: string, work: (progress: (p: ProgressEvent) => void) => Promise<{ path: string; note?: string }>): Promise<void> => {
+  const run = async (label: string, renders: boolean, work: (progress: (p: ProgressEvent) => void) => Promise<{ path: string; note?: string }>): Promise<void> => {
     const started = Date.now();
-    setPhase({ name: 'running', label, fraction: 0.02 });
+    setPhase({ name: 'running', label, status: renders ? { stage: 'preparing', done: 0, total: 0, fps: 0 } : null, started });
     try {
-      const r = await work((p) => setPhase({ name: 'running', label, fraction: p.stage === 'rendering' && p.total > 0 ? 0.05 + 0.9 * (p.done / p.total) : 0.03 }));
+      const r = await work((p) => {
+        if (renders) {
+          setPhase({ name: 'running', label, status: { stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0 }, started });
+        }
+      });
       setPhase({ name: 'done', path: r.path, note: r.note, seconds: (Date.now() - started) / 1000 });
     } catch (e) {
       if (isCancelled(e)) {
@@ -252,35 +264,22 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
     return handle.promise;
   };
 
-  const youtube = async (): Promise<void> => {
-    const out = await window.muninn.pickExportPath(`${name} (YouTube)`);
-    if (!out) {
-      return;
-    }
-    const info = await window.muninn.appInfo();
-    const s = settingsFor('youtube', DEFAULT_CUSTOM);
-    await run(t('music.extras.youtubeWorking'), async (progress) => {
-      const r = await tracked<{ videoPath: string }>('render.start', { project, out, resolution: s.resolution, hw: info.hw, codec: s.codec, crf: s.crf, fps: s.fps, loudness: s.loudness }, progress);
-      window.muninn.openExternal(YOUTUBE_UPLOAD_URL);
-      return { path: r.videoPath, note: t('music.extras.youtubeNote') };
-    });
-  };
-  const shareTo = async (preset: SharePreset): Promise<void> => {
-    const plan = share?.preset === preset ? share.plan : null;
+  const shareTo = async (target: SharePreset): Promise<void> => {
+    const plan = share?.plan ?? null;
     if (!plan || plan.blocked) {
       return;
     }
-    const label = preset === 'whatsapp' ? 'WhatsApp' : preset === 'telegram' ? 'Telegram' : 'TV';
+    const label = target === 'whatsapp' ? 'WhatsApp' : target === 'telegram' ? 'Telegram' : 'TV';
     const out = await window.muninn.pickExportPath(`${plan.suggestedName} (${label})`);
     if (!out) {
       return;
     }
     const info = await window.muninn.appInfo();
-    const working = preset === 'whatsapp' ? t('music.extras.whatsappWorking') : preset === 'telegram' ? t('music.extras.telegramWorking') : t('music.extras.tvWorking');
-    const note = preset === 'whatsapp' ? t('music.extras.whatsappNote') : preset === 'telegram' ? t('music.extras.telegramNote') : t('music.extras.tvNote');
-    await run(working, async (progress) => {
+    const working = target === 'whatsapp' ? t('music.extras.whatsappWorking') : target === 'telegram' ? t('music.extras.telegramWorking') : t('music.extras.tvWorking');
+    const note = target === 'whatsapp' ? t('music.extras.whatsappNote') : target === 'telegram' ? t('music.extras.telegramNote') : t('music.extras.tvNote');
+    await run(working, true, async (progress) => {
       // The server takes size, frame rate, codec and rates from the preset; no web page is opened: the finished file is shown in its folder.
-      const r = await tracked<{ videoPath: string }>('render.start', { project, out, preset, hw: info.hw, loudness: 'file' }, progress);
+      const r = await tracked<{ videoPath: string }>('render.start', { project, out, preset: target, hw: info.hw, loudness: 'file' }, progress);
       return { path: r.videoPath, note };
     });
   };
@@ -289,7 +288,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
     if (!out) {
       return;
     }
-    await run(t('music.extras.gifWorking'), async (progress) => {
+    await run(t('music.extras.gifWorking'), true, async (progress) => {
       const r = await tracked<{ path: string; bytes: number }>('export.extra', { kind: 'gif', project, out, start: gifStart, seconds: gifLength, width: Number(gifWidth), fps: 12 }, progress);
       return { path: r.path, note: t('music.extras.gifNote', { size: f.bytes(r.bytes) }) };
     });
@@ -300,7 +299,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
       return;
     }
     const out = `${parent}/${name.replace(/[\\/:*?"<>|]+/g, ' ').trim()} ${t('music.extras.framesSuffix')}`;
-    await run(t('music.extras.framesWorking'), async (progress) => {
+    await run(t('music.extras.framesWorking'), true, async (progress) => {
       const r = await tracked<{ path: string; files: number }>('export.extra', { kind: 'frames', project, out, perSecond, format: pictureFormat }, progress);
       return { path: r.path, note: t('music.extras.framesNote', { count: r.files }) };
     });
@@ -310,7 +309,7 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
     if (!out) {
       return;
     }
-    await run(t('music.extras.audioWorking'), async (progress) => {
+    await run(t('music.extras.audioWorking'), true, async (progress) => {
       const r = await tracked<{ path: string }>('export.extra', { kind: 'audio', project, out, format: audioFormat }, progress);
       return { path: r.path };
     });
@@ -320,72 +319,21 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
     if (!out) {
       return;
     }
-    await run(t('music.extras.frameWorking'), async () => {
+    await run(t('music.extras.frameWorking'), false, async () => {
       const r = await tracked<{ path: string }>('export.frame', { project, at, out }, () => undefined);
       return { path: r.path };
     });
   };
-  const print = async (): Promise<void> => {
-    const outDir = await window.muninn.pickOutputFolder();
-    if (!outDir) {
-      return;
-    }
-    await run(t('music.extras.printWorking'), async () => {
-      const r = await tracked<{ files: string[] }>('disc.artwork', { project, outDir, what, template, case: kind, bleed }, () => undefined);
-      return { path: r.files[0] ?? outDir, note: t('music.extras.printNote') };
-    });
-  };
 
   if (phase.name === 'running') {
-    return (
-      <PanelShell
-        footer={
-          <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            {t('common.cancel')}
-          </Button>
-        }
-      >
-        <div className="space-y-5">
-          <p className="font-medium" aria-live="polite">
-            {phase.label}
-          </p>
-          <Progress value={phase.fraction} label={t('music.extras.progress')} />
-        </div>
-      </PanelShell>
-    );
+    if (!phase.status) {
+      return <RunningPanel title={phase.label} fraction={null} started={phase.started} onCancel={() => call.current?.cancel()} what="file" />;
+    }
+    const lines = renderLines(phase.status, total, phase.label);
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase.status)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what={preset ? 'film' : 'file'} />;
   }
   if (phase.name === 'done') {
-    return (
-      <PanelShell
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => { setPhase({ name: 'idle' }); setView('home'); }}>
-              {t('music.extras.another')}
-            </Button>
-            <Button variant="ghost" onClick={onClose}>
-              {t('common.close')}
-            </Button>
-            <Button variant="primary" onClick={() => window.muninn.showInFolder(phase.path)}>
-              <FolderOpen /> {t('music.extras.openFolder')}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-6">
-          <h3 className="font-display text-xl font-semibold tracking-tight">{t('music.extras.done')}</h3>
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-accent-text" />
-            <div className="min-w-0">
-              <p className="break-words text-sm select-text" title={phase.path}>
-                {folderOf(phase.path) ? t('music.extras.doneLine', { name: fileName(phase.path), folder: folderOf(phase.path) }) : fileName(phase.path)}
-              </p>
-              {phase.note ? <p className="mt-1 text-sm text-accent-text">{phase.note}</p> : null}
-              <p className="text-sm text-muted-foreground">{t('music.extras.tookTime', { duration: clock(phase.seconds) })}</p>
-            </div>
-          </div>
-        </div>
-      </PanelShell>
-    );
+    return <ExportFinished project={project} kind={preset ? 'film' : view === 'frames' ? 'folder' : 'file'} path={phase.path} seconds={phase.seconds} extra={phase.note ? [phase.note] : undefined} onAnother={onHome} />;
   }
   if (phase.name === 'error') {
     return (
@@ -395,87 +343,51 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
             <Button variant="ghost" onClick={onClose}>
               {t('common.close')}
             </Button>
-            <Button variant="secondary" onClick={() => setPhase({ name: 'idle' })}>
+            <Button variant="primary" onClick={() => setPhase({ name: 'idle' })}>
               {t('music.extras.retry')}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-destructive select-text">{t('music.extras.failed', { message: phase.message })}</p>
+        <div className="space-y-3" role="alert">
+          <h3 className="font-display text-lg font-semibold tracking-tight">{t('music.extras.failedTitle')}</h3>
+          <p className="text-sm select-text">{phase.message}</p>
+        </div>
       </PanelShell>
     );
   }
 
-  if (view === 'home') {
-    return (
-      <PanelShell>
-      <div className="grid gap-2 sm:grid-cols-2" role="list">
-        {CARDS.map((c) => {
-          const text = cardText(c.view);
-          return (
-          <button key={c.view} type="button" role="listitem" onClick={() => setView(c.view)} className="flex items-start gap-3 rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-raised">
-            <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-raised text-accent-text [&_svg]:size-4.5">{c.icon}</span>
-            <span className="min-w-0">
-              <span className="block text-sm font-medium">{text.title}</span>
-              <span className="block text-xs text-muted-foreground">{text.hint}</span>
-            </span>
-          </button>
-          );
-        })}
-        <button type="button" role="listitem" onClick={() => { onClose(); jobs.setCleanOpen(true); }} className="flex items-start gap-3 rounded-xl border border-border p-3.5 text-left transition-colors hover:bg-raised" data-testid="open-clean">
-          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-raised text-accent-text [&_svg]:size-4.5">
-            <Sparkles />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-medium">{t('music.extras.clean.title')}</span>
-            <span className="block text-xs text-muted-foreground">{t('music.extras.clean.hint')}</span>
-          </span>
-        </button>
-      </div>
-      </PanelShell>
-    );
-  }
-
-  const card = cardText(view as CardView);
-  const sharePlan = share && share.preset === view ? share : null;
-  const go = view === 'whatsapp' || view === 'telegram' || view === 'tv' ? () => shareTo(view) : view === 'youtube' ? youtube : view === 'gif' ? gif : view === 'frames' ? frames : view === 'audio' ? audio : view === 'frame' ? frame : print;
+  const go = preset ? () => shareTo(preset) : view === 'gif' ? gif : view === 'frames' ? frames : view === 'audio' ? audio : frame;
+  const plan = share?.plan ?? null;
   return (
     <PanelShell
       footer={
         <>
-          <Button variant="ghost" onClick={() => setView('home')}>
+          <Button variant="ghost" onClick={onBack}>
             {t('music.extras.back')}
           </Button>
-          <Button variant="primary" disabled={SHARE_PRESETS.includes(view) && (!sharePlan?.plan || sharePlan.plan.blocked)} onClick={() => void go()}>
+          <Button variant="primary" disabled={preset !== null && (!plan || plan.blocked)} onClick={() => void go()}>
             {view === 'frames' ? t('music.extras.chooseFolder') : t('music.extras.chooseWhere')}
           </Button>
         </>
       }
     >
     <div className="space-y-5">
-      <div>
-        <h3 className="font-display text-lg font-semibold tracking-tight">{card.title}</h3>
-        <p className="text-xs text-muted-foreground">{card.hint}</p>
-      </div>
-
-      {view === 'youtube' ? <p className="text-sm text-muted-foreground">{t('music.extras.youtubeInfo')}</p> : null}
-
-      {SHARE_PRESETS.includes(view) ? (
+      {preset ? (
         <div className="space-y-2 text-sm" aria-live="polite" data-testid="share-plan">
-          {sharePlan?.plan ? (
+          {plan ? (
             <>
-              <p className="text-muted-foreground">
-                {t('music.extras.share.summary', { resolution: `${sharePlan.plan.width} × ${sharePlan.plan.height}`, fps: f.number(sharePlan.plan.fps, 2), size: f.bytes(Math.min(sharePlan.plan.estimatedBytes, sharePlan.plan.limitBytes)) })}
-              </p>
-              {sharePlan.plan.warnings.map((w) => (
+              <p>{t('music.extras.share.summaryShort', { size: f.bytes(Math.min(plan.estimatedBytes, plan.limitBytes)) })}</p>
+              <p className="text-muted-foreground">{t(`music.extras.share.quality.${preset}`)}</p>
+              {plan.warnings.map((w) => (
                 <p key={w.code} className={cn(w.code.endsWith('tooLong') ? 'text-destructive' : 'text-muted-foreground')}>
                   {shareWarningText(w)}
                 </p>
               ))}
-              {view === 'tv' ? <p className="text-xs text-muted-foreground">{t('music.extras.share.fileName', { name: `${sharePlan.plan.suggestedName} (TV).mp4` })}</p> : null}
+              <p className="text-xs text-muted-foreground">{t(`music.extras.share.after.${preset}`)}</p>
             </>
-          ) : sharePlan?.error ? (
-            <p className="text-destructive">{t('music.extras.share.failed', { message: sharePlan.error })}</p>
+          ) : share?.error ? (
+            <p className="text-destructive">{t('music.extras.share.failed', { message: share.error })}</p>
           ) : (
             <p className="text-muted-foreground">{t('music.extras.share.working')}</p>
           )}
@@ -484,6 +396,10 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
 
       {view === 'gif' ? (
         <>
+          <div className="grid grid-cols-2 gap-2">
+            <MomentPicture url={gifFirst} label={t('music.extras.gifFirstAlt')} />
+            <MomentPicture url={gifLast} label={t('music.extras.gifLastAlt')} />
+          </div>
           <Row label={t('music.extras.gifPiece')} hint={t('music.extras.gifPieceHint')}>
             <RangeStrip total={total} start={gifStart} length={gifLength} maxLength={20} onChange={(a, len) => { setGifStart(a); setGifLength(len); }} />
           </Row>
@@ -512,46 +428,14 @@ export function ExtrasPanel({ project, onClose, setBusy, playhead = 0 }: { proje
 
       {view === 'frame' ? (
         <>
-          <Row label={t('music.extras.atSecond', { second: f.number(at, 1) })}>
+          <MomentPicture url={momentPicture} label={t('music.extras.momentAlt')} />
+          <Row label={t('music.extras.pickMoment')}>
             <Slider value={[at]} min={0} max={Math.max(1, total)} step={0.1} onValueChange={(v) => setAt(v[0] ?? 0)} aria-label={t('music.extras.momentAria')} />
+            <p className="text-xs text-muted-foreground tabular">{t('music.extras.atMinute', { time: clock(at) })}</p>
           </Row>
           <Row label={t('music.extras.format')}>
             <Segmented label={t('music.extras.photoFormatAria')} value={stillFormat} onChange={setStillFormat} options={[{ value: 'jpg', label: 'JPEG' }, { value: 'png', label: 'PNG' }]} />
           </Row>
-        </>
-      ) : null}
-
-      {view === 'print' ? (
-        <>
-          <div className="flex min-h-[148px] items-center justify-center gap-4 rounded-xl bg-raised p-3" data-testid="artwork-preview" aria-label={t('music.extras.previewAria')}>
-            {artwork?.label && what !== 'cover' ? <img src={fileUrl(artwork.label)} alt={t('music.extras.labelAlt')} className="size-32 rounded-full object-cover shadow-md" /> : null}
-            {artwork?.cover && what !== 'label' ? <img src={fileUrl(artwork.cover)} alt={t('music.extras.coverAlt')} className="max-h-32 max-w-[70%] rounded-md object-contain shadow-md" /> : null}
-            {!artwork ? <span className="text-sm text-muted-foreground">{t('music.extras.drawingPreview')}</span> : null}
-          </div>
-          <Row label={t('music.extras.whatToPrint')}>
-            <Segmented label={t('music.extras.whatToPrintAria')} value={what} onChange={setWhat} options={[{ value: 'both', label: t('music.extras.both') }, { value: 'label', label: t('music.extras.label') }, { value: 'cover', label: t('music.extras.cover') }]} />
-          </Row>
-          {what !== 'label' ? (
-            <Row label={t('music.extras.caseType')}>
-              <Segmented label={t('music.extras.caseType')} value={kind} onChange={setKind} options={[{ value: 'bd', label: 'Blu-ray' }, { value: 'dvd', label: 'DVD' }]} />
-            </Row>
-          ) : null}
-          <Row label={t('music.extras.colours')} hint={t('music.extras.coloursHint')}>
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('music.extras.templateAria')}>
-              {themes.map((th) => (
-                <button key={th.id} type="button" role="radio" aria-checked={th.id === template} onClick={() => setTemplate(th.id)} className={cn('flex h-10 items-center gap-2 rounded-lg px-3 text-sm transition-colors', th.id === template ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}>
-                  <span className="size-4 rounded-full" style={{ background: `linear-gradient(135deg, ${th.colors.top}, ${th.colors.accent})` }} />
-                  {th.name}
-                </button>
-              ))}
-            </div>
-          </Row>
-          {what !== 'label' ? (
-            <label className="flex h-10 items-center justify-between gap-4 text-sm">
-              {t('music.extras.bleed')}
-              <Switch checked={bleed} onCheckedChange={setBleed} aria-label={t('music.extras.bleed')} />
-            </label>
-          ) : null}
         </>
       ) : null}
     </div>

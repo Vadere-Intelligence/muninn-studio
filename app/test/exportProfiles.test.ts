@@ -28,6 +28,7 @@ describe('export profiles', () => {
   it('suggests a file name suffix', () => {
     expect(suffixFor('mobile')).toBe(' (vertical)');
     expect(suffixFor('hq')).toBe('');
+    expect(suffixFor('small')).toBe(' (pequeño)');
   });
 
   it('lists the containers with their extensions', () => {

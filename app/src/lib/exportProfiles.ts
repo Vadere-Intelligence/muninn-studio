@@ -126,9 +126,9 @@ export function isVertical(resolution: string): boolean {
   return height > width;
 }
 
-/** Name the exported file suggests: "Mi película (móvil)". */
+/** Name the exported file suggests: "Mi película (vertical)", "Mi película (pequeño)". Never a codec name. */
 export function suffixFor(id: ProfileId): string {
-  return id === 'mobile' ? ' (vertical)' : id === 'youtube' ? ' (4K)' : id === 'small' ? ' (HEVC)' : '';
+  return id === 'mobile' ? ' (vertical)' : id === 'youtube' ? ' (4K)' : id === 'small' ? ` (${t('export.suffix.small')})` : '';
 }
 
 /** File extension of a format (without the dot). */

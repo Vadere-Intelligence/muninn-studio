@@ -69,7 +69,7 @@ type Phase = { name: 'loading' } | { name: 'error'; message: string } | { name: 
 const DEFAULT_MEASURES: CoverMeasures = { bluraySpineMm: 11, discInnerMm: 24 };
 
 /** «Carátulas»: proposals from the film's own pictures, then an editor with every format side by side (docs/APP_API.md, `covers.*`). */
-export function CoversDialog({ open, onOpenChange, project, projectPath, menuTemplate = null }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; projectPath: string | null; /** The disc menu template the person chose: the covers take its colours. */ menuTemplate?: string | null }): React.JSX.Element {
+export function CoversDialog({ open, onOpenChange, project, projectPath, menuTemplate = null, disc = null }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; projectPath: string | null; /** The disc menu template the person chose: the covers take its colours. */ menuTemplate?: string | null; /** The disc just made: only its case and its label are ticked, and the disc type line names it. */ disc?: 'bd' | 'dvd' | null }): React.JSX.Element {
   const { t } = useT();
   const status = useRef<Status>({ busy: false, unsaved: false });
   // Outside clicks, Esc and the ✕ all come here: never while exporting, and ask when the design could not be saved.
@@ -104,14 +104,14 @@ export function CoversDialog({ open, onOpenChange, project, projectPath, menuTem
               <X className="size-4" />
             </D.Close>
           </div>
-          {open ? <Workspace project={project} projectPath={projectPath} menuTemplate={menuTemplate} status={status} /> : null}
+          {open ? <Workspace project={project} projectPath={projectPath} menuTemplate={menuTemplate} disc={disc} status={status} /> : null}
         </D.Content>
       </D.Portal>
     </D.Root>
   );
 }
 
-function Workspace({ project, projectPath, menuTemplate, status }: { project: Project; projectPath: string | null; menuTemplate: string | null; status: React.MutableRefObject<Status> }): React.JSX.Element {
+function Workspace({ project, projectPath, menuTemplate, disc, status }: { project: Project; projectPath: string | null; menuTemplate: string | null; disc: 'bd' | 'dvd' | null; status: React.MutableRefObject<Status> }): React.JSX.Element {
   const { t } = useT();
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
   const [data, setData] = useState<Loaded | null>(null);
@@ -156,7 +156,9 @@ function Workspace({ project, projectPath, menuTemplate, status }: { project: Pr
         }
         const resolved = resolveSaved(saved);
         lastSaved.current = resolved.design;
-        setData({ ...proposed, ...formats, saved: resolved.design, notice: resolved.notice });
+        // Made from a DVD: the proposals say DVD, not Blu-ray.
+        const proposals = disc === 'dvd' ? proposed.proposals.map((p) => (p.design.tech === proposed.basics.tech ? { ...p, design: { ...p.design, tech: proposed.basics.techDvd } } : p)) : proposed.proposals;
+        setData({ ...proposed, proposals, ...formats, saved: resolved.design, notice: resolved.notice });
         setPhase({ name: 'ready' });
       } catch (e) {
         if (mine === loadToken.current) {
@@ -164,7 +166,7 @@ function Workspace({ project, projectPath, menuTemplate, status }: { project: Pr
         }
       }
     },
-    [project, side, menuTemplate, cancelCalls, track],
+    [project, side, menuTemplate, disc, cancelCalls, track],
   );
 
   useEffect(() => {
@@ -244,7 +246,7 @@ function Workspace({ project, projectPath, menuTemplate, status }: { project: Pr
   if (!design) {
     return <Gallery data={data} onPick={pick} onAnother={() => void load(Math.floor(Math.random() * 9000) + 1)} />;
   }
-  return <Editor data={data} design={design} setDesign={setDesign} onBack={back} hasSidecar={side !== null} saveState={saveState} status={status} />;
+  return <Editor data={data} design={design} setDesign={setDesign} onBack={back} hasSidecar={side !== null} saveState={saveState} status={status} disc={disc} />;
 }
 
 // ---------------- gallery ----------------
@@ -327,10 +329,11 @@ function Field({ label, children, hint }: { label: string; children: React.React
 
 const FIELD = 'w-full rounded-lg border border-border bg-raised px-3 text-sm text-foreground placeholder:text-muted-foreground select-text';
 
-function Editor({ data, design, setDesign, onBack, hasSidecar, saveState, status }: { data: Loaded; design: CoverDesign; setDesign: (d: CoverDesign) => void; onBack: () => void; hasSidecar: boolean; saveState: SaveState; status: React.MutableRefObject<Status> }): React.JSX.Element {
+function Editor({ data, design, setDesign, onBack, hasSidecar, saveState, status, disc }: { data: Loaded; design: CoverDesign; setDesign: (d: CoverDesign) => void; onBack: () => void; hasSidecar: boolean; saveState: SaveState; status: React.MutableRefObject<Status>; disc: 'bd' | 'dvd' | null }): React.JSX.Element {
   const { t } = useT();
   const [measures, setMeasures] = useState<CoverMeasures>(DEFAULT_MEASURES);
-  const [selected, setSelected] = useState<Set<CoverFormatId>>(new Set(COVER_FORMAT_IDS));
+  // Opened for a disc just made: its case and the printable disc; otherwise every sheet.
+  const [selected, setSelected] = useState<Set<CoverFormatId>>(new Set(disc ? [disc === 'dvd' ? 'dvd-case' : 'bluray-case', 'disc-print'] : COVER_FORMAT_IDS));
   const [pdf, setPdf] = useState(true);
   const [png, setPng] = useState(true);
   const [marks, setMarks] = useState(true);

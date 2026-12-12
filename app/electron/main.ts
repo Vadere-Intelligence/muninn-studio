@@ -448,7 +448,9 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath('videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    // A PDF (the photobook) is a document: it starts in Documents, not in Videos.
+    const pdf = ext === 'pdf';
+    const r = await dialog.showSaveDialog(mainWindow!, { title: pdf ? tm('main.dialog.savePdf') : tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath(pdf ? 'documents' : 'videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {

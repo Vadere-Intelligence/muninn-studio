@@ -71,5 +71,10 @@
   "models.state.queued": "En espera",
   "models.hint.faces": "Para encontrar caras hacen falta los modelos de caras, que no están instalados. Descárgalos en Ajustes, en Modelos de IA.",
   "models.pack.sound-separation.name": "Separar voces, música y ruido",
-  "models.pack.sound-separation.enables": "Divide el sonido de un vídeo en voces, música y ruido para que ajustes cada nivel."
+  "models.pack.sound-separation.enables": "Divide el sonido de un vídeo en voces, música y ruido para que ajustes cada nivel.",
+  "models.offer.needs": "Para esto hace falta el extra «{name}» ({size}).",
+  "models.offer.download": "Descargar ahora",
+  "models.offer.resume": "Seguir descargando",
+  "models.offer.downloading": "Descargando… {percent}",
+  "models.offer.waitOther": "Espera a que termine la otra descarga."
 }

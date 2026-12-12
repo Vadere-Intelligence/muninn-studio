@@ -108,7 +108,7 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
                   onClick={() => onSelect(n, i)}
                   className={cn('absolute inset-0 rounded-[2px] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent', on ? 'bg-accent/20 shadow-[inset_0_0_0_3px_var(--accent)]' : 'hover:bg-foreground/10')}
                 />
-                <button type="button" disabled={busy || !image} aria-label={all.length > 1 ? t('photobook.photo.removeOf', { slot: i + 1, count: all.length, page: n }) : t('photobook.photo.remove')} onClick={() => onRemove(slot.photoId)} className="absolute right-1 top-1 grid size-7 place-items-center rounded-md bg-background/90 text-foreground opacity-0 shadow transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
+                <button type="button" disabled={busy || !image} aria-label={all.length > 1 ? t('photobook.photo.removeOf', { slot: i + 1, count: all.length, page: n }) : t('photobook.photo.remove')} onClick={() => onRemove(slot.photoId)} className="absolute right-1 top-1 grid size-7 place-items-center rounded-md bg-background/90 text-foreground opacity-0 shadow transition-opacity hover:text-destructive focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                   <X className="size-4" />
                 </button>
               </div>
@@ -120,7 +120,7 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
   );
 }
 
-export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHeader, guardRef }: { project: Project; projectPath?: string | null; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** The dialog asks this before it closes or switches tab; false keeps the preview open. */ guardRef?: React.MutableRefObject<(() => boolean) | null> }): React.JSX.Element {
+export function PhotobookPanel({ project, projectPath, onBack, onClose, setBusy, setHeader, guardRef }: { project: Project; projectPath?: string | null; /** «Atrás» on the first step: the list it was chosen from. */ onBack?: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** The dialog asks this before it closes or switches tab; false keeps the preview open. */ guardRef?: React.MutableRefObject<(() => boolean) | null> }): React.JSX.Element {
   const { t } = useT();
   const [kind, setKind] = useState<BookFamily>('photobook');
   const [bookFormat, setBookFormat] = useState<string>('a4-landscape');
@@ -417,6 +417,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
           <>
             <Button
               variant="ghost"
+              className="mr-auto"
               onClick={() => {
                 setPhase({ name: 'config' });
                 setPlan(null);
@@ -424,11 +425,11 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
             >
               {t('photobook.another')}
             </Button>
-            <Button variant="ghost" onClick={onClose}>
-              {t('photobook.close')}
-            </Button>
-            <Button variant="primary" onClick={() => window.muninn.showInFolder(phase.path)}>
+            <Button variant="secondary" onClick={() => window.muninn.showInFolder(phase.path)}>
               <FolderOpen /> {t('photobook.openFolder')}
+            </Button>
+            <Button variant="primary" onClick={() => void window.muninn.openPath(phase.path)}>
+              <BookOpen /> {t('photobook.openPdf')}
             </Button>
           </>
         }
@@ -490,9 +491,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
       >
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <p className="text-muted-foreground tabular">
-              {t('photobook.pageCount', { count: layout.pages.length })} · {t('photobook.spreadCount', { count: plan.spreads.length })}
-            </p>
+            <p className="text-muted-foreground tabular">{t('photobook.pageCount', { count: layout.pages.length })}</p>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ArrowLeftRight className="size-3.5" /> {t('photobook.help')}
             </p>
@@ -534,9 +533,16 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
   return (
     <PanelShell
       footer={
-        <Button variant="primary" onClick={() => void start()}>
-          <BookOpen /> {t('photobook.create')}
-        </Button>
+        <>
+          {onBack ? (
+            <Button variant="ghost" onClick={onBack}>
+              {t('common.back')}
+            </Button>
+          ) : null}
+          <Button variant="primary" onClick={() => void start()}>
+            <BookOpen /> {t('photobook.create')}
+          </Button>
+        </>
       }
     >
       <div className="space-y-5">
@@ -572,7 +578,7 @@ export function PhotobookPanel({ project, projectPath, onClose, setBusy, setHead
           </div>
         </Row>
         <Row label={t('photobook.coverTitle.label')}>
-          <Input aria-label={t('photobook.coverTitle.label')} value={title} placeholder={t('photobook.coverTitle.placeholder')} onChange={(e) => setTitle(e.target.value)} />
+          <Input aria-label={t('photobook.coverTitle.label')} className="w-full" value={title} placeholder={t('photobook.coverTitle.placeholder')} onChange={(e) => setTitle(e.target.value)} />
         </Row>
         <div className="space-y-1">
           <label className="flex h-10 items-center justify-between gap-4 text-sm">
