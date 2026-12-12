@@ -480,7 +480,8 @@ function IntroPanel({ session, onClose }: { session: Session; onClose: () => voi
         <Input
           className="w-full"
           value={place}
-          placeholder={t('inspector.intro.placePlaceholder')}
+          // An empty title shows the film's name on the cover (the render draws it), so the field shows that name too.
+          placeholder={session.project.name.trim() || t('inspector.intro.placePlaceholder')}
           onChange={(e) => {
             setPlace(e.target.value);
             later();
