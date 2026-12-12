@@ -148,7 +148,7 @@ public sealed partial class AppMethods
         rpc.Register("app.setLocale", ctx =>
         {
             // The app tells the engine which language the person reads; every message built from now on uses it.
-            Muninn.Core.Localization.Loc.Current = ctx.Params.TryGetProperty("locale", out var locale) ? locale.GetString() ?? "es" : "es";
+            Muninn.Core.Localization.Loc.Current = ctx.Params.ValueKind == System.Text.Json.JsonValueKind.Object && ctx.Params.TryGetProperty("locale", out var locale) && locale.ValueKind == System.Text.Json.JsonValueKind.String ? locale.GetString() ?? "es" : "es";
             return Task.FromResult<object?>(new { locale = Muninn.Core.Localization.Loc.Current });
         });
         rpc.Register("project.new", NewProject);
@@ -224,7 +224,7 @@ public sealed partial class AppMethods
 
     private static Film FirstFilm(Project project)
     {
-        return project.Films.FirstOrDefault() ?? throw new RpcException(-32602, "The project has no film.");
+        return project.Films.FirstOrDefault() ?? throw RpcException.Say(-32602, "server.project.noFilm");
     }
 
     /// <summary>Reply of an edit: the project, with the render plan unless the client says it does not need it (the editor takes its plan from preview.prepare, so for it the plan is wasted bytes).</summary>
@@ -326,21 +326,23 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, p.Path, ex.Message);
         }
 
-        AcquireProjectLock(p.Path);
         var project = loaded.Project;
         if (loaded.RecoveredFrom is not null)
         {
             ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
         }
 
-        return Task.FromResult<object?>(new
+        // The reply is built first and the lock taken last: a project that cannot be opened neither stays locked nor frees the one the window still shows.
+        var reply = new
         {
             project,
             plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
             missing = MediaGuard.Missing(project),
             recoveredFrom = loaded.RecoveredFrom,
             notice = loaded.RecoveredFrom is null ? null : Loc.T("server.project.recovered"),
-        });
+        };
+        AcquireProjectLock(p.Path);
+        return Task.FromResult<object?>(reply);
     }
 
     private Task<object?> SaveProject(RpcContext ctx)

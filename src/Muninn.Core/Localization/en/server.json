@@ -90,5 +90,6 @@
   "server.tracking.videosOnly": "Only video scenes can be tracked.",
   "server.erase.nothing": "Mark what you want to remove first.",
   "server.looks.nothingToPreview": "Choose a restoration or colourising to see how it looks.",
-  "server.share.unknownPreset": "Unknown destination “{preset}”."
+  "server.share.unknownPreset": "Unknown destination “{preset}”.",
+  "server.project.noFilm": "The project has no film."
 }

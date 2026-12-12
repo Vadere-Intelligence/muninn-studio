@@ -90,5 +90,6 @@
   "server.tracking.videosOnly": "Solo se puede hacer seguimiento en escenas de vídeo.",
   "server.erase.nothing": "Marca primero lo que quieres borrar.",
   "server.looks.nothingToPreview": "Elige una restauración o el coloreado para ver cómo queda.",
-  "server.share.unknownPreset": "Destino desconocido: «{preset}»."
+  "server.share.unknownPreset": "Destino desconocido: «{preset}».",
+  "server.project.noFilm": "El proyecto no tiene ninguna película."
 }
