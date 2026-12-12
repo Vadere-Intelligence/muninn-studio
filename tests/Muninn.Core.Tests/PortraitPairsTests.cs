@@ -424,6 +424,72 @@ public class PortraitPairsTests
     }
 
     [Fact]
+    public void JoiningKeepsTheTextsAndOverlaysOfTheSecondSceneWhereTheyWere()
+    {
+        // The texts of the absorbed scene were left pointing at an id that no longer existed (not drawn), and came back over another photo once a split reused that id.
+        var single = Singles();
+        var film = single.Films[0];
+        var a = film.Tracks.Visual[1];
+        var b = film.Tracks.Visual[2];
+        var text = new TextItem { Id = "t1", Text = "Hola", Anchor = TextAnchor.Clip, ClipId = b.Id, Start = 0.5, Duration = 2 };
+        var overlay = new OverlayItem { Id = "o1", Source = "sticker:heart", Anchor = TextAnchor.Clip, ClipId = b.Id, Start = 0.25 };
+        single = single with { Films = new List<Film> { film with { TextItems = new List<TextItem> { text }, Overlays = new List<OverlayItem> { overlay } } } };
+        var before = single.Films[0];
+        var startsBefore = TimelineResolver.ClipStarts(before);
+        var textAt = TimelineResolver.TextStart(text, before, startsBefore, TimelineResolver.TotalDuration(before));
+
+        var joined = PortraitPairs.Join(single, a.Id, null)!;
+
+        var after = joined.Films[0];
+        var movedText = Assert.Single(after.TextItems);
+        Assert.Equal(a.Id, movedText.ClipId);
+        Assert.Equal(textAt!.Value, TimelineResolver.TextStart(movedText, after, TimelineResolver.ClipStarts(after), TimelineResolver.TotalDuration(after))!.Value, 2);
+        var movedOverlay = Assert.Single(after.Overlays);
+        Assert.Equal(a.Id, movedOverlay.ClipId);
+        Assert.Equal(0.25 + startsBefore[2] - startsBefore[1], movedOverlay.Start, 2);
+    }
+
+    [Fact]
+    public void AFreedIdIsNeverGivenToANewScene()
+    {
+        var single = Singles();
+        var film = single.Films[0];
+        var absorbed = film.Tracks.Visual[2].Id;
+        var orphan = new TextItem { Id = "t1", Text = "Hola", Anchor = TextAnchor.Clip, ClipId = "c099", Start = 0, Duration = 2 };
+        single = single with { Films = new List<Film> { film with { TextItems = new List<TextItem> { orphan } } } };
+
+        var joined = PortraitPairs.Join(single, film.Tracks.Visual[1].Id, null)!;
+        var later = joined.Films[0].Tracks.Visual[4].Id;
+        var again = PortraitPairs.Split(PortraitPairs.Join(joined, later, null)!, later, null)!;
+
+        var ids = again.Films[0].Tracks.Visual.Select(c => c.Id).ToList();
+        Assert.DoesNotContain(absorbed, ids);
+        Assert.DoesNotContain("c099", ids);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.Equal("c004", ProjectEditor.NextClipId(new[] { "c001", "c003" }));
+    }
+
+    [Fact]
+    public void JoiningAndSplittingGivesTheSecondPhotoItsMotionClipAndMiniMapBack()
+    {
+        var single = Singles();
+        var film = single.Films[0];
+        var motion = new MotionSpec { Kind = MotionKinds.Samsung, Offset = 100, Length = 2000, Mode = MotionModes.Still };
+        var miniMap = new MiniMapSpec { Corner = MiniMapCorners.BottomRight };
+        var visual = film.Tracks.Visual.Select((c, i) => i == 2 ? c with { Motion = motion, MiniMap = miniMap } : c).ToList();
+        single = single with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual } } } };
+
+        var joined = PortraitPairs.Join(single, visual[1].Id, null)!;
+        var split = PortraitPairs.Split(joined, visual[1].Id, null)!;
+
+        var second = split.Films[0].Tracks.Visual[2];
+        Assert.Equal(visual[2].Source, second.Source);
+        Assert.Equal(motion, second.Motion);
+        Assert.Equal(miniMap, second.MiniMap);
+        Assert.Null(split.Films[0].Tracks.Visual[1].Motion);
+    }
+
+    [Fact]
     public void JoinMakesOneSceneOfTwoAndKeepsEveryCut()
     {
         var single = Singles();

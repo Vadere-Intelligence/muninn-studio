@@ -213,18 +213,30 @@ public static class ProjectEditor
         return project with { Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
     }
 
-    /// <summary>Next free clip id (<c>c001</c> style) given the ids in use.</summary>
+    /// <summary>
+    /// Next clip id (<c>c001</c> style) given the ids in use: one past the highest, so an id that was freed (a scene removed or joined into another) is not given to a
+    /// new scene, which would pick up the texts and overlays still anchored to the old one.
+    /// </summary>
     public static string NextClipId(IEnumerable<string> used)
     {
-        var taken = used.ToHashSet(StringComparer.Ordinal);
-        for (var n = 1; ; n++)
+        var highest = 0;
+        foreach (var id in used)
         {
-            var id = $"c{n:D3}";
-            if (!taken.Contains(id))
+            if (id.Length > 1 && id[0] == 'c' && int.TryParse(id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
             {
-                return id;
+                highest = Math.Max(highest, n);
             }
         }
+
+        return $"c{highest + 1:D3}";
+    }
+
+    /// <summary>Every clip id the film uses or still refers to: its scenes and the scenes its texts and overlays are anchored to.</summary>
+    public static IEnumerable<string> IdsInUse(Film film)
+    {
+        return film.Tracks.Visual.Select(c => c.Id)
+            .Concat(film.TextItems.Select(t => t.ClipId).OfType<string>())
+            .Concat(film.Overlays.Select(o => o.ClipId).OfType<string>());
     }
 }
 
