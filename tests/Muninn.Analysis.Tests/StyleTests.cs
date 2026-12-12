@@ -384,7 +384,7 @@ public sealed class StyleTests : IDisposable
         Assert.Equal(path, await stylizer.PreviewAsync(asset.Path, "mosaic", 256, cache, CancellationToken.None));
         Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
 
-        await Assert.ThrowsAsync<FileNotFoundException>(() => stylizer.PreviewAsync(asset.Path, "candy", 256, cache, CancellationToken.None));
+        await Assert.ThrowsAsync<Muninn.Analysis.Runtime.ModelMissingException>(() => stylizer.PreviewAsync(asset.Path, "candy", 256, cache, CancellationToken.None));
         stylizer.Dispose();
     }
 
