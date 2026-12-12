@@ -424,9 +424,10 @@ public class GeoAndChapterTests
         var chapters = ChapterPlanner.Plan(items);
         Assert.Equal(3, chapters.Count);
         Assert.Equal(3, chapters[0].MediaIds.Count);
-        Assert.Contains("Playa", chapters[0].Title);
-        Assert.Contains("10/08/2025", chapters[0].Title);
-        Assert.Contains("Gijón", chapters[2].Title);
+        // named like the captions: town and dates in words; the tag only when neither is known
+        Assert.Equal("10 de agosto de 2025", chapters[0].Title);
+        Assert.Equal("Gijón · 12 de agosto de 2025", chapters[2].Title);
+        Assert.All(chapters, c => Assert.DoesNotContain("Playa", c.Title));
         Assert.All(chapters, c => Assert.DoesNotContain("lugar", c.Title));
     }
 

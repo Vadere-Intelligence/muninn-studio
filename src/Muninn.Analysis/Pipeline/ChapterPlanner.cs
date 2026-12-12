@@ -1,6 +1,6 @@
-using System.Globalization;
 using Muninn.Analysis.Contract;
 using Muninn.Analysis.Grouping;
+using Muninn.Core.Directing;
 using Muninn.Core.Localization;
 
 namespace Muninn.Analysis.Pipeline;
@@ -71,18 +71,13 @@ public static class ChapterPlanner
             var place = c.Select(i => i.PlaceId).FirstOrDefault(p => p != null);
             var start = c[0].Time!.Value;
             var end = c[^1].Time!.Value;
-            // File-mtime dates only order the chapters; they never appear in the title.
-            var firstReal = c.FirstOrDefault(i => i.RealDate);
-            var date = firstReal?.Time!.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-            var title = top.Count > 0
-                ? (date != null ? $"{Capitalize(top[0].Value.es)} · {date}" : Capitalize(top[0].Value.es))
-                : (date ?? Loc.T("analysis.chapter.number", ("n", result.Count + 1)));
-            // The geocoded town names the chapter; without a name the title stays as it is (never "(lugar N)").
+            // Named like the chapter captions: the geocoded town and the dates in words («Gijón · 10–12 de agosto de 2025»). File-mtime dates only
+            // order the chapters, they never appear in the title; a tag («Playa») names the chapter only when neither a town nor a date is known, and
+            // a place without a name never shows (no «(lugar N)»).
             var town = c.Select(i => i.PlaceName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
-            if (town != null && !title.Contains(town, StringComparison.OrdinalIgnoreCase))
-            {
-                title += $" · {town}";
-            }
+            var date = IntroText.Date(c.Where(i => i.RealDate).Select(i => i.Time!.Value.Date).ToList());
+            var title = town is not null && date is not null ? $"{town} · {date}"
+                : town ?? date ?? (top.Count > 0 ? Capitalize(top[0].Value.es) : Loc.T("analysis.chapter.number", ("n", result.Count + 1)));
 
             result.Add(new ChapterDto
             {
