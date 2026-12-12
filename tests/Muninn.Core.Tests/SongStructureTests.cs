@@ -479,6 +479,25 @@ public class SongStructureTests
     }
 
     [Fact]
+    public void AFittedOrFixedFilmSaysWhyTheSettingDoesNothingAndKeepsItsLengths()
+    {
+        var song = OneSong(true)[0];
+        var plain = Director.Generate(Photos(40), OneSong(true), Options(4, false));
+        Assert.Null(SongStructureSwitch.WhyNot(plain));
+
+        var fitted = Retimer.Retime(plain, _ => song, fitNow: true);
+        Assert.Equal(SongStructureSwitch.Fitted, SongStructureSwitch.WhyNot(fitted));
+        var keepFitted = fitted with { Films = fitted.Films.Select(f => f with { Timing = f.Timing with { FitStamp = null, FitToMusic = true } }).ToList() };
+        Assert.Equal(SongStructureSwitch.Fitted, SongStructureSwitch.WhyNot(keepFitted));
+        var fixedTime = plain with { Films = plain.Films.Select(f => f with { Timing = new Timing { PhotoSeconds = TimeSetting.Parse("4") } }).ToList() };
+        Assert.Equal(SongStructureSwitch.FixedTime, SongStructureSwitch.WhyNot(fixedTime));
+
+        // switching it on and off again on a fitted film used to flatten every photo to the average length
+        var onAndOff = SongStructureSwitch.Set(SongStructureSwitch.Set(fitted, true), false);
+        Assert.Equal(fitted.Films[0].Tracks.Visual.Select(c => c.Duration), onAndOff.Films[0].Tracks.Visual.Select(c => c.Duration));
+    }
+
+    [Fact]
     public void FixedPhotoTimeIsNotTouched()
     {
         var timing = new Timing { PhotoSeconds = TimeSetting.Parse("4") };

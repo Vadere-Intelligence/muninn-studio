@@ -366,7 +366,7 @@ A per-film setting, off by default, for any film. When it is on, the automatic e
 
 **Model.** `films[].followSongStructure` (`bool`, written only when `true`; every project made before this reads as off). `project.new` takes `followSongStructure` (default `false`); CLI: `muninn auto --follow-song-structure` (needs the beat analysis, so not with `--no-ai`).
 
-**Method.** `structure.apply { project, enabled }` sets the field and re-fits the film to its music (the sections of each song are worked out the first time and cached); reply `{ project }`, which the client adopts as one undoable edit. Turning it off first gives every free photo scene the film's plain pace again. `project.retime` and every later edit keep following the structure while the field is `true`.
+**Method.** `structure.apply { project, enabled }` sets the field and re-fits the film to its music (the sections of each song are worked out the first time and cached); reply `{ project }`, which the client adopts as one undoable edit. Turning it off first gives every free photo scene the film's plain pace again (a fitted or fixed-time film keeps its lengths). Turning it on is refused with -32602 while the photo time is fixed (`Solo funciona con el tiempo automático: con un tiempo fijo, cada foto dura lo que has elegido.`) or the film is fitted to its music (`…una película ajustada a la música conserva sus duraciones.`). `project.retime` and every later edit keep following the structure while the field is `true`.
 
 **What it does** (automatic pace only: with a fixed photo time, `timing.fitToMusic` or a hand-set length the lengths stay as they are; hand-set scenes are never moved):
 
