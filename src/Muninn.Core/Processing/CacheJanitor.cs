@@ -94,8 +94,8 @@ public static class CacheJanitor
     }
 
     /// <summary>
-    /// Bounds the <see cref="DerivedFolders"/> together: when their entries pass <paramref name="maxBytes"/>, the least recently used go (by last
-    /// write, which <see cref="CacheFile.Touch"/> refreshes on a cache hit) until they are under three quarters of it. Entries used within
+    /// Bounds the <see cref="DerivedFolders"/> together: when their entries pass <paramref name="maxBytes"/>, the least recently used go (by the later
+    /// of last write and last access, which <see cref="CacheFile.Touch"/> refreshes on a cache hit) until they are under three quarters of it. Entries used within
     /// <paramref name="recent"/> and <c>.part</c> files stay. A sub-folder (a disc stream) counts as one entry. Never throws.
     /// </summary>
     public static void PruneDerived(string cacheDir, long maxBytes, TimeSpan recent)
@@ -121,11 +121,11 @@ public static class CacheJanitor
                     if (info is DirectoryInfo d)
                     {
                         var files = d.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
-                        entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(f => f.LastWriteTimeUtc)));
+                        entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(CacheFile.LastUsed)));
                     }
                     else if (info is FileInfo f)
                     {
-                        entries.Add((f.FullName, false, f.Length, f.LastWriteTimeUtc));
+                        entries.Add((f.FullName, false, f.Length, CacheFile.LastUsed(f)));
                     }
                 }
             }

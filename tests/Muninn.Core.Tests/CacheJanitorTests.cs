@@ -27,6 +27,7 @@ public sealed class CacheJanitorTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         System.IO.File.WriteAllBytes(path, new byte[bytes]);
         System.IO.File.SetLastWriteTimeUtc(path, when ?? DateTime.UtcNow);
+        System.IO.File.SetLastAccessTimeUtc(path, when ?? DateTime.UtcNow);
         return path;
     }
 
@@ -112,9 +113,12 @@ public sealed class CacheJanitorTests : IDisposable
         await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x240", "-frames:v", "1", source });
         var first = await PhotoNormalizer.NormalizeAsync(source, 160, _cache);
         System.IO.File.SetLastWriteTimeUtc(first.Path, LongAgo);
+        System.IO.File.SetLastAccessTimeUtc(first.Path, LongAgo);
         var second = await PhotoNormalizer.NormalizeAsync(source, 160, _cache);
         Assert.Equal(first.Path, second.Path);
-        Assert.True(System.IO.File.GetLastWriteTimeUtc(second.Path) > DateTime.UtcNow - TimeSpan.FromMinutes(5));
+        Assert.True(System.IO.File.GetLastAccessTimeUtc(second.Path) > DateTime.UtcNow - TimeSpan.FromMinutes(5));
+        // The write time is part of the keys of what is made from the photo (styles, restoration...): it must not move.
+        Assert.Equal(LongAgo, System.IO.File.GetLastWriteTimeUtc(second.Path));
 
         var video = Path.Combine(_cache, "src.mp4");
         await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=160x90:r=25:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", video });
@@ -122,7 +126,9 @@ public sealed class CacheJanitorTests : IDisposable
         var output = new OutputSettings { Width = 160, Height = 90, Fps = new Fps(25, 1) };
         var asset = await VideoNormalizer.NormalizeAsync(clip, output, 10, _cache);
         System.IO.File.SetLastWriteTimeUtc(asset.Path, LongAgo);
+        System.IO.File.SetLastAccessTimeUtc(asset.Path, LongAgo);
         await VideoNormalizer.NormalizeAsync(clip, output, 10, _cache);
-        Assert.True(System.IO.File.GetLastWriteTimeUtc(asset.Path) > DateTime.UtcNow - TimeSpan.FromMinutes(5));
+        Assert.True(System.IO.File.GetLastAccessTimeUtc(asset.Path) > DateTime.UtcNow - TimeSpan.FromMinutes(5));
+        Assert.Equal(LongAgo, System.IO.File.GetLastWriteTimeUtc(asset.Path));
     }
 }

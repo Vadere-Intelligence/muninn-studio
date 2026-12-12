@@ -151,12 +151,15 @@ public class CacheConcurrencyTests : IDisposable
             var file = Path.Combine(dir, $"p{i}.png");
             File.WriteAllBytes(file, new byte[1000]);
             File.SetLastWriteTimeUtc(file, start.AddMinutes(i));
+            // "used" is the later of written and read (CacheFile.Touch marks a hit by its access time)
+            File.SetLastAccessTimeUtc(file, start.AddMinutes(i));
         }
 
         var stills = Path.Combine(dir, "still-folder");
         Directory.CreateDirectory(stills);
         File.WriteAllBytes(Path.Combine(stills, "best.jpg"), new byte[1000]);
         File.SetLastWriteTimeUtc(Path.Combine(stills, "best.jpg"), start.AddMinutes(-5));
+        File.SetLastAccessTimeUtc(Path.Combine(stills, "best.jpg"), start.AddMinutes(-5));
         File.WriteAllBytes(Path.Combine(dir, "p99.png.123.abc.part.png"), new byte[1000]);
         // eleven entries of 1 kB against a bound of 8: back under three quarters (6), the oldest first, the folder (oldest of all) included
         CacheFile.Prune(dir, 1_000_000, 8);
