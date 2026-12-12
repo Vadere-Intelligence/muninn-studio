@@ -87,7 +87,7 @@
   "editor.drawer.withFilters": "Con: {filters}",
   "editor.drawer.noMatch": "No hay ninguna foto así.",
   "editor.drawer.tryAnother": "Prueba con otra palabra, un sitio o un mes.",
-  "editor.drawer.title": "Tus fotos",
+  "editor.drawer.title": "Tus fotos y vídeos",
   "editor.drawer.description": "Busca por lo que se ve, el sitio o la fecha. Las que añadas se colocan según su fecha.",
   "editor.drawer.searchPlaceholder": "Busca por lo que se ve, el sitio o la fecha…",
   "editor.drawer.searchLabel": "Buscar fotos",
