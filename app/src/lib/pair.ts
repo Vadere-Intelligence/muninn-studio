@@ -83,6 +83,44 @@ export function canJoinNext(project: Project, index: number): boolean {
 
 export const pairsOn = (film: Film | undefined): boolean => film?.pairPortraits === true;
 
+/** Photos taken further apart than this are two different moments (the same limit as `PortraitPairs.MaxGap` in the engine). */
+export const PAIR_MAX_GAP_MINUTES = 15;
+
+/** Width over height of what a photo shows after its own quarter turn and crop (as `PortraitPairs.EffectiveAspect`). */
+function shownAspect(c: Clip): number {
+  const turns = ((((c.look?.rotate ?? 0) / 90) % 4) + 4) % 4;
+  const w = turns % 2 === 1 ? c.sourceHeight : c.sourceWidth;
+  const h = turns % 2 === 1 ? c.sourceWidth : c.sourceHeight;
+  const crop = c.look?.crop;
+  const cw = crop && crop.w > 0.01 ? crop.w : 1;
+  const ch = crop && crop.h > 0.01 ? crop.h : 1;
+  return (cw * w) / Math.max(1e-6, ch * h);
+}
+
+/**
+ * Consecutive single portrait photos taken less than `PAIR_MAX_GAP_MINUTES` apart: the part of the engine's rule that can be checked here. When «Juntar fotos verticales»
+ * pairs none although there are some, it is because they do not show the same thing (the engine compares what the photos show), which the app then says.
+ */
+export function closePortraitNeighbours(film: Film | undefined): number {
+  const clips = film?.tracks.visual ?? [];
+  const portrait = (c: Clip): boolean => c.kind === 'photo' && !c.pair && c.sourceHeight > 0 && shownAspect(c) <= PAIR_MAX_ASPECT;
+  let count = 0;
+  for (let i = 0; i + 1 < clips.length; i++) {
+    const a = clips[i]!;
+    const b = clips[i + 1]!;
+    if (!portrait(a) || !portrait(b)) {
+      continue;
+    }
+    const ta = a.takenAt ? Date.parse(a.takenAt) : NaN;
+    const tb = b.takenAt ? Date.parse(b.takenAt) : NaN;
+    // both times unknown counts as close (nothing tells them apart), as in the engine
+    if ((Number.isNaN(ta) && Number.isNaN(tb)) || Math.abs(ta - tb) <= PAIR_MAX_GAP_MINUTES * 60000) {
+      count++;
+    }
+  }
+  return count;
+}
+
 type PairReply = { project: Project };
 
 /** «Juntar fotos verticales» on or off for the whole film: pairs the scenes that belong together, or splits every pair. Returns the new project (the caller adopts it). */

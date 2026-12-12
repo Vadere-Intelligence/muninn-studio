@@ -6,6 +6,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { DEPTH3D_MOTIONS, depth3dAmount, depth3dBlock, depth3dMotion, depth3dOn, setDepth3d, type Depth3dMotion } from '@/lib/depth3d';
+import { WorkingNote } from '@/components/WorkingNote';
+import { useEditBusy } from '@/lib/editBusy';
 import { useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
 import type { Session } from '@/lib/session';
@@ -24,8 +26,10 @@ export function Depth3dSection({ session, clip }: { session: Session; clip: Clip
   const hasDepth = useModelFeature('depth');
   const hasFill = useModelFeature('erase');
   const [draft, setDraft] = useState<number | null>(null);
+  const work = useEditBusy(session.saveState);
   const block = depth3dBlock(clip);
-  if (clip.kind === 'map') {
+  // a video can never be a 3D photo: no switch that can never be turned on
+  if (clip.kind === 'map' || clip.kind === 'video') {
     return null;
   }
   const on = !block && depth3dOn(clip);
@@ -38,8 +42,14 @@ export function Depth3dSection({ session, clip }: { session: Session; clip: Clip
         <span className="flex items-center gap-2 text-sm font-medium">
           <Depth3dIcon className="size-4 text-accent-text" /> {t('inspector.depth3d.switch')}
         </span>
-        <Switch checked={on} disabled={!!block} onCheckedChange={(v) => edit(v ? { enabled: true } : null)} aria-label={t('inspector.depth3d.switch')} data-testid="depth3d-switch" />
+        <Switch checked={on} disabled={!!block} onCheckedChange={(v) => {
+            if (v) {
+              work.start();
+            }
+            edit(v ? { enabled: true } : null);
+          }} aria-label={t('inspector.depth3d.switch')} data-testid="depth3d-switch" />
       </label>
+      {on && work.busy ? <WorkingNote text={t('inspector.depth3d.working')} /> : null}
       {on && clip.depth3d?.auto ? <p className="text-xs text-muted-foreground">{t('inspector.depth3d.auto')}</p> : null}
       {on && hasDepth === false ? <p className="text-xs text-muted-foreground" data-testid="depth3d-model-missing">{t('inspector.depth3d.noModel')}</p> : null}
       {on && hasDepth !== false && hasFill === false ? <p className="text-xs text-muted-foreground" data-testid="depth3d-simple-fill">{t('inspector.depth3d.simpleFill')}</p> : null}

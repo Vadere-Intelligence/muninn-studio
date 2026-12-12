@@ -23,6 +23,13 @@ test.describe('texts', () => {
     expect(await styles.count(), 'the template library').toBeGreaterThanOrEqual(20);
     await m.page.getByRole('button', { name: 'Estilo Tercio clásico' }).click();
     await m.settle();
+    // the example of the template («Gijón · 12 de agosto de 2025») never goes into the film: the text starts with the scene's own place and
+    // date (or empty), and the keyboard is already in it with everything selected, so typing replaces it
+    expect(JSON.stringify(m.project().films[0].textItems ?? [])).not.toContain('Gijón');
+    await expect(m.page.getByRole('textbox', { name: 'Texto', exact: true })).toBeFocused();
+    await m.page.keyboard.type('Nuestro verano');
+    await expect.poll(() => JSON.stringify(m.project().films[0].textItems), { timeout: 10000 }).toContain('Nuestro verano');
+    await m.settle();
     await expect(m.page.getByRole('button', { name: /^Texto: / }).first()).toBeVisible({ timeout: 20000 });
     await m.seek((await m.time()) + 1.0);
     await m.shot('text-added', info);

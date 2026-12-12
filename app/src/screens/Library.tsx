@@ -242,7 +242,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     }
     setCreating(true);
     try {
-      const name = album?.name ?? t('library.selectionName', { date: f.date(Date.now()).replace(/\//g, '-') });
+      const name = album?.name ?? t('library.selectionName', { date: f.date(Date.now(), 'long') });
       const r = await rpc<{ folder: string; count: number; devices?: number; aligned?: boolean }>('library.stage', { ids, name }).promise;
       if (r.aligned) {
         toast(t('devices.auto'), { description: t('devices.auto.hint') });

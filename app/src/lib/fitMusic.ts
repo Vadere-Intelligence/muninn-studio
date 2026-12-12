@@ -220,6 +220,32 @@ export function trimMusicTo(film: Film, seconds: number): Song[] | null {
   return result;
 }
 
+/**
+ * The songs of the film played to their end (from where each one starts), given the real length of each file. Null when no song is cut or a length
+ * is not known yet. This is the music the person chose, before the automatic edit shortened it to the pictures.
+ */
+export function wholeSongs(film: Film, lengths: ReadonlyMap<string, number>): Song[] | null {
+  const songs = songsOf(film);
+  if (songs.length === 0 || songs.some((s) => !(lengths.get(s.file)! > 0))) {
+    return null;
+  }
+  let cut = false;
+  const whole = songs.map((s) => {
+    const rest = Math.round((lengths.get(s.file)! - (s.in ?? 0)) * 1000) / 1000;
+    if (rest > s.duration + 0.5) {
+      cut = true;
+      return { ...s, duration: rest };
+    }
+    return s;
+  });
+  return cut ? whole : null;
+}
+
+/** Played length of the given songs with the film's crossfade. */
+export function songsSeconds(film: Film, songs: Song[]): number {
+  return playlistSeconds(songs, crossfadeOf(film));
+}
+
 /** «Dejar que la música acabe antes»: the last song fades out where it ends (the film goes on a little longer). */
 export function fadeMusicEnd(film: Film): Song[] | null {
   const songs = songsOf(film);

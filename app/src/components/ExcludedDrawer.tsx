@@ -378,7 +378,8 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
                 { value: 'excluded', label: excludedCount > 0 ? t('editor.drawer.scopeOutCount', { count: excludedCount }) : t('editor.drawer.scopeOut') },
               ]}
             />
-            {text === '' && ideas.length > 0 ? (
+            {/* ideas to search are no use on an empty «Fuera» list */}
+            {text === '' && ideas.length > 0 && !(scope === 'excluded' && items?.length === 0) ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">{t('editor.drawer.try')}</span>
                 {ideas.map((e) => (

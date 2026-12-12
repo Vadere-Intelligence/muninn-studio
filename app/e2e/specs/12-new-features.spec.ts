@@ -142,7 +142,7 @@ test.describe('timeline view', () => {
   test('back to the storyboard', async () => {
     const m = j.m();
     test.skip((await tab(m).count()) === 0, 'no timeline view in this build');
-    await m.page.getByRole('tab', { name: 'Guion gráfico' }).click();
+    await m.page.getByRole('tab', { name: 'Escenas' }).click();
     await expect(m.tiles().first()).toBeVisible();
   });
 });

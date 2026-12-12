@@ -1,10 +1,10 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, Frame, GalleryHorizontal, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, Search, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Disc3, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AudioLanes } from '@/components/audio/AudioLanes';
-import { AudioPanel, type AudioTab } from '@/components/audio/AudioPanel';
+import { AudioPanel, type AudioTab, type SoundsRequest } from '@/components/audio/AudioPanel';
 import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { CoversDialog } from '@/components/covers/CoversDialog';
@@ -32,7 +32,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, sceneItems, setKenBurns, type SceneItems, setName, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
@@ -43,6 +43,8 @@ import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
+import { fullPlaylist } from '@/lib/fillMusic';
+import { useJobs } from '@/lib/jobs';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
@@ -63,6 +65,8 @@ interface Props {
   onSaved: (path: string, name: string) => void;
   openExport: boolean;
   onExportOpenChange: (open: boolean) => void;
+  /** Closes the film and opens it again (the way out when the preview cannot come back); null while it has never been saved. */
+  onReopen?: (() => void) | null;
 }
 
 declare global {
@@ -211,12 +215,13 @@ function useNarrow(width: number): boolean {
   return narrow;
 }
 
-/** A button of the header: icon and name, or only the icon (with the name as tooltip and accessible name) when the window is narrow. */
-function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+/** A button of the header: icon and name, or only the icon (with the name as accessible name) when the window is narrow. The tooltip always starts with the name. */
+function HeaderButton({ label, tip, shortcut, icon, narrow, tight = false, pressed, variant = 'outline', badge, onClick }: { label: string; tip?: string; shortcut?: string; icon: React.ReactNode; narrow: boolean; tight?: boolean; pressed?: boolean; variant?: 'outline' | 'primary'; badge?: React.ReactNode; onClick: () => void }): React.JSX.Element {
+  const { t } = useT();
   const iconOnly = narrow && variant !== 'primary';
   return (
-    <Tip label={tip ?? label} shortcut={shortcut}>
-      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', pressed && 'border-accent text-accent-text')} onClick={onClick}>
+    <Tip label={tip ? t('editor.header.tipNamed', { name: label, tip }) : label} shortcut={shortcut}>
+      <Button variant={variant} size={iconOnly ? 'icon' : 'default'} aria-label={label} aria-pressed={pressed} className={cn('relative', tight && !iconOnly && 'px-3', pressed && 'border-accent text-accent-text')} onClick={onClick}>
         {icon}
         {iconOnly ? null : label}
         {badge}
@@ -225,7 +230,7 @@ function HeaderButton({ label, tip, shortcut, icon, narrow, pressed, variant = '
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange }: Props): React.JSX.Element {
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
   // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
@@ -256,6 +261,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [audioOpen, setAudioOpen] = useState(false);
   const [audioTab, setAudioTab] = useState<AudioTab>('voice');
   const [audioClip, setAudioClip] = useState<string | null>(null);
+  const [soundsRequest, setSoundsRequest] = useState<SoundsRequest | null>(null);
   const [dropping, setDropping] = useState(false);
   const [textRevision, setTextRevision] = useState(0);
   const [editingEnd, setEditingEnd] = useState(false);
@@ -274,7 +280,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [canRelink, setCanRelink] = useState(true);
   const [lanesOpen, setLanesOpen] = useState(false);
   const [inlineSeen, setInlineSeen] = useState<string[]>([]);
+  // Under 1400 px the less used buttons of the header keep only their icon; the ones used while editing keep their names down to 1100 px.
   const narrow = useNarrow(1400);
+  const cramped = useNarrow(1180);
+  const { queue } = useJobs();
   const planRef = useRef(plan);
   planRef.current = plan;
   const projectRef = useRef(project);
@@ -339,12 +348,23 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
   const lostAt = useRef(0);
   const firstPlayer = useRef(true);
+  // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
+  const [retried, setRetried] = useState(false);
   const retryPreview = useCallback(() => {
+    setRetried(true);
     lostAt.current = 0;
     setError(null);
     setGlLost(null);
     setGlEpoch((n) => n + 1);
   }, []);
+  // Getting the preview back has a limit: after it the person gets a way out instead of a spinner that never ends.
+  useEffect(() => {
+    if (glLost !== 'recovering') {
+      return;
+    }
+    const timer = window.setTimeout(() => setGlLost((g) => (g === 'recovering' ? 'failed' : g)), 10000);
+    return () => window.clearTimeout(timer);
+  }, [glLost, glEpoch]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -392,12 +412,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // a preview that cannot be rebuilt after a loss is not «recovering» any more
+      setGlLost((g) => (g === 'recovering' ? 'failed' : g));
       return;
     }
     playerRef.current = player;
     player.setMuted(mutedRef.current);
     setError(null);
-    setGlLost((g) => (g === 'recovering' ? null : g));
+    // a preview that came back (also after the panel gave up on it) hides the panel
+    setGlLost(null);
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
     player.seek(firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     firstPlayer.current = false;
@@ -572,7 +595,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
   // Subtitles painted on the picture come in the plan like any other text; the HTML line is only the preview of the selectable track.
   const subtitle = film.subtitles?.burn ? null : cueAt(film, time);
-  const openAudio = useCallback((tab: AudioTab, clip: string | null = null) => {
+  const openAudio = useCallback((tab: AudioTab, clip: string | null = null, sounds?: SoundsRequest['kind']) => {
+    if (sounds) {
+      setSoundsRequest((prev) => ({ kind: sounds, n: (prev?.n ?? 0) + 1 }));
+    }
     setAudioTab(tab);
     setAudioClip(clip);
     setAudioOpen(true);
@@ -1110,7 +1136,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       } else if (kind === 'music') {
         void addSongs();
       } else if (kind === 'library') {
-        openAudio('sounds');
+        openAudio('sounds', null, 'music');
       } else if (kind === 'voice') {
         openAudio('voice');
       } else if (kind === 'map') {
@@ -1132,7 +1158,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [addPictureOnTop, addBlur, addParticles, film, selection, currentId, pickAndAdd, addSongs, openAudio, addMap],
   );
 
-  const rename = useCallback((name: string) => session.edit((p: Project) => setName(p, name), { kind: 'none' }), [session]);
+  const rename = useCallback(
+    (name: string) => {
+      const done = renameWithCover(session.current(), name);
+      session.edit(() => done.project, done.cover ? { kind: 'update' } : { kind: 'none' });
+      if (done.cover) {
+        // a plain notice: the cover is re-planned by the server, which would close a notice that goes away on the next change
+        toast(t('editor.toast.coverRenamed'), { duration: 8000, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      }
+    },
+    [session],
+  );
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -1334,28 +1370,36 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     player.play();
   }, [view, plan, version]);
 
-  // Songs that were asked for but did not fit in the film: say so once, when the premiere is over.
+  // Songs that were asked for but did not fit in the film: say so once, when the editor is in view (after the premiere, never over a dialog),
+  // with the way out: every song back and the film made as long as them.
   const noticeShown = useRef(false);
   useEffect(() => {
-    if (!isNewFilm || view !== 'normal' || noticeShown.current) {
+    if (!isNewFilm || view !== 'normal' || openExport || noticeShown.current) {
       return;
     }
     noticeShown.current = true;
     const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
-    const missing = (loaded.request?.songs ?? []).filter((f) => !used.has(f));
-    if (missing.length === 0) {
+    const request = loaded.request;
+    const missing = (request?.songs ?? []).filter((f) => !used.has(f));
+    if (!request || missing.length === 0) {
       return;
     }
-    const scenes = film.tracks.visual.filter((c) => c.kind === 'photo' || c.kind === 'video').length;
+    const lengthen = async (): Promise<void> => {
+      const songs = await fullPlaylist(session.current(), request.songs, request.libraryIds).catch(() => null);
+      if (songs) {
+        session.edit((p) => setSongs(p, songs), { kind: 'update', options: { fitNow: true } });
+      }
+    };
     const say = (titles: string[]): void => {
       const names = f.list(titles.map((title) => `«${title}»`));
-      toast(t('editor.toast.songsLeftOut', { count: missing.length, scenes, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
+      toast(t('editor.toast.songsLeftOut', { count: missing.length, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.lengthen'), onClick: () => void lengthen() } });
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
       .promise.then((r) => say(missing.map((f) => r.songs.find((x) => x.file === f)?.title?.trim() || songTitle(f))))
       .catch(() => say(missing.map((f) => songTitle(f))));
-  }, [isNewFilm, view, film.tracks.audio, film.tracks.visual, loaded.request, duration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNewFilm, view, openExport, film.tracks.audio, loaded.request, duration]);
 
   // What Muninn proposes: one place for all of it (a dot in the header), shown once in the row under the preview.
   const suggestions = useMemo(() => {
@@ -1381,7 +1425,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     // locale: the texts are built here, so a language switch builds them again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session, locale]);
-  const inlineSuggestion = suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null;
+  // With a side panel open the row under the preview is narrow: the offer waits in the header's «Sugerencias».
+  const inlineSuggestion = panelOpen ? null : (suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null);
   // The offer stays in the row under the preview for a while, then it only lives in the header's «Sugerencias».
   const inlineId = view === 'normal' ? (inlineSuggestion?.id ?? null) : null;
   useEffect(() => {
@@ -1428,7 +1473,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const inlineOffer = inlineSuggestion ? (
     <div role="status" data-testid={inlineSuggestion.id === 'map' ? 'map-offer' : 'pano-offer'} className="flex min-w-0 flex-1 items-center gap-2 text-xs [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
       {inlineSuggestion.icon}
-      <span className="truncate" title={mapOffer && inlineSuggestion.id === 'map' ? t('editor.suggest.places', { places: f.list(mapOffer.places) }) : undefined}>
+      <span className="line-clamp-2 leading-tight" title={mapOffer && inlineSuggestion.id === 'map' ? t('editor.suggest.places', { places: f.list(mapOffer.places) }) : undefined}>
         {inlineSuggestion.text}
       </span>
       <Button variant="primary" className="h-7 shrink-0 px-3 text-xs" data-testid={inlineSuggestion.id === 'pano' ? 'pano-offer-join' : undefined} onClick={inlineSuggestion.run}>
@@ -1467,8 +1512,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
         <div className="flex min-w-0 items-center gap-2">
           <Tip label={t('editor.header.home')}>
-            <Button variant="ghost" size="icon" onClick={goHome} aria-label={t('editor.header.home')}>
+            <Button variant="ghost" size={narrow ? 'icon' : 'default'} className={narrow ? undefined : 'px-3'} onClick={goHome} aria-label={t('editor.header.home')}>
               <ArrowLeft />
+              {narrow ? null : t('editor.header.homeShort')}
             </Button>
           </Tip>
           <TitleEditor name={project.name} onRename={rename} />
@@ -1487,18 +1533,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <AddMenu compact={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
+          <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
           <HeaderButton
             label={t('editor.header.photos')}
             tip={excludedCount > 0 ? t('editor.header.photosTipOut', { count: excludedCount }) : t('editor.header.photosTip')}
-            icon={<Search />}
-            narrow={narrow}
-            badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', narrow ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
+            icon={<Images />}
+            narrow={cramped}
+            tight={narrow}
+            badge={excludedCount > 0 ? <span aria-hidden="true" data-testid="excluded-count" className={cn('rounded-full bg-accent text-[11px] font-semibold leading-none text-accent-foreground tabular', cramped ? 'absolute right-1 top-1 size-2.5 text-transparent' : 'px-1.5 py-1')}>{excludedCount}</span> : null}
             onClick={() => setExcludedOpen(true)}
           />
           {suggestions.length > 0 ? (
             <Popover>
-              <Tip label={t('editor.header.suggestions')}>
+              <Tip label={t('editor.header.tipNamed', { name: t('editor.header.suggestionsShort'), tip: t('editor.header.suggestionsTip') })}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" size={narrow ? 'icon' : 'default'} aria-label={t('editor.header.suggestionsCount', { count: suggestions.length })} className="relative">
                     <Sparkles />
@@ -1530,7 +1577,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             label={t('editor.header.sound')}
             tip={t('editor.header.soundTip')}
             icon={<AudioLines />}
-            narrow={narrow}
+            narrow={cramped}
+            tight={narrow}
             pressed={audioOpen}
             onClick={() => {
               if (audioOpen) {
@@ -1544,7 +1592,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             label={t('editor.header.settings')}
             tip={t('editor.header.settingsTip')}
             icon={<SlidersHorizontal />}
-            narrow={narrow}
+            narrow={cramped}
+            tight={narrow}
             pressed={settingsOpen}
             onClick={() => {
               setSettingsOpen((o) => !o);
@@ -1552,12 +1601,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               setAudioOpen(false);
             }}
           />
-          <HeaderButton label={t('covers.open')} tip={t('covers.openTip')} icon={<Frame />} narrow={narrow} pressed={coversOpen} onClick={() => {
+          <HeaderButton label={t('covers.open')} tip={t('editor.header.coversTip')} icon={<Disc3 />} narrow={narrow} pressed={coversOpen} onClick={() => {
               setCoversTemplate(null);
               setCoversOpen(true);
             }} />
-          <QueueButton iconOnly={narrow} />
-          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
+          {/* The queue only matters once something has been sent to it. */}
+          {queue.jobs.length > 0 ? <QueueButton iconOnly={narrow} /> : null}
+          <HeaderButton label={t('editor.header.export')} tip={t('editor.header.exportTip')} shortcut="Ctrl+E" icon={<Download />} narrow={narrow} tight={narrow} variant="primary" onClick={() => onExportOpenChange(true)} />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
       </header>
@@ -1632,23 +1682,31 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </button>
                 ) : null}
                 {error || glLost ? (
-                  <div role="alert" data-testid="preview-problem" className="absolute inset-0 grid place-items-center rounded-2xl bg-black/70 p-8 text-center text-sm">
-                    <div className="max-w-[440px] space-y-3">
-                      {glLost === 'recovering' ? (
-                        <p className="flex items-center justify-center gap-2 text-white">
-                          <Loader2 className="size-4 animate-spin" /> {t('editor.preview.gpuRestarted')}
-                        </p>
-                      ) : (
-                        <>
-                          <p className="text-destructive">
-                            {glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}
-                          </p>
-                          <Button variant="secondary" onClick={retryPreview}>
-                            {t('common.retry')}
+                  <div role="alert" data-testid="preview-problem" className={cn('absolute inset-0 z-30 grid place-items-center bg-black/70 p-6 text-center text-sm', view === 'normal' && 'rounded-2xl')}>
+                    {glLost === 'recovering' ? (
+                      <p className="flex items-center justify-center gap-2 text-white">
+                        <Loader2 className="size-4 animate-spin" /> {t('editor.preview.recovering')}
+                      </p>
+                    ) : (
+                      <div className="w-full max-w-[420px] space-y-4 rounded-xl border border-border bg-surface p-5 text-foreground shadow-xl">
+                        <p className="font-medium">{t('editor.preview.stopped')}</p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <Button variant="primary" onClick={retryPreview}>
+                            {t('editor.preview.tryAgain')}
                           </Button>
-                        </>
-                      )}
-                    </div>
+                          {onReopen ? (
+                            <Button variant="secondary" onClick={onReopen}>
+                              {t('editor.preview.reopen')}
+                            </Button>
+                          ) : null}
+                        </div>
+                        {retried ? <p className="text-xs text-muted-foreground">{t('editor.preview.restartHint')}</p> : null}
+                        <details className="text-left text-xs text-muted-foreground">
+                          <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1 hover:text-foreground">{t('misc.app.viewDetails')}</summary>
+                          <p className="mt-2 max-h-28 overflow-y-auto break-words rounded-lg bg-raised p-2.5 font-mono select-text">{glLost === 'failed' ? t('editor.preview.gpuFailed') : t('editor.preview.cannotShow', { error: error ?? '' })}</p>
+                        </details>
+                      </div>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -1740,7 +1798,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
               <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
-              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} />
+              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
               <MusicLane compact film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
               {hasLayers ? (
                 <>
@@ -1809,7 +1867,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
             {audioOpen ? (
-              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} />
+              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
             ) : (
             <Inspector
               session={session}

@@ -1,17 +1,44 @@
-import { Scaling, TriangleAlert } from 'lucide-react';
+import { Loader2, Scaling, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { clock } from '@/lib/format';
-import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, trimMusicTo, withFit, clearFit, FIT_TOLERANCE } from '@/lib/fitMusic';
+import { useEditBusy } from '@/lib/editBusy';
+import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, songsSeconds, trimMusicTo, wholeSongs, withFit, clearFit, FIT_TOLERANCE } from '@/lib/fitMusic';
+import { rpc } from '@/lib/rpc';
 import { removeClips, setSongs, setTiming } from '@/lib/edit';
 import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
-import type { FitScope } from '@/lib/types';
+import type { FitScope, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+/** Real length of each song file (what the film can play of it), asked of the server when the playlist changes. */
+function useSongLengths(files: string[]): ReadonlyMap<string, number> {
+  const key = files.join('|');
+  const [lengths, setLengths] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    if (!key) {
+      return;
+    }
+    let alive = true;
+    rpc<{ songs: SongInfo[] }>('media.songs', { files: key.split('|') })
+      .promise.then((r) => alive && setLengths(new Map(r.songs.filter((s) => s.duration > 0).map((s) => [s.file, s.duration]))))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return lengths;
+}
+
+/** «25 s» under a minute, «1:05» from there. */
+function shortLength(seconds: number): string {
+  const s = Math.round(seconds);
+  return s < 60 ? `${s} s` : clock(s);
+}
 
 /**
  * «Ajustar a la música»: a button beside the film length that makes the film exactly as long as its music (photos and transitions scale
@@ -22,6 +49,9 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const film = session.project.films[0];
+  const files = film?.tracks.audio.find((a) => a.kind === 'music')?.songs.map((s) => s.file) ?? [];
+  const lengths = useSongLengths(files);
+  const work = useEditBusy(session.saveState);
   if (!film || film.tracks.visual.length === 0 || (film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0) === 0) {
     return null;
   }
@@ -31,10 +61,22 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   const problemKey = `${report.problem}:${Math.round(report.miss)}`;
   const showProblem = report.problem !== 'none' && dismissed !== problemKey;
   const difference = Math.abs(report.miss);
+  // The automatic edit may have cut the songs to the pictures: then «the music» is the whole songs, and the way forward is a film as long as them.
+  const whole = wholeSongs(film, lengths);
+  const wholeSeconds = whole ? songsSeconds(film, whole) : report.musicSeconds;
+  const cut = whole !== null && wholeSeconds - report.musicSeconds > 1;
 
   const fitNow = (): void => {
+    work.start();
     const next = withFit(timing, {});
     session.edit((p) => setTiming(p, next), { kind: 'retime', timing: next, fitNow: true });
+  };
+  /** The songs played to their end and the film fitted to them, in one step (one undo). */
+  const fitWhole = (): void => {
+    if (whole) {
+      work.start();
+      session.edit((p) => setSongs(p, whole), { kind: 'update', options: { fitNow: true } });
+    }
   };
   const setScope = (scope: FitScope): void => {
     const next = withFit(timing, { scope });
@@ -61,7 +103,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="secondary" className={cn('h-8 shrink-0 gap-1.5 px-3 text-xs', report.active && 'text-accent-text')} data-testid="fit-music-button" aria-label={t('editor.fit.button')}>
-          <Scaling />
+          {work.busy ? <Loader2 className="animate-spin" /> : <Scaling />}
           {t('editor.fit.button')}
           {showProblem ? <TriangleAlert className="text-destructive" aria-label={t('editor.fit.hasProblem')} /> : null}
         </Button>
@@ -73,9 +115,15 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
         </div>
 
         <p className="rounded-lg bg-raised/60 p-2.5 text-sm tabular" data-testid="fit-music-status">
-          {t('editor.fit.status', { film: clock(Math.round(report.filmSeconds)), music: clock(Math.round(report.musicSeconds)) })}{' '}
-          <span className={cn('block text-xs', exact ? 'text-muted-foreground' : 'text-destructive')}>
-            {exact ? t('editor.fit.same') : report.miss > 0 ? t('editor.fit.filmLonger', { seconds: Math.round(difference) }) : t('editor.fit.filmShorter', { seconds: Math.round(difference) })}
+          {t('editor.fit.status', { film: clock(Math.round(report.filmSeconds)), music: clock(Math.round(cut ? wholeSeconds : report.musicSeconds)) })}{' '}
+          <span className={cn('block text-xs', exact && !cut ? 'text-muted-foreground' : 'text-destructive')}>
+            {cut
+              ? t('editor.fit.songsCut', { cut: shortLength(wholeSeconds - report.musicSeconds) })
+              : exact
+                ? t('editor.fit.same')
+                : report.miss > 0
+                  ? t('editor.fit.filmLonger', { seconds: Math.round(difference) })
+                  : t('editor.fit.filmShorter', { seconds: Math.round(difference) })}
           </span>
         </p>
 
@@ -104,9 +152,15 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
           <Switch checked={report.active} onCheckedChange={setMode} aria-label={t('editor.fit.keep')} data-testid="fit-music-keep" />
         </label>
 
-        <Button variant="primary" className="w-full" onClick={fitNow} data-testid="fit-music-apply">
-          <Scaling /> {t('editor.fit.apply')}
+        <Button variant="primary" className="w-full" disabled={work.busy || (exact && !cut)} onClick={cut ? fitWhole : fitNow} data-testid="fit-music-apply">
+          {work.busy ? <Loader2 className="animate-spin" /> : <Scaling />} {work.busy ? t('editor.fit.working') : cut ? t('editor.fit.applyWhole', { length: clock(Math.round(wholeSeconds)) }) : t('editor.fit.apply')}
         </Button>
+        {cut && !exact && !work.busy ? (
+          // songs cut on purpose («Recortar la música»): the film can still follow the music as it sounds now
+          <Button variant="ghost" className="-mt-2 h-8 w-full text-xs" onClick={fitNow} data-testid="fit-music-apply-current">
+            {t('editor.fit.applyCurrent', { length: clock(Math.round(report.musicSeconds)) })}
+          </Button>
+        ) : null}
 
         {showProblem ? (
           <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3" role="alert" data-testid="fit-music-problem">

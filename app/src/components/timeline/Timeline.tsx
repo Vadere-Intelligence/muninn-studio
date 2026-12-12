@@ -14,6 +14,7 @@ import { baseName } from '@/lib/format';
 import { mediaInfo } from '@/lib/hooks';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
+import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { fileName, overlayLabel, patchOverlay, startAt, type OverlayItem } from '@/lib/overlay';
 import { companionId } from '@/lib/pair';
 import { fileUrl } from '@/lib/rpc';
@@ -370,6 +371,7 @@ const songLabel = (s: Song): string => (s.title && s.title.trim() ? s.title : ba
 
 const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref) {
   const { t } = useT();
+  const titles = useOriginalTitles();
   const { edit, clock: clockStore, film, plan, thumbnails, fps, duration, playing, selection, clipStarts } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(900);
@@ -1056,12 +1058,12 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                     key={`${i}|${s.file}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={t('timeline.song', { title: songLabel(s) })}
+                    aria-label={t('timeline.song', { title: shownTitle(titles, s.libraryId, songLabel(s)) })}
                     onPointerDown={(e) => songDown(e, i)}
                     className={cn('absolute inset-y-[2px] z-[1] cursor-grab touch-none overflow-hidden rounded-md border border-border px-1.5 text-[10.5px] leading-4 transition-colors hover:border-muted-foreground active:cursor-grabbing', music?.muted && 'opacity-50')}
                     style={{ left: start * pps, width: Math.max(8, (end - start) * pps), background: 'color-mix(in srgb, var(--accent) 10%, transparent)' }}
                   >
-                    <span className="pointer-events-none relative truncate">{songLabel(s)}</span>
+                    <span className="pointer-events-none relative truncate">{shownTitle(titles, s.libraryId, songLabel(s))}</span>
                   </div>
                 ))}
             </div>

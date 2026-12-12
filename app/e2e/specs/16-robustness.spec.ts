@@ -255,10 +255,10 @@ test.describe('robustness', () => {
     await expect(page.getByTestId('preview-problem')).toHaveCount(0, { timeout: 10000 });
     // dropped again straight away: no endless loop, a message with a way to try again
     await lose();
-    await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: 'Volver a intentarlo' })).toBeVisible({ timeout: 10000 });
     await m.shot('fe04-retry', info);
-    await page.getByRole('button', { name: 'Reintentar' }).click();
-    await expect.poll(alive, { message: 'Reintentar brings it back', timeout: 15000 }).toBe(true);
+    await page.getByRole('button', { name: 'Volver a intentarlo' }).click();
+    await expect.poll(alive, { message: 'Volver a intentarlo brings it back', timeout: 15000 }).toBe(true);
     await expect(page.getByTestId('preview-problem')).toHaveCount(0);
     // The context loss is what this test does on purpose: its GL warnings are not problems of the app.
     const kept = m.problems.filter((p) => !/CONTEXT_LOST|context lost/i.test(p));

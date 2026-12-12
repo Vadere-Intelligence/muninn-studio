@@ -10,13 +10,21 @@ const order = (m: ReturnType<typeof j.m>): string[] => m.visualTrack().map((c: a
 test.describe('editor', () => {
   test('rename the film from the header @smoke', async ({}, info) => {
     const m = j.m();
+    const cover = m.project().films[0].intro;
     await m.page.getByRole('button', { name: /Nombre de la película/ }).click();
     await m.page.keyboard.press('Control+a');
     await m.page.keyboard.type('Nuestro viaje de 2026');
     await m.page.keyboard.press('Enter');
+    // one title: the cover (still with Muninn's words) takes the new name too, and says so with «Deshacer»
+    if (cover && cover.enabled !== false) {
+      await expect(m.page.getByText('También ha cambiado la portada.')).toBeVisible({ timeout: 5000 });
+    }
     await m.settle();
     await m.shot('title-renamed', info);
     expect(m.project().name).toBe('Nuestro viaje de 2026');
+    if (cover && cover.enabled !== false) {
+      expect(m.project().films[0].intro.place).toBe('Nuestro viaje de 2026');
+    }
   });
 
   test('select a scene: duration lock, hand framing, why this photo @smoke', async ({}, info) => {
@@ -147,20 +155,20 @@ test.describe('editor', () => {
     await m.shot('transition-picked', info);
   });
 
-  test('opening slide: place and date follow the header title', async ({}, info) => {
+  test('opening slide: title and date follow the header title', async ({}, info) => {
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Portada con el lugar y la fecha' }).click();
+    await page.getByRole('button', { name: 'Portada con el título y la fecha' }).click();
     await page.waitForTimeout(500);
-    await page.getByRole('textbox', { name: 'Lugar' }).fill('Port Louis');
-    await page.getByRole('textbox', { name: 'Fecha' }).fill('Verano de 2026');
+    await page.getByRole('textbox', { name: 'Título', exact: true }).fill('Port Louis');
+    await page.getByRole('textbox', { name: 'Debajo del título' }).fill('Verano de 2026');
     await m.settle();
     await m.shot('intro-edited', info);
     const intro = m.project().films[0].intro;
     expect(intro.place).toBe('Port Louis');
     expect(intro.date).toBe('Verano de 2026');
-    await expect(page.getByRole('button', { name: 'Portada con el lugar y la fecha' })).toContainText('Port Louis');
+    await expect(page.getByRole('button', { name: 'Portada con el título y la fecha' })).toContainText('Port Louis');
   });
 
   test('film settings: pace, transition time, vary @smoke', async ({}, info) => {
@@ -173,7 +181,7 @@ test.describe('editor', () => {
     await m.shot('settings', info);
     const group = page.getByRole('group', { name: 'Tiempo por foto' }).or(page.getByRole('radiogroup', { name: 'Tiempo por foto' }));
     const timing = () => m.project().films[0].timing;
-    await group.getByText('Auto', { exact: true }).click();
+    await group.getByText('Automático', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().photoSeconds, { timeout: 20000 }).toBe('auto');
     await group.getByText('Fijo', { exact: true }).click();
@@ -185,16 +193,16 @@ test.describe('editor', () => {
     await expect.poll(() => timing().photoSeconds, { timeout: 20000 }).toBe(1);
     await m.shot('settings-pace-fixed', info);
     // transition time: Fijo reveals its slider
-    const tgroup = page.getByRole('group', { name: 'Tiempo de transición' }).or(page.getByRole('radiogroup', { name: 'Tiempo de transición' }));
+    const tgroup = page.getByRole('group', { name: 'Duración de las transiciones' }).or(page.getByRole('radiogroup', { name: 'Duración de las transiciones' }));
     await tgroup.getByText('Fijo', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().transitionSeconds, { timeout: 20000 }).not.toBe('auto');
-    const tslider = page.getByRole('slider', { name: 'Tiempo de transición' });
+    const tslider = page.getByRole('slider', { name: 'Duración de las transiciones' });
     await tslider.focus();
     await page.keyboard.press('End');
     await m.settle();
     await m.shot('settings-transition-time', info);
-    await tgroup.getByText('Auto', { exact: true }).click();
+    await tgroup.getByText('Automático', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().transitionSeconds, { timeout: 20000 }).toBe('auto');
     await page.keyboard.press('Escape');

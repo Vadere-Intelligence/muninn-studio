@@ -102,19 +102,21 @@ test('start screen with recent projects keeps «Elige un estilo» at every size 
       expect(box.y + box.height).toBeLessThanOrEqual(h);
       const create = (await m.page.getByRole('button', { name: /Crear película/ }).boundingBox())!;
       expect(create.y + create.height, `${theme} ${w}x${h}: Crear película inside the window`).toBeLessThanOrEqual(h + 1);
-      // tall windows show the posters inline, short ones put them behind «Recientes»
-      if (h >= 960) {
-        await expect(m.page.getByRole('navigation', { name: 'Proyectos recientes' })).toBeVisible();
-      } else {
-        await expect(m.page.getByRole('button', { name: 'Recientes' })).toBeVisible();
-      }
+      // the last film is on the screen at every size, with «Abrir»
+      const last = m.page.getByTestId('continue-card');
+      await expect(last, `${theme} ${w}x${h}: the last film is there`).toBeVisible();
+      await expect(last.getByRole('button', { name: 'Abrir', exact: true })).toBeVisible();
       await m.shot(`start-recents-${theme}-${w}x${h}`, info);
       await assertFits(m, `start ${theme} ${w}x${h}`);
     }
   }
   await m.theme('dark');
   await m.size(1280, 720);
-  await m.page.getByRole('button', { name: 'Recientes' }).click();
+  // the other films are behind «Ver todas» (with one film, its card forgets it directly)
+  const all = m.page.getByTestId('continue-card').getByRole('button', { name: 'Ver todas' });
+  if ((await all.count()) > 0) {
+    await all.click();
+  }
   await expect(m.page.getByRole('button', { name: /Quitar .* de recientes/ }).first()).toBeAttached();
   await m.shot('start-recents-popover', info);
   await m.page.keyboard.press('Escape');

@@ -19,7 +19,7 @@ test.describe('travel map', () => {
   test('the app offers a map for a trip with GPS @smoke', async ({}, info) => {
     const m = j.m();
     // Under the preview for 25 s, then only behind the header's «Sugerencias»: after the slow set-up of this journey it may be there already.
-    await expect(m.page.getByText(/Un mapa del viaje/).or(m.page.getByRole('button', { name: /^Sugerencias/ })).first()).toBeVisible({ timeout: 60000 });
+    await expect(m.page.getByText(/mapa del viaje/).or(m.page.getByRole('button', { name: /^Sugerencias/ })).first()).toBeVisible({ timeout: 60000 });
     await m.shot('map-offer', info);
   });
 
