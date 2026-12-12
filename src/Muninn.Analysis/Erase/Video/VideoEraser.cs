@@ -1339,7 +1339,8 @@ public sealed class VideoEraser
             info.ArgumentList.Add(a);
         }
 
-        return Process.Start(info) ?? throw new InvalidOperationException("Cannot start " + tool);
+        // tracked, so the backend's shutdown ends it too
+        return ChildProcesses.Start(info) ?? throw new InvalidOperationException("Cannot start " + tool);
     }
 
     private static void Kill(Process process)

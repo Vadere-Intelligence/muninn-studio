@@ -282,9 +282,20 @@ public sealed class MiniMaxRunner : IVideoFillRunner, IReleasable
         {
             var process = await EnsureStartedAsync(ct).ConfigureAwait(false);
             var job = System.Text.Json.JsonSerializer.Serialize(new { frames = framesDir, masks = masksDir, @out = outputDir });
-            await process.StandardInput.WriteLineAsync(job.AsMemory(), ct).ConfigureAwait(false);
-            await process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
-            var answer = await process.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
+            string? answer;
+            try
+            {
+                await process.StandardInput.WriteLineAsync(job.AsMemory(), ct).ConfigureAwait(false);
+                await process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+                answer = await process.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The answer to this job would stay in the pipe and be read as the answer to the next one: the process goes (and its graphics memory with it).
+                Kill();
+                throw;
+            }
+
             if (answer is null)
             {
                 Kill();
@@ -337,7 +348,8 @@ public sealed class MiniMaxRunner : IVideoFillRunner, IReleasable
         info.Environment["PYTHONNOUSERSITE"] = "1";
         info.Environment["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True";
         info.Environment["HF_HUB_OFFLINE"] = "1";
-        var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("Cannot start MiniMax-Remover.");
+        // tracked, so the backend's shutdown ends it too
+        var process = Muninn.Core.Processing.ChildProcesses.Start(info) ?? throw new InvalidOperationException("Cannot start MiniMax-Remover.");
         process.ErrorDataReceived += (_, e) =>
         {
             if (e.Data is { Length: > 0 })
@@ -354,7 +366,17 @@ public sealed class MiniMaxRunner : IVideoFillRunner, IReleasable
         };
         process.BeginErrorReadLine();
         _process = process;
-        var ready = await process.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
+        string? ready;
+        try
+        {
+            ready = await process.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Kill();
+            throw;
+        }
+
         if (ready is null || !ready.Contains("ready", StringComparison.Ordinal))
         {
             var oom = (ready ?? string.Empty).Contains("oom", StringComparison.Ordinal);
