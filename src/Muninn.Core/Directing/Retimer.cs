@@ -40,6 +40,21 @@ public static class Retimer
         };
     }
 
+    /// <summary>The sections of a song that starts <paramref name="start"/> seconds into its file, counted from where it is heard (the ones that end before are left out).</summary>
+    internal static SongStructure? ShiftStructure(SongStructure? structure, double start)
+    {
+        if (structure is null || start <= 0.001)
+        {
+            return structure;
+        }
+
+        var sections = structure.Sections
+            .Where(s => s.End > start + 0.01)
+            .Select(s => s with { Start = Math.Round(Math.Max(0, s.Start - start), 4), End = Math.Round(s.End - start, 4) })
+            .ToList();
+        return structure with { Duration = Math.Max(0, structure.Duration - start), Sections = sections };
+    }
+
     /// <summary>
     /// What a fit depends on, as a short text: the timing settings (not the scope, which only says how the next fit is made), the playlist (files, start points, lengths, crossfade),
     /// the lead, the scenes in order, and the lengths nothing but a person or a video edit sets (a hand-set scene, a hard cut, a video, a motion photo that keeps its clip).
@@ -101,11 +116,21 @@ public static class Retimer
         var oldIntro = film.Intro is { Active: true } ? film.Intro : null;
 
         // Distinct songs in their first-play order: a repeated playlist from an earlier fixed-time run collapses to its list.
+        // A song whose start was trimmed (Song.In) is heard from there: its length, beats and sections count from that point, so every cut lands on a beat that is heard
+        // and the playlist never asks for more of the file than there is.
         var files = music.Songs.Select(s => s.File).Distinct(StringComparer.Ordinal).ToList();
         var songs = files.Select(f =>
         {
             var input = songFor(f);
-            return (Song: input, Analysis: input.Beats ?? BeatAnalysis.Fallback(f, input.Duration));
+            var analysis = input.Beats ?? BeatAnalysis.Fallback(f, input.Duration);
+            var start = music.Songs.First(s => s.File == f).In;
+            if (start <= 0.001)
+            {
+                return (Song: input, Analysis: analysis);
+            }
+
+            var shifted = ShiftBeats(analysis, start);
+            return (Song: input with { Duration = Math.Max(0, input.Duration - start), Beats = shifted, Structure = ShiftStructure(input.Structure, start) }, Analysis: shifted);
         }).ToList();
 
         var items = new List<CutItem>();
@@ -152,7 +177,7 @@ public static class Retimer
                 var s = music.Songs[k];
                 var source = Math.Max(0, files.IndexOf(s.File));
                 var input = songs[source].Song;
-                var used = s.Duration > 0.01 ? s.Duration : Math.Max(0, input.Duration - s.In);
+                var used = s.Duration > 0.01 ? s.Duration : input.Duration;
                 var last = k == music.Songs.Count - 1;
                 entries.Add(new PlaylistEntry(k, source, input, songs[source].Analysis, at, used, used - (last ? 0 : crossfade)));
                 at += used - crossfade;
@@ -186,7 +211,7 @@ public static class Retimer
                 // whole trailing songs go first and the last one is trimmed on a downbeat (instead of stretching every photo). Music is never added back.
                 var sources = music.Songs.Select(s => Math.Max(0, files.IndexOf(s.File))).ToList();
                 var inputs = music.Songs.Select((s, k) => songs[sources[k]].Song with { Duration = s.Duration }).ToList();
-                var analyses = sources.Select((i, k) => ShiftBeats(songs[i].Analysis, music.Songs[k].In)).ToList();
+                var analyses = sources.Select(i => songs[i].Analysis).ToList();
                 var used = music.Songs.Select(s => s.Duration).ToArray();
                 crossfade = inputs.Count > 1 ? music.Crossfade : 0;
                 // The pictures at the style's pace, scene by scene as the director counts them (a diptych is worth PairLayout.TimeFactor photos, a panorama its factor).
@@ -199,7 +224,7 @@ public static class Retimer
                     // The pictures need clearly more music than the film has (scenes were added back, a diptych was split): the last song plays further again,
                     // up to the whole of it, and ends on the downbeat nearest to where the pictures end. The same margin as the trim keeps a re-fit stable.
                     var last = inputs.Count - 1;
-                    var whole = songs[sources[last]].Song.Duration - music.Songs[last].In;
+                    var whole = songs[sources[last]].Song.Duration;
                     if (whole > used[last] + 0.01)
                     {
                         var longer = inputs.Select((input, k) => k == last ? input with { Duration = whole } : input).ToList();

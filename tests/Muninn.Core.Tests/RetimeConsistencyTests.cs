@@ -118,6 +118,44 @@ public class RetimeConsistencyTests
         Assert.True(Length(retimed) > 360, $"film {Length(retimed):0.0} s");
     }
 
+    private static Project WithSongStart(Project project, double start)
+    {
+        return project with
+        {
+            Films = project.Films.Select(f => f with
+            {
+                Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = t.Songs.Select(s => s with { In = start }).ToList() } : t).ToList() },
+            }).ToList(),
+        };
+    }
+
+    [Fact]
+    public void ASongWithATrimmedStartIsCutOnTheBeatsThatAreHeard()
+    {
+        // The beat grid of the file was used as if the song started at its beginning: with the start half a beat in, every cut fell between two beats.
+        var song = DirectorEdgeCaseTests.Song(200, 120, "trimmed");
+        var project = WithSongStart(Director.Generate(DirectorEdgeCaseTests.Photos(30), new[] { song }, Options()), 0.25);
+
+        var film = Retimer.Retime(project, _ => song).Films[0];
+
+        var cuts = DirectorEdgeCaseTests.Slots(film).Select(s => s.End).SkipLast(1).ToList();
+        var onBeat = cuts.Count(c => Math.Abs(Math.IEEERemainder(c + 0.25, 0.5)) < 0.01);
+        Assert.True(onBeat >= 0.9 * cuts.Count, $"{onBeat} of {cuts.Count} cuts on a heard beat");
+    }
+
+    [Fact]
+    public void AFixedTimePlaylistNeverRunsPastTheEndOfASongWithATrimmedStart()
+    {
+        var song = DirectorEdgeCaseTests.Song(200, 120, "trimmed");
+        var project = WithSongStart(Director.Generate(DirectorEdgeCaseTests.Photos(30), new[] { song }, Options()), 30.25);
+
+        var retimed = Retimer.Retime(project, _ => song, new Timing { PhotoSeconds = TimeSetting.Parse("8") });
+
+        var songs = retimed.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs;
+        Assert.True(songs.Count >= 2, $"{songs.Count} songs");
+        Assert.All(songs, s => Assert.True(s.In + s.Duration <= song.Duration + 0.01, $"in {s.In} + {s.Duration} > {song.Duration}"));
+    }
+
     [Fact]
     public void TheCutterNeverSqueezesALockedItem()
     {
