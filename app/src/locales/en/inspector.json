@@ -33,6 +33,7 @@
   "inspector.clip.remove": "Remove",
   "inspector.clip.volume": "Video volume",
   "inspector.clip.volumeHint": "This scene's sound against the music.",
+  "inspector.clip.mutedNoSpeech": "Muninn muted it because nobody is talking.",
   "inspector.clip.music": "Music in this scene",
   "inspector.clip.musicHint": "How loud the music plays while this video is on screen.",
   "inspector.clip.musicFilm": "As in the film",

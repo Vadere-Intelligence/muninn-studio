@@ -33,6 +33,7 @@
   "inspector.clip.remove": "Quitar",
   "inspector.clip.volume": "Volumen del vídeo",
   "inspector.clip.volumeHint": "El sonido de esta escena frente a la música.",
+  "inspector.clip.mutedNoSpeech": "Muninn lo ha dejado en silencio porque no hay nadie hablando.",
   "inspector.clip.music": "Música en esta escena",
   "inspector.clip.musicHint": "Cuánto suena la música mientras se ve este vídeo.",
   "inspector.clip.musicFilm": "Como en la película",

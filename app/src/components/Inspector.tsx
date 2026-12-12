@@ -224,14 +224,11 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         )}
         {info && info.duration > MIN_BEST_MOMENTS_SOURCE && !isFrozen(first) ? <BestMoments key={first.id} session={session} clip={first} film={film} sourceDuration={info.duration} /> : null}
       </Section>
-      <VideoTools
-        session={session}
-        clip={first}
-        visible={visible}
-        sourceDuration={info?.duration ?? 0}
-        playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
-      />
-      <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
+      {/* «I can't hear my video» is the commonest question about a video scene: its sound comes right after what is shown of it */}
+      {first.hasAudio && !isFrozen(first) ? (
+        <VolumeRow key={first.id} value={first.volume ?? 1} mutedByMuninn={(first.why ?? []).some((w) => /no speech/i.test(w))} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} />
+      ) : null}
+      <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
       <Section title={t('inspector.clip.framing')} hint={t('inspector.clip.videoFramingHint')}>
         <Segmented
           label={t('inspector.clip.videoFramingLabel')}
@@ -245,10 +242,15 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
-      <MusicRow key={`music-${first.id}`} own={first.musicUnderVideo ?? null} film={film} value={sceneMusicLevel(film, first)} onChange={(v) => edit((p) => setSceneMusicLevel(p, first.id, v), { kind: 'none' })} />
-      {first.hasAudio && !isFrozen(first) ? <VolumeRow key={first.id} value={first.volume ?? 1} onCommit={(v) => edit((p) => mapClip(p, first.id, (c) => ({ ...c, volume: v })), { kind: 'update' })} /> : null}
+      <VideoTools
+        session={session}
+        clip={first}
+        visible={visible}
+        sourceDuration={info?.duration ?? 0}
+        playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)}
+      />
       <SoundSeparationSection key={`separate-${first.id}`} session={session} clip={first} />
-      <Depth3dSection key={`depth3d-${first.id}`} session={session} clip={first} />
+      <FaceBlurSection session={session} clip={first} visible={visible} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} />
     </>
   ) : (
     <>
@@ -326,7 +328,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
 }
 
 /** Volume of one video scene: a slider (the old on/off switch could only mute). */
-function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) => void }): React.JSX.Element {
+function VolumeRow({ value, mutedByMuninn = false, onCommit }: { value: number; mutedByMuninn?: boolean; onCommit: (v: number) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? value;
@@ -337,6 +339,7 @@ function VolumeRow({ value, onCommit }: { value: number; onCommit: (v: number) =
         <Slider aria-label={t('inspector.clip.volume')} min={0} max={1} step={0.05} value={[shown]} onValueChange={([v]) => setDraft(v ?? null)} onValueCommit={([v]) => { setDraft(null); if (v !== undefined) { onCommit(v); } }} />
         <span className="w-10 shrink-0 text-right text-sm tabular">{f.percent(shown)}</span>
       </div>
+      {mutedByMuninn && shown === 0 ? <p className="text-xs text-muted-foreground" data-testid="video-muted-why">{t('inspector.clip.mutedNoSpeech')}</p> : null}
     </Section>
   );
 }
