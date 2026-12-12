@@ -1,4 +1,4 @@
-import { CheckCircle2, Disc3, ListPlus, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Circle, Disc3, FolderOpen, ListPlus, Loader2, Printer, RefreshCw, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -6,13 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
 import { PowerOption } from '@/components/PowerOption';
-import { gigabytes, mediaProblem, type Drive } from '@/lib/burn';
+import { gigabytes, mediaProblem, type DiscImageKind, type Drive } from '@/lib/burn';
 import { timeText } from '@/lib/estimate';
 import { burnInput } from '@/lib/exportEstimate';
 import { t, useT } from '@/lib/i18n';
 import { useJobs } from '@/lib/jobs';
-import { elapsedText, PanelShell, remainingText } from '@/components/ExportShell';
-import { baseName, clock } from '@/lib/format';
+import { durationWords, PanelShell, RunningPanel, sizeLabel } from '@/components/ExportShell';
+import { baseName } from '@/lib/format';
 import { friendlyError } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
@@ -33,8 +33,11 @@ function gb(bytes: number): string {
   return gigabytes(bytes);
 }
 
-/** Burns the ISO that was just made onto a Blu-ray, with a media check, a speed choice, progress and a read-back check. */
-export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onClose: () => void; onBack: () => void; setBusy: (b: boolean) => void }): React.JSX.Element {
+/**
+ * Burns the disc copy that was just made (or one made earlier) onto a blank disc of the right kind, with a media check, a speed choice,
+ * progress and a read-back check. At the end it offers another copy and the cover.
+ */
+export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone, onCovers }: { iso: string; /** Which blank disc the copy needs. */ kind: DiscImageKind; /** The disc format as the server names it (`bd`, `uhd`, `dvd`, `avchd`); without it the server reads it from the copy. */ format?: string; onClose: () => void; onBack: () => void; setBusy: (b: boolean) => void; /** Told when the burn ends well (whether it was a simulation) and, with null, when another copy is started. */ onDone?: (result: { dryRun: boolean } | null) => void; /** Opens the covers on top of this screen. */ onCovers?: () => void }): React.JSX.Element {
   const { t, f } = useT();
   const jobs = useJobs();
   const [devices, setDevices] = useState<Devices | null>(null);
@@ -45,14 +48,6 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (phase.name !== 'running') {
-      return;
-    }
-    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [phase.name]);
 
   const refresh = useCallback(() => {
     rpc<Devices>('burn.devices', {})
@@ -74,7 +69,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
   }, [iso]);
 
   const drive = devices?.drives.find((d) => d.path === selected);
-  const problem = mediaProblem(drive, isoBytes);
+  const problem = mediaProblem(drive, isoBytes, kind);
   const mediaText = (m: Drive['media']): string => {
     if (!m) {
       return t('export.burn.media.empty');
@@ -92,7 +87,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
     if (!drive || !isoBytes) {
       return;
     }
-    jobs.enqueue({ kind: 'burn', title: t('export.burn.jobTitle'), detail: `${baseName(iso)} · ${drive.name}`, method: 'burn.start', params: { iso, device: drive.path, speed: Number(speed), verify: true }, allow: [], input: burnInput(isoBytes, Number(speed)) });
+    jobs.enqueue({ kind: 'burn', title: t('export.burn.jobTitle'), detail: `${baseName(iso)} · ${drive.name}`, method: 'burn.start', params: { iso, device: drive.path, speed: Number(speed), verify: true, format }, allow: [], input: burnInput(isoBytes, Number(speed)) });
     toast.success(t('export.burn.addedToQueue'), { action: { label: t('export.burn.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
@@ -107,7 +102,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
     }
     const started = Date.now();
     setPhase({ name: 'running', stage: 'burning', fraction: 0, started });
-    const handle = rpc<{ verified: boolean; dryRun: boolean; seconds: number }>('burn.start', { iso, device: drive.path, speed: Number(speed), verify: true }, (p: ProgressEvent) => {
+    const handle = rpc<{ verified: boolean; dryRun: boolean; seconds: number }>('burn.start', { iso, device: drive.path, speed: Number(speed), verify: true, format }, (p: ProgressEvent) => {
       if (p.stage === 'burning' || p.stage === 'verifying') {
         setPhase({ name: 'running', stage: p.stage, fraction: p.total > 0 ? p.done / p.total : 0, started });
       }
@@ -120,6 +115,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
         jobs.record(burnInput(isoBytes, Number(speed)), took);
       }
       setPhase({ name: 'done', seconds: took, verified: r.verified, dryRun: r.dryRun });
+      onDone?.({ dryRun: r.dryRun });
       toast.success(r.dryRun ? t('export.burn.dryRunDone') : t('export.burn.burned'));
       jobs.afterDirect(true);
     } catch (e) {
@@ -135,35 +131,19 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
   if (phase.name === 'running') {
     const burning = phase.stage === 'burning';
     const fraction = burning ? 0.7 * phase.fraction : 0.7 + 0.3 * phase.fraction;
-    const elapsed = (Date.now() - phase.started) / 1000;
-    const left = remainingText(elapsed, fraction);
     return (
-      <PanelShell
-        footer={
-          <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            {t('common.cancel')}
-          </Button>
-        }
-      >
-        <div className="space-y-5">
-          <ol className="space-y-2" aria-live="polite">
-            <li className={cn('flex items-center gap-3 text-sm', burning ? 'font-medium' : 'text-muted-foreground')}>
-              {burning ? <span className="breathe size-4 rounded-full border-2 border-accent" /> : <CheckCircle2 className="size-4 text-accent-text" />}
-              {t('export.burn.stageBurning')}
-              {burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(phase.fraction)}</span> : null}
-            </li>
-            <li className={cn('flex items-center gap-3 text-sm', burning ? 'text-muted-foreground/60' : 'font-medium')}>
-              {burning ? <span className="size-4 rounded-full border-2 border-border" /> : <span className="breathe size-4 rounded-full border-2 border-accent" />}
-              {t('export.burn.stageVerifying')}
-              {!burning ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(phase.fraction)}</span> : null}
-            </li>
-          </ol>
-          <Progress value={fraction} label={t('export.burn.progressLabel')} />
-          <p className="text-xs text-muted-foreground tabular">
-            {t('export.burn.runningNote', { status: `${left ? `${left} ` : ''}${elapsedText(elapsed)}` })}
-          </p>
-        </div>
-      </PanelShell>
+      <RunningPanel title={burning ? t('export.burn.stageBurning') : t('export.burn.stageVerifying')} fraction={fraction} started={phase.started} note={t('export.burn.runningNote')} onCancel={() => call.current?.cancel()} what="burn">
+        <ol className="space-y-2">
+          <li className={cn('flex items-center gap-3 text-sm', burning ? 'font-medium' : 'text-muted-foreground')}>
+            {burning ? <span className="breathe size-4 rounded-full border-2 border-accent" /> : <CheckCircle2 className="size-4 text-accent-text" />}
+            {t('export.burn.stageBurning')}
+          </li>
+          <li className={cn('flex items-center gap-3 text-sm', burning ? 'text-muted-foreground' : 'font-medium')}>
+            {burning ? <Circle className="size-4 text-muted-foreground" aria-hidden /> : <span className="breathe size-4 rounded-full border-2 border-accent" />}
+            {t('export.burn.stageVerifying')}
+          </li>
+        </ol>
+      </RunningPanel>
     );
   }
 
@@ -171,18 +151,34 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
     return (
       <PanelShell
         footer={
-          <Button variant="primary" onClick={onClose}>
-            {t('common.close')}
-          </Button>
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {t('common.close')}
+            </Button>
+            {onCovers ? (
+              <Button variant="secondary" onClick={onCovers}>
+                <Printer /> {t('export.burn.makeCover')}
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              onClick={() => {
+                setPhase({ name: 'config' });
+                onDone?.(null);
+              }}
+            >
+              <Disc3 /> {t('export.burn.anotherCopy')}
+            </Button>
+          </>
         }
       >
         <div className="space-y-6">
-          <h3 className="font-display text-xl font-semibold tracking-tight">{phase.dryRun ? t('export.burn.doneTitleDryRun') : t('export.burn.doneTitle')}</h3>
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-accent-text" />
-            <div className="text-sm">
-              <p>{phase.dryRun ? t('export.burn.doneDryRun') : phase.verified ? t('export.burn.doneVerified') : t('export.burn.doneUnverified')}</p>
-              <p className="text-muted-foreground">{t('export.burn.tookTime', { time: clock(phase.seconds) })}</p>
+            <div className="space-y-1 text-sm">
+              {phase.dryRun ? <p>{t('export.burn.doneDryRun')}</p> : <p>{t('export.burn.doneTryIt')}</p>}
+              {!phase.dryRun ? <p className="text-muted-foreground">{phase.verified ? t('export.burn.doneVerified') : t('export.burn.doneUnverified')}</p> : null}
+              <p className="text-muted-foreground">{t('export.burn.tookTime', { time: durationWords(phase.seconds) })}</p>
             </div>
           </div>
         </div>
@@ -226,7 +222,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       }
     >
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">{t('export.burn.insertDisc')}</p>
+      <p className="text-sm text-muted-foreground">{kind === 'bluray' ? t('export.burn.insertDisc') : kind === 'dvd' ? t('export.burn.insertDiscDvd') : t('export.burn.insertDiscAny')}</p>
 
       {failed ? <p className="text-sm text-destructive">{t('export.burn.drivesFailed', { message: failed })}</p> : null}
       {devices === null && !failed ? (
@@ -236,19 +232,28 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
       ) : null}
 
       {noTool ? (
-        <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+        <div className="space-y-3 rounded-lg border border-border p-3 text-sm" data-testid="burn-tool-missing">
           <p className="flex items-center gap-2 font-medium">
             <TriangleAlert className="size-4 text-accent-text" /> {t('export.burn.toolMissing')}
           </p>
           <p className="text-muted-foreground">{t('export.burn.toolMissingHint')}</p>
-          <code className="block select-text rounded-md bg-raised px-3 py-2 font-mono text-xs">{devices?.installHint}</code>
+          <Button variant="secondary" onClick={() => window.muninn.showInFolder(iso)}>
+            <FolderOpen /> {t('export.finished.openFolder')}
+          </Button>
+          {devices?.installHint ? (
+            <details className="text-xs text-muted-foreground">
+              <summary className="flex h-8 cursor-pointer items-center">{t('export.burn.howToInstall')}</summary>
+              <p className="mb-2">{t('export.burn.howToInstallHint')}</p>
+              <code className="block select-text rounded-md bg-raised px-3 py-2 font-mono text-xs text-foreground">{devices.installHint}</code>
+            </details>
+          ) : null}
         </div>
       ) : null}
 
       {devices && devices.drives.length === 0 ? (
         <div className="rounded-lg border border-border p-3 text-sm">
           <p className="font-medium">{t('export.burn.noDrives')}</p>
-          <p className="text-muted-foreground">{t('export.burn.noDrivesHint')}</p>
+          <p className="text-muted-foreground">{kind === 'dvd' ? t('export.burn.noDrivesHintDvd') : t('export.burn.noDrivesHint')}</p>
         </div>
       ) : null}
 
@@ -283,7 +288,7 @@ export function BurnPanel({ iso, onClose, onBack, setBusy }: { iso: string; onCl
             <p>{problem}</p>
           ) : (
             <p>
-              {t('export.burn.imageFits', { size: isoBytes ? gb(isoBytes) : '…' })}
+              {t('export.burn.imageFits', { size: isoBytes ? sizeLabel(isoBytes) : '…' })}
               {burnTime ? <span className="text-muted-foreground" data-testid="burn-time"> {burnTime}.</span> : null}
             </p>
           )}
