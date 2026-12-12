@@ -58,6 +58,12 @@ public sealed record PlateOptions
 
     /// <summary>Most memory the aligned samples of one frame may take, in bytes.</summary>
     public long MemoryBudget { get; init; } = 600_000_000;
+
+    /// <summary>
+    /// Most memory the caches of decoded frames and masks may hold together, in bytes: the number of cached frames follows the size of the video
+    /// (about 36 frames of 4K, the full 128 of 1080p) instead of being fixed, so a 4K clip does not need gigabytes.
+    /// </summary>
+    public long CacheBudget { get; init; } = 1_500_000_000;
 }
 
 /// <summary>The pure pieces of the clean plate, kept apart so they can be tested on their own.</summary>
@@ -266,7 +272,7 @@ public sealed class CleanPlate
         var data = _frames.Read(i);
         lock (_gate)
         {
-            Trim(_frameCache, i);
+            Trim(_frameCache, i, 128, (long)_w * _h * 3, 0.6);
             _frameCache[i] = data;
         }
 
@@ -294,7 +300,7 @@ public sealed class CleanPlate
         var data = _mask(i);
         lock (_gate)
         {
-            Trim(_maskCache, i);
+            Trim(_maskCache, i, 128, (long)_w * _h, 0.2);
             _maskCache[i] = data;
         }
 
@@ -330,16 +336,16 @@ public sealed class CleanPlate
 
         lock (_gate)
         {
-            Trim(_sampleCache, i, 260);
+            Trim(_sampleCache, i, 260, (long)_w * _h, 0.2);
             _sampleCache[i] = data;
         }
 
         return data;
     }
 
-    private void Trim(Dictionary<int, byte[]> cache, int keep, int cap = 128)
+    private void Trim(Dictionary<int, byte[]> cache, int keep, int cap, long entryBytes, double share)
     {
-        var limit = Math.Min((2 * _options.Window) + 4, cap);
+        var limit = CacheLimit(_options.Window, cap, _options.CacheBudget, share, entryBytes);
         if (cache.Count <= limit)
         {
             return;
@@ -349,6 +355,13 @@ public sealed class CleanPlate
         {
             cache.Remove(k);
         }
+    }
+
+    /// <summary>How many entries of <paramref name="entryBytes"/> a cache may keep: the window and the fixed cap, and its <paramref name="share"/> of the byte budget (never fewer than 4).</summary>
+    internal static int CacheLimit(int window, int cap, long budget, double share, long entryBytes)
+    {
+        var byBytes = (long)(budget * share / Math.Max(1, entryBytes));
+        return (int)Math.Min(Math.Min((2L * window) + 4, cap), Math.Max(4, byBytes));
     }
 
     /// <summary>The plate of the whole range in reference coordinates (frame 0's), built once: the rebuilt colour, how well it is supported and its status.</summary>
