@@ -6,6 +6,13 @@ using Xunit;
 namespace Muninn.Core.Tests;
 
 /// <summary>Paths with colons, apostrophes and filtergraph characters survive an ffmpeg filter argument (BE-B03).</summary>
+/// <summary>Tests that swap <see cref="Muninn.Core.Pipeline.AudioFx.RnnoiseModel"/> (a process-wide setting) or depend on it run one at a time.</summary>
+[CollectionDefinition("RnnoiseModel", DisableParallelization = true)]
+public sealed class RnnoiseModelCollection
+{
+}
+
+[Collection("RnnoiseModel")]
 public class FilterEscapingTests
 {
     /// <summary>

@@ -6,6 +6,7 @@ using Xunit;
 namespace Muninn.Core.Tests;
 
 /// <summary>«Limpiar un archivo»: the filter chains, the output names and a real clean of a short noisy sound.</summary>
+[Collection("RnnoiseModel")]
 public class MediaCleanerTests
 {
     [Fact]
