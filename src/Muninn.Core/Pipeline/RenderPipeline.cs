@@ -132,7 +132,7 @@ public static class RenderPipeline
         var results = new List<RenderResult>();
         foreach (var film in films)
         {
-            var output = films.Count == 1 ? options.OutputPath : SuffixPath(options.OutputPath, film.Id);
+            var output = films.Count == 1 ? options.OutputPath : SuffixPath(options.OutputPath, OutputFiles.SafeName(film.Id));
             results.Add(await RenderFilmAsync(project, film, options with { OutputPath = output }, log, cancellationToken).ConfigureAwait(false));
         }
 
@@ -259,7 +259,7 @@ public static class RenderPipeline
         var depth3d = await Depth3dPolicy.BakeAsync(film, cacheDir, log, ct).ConfigureAwait(false);
         ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
         var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
-        var planPath = System.IO.Path.Combine(workDir, $"{film.Id}.plan.json");
+        var planPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));
 
         var renderer = RendererLocator.Find();
@@ -283,8 +283,8 @@ public static class RenderPipeline
         }
 
         // 2. GPU render (video only) and audio mix in parallel.
-        var videoPath = System.IO.Path.Combine(workDir, $"{film.Id}.video.mp4");
-        var audioPath = System.IO.Path.Combine(workDir, $"{film.Id}.audio.wav");
+        var videoPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.video.mp4");
+        var audioPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.audio.wav");
         // "auto" (or a back end this machine cannot use) is resolved here, so the renderer only ever gets one that works.
         var hardware = options.Hardware is null ? null : HardwareEncoders.Resolve(options.Hardware, options.Codec);
         if (options.Hardware is not null and not "auto" && hardware is null)
@@ -319,7 +319,7 @@ public static class RenderPipeline
             ct).ConfigureAwait(false);
 
         // 3. mux with chapters.
-        var metaPath = System.IO.Path.Combine(workDir, $"{film.Id}.ffmetadata");
+        var metaPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.ffmetadata");
         File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
         var subtitles = await SubtitleOutput.PrepareAsync(film, plan, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
 
@@ -327,7 +327,7 @@ public static class RenderPipeline
         var partPath = PartPath(outputFull);
         try
         {
-            var passLog = System.IO.Path.Combine(workDir, $"{film.Id}.pass");
+            var passLog = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.pass");
             if (options.Share is { TwoPass: true } twoPass)
             {
                 // Pass 1 of 2: only the statistics, nothing is written. Pass 2 is the mux below.
@@ -354,7 +354,7 @@ public static class RenderPipeline
         subtitles.Cleanup();
 
         // 4. chapters.json for the Blu-ray step (next to the video, or in the work folder when only the film should land in the person's folder).
-        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{film.Id}.chapters.json");
+        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.chapters.json");
         File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
         log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
 

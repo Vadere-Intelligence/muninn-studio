@@ -21,6 +21,21 @@ public sealed class OutputKeptException : IOException
 /// <summary>Atomic outputs: write under a temporary name in the target's folder, then replace the target in one rename.</summary>
 public static class OutputFiles
 {
+    /// <summary>
+    /// An id from a project (film, clip) made safe for a file name: kept as it is when it is only letters, digits, <c>-</c> and <c>_</c>
+    /// (up to 64), otherwise replaced by a short hash. A project received from someone else must never pick the folder a file lands in.
+    /// </summary>
+    public static string SafeName(string? id)
+    {
+        var text = id ?? string.Empty;
+        if (text.Length is > 0 and <= 64 && text.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_'))
+        {
+            return text;
+        }
+
+        return "id-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
+    }
+
     /// <summary>A unique temporary name beside <paramref name="target"/> that keeps its extension (<c>film.1a2b3c4d.part.mp4</c>).</summary>
     public static string PartPath(string target)
     {

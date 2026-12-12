@@ -52,7 +52,7 @@ public sealed class SubtitleOutput
             return result;
         }
 
-        var srt = Path.Combine(workDir, $"{film.Id}.srt");
+        var srt = Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.srt");
         var text = SubtitleWriter.ToSrt(subs.Cues);
         await File.WriteAllTextAsync(srt, text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         result._temporary.Add(srt);
