@@ -24,7 +24,28 @@ public sealed record VideoEraseStatusParams(Clip Clip);
 public sealed partial class AppMethods
 {
     private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
-    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner()));
+    private static readonly object VideoEraserLock = new();
+    private static VideoEraser? _videoEraser;
+    private static string? _videoEraserParts;
+
+    /// <summary>
+    /// The video eraser with the runners of the pack as it is installed now: installing the pack (or its MiniMax or scene parts) after a first
+    /// <c>videoErase.*</c> call takes effect at once instead of after a restart.
+    /// </summary>
+    internal static VideoEraser VideoEraserNow()
+    {
+        lock (VideoEraserLock)
+        {
+            var parts = $"{VideoErasePack.Installed}|{VideoErasePack.MiniMaxInstalled}|{ScenePrepRunner.Available}|{Environment.GetEnvironmentVariable("MUNINN_VIDEOERASE_ENGINE")}";
+            if (_videoEraser is null || parts != _videoEraserParts)
+            {
+                _videoEraser = new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner());
+                _videoEraserParts = parts;
+            }
+
+            return _videoEraser;
+        }
+    }
 
     private void RegisterVideoErase(RpcDispatcher rpc)
     {
@@ -181,7 +202,7 @@ public sealed partial class AppMethods
         {
             // A new follow replaces the previous one: its frames are no use any more (nothing else runs while the gate is held).
             VideoEraser.SweepOrphans(_cacheDir, VideoEraseResult.Key(p.Source, ops));
-            masks = await Task.Run(() => VideoEraserInstance.Value.TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            masks = await Task.Run(() => VideoEraserNow().TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
         }
         finally
         {
@@ -242,7 +263,7 @@ public sealed partial class AppMethods
         await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
         try
         {
-            var outcome = await Task.Run(() => VideoEraserInstance.Value.RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            var outcome = await Task.Run(() => VideoEraserNow().RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
             var flagged = outcome.QualityFlagged ?? Array.Empty<int>();
             var range = VideoEraseResult.Range(ops)!.Value;
             var fps = flagged.Count > 0 ? (await VideoEraser.ProbeAsync(p.Source, ctx.Cancellation).ConfigureAwait(false)).Fps : 25;
