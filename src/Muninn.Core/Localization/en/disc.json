@@ -65,7 +65,7 @@
   "disc.menu.previous": "Previous",
   "disc.menu.summary_one": "{count} film · {total}",
   "disc.menu.summary_other": "{count} films · {total}",
-  "disc.subtitles.notOnDisc": "The subtitles of \"{film}\" are set as a selectable track, which a disc made by Muninn can't carry yet, so the disc has none. To have them on the disc, set them to \"In the picture\".",
+  "disc.subtitles.notOnDisc": "The subtitles of “{film}” are a track you switch on while watching, which a disc made by Muninn can’t carry, so the disc will have none. To have them, tick “Put the subtitles in the picture” when you make the disc: they’ll always be shown.",
   "disc.target.isFile": "\"{target}\" is a file, not a folder.",
   "disc.target.isRoot": "The root of the drive can't be used as the destination folder.",
   "disc.target.notEmpty": "The folder \"{target}\" already has files that aren't from a Blu-ray disc. Choose an empty or a new folder.",

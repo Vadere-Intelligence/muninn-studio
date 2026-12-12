@@ -39,10 +39,11 @@ public static class DiscCommand
         var dvdSystem = new Option<string?>("--dvd-system") { Description = "dvd: pal | ntsc | auto (default: PAL for 25/50 fps, NTSC otherwise)." };
         var previewMenus = new Option<string?>("--preview-menus") { Description = "Do not build a disc: paint the menu pages of the chosen template (or 'all') as PNGs in this folder and exit." };
         var font = new Option<string?>("--font") { Description = "TrueType font for the menus (default Noto Sans)." };
+        var burnSubtitles = new Option<bool>("--burn-subtitles") { Description = "Paint the films' selectable subtitles on the picture (a disc cannot carry them as a track; without this they are left out, with a warning)." };
 
         var cmd = new Command("disc", "Build a Blu-ray ISO (1080 H.264 or, with --format uhd, 2160p HEVC; AC-3, HDMV menus with chapters and audio selection) from one or more projects.");
         cmd.Arguments.Add(projects);
-        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font, template, dvdSystem, animated, menuMusic, menuTitle, background, clip, previewMenus })
+        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font, template, dvdSystem, animated, menuMusic, menuTitle, background, clip, previewMenus, burnSubtitles })
         {
             cmd.Options.Add(o);
         }
@@ -112,6 +113,7 @@ public static class DiscCommand
                 Font = parse.GetValue(font),
                 Menu = menu,
                 DvdSystem = parse.GetValue(dvdSystem),
+                BurnSubtitles = parse.GetValue(burnSubtitles),
             };
 
             var result = await DiscBuilder.BuildAsync(sources, options, Console.WriteLine, ct).ConfigureAwait(false);

@@ -10,13 +10,15 @@ namespace Muninn.Server;
 /// <summary>A film of a disc: the project sent by the app, or a project file on disk. Every film of the project goes on the disc.</summary>
 public sealed record DiscFilmRef(Project? Project = null, string? Path = null);
 
-public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd", string? Media = null);
+/// <param name="BurnSubtitles">Paint the films' selectable subtitles on the picture (a disc made by Muninn cannot carry a subtitle track). See <see cref="DiscOptions.BurnSubtitles"/>.</param>
+public sealed record DiscEstimateParams(List<DiscFilmRef> Films, string Format = "bd", string? Media = null, bool BurnSubtitles = false);
 
 public sealed record MenuPreviewParams(List<DiscFilmRef> Films, string? Title = null, MenuCustomization? Menu = null);
 
 public sealed record ArtworkParams(Project Project, string OutDir, string What = "both", string Template = "cine", string? Title = null, string? Subtitle = null, string Case = "bd", bool Bleed = false, bool Preview = false);
 
-public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null, MenuCustomization? Menu = null, string? DvdSystem = null);
+/// <param name="BurnSubtitles">As in <see cref="DiscEstimateParams"/>.</param>
+public sealed record DiscStartParams(List<DiscFilmRef> Films, string Out, string? Title = null, string Format = "bd", string? Hw = null, MenuCustomization? Menu = null, string? DvdSystem = null, bool BurnSubtitles = false);
 
 public sealed partial class AppMethods
 {
@@ -106,8 +108,15 @@ public sealed partial class AppMethods
     /// Size of the disc as an upper bound: the video rate is capped by what the medium holds (<see cref="DiscBudget"/>, the same cap the encoders get), so the real streams
     /// never come out bigger than <c>bytes</c>. <paramref name="mediaKey"/> null picks the smallest medium that keeps the normal quality.
     /// </summary>
-    internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format, string? mediaKey = null)
+    internal static object Estimate(List<DiscBuilder.FilmSource> sources, DiscFormat format, string? mediaKey = null, bool burnSubtitles = false)
     {
+        // what the person can be offered: the films whose selectable subtitles only reach the disc burnt into the picture
+        var softSubtitles = sources.Any(s => DiscBuilder.HasSoftSubtitles(s.Film));
+        if (burnSubtitles)
+        {
+            sources = DiscBuilder.WithBurntSubtitles(sources);
+        }
+
         var budgetFilms = sources.Select(s => new BudgetFilm(PreviewPlanDuration(s), 1 + (Muninn.Core.Pipeline.AudioMixer.HasOriginalSound(s.Film) ? 1 : 0))).ToList();
         DiscPlan plan;
         try
@@ -178,6 +187,7 @@ public sealed partial class AppMethods
             reduced = plan.Reduced,
             averageMbps = Math.Round(Math.Min(plan.BudgetKbps, DiscBudget.EncoderMaxKbps(format)) / 1000.0, 1),
             suggestedMedia = plan.Suggestion is null ? null : new { key = plan.Suggestion.Key, name = plan.Suggestion.Name, usableBytes = plan.Suggestion.UsableBytes },
+            softSubtitles,
             warnings,
         };
     }
@@ -191,7 +201,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<DiscEstimateParams>();
         var format = ParseFormat(p.Format);
-        return Task.FromResult<object?>(Estimate(LoadSources(p.Films), format, p.Media));
+        return Task.FromResult<object?>(Estimate(LoadSources(p.Films), format, p.Media, p.BurnSubtitles));
     }
 
     private static readonly Regex FilmTag = new(@"^\[film(\d+)\]", RegexOptions.Compiled);
@@ -306,6 +316,7 @@ public sealed partial class AppMethods
                 Tools = tools,
                 Menu = p.Menu,
                 DvdSystem = p.DvdSystem,
+                BurnSubtitles = p.BurnSubtitles,
             };
             var started = DateTime.UtcNow;
             var result = await DiscBuilder.BuildAsync(sources, options, Log, cts.Token).ConfigureAwait(false);
