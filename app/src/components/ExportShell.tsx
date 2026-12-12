@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
@@ -125,6 +125,18 @@ export function RunningPanel({ title, fraction, detail, started, secondsLeft, no
     return () => window.clearInterval(timer);
   }, []);
   const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
+  askingRef.current = asking;
+  // Escape cannot close the dialog while it works: it asks whether to stop, instead of doing nothing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !askingRef.current) {
+        window.setTimeout(() => setAsking(true), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const elapsed = (Date.now() - started) / 1000;
   const left = secondsLeft != null && secondsLeft >= 0 && fraction !== null && fraction > 0 ? remainingFromSeconds(secondsLeft) : fraction !== null ? remainingText(elapsed, fraction) : null;
   const cancel = (): void => {

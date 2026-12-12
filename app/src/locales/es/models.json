@@ -35,7 +35,7 @@
   "models.error.busy": "Ya hay una descarga en marcha.",
   "models.error.invalid": "Esa petición no es válida.",
   "models.check.title": "¿Quieres los extras?",
-  "models.check.text": "Puedes empezar ya. Con los extras, Muninn también elige las mejores fotos, encuentra caras, busca por lo que sale en una foto y propone títulos. Son gratis, funcionan sin internet y puedes añadirlos más tarde en Ajustes.",
+  "models.check.text": "Puedes empezar ya. Con los extras, Muninn también elige las mejores fotos, encuentra caras, busca por lo que sale en una foto y propone títulos. Son gratis, funcionan sin internet y puedes añadirlos más tarde en Preferencias (la rueda de arriba).",
   "models.check.download": "Descargar modelos de IA",
   "models.check.size": "Descargar los extras ({size})",
   "models.check.haveThem": "Ya los tengo en una carpeta…",

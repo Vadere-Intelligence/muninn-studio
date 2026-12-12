@@ -97,7 +97,7 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
       return;
     }
     if (jobs.running) {
-      toast(t('export.burn.queueBusy'), { description: t('export.burn.queueBusyHint') });
+      toast(t('export.burn.queueBusy'), { description: t('export.burn.queueBusyHint'), action: { label: t('export.mp4.queueBusyAction'), onClick: enqueue } });
       return;
     }
     const started = Date.now();

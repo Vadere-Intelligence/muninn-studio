@@ -47,8 +47,8 @@
   "settings.motion.still": "Still",
   "settings.motion.hint": "Photos from phones that carry a short clip. Still keeps them as photos; each scene can be changed later.",
   "settings.motion.both": "Both",
-  "settings.app.open": "Muninn settings",
-  "settings.app.title": "Muninn settings",
+  "settings.app.open": "Muninn preferences",
+  "settings.app.title": "Muninn preferences",
   "settings.app.section.general": "Language and look",
   "settings.app.section.extras": "Extras",
   "settings.app.section.about": "About",
@@ -56,7 +56,7 @@
   "settings.app.themeLight": "Light",
   "settings.app.themeDark": "Dark",
   "settings.app.themeSystem": "Like the system",
-  "settings.app.more": "More Muninn settings…",
+  "settings.app.more": "More Muninn preferences…",
   "settings.app.moreHint": "Language, look and extras.",
   "settings.film.title": "How you want the film"
 }

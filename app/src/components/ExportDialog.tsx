@@ -282,11 +282,12 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
     >
     <div className="space-y-5">
       {profiles.length > 1 ? (
+        // One Tab stop; the arrows move and choose, as in any group of radio buttons.
         <RadioGroup.Root value={profile} onValueChange={(v) => setProfile(v as ProfileId)} aria-label={t('export.mp4.purposeLabel')} className="space-y-1.5">
           {profiles.map((id) => {
             const on = id === profile;
             return (
-              <RadioGroup.Item key={id} value={id} className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised' : 'hover:bg-raised/60')}>
+              <RadioGroup.Item key={id} value={id} onFocus={() => setProfile(id)} className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised' : 'hover:bg-raised/60')}>
                 <span aria-hidden className={cn('mt-1 size-4 shrink-0 rounded-full border-2', on ? 'border-accent bg-accent shadow-[inset_0_0_0_3px_var(--raised)]' : 'border-muted-foreground/60')} />
                 <ProfileText id={id} size={sizeOf(id)} time={timeOf(id)} />
               </RadioGroup.Item>

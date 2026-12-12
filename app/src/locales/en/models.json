@@ -35,7 +35,7 @@
   "models.error.busy": "A download is already running.",
   "models.error.invalid": "That request isn’t valid.",
   "models.check.title": "Do you want the extras?",
-  "models.check.text": "You can start now. With the extras, Muninn also picks the best photos, finds faces, searches by what is in a photo and suggests titles. They are free, work offline and you can add them later in Settings.",
+  "models.check.text": "You can start now. With the extras, Muninn also picks the best photos, finds faces, searches by what is in a photo and suggests titles. They are free, work offline and you can add them later in Preferences (the gear at the top).",
   "models.check.download": "Download AI models",
   "models.check.size": "Download the extras ({size})",
   "models.check.haveThem": "I already have them in a folder…",
