@@ -176,6 +176,8 @@ public sealed class EraseTests
         Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { b }));
         Assert.NotEqual(ErasePolicy.Key(new[] { a, b }), ErasePolicy.Key(new[] { b, a }));
         Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { a with { Grow = 12 } }));
+        // «automatic» picks its own growth (3 to 6): the slider at 6 is another picture
+        Assert.NotEqual(ErasePolicy.Key(new[] { a }), ErasePolicy.Key(new[] { a with { Grow = ErasePolicy.DefaultGrow } }));
     }
 
     [Fact]

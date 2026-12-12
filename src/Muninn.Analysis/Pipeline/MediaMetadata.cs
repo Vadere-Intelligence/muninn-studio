@@ -236,9 +236,9 @@ public static class MediaMetadata
                 {
                     localDate = Muninn.Core.Media.CaptureClock.ParseContainerDate(t.Value.GetString());
                 }
-                else if (t.Name.Contains("location", StringComparison.OrdinalIgnoreCase))
+                else if (IsLocationTag(t.Name))
                 {
-                    gps = ParseIso6709(t.Value.GetString());
+                    gps ??= ParseIso6709(t.Value.GetString());
                 }
             }
 
@@ -273,6 +273,31 @@ public static class MediaMetadata
     }
 
     /// <summary>Parses "+43.5530-005.8482+012.000/" style locations.</summary>
+    /// <summary>
+    /// The tags that hold the place as ISO 6709 (<c>location</c>, <c>location-eng</c>, <c>com.apple.quicktime.location.ISO6709</c>), not the
+    /// other «location» tags of an iPhone (<c>…location.accuracy.horizontal</c> is a number of metres and would wipe the place out).
+    /// </summary>
+    internal static bool IsLocationTag(string name)
+    {
+        return name.Equals("location", StringComparison.OrdinalIgnoreCase) || name.StartsWith("location-", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".iso6709", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The place of a video from its container tags, in the order ffprobe lists them: the first location tag that parses.</summary>
+    internal static Gps? LocationFromTags(IEnumerable<(string Name, string? Value)> tags)
+    {
+        Gps? gps = null;
+        foreach (var (name, value) in tags)
+        {
+            if (IsLocationTag(name))
+            {
+                gps ??= ParseIso6709(value);
+            }
+        }
+
+        return gps;
+    }
+
     public static Gps? ParseIso6709(string? s)
     {
         if (string.IsNullOrEmpty(s))
