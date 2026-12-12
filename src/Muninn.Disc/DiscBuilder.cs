@@ -679,10 +679,10 @@ public sealed class DiscBuilder
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", Path.Combine(dir, id + "_a1.ac3"), "spa", meta.HasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", Path.Combine(dir, id + "_a1.ac3"), DiscAudioTrack.DefaultLanguage, meta.HasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (meta.HasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", Path.Combine(dir, id + "_a2.ac3"), "spa", Loc.T("disc.audio.original")));
+            audio.Add(new DiscAudioTrack($"{id}_a2", Path.Combine(dir, id + "_a2.ac3"), DiscAudioTrack.DefaultLanguage, Loc.T("disc.audio.original")));
         }
 
         var discFilm = new DiscFilm

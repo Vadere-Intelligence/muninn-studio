@@ -445,10 +445,10 @@ public static class DvdBuilder
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, "spa", hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, DiscAudioTrack.DefaultLanguage, hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (hasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, "spa", Loc.T("disc.audio.original")));
+            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, DiscAudioTrack.DefaultLanguage, Loc.T("disc.audio.original")));
         }
 
         var discFilm = new DiscFilm
