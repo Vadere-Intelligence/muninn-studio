@@ -256,6 +256,7 @@
   "tools.video.stabilize": "Estabilizar",
   "tools.video.shaky": "Este vídeo tiembla bastante. Estabilizarlo suele mejorarlo.",
   "tools.video.stabilizeHint": "Quita el temblor de la cámara. Recorta un poco los bordes; cuanto más fuerte, más recorta. La primera vez tarda unos segundos.",
+  "tools.stabilize.unavailable": "En este ordenador Muninn no puede estabilizar vídeos: a esta versión le falta esa pieza.",
   "tools.video.turn": "Girar y voltear",
   "tools.video.turnNone": "No",
   "tools.video.rotateLeft": "Girar a la izquierda",

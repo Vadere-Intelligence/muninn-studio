@@ -28,6 +28,7 @@ import type { DiscImageKind } from '@/lib/burn';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
+import { plainWarnings } from '@/lib/serverInfo';
 import { useThemes } from '@/lib/themes';
 import { baseName, clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
@@ -229,7 +230,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number; warnings?: string[] }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -240,7 +241,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
       if (profile === 'youtube') {
         window.muninn.openExternal(YOUTUBE_UPLOAD_URL);
       }
-      setPhase({ name: 'done', path: r.videoPath, seconds: took, extra: profile === 'youtube' ? [t('music.extras.youtubeNote')] : undefined });
+      setPhase({ name: 'done', path: r.videoPath, seconds: took, extra: [...plainWarnings(r.warnings), ...(profile === 'youtube' ? [t('music.extras.youtubeNote')] : [])] });
       jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e) || isCancelledError(e)) {
@@ -584,7 +585,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       } else {
         const took = (Date.now() - started) / 1000;
         jobs.record(discInput(project, format, discSeconds, info.hw !== null), took);
-        setPhase({ name: 'done', path: r.isoPath, seconds: took, extra: r.warnings });
+        setPhase({ name: 'done', path: r.isoPath, seconds: took, extra: plainWarnings(r.warnings) });
         jobs.afterDirect(true);
       }
     } catch (e) {

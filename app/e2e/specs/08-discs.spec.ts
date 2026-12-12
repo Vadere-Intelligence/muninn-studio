@@ -193,7 +193,7 @@ test.describe('discs', () => {
   test('AVCHD on a DVD', async ({}, info) => {
     const m = j.m();
     await openDiscTab(m, /^DVD/);
-    await m.page.getByRole('radiogroup', { name: 'Tipo de disco' }).getByRole('radio', { name: /DVD en alta definición/ }).click();
+    await m.page.getByRole('radiogroup', { name: 'Tipo de disco' }).getByRole('radio', { name: /DVD en alta definición \(experimental\)/ }).click();
     await m.page.waitForTimeout(1200);
     await m.shot('avchd-config', info);
     const iso = await makeDisc(m, 'avchd', false);

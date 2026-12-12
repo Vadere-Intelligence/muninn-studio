@@ -16,6 +16,7 @@ import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
 import { useT } from '@/lib/i18n';
+import { useServerCapabilities } from '@/lib/serverInfo';
 import { PowerOption } from '@/components/PowerOption';
 
 type Stabilize = 'off' | 'soft' | 'normal' | 'strong';
@@ -69,6 +70,13 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
   const jobs = useJobs();
   const [picked, setPicked] = useState<Picked | null>(initial ?? null);
   const [choice, setChoice] = useState<CleanChoice>(DEFAULT_CLEAN);
+  // Without the stabiliser on this computer the engine refuses a clean-up that asks for it: the choice stays at «No».
+  const canStabilize = useServerCapabilities()?.stabilize !== false;
+  useEffect(() => {
+    if (!canStabilize) {
+      setChoice((c) => (c.stabilize === 'off' ? c : { ...c, stabilize: 'off' }));
+    }
+  }, [canStabilize]);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const call = useRef<{ cancel: () => void } | null>(null);
   const [, tick] = useState(0);
@@ -251,7 +259,8 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
             <>
               <div className="space-y-1.5">
                 <div className="text-sm font-medium">{t('tools.clean.stabilize')}</div>
-                <Segmented<Stabilize> label={t('tools.clean.stabilize')} fill value={choice.stabilize} onChange={(v) => set('stabilize', v)} options={[{ value: 'off', label: t('tools.clean.no') }, { value: 'soft', label: t('tools.clean.soft') }, { value: 'normal', label: t('tools.clean.normal') }, { value: 'strong', label: t('tools.clean.strong') }]} />
+                <Segmented<Stabilize> label={t('tools.clean.stabilize')} fill disabled={!canStabilize} value={canStabilize ? choice.stabilize : 'off'} onChange={(v) => set('stabilize', v)} options={[{ value: 'off', label: t('tools.clean.no') }, { value: 'soft', label: t('tools.clean.soft') }, { value: 'normal', label: t('tools.clean.normal') }, { value: 'strong', label: t('tools.clean.strong') }]} />
+                {!canStabilize ? <p className="text-xs text-muted-foreground" data-testid="stabilize-unavailable">{t('tools.stabilize.unavailable')}</p> : null}
               </div>
               <div className="space-y-1.5">
                 <div className="text-sm font-medium">{t('tools.clean.imageNoise')}</div>

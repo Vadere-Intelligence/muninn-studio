@@ -36,6 +36,7 @@ import {
 } from '@/lib/video';
 import { cn } from '@/lib/utils';
 import { activeErases, erasesOf } from '@/lib/videoErase';
+import { useServerCapabilities } from '@/lib/serverInfo';
 
 const shakeCache = new Map<string, Promise<boolean>>();
 
@@ -176,14 +177,17 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
   const speed = speedOf(clip);
   const shaky = useShaky(clip);
   const stabilize = video.stabilize ?? 'off';
+  // Without the stabiliser on this computer (the macOS build) the choice is off and says why; a scene already set to it can still be set back.
+  const canStabilize = useServerCapabilities()?.stabilize !== false;
+  const offerStabilize = canStabilize || stabilize !== 'off';
   const [busy, setBusy] = useState<'split' | 'freeze' | 'still' | null>(null);
   const [draftSpeed, setDraftSpeed] = useState<number | null>(null);
   const [stabOpen, setStabOpen] = useState(false);
   useEffect(() => {
-    if (shaky && stabilize === 'off') {
+    if (shaky && stabilize === 'off' && canStabilize) {
       setStabOpen(true);
     }
-  }, [shaky, stabilize, clip.id]);
+  }, [shaky, stabilize, clip.id, canStabilize]);
   const shownSpeed = draftSpeed ?? speed;
   const name = speedName(shownSpeed);
   const ramp = rampOf(clip);
@@ -304,7 +308,7 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
       </Tool>
 
       <Tool icon={<Vibrate />} title={t('tools.video.stabilize')} summary={t(STABILIZE_SUMMARY[stabilize])} active={stabilize !== 'off'} open={stabOpen} onOpenChange={setStabOpen}>
-        {shaky && stabilize === 'off' ? (
+        {shaky && stabilize === 'off' && canStabilize ? (
           <div className="flex items-center gap-3 rounded-lg bg-accent/10 p-3 ring-1 ring-accent/30">
             <Sparkles className="size-4 shrink-0 text-accent-text" />
             <p className="flex-1 text-xs">{t('tools.video.shaky')}</p>
@@ -317,6 +321,7 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
           label={t('tools.video.stabilize')}
           className="w-full [&>button]:flex-1 [&>button]:px-1"
           value={stabilize}
+          disabled={!offerStabilize}
           onChange={(v) => change({ stabilize: v })}
           options={[
             { value: 'off', label: t('tools.video.stabOff') },
@@ -325,7 +330,7 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
             { value: 'strong', label: t('tools.video.stabStrong') },
           ]}
         />
-        <p className="text-xs text-muted-foreground">{t('tools.video.stabilizeHint')}</p>
+        <p className="text-xs text-muted-foreground" data-testid={canStabilize ? undefined : 'stabilize-unavailable'}>{canStabilize ? t('tools.video.stabilizeHint') : t('tools.stabilize.unavailable')}</p>
       </Tool>
 
       <Tool icon={<RotateCw />} title={t('tools.video.turn')} summary={turnActive ? `${video.rotate ? `${video.rotate}°` : ''}${video.flipHorizontal ? ' ↔' : ''}${video.flipVertical ? ' ↕' : ''}`.trim() : t('tools.video.turnNone')} active={turnActive}>

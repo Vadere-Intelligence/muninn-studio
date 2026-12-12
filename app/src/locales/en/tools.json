@@ -256,6 +256,7 @@
   "tools.video.stabilize": "Stabilise",
   "tools.video.shaky": "This video is quite shaky. Stabilising it usually helps.",
   "tools.video.stabilizeHint": "Removes camera shake. It crops the edges a little; the stronger it is, the more it crops. The first time takes a few seconds.",
+  "tools.stabilize.unavailable": "Muninn can’t stabilise video on this computer: this version is missing that part.",
   "tools.video.turn": "Rotate and flip",
   "tools.video.turnNone": "No",
   "tools.video.rotateLeft": "Rotate left",
