@@ -320,6 +320,11 @@ public static class Retimer
                 {
                     length = Math.Max(crossfade * 0.75, style.TransitionSeconds.Min);
                 }
+                else if (current is not null && current.Duration >= style.TransitionSeconds.Min - 0.001 && current.Duration <= style.TransitionSeconds.Max + 0.001)
+                {
+                    // An automatic transition that is still one the style would draw keeps its own length: a re-fit does not flatten them all to one value.
+                    length = current.Duration;
+                }
                 else
                 {
                     var beats = (style.TransitionBeats.Min + style.TransitionBeats.Max) / 2;

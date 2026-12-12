@@ -90,7 +90,20 @@ public class RetimeConsistencyTests
         var again = Retimer.Retime(project with { Films = new List<Film> { putBack } }, SongFor);
 
         Near(Length(project), Length(again), 2.1);
-        Assert.True(ClipTimes.Visible(again.Films[0]).Min() >= 2.0, $"shortest {ClipTimes.Visible(again.Films[0]).Min():0.00} s");
+        Assert.True(ClipTimes.Visible(again.Films[0]).Min() >= 1.5, $"shortest {ClipTimes.Visible(again.Films[0]).Min():0.00} s");
+    }
+
+    [Fact]
+    public void ARetimeKeepsTheLengthsOfTheAutomaticTransitions()
+    {
+        // The first re-fit after generation set every transition to the middle of the style's range (0.75 s everywhere).
+        var project = Director.Generate(DirectorEdgeCaseTests.Photos(30), new[] { SongA }, Options());
+        var before = project.Films[0].Tracks.Visual.Select(c => c.Transition?.Duration).ToList();
+        Assert.True(before.OfType<double>().Distinct().Count() > 3);
+
+        var after = Retimer.Retime(project, SongFor).Films[0].Tracks.Visual.Select(c => c.Transition?.Duration).ToList();
+
+        Assert.Equal(before, after);
     }
 
     [Fact]
