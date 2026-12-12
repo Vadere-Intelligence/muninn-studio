@@ -7,8 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exporterReady, renderFrames, workDir, writePng } from './exporterFrames.js';
 
 const work = workDir('depth3d-looks-pixels');
-const W = 320;
-const H = 180;
+// 1080 rows: sharpen, clarity and texture read levels relative to a 1080-row output, so a smaller frame would hardly use the mip chain.
+const W = 1440;
+const H = 1080;
 
 // Fine detail everywhere (a 4-pixel checker in two colours), so any blur or sharpening shows.
 const checker = (x: number, y: number): [number, number, number, number] => (((x >> 2) + (y >> 2)) % 2 ? [220, 200, 60, 255] : [40, 60, 160, 255]);
@@ -19,12 +20,19 @@ const LOOKS: Record<string, Record<string, number>> = {
   sharp: { sharpen: 1, clarity: 1 },
 };
 
-/** Mean absolute difference per channel between two frames, inside a margin of 20 pixels. */
+// The middle of the frame: the 3D pass crops a thin margin (its camera's travel) and scales the rest up by 0.4 %, which moves the checker by up to three pixels
+// near the edges but by less than half a pixel here, so flat and 3D pictures can be compared pixel for pixel.
+const X0 = W / 2 - 100;
+const X1 = W / 2 + 100;
+const Y0 = H / 2 - 100;
+const Y1 = H / 2 + 100;
+
+/** Mean absolute difference per channel between two frames, in the middle of the frame. */
 function meanDiff(a: Uint8Array, b: Uint8Array): number {
   let sum = 0;
   let n = 0;
-  for (let y = 20; y < H - 20; y++) {
-    for (let x = 20; x < W - 20; x++) {
+  for (let y = Y0; y < Y1; y++) {
+    for (let x = X0; x < X1; x++) {
       for (let c = 0; c < 3; c++) {
         const i = (y * W + x) * 3 + c;
         sum += Math.abs((a[i] as number) - (b[i] as number));
@@ -35,16 +43,30 @@ function meanDiff(a: Uint8Array, b: Uint8Array): number {
   return sum / n;
 }
 
-/** Standard deviation of the green channel inside a margin of 20 pixels (how much of the checker is left). */
+/** Standard deviation of the green channel in the middle of the frame (how much of the checker is left). */
 function spread(a: Uint8Array): number {
   const values: number[] = [];
-  for (let y = 20; y < H - 20; y++) {
-    for (let x = 20; x < W - 20; x++) {
+  for (let y = Y0; y < Y1; y++) {
+    for (let x = X0; x < X1; x++) {
       values.push(a[(y * W + x) * 3 + 1] as number);
     }
   }
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
   return Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length);
+}
+
+/** Per pixel and channel, how much `after` differs from `before` (signed), in the middle of the frame. */
+function change(before: Uint8Array, after: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let y = Y0; y < Y1; y++) {
+    for (let x = X0; x < X1; x++) {
+      for (let c = 0; c < 3; c++) {
+        const i = (y * W + x) * 3 + c;
+        out.push((after[i] as number) - (before[i] as number));
+      }
+    }
+  }
+  return out;
 }
 
 let gl = false;
@@ -100,14 +122,16 @@ describe('looks on a 3D photo', () => {
     expect(meanDiff(flat, deep)).toBeLessThan(6);
   });
 
-  it('sharpens the 3D picture like the flat photo', () => {
+  it('sharpens the 3D picture like the flat photo (not halo copies, not nothing)', () => {
     if (!gl) {
       return;
     }
-    // The 3D pass resamples the picture a little (its margin), so compare what sharpening adds to each rather than the pixels.
-    const flatGain = spread(frames['sharp-flat'] as Uint8Array) - spread(frames['none-flat'] as Uint8Array);
-    const deepGain = spread(frames['sharp-3d'] as Uint8Array) - spread(frames['none-3d'] as Uint8Array);
-    expect(flatGain).toBeGreaterThan(5);
-    expect(deepGain).toBeGreaterThan(flatGain * 0.6);
+    // The 3D pass resamples the picture a little (its margin), so compare what sharpening changes in each rather than the pixels themselves.
+    const flatChange = change(frames['none-flat'] as Uint8Array, frames['sharp-flat'] as Uint8Array);
+    const deepChange = change(frames['none-3d'] as Uint8Array, frames['sharp-3d'] as Uint8Array);
+    const size = flatChange.reduce((s, v) => s + Math.abs(v), 0) / flatChange.length;
+    const mismatch = flatChange.reduce((s, v, i) => s + Math.abs(v - (deepChange[i] as number)), 0) / flatChange.length;
+    expect(size).toBeGreaterThan(5);
+    expect(mismatch).toBeLessThan(size * 0.5);
   });
 });
