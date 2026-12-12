@@ -36,14 +36,20 @@ public static partial class Director
             : new CutItem(s.End - s.Start, s.Media.Kind == ClipKind.Video ? CutKind.Rigid : CutKind.Flexible)).ToList();
         var weights = slots.Select(s => SceneWeight.Of(s.Media)).ToList();
 
-        // Where the analysis would start its chapters (one song): those cuts are the first to move onto a section boundary.
-        List<double>? chapterTimes = null;
+        // Where the analysis would start its chapters (one song): those cuts are the first to move onto a section boundary. Kept as scene indexes, which the
+        // shaping does not change (times do).
+        List<int>? chapterStarts = null;
         if (entries.Count == 1 && insights is { Chapters.Count: > 0 })
         {
-            chapterTimes = InsightSelection.PlanChapters(insights.Chapters, slots.Select(sl => (sl.Media.Path, sl.Start)).ToList(), options.MinChapterSeconds).Skip(1).Select(c => c.Time).ToList();
+            var planned = InsightSelection.PlanChapters(insights.Chapters, slots.Select(sl => (sl.Media.Path, sl.Start)).ToList(), options.MinChapterSeconds);
+            chapterStarts = planned.Skip(1)
+                .Select(c => slots.FindIndex(sl => Round(sl.Start) >= c.Time - 0.0005))
+                .Where(i => i > 0)
+                .Distinct()
+                .ToList();
         }
 
-        var ends = SongStructureTiming.Shape(items, weights, lead, total, entries, options.Timing.SnapToBeat, chapterTimes);
+        var ends = SongStructureTiming.Shape(items, weights, lead, total, entries, options.Timing.SnapToBeat, chapterStarts);
         if (ends is null)
         {
             return slots;
@@ -58,25 +64,38 @@ public static partial class Director
             cursor = end;
         }
 
-        return PromotePhotos(shaped, SongStructureTiming.Timeline(entries), lockedSources, chapterTimes, m => Importance(insights?.Photo(m.Path)));
+        // The first scene of the film, of every song and of every analysis chapter stays where it is, and a photo only changes places with one of its own song and chapter,
+        // so a chapter (and its marker, card or caption) still starts on its first photo and none of its photos plays inside another chapter.
+        var chapterOf = ChapterIndex(insights);
+        var group = slots.Select(sl => (sl.Song, chapterOf.TryGetValue(sl.Media.Path, out var c) ? c : -1)).ToList();
+        var opening = new HashSet<int> { 0 };
+        for (var i = 1; i < slots.Count; i++)
+        {
+            if (group[i] != group[i - 1])
+            {
+                opening.Add(i);
+            }
+        }
+
+        return PromotePhotos(shaped, SongStructureTiming.Timeline(entries), lockedSources, opening, i => group[i], m => Importance(insights?.Photo(m.Path)));
     }
 
     /// <summary>
-    /// The strongest photos go to the peaks: a plain photo that plays in a peak section swaps with a clearly better plain photo that is at most
-    /// <see cref="PromoteWindow"/> photo scenes away and plays outside a peak. Videos, diptychs, panoramas, motion photos, scenes the person pinned and
-    /// the first scene of a chapter stay where they are. Without scores (no analysis) nothing moves.
+    /// The strongest photos go to the peaks: a plain photo that plays in a peak section swaps with a clearly better plain photo of the same group (song and chapter)
+    /// that is at most <see cref="PromoteWindow"/> photo scenes away and plays outside a peak. Videos, diptychs, panoramas, motion photos, scenes the person pinned and
+    /// the <paramref name="opening"/> scenes (first of the film, of a song, of a chapter) stay where they are. Without scores (no analysis) nothing moves.
     /// </summary>
-    private static List<Slot> PromotePhotos(List<Slot> slots, IReadOnlyList<SongStructureTiming.Span> spans, HashSet<string> lockedSources, IReadOnlyList<double>? chapterTimes, Func<MediaItem, double> importance)
+    private static List<Slot> PromotePhotos(List<Slot> slots, IReadOnlyList<SongStructureTiming.Span> spans, HashSet<string> lockedSources, HashSet<int> opening, Func<int, (int Song, int Chapter)> group, Func<MediaItem, double> importance)
     {
-        bool Movable(Slot s)
+        bool Movable(int index)
         {
-            var m = s.Media;
+            var m = slots[index].Media;
             return m.Kind == ClipKind.Photo
                 && m.Companion is null
                 && !lockedSources.Contains(m.Path)
                 && Panoramas.Detect(m.Path, m.Width, m.Height) == PanoramaModes.Off
                 && m.Motion is not { Moving: true }
-                && !(chapterTimes?.Any(c => Math.Abs(c - s.Start) < 0.01) ?? false);
+                && !opening.Contains(index);
         }
 
         bool Peak(Slot s)
@@ -93,7 +112,7 @@ public static partial class Director
             return false;
         }
 
-        var movable = Enumerable.Range(0, slots.Count).Where(i => Movable(slots[i])).ToList();
+        var movable = Enumerable.Range(0, slots.Count).Where(Movable).ToList();
         var candidates = new List<(int A, int B, double Gain)>();
         for (var x = 0; x < movable.Count; x++)
         {
@@ -104,7 +123,7 @@ public static partial class Director
 
             for (var y = Math.Max(0, x - PromoteWindow); y <= Math.Min(movable.Count - 1, x + PromoteWindow); y++)
             {
-                if (y == x || Peak(slots[movable[y]]))
+                if (y == x || Peak(slots[movable[y]]) || group(movable[x]) != group(movable[y]))
                 {
                     continue;
                 }

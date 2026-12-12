@@ -232,7 +232,7 @@ public static class Retimer
             if (film.FollowSongStructure)
             {
                 var weights = clips.Select(SceneWeight.Of).ToList();
-                ends = SongStructureTiming.Shape(items, weights, lead, total, entries, true, film.Chapters.Select(c => c.Time).ToList()) ?? ends;
+                ends = SongStructureTiming.Shape(items, weights, lead, total, entries, true, ChapterStarts(film)) ?? ends;
             }
 
             EnforceMotionMinimums(film, clips, lead, ends);
@@ -550,6 +550,28 @@ public static class Retimer
         }
 
         return new FitState(ends, plan.Transitions, weights, transitionWeights, plan.PhotoFactor, plan.TransitionFactor, plan.Miss);
+    }
+
+    /// <summary>Indexes of the scenes the chapters of the film start on (the same rule as <see cref="FollowClips"/>: the last scene that starts at or before the chapter).</summary>
+    private static List<int> ChapterStarts(Film film)
+    {
+        var starts = TimelineResolver.ClipStarts(film);
+        var result = new List<int>();
+        foreach (var chapter in film.Chapters.Where(c => c.Time > 0.01))
+        {
+            var index = 0;
+            for (var i = 0; i < starts.Length; i++)
+            {
+                if (starts[i] <= chapter.Time + 0.01)
+                {
+                    index = i;
+                }
+            }
+
+            result.Add(index);
+        }
+
+        return result;
     }
 
     private static List<Chapter> FollowClips(Film film, double[] starts, double[] oldStarts)

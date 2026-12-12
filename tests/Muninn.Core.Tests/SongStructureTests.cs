@@ -405,6 +405,79 @@ public class SongStructureTests
         Assert.True(lengths.Max() / lengths.Min() < 2.0, $"longest {lengths.Max():0.00}, shortest {lengths.Min():0.00}");
     }
 
+    /// <summary>A three-minute song of 16-second sections, chorus and verse in turn.</summary>
+    private static SongInput AlternatingSong()
+    {
+        var sections = new List<SongSection>();
+        for (var start = 0; start < 180; start += 16)
+        {
+            var chorus = start / 16 % 2 == 0;
+            sections.Add(new SongSection(start, Math.Min(180, start + 16), chorus ? 0.9 : 0.3, chorus ? SectionLabels.Chorus : SectionLabels.Verse, chorus ? 0 : 1));
+        }
+
+        return new SongInput("/music/alternating.mp3", 180, BeatAnalysis.Grid("alternating.mp3", 180, 120, 0), null, null, new SongStructure { Duration = 180, Sections = sections });
+    }
+
+    [Theory]
+    [InlineData("soft", 1)]
+    [InlineData("soft", 2)]
+    [InlineData("travel", 4)]
+    [InlineData("energetic", 1)]
+    public void ReFittingAShapedFilmDoesNotMoveItsCuts(string style, long seed)
+    {
+        // The shaping started from the lengths the film had, so every re-fit flipped the cuts between two layouts.
+        var song = AlternatingSong();
+        var generated = Director.Generate(Photos(40), new List<SongInput> { song }, TestData.Options(seed, style) with { Intro = false, FollowSongStructure = true });
+
+        var once = Retimer.Retime(generated, _ => song);
+        var twice = Retimer.Retime(once, _ => song);
+        var thrice = Retimer.Retime(twice, _ => song);
+
+        static IEnumerable<double> Rounded(Project p) => Cuts(p.Films[0]).Select(c => Math.Round(c, 1));
+        Assert.Equal(Rounded(generated), Rounded(once));
+        Assert.Equal(Rounded(once), Rounded(twice));
+        Assert.Equal(Rounded(twice), Rounded(thrice));
+    }
+
+    [Fact]
+    public void TheStrongestPhotosNeverLeaveTheirChapter()
+    {
+        // 60 photos in ten analysis chapters of six: a promotion used to move the first photo of a chapter (and of the film) and to swap photos across chapters,
+        // so a chapter marker was followed by photos of the chapter before.
+        var media = Photos(60);
+        var chapters = Enumerable.Range(0, 10).Select(c => new ChapterInsight($"Ch{c}", media.Skip(c * 6).Take(6).Select(m => m.Path).ToList())).ToList();
+        var chapterOf = chapters.SelectMany((c, i) => c.Paths.Select(p => (p, i))).ToDictionary(x => x.p, x => x.i);
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var random = new Random(seed);
+            var photos = media.Select(m => new PhotoInsight(m.Path, 0.3 + (0.7 * random.NextDouble()), true, Array.Empty<string>(), Array.Empty<string>(), 0, null, false, null, null)).ToList();
+            var insights = new DirectorInsights(photos, Array.Empty<VideoInsight>(), chapters);
+            var film = Director.Generate(media, OneSong(true), Options(seed, true) with { Insights = insights, MinChapterSeconds = 4 }).Films[0];
+            var clips = film.Tracks.Visual;
+
+            // the earliest photo of every chapter that made it into the film (the density cull leaves some out)
+            var shown = clips.Select(c => c.Source).ToHashSet();
+            var firstOf = chapters.Select(c => c.Paths.FirstOrDefault(shown.Contains)).OfType<string>().ToHashSet();
+            Assert.Equal(media.First(m => shown.Contains(m.Path)).Path, clips[0].Source);
+            var order = clips.Select(c => chapterOf[c.Source]).ToList();
+            Assert.True(order.Zip(order.Skip(1)).All(p => p.First <= p.Second), $"seed {seed}: {string.Join(",", order)}");
+            for (var i = 1; i < clips.Count; i++)
+            {
+                if (order[i] != order[i - 1])
+                {
+                    Assert.Contains(clips[i].Source, firstOf);
+                }
+            }
+
+            var starts = TimelineResolver.ClipStarts(film);
+            foreach (var chapter in film.Chapters.Where(c => c.Time > 0))
+            {
+                var index = Enumerable.Range(0, clips.Count).Last(i => starts[i] <= chapter.Time + 0.01);
+                Assert.Contains(clips[index].Source, firstOf);
+            }
+        }
+    }
+
     [Fact]
     public void FixedPhotoTimeIsNotTouched()
     {
