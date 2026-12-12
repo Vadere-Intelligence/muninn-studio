@@ -575,7 +575,7 @@
   "inspector.depth3d.switch": "Show in 3D",
   "inspector.depth3d.working": "Getting the 3D photo ready… a few seconds",
   "inspector.depth3d.auto": "Chosen automatically: this photo has a clear subject in front of the background.",
-  "inspector.depth3d.noModel": "For now the photo looks flat.",
+  "inspector.depth3d.noModel": "For now the photos look flat.",
   "inspector.depth3d.simpleFill": "Without the “Remove objects” model the area the camera uncovers is filled in more simply, so edges can look softer.",
   "inspector.depth3d.amount": "How far the camera moves",
   "inspector.depth3d.motion": "Camera move",

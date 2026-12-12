@@ -575,7 +575,7 @@
   "inspector.depth3d.switch": "Mostrar en 3D",
   "inspector.depth3d.working": "Preparando la foto en 3D… unos segundos",
   "inspector.depth3d.auto": "Elegida automáticamente: esta foto tiene un sujeto claro delante del fondo.",
-  "inspector.depth3d.noModel": "Ahora la foto se ve plana.",
+  "inspector.depth3d.noModel": "Por ahora las fotos se ven planas.",
   "inspector.depth3d.simpleFill": "Sin el modelo de «Borrar objetos», la zona que la cámara descubre se rellena de forma más sencilla y los bordes pueden verse más suaves.",
   "inspector.depth3d.amount": "Cuánto se mueve la cámara",
   "inspector.depth3d.motion": "Movimiento de cámara",

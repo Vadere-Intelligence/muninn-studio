@@ -51,7 +51,7 @@ export function ModelOffer({ pack, note, onInstalled, className, testId }: { pac
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" disabled={other} onClick={() => void models.start([pack])}>
+          <Button variant="outline" className="bg-surface" disabled={other} onClick={() => void models.start([pack])}>
             <Download /> {view.status === 'partial' ? t('models.offer.resume') : t('models.offer.download')}
           </Button>
           {other ? <span className="text-xs text-muted-foreground">{t('models.offer.waitOther')}</span> : null}
