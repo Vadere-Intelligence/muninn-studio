@@ -256,6 +256,8 @@ test.describe('robustness', () => {
     // dropped again straight away: no endless loop, a message with a way to try again
     await lose();
     await expect(page.getByRole('button', { name: 'Volver a intentarlo' })).toBeVisible({ timeout: 10000 });
+    // the last way out is offered too (not pressed here: it would close the app)
+    await expect(page.getByTestId('preview-problem').getByRole('button', { name: 'Reiniciar Muninn' })).toBeEnabled();
     await m.shot('fe04-retry', info);
     await page.getByRole('button', { name: 'Volver a intentarlo' }).click();
     await expect.poll(alive, { message: 'Volver a intentarlo brings it back', timeout: 15000 }).toBe(true);

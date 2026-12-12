@@ -348,6 +348,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const firstPlayer = useRef(true);
   // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
   const [retried, setRetried] = useState(false);
+  // The last way out: Muninn starts again (the graphics driver gives a fresh process a new preview). The restart does not ask, so the film
+  // is written first; if it cannot be saved the restart does not happen (the save error is already on screen).
+  const [restarting, setRestarting] = useState(false);
+  const restartMuninn = useCallback(async () => {
+    setRestarting(true);
+    if (await session.flush()) {
+      await window.muninn.restart();
+    } else {
+      setRestarting(false);
+    }
+  }, [session]);
   const retryPreview = useCallback(() => {
     setRetried(true);
     lostAt.current = 0;
@@ -1703,6 +1714,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                               {t('editor.preview.reopen')}
                             </Button>
                           ) : null}
+                          <Button variant="secondary" disabled={restarting} onClick={() => void restartMuninn()}>
+                            {restarting ? <Loader2 className="animate-spin" /> : null}
+                            {t('editor.preview.restart')}
+                          </Button>
                         </div>
                         {retried ? <p className="text-xs text-muted-foreground">{t('editor.preview.restartHint')}</p> : null}
                         <details className="text-left text-xs text-muted-foreground">
