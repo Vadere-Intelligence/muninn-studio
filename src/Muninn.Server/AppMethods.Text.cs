@@ -29,7 +29,7 @@ public sealed partial class AppMethods
     private static Task<object?> TextTemplateList(RpcContext ctx)
     {
         _ = ctx;
-        var list = TextTemplates.Default.All.Select(t => new { id = t.Id, name = t.Name, group = t.Group, kind = t.Kind, text = t.Text, duration = t.Duration, item = t.Item });
+        var list = TextTemplates.Default.All.Select(t => new { id = t.Id, name = t.Name, group = t.Group, kind = t.Kind, text = t.Example, duration = t.Duration, item = t.Item });
         return Task.FromResult<object?>(new { templates = list, groups = TextTemplates.Default.All.Select(t => t.Group).Distinct().ToList() });
     }
 

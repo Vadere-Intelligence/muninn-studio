@@ -6,7 +6,12 @@ using Muninn.Core.Model;
 namespace Muninn.Core.Directing;
 
 /// <summary>A ready-made look for a text item: font, size, colours, position and animation. The same JSON file (renderer/src/text-templates.json) feeds the app's picker.</summary>
-public sealed record TextTemplate(string Id, string Name, string Group, string Kind, string Text, double Duration, JsonObject Item);
+/// <param name="Text">The example text in Spanish; <paramref name="TextEn"/> is the English one (see <see cref="Example"/>).</param>
+public sealed record TextTemplate(string Id, string Name, string Group, string Kind, string Text, double Duration, JsonObject Item, string? TextEn = null)
+{
+    /// <summary>The example text in the language in use, as the renderer gives it to the app's picker.</summary>
+    public string Example => Muninn.Core.Localization.Loc.IsEnglish && !string.IsNullOrEmpty(TextEn) ? TextEn : Text;
+}
 
 /// <summary>The catalogue of text templates and the one place that turns a template into a <see cref="TextItem"/>.</summary>
 public sealed class TextTemplates
@@ -49,7 +54,7 @@ public sealed class TextTemplates
         var template = Find(templateId);
         var node = template is null ? new JsonObject() : (JsonObject)template.Item.DeepClone();
         node["id"] = id;
-        node["text"] = text ?? template?.Text ?? string.Empty;
+        node["text"] = text ?? template?.Example ?? string.Empty;
         node["anchor"] = JsonSerializer.SerializeToNode(anchor, ProjectJson.Options);
         node["clipId"] = clipId;
         node["start"] = start;
