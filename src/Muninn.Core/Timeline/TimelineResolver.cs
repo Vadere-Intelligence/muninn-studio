@@ -1,3 +1,4 @@
+using Muninn.Core.Directing;
 using Muninn.Core.Media;
 using Muninn.Core.Model;
 
@@ -160,7 +161,7 @@ public static class TimelineResolver
                 StartFrame = 0,
                 Frames = introFrames,
                 Fit = FitMode.Cover,
-                Intro = new PlanIntro { Place = film.Intro!.Place, Date = film.Intro.Date, Style = film.Intro.Style },
+                Intro = new PlanIntro { Place = IntroText.BigLine(film.Intro!, film.Name), Date = film.Intro.Date, Style = film.Intro.Style },
             });
             if (introClip.Transition is { } introTransition)
             {

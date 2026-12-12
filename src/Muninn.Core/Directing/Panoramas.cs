@@ -51,7 +51,7 @@ public static class Panoramas
         return height > 0 && (double)width / height >= MinAspect;
     }
 
-    /// <summary>Reads the start of the file for the Google panorama tag (<c>GPano:ProjectionType = equirectangular</c>). Cheap: only for 2:1 pictures.</summary>
+    /// <summary>Reads the start of the file for the Google panorama tag (<c>GPano:ProjectionType = equirectangular</c>). Cheap: only for 2:1 pictures. Called once, by the probe.</summary>
     public static bool IsEquirect(string path, int width, int height)
     {
         if (height <= 0 || Math.Abs(((double)width / height) - 2.0) > EquirectTolerance)
@@ -78,17 +78,46 @@ public static class Panoramas
     }
 
     /// <summary>
+    /// The panorama mode of a probed photo: what the probe found (<see cref="MediaItem.Panorama"/>, from <see cref="Detect"/>), or its shape alone when it
+    /// was not probed. Never reads the file, so the same input gives the same film even when the library has moved. Off for a video.
+    /// </summary>
+    public static string Of(MediaItem media)
+    {
+        if (media.Kind == ClipKind.Video)
+        {
+            return PanoramaModes.Off;
+        }
+
+        return media.Panorama ?? (IsWide(media.Width, media.Height) ? PanoramaModes.Pan : PanoramaModes.Off);
+    }
+
+    /// <summary>How a photo scene is shown: its <see cref="Clip.Panorama"/> (set from the probe when the scene was made), else its shape. Off for anything but a photo.</summary>
+    public static string Of(Clip clip)
+    {
+        if (clip.Kind != ClipKind.Photo)
+        {
+            return PanoramaModes.Off;
+        }
+
+        return clip.Panorama ?? (IsWide(clip.SourceWidth, clip.SourceHeight) ? PanoramaModes.Pan : PanoramaModes.Off);
+    }
+
+    /// <summary>
+    /// A photo scene shown as a panorama, or wide enough to be one: not a candidate for a diptych or 3D. The same rule as the app
+    /// (<c>app/src/lib/depth3d.ts</c>): a picture the person chose to show whole (<c>off</c>) is an ordinary photo.
+    /// </summary>
+    public static bool IsPanorama(Clip clip)
+    {
+        return clip.Kind == ClipKind.Photo && ((clip.Panorama is { } mode && mode != PanoramaModes.Off) || IsWide(clip.SourceWidth, clip.SourceHeight));
+    }
+
+    /// <summary>
     /// How much longer than a normal photo a panorama stays on screen (the director's timing): proportional to its width, about 1.66x for the narrowest
     /// panorama up to 2.5x for a very wide one, 2x for a 360° picture. Still counted in beats by the caller.
     /// </summary>
-    public static double TimeFactor(string path, int width, int height)
+    public static double TimeFactor(MediaItem media)
     {
-        if (!IsWide(width, height) && !IsEquirect(path, width, height))
-        {
-            return 1.0;
-        }
-
-        return TimeFactor(Detect(path, width, height), (double)width / Math.Max(1, height));
+        return TimeFactor(Of(media), (double)media.Width / Math.Max(1, media.Height));
     }
 
     /// <summary>The same factor from the mode and the picture's aspect ratio (width over height).</summary>
@@ -107,7 +136,7 @@ public static class Panoramas
         return Math.Clamp(1.6 + ((aspect - TimeFactorFrom) * 0.3), 1.6, 2.5);
     }
 
-    /// <summary>The mode the director picks for a photo: pan, sweep or off.</summary>
+    /// <summary>The mode of a photo file: pan, sweep or off. Reads the file (see <see cref="IsEquirect"/>): the probe calls it and the result travels on <see cref="MediaItem.Panorama"/>.</summary>
     public static string Detect(string path, int width, int height)
     {
         if (IsEquirect(path, width, height))

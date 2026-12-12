@@ -194,9 +194,11 @@ public sealed partial class AppMethods
             }
         }
 
+        // One render at a time, shared with render.start (two renders fight for the graphics memory).
+        using var slot = TakeRenderSlot(ctx.Cancellation);
         // Scenes that hide faces are searched again when the search no longer covers them, as for the MP4 (cached stretches cost nothing).
-        project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
-        var results = await RenderPipeline.RenderAsync(project with { Output = target }, options, Log, ctx.Cancellation).ConfigureAwait(false);
+        project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, _cacheDir, slot.Token).ConfigureAwait(false);
+        var results = await RenderPipeline.RenderAsync(project with { Output = target }, options, Log, slot.Token).ConfigureAwait(false);
         return results[0].VideoPath ?? throw new RpcException(-32000, "The render produced no file.");
     }
 
@@ -215,8 +217,13 @@ public sealed partial class AppMethods
         try
         {
             var options = new RenderOptions { OutputPath = Path.Combine(dir, "unused.mp4"), CacheDir = _cacheDir, FilmId = film.Id, PreviewFrames = 1, PreviewDir = dir, PreviewClips = new[] { clip.Id }, PreviewFraction = fraction };
-            var project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
-            var results = await RenderPipeline.RenderAsync(project, options, _ => { }, ctx.Cancellation).ConfigureAwait(false);
+            List<RenderResult> results;
+            using (var slot = TakeRenderSlot(ctx.Cancellation))
+            {
+                var project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, slot.Token).ConfigureAwait(false);
+                results = await RenderPipeline.RenderAsync(project, options, _ => { }, slot.Token).ConfigureAwait(false);
+            }
+
             var file = results[0].PreviewFiles.FirstOrDefault() ?? throw RpcException.Say(-32000, "server.frame.drawFailed");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(p.Out))!);
             if (p.Out.EndsWith(".png", StringComparison.OrdinalIgnoreCase))

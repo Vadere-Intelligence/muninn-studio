@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Muninn.Server\Muninn.Server.csproj" />
+    <ProjectReference Include="..\..\src\Muninn.Cli\Muninn.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>

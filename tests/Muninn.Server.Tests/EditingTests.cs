@@ -481,6 +481,25 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Disc_estimate_offers_to_burn_selectable_subtitles_into_the_picture()
+    {
+        var project = Sample(Song("d.wav", 10), 3);
+        var subtitled = project with { Films = new List<Film> { project.Films[0] with { Subtitles = new SubtitleTrack { Cues = new List<SubtitleCue> { new() { Start = 0, End = 2, Text = "Hola" } } } } } };
+        var warning = Muninn.Core.Localization.Loc.T("disc.subtitles.notOnDisc", ("film", subtitled.Films[0].Name));
+
+        var plain = (await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(subtitled) }), ["format"] = "bd" }))["result"]!;
+        Assert.True(plain["softSubtitles"]!.GetValue<bool>());
+        Assert.Contains(plain["warnings"]!.AsArray(), w => w!.GetValue<string>() == warning);
+
+        var burnt = (await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(subtitled) }), ["format"] = "bd", ["burnSubtitles"] = true }))["result"]!;
+        Assert.True(burnt["softSubtitles"]!.GetValue<bool>());
+        Assert.DoesNotContain(burnt["warnings"]!.AsArray(), w => w!.GetValue<string>() == warning);
+
+        var none = (await Call("disc.estimate", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = ProjectNode(project) }), ["format"] = "bd" }))["result"]!;
+        Assert.False(none["softSubtitles"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task Render_estimate_gives_a_size_range_for_the_settings()
     {
         var song = Song("d.wav", 10);

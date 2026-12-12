@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Muninn.Analysis.Faces;
 using Muninn.Analysis.Integration;
 using Muninn.Core.Localization;
 using Muninn.Core.Media;
@@ -62,8 +63,11 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"Unknown book format '{options.Format}'.");
         }
 
-        var film = (p.FilmId is null ? null : p.Project.Films.FirstOrDefault(f => f.Id == p.FilmId)) ?? p.Project.Films.FirstOrDefault() ?? throw RpcException.Say(-32602, "server.film.noScenes");
-        var (input, skipped) = await Task.Run(() => ReadBookInput(ctx, p.Project, film), ctx.Cancellation).ConfigureAwait(false);
+        // Scenes that hide faces are searched again when the search no longer covers what they show, as for the MP4: the book prints the
+        // pictures with those faces hidden (BookPhoto.Hide), and a page must not show a face the film hides. Cached stretches cost nothing.
+        var project = await FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var film = (p.FilmId is null ? null : project.Films.FirstOrDefault(f => f.Id == p.FilmId)) ?? project.Films.FirstOrDefault() ?? throw RpcException.Say(-32602, "server.film.noScenes");
+        var (input, skipped) = await Task.Run(() => ReadBookInput(ctx, project, film), ctx.Cancellation).ConfigureAwait(false);
         if (input.Photos.Count == 0)
         {
             throw RpcException.Say(-32000, "server.photobook.noPictures");
@@ -113,7 +117,7 @@ public sealed partial class AppMethods
         var skipped = 0;
         var clips = BookInputBuilder.Printable(film).ToList();
         var work = Path.Combine(_cacheDir, "photobook");
-        var stills = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stills = new Dictionary<string, (string Path, double? At)>(StringComparer.Ordinal);
         var videos = clips.Where(c => c.Kind == ClipKind.Video).ToList();
         for (var i = 0; i < videos.Count; i++)
         {
@@ -144,7 +148,7 @@ public sealed partial class AppMethods
             }
             else if (clip.Kind == ClipKind.Video && stills.TryGetValue(clip.Id, out var s))
             {
-                paths.Add(s);
+                paths.Add(s.Path);
             }
         }
 
@@ -165,9 +169,9 @@ public sealed partial class AppMethods
             }
             else if (stills.TryGetValue(clip.Id, out var still))
             {
-                var f = analysed.GetValueOrDefault(still) ?? new PhotoFacts();
-                var size = SizeOf(still);
-                facts[BookInputBuilder.FactsKey(clip)] = f with { StillPath = still, Width = size.Width, Height = size.Height };
+                var f = analysed.GetValueOrDefault(still.Path) ?? new PhotoFacts();
+                var size = SizeOf(still.Path);
+                facts[BookInputBuilder.FactsKey(clip)] = f with { StillPath = still.Path, StillAt = still.At, Width = size.Width, Height = size.Height };
             }
         }
 
@@ -183,62 +187,86 @@ public sealed partial class AppMethods
         return (input, skipped);
     }
 
+    private static double? ReadMoment(string file)
+    {
+        try
+        {
+            return File.Exists(file) && double.TryParse(File.ReadAllText(file).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var at) ? at : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static (int Width, int Height) SizeOf(string file)
     {
         using var codec = SKCodec.Create(file);
         return codec is null ? (0, 0) : (codec.Info.Width, codec.Info.Height);
     }
 
-    /// <summary>The sharpest of six frames spread over the part of the video the film uses, cached by source, position and length.</summary>
-    private string? VideoStillFor(Clip clip, string dir, CancellationToken ct)
+    /// <summary>
+    /// The sharpest of six frames spread over the part of the video the film uses, cached by source, position and length, with the second of the
+    /// source it was taken at (kept beside it in <c>best.at</c>; null for a still cached before that, whose hidden faces then cover the whole stretch).
+    /// </summary>
+    private (string Path, double? At)? VideoStillFor(Clip clip, string dir, CancellationToken ct)
     {
         var info = new FileInfo(clip.Source);
         var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{clip.Source}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{clip.In:F2}|{clip.Duration:F2}|{VideoFx.EditOf(clip).Rotate}")))[..16].ToLowerInvariant();
         var folder = Path.Combine(dir, key);
         var best = Path.Combine(folder, "best.jpg");
+        var moment = Path.Combine(folder, "best.at");
         if (File.Exists(best))
         {
             CacheFile.Touch(best);
-            return best;
+            if (File.Exists(moment))
+            {
+                CacheFile.Touch(moment);
+            }
+
+            return (best, ReadMoment(moment));
         }
 
         try
         {
             Directory.CreateDirectory(folder);
-            if (BestMomentOf(clip, ct) is { } moment)
+            if (BestMomentOf(clip, ct) is { } bestAt)
             {
-                VideoStills.ExtractSourceAsync(clip, moment, best, ct).GetAwaiter().GetResult();
+                VideoStills.ExtractSourceAsync(clip, bestAt, best, ct).GetAwaiter().GetResult();
                 if (File.Exists(best))
                 {
-                    return best;
+                    File.WriteAllText(moment, bestAt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                    return (best, bestAt);
                 }
             }
 
             var span = Math.Max(0.5, clip.Duration);
-            var files = new List<string>();
+            var files = new List<(string File, double At)>();
             foreach (var fraction in new[] { 0.12, 0.28, 0.44, 0.6, 0.76, 0.9 })
             {
                 var file = Path.Combine(folder, $"c{files.Count}.jpg");
-                VideoStills.ExtractSourceAsync(clip, clip.In + (span * fraction), file, ct).GetAwaiter().GetResult();
+                var at = clip.In + (span * fraction);
+                VideoStills.ExtractSourceAsync(clip, at, file, ct).GetAwaiter().GetResult();
                 if (File.Exists(file))
                 {
-                    files.Add(file);
+                    files.Add((file, at));
                 }
             }
 
-            var pick = StillPicker.Pick(files);
+            var pick = StillPicker.Pick(files.Select(f => f.File).ToList());
             if (pick < 0)
             {
                 return null;
             }
 
-            File.Copy(files[pick], best, true);
+            File.Copy(files[pick].File, best, true);
+            File.WriteAllText(moment, files[pick].At.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
             foreach (var f in files)
             {
-                File.Delete(f);
+                File.Delete(f.File);
             }
 
-            return best;
+            return (best, files[pick].At);
         }
         catch (Exception ex) when (ex is Muninn.Core.Processing.ToolFailedException or IOException or UnauthorizedAccessException)
         {

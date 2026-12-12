@@ -79,6 +79,20 @@ public class TextAndMapTests
     // ---- templates ----
 
     [Fact]
+    public void EveryTemplateHasItsExampleInBothLanguages()
+    {
+        foreach (var t in TextTemplates.Default.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(t.TextEn), t.Id);
+            Assert.NotEqual(t.Text, t.TextEn);
+        }
+
+        var congrats = TextTemplates.Default.Find("congrats")!;
+        Assert.Equal("Congratulations!", congrats.TextEn);
+        Assert.Equal("¡Felicidades!", (congrats with { TextEn = null }).Example);
+    }
+
+    [Fact]
     public void TheCatalogueHasAboutTwentyTemplatesInSpanishGroups()
     {
         var all = TextTemplates.Default.All;

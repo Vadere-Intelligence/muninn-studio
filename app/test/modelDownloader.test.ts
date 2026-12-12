@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { downloadPacks, ModelDownloadError, ModelDownloadManager, packStates, resolveInside } from '../electron/modelDownloader';
+import { downloadPacks, freeBytes, ModelDownloadError, ModelDownloadManager, packStates, resolveInside, SPACE_MARGIN } from '../electron/modelDownloader';
 import { freePackIds, isSafeRelativePath, manifestProblems, MODEL_PACKS, resolvePacks, type ModelPack } from '../shared/models';
 
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
@@ -171,6 +171,28 @@ describe('model downloader', () => {
     expect(await run(['nope'])).toEqual([]);
     expect(resolvePacks(['nope'])).toEqual([]);
   });
+
+  it('refuses to start when the disk has not got room for what is left, and fetches nothing', async () => {
+    const needed = big.length + small.length;
+    await expect(run(['b'], { freeSpace: async () => needed + SPACE_MARGIN - 1 })).rejects.toMatchObject({
+      code: 'disk-full',
+      file: 'sub/big.bin',
+      space: { needBytes: needed + SPACE_MARGIN, freeBytes: needed + SPACE_MARGIN - 1 },
+    });
+    expect(requests).toEqual([]);
+    // only what is still missing counts: a resumable part needs no room again
+    await fs.mkdir(path.join(dir, 'sub'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'sub', 'big.bin.part'), big.subarray(0, 100_000));
+    expect((await run(['b'], { freeSpace: async () => needed - 100_000 + SPACE_MARGIN })).sort()).toEqual(['a', 'b']);
+    // a system that cannot say how much room there is does not block the download
+    await fs.rm(path.join(dir, 'small.txt'));
+    expect(await run(['b'], { freeSpace: async () => null })).toContain('b');
+  });
+
+  it('reads the free room of the models disk', async () => {
+    expect(await freeBytes(dir)).toBeGreaterThan(0);
+    expect(await freeBytes(path.join(dir, 'missing', 'deeper'))).toBeNull();
+  });
 });
 
 describe('path validation', () => {
@@ -261,6 +283,13 @@ describe('download manager', () => {
     expect(await run).toEqual({ ok: false, cancelled: true });
     expect(manager.current()).toBeNull();
     expect(sent.at(-1)?.payload).toEqual({ ok: false, cancelled: true });
+  });
+
+  it('says how much room a download needs when the disk is too full', async () => {
+    sent.length = 0;
+    const result = await make({ freeSpace: async () => 1000 }).start(['a']);
+    expect(result).toEqual({ ok: false, cancelled: false, code: 'disk-full', file: 'sub/big.bin', needBytes: big.length + SPACE_MARGIN, freeBytes: 1000 });
+    expect(sent.at(-1)).toEqual({ channel: 'models:finished', payload: result });
   });
 
   it('refuses ids that are not in the manifest', async () => {

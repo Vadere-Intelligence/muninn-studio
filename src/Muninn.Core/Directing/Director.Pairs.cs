@@ -41,7 +41,7 @@ public static partial class Director
         var candidates = items.Select(m =>
         {
             var plain = m.Kind == ClipKind.Photo
-                && Panoramas.Detect(m.Path, m.Width, m.Height) == PanoramaModes.Off
+                && Panoramas.Of(m) == PanoramaModes.Off
                 && !(playsMotion && m.Motion is { Moving: true });
             var pinned = lockedSources.Contains(m.Path) || lockedVisible.ContainsKey(m.Path);
             var chapter = chapterOf.TryGetValue(m.Path, out var index) ? index : -1;

@@ -700,7 +700,7 @@ public sealed partial class AppMethods
             var check = RenderLimits.Check(target.Width, target.Height, p.Codec, hardware, p.Hdr, format.Id, encoderAccepts: HardwareEncoders.AcceptsSize);
             if (!check.Ok)
             {
-                throw new RpcException(-32000, string.Join(' ', check.Problems));
+                throw new RpcException(-32000, string.Join(' ', check.Problems)) { Localized = true };
             }
 
             foreach (var warning in check.Warnings)
@@ -763,6 +763,61 @@ public sealed partial class AppMethods
         {
             _render?.Cancel();
             return Task.FromResult<object?>(new { cancelled = _render is not null });
+        }
+    }
+
+    /// <summary>
+    /// The one render slot of <c>render.start</c>, for the other calls that render the film (<c>export.extra</c>, <c>export.frame</c>): two renders at
+    /// once fight for the graphics memory and one fails halfway, so a second one is answered <c>render-busy</c>, also while a disc is being made.
+    /// <c>render.cancel</c> stops whoever holds it. Dispose to give it back.
+    /// </summary>
+    internal RenderSlot TakeRenderSlot(CancellationToken outer)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
+        lock (_renderLock)
+        {
+            bool discRunning;
+            lock (_discLock)
+            {
+                discRunning = _disc is not null;
+            }
+
+            if (_render is not null || discRunning)
+            {
+                cts.Dispose();
+                throw ErrorCatalog.Error(ErrorCatalog.RenderBusy);
+            }
+
+            _render = cts;
+        }
+
+        return new RenderSlot(this, cts);
+    }
+
+    internal sealed class RenderSlot : IDisposable
+    {
+        private readonly AppMethods _owner;
+        private readonly CancellationTokenSource _cts;
+
+        public RenderSlot(AppMethods owner, CancellationTokenSource cts)
+        {
+            _owner = owner;
+            _cts = cts;
+        }
+
+        public CancellationToken Token => _cts.Token;
+
+        public void Dispose()
+        {
+            lock (_owner._renderLock)
+            {
+                if (ReferenceEquals(_owner._render, _cts))
+                {
+                    _owner._render = null;
+                }
+            }
+
+            _cts.Dispose();
         }
     }
 }

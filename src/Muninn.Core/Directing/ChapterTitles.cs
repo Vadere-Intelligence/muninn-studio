@@ -1,22 +1,24 @@
-using System.Globalization;
 using Muninn.Core.Localization;
 
 namespace Muninn.Core.Directing;
 
-/// <summary>Names a chapter after what its photos show (dominant tags) and when they were taken.</summary>
+/// <summary>Names a chapter after where and when its photos were taken, the way the chapter captions and the intro say it; what the photos show only as a last resort.</summary>
 public static class ChapterTitles
 {
-    /// <summary>"Montaña · 12–14/07/2026", "Ciudad y comida · 03/12/2016", only the date, only the tags, or null when nothing is known.</summary>
+    /// <summary>
+    /// "Gijón · 12–14 de julio de 2026", only the place, only the date («3 de diciembre de 2016»), the dominant tags when neither is known («Montaña»),
+    /// or null when nothing is. An image tag never names a chapter that has a place or a date: «Noche» on a daytime canal reads as a mistake.
+    /// </summary>
     public static string? Describe(IReadOnlyList<ChapterMeta> items)
     {
-        var tags = TopTags(items);
-        var date = DateRange(items.Where(i => i.TakenAt.HasValue).Select(i => i.TakenAt!.Value.Date).ToList());
-        if (tags is not null && date is not null)
+        var place = IntroText.Place(items.Where(i => i.Place is not null).Select(i => i.Place!).ToList());
+        var date = IntroText.Date(items.Where(i => i.TakenAt.HasValue).Select(i => i.TakenAt!.Value.Date).ToList());
+        if (place is not null && date is not null)
         {
-            return $"{tags} · {date}";
+            return $"{place} · {date}";
         }
 
-        return tags ?? date;
+        return place ?? date ?? TopTags(items);
     }
 
     private static string? TopTags(IReadOnlyList<ChapterMeta> items)
@@ -59,34 +61,6 @@ public static class ChapterTitles
     internal static string TagName(string spanish)
     {
         return Loc.IsEnglish && EnglishTags.TryGetValue(spanish, out var english) ? english : spanish;
-    }
-
-    internal static string? DateRange(IReadOnlyList<DateTime> days)
-    {
-        if (days.Count == 0)
-        {
-            return null;
-        }
-
-        var first = days.Min();
-        var last = days.Max();
-        var inv = CultureInfo.InvariantCulture;
-        if (first == last)
-        {
-            return first.ToString("dd/MM/yyyy", inv);
-        }
-
-        if (first.Year == last.Year && first.Month == last.Month)
-        {
-            return $"{first.ToString("dd", inv)}–{last.ToString("dd/MM/yyyy", inv)}";
-        }
-
-        if (first.Year == last.Year)
-        {
-            return $"{first.ToString("dd/MM", inv)}–{last.ToString("dd/MM/yyyy", inv)}";
-        }
-
-        return $"{first.ToString("dd/MM/yyyy", inv)}–{last.ToString("dd/MM/yyyy", inv)}";
     }
 
     private static string Capitalize(string s)

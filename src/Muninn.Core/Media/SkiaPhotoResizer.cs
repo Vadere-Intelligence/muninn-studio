@@ -6,9 +6,13 @@ namespace Muninn.Core.Media;
 /// In-process downscale of ordinary photos (JPEG, PNG, WebP...) for the editor proxies and the export intermediates: the JPEG decoder
 /// itself shrinks by 1/2, 1/4 or 1/8 while decoding (a 48 MP photo becomes a 6 MP bitmap before a single pixel is resized), the EXIF
 /// orientation is applied here and no process is started. HEIC and anything Skia cannot read keep going through ffmpeg / libheif.
+/// The picture is converted to sRGB while it is decoded: a Display P3 photo of a phone or an Adobe RGB photo of a camera keeps its colours, because
+/// the renderer reads the normalised file as sRGB (<c>colorSpaceConversion: 'none'</c>, the same in the preview and the export).
 /// </summary>
 public static class SkiaPhotoResizer
 {
+    private static readonly SKColorSpace Srgb = SKColorSpace.CreateSrgb();
+
     /// <summary>Extensions the fast path accepts.</summary>
     public static bool CanHandle(string path)
     {
@@ -50,7 +54,8 @@ public static class SkiaPhotoResizer
             }
 
             var scaled = scale < 1 ? codec.GetScaledDimensions(scale) : new SKSizeI(info.Width, info.Height);
-            using var decoded = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+            // the decode converts from the file's own colour profile (none = sRGB) to sRGB
+            using var decoded = new SKBitmap(new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, Srgb));
             var result = codec.GetPixels(decoded.Info, decoded.GetPixels());
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
@@ -109,7 +114,7 @@ public static class SkiaPhotoResizer
         var w = Math.Max(1, (int)Math.Round(src.Width * k));
         var h = Math.Max(1, (int)Math.Round(src.Height * k));
         // a cubic filter from the (already shrunk) decode: sharp enough for 1:1 viewing, no aliasing
-        return src.Resize(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque), new SKSamplingOptions(SKCubicResampler.Mitchell))
+        return src.Resize(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque, Srgb), new SKSamplingOptions(SKCubicResampler.Mitchell))
             ?? throw new InvalidOperationException("Resize failed");
     }
 
@@ -122,7 +127,7 @@ public static class SkiaPhotoResizer
         }
 
         var swap = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-        var dst = new SKBitmap(new SKImageInfo(swap ? src.Height : src.Width, swap ? src.Width : src.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var dst = new SKBitmap(new SKImageInfo(swap ? src.Height : src.Width, swap ? src.Width : src.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, Srgb));
         using var canvas = new SKCanvas(dst);
         canvas.SetMatrix(origin switch
         {

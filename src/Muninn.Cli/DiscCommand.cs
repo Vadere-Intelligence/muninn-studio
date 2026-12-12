@@ -39,26 +39,18 @@ public static class DiscCommand
         var dvdSystem = new Option<string?>("--dvd-system") { Description = "dvd: pal | ntsc | auto (default: PAL for 25/50 fps, NTSC otherwise)." };
         var previewMenus = new Option<string?>("--preview-menus") { Description = "Do not build a disc: paint the menu pages of the chosen template (or 'all') as PNGs in this folder and exit." };
         var font = new Option<string?>("--font") { Description = "TrueType font for the menus (default Noto Sans)." };
+        var burnSubtitles = new Option<bool>("--burn-subtitles") { Description = "Paint the films' selectable subtitles on the picture (a disc cannot carry them as a track; without this they are left out, with a warning)." };
 
         var cmd = new Command("disc", "Build a Blu-ray ISO (1080 H.264 or, with --format uhd, 2160p HEVC; AC-3, HDMV menus with chapters and audio selection) from one or more projects.");
         cmd.Arguments.Add(projects);
-        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font, template, dvdSystem, animated, menuMusic, menuTitle, background, clip, previewMenus })
+        foreach (Option o in new Option[] { output, bdmv, title, cache, work, hw, crf, preset, rebuild, clean, noVerify, format, discSize, x265Preset, uhdCrf, uhdMaxRate, obda, python, tsmuxer, font, template, dvdSystem, animated, menuMusic, menuTitle, background, clip, previewMenus, burnSubtitles })
         {
             cmd.Options.Add(o);
         }
 
         cmd.SetAction(async (parse, ct) =>
         {
-            var sources = new List<DiscBuilder.FilmSource>();
-            foreach (var path in parse.GetValue(projects)!)
-            {
-                var project = Project.Load(path);
-                foreach (var film in project.Films)
-                {
-                    sources.Add(new DiscBuilder.FilmSource(project, film));
-                }
-            }
-
+            var sources = await LoadSourcesAsync(parse.GetValue(projects)!, parse.GetValue(cache)!, ct).ConfigureAwait(false);
             if (sources.Count == 0)
             {
                 Console.Error.WriteLine("The projects contain no film.");
@@ -121,6 +113,7 @@ public static class DiscCommand
                 Font = parse.GetValue(font),
                 Menu = menu,
                 DvdSystem = parse.GetValue(dvdSystem),
+                BurnSubtitles = parse.GetValue(burnSubtitles),
             };
 
             var result = await DiscBuilder.BuildAsync(sources, options, Console.WriteLine, ct).ConfigureAwait(false);
@@ -146,5 +139,25 @@ public static class DiscCommand
             return 0;
         });
         return cmd;
+    }
+
+    /// <summary>
+    /// Every film of every project, in order, after the scenes that hide faces were searched again where the search no longer covers them (as
+    /// <c>muninn render</c> and the app's <c>disc.start</c> do): the disc must not show a face the MP4 of the same project hides.
+    /// </summary>
+    internal static async Task<List<DiscBuilder.FilmSource>> LoadSourcesAsync(IEnumerable<string> paths, string cacheDir, CancellationToken ct, Func<Project, string, CancellationToken, Task<Project>>? ensure = null)
+    {
+        ensure ??= Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync;
+        var sources = new List<DiscBuilder.FilmSource>();
+        foreach (var path in paths)
+        {
+            var project = Project.Load(path);
+            foreach (var film in project.Films)
+            {
+                sources.Add(new DiscBuilder.FilmSource(project, film));
+            }
+        }
+
+        return await DiscBuilder.RefreshProjectsAsync(sources, (project, token) => ensure(project, cacheDir, token), ct).ConfigureAwait(false);
     }
 }

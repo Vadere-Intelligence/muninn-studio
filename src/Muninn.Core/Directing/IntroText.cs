@@ -145,6 +145,22 @@ public static class IntroText
     }
 
     /// <summary>Default name of a film, built from its opening slide: the place ("Maracaibo"), or the date when there is no place (never both: a year range makes a clumsy name). Null when the slide has no text. The one source of truth: the app builds the same string from the edited slide.</summary>
+    /// <summary>
+    /// The big line of the opening card: its place, or the film's name when no photo says where it was taken (a card with only a small date
+    /// leaves the film without a title). A blank name or a default one (<see cref="Project.Name"/>, <see cref="DirectorOptions.FilmName"/>) is not
+    /// a title. Null when there is neither.
+    /// </summary>
+    public static string? BigLine(Intro intro, string? filmName)
+    {
+        if (!string.IsNullOrWhiteSpace(intro.Place))
+        {
+            return intro.Place;
+        }
+
+        var name = filmName?.Trim();
+        return string.IsNullOrEmpty(name) || name == new Project().Name || name == new DirectorOptions().FilmName ? null : name;
+    }
+
     public static string? Title(Intro? intro)
     {
         if (intro is not { Enabled: true })

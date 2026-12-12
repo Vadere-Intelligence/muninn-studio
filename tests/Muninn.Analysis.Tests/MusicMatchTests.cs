@@ -330,4 +330,13 @@ public sealed class MusicMatchTests
         Assert.Equal("nostalgic", Moods.Ids[Moods.Top(profile.Mood, 1)[0]]);
         Assert.Equal(180, profile.Duration);
     }
+
+    [Fact]
+    public void Library_songs_are_suggested_by_their_own_title_never_a_translation()
+    {
+        var item = new LibraryItem { Id = "x", Kind = "music", File = "music/x.mp3", Title = "Carefree", TitleEs = "Despreocupado", Duration = 180 };
+        Assert.Equal("Carefree", SongMood.ForLibrary(item, null).Title);
+        Assert.Equal("Carefree", AudioLibrary.ToSong(item, "/lib/music/x.mp3").Title);
+        Assert.Equal("Despreocupado", AudioLibrary.ToSong(item with { Title = "" }, "/lib/music/x.mp3").Title);
+    }
 }

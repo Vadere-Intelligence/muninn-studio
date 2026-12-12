@@ -254,7 +254,15 @@ export interface ModelsProgress {
 export type ModelsDownloadResult =
   | { ok: true }
   | { ok: false; cancelled: true }
-  | { ok: false; cancelled: false; code: 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url' | 'busy' | 'invalid'; file: string };
+  | {
+      ok: false;
+      cancelled: false;
+      code: 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url' | 'busy' | 'invalid';
+      file: string;
+      /** `disk-full` before the download started: the bytes it needs (with a margin) and the bytes free on the disk of the models folder. */
+      needBytes?: number;
+      freeBytes?: number;
+    };
 
 export interface MuninnApi {
   /** Calls the .NET server. `callId` identifies the call so it can be cancelled. */
@@ -262,6 +270,11 @@ export interface MuninnApi {
   cancel(callId: number): void;
   onEvent(listener: (event: RpcEvent) => void): () => void;
   appInfo(): Promise<AppInfo>;
+  /**
+   * Closes Muninn and opens it again at once (main process `app:restart`: the engine is stopped, the download cancelled, then relaunch and exit).
+   * It does not ask about unsaved work: save first. Meant for when the graphics stopped working and only a new process brings them back.
+   */
+  restart(): Promise<void>;
   /** Saves the language (`auto`, `en`, `es`), tells the engine and returns what is in use now. */
   setLanguage(pref: 'auto' | 'en' | 'es'): Promise<LanguageInfo>;
   /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */

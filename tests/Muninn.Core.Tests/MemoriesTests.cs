@@ -105,8 +105,7 @@ public sealed class MemoriesTests : IDisposable
         Assert.Equal(new DateOnly(2025, 5, 14), trip.To);
         Assert.Equal(30, trip.Photos);
         Assert.Equal("viaje", trip.Theme);
-        Assert.Contains("km de casa", trip.Reason);
-        Assert.Contains("5 días", trip.Reason);
+        Assert.Matches(@"^A unos \d+ km de casa, durante 5 días\.$", trip.Reason);
     }
 
     [Fact]
@@ -206,7 +205,7 @@ public sealed class MemoriesTests : IDisposable
         Assert.Equal("Hace un año", ago.Title);
         Assert.Equal("ago:2025-12-07..2025-12-13", ago.Key);
         Assert.Equal("retro", ago.Theme);
-        Assert.Contains("2025", ago.Reason);
+        Assert.Equal("Lo que hacías esta semana hace un año.", ago.Reason);
     }
 
     [Fact]
@@ -227,8 +226,11 @@ public sealed class MemoriesTests : IDisposable
         items.AddRange(Run(2024, 12, 9, 24, 9, 2, HomeLat, HomeLon, Home, "Spain", 5.5, 6));
         var ago = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "ago");
         Assert.Equal("Hace 2 años", ago.Title);
+        Assert.Equal("Lo que hacías esta semana hace 2 años.", ago.Reason);
         Loc.Current = Loc.English;
-        Assert.Equal("2 years ago", Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "ago").Title);
+        var english = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "ago");
+        Assert.Equal("2 years ago", english.Title);
+        Assert.Equal("What you were doing this week 2 years ago.", english.Reason);
     }
 
     // ---------- big days ----------
@@ -251,6 +253,9 @@ public sealed class MemoriesTests : IDisposable
         items.AddRange(BigDay(2025, 6, 14));
         var day = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "day");
         Assert.Equal("Un gran día · 14 de junio de 2025", day.Title);
+        // a sentence for a person, never a statistic («unas 35 veces lo normal»)
+        Assert.Equal("Un día con muchas más fotos de lo normal.", day.Reason);
+        Assert.Null(day.Season);
         Assert.Equal("day:2025-06-14..2025-06-14", day.Key);
         Assert.Equal("familia", day.Theme);
     }
@@ -311,6 +316,7 @@ public sealed class MemoriesTests : IDisposable
         var people = new Dictionary<long, string> { [7] = "Ana" };
         var m = Assert.Single(MemoryEngine.Compute(items, Opts(people)), m => m.Kind == "person");
         Assert.Equal("Un año con Ana · 2025", m.Title);
+        Assert.Equal("Tus fotos con Ana a lo largo de 2025.", m.Reason);
         Assert.Equal("person:7:2025-01-01..2025-12-31", m.Key);
         Assert.Equal("familia", m.Theme);
         Loc.Current = Loc.English;
@@ -355,9 +361,13 @@ public sealed class MemoriesTests : IDisposable
         items.AddRange(Summer(2025));
         var summer = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "season" && m.From.Year == 2025 && m.From.Month == 6);
         Assert.Equal("El verano de 2025", summer.Title);
+        Assert.Equal("Tus fotos de junio a agosto.", summer.Reason);
+        Assert.Equal("summer", summer.Season);
         Assert.Equal("season:2025-06-01..2025-08-31", summer.Key);
         Loc.Current = Loc.English;
-        Assert.Equal("Summer 2025", Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "season" && m.From.Year == 2025 && m.From.Month == 6).Title);
+        var english = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "season" && m.From.Year == 2025 && m.From.Month == 6);
+        Assert.Equal("Summer 2025", english.Title);
+        Assert.Equal("Your photos from June to August.", english.Reason);
     }
 
     [Fact]
@@ -393,6 +403,8 @@ public sealed class MemoriesTests : IDisposable
 
         var winter = Assert.Single(MemoryEngine.Compute(items, Opts()), m => m.Kind == "season");
         Assert.Equal("El invierno de 2024-25", winter.Title);
+        Assert.Equal("Tus fotos de diciembre a febrero.", winter.Reason);
+        Assert.Equal("winter", winter.Season);
 
         var south = new List<MemoryItem>();
         for (var i = 0; i < 60; i++)
@@ -401,7 +413,9 @@ public sealed class MemoriesTests : IDisposable
             south.Add(Item(t, -34.6, -58.4, "Buenos Aires, Buenos Aires, Argentina", "Argentina", 5.4));
         }
 
-        Assert.Equal("El verano de 2024", Assert.Single(MemoryEngine.Compute(south, Opts()), m => m.Kind == "season").Title);
+        var southern = Assert.Single(MemoryEngine.Compute(south, Opts()), m => m.Kind == "season");
+        Assert.Equal("El verano de 2024", southern.Title);
+        Assert.Equal("summer", southern.Season);
     }
 
     // ---------- ranking, keys, the row ----------

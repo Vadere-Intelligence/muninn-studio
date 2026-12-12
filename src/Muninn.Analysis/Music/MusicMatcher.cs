@@ -81,7 +81,7 @@ public static class SongMood
         var declared = FromManifest(item.Category, item.Tags);
         var mood = features is null ? declared : Moods.Blend(FromFeatures(features), declared, 0.6);
         var energy = features?.Energy ?? Moods.EnergyOf(mood);
-        return new SongProfile(item.Id, string.IsNullOrWhiteSpace(item.TitleEs) ? item.Title : item.TitleEs, "library", item.Duration > 0 ? item.Duration : features?.Duration ?? 0, mood, energy, features?.Bpm ?? 0, item.Category, file, item.Tags);
+        return new SongProfile(item.Id, Muninn.Core.Audio.AudioLibrary.TitleOf(item), "library", item.Duration > 0 ? item.Duration : features?.Duration ?? 0, mood, energy, features?.Bpm ?? 0, item.Category, file, item.Tags);
     }
 
     /// <summary>A song of the person's: only the sound can place it.</summary>
