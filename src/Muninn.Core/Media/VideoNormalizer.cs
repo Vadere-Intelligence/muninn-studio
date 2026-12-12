@@ -30,7 +30,7 @@ public static class VideoNormalizer
         }
 
         filters.Add($"fps={output.Fps.Num}/{output.Fps.Den}");
-        var color = "out_color_matrix=bt709:out_range=tv";
+        var color = VideoFx.ColorOptions(clip, prep);
         if (Faces.FaceMaskBaker.UncroppedAsset(clip))
         {
             var (uw, uh) = VideoFx.UncroppedSize(clip, output);
