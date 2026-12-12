@@ -58,26 +58,11 @@ public static class AudioFx
         return null;
     }
 
-    /// <summary>Escapes a path for a filter option (colon, backslash and quote have a meaning in filtergraphs).</summary>
-    public static string EscapePath(string path)
-    {
-        if (path.Contains('\'', StringComparison.Ordinal))
-        {
-            // An apostrophe cannot be escaped on its own inside a filtergraph: quote the whole value and step out of the quotes around it.
-            // Two parsers read it (the filtergraph, then the option list): backslash, colon and apostrophe are escaped for the second, and the
-            // apostrophe is then taken out of the quotes for the first (it's -> it\'\''s). A plain \' inside the quotes would end them.
-            var option = path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal);
-            return $"'{option.Replace("'", "'\\''", StringComparison.Ordinal)}'";
-        }
-
-        return path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
-    }
-
     /// <summary>Noise reduction: the neural RNNoise filter when its model is installed, a spectral denoiser otherwise.</summary>
     public static string Denoise()
     {
         var model = RnnoiseModel();
-        return model is null ? "afftdn=nr=14:nf=-38:tn=1" : $"arnndn=m={EscapePath(model)}:mix=0.95";
+        return model is null ? "afftdn=nr=14:nf=-38:tn=1" : $"arnndn=m={Media.VideoFx.EscapeFilterPath(model)}:mix=0.95";
     }
 
     /// <summary>EQ and compression of a voice preset; null for an unknown name.</summary>

@@ -37,7 +37,7 @@ public static class OutputReframer
     {
         var keep = PairLayout.IsLandscape(target);
         var half = PairLayout.HalfOutput(target);
-        var used = film.Tracks.Visual.Select(c => c.Id).ToList();
+        var used = ProjectEditor.IdsInUse(film).ToList();
         var result = new List<Clip>();
         var split = false;
         foreach (var clip in film.Tracks.Visual)

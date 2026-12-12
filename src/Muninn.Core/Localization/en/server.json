@@ -73,6 +73,8 @@
   "server.skipped.unreadable": "is damaged, or isn’t a photo or video",
   "server.sound.modelMissing": "The sound separation model is missing. Download it in Settings, under AI models.",
   "server.sound.noSound": "This scene has no sound of its own to separate.",
+  "server.structure.fitted": "This only works with automatic photo time: a film fitted to its music keeps its own lengths.",
+  "server.structure.fixedTime": "This only works with automatic photo time: with a fixed time, every photo lasts as long as you chose.",
   "server.style.modelMissing": "The model for this style is missing on this computer.",
   "server.theme.unknown": "Unknown style “{name}”.",
   "server.video.chooseScene": "Choose a video scene.",

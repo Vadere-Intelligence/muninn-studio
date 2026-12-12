@@ -36,7 +36,7 @@ public static class AvchdBuilder
         var video = string.Join('+', films.Select(f => $"\"{f.VideoStream}\""));
         sb.AppendLine(CultureInfo.InvariantCulture, $"V_MPEG4/ISO/AVC, {video}, fps={fps.ToString("0.###", CultureInfo.InvariantCulture)}, insertSEI, contSPS");
         var audio = string.Join('+', films.Select(f => $"\"{f.Audio[0].Path}\""));
-        sb.AppendLine($"A_AC3, {audio}, lang=spa");
+        sb.AppendLine($"A_AC3, {audio}, lang={DiscAudioTrack.DefaultLanguage}");
         return sb.ToString();
     }
 
@@ -78,6 +78,7 @@ public static class AvchdBuilder
         }
 
         options = options with { VideoCapKbps = plan.CapKbps };
+        DiscBuilder.EnsureSpace(sources, options with { Format = DiscFormat.Avchd }, plan, work, isoPath);
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -97,6 +98,7 @@ public static class AvchdBuilder
             Loc.T("disc.avchd.noMenus"),
             Loc.T("disc.avchd.musicTrackOnly"),
         };
+        warnings.AddRange(DiscBuilder.FilmWarnings(sources));
         if (plan.Warning is not null)
         {
             warnings.Add(plan.Warning);

@@ -29,6 +29,13 @@ public sealed record PairSpec
 
     public DateTimeOffset? TakenAt { get; init; }
 
+    /// <summary>The photo's motion clip, mini map and 3D setting from when it was a scene of its own: not drawn in the half frame, given back when the diptych is split.</summary>
+    public MotionSpec? Motion { get; init; }
+
+    public MiniMapSpec? MiniMap { get; init; }
+
+    public Depth3dSpec? Depth3d { get; init; }
+
     /// <summary>Why the director framed this half the way it did.</summary>
     public List<string> Why { get; init; } = new();
 }
@@ -89,6 +96,9 @@ public static class PairLayout
             Reframe = pair.Reframe,
             Place = pair.Place,
             TakenAt = pair.TakenAt,
+            Motion = pair.Motion,
+            MiniMap = pair.MiniMap,
+            Depth3d = pair.Depth3d,
             Why = pair.Why,
         };
     }
@@ -114,6 +124,9 @@ public static class PairLayout
             Reframe = clip.Reframe,
             Place = clip.Place,
             TakenAt = clip.TakenAt,
+            Motion = clip.Motion,
+            MiniMap = clip.MiniMap,
+            Depth3d = clip.Depth3d,
             Why = clip.Why,
         };
     }
@@ -133,6 +146,9 @@ public static class PairLayout
             Reframe = photo.Reframe,
             Place = photo.Place,
             TakenAt = photo.TakenAt,
+            Motion = photo.Motion,
+            MiniMap = photo.MiniMap,
+            Depth3d = photo.Depth3d,
             Why = photo.Why,
         };
     }

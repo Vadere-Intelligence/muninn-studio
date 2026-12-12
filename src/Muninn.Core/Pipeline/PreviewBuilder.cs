@@ -204,7 +204,7 @@ public static class PreviewBuilder
         try
         {
             await AudioMixer.MixAsync(film, plan, partial, ct).ConfigureAwait(false);
-            File.Move(partial, audioPath, overwrite: true);
+            CacheFile.Commit(partial, audioPath);
         }
         finally
         {
@@ -277,7 +277,7 @@ public static class PreviewBuilder
                         "ffmpeg",
                         args,
                         cancellationToken: token).ConfigureAwait(false);
-                    File.Move(partial, target, overwrite: true);
+                    CacheFile.Commit(partial, target);
                 }
                 finally
                 {

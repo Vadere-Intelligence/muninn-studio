@@ -316,8 +316,10 @@ public class Lot6cTests
 
     [Theory]
     [InlineData(6000, 2000, true)]
-    [InlineData(4400, 2000, true)]
-    [InlineData(4300, 2000, false)]
+    [InlineData(4800, 2000, true)]
+    [InlineData(4700, 2000, false)]
+    [InlineData(4000, 1800, false)]
+    [InlineData(3840, 1644, false)]
     [InlineData(1920, 1080, false)]
     [InlineData(3000, 3000, false)]
     [InlineData(2000, 6000, false)]

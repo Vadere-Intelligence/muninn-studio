@@ -68,7 +68,8 @@ public sealed record RenderParams(Project Project, string Out, string Resolution
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
-public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps);
+/// <param name="Warnings">Sentences for the person about what the film could not get on this machine (for example stabilising without vid.stab).</param>
+public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps, IReadOnlyList<string>? Warnings = null);
 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
 public sealed partial class AppMethods
@@ -112,8 +113,9 @@ public sealed partial class AppMethods
     internal static readonly TimeSpan StaleWorkAge = TimeSpan.FromHours(12);
 
     /// <summary>
-    /// Removes the work folders that an earlier run could not delete (a crash, or a file held by a scanner on Windows): <c>disc-work-*</c> and
-    /// <c>render-work/*</c> older than <see cref="StaleWorkAge"/>. Best effort, in the background.
+    /// Removes what an earlier run could not delete (a crash, or a file held by a scanner on Windows): work folders, temporary films and
+    /// <c>.part</c> files in which nothing changed for <see cref="StaleWorkAge"/>, then bounds the derived media of the cache
+    /// (<see cref="Muninn.Core.Processing.CacheJanitor"/>). Best effort, in the background.
     /// </summary>
     internal static Task SweepStaleWork(string cacheDir)
     {
@@ -121,16 +123,9 @@ public sealed partial class AppMethods
         {
             try
             {
-                var limit = DateTime.UtcNow - StaleWorkAge;
-                var renderWork = Path.Combine(cacheDir, "render-work");
-                var stale = Directory.EnumerateDirectories(cacheDir, "disc-work-*")
-                    .Concat(Directory.Exists(renderWork) ? Directory.EnumerateDirectories(renderWork) : Enumerable.Empty<string>())
-                    .Where(d => Directory.GetLastWriteTimeUtc(d) < limit)
-                    .ToList();
-                foreach (var dir in stale)
-                {
-                    Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir);
-                }
+                Muninn.Core.Processing.CacheJanitor.SweepStale(cacheDir, StaleWorkAge);
+                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, Muninn.Core.Processing.CacheJanitor.MaxBytes(), Muninn.Core.Processing.CacheJanitor.Recent);
+                Muninn.Disc.DiscBuilder.PruneStreams(Path.Combine(cacheDir, DiscStreamsFolder), Array.Empty<string>(), DiscStreamsAge);
 
                 // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.
                 Muninn.Analysis.Erase.Video.VideoEraser.SweepOrphans(cacheDir, null, TimeSpan.FromHours(1));
@@ -144,7 +139,7 @@ public sealed partial class AppMethods
 
     public void Register(RpcDispatcher rpc)
     {
-        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray() }));
+        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray(), capabilities = Muninn.Core.Processing.FfmpegCapabilities.Report() }));
         rpc.Register("app.setLocale", ctx =>
         {
             // The app tells the engine which language the person reads; every message built from now on uses it.
@@ -744,7 +739,7 @@ public sealed partial class AppMethods
             var r = results[0];
             ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "done", done = 1, total = 1 });
             var video = r.VideoPath ?? throw new InvalidOperationException("The render produced no file.");
-            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps);
+            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps, r.Warnings);
         }
         finally
         {

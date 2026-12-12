@@ -38,7 +38,10 @@ public static class VideoStills
         }
 
         var jpeg = System.IO.Path.GetExtension(output).Equals(".jpg", StringComparison.OrdinalIgnoreCase);
-        filters.Add(jpeg ? "scale=out_color_matrix=bt709:out_range=pc,format=yuvj420p" : "scale=out_color_matrix=bt709:out_range=pc,format=rgb24");
+        var matrix = clip.Hdr ? "bt709" : await VideoFx.SourceMatrixAsync(clip.Source, ct).ConfigureAwait(false);
+        var input = matrix is null ? string.Empty : $"in_color_matrix={matrix}:";
+        // JPEG (JFIF) is BT.601 full range for every decoder, whatever ffmpeg writes in its tags.
+        filters.Add(jpeg ? $"scale={input}out_color_matrix=bt601:out_range=pc,format=yuvj420p" : $"scale={input}out_color_matrix=bt709:out_range=pc,format=rgb24");
         var args = new List<string> { "-v", "error", "-y", "-ss", Math.Max(0, sourceSeconds).ToString("F3", CultureInfo.InvariantCulture), "-i", clip.Source, "-an", "-sn", "-vf", string.Join(',', filters), "-frames:v", "1" };
         if (jpeg)
         {
@@ -51,9 +54,9 @@ public static class VideoStills
             Directory.CreateDirectory(directory);
         }
 
-        var partial = output + ".part" + System.IO.Path.GetExtension(output);
+        var partial = CacheFile.TempPath(output);
         args.Add(partial);
         await ProcessRunner.RunCheckedAsync("ffmpeg", args, cancellationToken: ct).ConfigureAwait(false);
-        File.Move(partial, output, overwrite: true);
+        CacheFile.Commit(partial, output);
     }
 }

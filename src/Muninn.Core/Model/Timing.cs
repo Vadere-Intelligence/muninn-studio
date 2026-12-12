@@ -51,15 +51,23 @@ public sealed record TimeSetting
 
 public sealed class TimeSettingConverter : JsonConverter<TimeSetting>
 {
+    /// <summary>A number of zero or more, or "auto". A value that is neither (a negative number, a word, a hand-edited file) reads as "auto" instead of making the whole project unreadable.</summary>
     public override TimeSetting Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        return reader.TokenType switch
+        switch (reader.TokenType)
         {
-            JsonTokenType.Number => TimeSetting.Fixed(reader.GetDouble()),
-            JsonTokenType.String => TimeSetting.Parse(reader.GetString() ?? "auto"),
-            JsonTokenType.Null => TimeSetting.Auto,
-            _ => throw new JsonException("Expected \"auto\" or a number of seconds."),
-        };
+            case JsonTokenType.Number:
+                return reader.TryGetDouble(out var seconds) && double.IsFinite(seconds) && seconds >= 0 ? TimeSetting.Fixed(seconds) : TimeSetting.Auto;
+            case JsonTokenType.String:
+                var text = (reader.GetString() ?? "auto").Trim();
+                return double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) && parsed >= 0
+                    ? TimeSetting.Fixed(parsed)
+                    : TimeSetting.Auto;
+            case JsonTokenType.Null:
+                return TimeSetting.Auto;
+            default:
+                throw new JsonException("Expected \"auto\" or a number of seconds.");
+        }
     }
 
     public override void Write(Utf8JsonWriter writer, TimeSetting value, JsonSerializerOptions options)
