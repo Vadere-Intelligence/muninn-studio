@@ -58,6 +58,7 @@ import { structureOn } from '@/lib/structure';
 import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
+import { durationWords } from '@/components/ExportShell';
 import { clock } from '@/lib/format';
 import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
@@ -451,14 +452,14 @@ function TransitionPanel({ session, clipId, onClose }: { session: Session; clipI
 
 /** «Con las duraciones puestas a mano la película dura 1:06 y la música 0:40…»: said next to the controls that set the lengths. */
 function PastMusicNote({ film }: { film: Film }): React.JSX.Element | null {
-  const { t, f } = useT();
+  const { t } = useT();
   const past = runsPastMusic(film);
   if (!past) {
     return null;
   }
   return (
     <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="past-music" role="status">
-      {t('inspector.clip.pastMusic', { film: clock(past.filmSeconds), music: clock(past.musicSeconds), past: f.duration(past.past) })}
+      {t('inspector.clip.pastMusic', { film: clock(past.filmSeconds), music: clock(past.musicSeconds), past: durationWords(past.past) })}
     </p>
   );
 }
