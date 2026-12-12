@@ -37,7 +37,7 @@
   "library.error.removeFolder": "No he podido quitar la carpeta",
   "library.unwatched": "Ya no vigilo {name}",
   "library.unwatched.hint": "Los archivos siguen donde estaban.",
-  "library.selectionName": "Selección {date}",
+  "library.selectionName": "Tu selección del {date}",
   "library.error.stage": "No he podido preparar la película",
   "library.back.label": "Volver al inicio",
   "library.back.button": "Inicio",

@@ -37,7 +37,7 @@
   "library.error.removeFolder": "Couldn’t remove the folder",
   "library.unwatched": "No longer watching {name}",
   "library.unwatched.hint": "The files stay where they were.",
-  "library.selectionName": "Selection {date}",
+  "library.selectionName": "Your selection, {date}",
   "library.error.stage": "Couldn’t prepare the film",
   "library.back.label": "Back to the start",
   "library.back.button": "Home",
