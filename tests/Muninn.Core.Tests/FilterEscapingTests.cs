@@ -8,7 +8,33 @@ namespace Muninn.Core.Tests;
 /// <summary>Paths with colons, apostrophes and filtergraph characters survive an ffmpeg filter argument (BE-B03).</summary>
 public class FilterEscapingTests
 {
-    public static TheoryData<string> Folders => new() { "plain", "colon C:x", "comma,x", "semi;x", "brack[et]", "O'Brien", "eq=x" };
+    /// <summary>
+    /// Folder names with the characters the filter parsers care about, minus those the OS cannot have in a name (a colon on Windows, where every
+    /// absolute path still carries one: the drive's, which every case below goes through).
+    /// </summary>
+    public static TheoryData<string> Folders()
+    {
+        var data = new TheoryData<string>();
+        foreach (var name in new[] { "plain", "colon C:x", "comma,x", "semi;x", "brack[et]", "O'Brien", "eq=x" })
+        {
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
+            {
+                data.Add(name);
+            }
+        }
+
+        return data;
+    }
+
+    [Fact]
+    public void OnWindowsTheDriveColonIsInEveryPath()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Contains(':', Path.GetTempPath());
+            Assert.Contains("\\:", VideoFx.EscapeFilterPath(Path.Combine(Path.GetTempPath(), "a.rnnn")));
+        }
+    }
 
     [Theory]
     [MemberData(nameof(Folders))]
