@@ -10,14 +10,35 @@ import { isSafeRelativePath, MODEL_PACKS, resolvePacks, type ModelFile, type Mod
 
 export type DownloadErrorCode = 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url';
 
+/** Free room for a download that cannot fit: how much it needs and how much the disk of the models folder has, in bytes. */
+export interface SpaceShortage {
+  needBytes: number;
+  freeBytes: number;
+}
+
 /** Why a download stopped. The page turns the code into a sentence; `detail` is the technical text. */
 export class ModelDownloadError extends Error {
   constructor(
     readonly code: DownloadErrorCode,
     readonly file: string,
     readonly detail: string = '',
+    /** Set when the download did not start because the disk is too full (code `disk-full`). */
+    readonly space?: SpaceShortage,
   ) {
     super(`${code}: ${file}${detail ? ` (${detail})` : ''}`);
+  }
+}
+
+/** Room left free on top of what the models need, so a download never fills the disk to the last byte. */
+export const SPACE_MARGIN = 256 * 1024 * 1024;
+
+/** Bytes free for this user on the disk that holds `dir`, or null when the system cannot say. */
+export async function freeBytes(dir: string): Promise<number | null> {
+  try {
+    const stats = await fs.statfs(dir);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return null;
   }
 }
 
@@ -54,6 +75,8 @@ export interface DownloadOptions {
   allowHttp?: boolean;
   /** Minimum milliseconds between two progress reports. */
   progressInterval?: number;
+  /** How much room the disk of `dir` has (tests give their own); null = unknown, then nothing is checked. */
+  freeSpace?: (dir: string) => Promise<number | null>;
 }
 
 /** `dir` + `relative`, refusing anything that would leave `dir`. */
@@ -310,6 +333,15 @@ export async function downloadPacks(options: DownloadOptions): Promise<string[]>
     }
   }
 
+  // Not enough room for what is left (plus a margin): say so before a byte is fetched, not halfway through gigabytes (review 03, finding 29).
+  const needed = overallTotal - overallDone;
+  if (needed > 0) {
+    const free = await (options.freeSpace ?? freeBytes)(dir);
+    if (free !== null && free < needed + SPACE_MARGIN) {
+      throw new ModelDownloadError('disk-full', todo[0]!.file.path, `needs ${needed} bytes, ${free} free`, { needBytes: needed + SPACE_MARGIN, freeBytes: free });
+    }
+  }
+
   const interval = options.progressInterval ?? 120;
   let lastReport = 0;
   for (const item of todo) {
@@ -341,7 +373,7 @@ export async function downloadPacks(options: DownloadOptions): Promise<string[]>
 export type ManagerResult =
   | { ok: true }
   | { ok: false; cancelled: true }
-  | { ok: false; cancelled: false; code: DownloadErrorCode | 'busy' | 'invalid'; file: string };
+  | { ok: false; cancelled: false; code: DownloadErrorCode | 'busy' | 'invalid'; file: string; needBytes?: number; freeBytes?: number };
 
 export interface RunningDownload {
   /** The packs being fetched (the requested ones and what they need). */
@@ -358,6 +390,7 @@ export interface ManagerOptions {
   fetchImpl?: typeof fetch;
   allowHttp?: boolean;
   progressInterval?: number;
+  freeSpace?: (dir: string) => Promise<number | null>;
 }
 
 /** One download at a time, remembering what is running so a page opened mid-download can pick it up again. */
@@ -398,6 +431,7 @@ export class ModelDownloadManager {
         fetchImpl: this.options.fetchImpl,
         allowHttp: this.options.allowHttp,
         progressInterval: this.options.progressInterval,
+        freeSpace: this.options.freeSpace,
         onProgress: (progress) => {
           if (this.running) {
             this.running.progress = progress;
@@ -410,7 +444,7 @@ export class ModelDownloadManager {
       if (controller.signal.aborted) {
         result = { ok: false, cancelled: true };
       } else if (e instanceof ModelDownloadError) {
-        result = { ok: false, cancelled: false, code: e.code, file: e.file };
+        result = e.space ? { ok: false, cancelled: false, code: e.code, file: e.file, needBytes: e.space.needBytes, freeBytes: e.space.freeBytes } : { ok: false, cancelled: false, code: e.code, file: e.file };
       } else {
         result = { ok: false, cancelled: false, code: 'write', file: '' };
       }

@@ -254,7 +254,15 @@ export interface ModelsProgress {
 export type ModelsDownloadResult =
   | { ok: true }
   | { ok: false; cancelled: true }
-  | { ok: false; cancelled: false; code: 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url' | 'busy' | 'invalid'; file: string };
+  | {
+      ok: false;
+      cancelled: false;
+      code: 'sha-mismatch' | 'http' | 'network' | 'disk-full' | 'write' | 'size' | 'unsafe-path' | 'unsafe-url' | 'busy' | 'invalid';
+      file: string;
+      /** `disk-full` before the download started: the bytes it needs (with a margin) and the bytes free on the disk of the models folder. */
+      needBytes?: number;
+      freeBytes?: number;
+    };
 
 export interface MuninnApi {
   /** Calls the .NET server. `callId` identifies the call so it can be cancelled. */
