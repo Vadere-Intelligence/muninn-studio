@@ -1,5 +1,5 @@
 import { TEXT_TEMPLATES, type TextItem } from 'muninn-renderer';
-import { t } from './i18n';
+import { f, getLocale, t } from './i18n';
 import type { Clip, Film, Project } from './types';
 
 export interface TextTemplate {
@@ -69,6 +69,53 @@ export function itemFromTemplate(templateId: string, id: string, anchor: Pick<Te
     clipId: anchor.clipId ?? null,
     start: anchor.start,
   } as TextItem;
+}
+
+/** What Muninn knows about a scene that a title can say: its place and when it was taken. */
+interface SceneFacts {
+  place: string | null;
+  /** «12 de agosto de 2025». */
+  day: string | null;
+  /** «agosto de 2025». */
+  month: string | null;
+  year: string | null;
+}
+
+function factsOf(clip: Clip | null | undefined): SceneFacts {
+  const place = clip?.place?.name?.trim() || null;
+  const when = clip?.takenAt ? new Date(clip.takenAt) : null;
+  const known = when !== null && !Number.isNaN(when.getTime());
+  return {
+    place,
+    day: known ? f.date(when, 'long') : null,
+    month: known ? new Intl.DateTimeFormat(getLocale() === 'en' ? 'en-GB' : 'es-ES', { month: 'long', year: 'numeric' }).format(when) : null,
+    year: known ? String(when.getFullYear()) : null,
+  };
+}
+
+const upperFirst = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/** Templates whose example names a place, a person or a date: a new text of them says what Muninn knows about the scene instead (empty when it knows nothing). */
+const FROM_SCENE: Record<string, (x: SceneFacts) => string> = {
+  'lower-third-classic': (x) => [x.place, x.day].filter(Boolean).join('\n'),
+  postcard: (x) => (x.place ? t('text.sample.greetings', { place: x.place }) : ''),
+  'route-tag': (x) => x.place ?? '',
+  destination: (x) => [x.place, x.year].filter(Boolean).join('\n'),
+  'name-date': (x) => x.day ?? '',
+  'big-day': (x) => x.day ?? '',
+  'minimal-line': (x) => [x.place, x.month].filter(Boolean).join(', '),
+  corner: (x) => upperFirst(x.month ?? ''),
+  'cinema-title': (x) => x.year ?? '',
+  typewriter: (x) => [x.place, x.day].filter(Boolean).join(', '),
+};
+
+/**
+ * The words a new text starts with: for a template whose example is a place or a date («Gijón · 12 de agosto de 2025»), the scene's own place
+ * and date, so nothing made up ends up in the film; for the others («¡Felicidades!», «Fin») the template's words.
+ */
+export function startingText(templateId: string, clip: Clip | null | undefined): string {
+  const rule = FROM_SCENE[templateId];
+  return rule ? rule(factsOf(clip)) : (templateById(templateId)?.text ?? '');
 }
 
 /** The same look with another template, keeping text and timing. */

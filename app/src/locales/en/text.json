@@ -45,6 +45,7 @@
   "text.panel.whatItSays": "What it says",
   "text.panel.whatItSaysHint": "You can also click the text on the picture and type there.",
   "text.panel.placeholder": "Type here",
+  "text.sample.greetings": "Greetings from {place}",
   "text.panel.autoNote": "Muninn added this. If you change it, it will leave it alone when it updates.",
   "text.panel.ideas": "Ideas",
   "text.panel.ideasChapter": "Names for this chapter.",

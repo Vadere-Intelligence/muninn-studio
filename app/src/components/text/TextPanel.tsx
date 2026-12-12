@@ -15,7 +15,7 @@ import { f as fmt, t, useT } from '@/lib/i18n';
 import { SuggestBox } from '@/components/text/SuggestBox';
 import { chapterOfClip, suggest } from '@/lib/suggest';
 import type { Session } from '@/lib/session';
-import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText, restyle, templateById, textItems } from '@/lib/text';
+import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText, restyle, startingText, templateById, textItems } from '@/lib/text';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
@@ -186,6 +186,26 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(draft);
   latest.current = draft;
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** The text this panel has just added: the keyboard goes straight into it, everything selected, so typing replaces it. */
+  const created = useRef<string | null>(null);
+  useEffect(() => {
+    if (item && item.id === created.current) {
+      created.current = null;
+      field.current?.focus();
+      field.current?.select();
+    }
+  }, [item]);
+  // A new text left empty is taken out when the panel moves on: nothing invisible stays in the film.
+  useEffect(() => {
+    const id = item?.id;
+    return () => {
+      const left = id ? textItems(session.current().films[0]!).find((x) => x.id === id) : undefined;
+      if (left && !left.auto && !left.text.trim() && !latest.current.trim()) {
+        session.edit((p) => removeText(p, left.id), { kind: 'none' });
+      }
+    };
+  }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setDraft(item?.text ?? '');
@@ -208,8 +228,10 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
     const where = newOnClip
       ? { anchor: 'clip' as const, clipId: newOnClip, start: 0.5 }
       : anchorAt(film, clipStarts, time);
-    const made = itemFromTemplate(templateId, nextTextId(items), where);
+    const clip = where.clipId ? film.tracks.visual.find((c) => c.id === where.clipId) : null;
+    const made = itemFromTemplate(templateId, nextTextId(items), where, startingText(templateId, clip));
     session.edit((p) => addText(p, made), { kind: 'none' });
+    created.current = made.id;
     onSelect(made.id);
     window.setTimeout(() => onReveal(made.id), 400);
   };
@@ -255,6 +277,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
     <Shell title={item.auto === 'credits' ? t('text.panel.endCredits') : item.auto === 'chapter-caption' ? t('text.panel.chapterCaption') : t('text.panel.text')} subtitle={template ? dataLabel('textTemplate', template.id, template.name) : undefined} scrollKey={item.id} onClose={onClose}>
       <Section title={t('text.panel.whatItSays')} hint={t('text.panel.whatItSaysHint')}>
         <textarea
+          ref={field}
           value={draft}
           rows={3}
           aria-label={t('text.panel.text')}
