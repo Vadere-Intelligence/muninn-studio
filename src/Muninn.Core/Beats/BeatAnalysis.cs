@@ -23,6 +23,12 @@ public sealed record BeatAnalysis
         return Grid(file, duration, FallbackBpm, 0);
     }
 
+    /// <summary>The analysis when it can be cut on (a tempo and at least two beats), else the <see cref="Fallback"/> grid: a damaged analysis must not give one photo for the whole song.</summary>
+    public static BeatAnalysis Usable(BeatAnalysis? analysis, string file, double duration)
+    {
+        return analysis is { Bpm: > 0 and < double.PositiveInfinity, Beats.Length: >= 2 } ? analysis : Fallback(file, duration);
+    }
+
     public static BeatAnalysis Grid(string file, double duration, double bpm, double offset)
     {
         var beatLength = 60.0 / bpm;

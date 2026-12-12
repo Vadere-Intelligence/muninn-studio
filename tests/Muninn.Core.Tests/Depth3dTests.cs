@@ -117,6 +117,39 @@ public class Depth3dTests
     }
 
     [Fact]
+    public void ApplyingAgainFlattensAutomaticScenesThatAreNowTooCloseOrTooShort()
+    {
+        // After a removal two automatic 3D scenes were neighbours, and after a re-time to 1 s per photo they stayed 3D at 1.5 s; applying again changed nothing.
+        var clips = Enumerable.Range(1, 12).Select(i => Photo(i)).ToList();
+        var on = Depth3dDirector.Apply(ProjectOf(clips.ToArray()), true, Everything(Subject));
+        var scenes = on.Films[0].Tracks.Visual;
+        var auto = Enumerable.Range(0, scenes.Count).Where(i => scenes[i].Depth3d is { Auto: true }).ToList();
+        Assert.True(auto.Count >= 2);
+
+        // take out the scenes between the first two 3D scenes
+        var between = scenes.Where((c, i) => i > auto[0] && i < auto[1]).Select(c => c.Id).ToHashSet();
+        var closer = on with { Films = new List<Film> { on.Films[0] with { Tracks = on.Films[0].Tracks with { Visual = scenes.Where(c => !between.Contains(c.Id)).ToList() } } } };
+        var again = Depth3dDirector.Apply(closer, true, Everything(Subject)).Films[0].Tracks.Visual;
+        var nowAuto = Enumerable.Range(0, again.Count).Where(i => again[i].Depth3d is { Enabled: true }).ToList();
+        Assert.True(nowAuto.Zip(nowAuto.Skip(1)).All(p => p.Second - p.First >= Depth3dDirector.MinSpacing), string.Join(",", nowAuto));
+        Assert.DoesNotContain(again.Where(c => c.Depth3d is null), c => c.Why.Contains(Depth3dDirector.AutoWhy));
+
+        // every scene now 1.5 s long
+        var shorter = on with { Films = new List<Film> { on.Films[0] with { Tracks = on.Films[0].Tracks with { Visual = scenes.Select(c => c with { Duration = 1.5 }).ToList() } } } };
+        Assert.DoesNotContain(Depth3dDirector.Apply(shorter, true, Everything(Subject)).Films[0].Tracks.Visual, c => c.Depth3d is { Auto: true });
+    }
+
+    [Fact]
+    public void ASceneIsLongEnoughFor3dByWhatIsSeenOfIt()
+    {
+        // 2.8 s with a second of transition at each end is 1.8 s on its own: too short for a camera move.
+        var clips = new[] { Photo(1, 2.8) with { Transition = new Transition { Name = "fade", Duration = 1 } }, Photo(2, 2.8) with { Transition = new Transition { Name = "fade", Duration = 1 } }, Photo(3, 2.8) };
+        var film = ProjectOf(clips).Films[0];
+
+        Assert.Empty(Depth3dDirector.Choose(film, film.Tracks.Visual, Everything(Subject)));
+    }
+
+    [Fact]
     public void WithoutTheSettingTheFilmIsExactlyWhatItWas()
     {
         var project = TestData.Project(42);

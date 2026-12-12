@@ -73,6 +73,8 @@
   "server.skipped.unreadable": "está dañado o no es una foto ni un vídeo",
   "server.sound.modelMissing": "Falta el modelo para separar el sonido. Descárgalo en Ajustes, en Modelos de IA.",
   "server.sound.noSound": "Esta escena no tiene sonido propio que separar.",
+  "server.structure.fitted": "Solo funciona con el tiempo automático: una película ajustada a la música conserva sus duraciones.",
+  "server.structure.fixedTime": "Solo funciona con el tiempo automático: con un tiempo fijo, cada foto dura lo que has elegido.",
   "server.style.modelMissing": "Falta el modelo de este estilo en este equipo.",
   "server.theme.unknown": "No conozco el estilo «{name}».",
   "server.video.chooseScene": "Elige una escena de vídeo.",

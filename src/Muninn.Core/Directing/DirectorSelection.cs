@@ -129,13 +129,21 @@ public static class InsightSelection
         return kept;
     }
 
-    /// <summary>Removes the lowest-scoring photos until at most <paramref name="capacity"/> remain. Locked photos and the best photo of each person are kept.</summary>
+    /// <summary>
+    /// Removes the lowest-scoring photos until at most <paramref name="capacity"/> remain. Locked photos and the best photo of each person are kept.
+    /// Without analysis there are no scores: the photos that go are spread evenly over the film, so no part of the trip is thinned more than another.
+    /// </summary>
     public static List<MediaItem> Cull(List<MediaItem> sorted, int capacity, DirectorInsights? insights, HashSet<string> locked, List<ExcludedMedia> excluded)
     {
         var photos = sorted.Where(m => m.Kind == ClipKind.Photo).ToList();
         if (photos.Count <= capacity)
         {
             return sorted;
+        }
+
+        if (insights is null)
+        {
+            return CullEvenly(sorted, photos, capacity, locked, excluded);
         }
 
         double ScoreOf(MediaItem m)
@@ -175,6 +183,27 @@ public static class InsightSelection
             {
                 $"dropped to fit {capacity} photos into the music (score {F2(ScoreOf(m))} is among the lowest; photos of people and the best photo of each person are kept first)",
             }));
+        }
+
+        return sorted.Where(m => !removed.Contains(m.Path)).ToList();
+    }
+
+    /// <summary>The start of the reason written for a photo dropped to fit the music when there was no analysis to rank it.</summary>
+    public const string DroppedEvenly = "dropped to fit";
+
+    private static List<MediaItem> CullEvenly(List<MediaItem> sorted, List<MediaItem> photos, int capacity, HashSet<string> locked, List<ExcludedMedia> excluded)
+    {
+        var free = photos.Where(p => !locked.Contains(p.Path)).ToList();
+        var drop = Math.Min(photos.Count - capacity, free.Count);
+        var removed = new HashSet<string>(StringComparer.Ordinal);
+        for (var k = 0; k < drop; k++)
+        {
+            removed.Add(free[(int)(((k + 0.5) * free.Count) / drop)].Path);
+        }
+
+        foreach (var m in free.Where(m => removed.Contains(m.Path)))
+        {
+            excluded.Add(new ExcludedMedia(m.Path, m.Kind, new List<string> { $"{DroppedEvenly} {capacity} photos into the music (no analysis: the photos left out are spread evenly over the film)" }));
         }
 
         return sorted.Where(m => !removed.Contains(m.Path)).ToList();

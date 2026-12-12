@@ -26,15 +26,34 @@ public static class ProjectStore
     public static readonly TimeSpan BackupEvery = TimeSpan.FromMinutes(2);
 
     /// <summary>Properties that hold file paths (camelCase JSON names).</summary>
-    private static readonly HashSet<string> PathProperties = new(StringComparer.Ordinal) { "source", "file", "backdrop", "lut", "track", "gpx", "path", "companion", "video" };
+    private static readonly HashSet<string> PathProperties = new(StringComparer.Ordinal) { "source", "file", "backdrop", "lut", "track", "gpx", "path", "companion", "video", "song" };
 
     private const string SavedInProperty = "savedIn";
+
+    /// <summary>Key in <see cref="Exception.Data"/> of the error a project made by a newer version gives (the value is its version).</summary>
+    public const string NewerVersionKey = "muninn.newerProjectVersion";
+
+    /// <summary>Whether <paramref name="ex"/> says the project was made by a newer version of Muninn (not damaged, so no backup is opened instead).</summary>
+    public static bool IsNewerVersion(Exception ex)
+    {
+        return ex is InvalidDataException && ex.Data.Contains(NewerVersionKey);
+    }
+
     private const string RelativePrefix = "./";
 
     public static Project Load(string path)
     {
         var full = Path.GetFullPath(path);
-        var project = Parse(File.ReadAllText(full), Path.GetDirectoryName(full)!);
+        var text = File.ReadAllText(full);
+        if (VersionOf(text) is { } version && version > Project.CurrentVersion)
+        {
+            // checked before reading the rest: a newer project may have fields or kinds this version does not know
+            var newer = new InvalidDataException($"The project was made by a newer version of Muninn (project version {version}, this one reads {Project.CurrentVersion}). Update Muninn to open it.");
+            newer.Data[NewerVersionKey] = version;
+            throw newer;
+        }
+
+        var project = Parse(text, Path.GetDirectoryName(full)!);
         if (project.Version != Project.CurrentVersion)
         {
             throw new InvalidDataException($"Unsupported project version {project.Version} (expected {Project.CurrentVersion}).");
@@ -43,14 +62,37 @@ public static class ProjectStore
         return ProjectSanitizer.Sanitize(project);
     }
 
-    /// <summary>Loads the project, or its newest readable backup when the file is damaged (truncated by a power cut, emptied by a full disk).</summary>
+    /// <summary>The <c>version</c> field of a project text, or null when it cannot be read (the full parse then says what is wrong).</summary>
+    private static int? VersionOf(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text.TrimStart('\uFEFF'), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("version", out var version)
+                && version.ValueKind == JsonValueKind.Number
+                && version.TryGetInt32(out var number)
+                ? number
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Loads the project, or its newest readable backup when the file is damaged (truncated by a power cut, emptied by a full disk). A project made by a newer
+    /// version is not damaged: it throws an <see cref="InvalidDataException"/> that <see cref="IsNewerVersion"/> recognises, and no backup is opened in its place
+    /// (the next save of an older backup would overwrite the newer project).
+    /// </summary>
     public static LoadedProject LoadWithRecovery(string path)
     {
         try
         {
             return new LoadedProject(Load(path), null);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
+        catch (Exception ex) when (ex is (JsonException or InvalidDataException or ArgumentException or NullReferenceException) && !IsNewerVersion(ex))
         {
             foreach (var backup in Backups(path))
             {
@@ -63,7 +105,7 @@ public static class ProjectStore
                         return new LoadedProject(project, backup);
                     }
                 }
-                catch (Exception bad) when (bad is JsonException or InvalidDataException or IOException or ArgumentException)
+                catch (Exception bad) when (bad is JsonException or InvalidDataException or IOException or ArgumentException or NullReferenceException)
                 {
                     // try the one before
                 }
