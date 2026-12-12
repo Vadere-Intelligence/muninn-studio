@@ -820,7 +820,8 @@ public static partial class Director
         var index = 0;
         foreach (var item in list)
         {
-            var start = grid[index];
+            // Never past the end of the grid: when even one cell per item is too many (locked scenes and videos are never dropped) the last items get no time.
+            var start = grid[Math.Min(index, grid.Count - 1)];
             index += item.Cells;
             var end = grid[Math.Min(index, grid.Count - 1)];
             result.Add(new Slot { Media = item.Media, Start = songStart + start, End = songStart + end, Song = songIndex, Bpm = analysis.Bpm, Plan = videoPlans.GetValueOrDefault(item.Media.Path) });
@@ -996,14 +997,28 @@ public static partial class Director
     /// </summary>
     private static void FitCells(List<Item> items, int cellCount, Prng rng)
     {
+        const int LargeExcess = 10000;
+
         double Ratio(Item i)
         {
             return i.Cells / Math.Max(0.5, i.Wanted);
         }
 
         var sum = items.Sum(i => i.Cells);
-        var guard = 0;
-        while (sum > cellCount && guard++ < 10000)
+        if (sum - cellCount > LargeExcess)
+        {
+            // A big library over a long song asks for many times the cells the grid has: every shot is scaled down in proportion first,
+            // so the one-by-one fit below only fine-tunes (and stays fast). Smaller excesses go straight to the one-by-one fit, as they always did.
+            var factor = (double)cellCount / sum;
+            foreach (var item in items)
+            {
+                item.Cells = Math.Max(1, (int)Math.Floor(item.Cells * factor));
+            }
+
+            sum = items.Sum(i => i.Cells);
+        }
+
+        while (sum > cellCount)
         {
             var photos = items.Where(i => !i.IsVideo && i.Cells > i.MinCells).ToList();
             var pool = photos.Count > 0 ? photos : items.Where(i => i.Cells > 1).ToList();
@@ -1018,8 +1033,7 @@ public static partial class Director
             sum--;
         }
 
-        guard = 0;
-        while (sum < cellCount && guard++ < 10000)
+        while (sum < cellCount)
         {
             var pool = items.Where(i => i.Cells < i.MaxCells).ToList();
             if (pool.Count == 0)
