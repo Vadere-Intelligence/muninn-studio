@@ -14,7 +14,9 @@ namespace Muninn.Core.Media;
 /// <param name="Erased">The copy of the source without the removed objects, when the clip has removals that were run.</param>
 /// <param name="StageFile">Picture of the clip up to the scale step, already retimed by RIFE (see <see cref="MotionInterpolation"/>); the rest of the chain starts from it.</param>
 /// <param name="EraseMissing">Preview only: the clip has removals switched on but no usable result, so the picture is marked instead of pretending the object is gone.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null, bool EraseMissing = false)
+/// <param name="StabilizeUnavailable">The clip asks to be stabilised but the ffmpeg in use has no vid.stab: the picture is used as filmed (and the export says so).</param>
+/// <param name="SourceMatrix">The colour matrix of the file the picture is read from, as swscale names it (see <see cref="VideoFx.SourceMatrixAsync"/>); null when unknown.</param>
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null, bool EraseMissing = false, string? SourceMatrix = null, bool StabilizeUnavailable = false)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -424,7 +426,7 @@ public static class VideoFx
 
         var speed = edit.Freeze ? 1 : SpeedOf(clip);
         var rate = $"{output.Fps.Num}/{output.Fps.Den}";
-        var color = "out_color_matrix=bt709:out_range=tv";
+        var color = ColorOptions(clip, prep);
         void Scale()
         {
             if (Faces.FaceMaskBaker.UncroppedAsset(clip))
@@ -545,6 +547,99 @@ public static class VideoFx
         return args;
     }
 
+    /// <summary>
+    /// The colour options of the scale step that turns the picture into the BT.709 the film is made of. The input matrix is given explicitly:
+    /// swscale reads an untagged stream as BT.601 whatever its size, while players (and the cameras that wrote it) treat untagged HD as BT.709.
+    /// An HDR clip is already BT.709 after its tone mapping.
+    /// </summary>
+    public static string ColorOptions(Clip clip, VideoPrep? prep)
+    {
+        var input = clip.Hdr ? "bt709" : prep?.SourceMatrix;
+        return input is null ? "out_color_matrix=bt709:out_range=tv" : $"in_color_matrix={input}:out_color_matrix=bt709:out_range=tv";
+    }
+
+    /// <summary>
+    /// The swscale name of a stream's colour matrix from ffprobe's <c>color_space</c>; an untagged stream is BT.709 when it is HD
+    /// (wider than 1279 or taller than 576 pixels) and BT.601 below, the rule players use.
+    /// </summary>
+    public static string MatrixFor(string? colorSpace, int width, int height)
+    {
+        return colorSpace?.Trim().ToLowerInvariant() switch
+        {
+            "bt709" => "bt709",
+            "smpte170m" or "bt470bg" => "bt601",
+            "bt2020nc" or "bt2020c" => "bt2020",
+            "fcc" => "fcc",
+            "smpte240m" => "smpte240m",
+            _ => width >= 1280 || height > 576 ? "bt709" : "bt601",
+        };
+    }
+
+    private static readonly ConcurrentDictionary<string, string?> MatrixCache = new(StringComparer.Ordinal);
+
+    /// <summary>The colour matrix of the first video stream of a file (see <see cref="MatrixFor"/>), null when ffprobe cannot read it. Cached per file.</summary>
+    public static async Task<string?> SourceMatrixAsync(string source, CancellationToken ct)
+    {
+        var info = new FileInfo(source);
+        if (!info.Exists)
+        {
+            return null;
+        }
+
+        var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (MatrixCache.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        var result = await ProcessRunner.RunAsync("ffprobe", new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,color_space", "-of", "default=nw=1", source }, cancellationToken: ct).ConfigureAwait(false);
+        string? matrix = null;
+        if (result.ExitCode == 0)
+        {
+            int width = 0;
+            int height = 0;
+            string? space = null;
+            foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var eq = line.IndexOf('=');
+                if (eq < 0)
+                {
+                    continue;
+                }
+
+                var (name, value) = (line[..eq], line[(eq + 1)..]);
+                if (name == "width")
+                {
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out width);
+                }
+                else if (name == "height")
+                {
+                    int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out height);
+                }
+                else if (name == "color_space")
+                {
+                    space = value;
+                }
+            }
+
+            matrix = width > 0 && height > 0 ? MatrixFor(space, width, height) : null;
+        }
+
+        MatrixCache[key] = matrix;
+        return matrix;
+    }
+
+    /// <summary>The clips of a list that ask to be stabilised, which the ffmpeg in use cannot do (empty when it can).</summary>
+    public static List<Clip> UnstabilisedClips(IEnumerable<Clip> clips)
+    {
+        if (FfmpegCapabilities.CanStabilize)
+        {
+            return new List<Clip>();
+        }
+
+        return clips.Where(c => c.Kind == ClipKind.Video && EditOf(c) is { Stabilize: not StabilizeLevel.Off, Freeze: false }).ToList();
+    }
+
     /// <summary>True when ffprobe says the first video stream is interlaced (top or bottom field first). Cached per file.</summary>
     public static async Task<bool> IsInterlacedAsync(string source, CancellationToken ct)
     {
@@ -592,7 +687,13 @@ public static class VideoFx
         // Interlaced footage (old camcorders, TV recordings) is cleaned on its own, whether or not the clip has other edits.
         var interlaced = edit.Deinterlace && await IsInterlacedAsync(clip.Source, ct).ConfigureAwait(false);
         string? trf = null;
-        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze)
+        var stabilizeUnavailable = false;
+        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze && !FfmpegCapabilities.CanStabilize)
+        {
+            // An ffmpeg build without libvidstab (the macOS one): known once, not found out again by a failing pass on every preview and export.
+            stabilizeUnavailable = true;
+        }
+        else if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze)
         {
             trf = StabilizeFilePath(clip, interlaced, cacheDir);
             if (!File.Exists(trf))
@@ -613,12 +714,14 @@ public static class VideoFx
                             "-an", "-sn", "-vf", string.Join(',', chain), "-f", "null", "-",
                         },
                         cancellationToken: ct).ConfigureAwait(false);
-                    File.Move(partial, trf, overwrite: true);
+                    CacheFile.Commit(partial, trf);
                 }
                 catch (ToolFailedException ex) when (ex.Message.Contains("Filter not found", StringComparison.OrdinalIgnoreCase))
                 {
-                    // An ffmpeg build without libvidstab (the macOS one): export without stabilisation instead of failing.
+                    // The listing said vid.stab is there but the run says otherwise: remember it, export without stabilisation and say so.
+                    FfmpegCapabilities.MarkMissing("vidstabdetect");
                     trf = null;
+                    stabilizeUnavailable = true;
                 }
                 finally
                 {
@@ -638,6 +741,7 @@ public static class VideoFx
             throw new VideoEraseResultException(Loc.T(eraseState == VideoEraseState.Missing ? "core.videoErase.missing" : "core.videoErase.outOfDate", ("file", name)), eraseState);
         }
 
-        return new VideoPrep(interlaced, trf, erased, EraseMissing: eraseLost);
+        var matrix = await SourceMatrixAsync(erased?.File ?? clip.Source, ct).ConfigureAwait(false);
+        return new VideoPrep(interlaced, trf, erased, EraseMissing: eraseLost, SourceMatrix: matrix, StabilizeUnavailable: stabilizeUnavailable);
     }
 }

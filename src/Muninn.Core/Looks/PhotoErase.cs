@@ -36,7 +36,7 @@ public static class ErasePolicy
     /// <summary>Mask area (fraction of the photo) above which the result rarely looks natural.</summary>
     public const double BigMask = 0.35;
 
-    private const string Version = "er3";
+    private const string Version = "er4";
 
     public static IReadOnlyList<EraseOp> Active(Clip clip)
     {
@@ -45,7 +45,19 @@ public static class ErasePolicy
             return Array.Empty<EraseOp>();
         }
 
-        return ops.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.MaskHeight > 0 && o.Mask.Length > 0).ToList();
+        return ops.Where(IsUsable).ToList();
+    }
+
+    /// <summary>Largest side of a removal's mask grid: the editor bakes 1024; a project from elsewhere cannot make the engine allocate gigabytes.</summary>
+    public const int MaxMaskSide = 4096;
+
+    /// <summary>Largest growth, in pixels of a 1024 px long side.</summary>
+    public const double MaxGrow = 64;
+
+    /// <summary>A switched-on removal with a mask grid of a sane size (both sides 1 to <see cref="MaxMaskSide"/>) and a mask.</summary>
+    public static bool IsUsable(EraseOp o)
+    {
+        return o.Enabled != false && o.MaskWidth is > 0 and <= MaxMaskSide && o.MaskHeight is > 0 and <= MaxMaskSide && o.Mask.Length > 0;
     }
 
     /// <summary>True when the removal asks for the diffusion engine ("Calidad alta").</summary>
@@ -64,7 +76,7 @@ public static class ErasePolicy
         var text = new StringBuilder(Version);
         foreach (var o in removals)
         {
-            text.Append('|').Append(o.MaskWidth).Append('x').Append(o.MaskHeight).Append(':').Append(o.Mask).Append(':').Append((o.Grow ?? DefaultGrow).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            text.Append('|').Append(o.MaskWidth).Append('x').Append(o.MaskHeight).Append(':').Append(o.Mask).Append(':').Append(o.Grow is { } grow ? grow.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "auto");
             if (IsHigh(o))
             {
                 text.Append(":hq").Append(o.Seed ?? 0);

@@ -43,7 +43,7 @@ public static class MaskOps
                 break;
             }
 
-            var end = Math.Min(mask.Length, pos + run);
+            var end = (int)Math.Min(mask.Length, (long)pos + run);
             if (bit == 1)
             {
                 Array.Fill(mask, (byte)1, pos, end - pos);

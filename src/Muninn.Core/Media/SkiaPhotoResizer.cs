@@ -80,7 +80,7 @@ public static class SkiaPhotoResizer
                         data.SaveTo(fs);
                     }
 
-                    File.Move(partial, output, overwrite: true);
+                    Muninn.Core.Processing.CacheFile.Commit(partial, output);
                 }
                 finally
                 {

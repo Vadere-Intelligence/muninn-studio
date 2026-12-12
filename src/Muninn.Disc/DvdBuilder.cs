@@ -84,8 +84,21 @@ public static class DvdEncoding
 
     public static string VideoFilter(DvdSystem system)
     {
-        // Anamorphic: a 1920x1080 picture squeezed into 720 columns; the player stretches it back with the 16:9 flag.
-        return $"scale={system.Width}:{system.Height}:flags=lanczos,fps={system.FrameRate},setsar={(system.Name == "pal" ? "64/45" : "32/27")},format=yuv420p";
+        // Anamorphic: the picture is first fitted (and padded) into a square-pixel 16:9 frame so a film that is not 16:9 keeps its shape,
+        // then squeezed into 720 columns; the player stretches it back with the 16:9 flag.
+        // DVD-Video is BT.601 and players decode it as such whatever the stream says, so the BT.709 picture of the renderer is converted.
+        var wide = system.Height * 16 / 9 / 2 * 2;
+        return $"scale={wide}:{system.Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={wide}:{system.Height}:(ow-iw)/2:(oh-ih)/2,"
+            + $"scale={system.Width}:{system.Height}:flags=lanczos:in_color_matrix=bt709:out_color_matrix=bt601:out_range=tv,"
+            + $"fps={system.FrameRate},setsar={(system.Name == "pal" ? "64/45" : "32/27")},format=yuv420p";
+    }
+
+    /// <summary>The colour tags of a DVD stream: BT.601 with the primaries of the television system.</summary>
+    public static string[] ColourTags(DvdSystem system)
+    {
+        return system.Name == "pal"
+            ? new[] { "-colorspace", "bt470bg", "-color_primaries", "bt470bg", "-color_trc", "gamma28", "-color_range", "tv" }
+            : new[] { "-colorspace", "smpte170m", "-color_primaries", "smpte170m", "-color_trc", "smpte170m", "-color_range", "tv" };
     }
 
     private static List<string> VideoCodec(DvdSystem system, int kbps, int maxKbps = MaxKbps)
@@ -94,7 +107,7 @@ public static class DvdEncoding
         {
             "-c:v", "mpeg2video", "-b:v", kbps + "k", "-maxrate", maxKbps + "k", "-minrate", "0", "-bufsize", "1835k", "-g", system.Gop.ToString(CultureInfo.InvariantCulture), "-bf", "2",
             "-aspect", "16:9", "-mpv_flags", "+strict_gop",
-        };
+        }.Concat(ColourTags(system)).ToList();
     }
 
     /// <summary>One program stream with the film and its AC-3 tracks (<paramref name="audioInputs"/> in disc order).</summary>
@@ -197,6 +210,7 @@ public static class DvdBuilder
         }
 
         options = options with { VideoCapKbps = plan.CapKbps };
+        DiscBuilder.EnsureSpace(sources, options with { Format = DiscFormat.Dvd }, plan, work, isoPath);
         double renderSeconds = 0;
         double encodeSeconds = 0;
         var films = new List<DiscFilm>();
@@ -265,6 +279,7 @@ public static class DvdBuilder
         }
 
         warnings.AddRange(DiscSizing.Warnings(DiscFormat.Dvd, estimate, media, explicitMedia));
+        warnings.AddRange(DiscBuilder.FilmWarnings(sources));
         log($"[disc] streams about {estimate / 1_000_000.0:F0} MB -> {media.Name}");
         var folder = Path.Combine(work, "dvd");
         if (Directory.Exists(folder))
@@ -356,9 +371,9 @@ public static class DvdBuilder
     {
         var (project, film) = source;
         var key = DiscBuilder.StreamKey(project, film, options with { Format = DiscFormat.Dvd });
-        var dir = Path.Combine(work, "streams", $"{id}-{key}");
+        var (dir, _) = DiscBuilder.StreamDir(options, work, id, key);
         var metaPath = Path.Combine(dir, "meta.txt");
-        var chapters = DiscBuilder.DiscChapters(film);
+        var chapters = DiscBuilder.DiscChapters(film, PreviewBuilder.SourcePlan(film, project.Output).Duration);
         var mpg = Path.Combine(dir, id + ".mpg");
         double renderSeconds = 0;
         double encodeSeconds = 0;
@@ -370,6 +385,7 @@ public static class DvdBuilder
             var parts = File.ReadAllText(metaPath).Split('|');
             duration = double.Parse(parts[0], CultureInfo.InvariantCulture);
             hasOriginal = parts[1] == "1";
+            DiscBuilder.Touch(dir);
         }
         else
         {
@@ -420,16 +436,19 @@ public static class DvdBuilder
 
             duration = plan.Duration;
             encodeSeconds = watch.Elapsed.TotalSeconds;
-            File.WriteAllText(metaPath, string.Create(CultureInfo.InvariantCulture, $"{duration}|{(hasOriginal ? 1 : 0)}"));
+            // written last and atomically: it says the encode is complete
+            var metaPart = CacheFile.TempPath(metaPath);
+            File.WriteAllText(metaPart, string.Create(CultureInfo.InvariantCulture, $"{duration}|{(hasOriginal ? 1 : 0)}"));
+            File.Move(metaPart, metaPath, overwrite: true);
             DiscBuilder.CleanUp(new[] { renderDir }, log);
             OutputFiles.TryDelete(Path.Combine(dir, "film.mp4"));
             log($"[{id}] encoded in {encodeSeconds:F1} s (render {renderSeconds:F1} s)");
         }
 
-        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, "spa", hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
+        var audio = new List<DiscAudioTrack> { new($"{id}_a1", mpg, DiscAudioTrack.DefaultLanguage, hasOriginal ? Loc.T("disc.audio.withMusic") : Loc.T("disc.audio.music")) };
         if (hasOriginal)
         {
-            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, "spa", Loc.T("disc.audio.original")));
+            audio.Add(new DiscAudioTrack($"{id}_a2", mpg, DiscAudioTrack.DefaultLanguage, Loc.T("disc.audio.original")));
         }
 
         var discFilm = new DiscFilm

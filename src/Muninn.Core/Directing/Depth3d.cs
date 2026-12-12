@@ -39,14 +39,15 @@ public static class Depth3dDirector
     }
 
     /// <summary>A scene the director may turn into a 3D photo: a plain photo on its own, long enough, not pinned and not a strip (panorama, 360°).</summary>
-    public static bool CanBe3d(Film film, Clip clip)
+    /// <param name="visibleSeconds">How long the scene is seen on its own (without the transitions at its ends); its whole duration when not given.</param>
+    public static bool CanBe3d(Film film, Clip clip, double? visibleSeconds = null)
     {
         if (clip.Kind != ClipKind.Photo || !Depth3dPolicy.Compatible(clip) || clip.Depth3d is not null || clip.Locked || clip.DurationLocked)
         {
             return false;
         }
 
-        if (clip.Duration < MinSeconds || PortraitPairs.PlaysMotion(film, clip) || clip.Motion is not null)
+        if ((visibleSeconds ?? clip.Duration) < MinSeconds || PortraitPairs.PlaysMotion(film, clip) || clip.Motion is not null)
         {
             return false;
         }
@@ -64,10 +65,11 @@ public static class Depth3dDirector
     public static IReadOnlyList<int> Choose(Film film, IReadOnlyList<Clip> clips, Func<string, Depth3dFacts?> factsOf)
     {
         var taken = Enumerable.Range(0, clips.Count).Where(i => clips[i].Depth3d is { Enabled: true }).ToList();
+        var visible = ClipTimes.Visible(film with { Tracks = film.Tracks with { Visual = clips.ToList() } });
         var candidates = new List<(int Index, double Score)>();
         for (var i = 0; i < clips.Count; i++)
         {
-            if (CanBe3d(film, clips[i]) && factsOf(clips[i].Source) is { } facts && IsGoodCandidate(facts))
+            if (CanBe3d(film, clips[i], visible[i]) && factsOf(clips[i].Source) is { } facts && IsGoodCandidate(facts))
             {
                 candidates.Add((i, Score(facts)));
             }
@@ -102,6 +104,9 @@ public static class Depth3dDirector
         var result = clips.ToList();
         if (enabled)
         {
+            // The film may have changed since the last run: an automatic 3D scene that became too short, or that a removal put next to another 3D scene, goes flat again.
+            clips = Revalidate(film, factsOf);
+            result = clips.ToList();
             var chosen = Choose(film, clips, factsOf);
             foreach (var i in chosen)
             {
@@ -129,6 +134,34 @@ public static class Depth3dDirector
     }
 
     /// <summary>
+    /// The scenes of the film with every automatic 3D scene checked again: it stays 3D while it is long enough (seen on its own) and no closer than <see cref="MinSpacing"/>
+    /// to a 3D scene the person set or to a better automatic one (the earlier one when there are no facts to compare). The ones the person set are never touched.
+    /// </summary>
+    private static List<Clip> Revalidate(Film film, Func<string, Depth3dFacts?> factsOf)
+    {
+        var clips = film.Tracks.Visual.ToList();
+        var visible = ClipTimes.Visible(film);
+        var kept = Enumerable.Range(0, clips.Count).Where(i => clips[i].Depth3d is { Enabled: true, Auto: not true }).ToList();
+        var automatic = Enumerable.Range(0, clips.Count)
+            .Where(i => clips[i].Depth3d is { Auto: true })
+            .OrderByDescending(i => factsOf(clips[i].Source) is { } facts ? Score(facts) : double.MinValue)
+            .ThenBy(i => i)
+            .ToList();
+        foreach (var i in automatic)
+        {
+            if (visible[i] >= MinSeconds && kept.All(k => Math.Abs(k - i) >= MinSpacing))
+            {
+                kept.Add(i);
+                continue;
+            }
+
+            clips[i] = clips[i] with { Depth3d = null, Why = clips[i].Why.Where(w => w != AutoWhy).ToList() };
+        }
+
+        return clips;
+    }
+
+    /// <summary>
     /// <see cref="Apply"/> with the facts measured by the installed depth model (cached per photo, so only photos that can be 3D scenes are measured). Without the model nothing
     /// is proposed (the setting is still written when turned on, and the scenes are proposed the next time it runs with the model).
     /// </summary>
@@ -140,7 +173,8 @@ public static class Depth3dDirector
         }
 
         var film = project.Films[0];
-        var sources = film.Tracks.Visual.Where(c => CanBe3d(film, c) && File.Exists(c.Source)).Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
+        var visible = ClipTimes.Visible(film);
+        var sources = film.Tracks.Visual.Where((c, i) => (CanBe3d(film, c, visible[i]) || c.Depth3d is { Auto: true }) && File.Exists(c.Source)).Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
         var facts = new Dictionary<string, Depth3dFacts>(StringComparer.Ordinal);
         for (var i = 0; i < sources.Count; i++)
         {

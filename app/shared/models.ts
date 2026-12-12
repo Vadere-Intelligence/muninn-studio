@@ -91,6 +91,12 @@ export const MODEL_PACKS: readonly ModelPack[] = [
     ],
   },
   {
+    id: 'select',
+    licence: 'Apache-2.0 (ISNet / DIS)',
+    download: 'free',
+    files: [{ path: 'isnet-general-use.onnx', url: `${MUNINN_MODELS}/isnet-general-use.onnx`, sha256: '60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a', size: 178648008 }],
+  },
+  {
     id: 'depth',
     licence: 'Apache-2.0 (Depth Anything V2 Small)',
     download: 'free',

@@ -33,7 +33,7 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
     {
         _factory = factory ?? new OnnxRuntimeFactory();
         // freed after a few idle minutes (IdleModels), so the analysis finds the graphics memory free
-        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)));
+        _model = new IdleModel<InferenceSession>(() => _factory.Create(ModelLocator.Model(ModelFile)), () => _factory.Create(ModelLocator.Model(ModelFile), allowGpu: false));
     }
 
     public bool Available => ModelLocator.HasModel(ModelFile) && ModelLocator.HasModel("yunet.onnx") && ModelLocator.HasModel("sface.onnx");
@@ -248,9 +248,12 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
         var size = FaceAlignment.CropSize;
         using var input = OrtValue.CreateTensorValueFromMemory(crop, new long[] { 1, 3, size, size });
         using var run = new RunOptions();
-        using var lease = _model.Use();
-        using var result = lease.Value.Run(run, new[] { "face" }, new[] { input }, new[] { "restored" });
-        return result[0].GetTensorDataAsSpan<float>().ToArray();
+        // a full graphics card: the idle models make room, else GFPGAN runs on the processor
+        return _model.Run(session =>
+        {
+            using var result = session.Run(run, new[] { "face" }, new[] { input }, new[] { "restored" });
+            return result[0].GetTensorDataAsSpan<float>().ToArray();
+        });
     }
 
     /// <summary>Blends the restored crop (planar, -1..1) into the picture through the soft mask.</summary>

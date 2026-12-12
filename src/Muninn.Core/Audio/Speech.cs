@@ -136,7 +136,7 @@ public sealed class SpeechService
             try
             {
                 await _synthesizer.SynthesizeAsync(text, voice, speed, partial, cancellationToken).ConfigureAwait(false);
-                File.Move(partial, path, overwrite: true);
+                Muninn.Core.Processing.CacheFile.Commit(partial, path);
             }
             finally
             {

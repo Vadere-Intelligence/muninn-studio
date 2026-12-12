@@ -24,7 +24,28 @@ public sealed record VideoEraseStatusParams(Clip Clip);
 public sealed partial class AppMethods
 {
     private static readonly SemaphoreSlim VideoEraseGate = new(1, 1);
-    private static readonly Lazy<VideoEraser> VideoEraserInstance = new(() => new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner()));
+    private static readonly object VideoEraserLock = new();
+    private static VideoEraser? _videoEraser;
+    private static string? _videoEraserParts;
+
+    /// <summary>
+    /// The video eraser with the runners of the pack as it is installed now: installing the pack (or its MiniMax or scene parts) after a first
+    /// <c>videoErase.*</c> call takes effect at once instead of after a restart.
+    /// </summary>
+    internal static VideoEraser VideoEraserNow()
+    {
+        lock (VideoEraserLock)
+        {
+            var parts = $"{VideoErasePack.Installed}|{VideoErasePack.MiniMaxInstalled}|{ScenePrepRunner.Available}|{Environment.GetEnvironmentVariable("MUNINN_VIDEOERASE_ENGINE")}";
+            if (_videoEraser is null || parts != _videoEraserParts)
+            {
+                _videoEraser = new VideoEraser(VideoErasePack.Runner(), (path, points, box) => Segmenter.Select(path, points, box, null), Segmenter.Release, scene: VideoErasePack.Scene(), alternate: VideoErasePack.AlternateRunner());
+                _videoEraserParts = parts;
+            }
+
+            return _videoEraser;
+        }
+    }
 
     private void RegisterVideoErase(RpcDispatcher rpc)
     {
@@ -62,6 +83,33 @@ public sealed partial class AppMethods
         return new { ok = true };
     }
 
+    /// <summary>
+    /// The frames shown with the followed mask: <paramref name="count"/> spread over the range, and where the identity check gave up following the
+    /// object, the first frame of each stretch takes the place of the nearest sample, so the user sees it.
+    /// </summary>
+    internal static List<int> SamplePicks(int count, int frameCount, IReadOnlyList<int> flaggedFrames)
+    {
+        var picks = Enumerable.Range(0, count).Select(s => count == 1 ? 0 : (int)Math.Round(s * (frameCount - 1) / (double)(count - 1))).ToList();
+        var starts = flaggedFrames.Where((f, i) => i == 0 || flaggedFrames[i - 1] != f - 1).ToList();
+        foreach (var start in starts.Take(count))
+        {
+            if (picks.Contains(start))
+            {
+                continue;
+            }
+
+            // nullable: the real candidate (frame 0, index 0) is not "none"
+            var nearest = picks.Select((v, i) => ((int V, int I)?)(v, i)).Where(x => !flaggedFrames.Contains(x!.Value.V)).OrderBy(x => Math.Abs(x!.Value.V - start)).FirstOrDefault();
+            if (nearest is { } pick)
+            {
+                picks[pick.I] = start;
+            }
+        }
+
+        picks.Sort();
+        return picks;
+    }
+
     /// <summary><c>{ pack, select, device, licence, cached? }</c>: whether the ProPainter pack and SAM 2 are installed, the device PyTorch uses  and the licence line to show.</summary>
     private static Task<object?> VideoEraseInfo(RpcContext ctx)
     {
@@ -87,7 +135,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseSelectParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
@@ -133,7 +181,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseTrackParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         if (!Sam2Segmenter.ModelsInstalled)
@@ -154,7 +202,7 @@ public sealed partial class AppMethods
         {
             // A new follow replaces the previous one: its frames are no use any more (nothing else runs while the gate is held).
             VideoEraser.SweepOrphans(_cacheDir, VideoEraseResult.Key(p.Source, ops));
-            masks = await Task.Run(() => VideoEraserInstance.Value.TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            masks = await Task.Run(() => VideoEraserNow().TrackAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
         }
         finally
         {
@@ -164,26 +212,8 @@ public sealed partial class AppMethods
         var coverage = masks.Coverage();
         var range = VideoEraseResult.Range(ops)!.Value;
         var samples = new List<object>();
-        var count = Math.Clamp(p.Samples ?? 6, 1, 12);
-        var picks = Enumerable.Range(0, count).Select(s => count == 1 ? 0 : (int)Math.Round(s * (masks.FrameCount - 1) / (double)(count - 1))).ToList();
-        // Where the identity check gave up following the object, the first frame of each stretch takes the place of the nearest sample, so the user sees it.
         var flaggedFrames = masks.FlaggedFrames;
-        var starts = flaggedFrames.Where((f, i) => i == 0 || flaggedFrames[i - 1] != f - 1).ToList();
-        foreach (var start in starts.Take(count))
-        {
-            if (picks.Contains(start))
-            {
-                continue;
-            }
-
-            var nearest = picks.Select((v, i) => (v, i)).Where(x => !flaggedFrames.Contains(x.v)).OrderBy(x => Math.Abs(x.v - start)).FirstOrDefault();
-            if (nearest != default)
-            {
-                picks[nearest.i] = start;
-            }
-        }
-
-        picks.Sort();
+        var picks = SamplePicks(Math.Clamp(p.Samples ?? 6, 1, 12), masks.FrameCount, flaggedFrames);
         foreach (var index in picks)
         {
             var t = range.Start + (index / masks.Fps);
@@ -221,7 +251,7 @@ public sealed partial class AppMethods
         var p = ctx.Get<VideoEraseRunParams>();
         if (!File.Exists(p.Source))
         {
-            throw new RpcException(-32602, $"The file does not exist: {p.Source}");
+            throw MissingFileError(p.Source);
         }
 
         var ops = VideoEraseResult.Active(p.Removals);
@@ -233,7 +263,7 @@ public sealed partial class AppMethods
         await VideoEraseGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
         try
         {
-            var outcome = await Task.Run(() => VideoEraserInstance.Value.RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+            var outcome = await Task.Run(() => VideoEraserNow().RunAsync(p.Source, ops, _cacheDir, report => NotifyVideoErase(ctx, report), ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
             var flagged = outcome.QualityFlagged ?? Array.Empty<int>();
             var range = VideoEraseResult.Range(ops)!.Value;
             var fps = flagged.Count > 0 ? (await VideoEraser.ProbeAsync(p.Source, ctx.Cancellation).ConfigureAwait(false)).Fps : 25;

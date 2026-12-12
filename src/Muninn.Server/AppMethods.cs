@@ -68,7 +68,8 @@ public sealed record RenderParams(Project Project, string Out, string Resolution
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
-public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps);
+/// <param name="Warnings">Sentences for the person about what the film could not get on this machine (for example stabilising without vid.stab).</param>
+public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps, IReadOnlyList<string>? Warnings = null);
 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
 public sealed partial class AppMethods
@@ -112,8 +113,9 @@ public sealed partial class AppMethods
     internal static readonly TimeSpan StaleWorkAge = TimeSpan.FromHours(12);
 
     /// <summary>
-    /// Removes the work folders that an earlier run could not delete (a crash, or a file held by a scanner on Windows): <c>disc-work-*</c> and
-    /// <c>render-work/*</c> older than <see cref="StaleWorkAge"/>. Best effort, in the background.
+    /// Removes what an earlier run could not delete (a crash, or a file held by a scanner on Windows): work folders, temporary films and
+    /// <c>.part</c> files in which nothing changed for <see cref="StaleWorkAge"/>, then bounds the derived media of the cache
+    /// (<see cref="Muninn.Core.Processing.CacheJanitor"/>). Best effort, in the background.
     /// </summary>
     internal static Task SweepStaleWork(string cacheDir)
     {
@@ -121,16 +123,9 @@ public sealed partial class AppMethods
         {
             try
             {
-                var limit = DateTime.UtcNow - StaleWorkAge;
-                var renderWork = Path.Combine(cacheDir, "render-work");
-                var stale = Directory.EnumerateDirectories(cacheDir, "disc-work-*")
-                    .Concat(Directory.Exists(renderWork) ? Directory.EnumerateDirectories(renderWork) : Enumerable.Empty<string>())
-                    .Where(d => Directory.GetLastWriteTimeUtc(d) < limit)
-                    .ToList();
-                foreach (var dir in stale)
-                {
-                    Muninn.Core.Pipeline.OutputFiles.TryDeleteDirectory(dir);
-                }
+                Muninn.Core.Processing.CacheJanitor.SweepStale(cacheDir, StaleWorkAge);
+                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, Muninn.Core.Processing.CacheJanitor.MaxBytes(), Muninn.Core.Processing.CacheJanitor.Recent);
+                Muninn.Disc.DiscBuilder.PruneStreams(Path.Combine(cacheDir, DiscStreamsFolder), Array.Empty<string>(), DiscStreamsAge);
 
                 // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.
                 Muninn.Analysis.Erase.Video.VideoEraser.SweepOrphans(cacheDir, null, TimeSpan.FromHours(1));
@@ -144,11 +139,11 @@ public sealed partial class AppMethods
 
     public void Register(RpcDispatcher rpc)
     {
-        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray() }));
+        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray(), capabilities = Muninn.Core.Processing.FfmpegCapabilities.Report() }));
         rpc.Register("app.setLocale", ctx =>
         {
             // The app tells the engine which language the person reads; every message built from now on uses it.
-            Muninn.Core.Localization.Loc.Current = ctx.Params.TryGetProperty("locale", out var locale) ? locale.GetString() ?? "es" : "es";
+            Muninn.Core.Localization.Loc.Current = ctx.Params.ValueKind == System.Text.Json.JsonValueKind.Object && ctx.Params.TryGetProperty("locale", out var locale) && locale.ValueKind == System.Text.Json.JsonValueKind.String ? locale.GetString() ?? "es" : "es";
             return Task.FromResult<object?>(new { locale = Muninn.Core.Localization.Loc.Current });
         });
         rpc.Register("project.new", NewProject);
@@ -224,7 +219,7 @@ public sealed partial class AppMethods
 
     private static Film FirstFilm(Project project)
     {
-        return project.Films.FirstOrDefault() ?? throw new RpcException(-32602, "The project has no film.");
+        return project.Films.FirstOrDefault() ?? throw RpcException.Say(-32602, "server.project.noFilm");
     }
 
     /// <summary>Reply of an edit: the project, with the render plan unless the client says it does not need it (the editor takes its plan from preview.prepare, so for it the plan is wasted bytes).</summary>
@@ -326,21 +321,23 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, p.Path, ex.Message);
         }
 
-        AcquireProjectLock(p.Path);
         var project = loaded.Project;
         if (loaded.RecoveredFrom is not null)
         {
             ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
         }
 
-        return Task.FromResult<object?>(new
+        // The reply is built first and the lock taken last: a project that cannot be opened neither stays locked nor frees the one the window still shows.
+        var reply = new
         {
             project,
             plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
             missing = MediaGuard.Missing(project),
             recoveredFrom = loaded.RecoveredFrom,
             notice = loaded.RecoveredFrom is null ? null : Loc.T("server.project.recovered"),
-        });
+        };
+        AcquireProjectLock(p.Path);
+        return Task.FromResult<object?>(reply);
     }
 
     private Task<object?> SaveProject(RpcContext ctx)
@@ -498,7 +495,7 @@ public sealed partial class AppMethods
             // a token that never existed or was replaced before it ended: the client must not take that for "done"
             if (!known)
             {
-                throw new RpcException(-32000, "The job was replaced by a newer one.");
+                throw RpcException.Say(-32000, "server.preview.jobReplaced");
             }
 
             return new { done = true, failed = finished };
@@ -511,7 +508,7 @@ public sealed partial class AppMethods
         }
         catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
         {
-            throw new RpcException(-32000, "The job was replaced by a newer one.");
+            throw RpcException.Say(-32000, "server.preview.jobReplaced");
         }
 
         return new { done = true, failed };
@@ -575,13 +572,13 @@ public sealed partial class AppMethods
             }
             catch (OperationCanceledException) when (!ctx.Cancellation.IsCancellationRequested)
             {
-                throw new RpcException(-32000, "The mix was replaced by a newer one.");
+                throw RpcException.Say(-32000, "server.preview.mixReplaced");
             }
         }
 
         if (!File.Exists(p.Path))
         {
-            throw new RpcException(-32000, "The mix is not available.");
+            throw RpcException.Say(-32000, "server.preview.mixMissing");
         }
 
         return new { audio = p.Path };
@@ -742,7 +739,7 @@ public sealed partial class AppMethods
             var r = results[0];
             ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "done", done = 1, total = 1 });
             var video = r.VideoPath ?? throw new InvalidOperationException("The render produced no file.");
-            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps);
+            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps, r.Warnings);
         }
         finally
         {

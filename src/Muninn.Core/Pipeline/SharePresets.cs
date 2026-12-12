@@ -130,16 +130,21 @@ public static class SharePresets
         return fps / 2 <= max + 0.01 && fps >= 47.9 ? fps / 2 : max;
     }
 
-    /// <summary>The canvas scaled so that its short side is at most <paramref name="shortSide"/> (never enlarged), same shape, even numbers.</summary>
+    /// <summary>
+    /// The canvas scaled to fit a 16:9 box whose short side is <paramref name="shortSide"/> (never enlarged), same shape, even numbers. The long side is
+    /// bounded too: a 21:9 film at "720" is 1280x548, not 1680x720, which is past the H.264 level the preset writes into the file.
+    /// </summary>
     public static (int Width, int Height) Fit(int width, int height, int shortSide)
     {
-        var current = Math.Min(width, height);
-        if (current <= shortSide)
+        var byShort = (double)shortSide / Math.Min(width, height);
+        var byLong = shortSide * 16 / 9.0 / Math.Max(width, height);
+        // 16:9 and narrower pictures are governed by the short side (no rounding of 16/9 may nibble a pixel off 854x480).
+        var factor = Math.Min(1.0, byLong < byShort * 0.995 ? byLong : byShort);
+        if (factor >= 1.0)
         {
             return (width - (width % 2), height - (height % 2));
         }
 
-        var factor = (double)shortSide / current;
         return (Even(width * factor), Even(height * factor));
     }
 

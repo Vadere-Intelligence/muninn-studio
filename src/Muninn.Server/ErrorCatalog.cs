@@ -136,6 +136,8 @@ public static partial class ErrorCatalog
                 }
 
                 break;
+            case NotEnoughSpaceException space:
+                return new RpcException(-32000, space.Message, new ErrorData(DiskFull, detail, space.Volume, null));
             case IOException io when Contains(io.Message, "No space left") || io.HResult == 28 || io.HResult == unchecked((int)0x80070070):
                 code = DiskFull;
                 break;

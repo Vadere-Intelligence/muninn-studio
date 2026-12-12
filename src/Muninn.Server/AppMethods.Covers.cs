@@ -491,6 +491,21 @@ public sealed partial class AppMethods
         }
     }
 
+    /// <summary>A still of the video written under a name of its own and moved into place when complete (a cancel leaves no damaged still behind).</summary>
+    private static bool ThumbnailInto(string source, double at, string file, CancellationToken ct)
+    {
+        var made = false;
+        WriteCacheFile(file, partial =>
+        {
+            made = Ffmpeg.Thumbnail(source, at, partial, 1920, ct);
+            if (!made)
+            {
+                Muninn.Core.Processing.CacheFile.DeleteQuietly(partial);
+            }
+        });
+        return made;
+    }
+
     /// <summary>The best still of the part of the video that is used: the highlights analysis' choice, else the sharpest, best exposed of five stills across it.</summary>
     private (string Path, double At)? BestStill(Clip clip, CancellationToken ct)
     {
@@ -503,7 +518,7 @@ public sealed partial class AppMethods
             var bestFile = Path.Combine(dir, $"{baseKey}-best.jpg");
             try
             {
-                if (File.Exists(bestFile) || Ffmpeg.Thumbnail(clip.Source, moment, bestFile, 1920, ct))
+                if (File.Exists(bestFile) || ThumbnailInto(clip.Source, moment, bestFile, ct))
                 {
                     return (bestFile, moment);
                 }
@@ -525,7 +540,7 @@ public sealed partial class AppMethods
             {
                 try
                 {
-                    if (!Ffmpeg.Thumbnail(clip.Source, at, file, 1920, ct))
+                    if (!ThumbnailInto(clip.Source, at, file, ct))
                     {
                         continue;
                     }

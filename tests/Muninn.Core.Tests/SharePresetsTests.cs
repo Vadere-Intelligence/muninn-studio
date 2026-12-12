@@ -227,4 +227,18 @@ public sealed class SharePresetsTests : IDisposable
         Assert.True(text.IndexOf("moov", StringComparison.Ordinal) is var moov and >= 0 && text.IndexOf("mdat", StringComparison.Ordinal) is var mdat && (mdat < 0 || moov < mdat), "moov must come first");
         Assert.True(new FileInfo(output).Length < plan.LimitBytes);
     }
+
+    [Fact]
+    public void AWideFilmFitsTheBoxSoItsPictureStaysInsideTheLevelTheFileClaims()
+    {
+        Assert.Equal((1280, 548), SharePresets.Fit(2520, 1080, 720));
+        Assert.Equal((1920, 822), SharePresets.Fit(2520, 1080, 1080));
+        Assert.Equal((854, 480), SharePresets.Fit(1920, 1080, 480));
+        Assert.Equal((720, 1280), SharePresets.Fit(1080, 1920, 720));
+
+        // Level 3.1 allows 3,600 macroblocks a frame and level 4.1 8,192: a 21:9 canvas used to claim them at 4,725 and 10,744.
+        static int Macroblocks(SharePlan p) => ((p.Width + 15) / 16) * ((p.Height + 15) / 16);
+        Assert.True(Macroblocks(SharePresets.Plan(SharePresets.WhatsApp, 2520, 1080, 25, 60)) <= 3600);
+        Assert.True(Macroblocks(SharePresets.Plan(SharePresets.Tv, 2520, 1080, 25, 60)) <= 8192);
+    }
 }

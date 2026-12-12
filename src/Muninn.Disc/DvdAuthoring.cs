@@ -161,8 +161,8 @@ public static class DvdAuthoring
         sb.AppendLine("  <titleset>");
         sb.AppendLine("    <menus>");
         sb.AppendLine($"      <video format=\"{system.Name}\" aspect=\"16:9\" widescreen=\"nopanscan\" />");
-        sb.AppendLine("      <audio format=\"ac3\" lang=\"es\" />");
-        sb.AppendLine("      <subpicture lang=\"es\" />");
+        sb.AppendLine($"      <audio format=\"ac3\" lang=\"{DiscAudioTrack.DefaultLanguage2}\" />");
+        sb.AppendLine($"      <subpicture lang=\"{DiscAudioTrack.DefaultLanguage2}\" />");
         for (var i = 0; i < pages.Count; i++)
         {
             var page = pages[i];
@@ -181,7 +181,7 @@ public static class DvdAuthoring
         sb.AppendLine($"      <video format=\"{system.Name}\" aspect=\"16:9\" widescreen=\"nopanscan\" />");
         for (var a = 0; a < maxAudio; a++)
         {
-            sb.AppendLine("      <audio format=\"ac3\" lang=\"es\" />");
+            sb.AppendLine($"      <audio format=\"ac3\" lang=\"{DiscAudioTrack.DefaultLanguage2}\" />");
         }
 
         for (var i = 0; i < disc.Films.Count; i++)

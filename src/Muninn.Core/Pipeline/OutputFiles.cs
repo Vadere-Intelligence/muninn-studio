@@ -21,6 +21,21 @@ public sealed class OutputKeptException : IOException
 /// <summary>Atomic outputs: write under a temporary name in the target's folder, then replace the target in one rename.</summary>
 public static class OutputFiles
 {
+    /// <summary>
+    /// An id from a project (film, clip) made safe for a file name: kept as it is when it is only letters, digits, <c>-</c> and <c>_</c>
+    /// (up to 64), otherwise replaced by a short hash. A project received from someone else must never pick the folder a file lands in.
+    /// </summary>
+    public static string SafeName(string? id)
+    {
+        var text = id ?? string.Empty;
+        if (text.Length is > 0 and <= 64 && text.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_'))
+        {
+            return text;
+        }
+
+        return "id-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
+    }
+
     /// <summary>A unique temporary name beside <paramref name="target"/> that keeps its extension (<c>film.1a2b3c4d.part.mp4</c>).</summary>
     public static string PartPath(string target)
     {
@@ -64,21 +79,48 @@ public static class OutputFiles
         Publish(part, target);
     }
 
-    /// <summary>Deletes a file and never throws: a clean-up failure is not a failure of the work.</summary>
-    public static bool TryDelete(string path)
+    /// <summary>
+    /// Deletes a file, retrying a few times (on Windows a just-killed ffmpeg can hold its output for a moment), and never throws: a clean-up
+    /// failure is not a failure of the work.
+    /// </summary>
+    public static bool TryDelete(string path, int attempts = 4)
     {
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < attempts)
+                {
+                    Thread.Sleep(100 * attempt);
+                }
+            }
+        }
+
+        return !File.Exists(path);
+    }
+
+    /// <summary>Writes a small text file beside its target and renames it into place, so a cancel never leaves half a file or replaces a good one.</summary>
+    public static void PublishText(string target, string text)
+    {
+        var part = PartPath(target);
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-
-            return true;
+            File.WriteAllText(part, text, new System.Text.UTF8Encoding(false));
+            Publish(part, target);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutputKeptException)
         {
-            return false;
+            TryDelete(part);
+            throw;
         }
     }
 

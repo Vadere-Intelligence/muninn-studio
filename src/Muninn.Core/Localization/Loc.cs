@@ -28,6 +28,31 @@ public static class Loc
 
     public static bool IsEnglish => _current == English;
 
+    /// <summary>
+    /// The language a command-line run should speak: <paramref name="explicitTag"/> (a <c>--lang</c> option) first, then <c>MUNINN_LANG</c>
+    /// (what the app passes), then the POSIX locale variables (<c>LC_ALL</c>, <c>LC_MESSAGES</c>, <c>LANG</c>), then <paramref name="system"/>
+    /// (the user interface culture of the system).
+    /// </summary>
+    public static string FromEnvironment(string? explicitTag, Func<string, string?> environment, CultureInfo system)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitTag))
+        {
+            return Normalize(explicitTag);
+        }
+
+        foreach (var name in new[] { "MUNINN_LANG", "LC_ALL", "LC_MESSAGES", "LANG" })
+        {
+            var value = environment(name);
+            // "C" and "POSIX" say nothing about a language
+            if (!string.IsNullOrWhiteSpace(value) && value is not ("C" or "POSIX") && !value.StartsWith("C.", StringComparison.Ordinal))
+            {
+                return Normalize(value);
+            }
+        }
+
+        return Normalize(system.Name);
+    }
+
     /// <summary>"es", "es-ES", "es_MX" give Spanish; anything else English.</summary>
     public static string Normalize(string? tag)
     {

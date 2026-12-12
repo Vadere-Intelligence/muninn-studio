@@ -39,7 +39,7 @@ public static class SilentTrack
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var partial = file + "." + Environment.ProcessId + ".part.flac";
+        var partial = Processing.CacheFile.TempPath(file);
         try
         {
             await Processing.ProcessRunner.RunCheckedAsync(
@@ -50,7 +50,7 @@ public static class SilentTrack
                     "-metadata", "title=" + Title, "-c:a", "flac", partial,
                 },
                 cancellationToken: ct).ConfigureAwait(false);
-            File.Move(partial, file, overwrite: true);
+            Processing.CacheFile.Commit(partial, file);
         }
         finally
         {

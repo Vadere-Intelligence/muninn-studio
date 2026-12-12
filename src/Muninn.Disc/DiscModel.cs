@@ -4,7 +4,17 @@ namespace Muninn.Disc;
 public sealed record DiscChapter(string Title, double Time);
 
 /// <summary>One AC-3 audio track of a title.</summary>
-public sealed record DiscAudioTrack(string Id, string Path, string Language, string Label);
+public sealed record DiscAudioTrack(string Id, string Path, string Language, string Label)
+{
+    /// <summary>
+    /// ISO 639-2 code of the sound of the films: the language the app is used in (the films carry no language of their own), so a player that
+    /// picks the track by language, and its on-screen label, match the person's.
+    /// </summary>
+    public static string DefaultLanguage => Muninn.Core.Pipeline.SubtitleOutput.Iso3(Muninn.Core.Localization.Loc.Current);
+
+    /// <summary>The same as a two-letter ISO 639-1 code (dvdauthor), <c>und</c> when unknown.</summary>
+    public static string DefaultLanguage2 => Muninn.Core.Localization.Loc.Current is { Length: 2 } two ? two : "und";
+}
 
 /// <summary>An encoded film ready to be authored: elementary streams plus the artwork of its menus.</summary>
 public sealed record DiscFilm

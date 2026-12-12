@@ -195,7 +195,7 @@ public sealed partial class AppMethods
         var path = Path.Combine(dir, item.Id + Path.GetExtension(item.File));
         if (!File.Exists(path))
         {
-            File.Copy(library.FilePath(item), path);
+            WriteCacheFile(path, partial => File.Copy(library.FilePath(item), partial, overwrite: true));
         }
 
         return Task.FromResult<object?>(new { path, duration = item.Duration });

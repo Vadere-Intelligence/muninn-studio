@@ -104,6 +104,15 @@ public static class ProjectEditor
                     continue;
                 }
 
+                // a length that is not a number is ignored; one past what a project may hold is the longest it may hold
+                if (!double.IsFinite(wanted.Value))
+                {
+                    continue;
+                }
+
+                var longest = clips[i].Kind == ClipKind.Video ? ProjectSanitizer.MaxVideoSeconds : ProjectSanitizer.MaxStillSeconds;
+                wanted = Math.Min(wanted.Value, longest);
+
                 var before = i > 0 ? (clips[i - 1].Transition?.Duration ?? 0) / 2 : introHalf;
                 var after = i < clips.Count - 1 ? (clips[i].Transition?.Duration ?? 0) / 2 : 0;
                 // a scene that plays the clip of a motion photo is never shorter than the clip
@@ -213,18 +222,30 @@ public static class ProjectEditor
         return project with { Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
     }
 
-    /// <summary>Next free clip id (<c>c001</c> style) given the ids in use.</summary>
+    /// <summary>
+    /// Next clip id (<c>c001</c> style) given the ids in use: one past the highest, so an id that was freed (a scene removed or joined into another) is not given to a
+    /// new scene, which would pick up the texts and overlays still anchored to the old one.
+    /// </summary>
     public static string NextClipId(IEnumerable<string> used)
     {
-        var taken = used.ToHashSet(StringComparer.Ordinal);
-        for (var n = 1; ; n++)
+        var highest = 0;
+        foreach (var id in used)
         {
-            var id = $"c{n:D3}";
-            if (!taken.Contains(id))
+            if (id.Length > 1 && id[0] == 'c' && int.TryParse(id.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
             {
-                return id;
+                highest = Math.Max(highest, n);
             }
         }
+
+        return $"c{highest + 1:D3}";
+    }
+
+    /// <summary>Every clip id the film uses or still refers to: its scenes and the scenes its texts and overlays are anchored to.</summary>
+    public static IEnumerable<string> IdsInUse(Film film)
+    {
+        return film.Tracks.Visual.Select(c => c.Id)
+            .Concat(film.TextItems.Select(t => t.ClipId).OfType<string>())
+            .Concat(film.Overlays.Select(o => o.ClipId).OfType<string>());
     }
 }
 
@@ -335,9 +356,10 @@ public static class ExcludedReasons
                 : new Described("duplicate", Loc.T("core.reason.duplicate"), name);
         }
 
-        if (r.StartsWith("dropped to fit", StringComparison.Ordinal))
+        if (r.StartsWith(InsightSelection.DroppedEvenly, StringComparison.Ordinal))
         {
-            return new Described("low-score", Loc.T("core.reason.lowScore"), null);
+            // Ranked by the analysis (the reason quotes the score), or simply no room left (no analysis, or one scene per beat at most).
+            return new Described("low-score", Loc.T(r.Contains("score", StringComparison.Ordinal) ? "core.reason.lowScore" : "core.reason.noRoom"), null);
         }
 
         return new Described("other", Loc.T("core.reason.other"), null);

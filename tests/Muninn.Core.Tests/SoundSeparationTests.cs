@@ -329,7 +329,8 @@ public sealed class SoundSeparationTests : IDisposable
         var film = FilmOf(Video(a, new SoundSeparation { Music = 0 }, @in: 3, seconds: 4, speed: 2));
         var graph = Graph(film);
         // 3 s in the source is 1 s into stems that start at 2 s; the scene consumes 4 x 2 = 8 s of the source
-        Assert.Matches(new Regex(@"atrim=start=1:duration=8,asetpts=PTS-STARTPTS,volume=1\["), graph);
+        Assert.Contains("-ss 0.75 -t 8.75 -i", string.Join(' ', AudioMixer.BuildArgs(film, Plan(film), "x.wav")));
+        Assert.Matches(new Regex(@"atrim=start=0.25:duration=8,asetpts=PTS-STARTPTS,volume=1\["), graph);
         Assert.Contains("atempo=2", graph);
     }
 

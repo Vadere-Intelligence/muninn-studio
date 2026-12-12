@@ -73,6 +73,8 @@
   "server.skipped.unreadable": "está dañado o no es una foto ni un vídeo",
   "server.sound.modelMissing": "Falta el modelo para separar el sonido. Descárgalo en Ajustes, en Modelos de IA.",
   "server.sound.noSound": "Esta escena no tiene sonido propio que separar.",
+  "server.structure.fitted": "Solo funciona con el tiempo automático: una película ajustada a la música conserva sus duraciones.",
+  "server.structure.fixedTime": "Solo funciona con el tiempo automático: con un tiempo fijo, cada foto dura lo que has elegido.",
   "server.style.modelMissing": "Falta el modelo de este estilo en este equipo.",
   "server.theme.unknown": "No conozco el estilo «{name}».",
   "server.video.chooseScene": "Elige una escena de vídeo.",
@@ -83,5 +85,13 @@
   "server.videoErase.noBackground": "No hay fondo que recuperar; puede no quedar natural.",
   "server.videoErase.packMissing": "Falta el paquete de borrado de vídeo (opcional, uso no comercial). Instálalo con tools/video-erase/setup.sh.",
   "server.videoErase.trackModelMissing": "Falta el modelo SAM 2 para seguir el objeto en el vídeo.",
-  "server.share.blocked": "La película es demasiado larga para este destino con una calidad aceptable. Prueba con otro destino o divide la película."
+  "server.share.blocked": "La película es demasiado larga para este destino con una calidad aceptable. Prueba con otro destino o divide la película.",
+  "server.preview.jobReplaced": "Una vista previa más reciente ha sustituido a esta.",
+  "server.preview.mixReplaced": "Una mezcla de sonido más reciente ha sustituido a esta.",
+  "server.preview.mixMissing": "La mezcla de sonido ya no está lista. Vuelve a intentarlo.",
+  "server.tracking.videosOnly": "Solo se puede hacer seguimiento en escenas de vídeo.",
+  "server.erase.nothing": "Marca primero lo que quieres borrar.",
+  "server.looks.nothingToPreview": "Elige una restauración o el coloreado para ver cómo queda.",
+  "server.share.unknownPreset": "Destino desconocido: «{preset}».",
+  "server.project.noFilm": "El proyecto no tiene ninguna película."
 }

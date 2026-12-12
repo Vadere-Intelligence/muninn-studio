@@ -48,6 +48,20 @@ public sealed class LibraryAnalysisTests : IDisposable
         return _store.Query(new LibraryFilter { Sort = "date-asc" });
     }
 
+    [Fact]
+    public void AnOddTakeoutSidecarDoesNotStopTheIndex()
+    {
+        var odd = Jpeg("a.jpg", 64, 48, new DateTime(2025, 3, 2, 0, 0, 0, DateTimeKind.Utc));
+        Jpeg("b.jpg", 64, 48, new DateTime(2025, 3, 3, 0, 0, 0, DateTimeKind.Utc));
+        File.WriteAllText(odd + ".json", "{\"title\":\"a.jpg\",\"photoTakenTime\":{\"timestamp\":\"9223372036854775807\"}}");
+        var id = _store.AddFolder(Path.Combine(_dir, "photos"));
+        _store.ScanFolder(id);
+        using var indexer = new LibraryIndexer(_store, Path.Combine(_dir, "ai"));
+        Assert.Equal(2, indexer.IndexMetadata(null, CancellationToken.None));
+        Assert.Equal(0, _store.Counts().Pending);
+        Assert.All(_store.Query(new LibraryFilter()), row => Assert.NotNull(_store.Detail(row.Id)!.TakenAt));
+    }
+
     private static float[] Unit(params float[] v) => LibraryStore.Normalise(v);
 
     [Fact]

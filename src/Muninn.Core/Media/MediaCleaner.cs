@@ -1,4 +1,5 @@
 using System.Globalization;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
@@ -106,7 +107,8 @@ public static class MediaCleaner
     }
 
     /// <summary>The ffmpeg arguments of the single pass that writes the result (<paramref name="hevc"/> keeps an HEVC original HEVC).</summary>
-    public static List<string> BuildArguments(string source, string output, bool isAudio, bool hasAudio, bool hevc, string? videoFilter, string? audioFilter, int sampleRate = 0)
+    /// <param name="highBitDepth">The source picture has more than 8 bits (an iPhone HDR video): an HEVC result keeps 10 bits, so its HDR tags still describe it.</param>
+    public static List<string> BuildArguments(string source, string output, bool isAudio, bool hasAudio, bool hevc, string? videoFilter, string? audioFilter, int sampleRate = 0, bool highBitDepth = false)
     {
         var args = new List<string> { "-v", "error", "-y", "-nostats", "-progress", "pipe:1", "-i", source, "-map_metadata", "0" };
         if (isAudio)
@@ -147,7 +149,7 @@ public static class MediaCleaner
                 args.AddRange(new[] { "-c:v", "libx264", "-crf", "18", "-preset", "medium" });
             }
 
-            args.AddRange(new[] { "-pix_fmt", "yuv420p" });
+            args.AddRange(new[] { "-pix_fmt", hevc && highBitDepth ? "yuv420p10le" : "yuv420p" });
             if (hasAudio)
             {
                 if (audioFilter is not null)
@@ -197,6 +199,11 @@ public static class MediaCleaner
             throw new InvalidOperationException("Those options do not apply to this file.");
         }
 
+        if (stabilize && !FfmpegCapabilities.CanStabilize)
+        {
+            throw new InvalidOperationException(Loc.T("core.clean.noStabilize"));
+        }
+
         var partial = target + ".partial" + Path.GetExtension(target);
         string? trf = null;
         try
@@ -209,7 +216,7 @@ public static class MediaCleaner
                 await RunAsync(detect, duration, f => progress?.Report(("analysing", f / passes)), ct).ConfigureAwait(false);
             }
 
-            var main = BuildArguments(source, partial, isAudio, hasAudio, kinds.Video == "hevc", videoFilterNeeded ? VideoFilter(options, trf) : null, audioFilter, kinds.SampleRate);
+            var main = BuildArguments(source, partial, isAudio, hasAudio, kinds.Video == "hevc", videoFilterNeeded ? VideoFilter(options, trf) : null, audioFilter, kinds.SampleRate, kinds.HighBitDepth);
             await RunAsync(main, duration, f => progress?.Report(("cleaning", (passes - 1 + f) / passes)), ct).ConfigureAwait(false);
             File.Move(partial, target, overwrite: false);
             progress?.Report(("cleaning", 1));
@@ -245,10 +252,12 @@ public static class MediaCleaner
     }
 
     /// <summary>The codec of the first picture stream (null for a sound file) and whether the file has sound.</summary>
-    private static async Task<(string? Video, bool HasAudio, int SampleRate)> StreamKindsAsync(string path, CancellationToken ct)
+    private static async Task<(string? Video, bool HasAudio, int SampleRate, bool HighBitDepth)> StreamKindsAsync(string path, CancellationToken ct)
     {
-        var result = await ProcessRunner.RunCheckedAsync("ffprobe", new[] { "-v", "error", "-show_entries", "stream=codec_name,codec_type,sample_rate", "-of", "csv=p=0:s=,", path }, cancellationToken: ct).ConfigureAwait(false);
+        // ffprobe prints pix_fmt only for video and sample_rate only for audio, so the third field is one or the other.
+        var result = await ProcessRunner.RunCheckedAsync("ffprobe", new[] { "-v", "error", "-show_entries", "stream=codec_name,codec_type,pix_fmt,sample_rate", "-of", "csv=p=0:s=,", path }, cancellationToken: ct).ConfigureAwait(false);
         string? video = null;
+        var highBitDepth = false;
         var audio = false;
         var rate = 0;
         foreach (var line in result.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -257,6 +266,7 @@ public static class MediaCleaner
             if (parts.Length >= 2 && parts[1] == "video" && video is null)
             {
                 video = parts[0];
+                highBitDepth = parts.Length > 2 && (parts[2].Contains("10", StringComparison.Ordinal) || parts[2].Contains("12", StringComparison.Ordinal) || parts[2].StartsWith("p01", StringComparison.Ordinal));
             }
 
             if (parts.Length >= 2 && parts[1] == "audio")
@@ -269,6 +279,6 @@ public static class MediaCleaner
             }
         }
 
-        return (video, audio, rate);
+        return (video, audio, rate, highBitDepth);
     }
 }

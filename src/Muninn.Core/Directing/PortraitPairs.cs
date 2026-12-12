@@ -66,7 +66,8 @@ public static class PortraitPairs
     }
 
     /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> (consecutive, in film order) can share a scene.</summary>
-    public static bool Compatible(PairCandidate a, PairCandidate b, OutputSettings output)
+    /// <param name="unknownTimes">Two photos whose capture times are both unknown may share a scene (the director always knows a time, at worst the file's).</param>
+    public static bool Compatible(PairCandidate a, PairCandidate b, OutputSettings output, bool unknownTimes = true)
     {
         if (!a.Photo || !b.Photo || a.Pinned || b.Pinned || a.Chapter != b.Chapter)
         {
@@ -86,7 +87,7 @@ public static class PortraitPairs
                 return false;
             }
         }
-        else if (a.Taken is not null || b.Taken is not null)
+        else if (a.Taken is not null || b.Taken is not null || !unknownTimes)
         {
             return false;
         }
@@ -113,14 +114,14 @@ public static class PortraitPairs
     /// The photos that start a diptych: index <c>i</c> in the list means photos <c>i</c> and <c>i + 1</c> share a scene. Left to right, the first pair that is allowed is taken;
     /// after <see cref="MaxPairsInARow"/> pairs in a row the next portrait stays single, so the film breathes; an odd photo stays single.
     /// </summary>
-    public static List<int> Choose(IReadOnlyList<PairCandidate> items, OutputSettings output)
+    public static List<int> Choose(IReadOnlyList<PairCandidate> items, OutputSettings output, bool unknownTimes = true)
     {
         var starts = new List<int>();
         var run = 0;
         var i = 0;
         while (i < items.Count)
         {
-            if (i + 1 < items.Count && run < MaxPairsInARow && Compatible(items[i], items[i + 1], output))
+            if (i + 1 < items.Count && run < MaxPairsInARow && Compatible(items[i], items[i + 1], output, unknownTimes))
             {
                 starts.Add(i);
                 run++;
@@ -164,7 +165,9 @@ public static class PortraitPairs
     /// Pairs the scenes of film 0 that the rules allow (a film that is already made: lengths are kept, so a pair lasts as long as the two scenes did and every cut stays on its beat).
     /// Scenes that are already paired are left alone. Sets <see cref="Film.PairPortraits"/>.
     /// </summary>
-    public static Project PairAll(Project project, IReadOnlyDictionary<string, PhotoInsight>? insights)
+    /// <param name="takenOf">Capture time of a source (clocks corrected, the file's time when there is no other) for the scenes that do not carry one (a film made without analysis).
+    /// Two scenes whose times stay unknown are never paired: nothing says they were taken close together.</param>
+    public static Project PairAll(Project project, IReadOnlyDictionary<string, PhotoInsight>? insights, Func<string, DateTimeOffset?>? takenOf = null)
     {
         if (project.Films.Count == 0)
         {
@@ -174,14 +177,20 @@ public static class PortraitPairs
         var film = project.Films[0];
         var clips = film.Tracks.Visual;
         var starts = ClipStartsOf(film);
-        var candidates = clips.Select((c, i) => CandidateOf(film, c, starts[i], insights)).ToList();
-        var chosen = Enabled(project.Output, true) ? Choose(candidates, project.Output).ToHashSet() : new HashSet<int>();
+        var candidates = clips.Select((c, i) =>
+        {
+            var candidate = CandidateOf(film, c, starts[i], insights);
+            return candidate.Taken is null && takenOf is not null ? candidate with { Taken = takenOf(c.Source) } : candidate;
+        }).ToList();
+        var chosen = Enabled(project.Output, true) ? Choose(candidates, project.Output, unknownTimes: false).ToHashSet() : new HashSet<int>();
         var result = new List<Clip>();
+        var joins = new List<(int Host, int Absorbed)>();
         for (var i = 0; i < clips.Count; i++)
         {
             if (chosen.Contains(i))
             {
                 result.Add(JoinClips(project, clips[i], clips[i + 1], insights));
+                joins.Add((i, i + 1));
                 i++;
                 continue;
             }
@@ -189,7 +198,7 @@ public static class PortraitPairs
             result.Add(clips[i]);
         }
 
-        return WithClips(project, film with { PairPortraits = true }, result);
+        return WithClips(project, Reanchor(film, joins, starts) with { PairPortraits = true }, result);
     }
 
     /// <summary>Splits every diptych of film 0 into two scenes (each framed again for the whole frame) and switches the film's setting off.</summary>
@@ -201,7 +210,7 @@ public static class PortraitPairs
         }
 
         var film = project.Films[0];
-        var used = film.Tracks.Visual.Select(c => c.Id).ToList();
+        var used = ProjectEditor.IdsInUse(film).ToList();
         var result = new List<Clip>();
         foreach (var clip in film.Tracks.Visual)
         {
@@ -240,7 +249,29 @@ public static class PortraitPairs
 
         var joined = JoinClips(project, clips[index], clips[index + 1], insights);
         var result = clips.Take(index).Append(joined).Concat(clips.Skip(index + 2)).ToList();
-        return WithClips(project, film, result);
+        return WithClips(project, Reanchor(film, new[] { (index, index + 1) }, ClipStartsOf(film)), result);
+    }
+
+    /// <summary>
+    /// The texts and overlays anchored to a scene that was joined into the one before it hang on that one now, at the same moment of the film
+    /// (offset by where the absorbed scene started), so they neither disappear nor jump to whatever scene gets the freed id later.
+    /// </summary>
+    private static Film Reanchor(Film film, IReadOnlyList<(int Host, int Absorbed)> joins, double[] starts)
+    {
+        if (joins.Count == 0)
+        {
+            return film;
+        }
+
+        var clips = film.Tracks.Visual;
+        var moved = joins.ToDictionary(j => clips[j.Absorbed].Id, j => (Host: clips[j.Host].Id, Offset: starts[j.Absorbed] - starts[j.Host]), StringComparer.Ordinal);
+        var texts = film.TextItems.Select(t => t.Anchor == TextAnchor.Clip && t.ClipId is { } id && moved.TryGetValue(id, out var to)
+            ? t with { ClipId = to.Host, Start = Director.Round(t.Start + to.Offset) }
+            : t).ToList();
+        var overlays = film.Overlays.Select(o => o.Anchor == TextAnchor.Clip && o.ClipId is { } id && moved.TryGetValue(id, out var to)
+            ? o with { ClipId = to.Host, Start = Director.Round(o.Start + to.Offset) }
+            : o).ToList();
+        return film with { TextItems = texts, Overlays = overlays };
     }
 
     /// <summary>Whether two neighbouring scenes can be joined by hand: two plain portrait photos (a person joining them decides the moment and the chapter, so only the pictures count).</summary>
@@ -276,7 +307,7 @@ public static class PortraitPairs
             return null;
         }
 
-        var (first, second) = SplitClip(project, clips[index], ProjectEditor.NextClipId(clips.Select(c => c.Id)), insights);
+        var (first, second) = SplitClip(project, clips[index], ProjectEditor.NextClipId(ProjectEditor.IdsInUse(film)), insights);
         var result = clips.Take(index).Append(first).Append(second).Concat(clips.Skip(index + 1)).ToList();
         return WithClips(project, film, result);
     }
@@ -301,7 +332,10 @@ public static class PortraitPairs
         return WithClips(project, film, result);
     }
 
-    /// <summary>One scene made of two: the left one keeps the scene's place, id, text and overlays; the pair lasts as long as the two together, so every cut stays where it was.</summary>
+    /// <summary>
+    /// One scene made of two: the left one keeps the scene's place, id, text and overlays; the pair lasts as long as the two together, so every cut stays where it was.
+    /// The right photo keeps its motion clip, mini map and 3D setting in the companion record, so splitting the scene gives them back.
+    /// </summary>
     internal static Clip JoinClips(Project project, Clip host, Clip next, IReadOnlyDictionary<string, PhotoInsight>? insights)
     {
         var style = FilmThemes.For(project);
