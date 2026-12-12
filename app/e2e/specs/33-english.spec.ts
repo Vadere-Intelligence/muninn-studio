@@ -82,9 +82,9 @@ test.describe('the app in English', () => {
     await expect(m.page.getByRole('button', { name: 'Export' })).toBeVisible();
     await expectNoSpanish(m.page, 'the editor');
 
-    // the film settings carry the language selector too
+    // the language lives in the app settings (the gear), not in the film settings
     await m.page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(m.page.getByTestId('fold-language')).toBeVisible();
+    await expect(m.page.getByTestId('fold-language')).toHaveCount(0);
     await m.shot('film-settings-en', info);
     await expectNoSpanish(m.page, 'the film settings');
     await m.page.keyboard.press('Escape');

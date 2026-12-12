@@ -390,7 +390,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                   </Button>
                 </PopoverTrigger>
               </Tip>
-              <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-[min(680px,calc(100vw-64px))] overflow-y-auto p-3">
+              <PopoverContent align="end" aria-label={t('memories.list.label')} className="max-h-[var(--radix-popover-content-available-height)] w-[min(680px,calc(100vw-64px))] overflow-y-auto p-3">
                 <div className="grid grid-cols-2 gap-3" data-testid="memories-popover">
                   {memories.items.map((m) => (
                     <MemoryCardInPopover
@@ -501,7 +501,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                 </Button>
               </PopoverTrigger>
             </Tip>
-            <PopoverContent side="top" collisionPadding={16} className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
+            <PopoverContent side="top" collisionPadding={16} aria-label={t('settings.film.title')} className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
               <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((th) => th.id === settings.theme)?.name ?? null} />
             </PopoverContent>
           </Popover>
