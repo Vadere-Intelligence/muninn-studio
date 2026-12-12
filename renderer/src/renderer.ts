@@ -9,7 +9,7 @@ import { introTextAlpha, motionStillClip, motionVideoClip, pairClip, pairRegions
 import { applyUniforms, buildFragmentShader, FADE_FALLBACK, paramUniforms, textureSampler, VERTEX_SHADER } from './transitions.js';
 import { getTransition, getTransitionMask, registerTransitionMasks } from './transitionLibrary.js';
 import { BLUR } from './blur.js';
-import { DEPTH3D_FS, DEPTH3D_MAX_SIDE, DEPTH3D_REFERENCE, depth3dBackgroundClip, depth3dCamera, depth3dClips, depth3dDepthClip, depth3dMotion } from './depth3d.js';
+import { DEPTH3D_FS, DEPTH3D_REFERENCE, depth3dBackgroundClip, depth3dCamera, depth3dClips, depth3dDepthClip, depth3dMotion, depth3dTargetSize } from './depth3d.js';
 import { collageDraws, overlayDraw, parseColor, STICKER_CATALOG } from './overlay.js';
 import { OverlayPass } from './overlayGl.js';
 import { PLANET_GLSL, planetView } from './planet.js';
@@ -774,11 +774,8 @@ export class FrameRenderer {
       this.warnOnce(clip.id + '#3d', e);
       return photo;
     }
-    // big enough that the scene's own crop and zoom never magnify it, small enough that it is never minified much (it has no mip levels: it is drawn again every frame)
-    const side = Math.min(DEPTH3D_MAX_SIDE, Math.max(1024, Math.round(Math.max(this.width, this.height) * 1.6)));
-    const scale = Math.min(1, side / Math.max(photo.width, photo.height));
-    const width = Math.max(2, Math.round(photo.width * scale));
-    const height = Math.max(2, Math.round(photo.height * scale));
+    // as sharp as a flat photo of the scene would be (see depth3dTargetSize)
+    const { width, height } = depth3dTargetSize(this.width, this.height, photo.width, photo.height, this.maxTextureSize());
     let made = this.depth3dTargets.get(clip.id);
     if (!made || made.target.width !== width || made.target.height !== height) {
       if (made) {
@@ -786,6 +783,9 @@ export class FrameRenderer {
         gl.deleteFramebuffer(made.target.fbo);
       }
       const target = this.target(width, height);
+      // With a mip chain, like a photo: soft focus, denoise, sharpen, clarity, glow and face blur read its coarser levels, and the blurred backdrop minifies it.
+      gl.bindTexture(gl.TEXTURE_2D, target.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       made = { target, entry: { tex: target.tex, width, height, video: false } };
       this.depth3dTargets.set(clip.id, made);
     }
@@ -809,7 +809,18 @@ export class FrameRenderer {
     gl.uniform1f(this.loc(program, 'uRef'), DEPTH3D_REFERENCE);
     gl.uniform1f(this.loc(program, 'uLod'), Math.max(0, Math.log2(Math.max(photo.width, photo.height) / Math.max(width, height))));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, made.target.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
     return made.entry;
+  }
+
+  private maxTextureSizeValue = 0;
+
+  private maxTextureSize(): number {
+    if (this.maxTextureSizeValue <= 0) {
+      this.maxTextureSizeValue = Number(this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE)) || 4096;
+    }
+    return this.maxTextureSizeValue;
   }
 
   /** Frees the picture a 3D scene was drawn into. */
@@ -1752,7 +1763,12 @@ export class FrameRenderer {
 
   /** Drops the least recently used photo textures while the budget is exceeded (never the one just used, nor the last few). */
   private enforceTextureBudget(justUsed: string, media: MediaProvider): void {
-    for (const id of this.textureLru.evict(this.textureBudgetBytes, new Set([justUsed]), 6)) {
+    // The pictures of the 3D scenes being drawn take their share of the budget (they are freed with their scene, not by the LRU).
+    let reserved = 0;
+    for (const { target } of this.depth3dTargets.values()) {
+      reserved += target.width * target.height * 4 * 1.34;
+    }
+    for (const id of this.textureLru.evict(Math.max(0, this.textureBudgetBytes - reserved), new Set([justUsed]), 6)) {
       const entry = this.clipTextures.get(id);
       if (entry) {
         this.gl.deleteTexture(entry.tex);
