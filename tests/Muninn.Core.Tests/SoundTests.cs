@@ -174,7 +174,7 @@ public class SoundTests
             AudioFx.RnnoiseModel = () => "/models/rnnoise:bd.rnnn";
             var clip = new AudioClip { Id = "v1", File = "/v/a.wav", Start = 0, Duration = 2, Denoise = true, Enhance = AudioFx.VoiceClear };
             var graph = Graph(SmallFilm(new[] { Voice(clip) }));
-            Assert.Contains("arnndn=m=/models/rnnoise\\:bd.rnnn", graph);
+            Assert.Contains("arnndn=m=/models/rnnoise\\\\:bd.rnnn", graph);
             Assert.Contains("highpass=f=90", graph);
             Assert.Contains("acompressor", graph);
 
