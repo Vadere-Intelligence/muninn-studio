@@ -12,7 +12,8 @@ public sealed record NormalizedAsset(string Path, int Width, int Height);
 /// <summary>Photos -> upright PNG (EXIF orientation applied, HEIC/AVIF decoded once, size capped), cached on disk.</summary>
 public static class PhotoNormalizer
 {
-    private const string CacheVersion = "p3";
+    // p4: converted to sRGB while decoded (wide-gamut photos kept their numbers and lost their saturation before)
+    private const string CacheVersion = "p4";
 
     public static async Task<NormalizedAsset> NormalizeAsync(string source, int maxSide, string cacheDir, CancellationToken cancellationToken = default, bool jpeg = false)
     {

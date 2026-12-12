@@ -22,7 +22,7 @@ Muninn is named after one of Odin's two ravens, the one of memory.
 | `bluray/` | Blu-ray evaluation (`EVALUATION.md`) and the Python helpers `muninn disc` drives: `openbdauth/export_project.py`, `openbdauth/simulate.py`, `simulate_clicks.py`, `simulate_chain.py`, `render_menu_pages.py`, `verify_disc.sh` |
 | `scripts/make-fixtures.py` | synthetic photos/videos/songs for tests (written to `fixtures/`, gitignored) |
 
-Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, two-pass EBU R128: -16 LUFS for files, -14 for YouTube, -23 for discs) → mux with chapters → `film.mp4` + `film.chapters.json`.
+Flow of `muninn render`: normalise inputs (ffmpeg) → write `<out>/work/<film>/<film>.plan.json` → Electron renders frames with WebGL2 and pipes raw RGBA to an ffmpeg encoder → ffmpeg mixes the audio (acrossfade, ducking, two-pass EBU R128: -16 LUFS for files, -14 for YouTube, -23 for discs) → mux with chapters → `film.mp4` + `film.chapters.json`. Photos are normalised into sRGB (`SkiaPhotoResizer` converts from the file's ICC profile while decoding, so Display P3 and Adobe RGB photos keep their saturation); the renderer and the editor's player read them with `colorSpaceConversion: 'none'`, which is right only because of that, and the preview and the export use the same conversion.
 
 ## Requirements
 
