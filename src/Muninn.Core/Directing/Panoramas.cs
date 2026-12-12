@@ -33,8 +33,14 @@ public static class PanoramaModes
 /// </summary>
 public static class Panoramas
 {
-    /// <summary>Width over height from which a photo counts as a panorama.</summary>
-    public const double MinAspect = 2.2;
+    /// <summary>
+    /// Width over height from which a photo counts as a panorama. Above the 20:9 (2.22) and 21:9 (2.33) of a phone's full-screen photo, which is a normal photo
+    /// to be shown filling the frame, not cropped, panned and held longer.
+    /// </summary>
+    public const double MinAspect = 2.4;
+
+    /// <summary>The aspect the panorama time factor counts from (unchanged when <see cref="MinAspect"/> was raised, so a panorama keeps its time).</summary>
+    private const double TimeFactorFrom = 2.2;
 
     /// <summary>How far from 2:1 a picture may be and still be a 360° candidate (it also needs the metadata).</summary>
     private const double EquirectTolerance = 0.12;
@@ -72,7 +78,7 @@ public static class Panoramas
     }
 
     /// <summary>
-    /// How much longer than a normal photo a panorama stays on screen (the director's timing): proportional to its width, 1.6x for the narrowest
+    /// How much longer than a normal photo a panorama stays on screen (the director's timing): proportional to its width, about 1.66x for the narrowest
     /// panorama up to 2.5x for a very wide one, 2x for a 360° picture. Still counted in beats by the caller.
     /// </summary>
     public static double TimeFactor(string path, int width, int height)
@@ -98,7 +104,7 @@ public static class Panoramas
             return 2.0;
         }
 
-        return Math.Clamp(1.6 + ((aspect - MinAspect) * 0.3), 1.6, 2.5);
+        return Math.Clamp(1.6 + ((aspect - TimeFactorFrom) * 0.3), 1.6, 2.5);
     }
 
     /// <summary>The mode the director picks for a photo: pan, sweep or off.</summary>

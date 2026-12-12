@@ -1,5 +1,6 @@
 using Muninn.Analysis.Integration;
 using Muninn.Core.Directing;
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 
 namespace Muninn.Server;
@@ -31,14 +32,31 @@ public sealed partial class AppMethods
         return await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ct), ct).ConfigureAwait(false);
     }
 
-    /// <summary><c>pair.apply</c>: the film's setting. On: the scenes the rules allow are paired (lengths are kept). Off: every pair is split into two scenes.</summary>
+    /// <summary>
+    /// <c>pair.apply</c>: the film's setting. On: the scenes the rules allow are paired (lengths are kept). Off: every pair is split into two scenes.
+    /// A scene without a capture time (a film made without analysis) takes the one of its file (clocks corrected), as the director does; without any, it is not paired.
+    /// </summary>
     private async Task<object?> PairApply(RpcContext ctx)
     {
         var p = ctx.Get<PairApplyParams>();
-        FirstFilm(p.Project);
+        var film = FirstFilm(p.Project);
         var insights = await PairInsightsAsync(p.Project, ctx.Cancellation).ConfigureAwait(false);
-        var project = p.Enabled ? PortraitPairs.PairAll(p.Project, insights) : PortraitPairs.UnpairAll(p.Project, insights);
-        return Reply(project, false);
+        if (!p.Enabled)
+        {
+            return Reply(PortraitPairs.UnpairAll(p.Project, insights), false);
+        }
+
+        var clocks = new DeviceClockSet(p.Project.Devices, p.Project.DeviceFiles);
+        var taken = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
+        foreach (var clip in film.Tracks.Visual.Where(c => c.Kind == ClipKind.Photo && c.Pair is null && c.TakenAt is null))
+        {
+            if (!taken.ContainsKey(clip.Source))
+            {
+                taken[clip.Source] = await CapturedAsync(clip.Source, ctx.Cancellation, clocks).ConfigureAwait(false);
+            }
+        }
+
+        return Reply(PortraitPairs.PairAll(p.Project, insights, source => taken.GetValueOrDefault(source)), false);
     }
 
     /// <summary><c>pair.join</c>: the scene and the next one become one scene. -32602 when they are not two plain portrait photos on a landscape canvas.</summary>
