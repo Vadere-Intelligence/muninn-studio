@@ -170,8 +170,10 @@ public static partial class Director
             }
         }
 
-        // A photo that a locked diptych of the earlier film shows beside its own is not a scene of its own again.
-        var lockedCompanions = lockedClips.Where(c => c.Pair is not null).Select(c => c.Pair!.Source).ToHashSet(StringComparer.Ordinal);
+        // A photo that a locked diptych of the earlier film shows beside its own is not a scene of its own again, as long as the film shows diptychs at all
+        // (with the setting off or on a vertical canvas the locked diptych is split and both photos are scenes of their own).
+        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
+        var lockedCompanions = pairing ? lockedClips.Where(c => c.Pair is not null).Select(c => c.Pair!.Source).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         if (lockedCompanions.Count > 0)
         {
             candidates = candidates.Where(m => !lockedCompanions.Contains(m.Path)).ToList();
@@ -241,7 +243,6 @@ public static partial class Director
             ? new Dictionary<string, VideoPlan>(StringComparer.Ordinal)
             : InsightSelection.PlanVideos(sorted, insights, options);
         // «Juntar fotos verticales»: consecutive portrait photos that belong together share a scene (a diptych) on a landscape canvas.
-        var pairing = PortraitPairs.Enabled(options.Output, options.PairPortraits ?? true);
         var chapterOf = ChapterIndex(insights);
         Func<List<MediaItem>, List<MediaItem>>? pairUp = pairing ? list => PairPhotos(list, options, insights, chapterOf, lockedSources, lockedVisible) : null;
 
@@ -415,7 +416,7 @@ public static partial class Director
 
         if (lockedClips.Count > 0)
         {
-            clips = ApplyLocks(clips, lockedClips, style, rng.NextUInt());
+            clips = ApplyLocks(clips, lockedClips, style, rng.NextUInt(), pairing);
         }
 
         if (lockedVisible.Count > 0)
@@ -1381,7 +1382,7 @@ public static partial class Director
 
     // ---- locks ----
 
-    private static List<Clip> ApplyLocks(List<Clip> fresh, List<Clip> locked, StyleProfile style, uint repairSeed)
+    private static List<Clip> ApplyLocks(List<Clip> fresh, List<Clip> locked, StyleProfile style, uint repairSeed, bool pairing)
     {
         var result = new List<Clip>(fresh);
         var catalog = TransitionCatalog.Default;
@@ -1401,17 +1402,19 @@ public static partial class Director
             transition = lockedTransition with { Duration = current.Transition.Duration };
             }
 
+            // A locked diptych on a film that shows none any more is the left photo alone, framed again for the whole frame (its companion is a scene of its own).
+            var split = old.Pair is not null && !pairing;
             result[i] = current with
             {
-                Fit = old.Fit,
-                KenBurns = old.KenBurns ?? current.KenBurns,
+                Fit = split ? current.Fit : old.Fit,
+                KenBurns = split ? current.KenBurns : old.KenBurns ?? current.KenBurns,
                 Volume = old.Volume,
                 In = old.In,
                 Transition = transition,
                 Locked = true,
                 DurationLocked = old.DurationLocked,
                 FaceBlur = old.FaceBlur ?? current.FaceBlur,
-                Pair = old.Pair,
+                Pair = split ? null : old.Pair,
                 Depth3d = old.Depth3d,
             };
         }

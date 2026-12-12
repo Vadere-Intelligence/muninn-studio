@@ -319,6 +319,26 @@ public class PortraitPairsTests
     }
 
     [Fact]
+    public void AnEarlierLockedDiptychIsSplitWhenTheFilmShowsNoDiptychs()
+    {
+        // With the setting off (or a vertical canvas) the locked diptych survived while the film said pairPortraits = false.
+        var first = Make(Portraits(12));
+        var film = first.Films[0];
+        var pair = film.Tracks.Visual.First(c => c.Pair is not null);
+        var lockedFilm = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => c.Id == pair.Id ? c with { Locked = true } : c).ToList() } };
+        var previous = first with { Films = new List<Film> { lockedFilm } };
+
+        foreach (var again in new[] { Make(Portraits(12), pair: false, previous: previous), Make(Portraits(12), new OutputSettings { Width = 1080, Height = 1920 }, previous: previous) })
+        {
+            var clips = again.Films[0].Tracks.Visual;
+            Assert.All(clips, c => Assert.Null(c.Pair));
+            Assert.Contains(clips, c => c.Source == pair.Source && c.Locked);
+            Assert.Contains(clips, c => c.Source == pair.Pair!.Source);
+            Assert.Equal(12, clips.Count);
+        }
+    }
+
+    [Fact]
     public void AnEarlierLockedDiptychKeepsItsCompanionAndTheCompanionIsNotShownTwice()
     {
         var first = Make(Portraits(12));
