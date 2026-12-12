@@ -34,7 +34,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 
 | Method | Params | Result |
 |---|---|---|
-| `server.info` | none | `{ version, cacheDir, methods[] }` |
+| `server.info` | none | `{ version, cacheDir, methods[], capabilities: { stabilize, hdr, voiceDenoise } }` (what the bundled ffmpeg can do: `false` means its filters are missing, e.g. no vid.stab in the macOS build; the app disables the control and says why) |
 | `project.new` | `{ mediaFolder, songs[], style?, seed?, timing?, intro?, name?, resolution?, useAi? }` | `{ project, plan }` |
 | `project.open` | `{ path }` | `{ project, plan }` |
 | `project.save` | `{ path, project }` | `{ path }` |
@@ -44,7 +44,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `preview.photos` | `{ token }` (the `photosPending` of a prepare) | `{ done, failed }` (waits for the background processing of restored / colourised photos) |
 | `media.list` | `{ folder }` | `{ photos[], videos[] }` |
 | `media.thumbnail` | `{ path, size?, at? }` (240 px) | `{ path }` (cached JPEG) |
-| `render.start` | `{ project, out, resolution?, hw?, crf?, codec?, fps?, loudness?, format?, hdr?, reframe?, preset? }` | `{ videoPath, chaptersPath, seconds, fps }` |
+| `render.start` | `{ project, out, resolution?, hw?, crf?, codec?, fps?, loudness?, format?, hdr?, reframe?, preset? }` | `{ videoPath, chaptersPath, seconds, fps, warnings[] }` (`warnings`: sentences to show after a successful export, e.g. scenes left unstabilised) |
 | `export.formats` | none | `{ formats: [{ id, label, extension, hint, available }] }` |
 | `render.cancel` | none | `{ cancelled }` |
 | `media.songs` | `{ files[] }` | `{ songs: [{ file, title, artist \| null, duration }] }` |
@@ -542,7 +542,7 @@ A video scene carries every hand edit in `clips[].video` (absent = as filmed; th
 * `render.start.smoothFps` (bool, export «Personalizado» → «Suavizar movimiento al subir los fotogramas»): `OutputSettings.SmoothFrames`; clips at normal speed whose source has fewer than 1/1.3 of the output frame rate (24 or 30 fps into 60) get the in-between frames from RIFE instead of repeated ones. Needs the model; ignored without it.
 * `ramp` (`[{ at, speed }]`, 2 to 8 keys, `at` 0..1 along the scene, the app offers up to 4) replaces `speed`: the speed goes linearly from key to key. `duration` stays the time on the timeline and the scene uses `duration x mean speed` of the source (`VideoFx.MeanSpeed`; the client keeps the same part of the source on screen when the ramp changes, like for `speed`). In the filter graph the curve is cut into 12 pieces (`VideoFx.RampSetpts`: one `setpts` expression that moves every source frame to its place on the timeline; preview and export use the same expression), the frames are made with `minterpolate` only where the minimum speed is under 0.95x, and the scene's own sound is dropped. Presets in the app: "Acelerar al final", "Cámara lenta en el centro", "Rampa suave", plus a draggable curve. Cutting a ramped scene gives each half its own piece of the curve. CLI: `--ramp 0:1,0.4:0.3,0.6:0.3,1:1`.
 * `freeze` shows the frame at `in` for the whole scene (`trim=end_frame=1`, then the last frame is held); no sound, no stabilising, no reverse.
-* `stabilize`: `off | soft | normal | strong` (vid.stab, smoothing 8 / 15 / 30 frames, optimal zoom, a light sharpen; HDR is tone-mapped first and then stabilised). The detection pass (`.trf` in `<cache>/stabilize/`, once per file + `in` + analysed length rounded up to 5 s + the filters before it, **not** the strength) is shared by every strength. A ffmpeg without vid.stab fails the clip like any other missing filter.
+* `stabilize`: `off | soft | normal | strong` (vid.stab, smoothing 8 / 15 / 30 frames, optimal zoom, a light sharpen; HDR is tone-mapped first and then stabilised). The detection pass (`.trf` in `<cache>/stabilize/`, once per file + `in` + analysed length rounded up to 5 s + the filters before it, **not** the strength) is shared by every strength. A ffmpeg without vid.stab (the macOS build) is detected once (`ffmpeg -filters`, `server.info.capabilities.stabilize = false`; a detect pass that fails with "Filter not found" is remembered too, never re-run): the scene is used as filmed and `render.start` / `disc.start` return the sentence `core.stabilize.unavailable` in `warnings`; `media.clean` with `stabilize` refuses with `core.clean.noStabilize`.
 * `rotate` 0/90/180/270 clockwise on top of the file's own rotation, `flipHorizontal`, `flipVertical`. A quarter turn swaps the shown shape: `Fit` is recomputed on normalise (`VideoFx.DisplaySize`).
 * `denoise`: `off | light | strong` (hqdn3d). `deinterlace` (default true): when ffprobe says the file is interlaced, yadif (`deint=interlaced`) runs first, **also for scenes with no other edit**; no switch in the UI.
 * Zoom and framing on a video are `clips[].kenBurns` (with the camera waypoints `via` of lot 6d), the "Encuadre" section of the inspector.

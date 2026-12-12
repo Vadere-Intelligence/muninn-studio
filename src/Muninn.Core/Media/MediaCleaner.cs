@@ -1,4 +1,5 @@
 using System.Globalization;
+using Muninn.Core.Localization;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
@@ -195,6 +196,11 @@ public static class MediaCleaner
         if (audioFilter is null && (!videoFilterNeeded || (!stabilize && options.DenoiseLevel == DenoiseLevel.Off)))
         {
             throw new InvalidOperationException("Those options do not apply to this file.");
+        }
+
+        if (stabilize && !FfmpegCapabilities.CanStabilize)
+        {
+            throw new InvalidOperationException(Loc.T("core.clean.noStabilize"));
         }
 
         var partial = target + ".partial" + Path.GetExtension(target);

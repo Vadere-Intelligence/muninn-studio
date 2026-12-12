@@ -14,8 +14,9 @@ namespace Muninn.Core.Media;
 /// <param name="Erased">The copy of the source without the removed objects, when the clip has removals that were run.</param>
 /// <param name="StageFile">Picture of the clip up to the scale step, already retimed by RIFE (see <see cref="MotionInterpolation"/>); the rest of the chain starts from it.</param>
 /// <param name="EraseMissing">Preview only: the clip has removals switched on but no usable result, so the picture is marked instead of pretending the object is gone.</param>
+/// <param name="StabilizeUnavailable">The clip asks to be stabilised but the ffmpeg in use has no vid.stab: the picture is used as filmed (and the export says so).</param>
 /// <param name="SourceMatrix">The colour matrix of the file the picture is read from, as swscale names it (see <see cref="VideoFx.SourceMatrixAsync"/>); null when unknown.</param>
-public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null, bool EraseMissing = false, string? SourceMatrix = null)
+public sealed record VideoPrep(bool Interlaced, string? StabilizeFile, ErasedSource? Erased = null, string? StageFile = null, bool EraseMissing = false, string? SourceMatrix = null, bool StabilizeUnavailable = false)
 {
     public static VideoPrep None { get; } = new(false, null);
 }
@@ -628,6 +629,17 @@ public static class VideoFx
         return matrix;
     }
 
+    /// <summary>The clips of a list that ask to be stabilised, which the ffmpeg in use cannot do (empty when it can).</summary>
+    public static List<Clip> UnstabilisedClips(IEnumerable<Clip> clips)
+    {
+        if (FfmpegCapabilities.CanStabilize)
+        {
+            return new List<Clip>();
+        }
+
+        return clips.Where(c => c.Kind == ClipKind.Video && EditOf(c) is { Stabilize: not StabilizeLevel.Off, Freeze: false }).ToList();
+    }
+
     /// <summary>True when ffprobe says the first video stream is interlaced (top or bottom field first). Cached per file.</summary>
     public static async Task<bool> IsInterlacedAsync(string source, CancellationToken ct)
     {
@@ -675,7 +687,13 @@ public static class VideoFx
         // Interlaced footage (old camcorders, TV recordings) is cleaned on its own, whether or not the clip has other edits.
         var interlaced = edit.Deinterlace && await IsInterlacedAsync(clip.Source, ct).ConfigureAwait(false);
         string? trf = null;
-        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze)
+        var stabilizeUnavailable = false;
+        if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze && !FfmpegCapabilities.CanStabilize)
+        {
+            // An ffmpeg build without libvidstab (the macOS one): known once, not found out again by a failing pass on every preview and export.
+            stabilizeUnavailable = true;
+        }
+        else if (edit.Stabilize != StabilizeLevel.Off && !edit.Freeze)
         {
             trf = StabilizeFilePath(clip, interlaced, cacheDir);
             if (!File.Exists(trf))
@@ -700,8 +718,10 @@ public static class VideoFx
                 }
                 catch (ToolFailedException ex) when (ex.Message.Contains("Filter not found", StringComparison.OrdinalIgnoreCase))
                 {
-                    // An ffmpeg build without libvidstab (the macOS one): export without stabilisation instead of failing.
+                    // The listing said vid.stab is there but the run says otherwise: remember it, export without stabilisation and say so.
+                    FfmpegCapabilities.MarkMissing("vidstabdetect");
                     trf = null;
+                    stabilizeUnavailable = true;
                 }
                 finally
                 {
@@ -722,6 +742,6 @@ public static class VideoFx
         }
 
         var matrix = await SourceMatrixAsync(erased?.File ?? clip.Source, ct).ConfigureAwait(false);
-        return new VideoPrep(interlaced, trf, erased, EraseMissing: eraseLost, SourceMatrix: matrix);
+        return new VideoPrep(interlaced, trf, erased, EraseMissing: eraseLost, SourceMatrix: matrix, StabilizeUnavailable: stabilizeUnavailable);
     }
 }

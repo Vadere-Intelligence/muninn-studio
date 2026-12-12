@@ -62,6 +62,9 @@ public sealed record RenderResult(string FilmId, string? VideoPath, double Rende
     public string? WorkVideoPath { get; init; }
     public string? WorkAudioPath { get; init; }
     public RenderPlan? Plan { get; init; }
+
+    /// <summary>Sentences for the person about what the film could not get (a scene left unstabilised, subtitles a format cannot carry...).</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>Runs two jobs together; when one fails the other is cancelled and the first real error surfaces.</summary>
@@ -240,6 +243,12 @@ public static class RenderPipeline
                 }
             }).ConfigureAwait(false);
 
+        var warnings = Warnings(film);
+        foreach (var warning in warnings)
+        {
+            log($"[{film.Id}] {warning}");
+        }
+
         if (introClip is { Source.Length: > 0 })
         {
             // The backdrop of the opening slide is the normalised photo of the clip that shows it: no extra work.
@@ -270,7 +279,7 @@ public static class RenderPipeline
                 files.Add(to);
             }
 
-            return new RenderResult(film.Id, null, 0, 0, files);
+            return new RenderResult(film.Id, null, 0, 0, files) { Warnings = warnings };
         }
 
         // 2. GPU render (video only) and audio mix in parallel.
@@ -362,7 +371,20 @@ public static class RenderPipeline
             WorkVideoPath = options.KeepWork ? videoPath : null,
             WorkAudioPath = options.KeepWork ? audioPath : null,
             Plan = plan,
+            Warnings = warnings,
         };
+    }
+
+    /// <summary>What the film asks for and this machine cannot do, as sentences for the person (empty when everything can be done).</summary>
+    public static List<string> Warnings(Film film)
+    {
+        var warnings = new List<string>();
+        if (VideoFx.UnstabilisedClips(film.Tracks.Visual).Count > 0)
+        {
+            warnings.Add(Localization.Loc.T("core.stabilize.unavailable"));
+        }
+
+        return warnings;
     }
 
     /// <summary>The ffmpeg arguments of the final mux: picture, soundtrack, chapters and (when the film has them and they are not burnt in) a subtitle track.</summary>

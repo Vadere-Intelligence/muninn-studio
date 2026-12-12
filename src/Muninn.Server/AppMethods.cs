@@ -68,7 +68,8 @@ public sealed record RenderParams(Project Project, string Out, string Resolution
 
 public sealed record ProjectReply(Project Project, RenderPlan Plan);
 
-public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps);
+/// <param name="Warnings">Sentences for the person about what the film could not get on this machine (for example stabilising without vid.stab).</param>
+public sealed record RenderReply(string VideoPath, string? ChaptersPath, double Seconds, double Fps, IReadOnlyList<string>? Warnings = null);
 
 /// <summary>The methods of the app server. The contract is documented in docs/APP_API.md.</summary>
 public sealed partial class AppMethods
@@ -144,7 +145,7 @@ public sealed partial class AppMethods
 
     public void Register(RpcDispatcher rpc)
     {
-        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray() }));
+        rpc.Register("server.info", _ => Task.FromResult<object?>(new { version = Version, cacheDir = _cacheDir, methods = rpc.Methods.OrderBy(m => m).ToArray(), capabilities = Muninn.Core.Processing.FfmpegCapabilities.Report() }));
         rpc.Register("app.setLocale", ctx =>
         {
             // The app tells the engine which language the person reads; every message built from now on uses it.
@@ -742,7 +743,7 @@ public sealed partial class AppMethods
             var r = results[0];
             ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "done", done = 1, total = 1 });
             var video = r.VideoPath ?? throw new InvalidOperationException("The render produced no file.");
-            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps);
+            return new RenderReply(video, null, r.RenderSeconds, r.RenderFps, r.Warnings);
         }
         finally
         {
