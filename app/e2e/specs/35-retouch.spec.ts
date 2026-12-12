@@ -12,8 +12,8 @@ const out = process.env.E2E_RETOUCH_SHOTS;
 test.skip(!out, 'set E2E_RETOUCH_SHOTS=<folder> to take the retouch screenshots');
 
 const TEXT = {
-  en: { scene: 'Scene', chooseFolder: 'Choose the photo folder', mySongs: 'My songs', dragSongs: 'Drag your songs here', create: /Create film/, preview: 'Film preview', saved: 'Saved', more: 'More', look: 'Look', retouch: /^Retouch/, histogram: /^Histogram/, skip: 'Skip', board: 'Storyboard' },
-  es: { scene: 'Escena', chooseFolder: 'Elegir la carpeta de fotos', mySongs: 'Mis canciones', dragSongs: 'Arrastra tus canciones aquí', create: /Crear película/, preview: 'Vista previa de la película', saved: 'Guardado', more: 'Más', look: 'Aspecto', retouch: /^Retoque/, histogram: /^Histograma/, skip: 'Saltar', board: 'Guion gráfico' },
+  en: { scene: 'Scene', chooseFolder: 'Choose the photo folder', mySongs: 'My songs', dragSongs: 'Drag your songs here', create: /Create film/, preview: 'Film preview', saved: 'Saved', more: 'More', look: 'Look', retouch: /^Retouch/, histogram: /^Histogram/, skip: 'Skip', board: 'Scenes' },
+  es: { scene: 'Escena', chooseFolder: 'Elegir la carpeta de fotos', mySongs: 'Mis canciones', dragSongs: 'Arrastra tus canciones aquí', create: /Crear película/, preview: 'Vista previa de la película', saved: 'Guardado', more: 'Más', look: 'Aspecto', retouch: /^Retoque/, histogram: /^Histograma/, skip: 'Saltar', board: 'Escenas' },
 } as const;
 
 for (const lang of ['en', 'es'] as const) {

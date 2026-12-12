@@ -179,7 +179,7 @@ test.describe('editor', () => {
     await m.shot('settings', info);
     const group = page.getByRole('group', { name: 'Tiempo por foto' }).or(page.getByRole('radiogroup', { name: 'Tiempo por foto' }));
     const timing = () => m.project().films[0].timing;
-    await group.getByText('Auto', { exact: true }).click();
+    await group.getByText('Automático', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().photoSeconds, { timeout: 20000 }).toBe('auto');
     await group.getByText('Fijo', { exact: true }).click();
@@ -191,16 +191,16 @@ test.describe('editor', () => {
     await expect.poll(() => timing().photoSeconds, { timeout: 20000 }).toBe(1);
     await m.shot('settings-pace-fixed', info);
     // transition time: Fijo reveals its slider
-    const tgroup = page.getByRole('group', { name: 'Tiempo de transición' }).or(page.getByRole('radiogroup', { name: 'Tiempo de transición' }));
+    const tgroup = page.getByRole('group', { name: 'Duración de las transiciones' }).or(page.getByRole('radiogroup', { name: 'Duración de las transiciones' }));
     await tgroup.getByText('Fijo', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().transitionSeconds, { timeout: 20000 }).not.toBe('auto');
-    const tslider = page.getByRole('slider', { name: 'Tiempo de transición' });
+    const tslider = page.getByRole('slider', { name: 'Duración de las transiciones' });
     await tslider.focus();
     await page.keyboard.press('End');
     await m.settle();
     await m.shot('settings-transition-time', info);
-    await tgroup.getByText('Auto', { exact: true }).click();
+    await tgroup.getByText('Automático', { exact: true }).click();
     await m.settle();
     await expect.poll(() => timing().transitionSeconds, { timeout: 20000 }).toBe('auto');
     await page.keyboard.press('Escape');

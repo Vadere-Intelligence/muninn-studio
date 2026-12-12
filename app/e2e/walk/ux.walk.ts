@@ -242,7 +242,7 @@ test('ux walk', async () => {
     await page.getByRole('tab', { name: 'Línea de tiempo' }).click();
     await page.waitForTimeout(1500);
     await both('16-timeline', [[1280, 720], [1920, 1080]]);
-    await page.getByRole('tab', { name: 'Guion gráfico' }).click();
+    await page.getByRole('tab', { name: 'Escenas' }).click();
     await page.waitForTimeout(800);
   });
 

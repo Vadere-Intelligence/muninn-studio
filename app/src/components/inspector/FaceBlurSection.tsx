@@ -122,8 +122,13 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
   return (
     <Section title={t('tools.faceBlur.title')} hint={video ? t('tools.faceBlur.hintVideo') : t('tools.faceBlur.hintPhoto')}>
       <label className="flex min-h-10 items-center justify-between gap-4" data-testid="faceblur-toggle-row">
+        {/* the switch says what it does; what is happening now goes underneath */}
         <span className="flex items-center gap-2 text-sm">
-          <ScanFace className="size-4 text-muted-foreground" /> {busy !== null ? t('tools.faceBlur.searching') : summary}
+          <ScanFace className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex flex-col">
+            <span className="font-medium">{t('tools.faceBlur.action')}</span>
+            <span className="text-xs text-muted-foreground">{busy !== null ? t('tools.faceBlur.searching') : summary}</span>
+          </span>
         </span>
         <span className="flex items-center gap-2">
           {busy !== null ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}

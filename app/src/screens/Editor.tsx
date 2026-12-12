@@ -1420,7 +1420,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     // locale: the texts are built here, so a language switch builds them again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapOffer, offerDismissed, hasMap, panoOffer, addMap, session, locale]);
-  const inlineSuggestion = suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null;
+  // With a side panel open the row under the preview is narrow: the offer waits in the header's «Sugerencias».
+  const inlineSuggestion = panelOpen ? null : (suggestions.find((x) => !inlineSeen.includes(x.id)) ?? null);
   // The offer stays in the row under the preview for a while, then it only lives in the header's «Sugerencias».
   const inlineId = view === 'normal' ? (inlineSuggestion?.id ?? null) : null;
   useEffect(() => {
@@ -1467,7 +1468,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const inlineOffer = inlineSuggestion ? (
     <div role="status" data-testid={inlineSuggestion.id === 'map' ? 'map-offer' : 'pano-offer'} className="flex min-w-0 flex-1 items-center gap-2 text-xs [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-text">
       {inlineSuggestion.icon}
-      <span className="truncate" title={mapOffer && inlineSuggestion.id === 'map' ? t('editor.suggest.places', { places: f.list(mapOffer.places) }) : undefined}>
+      <span className="line-clamp-2 leading-tight" title={mapOffer && inlineSuggestion.id === 'map' ? t('editor.suggest.places', { places: f.list(mapOffer.places) }) : undefined}>
         {inlineSuggestion.text}
       </span>
       <Button variant="primary" className="h-7 shrink-0 px-3 text-xs" data-testid={inlineSuggestion.id === 'pano' ? 'pano-offer-join' : undefined} onClick={inlineSuggestion.run}>
@@ -1506,8 +1507,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
         <div className="flex min-w-0 items-center gap-2">
           <Tip label={t('editor.header.home')}>
-            <Button variant="ghost" size="icon" onClick={goHome} aria-label={t('editor.header.home')}>
+            <Button variant="ghost" size={narrow ? 'icon' : 'default'} className={narrow ? undefined : 'px-3'} onClick={goHome} aria-label={t('editor.header.home')}>
               <ArrowLeft />
+              {narrow ? null : t('editor.header.homeShort')}
             </Button>
           </Tip>
           <TitleEditor name={project.name} onRename={rename} />

@@ -67,7 +67,7 @@ test.describe('fit to the music', () => {
     await page.getByText('Línea de tiempo', { exact: true }).click();
     await page.waitForTimeout(600);
     await m.shot('timeline-view-button', info);
-    await page.getByText('Guion gráfico', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Escenas' }).click();
     await page.waitForTimeout(400);
 
     await page.getByTestId('fit-music-button').click();
