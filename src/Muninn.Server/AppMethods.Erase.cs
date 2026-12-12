@@ -178,7 +178,7 @@ public sealed partial class AppMethods
             throw RpcException.Say(-32000, "server.erase.modelMissing");
         }
 
-        var removals = all.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.Mask.Length > 0).ToList();
+        var removals = all.Where(ErasePolicy.IsUsable).ToList();
         if (removals.Count == 0)
         {
             throw RpcException.Say(-32602, "server.erase.nothing");

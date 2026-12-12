@@ -353,6 +353,12 @@ public static class CameraImport
                 copied.Add(target);
                 bytes += file.Size;
             }
+            catch (IOException ex) when (IsDiskFull(ex))
+            {
+                // every other file would fail the same way: stop, and let the caller say the disk is full
+                TryDelete(System.IO.Path.Combine(folder, file.Name + ".part"));
+                throw;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 failed++;
@@ -401,6 +407,13 @@ public static class CameraImport
                 return candidate;
             }
         }
+    }
+
+    /// <summary>No space left on the destination (ENOSPC on Unix, ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL on Windows).</summary>
+    internal static bool IsDiskFull(IOException ex)
+    {
+        return ex.HResult is 28 or unchecked((int)0x80070070) or unchecked((int)0x80070027)
+            || ex.Message.Contains("No space left", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void TryDelete(string path)

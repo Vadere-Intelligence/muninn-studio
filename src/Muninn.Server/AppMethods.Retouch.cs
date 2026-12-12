@@ -89,7 +89,7 @@ public sealed partial class AppMethods
         }
 
         var spots = (p.Spots ?? []).Where(RetouchPolicy.IsUsable).Take(RetouchPolicy.MaxSpots).ToList();
-        var erase = (p.Erase ?? []).Where(o => o.Enabled != false && o.MaskWidth > 0 && o.Mask.Length > 0).ToList();
+        var erase = (p.Erase ?? []).Where(ErasePolicy.IsUsable).ToList();
         var portrait = p.Portrait is { Enabled: true } pr && RetouchPolicy.PortraitKey(pr).Length > 0 && PhotoRetouchers.Default is { PortraitAvailable: true } ? pr : null;
         // The photo is reduced to the size the export uses for this film's output, so the heals (and the automatic source) come out the same.
         var side = p.Output is { } output ? RenderPipeline.ExportPhotoSide(output, p.Source) : 3840;

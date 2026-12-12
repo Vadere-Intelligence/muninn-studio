@@ -62,6 +62,33 @@ public sealed partial class AppMethods
         return new { ok = true };
     }
 
+    /// <summary>
+    /// The frames shown with the followed mask: <paramref name="count"/> spread over the range, and where the identity check gave up following the
+    /// object, the first frame of each stretch takes the place of the nearest sample, so the user sees it.
+    /// </summary>
+    internal static List<int> SamplePicks(int count, int frameCount, IReadOnlyList<int> flaggedFrames)
+    {
+        var picks = Enumerable.Range(0, count).Select(s => count == 1 ? 0 : (int)Math.Round(s * (frameCount - 1) / (double)(count - 1))).ToList();
+        var starts = flaggedFrames.Where((f, i) => i == 0 || flaggedFrames[i - 1] != f - 1).ToList();
+        foreach (var start in starts.Take(count))
+        {
+            if (picks.Contains(start))
+            {
+                continue;
+            }
+
+            // nullable: the real candidate (frame 0, index 0) is not "none"
+            var nearest = picks.Select((v, i) => ((int V, int I)?)(v, i)).Where(x => !flaggedFrames.Contains(x!.Value.V)).OrderBy(x => Math.Abs(x!.Value.V - start)).FirstOrDefault();
+            if (nearest is { } pick)
+            {
+                picks[pick.I] = start;
+            }
+        }
+
+        picks.Sort();
+        return picks;
+    }
+
     /// <summary><c>{ pack, select, device, licence, cached? }</c>: whether the ProPainter pack and SAM 2 are installed, the device PyTorch uses  and the licence line to show.</summary>
     private static Task<object?> VideoEraseInfo(RpcContext ctx)
     {
@@ -164,26 +191,8 @@ public sealed partial class AppMethods
         var coverage = masks.Coverage();
         var range = VideoEraseResult.Range(ops)!.Value;
         var samples = new List<object>();
-        var count = Math.Clamp(p.Samples ?? 6, 1, 12);
-        var picks = Enumerable.Range(0, count).Select(s => count == 1 ? 0 : (int)Math.Round(s * (masks.FrameCount - 1) / (double)(count - 1))).ToList();
-        // Where the identity check gave up following the object, the first frame of each stretch takes the place of the nearest sample, so the user sees it.
         var flaggedFrames = masks.FlaggedFrames;
-        var starts = flaggedFrames.Where((f, i) => i == 0 || flaggedFrames[i - 1] != f - 1).ToList();
-        foreach (var start in starts.Take(count))
-        {
-            if (picks.Contains(start))
-            {
-                continue;
-            }
-
-            var nearest = picks.Select((v, i) => (v, i)).Where(x => !flaggedFrames.Contains(x.v)).OrderBy(x => Math.Abs(x.v - start)).FirstOrDefault();
-            if (nearest != default)
-            {
-                picks[nearest.i] = start;
-            }
-        }
-
-        picks.Sort();
+        var picks = SamplePicks(Math.Clamp(p.Samples ?? 6, 1, 12), masks.FrameCount, flaggedFrames);
         foreach (var index in picks)
         {
             var t = range.Start + (index / masks.Fps);

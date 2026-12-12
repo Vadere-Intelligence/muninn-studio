@@ -29,7 +29,8 @@ public static class AutoCommand
         var project = new Option<string>("--project") { Description = "Where to write the project JSON.", DefaultValueFactory = _ => "out/project.json" };
         var target = new Option<double?>("--target-duration") { Description = "Wanted film length in seconds (songs are trimmed on a downbeat). Default: full songs." };
         var render = new Option<string?>("--render") { Description = "Also render the film to this MP4." };
-        var hw = new Option<string?>("--hw") { Description = "Hardware encoder: vaapi | nvenc (default: libx264)." };
+        var hw = new Option<string?>("--hw") { Description = "Hardware encoder: auto | nvenc | vaapi | qsv | amf | videotoolbox | none (default: software, libx264)." };
+        hw.AcceptOnlyFromAmong("auto", "none", "software", "nvenc", "vaapi", "qsv", "amf", "videotoolbox");
         var cache = new Option<string>("--cache") { Description = "Cache folder for normalised inputs.", DefaultValueFactory = _ => "cache" };
         var previewFrames = new Option<int>("--preview-frames") { Description = "Dump N PNG frames to review/ instead of rendering the film.", DefaultValueFactory = _ => 0 };
         var cards = new Option<bool>("--chapter-titles") { Description = "Show a title card at the start of every chapter." };

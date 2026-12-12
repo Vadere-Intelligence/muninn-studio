@@ -167,6 +167,21 @@ public sealed class EraseTests
     }
 
     [Fact]
+    public void RemovalsFromAProjectAreBounded()
+    {
+        var ok = new EraseOp { Id = "a", MaskWidth = 10, MaskHeight = 10, Mask = "5,3,92" };
+        Assert.True(ErasePolicy.IsUsable(ok));
+        Assert.False(ErasePolicy.IsUsable(ok with { MaskHeight = 0 }));
+        Assert.False(ErasePolicy.IsUsable(ok with { MaskWidth = 46000, MaskHeight = 46000 }));
+        Assert.Equal(ErasePolicy.MaxGrow, LamaEraser.GrowFor(ok with { Grow = 1e9 }, new byte[100]));
+        Assert.Equal(ErasePolicy.DefaultGrow, LamaEraser.GrowFor(ok with { Grow = double.NaN }, new byte[100]));
+
+        // a run of two thousand million pixels does not overflow
+        var grid = MaskOps.Decode("5,2147483647,3", 10, 10);
+        Assert.Equal(95, MaskOps.Count(grid));
+    }
+
+    [Fact]
     public void CacheKeyChangesWithMaskGrowAndOrder()
     {
         var a = new EraseOp { Id = "a", MaskWidth = 10, MaskHeight = 10, Mask = "5,3,92" };

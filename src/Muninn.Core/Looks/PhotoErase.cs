@@ -45,7 +45,19 @@ public static class ErasePolicy
             return Array.Empty<EraseOp>();
         }
 
-        return ops.Where(o => o.Enabled != false && o.MaskWidth > 0 && o.MaskHeight > 0 && o.Mask.Length > 0).ToList();
+        return ops.Where(IsUsable).ToList();
+    }
+
+    /// <summary>Largest side of a removal's mask grid: the editor bakes 1024; a project from elsewhere cannot make the engine allocate gigabytes.</summary>
+    public const int MaxMaskSide = 4096;
+
+    /// <summary>Largest growth, in pixels of a 1024 px long side.</summary>
+    public const double MaxGrow = 64;
+
+    /// <summary>A switched-on removal with a mask grid of a sane size (both sides 1 to <see cref="MaxMaskSide"/>) and a mask.</summary>
+    public static bool IsUsable(EraseOp o)
+    {
+        return o.Enabled != false && o.MaskWidth is > 0 and <= MaxMaskSide && o.MaskHeight is > 0 and <= MaxMaskSide && o.Mask.Length > 0;
     }
 
     /// <summary>True when the removal asks for the diffusion engine ("Calidad alta").</summary>

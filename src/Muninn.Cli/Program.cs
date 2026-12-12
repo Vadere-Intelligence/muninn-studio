@@ -104,7 +104,8 @@ public static class Program
     {
         var projectArg = new Argument<string>("project") { Description = "Project JSON written by 'auto'." };
         var output = new Option<string>("--out") { Description = "Output MP4.", DefaultValueFactory = _ => "out/film.mp4" };
-        var hw = new Option<string?>("--hw") { Description = "Hardware encoder: vaapi | nvenc (default: libx264)." };
+        var hw = new Option<string?>("--hw") { Description = "Hardware encoder: auto | nvenc | vaapi | qsv | amf | videotoolbox | none (default: software, libx264)." };
+        hw.AcceptOnlyFromAmong("auto", "none", "software", "nvenc", "vaapi", "qsv", "amf", "videotoolbox");
         var cache = new Option<string>("--cache") { Description = "Cache folder for normalised inputs.", DefaultValueFactory = _ => "cache" };
         var film = new Option<string?>("--film") { Description = "Render only this film id." };
         var previewFrames = new Option<int>("--preview-frames") { Description = "Dump N PNG frames instead of rendering the film.", DefaultValueFactory = _ => 0 };
