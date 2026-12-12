@@ -35,7 +35,7 @@ function TemplateCard({ theme, selected, onPick }: { theme: MenuTheme; selected:
       aria-checked={selected}
       aria-label={t('export.menu.templateLabel', { name: theme.name, description: theme.description })}
       onClick={onPick}
-      className={cn('group flex min-w-0 items-center gap-3 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
+      className={cn('group flex w-[176px] shrink-0 items-center gap-3 rounded-xl p-1.5 text-left transition-colors', selected ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
     >
       <div className="relative h-[41px] w-[72px] shrink-0 overflow-hidden rounded-md">
       <div className="absolute left-0 top-0 aspect-video w-[132px] origin-top-left scale-[0.545] overflow-hidden rounded-lg" style={{ background: `linear-gradient(150deg, ${c.top}, ${c.bottom})` }}>
@@ -167,27 +167,32 @@ export function MenuEditor({
   };
 
   const labels = value.labels ?? {};
+  // The preview keeps its whole height in view (with its page buttons and the keys below it): its width follows the room there is, and
+  // only the «Personalizar» column scrolls, so a change is always seen as it is made.
+  const previewWidth = 'min(100cqw, calc((100cqh - 104px) * 16 / 9))';
   return (
-    <div className="space-y-5">
-      <div role="radiogroup" aria-label={t('export.menu.templatesLabel')} className="grid grid-cols-4 gap-1.5">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div role="radiogroup" aria-label={t('export.menu.templatesLabel')} className="-mx-1 flex shrink-0 gap-1.5 overflow-x-auto px-1 pb-1 pt-0.5">
         {themes.map((th) => (
           <TemplateCard key={th.id} theme={th} selected={th.id === value.template} onPick={() => set({ template: th.id })} />
         ))}
-        {themes.length === 0 ? <div className="col-span-4 h-[112px] animate-pulse rounded-xl bg-raised/60" /> : null}
+        {themes.length === 0 ? <div className="h-[53px] w-full animate-pulse rounded-xl bg-raised/60" /> : null}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
-        <div className={cn('w-full min-w-0 transition-opacity', loading ? 'opacity-70' : 'opacity-100')}>
-          {preview ? (
-            <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
-          ) : (
-            <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : t('export.menu.drawing')}</div>
-          )}
-          {preview && preview.problems.length > 0 ? <p className="mt-2 text-xs text-destructive">{preview.problems.join(' · ')}</p> : null}
-          {error && preview ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
+        <div className={cn('min-h-[280px] w-full min-w-0 transition-opacity [container-type:size]', loading ? 'opacity-70' : 'opacity-100')}>
+          <div className="mx-auto" style={{ width: previewWidth }}>
+            {preview ? (
+              <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
+            ) : (
+              <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : t('export.menu.drawing')}</div>
+            )}
+            {preview && preview.problems.length > 0 ? <p className="mt-2 text-xs text-destructive">{preview.problems.join(' · ')}</p> : null}
+            {error && preview ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+          </div>
         </div>
 
-        <div className="w-full space-y-3 lg:w-[290px]">
+        <div className="-mr-2 min-h-0 w-full space-y-3 overflow-y-auto pr-2 lg:w-[298px]" data-testid="menu-customise-column">
           <Button variant="secondary" className="w-full justify-between" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <span className="flex items-center gap-2">
               <Sparkles /> {t('export.menu.customise')}
@@ -196,19 +201,21 @@ export function MenuEditor({
           </Button>
           {open ? (
             <div className="space-y-4 rounded-xl border border-border p-3.5">
-              <Field label={t('export.menu.fieldTitle')}>
+              <Field label={t('export.menu.fieldTitle')} hint={(value.title?.trim() || title).length > 30 ? t('export.menu.titleLong') : undefined}>
                 <Input className="w-full" value={value.title ?? ''} placeholder={title} onChange={(e) => set({ title: e.target.value })} />
               </Field>
               <Field label={t('export.menu.fieldSubtitle')}>
                 <Input className="w-full" value={value.subtitle ?? ''} placeholder={preview?.summary ?? ''} onChange={(e) => set({ subtitle: e.target.value })} />
               </Field>
-              <Field label={t('export.menu.fieldPlayAll')}>
-                <Input className="w-full" value={labels.play_all ?? ''} placeholder={t('export.menu.defaultPlayAll')} onChange={(e) => setLabel('play_all', e.target.value)} />
-              </Field>
+              {films.length > 1 ? (
+                <Field label={t('export.menu.fieldPlayAll')}>
+                  <Input className="w-full" value={labels.play_all ?? ''} placeholder={t('export.menu.defaultPlayAll')} onChange={(e) => setLabel('play_all', e.target.value)} />
+                </Field>
+              ) : null}
               <Field label={t('export.menu.fieldChapters')}>
                 <Input className="w-full" value={labels.chapters ?? ''} placeholder={t('export.menu.defaultChapters')} onChange={(e) => setLabel('chapters', e.target.value)} />
               </Field>
-              <Field label={t('export.menu.fieldAudio')}>
+              <Field label={t('export.menu.fieldAudio')} hint={t('export.menu.fieldAudioHint')}>
                 <Input className="w-full" value={labels.audio ?? ''} placeholder={t('export.menu.defaultAudio')} onChange={(e) => setLabel('audio', e.target.value)} />
               </Field>
               <div className="space-y-1.5">

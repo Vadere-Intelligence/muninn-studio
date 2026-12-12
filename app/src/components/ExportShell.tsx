@@ -1,5 +1,9 @@
 import { Check } from 'lucide-react';
 import * as React from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Progress } from '@/components/ui/progress';
 import { clock } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -42,7 +46,7 @@ export function StepIndicator({ step, noMenu }: { step: number; noMenu?: boolean
         const done = n < at;
         const current = n === at;
         return (
-          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex items-center gap-2', current ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+          <li key={label} aria-current={current ? 'step' : undefined} aria-label={done ? t('export.shell.stepDone', { step: t(`export.shell.step.${label}`) }) : undefined} className={cn('flex items-center gap-2', current ? 'font-medium text-foreground' : 'text-muted-foreground')}>
             {i > 0 ? <span aria-hidden className="mx-1 h-px w-5 bg-border" /> : null}
             <span aria-hidden className={cn('grid size-6 place-items-center rounded-full text-xs tabular', current ? 'bg-accent text-accent-foreground' : done ? 'bg-raised text-accent-text' : 'bg-raised')}>
               {done ? <Check className="size-3.5" /> : n}
@@ -52,6 +56,147 @@ export function StepIndicator({ step, noMenu }: { step: number; noMenu?: boolean
         );
       })}
     </ol>
+  );
+}
+
+/** «14 segundos», «12 minutos», «1 h 12 min»: a length of time as a person says it. */
+export function durationWords(seconds: number): string {
+  const s = Math.max(1, Math.round(seconds));
+  if (s < 60) {
+    return t('export.shell.duration.seconds', { count: s });
+  }
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) {
+    return t('export.shell.duration.minutes', { count: minutes });
+  }
+  return t('export.shell.duration.hoursMinutes', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
+/** What a film render reports (`render.start` progress). */
+export interface RenderStatus {
+  stage: string;
+  done: number;
+  total: number;
+  fps: number;
+}
+
+/** How far a film render is, 0..1: getting the photos and videos ready is the first tenth, drawing the film the rest. */
+export function renderFraction(p: RenderStatus): number {
+  if (p.stage === 'done') {
+    return 1;
+  }
+  if (p.stage === 'rendering' && p.total > 0) {
+    return 0.1 + 0.88 * Math.min(1, p.done / p.total);
+  }
+  if (p.stage === 'preparing' && p.total > 0) {
+    return 0.1 * Math.min(1, p.done / p.total);
+  }
+  return 0;
+}
+
+/**
+ * The two lines a person reads while a film is made: «Preparando 8 fotos y vídeos…» then «Creando la película…» with «Va por el minuto 0:09
+ * de 0:17» (never frame numbers, which look like thousands of photos). `working` replaces «Creando la película…» (WhatsApp, the TV…).
+ */
+export function renderLines(p: RenderStatus, filmSeconds: number, working?: string): { title: string; detail: string | null; seconds: number | null } {
+  if (p.stage === 'rendering' && p.total > 0) {
+    const length = filmSeconds > 0 ? filmSeconds : null;
+    const at = length !== null ? (Math.min(1, p.done / p.total) * length) : null;
+    return { title: working ?? t('export.mp4.creating'), detail: at !== null && length !== null ? t('export.progress.minuteOf', { at: clock(at), total: clock(length) }) : null, seconds: p.fps > 0 ? (p.total - p.done) / p.fps : null };
+  }
+  if (p.stage === 'preparing' && p.total > 0) {
+    return { title: t('export.progress.preparingCount', { count: p.total }), detail: null, seconds: null };
+  }
+  return { title: working ?? t('export.mp4.preparing'), detail: null, seconds: null };
+}
+
+/** What is being stopped, for the question before stopping it. */
+export type CancelWhat = 'film' | 'disc' | 'burn' | 'file';
+
+/**
+ * The screen of a job that is running: what it is doing with its percentage, a bar (moving on its own when there is no figure), where it is
+ * and the time left. «Cancelar» asks first once the job has been going for a minute (a burn always asks: a half-burned disc is lost).
+ */
+export function RunningPanel({ title, fraction, detail, started, secondsLeft, note, onCancel, what, children }: { title: string; /** 0..1, or null when there is no figure: the bar moves on its own. */ fraction: number | null; detail?: string | null; started: number; /** Seconds left when the job knows them; otherwise they are worked out from the fraction. */ secondsLeft?: number | null; note?: string; onCancel: () => void; what: CancelWhat; children?: React.ReactNode }): React.JSX.Element {
+  const { t } = useT();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
+  askingRef.current = asking;
+  // Escape cannot close the dialog while it works: it asks whether to stop, instead of doing nothing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !askingRef.current) {
+        window.setTimeout(() => setAsking(true), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const elapsed = (Date.now() - started) / 1000;
+  const left = secondsLeft != null && secondsLeft >= 0 && fraction !== null && fraction > 0 ? remainingFromSeconds(secondsLeft) : fraction !== null ? remainingText(elapsed, fraction) : null;
+  const cancel = (): void => {
+    if (what === 'burn' || elapsed >= 60) {
+      setAsking(true);
+    } else {
+      onCancel();
+    }
+  };
+  return (
+    <PanelShell
+      footer={
+        <Button variant="ghost" onClick={cancel}>
+          {t('common.cancel')}
+        </Button>
+      }
+    >
+      <div className="space-y-5">
+        {children}
+        <div>
+          <p className="flex items-baseline justify-between gap-3 font-medium" aria-live="polite">
+            <span>{title}</span>
+            {fraction !== null ? (
+              <span className="shrink-0 tabular" data-testid="progress-percent">
+                {f.percent(fraction)}
+              </span>
+            ) : null}
+          </p>
+          {detail ? <p className="text-sm text-muted-foreground tabular">{detail}</p> : null}
+        </div>
+        {fraction !== null ? (
+          <Progress value={fraction} label={title} />
+        ) : (
+          <div role="progressbar" aria-label={title} className="relative h-2 w-full overflow-hidden rounded-full bg-raised">
+            <div className="breathe h-full w-full rounded-full bg-accent/70" />
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground tabular" data-testid="progress-time">
+          {[fraction === null ? t('export.progress.noFigure') : (left ?? t('export.mp4.calculatingTime')), note].filter(Boolean).join(' ')}
+        </p>
+      </div>
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent role="alertdialog" title={t(`export.progress.cancelAsk.${what}`)} description={what === 'burn' ? t('export.progress.cancelAsk.burnBody', { time: durationWords(elapsed) }) : t('export.progress.cancelAsk.body', { time: durationWords(elapsed) })} closable className="w-[min(460px,calc(100vw-48px))]">
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAsking(false);
+                onCancel();
+              }}
+            >
+              {t('export.progress.cancelAsk.stop')}
+            </Button>
+            <Button variant="primary" autoFocus onClick={() => setAsking(false)}>
+              {t('export.progress.cancelAsk.keepGoing')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </PanelShell>
   );
 }
 
@@ -85,6 +230,16 @@ export function elapsedText(seconds: number): string {
 export function folderOf(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts.length >= 2 ? (parts[parts.length - 2] ?? '') : '';
+}
+
+/** A size estimate rounded as a person says it («320 MB», never «319,1 MB» for a figure that is a guess); the sentence adds «unos». */
+export function roughSize(bytes: number): string {
+  if (bytes >= 1e9) {
+    return t('export.gigabytes', { value: f.number(bytes / 1e9, 1) });
+  }
+  const mb = Math.max(1, bytes / 1e6);
+  const rounded = mb >= 100 ? Math.round(mb / 10) * 10 : Math.round(mb);
+  return t('export.shell.megabytes', { value: f.number(rounded, 0) });
 }
 
 export function sizeLabel(bytes: number): string {

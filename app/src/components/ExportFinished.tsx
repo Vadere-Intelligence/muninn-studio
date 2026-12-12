@@ -3,30 +3,46 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { filmSeconds } from '@/components/ExtrasPanel';
-import { folderOf, PanelShell, sizeLabel } from '@/components/ExportShell';
+import { durationWords, folderOf, PanelShell, sizeLabel } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
-import { clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { thumbnail } from '@/lib/media';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
 import { Isotype } from '@/components/Brand';
 
-/** A frame from the middle of the film, drawn into the app's cache so the final screen can show it. Null while it is being made (or if it could not be). */
+/**
+ * A picture of the film for the final screen: at once the thumbnail of the scene in the middle (the editor already made it), then a frame
+ * from the middle of the film drawn into the app's cache. Null only while neither is there.
+ */
 function usePoster(project: Project): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    let real = false;
+    const clips = project.films[0]?.tracks.visual ?? [];
+    const middle = clips[Math.floor(clips.length / 2)];
+    if (middle?.source) {
+      void thumbnail(middle.source, 480)
+        .then((p) => {
+          if (alive && !real) {
+            setUrl(fileUrl(p));
+          }
+        })
+        .catch(() => undefined);
+    }
     void (async () => {
       try {
         const info = await window.muninn.appInfo();
         const out = `${info.cache}/posters/final-${Date.now()}.jpg`;
         await rpc('export.frame', { project, at: filmSeconds(project) / 2, out }).promise;
         if (alive) {
+          real = true;
           setUrl(fileUrl(out));
         }
       } catch {
-        // No poster: the screen works without it.
+        // The thumbnail (or the empty frame) stays: the screen works without it.
       }
     })();
     return () => {
@@ -49,8 +65,8 @@ function RavenEye(): React.JSX.Element {
 }
 
 /**
- * The last screen of an export: a frame of the film, what was made and where, and what to do next.
- * A film offers «Ver la película»; a disc image goes on to burning.
+ * The last screen of an export: a picture, what was made and where, and what to do next (the ✕ closes).
+ * A film offers «Ver la película» and «Hacer un disco»; a disc copy goes on to burning; a GIF, a photo or the sound offer «Abrir».
  */
 export function ExportFinished({
   project,
@@ -58,28 +74,40 @@ export function ExportFinished({
   seconds,
   extra,
   kind,
-  onClose,
+  onDisc,
   onBurn,
   onPrint,
+  onAnother,
 }: {
   project: Project;
   path: string;
   seconds: number;
   extra?: string[];
-  kind: 'film' | 'disc';
-  onClose: () => void;
+  /** `film`: a video; `disc`: a disc copy waiting to be burned; `file`: a GIF, a photo or a sound file; `folder`: a folder of pictures. */
+  kind: 'film' | 'disc' | 'file' | 'folder';
+  /** «Hacer un disco» (a film). */
+  onDisc?: () => void;
+  /** «Grabar» (a disc copy). */
   onBurn?: () => void;
+  /** «Hacer la carátula y la etiqueta» (a disc copy). */
   onPrint?: () => void;
+  /** «Hacer otra cosa»: back to the places the film can go. */
+  onAnother?: () => void;
 }): React.JSX.Element {
   const { t } = useT();
   const poster = usePoster(project);
+  // The saved file itself is never shown: the page may only read the app's own folders, so every kind shows the film's poster.
+  const picture = poster;
   const [bytes, setBytes] = useState<number | null>(null);
   useEffect(() => {
+    if (kind === 'folder') {
+      return;
+    }
     void window.muninn.fileSize(path).then(setBytes).catch(() => setBytes(null));
-  }, [path]);
+  }, [path, kind]);
   const folder = folderOf(path);
 
-  const watch = async (): Promise<void> => {
+  const open = async (): Promise<void> => {
     const problem = await window.muninn.openPath(path);
     if (problem) {
       toast.error(t('export.finished.openFailed'), { description: problem });
@@ -90,22 +118,28 @@ export function ExportFinished({
     <PanelShell
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.close')}
-          </Button>
-          <Button variant="secondary" onClick={() => window.muninn.showInFolder(path)}>
+          {onAnother ? (
+            <Button variant="ghost" className="mr-auto" onClick={onAnother}>
+              {t('music.extras.another')}
+            </Button>
+          ) : null}
+          <Button variant={kind === 'folder' ? 'primary' : 'secondary'} onClick={() => window.muninn.showInFolder(path)}>
             <FolderOpen /> {t('export.finished.openFolder')}
           </Button>
-          {kind === 'film' && onBurn ? (
-            <Button variant="secondary" onClick={onBurn}>
-              <Disc3 /> {t('export.finished.burn')}
+          {kind === 'film' && onDisc ? (
+            <Button variant="secondary" onClick={onDisc}>
+              <Disc3 /> {t('export.finished.makeDisc')}
             </Button>
           ) : null}
           {kind === 'film' ? (
-            <Button variant="primary" onClick={() => void watch()}>
+            <Button variant="primary" onClick={() => void open()}>
               <Play /> {t('export.finished.watch')}
             </Button>
-          ) : onBurn ? (
+          ) : kind === 'file' ? (
+            <Button variant="primary" onClick={() => void open()}>
+              <Play /> {t('export.finished.open')}
+            </Button>
+          ) : kind === 'disc' && onBurn ? (
             <Button variant="primary" onClick={onBurn}>
               <Disc3 /> {t('export.finished.burn')}
             </Button>
@@ -115,7 +149,7 @@ export function ExportFinished({
     >
       <div className="space-y-4">
         <div className="relative mx-auto aspect-video w-[min(100%,440px)] overflow-hidden rounded-xl bg-raised shadow-[0_12px_40px_-16px_rgb(0_0_0/0.55)]" data-testid="export-poster">
-          {poster ? <img src={poster} alt={t('export.finished.posterAlt')} className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
+          {picture ? <img src={picture} alt={t('export.finished.posterAlt')} className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
           <RavenEye />
         </div>
         <div className="min-w-0 text-center">
@@ -124,7 +158,7 @@ export function ExportFinished({
             {bytes !== null && bytes > 0 ? ` · ${sizeLabel(bytes)}` : ''}
             {folder ? ` · ${t('export.finished.inFolder', { folder })}` : ''}
           </p>
-          <p className="text-sm text-muted-foreground">{t('export.burn.tookTime', { time: clock(seconds) })}</p>
+          <p className="text-sm text-muted-foreground">{t('export.burn.tookTime', { time: durationWords(seconds) })}</p>
           {extra?.map((w) => (
             <p key={w} className="mt-1 text-sm text-accent-text">
               {w}

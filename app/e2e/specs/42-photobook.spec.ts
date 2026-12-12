@@ -28,21 +28,18 @@ function keep(file: string, name: string): void {
   }
 }
 
-const tabs = (page: Page) => page.getByRole('radiogroup', { name: 'Formato' });
-
+/** Export › «Imprimirla» › «Fotolibro». */
 async function openTab(m: Muninn): Promise<void> {
-  await m.page.getByRole('button', { name: 'Exportar' }).click();
-  await m.page.waitForTimeout(600);
-  await tabs(m.page).getByRole('radio', { name: 'Fotolibro' }).click();
+  await m.openExport('Imprimirla', 'Fotolibro');
 }
 
 async function pageCount(page: Page): Promise<number> {
-  const text = await page.getByText(/^\d+ páginas? · /).first().innerText();
+  const text = await page.getByText(/^\d+ páginas?$/).first().innerText();
   return Number(/^(\d+)/.exec(text)![1]);
 }
 
 async function layOut(m: Muninn): Promise<void> {
-  await m.page.getByRole('button', { name: 'Maquetar las páginas' }).click();
+  await m.page.getByRole('button', { name: 'Ver las páginas' }).click();
   await expect(m.page.getByTestId('photobook-spread').first()).toBeVisible({ timeout: 240000 });
   // every spread gets its picture from the server
   await expect.poll(async () => m.page.getByTestId('photobook-spread').locator('img').count(), { timeout: 240000 }).toBeGreaterThanOrEqual(3);
@@ -81,7 +78,7 @@ test.describe('Photobook', () => {
     await m.page.waitForTimeout(600);
     for (const t of ['dark', 'light'] as const) {
       await m.theme(t);
-      await expect(m.page.getByRole('button', { name: 'Maquetar las páginas' })).toBeInViewport();
+      await expect(m.page.getByRole('button', { name: 'Ver las páginas' })).toBeInViewport();
       keep(await m.shot(`photobook-options-${t}-1280x720`, info), `photobook-options-${t}-1280x720.png`);
     }
     await m.size(1600, 1000);
@@ -133,7 +130,8 @@ test.describe('Photobook', () => {
     await m.saveTo(dir, { as: 'fotolibro.pdf' });
     const wanted = await pageCount(m.page);
     await m.page.getByRole('button', { name: 'Guardar PDF' }).click();
-    await expect(m.page.getByRole('heading', { name: 'Fotolibro listo' })).toBeVisible({ timeout: 300000 });
+    await expect(m.page.getByRole('heading', { name: 'Tu fotolibro está listo' })).toBeVisible({ timeout: 300000 });
+    await expect(m.page.getByRole('button', { name: 'Abrir el PDF' })).toBeVisible();
     const file = path.join(dir, 'fotolibro.pdf');
     expect(statSync(file).size).toBeGreaterThan(20000);
     const pdf = readPdf(file);

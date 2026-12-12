@@ -182,7 +182,7 @@ export class Muninn {
         if (/fotos o vídeos|photos or videos/.test(title)) {
           return { canceled: d.pick.length === 0, filePaths: d.pick };
         }
-        if (/imagen del disco|disc image/.test(title)) {
+        if (/imagen del disco|copia del disco|disc image|disc copy/.test(title)) {
           return { canceled: !d.iso, filePaths: d.iso ? [d.iso] : [] };
         }
         if (/proyecto|project/i.test(title)) {
@@ -438,20 +438,55 @@ export class Muninn {
   }
 
   /** Exports with the MP4 dialog. `profile` is the name of the profile radio (e.g. /Alta calidad/). Returns the written file. */
+  /**
+   * Opens «Exportar» and walks the «¿Dónde la vas a ver?» lists: `openExport('En el móvil', 'Enviar por WhatsApp')`. Each step is the visible
+   * name of a row (a string is matched from its start).
+   */
+  async openExport(...steps: (string | RegExp)[]): Promise<void> {
+    const page = this.page;
+    await page.getByRole('button', { name: 'Exportar' }).click();
+    await page.waitForTimeout(600);
+    for (const step of steps) {
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: typeof step === 'string' ? new RegExp(`^${step.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) : step })
+        .first()
+        .click();
+      await page.waitForTimeout(300);
+    }
+  }
+
+  /** The rows that lead to an MP4 profile, by the profile's old name (Alta calidad, Más pequeño, Para el móvil, YouTube 4K, Personalizado). */
+  static exportSteps(profile: RegExp | string): { steps: string[]; radio: RegExp | string | null } {
+    const name = String(profile);
+    if (/Para el móvil|vertical/i.test(name)) {
+      return { steps: ['En el móvil', 'En vertical'], radio: null };
+    }
+    if (/YouTube/.test(name)) {
+      return { steps: ['En YouTube'], radio: null };
+    }
+    if (/Personalizado|medida/.test(name)) {
+      return { steps: ['Más opciones', 'Formato a medida'], radio: null };
+    }
+    return { steps: ['En este ordenador'], radio: profile };
+  }
+
   async exportMp4(profile: RegExp | string, prefix: string): Promise<string> {
     const page = this.page;
     const dir = path.join(this.dir, 'exports');
     await this.saveTo(dir, { prefix: `${prefix}-` });
     await this.closeDialogs();
-    await page.getByRole('button', { name: 'Exportar' }).click();
-    await page.waitForTimeout(600);
-    await page.getByRole('radio', { name: profile }).click();
+    const route = Muninn.exportSteps(profile);
+    await this.openExport(...route.steps);
+    if (route.radio) {
+      await page.getByRole('radio', { name: route.radio }).click();
+    }
     await page.getByRole('button', { name: 'Guardar película…' }).click();
     await this.waitExportDone();
-    // The last screen: watch it, open its folder, no format tabs, and no second «exported» toast over the dialog.
+    // The last screen: watch it, open its folder, nothing left to choose, and no second «exported» toast over the dialog.
     await expect(page.getByRole('button', { name: 'Ver la película' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Abrir carpeta' })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Formato' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Guardar película…' })).toHaveCount(0);
     await expect(page.getByText('Película exportada')).toHaveCount(0);
     await expect(page.getByTestId('export-poster').getByRole('img'), 'a frame of the film as the poster').toBeVisible({ timeout: 60000 });
     const file = newestFile(dir, `${prefix}-`, '.mp4');
@@ -462,8 +497,8 @@ export class Muninn {
 
   async waitExportDone(timeout = 1200000): Promise<void> {
     const page = this.page;
-    const done = page.getByRole('dialog').getByText(/Tu película está lista|Tu disco está listo|Ya está/);
-    const failed = page.getByText(/No ha podido crearse/);
+    const done = page.getByRole('dialog').getByText(/Tu película está lista|Todo preparado para grabar|Tu (GIF|foto) está list[oa]|Tus imágenes están listas|El sonido está listo/);
+    const failed = page.getByText(/No ha podido crearse|No se ha podido (guardar|crear)/);
     await expect(done.or(failed).first()).toBeVisible({ timeout });
     expect(await failed.count(), 'the export reported a failure').toBe(0);
   }

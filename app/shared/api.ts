@@ -317,6 +317,10 @@ export interface MuninnApi {
     /** Downloads these packs (and the ones they need). One download at a time; resumes what a previous try left. */
     download(ids: string[]): Promise<ModelsDownloadResult>;
     cancel(): void;
+    /** Deletes the files of one pack (not those another pack also uses). Refused while a download runs. */
+    remove(id: string): Promise<{ ok: boolean; freed: number; code?: 'busy' | 'unknown' | 'write' }>;
+    /** Free bytes on the disk of the models folder, or null. */
+    freeSpace(): Promise<number | null>;
     onProgress(listener: (progress: ModelsProgress) => void): () => void;
     /** Called when a download ends, whichever screen started it. */
     onFinished(listener: (result: ModelsDownloadResult) => void): () => void;

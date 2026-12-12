@@ -7,6 +7,7 @@ import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
 import { ModelDownloadManager, packStates } from './modelDownloader';
+import { registerModelRemoval } from './modelRemoval';
 import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
@@ -459,7 +460,9 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('dialog:save-as', async (_event, defaultName: string, ext: string, label: string) => {
-    const r = await dialog.showSaveDialog(mainWindow!, { title: tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath('videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
+    // A PDF (the photobook) is a document: it starts in Documents, not in Videos.
+    const pdf = ext === 'pdf';
+    const r = await dialog.showSaveDialog(mainWindow!, { title: pdf ? tm('main.dialog.savePdf') : tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath(pdf ? 'documents' : 'videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
   ipcMain.handle('dialog:out-folder', async () => {
@@ -539,6 +542,7 @@ function registerIpc(): void {
   ipcMain.on('models:cancel', () => {
     modelsManager.cancel();
   });
+  registerModelRemoval(ipcMain, { getDir: () => modelsDirectory(), busy: () => modelsManager.current() !== null });
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
   });

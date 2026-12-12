@@ -118,12 +118,11 @@ test.describe('smart vertical', () => {
     await page.getByTestId('canvas-16:9').click();
     await expect.poll(() => m.project().output.aspect, { timeout: 600000 }).toBe('16:9');
     await m.settle(600000);
-    await page.getByRole('button', { name: 'Exportar' }).click();
-    await page.waitForTimeout(600);
-    await page.getByRole('radio', { name: /Para el móvil/ }).click();
+    await m.openExport('En el móvil', 'En vertical');
     const choice = page.getByTestId('export-reframe');
     await expect(choice).toBeVisible();
-    await expect(choice.getByRole('radio', { name: 'Recorte inteligente' })).toHaveAttribute('data-state', 'on');
+    await expect(choice).toContainText('Fotos y vídeos horizontales');
+    await expect(choice.getByRole('radio', { name: 'Seguir a las personas' })).toHaveAttribute('data-state', 'on');
     await m.size(1280, 800);
     for (const theme of ['light', 'dark'] as const) {
       await m.theme(theme);

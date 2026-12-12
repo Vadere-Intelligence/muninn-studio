@@ -1,33 +1,36 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Disc3, ListPlus, Plus, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, AudioLines, BookImage, CheckCircle2, ChevronRight, Disc3, Ellipsis, Image as ImageIcon, Images, ListPlus, MessageCircle, Monitor, Plus, Printer, Send, Share2, SlidersHorizontal, Smartphone, Sparkles, Tv, Usb, X } from 'lucide-react';
+import { RadioGroup } from 'radix-ui';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Progress } from '@/components/ui/progress';
 import { Select } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
-import { fileSize } from '@/lib/edit';
 import { timeText } from '@/lib/estimate';
 import { discInput, filmInput } from '@/lib/exportEstimate';
 import { useJobs, useKeepAwake } from '@/lib/jobs';
 import { PowerOption } from '@/components/PowerOption';
+import { ModelOffer } from '@/components/ModelOffer';
 import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint, profileHint, profileTitle, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
+import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportFinished } from '@/components/ExportFinished';
-import { elapsedText, PanelShell, remainingFromSeconds, remainingText, StepIndicator, type DialogHeader } from '@/components/ExportShell';
-import { ExtrasPanel } from '@/components/ExtrasPanel';
+import { PanelShell, renderFraction, renderLines, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
+import { ExtrasPanel, filmSeconds, YOUTUBE_UPLOAD_URL, type ExtraView } from '@/components/ExtrasPanel';
 import { MenuEditor } from '@/components/MenuEditor';
 import { PhotobookPanel } from '@/components/PhotobookPanel';
+import type { DiscImageKind } from '@/lib/burn';
 import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
+import { useModelFeature } from '@/lib/modelFeatures';
 import { useThemes } from '@/lib/themes';
 import { baseName, clock, songTitle } from '@/lib/format';
 import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorLog } from '@/lib/errors';
-import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply, ReframeMode } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
 import { cn } from '@/lib/utils';
@@ -44,12 +47,6 @@ interface Estimate {
   warnings: string[];
 }
 
-interface OtherFilm {
-  path: string;
-  name: string;
-  seconds: number;
-}
-
 const DISC_STEPS: { id: 'render' | 'encode' | 'menus' | 'authoring' | 'verify'; weight: number }[] = [
   { id: 'render', weight: 0.35 },
   { id: 'encode', weight: 0.35 },
@@ -60,11 +57,15 @@ const DISC_STEPS: { id: 'render' | 'encode' | 'menus' | 'authoring' | 'verify'; 
 
 const SAVE_ELSEWHERE_CODES = ['cannot-write', 'name-too-long', 'disk-full'];
 
-function Failed({ message, error, onClose, onRetry, onElsewhere }: { message: string; error?: unknown; onClose: () => void; onRetry: () => void; onElsewhere?: () => void }): React.JSX.Element {
+/** What failed: the heading of the error screen names it. */
+type FailedWhat = 'film' | 'disc';
+
+function Failed({ what, message, error, onClose, onRetry, onElsewhere }: { what: FailedWhat; message: string; error?: unknown; onClose: () => void; onRetry: () => void; onElsewhere?: () => void }): React.JSX.Element {
   const { t } = useT();
   const details = error ? errorDetails(error) : '';
   const log = error ? errorLogFile(error) : null;
   const code = typeof error === 'object' && error !== null ? (error as { errorCode?: string }).errorCode : undefined;
+  const elsewhere = onElsewhere && code && SAVE_ELSEWHERE_CODES.includes(code);
   return (
     <PanelShell
       footer={
@@ -72,19 +73,23 @@ function Failed({ message, error, onClose, onRetry, onElsewhere }: { message: st
           <Button variant="ghost" onClick={onClose}>
             {t('common.close')}
           </Button>
-          {onElsewhere && code && SAVE_ELSEWHERE_CODES.includes(code) ? (
-            <Button variant="secondary" onClick={onElsewhere}>
+          <Button variant={elsewhere ? 'secondary' : 'primary'} onClick={onRetry}>
+            {t('export.failed.tryAgain')}
+          </Button>
+          {elsewhere ? (
+            <Button variant="primary" onClick={onElsewhere}>
               {t('export.failed.saveElsewhere')}
             </Button>
           ) : null}
-          <Button variant="secondary" onClick={onRetry}>
-            {t('export.failed.tryAgain')}
-          </Button>
         </>
       }
     >
-      <div className="space-y-3">
-        <p className="text-sm text-destructive select-text">{t('export.failed.message', { message })}</p>
+      <div className="space-y-3" role="alert">
+        <h3 className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
+          <AlertTriangle className="size-5 shrink-0 text-destructive" aria-hidden />
+          {what === 'disc' ? t('export.failed.titleDisc') : t('export.failed.titleFilm')}
+        </h3>
+        <p className="text-sm select-text">{message}</p>
         {details ? (
           <details className="text-xs text-muted-foreground">
             <summary className="flex h-8 cursor-pointer items-center">{t('export.failed.details')}</summary>
@@ -101,43 +106,57 @@ function Failed({ message, error, onClose, onRetry, onElsewhere }: { message: st
   );
 }
 
-// ---- MP4 ----
+// ---- Film (MP4 and the other video files) ----
 
-function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }: { project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; onBurn: () => void; onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
-  const { t, f } = useT();
-  const [profile, setProfile] = useState<ProfileId>('hq');
+/** One choice of the film's file: its name, what it is for, and how big and how long. */
+function ProfileText({ id, size, time }: { id: ProfileId; size: string | null; time: string | null }): React.JSX.Element {
+  return (
+    <span className="min-w-0">
+      <span className="block text-sm font-medium">{profileTitle(id)}</span>
+      <span className="block text-xs text-muted-foreground">{profileHint(id)}</span>
+      {size ? (
+        <span className="flex flex-wrap gap-x-2 text-xs tabular text-muted-foreground">
+          <span data-testid={`size-${id}`}>{size}</span>
+          {time ? <span data-testid={`time-${id}`}>· {time}</span> : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDisc, onUseCanvas }: { project: Project; /** The choices this destination offers; the first one is chosen. */ profiles: ProfileId[]; onBack: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** «Hacer un disco» on the finished screen. */ onDisc: () => void; onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+  const { t } = useT();
+  const [profile, setProfile] = useState<ProfileId>(profiles[0] ?? 'hq');
   const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
   const settings = settingsFor(profile, custom);
   // The film is cut for the shape of the export: a vertical export of a wide film follows the people, the centre, or keeps the bars.
   const [reframe, setReframe] = useState<ReframeMode>(project.reframe ?? 'smart');
   const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
-  const reframeBlock = useRef<HTMLDivElement>(null);
-  // The list of profiles scrolls: bring the choice into view when it appears.
-  useEffect(() => {
-    if (shapeChanges) {
-      reframeBlock.current?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [shapeChanges]);
-  // The size every choice would give, under its name; «Personalizado» follows the settings live.
-  const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.map((p) => [p.id, settingsFor(p.id, custom)])), [custom]);
+  // The size every choice would give, under its name; «Formato a medida» follows the settings live.
+  const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.filter((p) => profiles.includes(p.id)).map((p) => [p.id, settingsFor(p.id, custom)])), [custom, profiles]);
   const sizes = useSizeRanges(project, allSettings);
   const jobs = useJobs();
   const [hardware, setHardware] = useState(false);
   useEffect(() => {
     void window.muninn.appInfo().then((info) => setHardware(info.hw !== null));
   }, []);
+  // «Suavizar movimiento» draws the missing frames with the «Cámara lenta» extra: without it the switch is off and the extra is offered.
+  const smoothAvailable = useModelFeature('slow-motion');
+  const [smoothInstalled, setSmoothInstalled] = useState(false);
+  const canSmooth = smoothAvailable !== false || smoothInstalled;
   const timeOf = (id: ProfileId): string | null => {
     const seconds = sizes[id]?.seconds;
     return seconds && seconds > 0 ? timeText(jobs.estimate(filmInput(project, allSettings[id]!, seconds, hardware))) : null;
   };
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [otherFormats, setOtherFormats] = useState(false);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
   useEffect(() => () => call.current?.cancel(), []);
   useEffect(() => {
-    setHeader(phase.name === 'done' ? { title: t('export.mp4.ready'), hideTabs: true } : null);
+    setHeader(phase.name === 'done' ? { title: t('export.mp4.ready'), hideTabs: true } : phase.name === 'error' ? { title: t('export.failed.headerTitle'), hideTabs: true } : null);
   }, [phase.name, setHeader]);
   useEffect(() => () => setHeader(null), [setHeader]);
   useEffect(() => {
@@ -170,7 +189,8 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined, smoothFps: settings.smoothFps === true });
+  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined, smoothFps: settings.smoothFps === true && canSmooth });
+  const fileBase = (): string => (project.name || t('export.defaultFilmName')) + suffixFor(profile);
 
   /** Puts the export in the queue with the settings as they are now; the film can be edited meanwhile. */
   const enqueue = async (): Promise<void> => {
@@ -178,13 +198,13 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
       toast.error(t('export.mp4.cannotExport'), { description: limits.problems.join(' ') });
       return;
     }
-    const out = await window.muninn.pickExportPath((project.name || t('export.defaultFilmName')) + suffixFor(profile), extensionOf(settings.format));
+    const out = await window.muninn.pickExportPath(fileBase(), extensionOf(settings.format));
     if (!out) {
       return;
     }
     const info = await window.muninn.appInfo();
     const seconds = sizes[profile]?.seconds ?? 0;
-    jobs.enqueue({ kind: 'film', title: profileTitle(profile), detail: `${project.name || t('export.defaultFilmName')} · ${baseName(out)}`, method: 'render.start', params: renderParams(out, info.hw), allow: [out], input: filmInput(project, settings, seconds, info.hw !== null) });
+    jobs.enqueue({ kind: 'film', title: `${project.name || t('export.defaultFilmName')} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: renderParams(out, info.hw), allow: [out], input: filmInput(project, settings, seconds, info.hw !== null) });
     toast.success(t('export.mp4.addedToQueue'), { action: { label: t('export.mp4.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
@@ -195,10 +215,11 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
       return;
     }
     if (jobs.running) {
-      toast(t('export.mp4.queueBusy'), { description: t('export.mp4.queueBusyHint') });
+      // Another job is running: offer the queue instead of refusing.
+      toast(t('export.mp4.queueBusy'), { description: t('export.mp4.queueBusyHint'), action: { label: t('export.mp4.queueBusyAction'), onClick: () => void enqueue() } });
       return;
     }
-    const out = await window.muninn.pickExportPath((project.name || t('export.defaultFilmName')) + suffixFor(profile), extensionOf(settings.format));
+    const out = await window.muninn.pickExportPath(fileBase(), extensionOf(settings.format));
     if (!out) {
       return;
     }
@@ -213,7 +234,10 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
       const r = await handle.promise;
       const took = (Date.now() - started) / 1000;
       jobs.record(filmInput(project, settings, r.seconds, info.hw !== null), took);
-      setPhase({ name: 'done', path: r.videoPath, seconds: took });
+      if (profile === 'youtube') {
+        window.muninn.openExternal(YOUTUBE_UPLOAD_URL);
+      }
+      setPhase({ name: 'done', path: r.videoPath, seconds: took, extra: profile === 'youtube' ? [t('music.extras.youtubeNote')] : undefined });
       jobs.afterDirect(true);
     } catch (e) {
       if (isCancelled(e) || isCancelledError(e)) {
@@ -226,42 +250,26 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
   };
 
   if (phase.name === 'running') {
-    const fraction = phase.stage === 'rendering' && phase.total > 0 ? 0.1 + 0.88 * (phase.done / phase.total) : phase.stage === 'preparing' && phase.total > 0 ? 0.1 * (phase.done / phase.total) : phase.stage === 'done' ? 1 : 0.02;
-    const eta = phase.stage === 'rendering' && phase.fps > 0 ? (phase.total - phase.done) / phase.fps : null;
-    return (
-      <PanelShell
-        footer={
-          <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            {t('common.cancel')}
-          </Button>
-        }
-      >
-        <div className="space-y-5">
-          <div>
-            <p className="font-medium" aria-live="polite">
-              {phase.stage === 'rendering' ? t('export.mp4.creating') : t('export.mp4.preparing')}
-            </p>
-            <p className="text-sm text-muted-foreground tabular">{phase.stage === 'rendering' ? t('export.mp4.frameOf', { done: f.number(phase.done, 0), total: f.number(phase.total, 0) }) : phase.total > 0 ? t('export.mp4.progressOf', { done: f.number(phase.done, 0), total: f.number(phase.total, 0) }) : t('export.mp4.moment')}</p>
-          </div>
-          <Progress value={fraction} label={t('export.mp4.progressLabel')} />
-          <p className="text-xs text-muted-foreground tabular">{(eta !== null ? remainingFromSeconds(eta) : remainingText((Date.now() - phase.started) / 1000, fraction)) ?? t('export.mp4.calculatingTime')}</p>
-        </div>
-      </PanelShell>
-    );
+    const lines = renderLines(phase, sizes[profile]?.seconds ?? filmSeconds(project));
+    return <RunningPanel title={lines.title} fraction={renderFraction(phase)} detail={lines.detail} secondsLeft={lines.seconds} started={phase.started} onCancel={() => call.current?.cancel()} what="film" />;
   }
   if (phase.name === 'done') {
-    return <ExportFinished project={project} kind="film" path={phase.path} seconds={phase.seconds} onClose={onClose} onBurn={onBurn} />;
+    return <ExportFinished project={project} kind="film" path={phase.path} seconds={phase.seconds} extra={phase.extra} onDisc={onDisc} />;
   }
   if (phase.name === 'error') {
-    return <Failed message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
+    return <Failed what="film" message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
   }
   const set = <K extends keyof CustomChoice>(key: K, value: CustomChoice[K]): void => setCustom((c) => ({ ...c, [key]: value }));
+  const mainFormats: FormatId[] = ['mp4', 'mov', 'mkv'];
+  const showAllFormats = otherFormats || !mainFormats.includes(custom.format);
+  const formatOptions = FORMATS.filter((f) => !unavailable.includes(f.id) && (showAllFormats || mainFormats.includes(f.id)));
+  const sizeOf = (id: ProfileId): string | null => (sizes[id] ? sizeRangeText(sizes[id]!) : null);
   return (
     <PanelShell
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
+          <Button variant="ghost" onClick={onBack}>
+            {t('common.back')}
           </Button>
           <Button variant="secondary" onClick={() => void enqueue()}>
             <ListPlus /> {t('export.burn.addToQueue')}
@@ -273,35 +281,27 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
       }
     >
     <div className="space-y-5">
-      <div role="radiogroup" aria-label={t('export.mp4.purposeLabel')} className="space-y-1.5">
-        {PROFILES.map((p) => {
-          const on = p.id === profile;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setProfile(p.id)}
-              className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised shadow-[0_0_0_1.5px_var(--accent)]' : 'hover:bg-raised/60')}
-            >
-              <span aria-hidden className={cn('mt-1 size-4 shrink-0 rounded-full border-2', on ? 'border-accent bg-accent shadow-[inset_0_0_0_3px_var(--raised)]' : 'border-border')} />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">{profileTitle(p.id)}</span>
-                <span className="block text-xs text-muted-foreground">{profileHint(p.id)}</span>
-                {sizes[p.id] ? (
-                  <span className="flex flex-wrap gap-x-2 text-xs tabular text-muted-foreground">
-                    <span data-testid={`size-${p.id}`}>{sizeRangeText(sizes[p.id]!)}</span>
-                    {timeOf(p.id) ? <span data-testid={`time-${p.id}`}>· {timeOf(p.id)}</span> : null}
-                  </span>
-                ) : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {profiles.length > 1 ? (
+        // One Tab stop; the arrows move and choose, as in any group of radio buttons.
+        <RadioGroup.Root value={profile} onValueChange={(v) => setProfile(v as ProfileId)} aria-label={t('export.mp4.purposeLabel')} className="space-y-1.5">
+          {profiles.map((id) => {
+            const on = id === profile;
+            return (
+              <RadioGroup.Item key={id} value={id} onFocus={() => setProfile(id)} className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised' : 'hover:bg-raised/60')}>
+                <span aria-hidden className={cn('mt-1 size-4 shrink-0 rounded-full border-2', on ? 'border-accent bg-accent shadow-[inset_0_0_0_3px_var(--raised)]' : 'border-muted-foreground/60')} />
+                <ProfileText id={id} size={sizeOf(id)} time={timeOf(id)} />
+              </RadioGroup.Item>
+            );
+          })}
+        </RadioGroup.Root>
+      ) : (
+        <p className="flex min-h-5 flex-wrap gap-x-2 text-sm tabular text-muted-foreground">
+          {sizeOf(profile) ? <span data-testid={`size-${profile}`}>{sizeOf(profile)}</span> : null}
+          {sizeOf(profile) && timeOf(profile) ? <span data-testid={`time-${profile}`}>· {timeOf(profile)}</span> : null}
+        </p>
+      )}
       {profile === 'custom' ? (
-        <div className="space-y-3 rounded-lg border border-border p-3">
+        <div className="space-y-4">
           <div className="space-y-1.5">
             <div className="text-sm font-medium">{t('export.mp4.size')}</div>
             <Segmented<SizeChoice> label={t('export.mp4.size')} value={custom.size} onChange={(v) => setCustom((c) => ({ ...c, size: v, ...(v === '4320p' ? { codec: 'hevc' as const, format: KEEPS_VIDEO.includes(c.format) ? c.format : ('mp4' as const) } : {}) }))} options={[{ value: '720p', label: 'HD' }, { value: '1080p', label: 'Full HD' }, { value: '2160p', label: '4K' }, { value: '4320p', label: '8K' }, ...(project.output.height >= project.output.width ? [] : [{ value: '1080x1920' as const, label: t('export.mp4.sizeVertical') }])]} />
@@ -311,13 +311,16 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
             <Segmented<FpsChoice> label={t('export.mp4.fps')} value={custom.fps} onChange={(v) => set('fps', v)} options={[{ value: 'same', label: t('export.mp4.fpsSame') }, { value: '24', label: '24' }, { value: '30', label: '30' }, { value: '60', label: '60' }]} />
           </div>
           {custom.fps !== 'same' ? (
-            <label className="flex items-center justify-between gap-4" data-testid="smooth-row">
-              <span>
-                <span className="block text-sm font-medium">{t('export.mp4.smooth')}</span>
-                <span className="block text-xs text-muted-foreground">{t('export.mp4.smoothHint')}</span>
-              </span>
-              <Switch checked={custom.smooth === true} onCheckedChange={(on) => set('smooth', on)} aria-label={t('export.mp4.smooth')} />
-            </label>
+            <div className="space-y-2" data-testid="smooth-row">
+              <label className="flex items-center justify-between gap-4">
+                <span>
+                  <span className="block text-sm font-medium">{t('export.mp4.smooth')}</span>
+                  <span className="block text-xs text-muted-foreground">{t('export.mp4.smoothHint')}</span>
+                </span>
+                <Switch checked={custom.smooth === true && canSmooth} disabled={!canSmooth} onCheckedChange={(on) => set('smooth', on)} aria-label={t('export.mp4.smooth')} />
+              </label>
+              {!canSmooth ? <ModelOffer pack="slow-motion" onInstalled={() => setSmoothInstalled(true)} /> : null}
+            </div>
           ) : null}
           <div className="space-y-1.5">
             <div className="text-sm font-medium">{t('export.mp4.quality')}</div>
@@ -325,8 +328,13 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
           </div>
           <div className="space-y-1.5">
             <div className="text-sm font-medium">{t('export.mp4.fileType')}</div>
-            <Select<FormatId> label={t('export.mp4.fileType')} value={custom.format} onChange={(v) => set('format', v)} className="w-full" options={FORMATS.filter((f) => !unavailable.includes(f.id)).map((f) => ({ value: f.id, label: `${f.label} (.${f.extension})` }))} />
+            <Select<FormatId> label={t('export.mp4.fileType')} value={custom.format} onChange={(v) => set('format', v)} className="w-full" options={formatOptions.map((f) => ({ value: f.id, label: `${f.label} (.${f.extension})` }))} />
             <p className="text-xs text-muted-foreground">{formatHint(custom.format)}</p>
+            {!showAllFormats ? (
+              <Button variant="ghost" className="-ml-2 h-8 px-2 text-xs" onClick={() => setOtherFormats(true)}>
+                {t('export.mp4.otherFormats')}
+              </Button>
+            ) : null}
           </div>
           {KEEPS_VIDEO.includes(custom.format) ? (
             <div className="space-y-1.5">
@@ -337,10 +345,10 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
           {KEEPS_VIDEO.includes(custom.format) && custom.codec === 'hevc' ? (
             <label className="flex items-center justify-between gap-4" data-testid="hdr-row">
               <span>
-                <span className="block text-sm font-medium">HDR10</span>
+                <span className="block text-sm font-medium">{t('export.mp4.hdr')}</span>
                 <span className="block text-xs text-muted-foreground">{t('export.mp4.hdrHint')}</span>
               </span>
-              <Switch checked={custom.hdr} onCheckedChange={(on) => set('hdr', on)} aria-label="HDR10" />
+              <Switch checked={custom.hdr} onCheckedChange={(on) => set('hdr', on)} aria-label={t('export.mp4.hdr')} />
             </label>
           ) : null}
           {limits && (limits.problems.length > 0 || limits.warnings.length > 0) ? (
@@ -360,8 +368,8 @@ function Mp4Panel({ project, onClose, setBusy, setHeader, onBurn, onUseCanvas }:
         </div>
       ) : null}
       {shapeChanges ? (
-        <div ref={reframeBlock} className="space-y-2" data-testid="export-reframe">
-          <p className="text-sm font-medium">{t('export.mp4.reframeTitle')}</p>
+        <div className="space-y-2" data-testid="export-reframe">
+          <p className="text-sm font-medium">{t(isVertical(settings.resolution) ? 'export.mp4.reframeTitle' : 'export.mp4.reframeTitleTall')}</p>
           <Segmented<ReframeMode>
             label={t('export.mp4.reframeLabel')}
             className="w-full [&>button]:flex-1 [&>button]:px-1 [&>button]:text-xs"
@@ -429,12 +437,20 @@ function songsOf(project: Project): string[] {
   return [...new Set(project.films.flatMap((f) => f.tracks.audio.flatMap((t) => t.songs.map((s) => s.file))))];
 }
 
-function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { kind: DiscKind; project: Project; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** Opens «Carátulas» (the dialog closes first) with the disc menu's template, so the covers match it. */ onCovers?: (menuTemplate?: string) => void }): React.JSX.Element {
+/** Which blank disc a format needs. */
+function imageKindOf(format: DiscFormatId): DiscImageKind {
+  return format === 'dvd' ? 'dvd' : format === 'avchd' ? 'avchd' : 'bluray';
+}
+
+function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHeader }: { kind: DiscKind; project: Project; projectPath?: string | null; onBack: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [format, setFormat] = useState<DiscFormatId>(kind === 'bluray' ? 'bd' : 'dvd');
   const [title, setTitle] = useState(project.name || t('export.defaultFilmName'));
+  // An empty title falls back to the film's name, in the menu and in the file name alike.
+  const discTitle = title.trim() || project.name || t('export.defaultFilmName');
   const [entries, setEntries] = useState<DiscEntry[]>([{ key: 'current', name: project.name, seconds: 0 }]);
-  const [menu, setMenu] = useState<MenuCustomization>({ ...DEFAULT_MENU, animated: kind === 'bluray' });
+  // A Blu-ray menu moves and plays the film's first song, as the film itself would.
+  const [menu, setMenu] = useState<MenuCustomization>({ ...DEFAULT_MENU, animated: kind === 'bluray', musicFile: kind === 'bluray' ? (songsOf(project)[0] ?? null) : null });
   const themes = useThemes();
   const themeMenu = themes.find((th) => th.id === project.films[0]?.theme)?.menuTemplate;
   const menuTouched = useRef(false);
@@ -449,27 +465,33 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
   const [estimating, setEstimating] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
   const [burning, setBurning] = useState(false);
+  const [burned, setBurned] = useState<{ dryRun: boolean } | null>(null);
   const [existingIso, setExistingIso] = useState<string | null>(null);
+  const [coversOpen, setCoversOpen] = useState(false);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
   useEffect(() => () => call.current?.cancel(), []);
   const hasMenu = format !== 'avchd';
-  // Which of the steps «Disco · Menú · Crear · Grabar» the screen is, for the dialog's title and indicator.
+  // Which of the steps «Disco · Menú · Crear · Grabar» the screen is, for the dialog's title and indicator. Step 5 means all four are done.
   useEffect(() => {
     const burnScreen = existingIso !== null || (phase.name === 'done' && burning);
-    if (burnScreen) {
+    if (burnScreen && burned) {
+      setHeader({ title: burned.dryRun ? t('export.burn.doneTitleDryRun') : t('export.burn.doneTitle'), step: 5, noMenu: !hasMenu });
+    } else if (burnScreen) {
       setHeader({ title: t('export.disc.stepBurn'), step: 4, noMenu: !hasMenu });
     } else if (phase.name === 'running') {
       setHeader({ title: t('export.disc.stepCreating'), step: 3, noMenu: !hasMenu });
     } else if (phase.name === 'done') {
-      setHeader({ title: t('export.disc.stepReady'), step: 3, noMenu: !hasMenu });
+      setHeader({ title: t('export.disc.stepReady'), description: t('export.disc.stepReadyDescription'), step: 4, noMenu: !hasMenu });
+    } else if (phase.name === 'error') {
+      setHeader({ title: t('export.failed.headerTitle'), hideTabs: true });
     } else if (phase.name === 'config' && step === 'menu' && hasMenu) {
       setHeader({ title: t('export.disc.stepMenu'), description: t('export.disc.stepMenuDescription'), step: 2, wide: true });
     } else {
       setHeader(null);
     }
-  }, [existingIso, phase.name, burning, step, hasMenu, setHeader]);
+  }, [existingIso, phase.name, burning, burned, step, hasMenu, setHeader]);
   useEffect(() => () => setHeader(null), [setHeader]);
 
   const jobs = useJobs();
@@ -520,26 +542,26 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
       return next;
     });
 
-  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined });
+  const discParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ films: filmsParam, out, title: discTitle, format, hw, menu: hasMenu ? cleanMenu({ ...menu, animated: !!menu.animated && format === 'bd' }) : undefined });
 
   /** Puts the disc in the queue as it is now (project and menu are copied), so the film can be edited while it waits. */
   const enqueue = async (): Promise<void> => {
-    const out = await window.muninn.pickIsoPath(title || t('export.defaultFilmName'));
+    const out = await window.muninn.pickIsoPath(discTitle);
     if (!out) {
       return;
     }
     const info = await window.muninn.appInfo();
-    jobs.enqueue({ kind: 'disc', title: t(`export.disc.name.${format}`), detail: `${title || t('export.defaultFilmName')} · ${baseName(out)}`, method: 'disc.start', params: discParams(out, info.hw), allow: [out], input: discInput(project, format, discSeconds, info.hw !== null) });
+    jobs.enqueue({ kind: 'disc', title: `${discTitle} · ${t(`export.disc.name.${format}`)}`, detail: baseName(out), method: 'disc.start', params: discParams(out, info.hw), allow: [out], input: discInput(project, format, discSeconds, info.hw !== null) });
     toast.success(t('export.mp4.addedToQueue'), { action: { label: t('export.mp4.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
 
   const start = async (): Promise<void> => {
     if (jobs.running) {
-      toast(t('export.burn.queueBusy'), { description: t('export.disc.queueBusyHint') });
+      toast(t('export.burn.queueBusy'), { description: t('export.disc.queueBusyHint'), action: { label: t('export.mp4.queueBusyAction'), onClick: () => void enqueue() } });
       return;
     }
-    const out = await window.muninn.pickIsoPath(title || t('export.defaultFilmName'));
+    const out = await window.muninn.pickIsoPath(discTitle);
     if (!out) {
       return;
     }
@@ -571,67 +593,67 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
     }
   };
 
-  const printArtwork = async (isoPath: string): Promise<void> => {
-    const outDir = isoPath.replace(/[\\/][^\\/]*$/, '');
-    try {
-      const r = await rpc<{ files: string[] }>('disc.artwork', { project, outDir, what: 'both', template: menu.template, title, case: kind === 'dvd' ? 'dvd' : 'bd' }).promise;
-      toast.success(t('export.disc.artworkSaved'), { description: t('export.disc.artworkSavedHint') });
-      window.muninn.showInFolder(r.files[0] ?? isoPath);
-    } catch (e) {
-      toast.error(t('export.disc.artworkFailed'), { description: friendlyError(e) });
-    }
-  };
+  const covers = <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={project} projectPath={projectPath ?? null} menuTemplate={menu.template} disc={kind === 'dvd' ? 'dvd' : 'bd'} />;
 
   if (phase.name === 'running') {
     const at = Math.max(0, DISC_STEPS.findIndex((x) => x.id === phase.stage));
     const within = phase.total > 0 ? Math.min(1, phase.done / phase.total) : 0;
     const base = DISC_STEPS.slice(0, at).reduce((s, x) => s + x.weight, 0);
     const fraction = phase.stage === 'done' ? 1 : base + (DISC_STEPS[at]?.weight ?? 0) * within;
-    const left = remainingText((Date.now() - phase.started) / 1000, fraction);
+    const current = DISC_STEPS[at]?.id ?? 'render';
     return (
-      <PanelShell
-        footer={
-          <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            {t('common.cancel')}
-          </Button>
-        }
-      >
-        <div className="space-y-5">
-          <ol className="space-y-2" aria-live="polite">
-            {DISC_STEPS.map((step, i) => (
-              <li key={step.id} className={cn('flex items-center gap-3 text-sm', i < at ? 'text-muted-foreground' : i === at ? 'font-medium text-foreground' : 'text-muted-foreground/60')}>
-                {i < at ? <CheckCircle2 className="size-4 text-accent-text" /> : <span className={cn('size-4 rounded-full border-2', i === at ? 'breathe border-accent' : 'border-border')} />}
-                {t(`export.disc.step.${step.id}`)}
-                {i === at && phase.stage === 'render' && phase.total > 0 ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(within)}</span> : null}
-                {i === at && phase.films && phase.films > 1 ? <span className="ml-auto text-xs text-muted-foreground tabular">{t('export.disc.filmOf', { n: (phase.film ?? 0) + 1, total: phase.films })}</span> : null}
-              </li>
-            ))}
-          </ol>
-          <Progress value={fraction} label={t('export.disc.progressLabel')} />
-          <p className="text-xs text-muted-foreground tabular">{t('export.disc.keepWorking', { status: left ?? t('export.mp4.calculatingTime') })}</p>
-        </div>
-      </PanelShell>
+      <RunningPanel title={t(`export.disc.step.${current}`)} fraction={fraction} detail={phase.films && phase.films > 1 ? t('export.disc.filmOf', { n: (phase.film ?? 0) + 1, total: phase.films }) : null} started={phase.started} note={t('export.disc.keepWorking')} onCancel={() => call.current?.cancel()} what="disc">
+        <ol className="space-y-2">
+          {DISC_STEPS.map((step, i) => (
+            <li key={step.id} aria-label={i < at ? t('export.shell.stepDone', { step: t(`export.disc.step.${step.id}`) }) : undefined} className={cn('flex items-center gap-3 text-sm', i === at ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+              {i < at ? <CheckCircle2 className="size-4 text-accent-text" /> : i === at ? <span className="breathe size-4 rounded-full border-2 border-accent" /> : <span className="size-4 rounded-full border-2 border-dashed border-muted-foreground" />}
+              {t(`export.disc.step.${step.id}`)}
+              {i === at && phase.stage === 'render' && phase.total > 0 ? <span className="ml-auto text-xs text-muted-foreground tabular">{f.percent(within)}</span> : null}
+            </li>
+          ))}
+        </ol>
+      </RunningPanel>
     );
   }
   if (existingIso) {
-    return <BurnPanel iso={existingIso} onClose={onClose} onBack={() => setExistingIso(null)} setBusy={setBusy} />;
+    return (
+      <>
+        <BurnPanel iso={existingIso} kind={imageKindOf(format)} onClose={onClose} onBack={() => setExistingIso(null)} setBusy={setBusy} onDone={(done) => setBurned(done)} onCovers={() => setCoversOpen(true)} />
+        {covers}
+      </>
+    );
   }
   if (phase.name === 'done' && burning) {
-    return <BurnPanel iso={phase.path} onClose={onClose} onBack={() => setBurning(false)} setBusy={setBusy} />;
+    return (
+      <>
+        <BurnPanel iso={phase.path} kind={imageKindOf(format)} format={format} onClose={onClose} onBack={() => setBurning(false)} setBusy={setBusy} onDone={(done) => setBurned(done)} onCovers={() => setCoversOpen(true)} />
+        {covers}
+      </>
+    );
   }
   if (phase.name === 'done') {
-    return <ExportFinished project={project} kind="disc" path={phase.path} seconds={phase.seconds} extra={phase.extra} onClose={onClose} onBurn={() => setBurning(true)} onPrint={onCovers ? () => onCovers(menu.template) : () => void printArtwork(phase.path)} />;
+    return (
+      <>
+        <ExportFinished project={project} kind="disc" path={phase.path} seconds={phase.seconds} extra={phase.extra} onBurn={() => setBurning(true)} onPrint={() => setCoversOpen(true)} />
+        {covers}
+      </>
+    );
   }
   if (phase.name === 'error') {
-    return <Failed message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
+    return <Failed what="disc" message={phase.message} error={phase.error} onClose={onClose} onRetry={() => setPhase({ name: 'config' })} onElsewhere={() => void start()} />;
   }
+
+  const sizeLine = estimate && estimate.fits && estimate.media ? (discTime ? t('export.disc.footerSizeTime', { size: roughSize(estimate.bytes), media: mediaName(estimate.media), time: discTime }) : t('export.disc.footerSize', { size: roughSize(estimate.bytes), media: mediaName(estimate.media) })) : '';
 
   if (step === 'menu' && hasMenu) {
     return (
       <PanelShell
+        className="flex flex-col"
         footer={
           <>
-            <span className="mr-auto text-xs text-muted-foreground">{estimate && estimate.fits && estimate.media ? (discTime ? t('export.disc.footerSizeTime', { size: fileSize(estimate.bytes), media: mediaName(estimate.media), time: discTime }) : t('export.disc.footerSize', { size: fileSize(estimate.bytes), media: mediaName(estimate.media) })) : ''}</span>
+            <span className="mr-auto text-xs text-muted-foreground" data-testid="disc-footer-size">
+              {sizeLine}
+            </span>
             <Button variant="ghost" onClick={() => setStep('config')}>
               {t('common.back')}
             </Button>
@@ -644,18 +666,22 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
           </>
         }
       >
-        <MenuEditor films={filmsParam} title={title} value={menu} onChange={(m) => { menuTouched.current = true; setMenu(m); }} format={format === 'bd' ? 'bd' : format === 'uhd' ? 'uhd' : 'dvd'} songs={songsOf(project)} songTitles={songTitlesOf(project)} filmNames={filmNames} />
+        <MenuEditor films={filmsParam} title={discTitle} value={menu} onChange={(m) => { menuTouched.current = true; setMenu(m); }} format={format === 'bd' ? 'bd' : format === 'uhd' ? 'uhd' : 'dvd'} songs={songsOf(project)} songTitles={songTitlesOf(project)} filmNames={filmNames} />
       </PanelShell>
     );
   }
 
   const formats: { value: DiscFormatId; label: string }[] = kind === 'bluray' ? [{ value: 'bd', label: t('export.disc.formatBd') }, { value: 'uhd', label: t('export.disc.formatUhd') }] : [{ value: 'dvd', label: t('export.disc.formatDvd') }, { value: 'avchd', label: t('export.disc.formatAvchd') }];
+  const formatLabel = kind === 'bluray' ? t('export.disc.quality') : t('export.disc.type');
   return (
     <PanelShell
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
+          <span className="mr-auto text-xs text-muted-foreground" data-testid="disc-footer-size" aria-live="polite">
+            {estimating && !estimate ? t('export.disc.calculating') : estimate && !estimate.fits ? <span className="text-destructive">{t('export.disc.sizeNoFit', { size: roughSize(estimate.bytes) })}</span> : estimate ? sizeLine : t('export.disc.sizeFailed')}
+          </span>
+          <Button variant="ghost" onClick={onBack}>
+            {t('common.back')}
           </Button>
           {hasMenu ? (
             <Button variant="primary" disabled={!!estimate && !estimate.fits} onClick={() => setStep('menu')}>
@@ -676,15 +702,15 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
     >
       <div className="space-y-5">
         <div className="space-y-2">
-          <div className="text-sm font-medium">{kind === 'bluray' ? t('export.disc.quality') : t('export.disc.type')}</div>
-          <Segmented label={t('export.disc.type')} value={format} onChange={setFormat} options={formats} />
+          <div className="text-sm font-medium">{formatLabel}</div>
+          <Segmented label={formatLabel} value={format} onChange={setFormat} options={formats} />
           <p className="text-xs text-muted-foreground">{t(`export.disc.hint.${format}`)}</p>
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="disc-title">
             {t('export.disc.titleLabel')}
           </label>
-          <Input id="disc-title" className="w-full" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('export.defaultFilmName')} />
+          <Input id="disc-title" className="w-full" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name || t('export.defaultFilmName')} />
         </div>
         <div className="space-y-2">
           <div className="text-sm font-medium">{t('export.disc.films')}</div>
@@ -716,51 +742,127 @@ function DiscPanel({ kind, project, onClose, setBusy, setHeader, onCovers }: { k
             <Plus /> {t('export.disc.addOther')}
           </Button>
         </div>
-        <div className={cn('rounded-lg border px-3 py-2.5 text-sm', estimate && !estimate.fits ? 'border-destructive/50' : 'border-border')} aria-live="polite">
-          {estimating && !estimate ? (
-            <span className="text-muted-foreground">{t('export.disc.calculating')}</span>
-          ) : estimate ? (
-            <>
-              <p>{estimate.fits && estimate.media ? t('export.disc.sizeFits', { size: fileSize(estimate.bytes), media: mediaName(estimate.media) }) : t('export.disc.sizeNoFit', { size: fileSize(estimate.bytes) })}</p>
-              {discTime ? (
-                <p className="mt-1 text-xs text-muted-foreground tabular" data-testid="disc-time">
-                  {discTime}.
-                </p>
-              ) : null}
-              {estimate.warnings.map((w) => (
-                <p key={w} className="mt-1 text-xs text-accent-text">
-                  {w}
-                </p>
-              ))}
-            </>
-          ) : (
-            <span className="text-muted-foreground">{t('export.disc.sizeFailed')}</span>
-          )}
+        <div className="rounded-lg border border-border px-3 py-2.5 text-sm text-muted-foreground">
+          <p>{t('export.disc.copyFirst')}</p>
+          {estimate?.warnings.map((w) => (
+            <p key={w} className="mt-1 text-xs text-accent-text">
+              {w}
+            </p>
+          ))}
         </div>
         <PowerOption className="border-t border-border pt-4" />
-        {kind === 'bluray' ? (
-          <Button variant="ghost" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))}>
-            <Disc3 /> {t('export.disc.burnExisting')}
-          </Button>
-        ) : null}
+        <Button variant="ghost" onClick={() => void window.muninn.pickIsoFile().then((p) => p && setExistingIso(p))}>
+          <Disc3 /> {t('export.disc.burnExisting')}
+        </Button>
       </div>
     </PanelShell>
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas, onCovers }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Opens «Carátulas» after a disc is made. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+// ---- Where the film goes ----
+
+/** The lists of the first screen and its groups. */
+type Menu = 'home' | 'phone' | 'tv' | 'print' | 'more';
+/** The places a film can go: each opens its own screen. */
+type Leaf = 'computer' | 'vertical' | 'youtube' | 'custom' | 'bluray' | 'dvd' | 'photobook' | 'covers' | ExtraView;
+type Dest = Menu | Leaf;
+
+const MENUS: Record<Menu, Exclude<Dest, 'home'>[]> = {
+  home: ['computer', 'phone', 'tv', 'youtube', 'print', 'more'],
+  phone: ['whatsapp', 'telegram', 'vertical'],
+  tv: ['usb', 'bluray', 'dvd'],
+  print: ['photobook', 'covers'],
+  more: ['gif', 'frame', 'audio', 'frames', 'custom'],
+};
+
+function isMenu(d: Dest): d is Menu {
+  return d in MENUS;
+}
+
+/** The list a destination is chosen from («Atrás» goes there). */
+function parentOf(d: Dest): Menu {
+  for (const [menu, items] of Object.entries(MENUS) as [Menu, Dest[]][]) {
+    if (items.includes(d)) {
+      return menu;
+    }
+  }
+  return 'home';
+}
+
+const ICONS: Record<Exclude<Dest, 'home'>, React.ReactNode> = {
+  computer: <Monitor />,
+  phone: <Smartphone />,
+  tv: <Tv />,
+  youtube: <Share2 />,
+  print: <Printer />,
+  more: <Ellipsis />,
+  whatsapp: <MessageCircle />,
+  telegram: <Send />,
+  vertical: <Smartphone />,
+  usb: <Usb />,
+  bluray: <Disc3 />,
+  dvd: <Disc3 />,
+  photobook: <BookImage />,
+  covers: <Printer />,
+  gif: <Sparkles />,
+  frame: <ImageIcon />,
+  frames: <Images />,
+  audio: <AudioLines />,
+  custom: <SlidersHorizontal />,
+};
+
+function destTitle(d: Dest): string {
+  return t(`export.dest.${d}.title`);
+}
+
+function destHint(d: Dest): string {
+  return t(`export.dest.${d}.hint`);
+}
+
+/** A list of big rows, one per place the film can go; a row that opens a group ends in an arrow. Real buttons in a real list. */
+function DestinationList({ menu, onPick, onBack }: { menu: Menu; onPick: (d: Dest) => void; onBack?: () => void }): React.JSX.Element {
   const { t } = useT();
-  const [tab, setTab] = useState<'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'>('mp4');
-  const tabs: { value: 'mp4' | 'bluray' | 'dvd' | 'photobook' | 'more'; label: string }[] = [
-    { value: 'mp4', label: t('export.dialog.tabMp4') },
-    { value: 'bluray', label: 'Blu-ray' },
-    { value: 'dvd', label: 'DVD' },
-    { value: 'photobook', label: t('photobook.tab') },
-    { value: 'more', label: t('common.more') },
-  ];
+  return (
+    <PanelShell
+      footer={
+        onBack ? (
+          <Button variant="ghost" className="mr-auto" onClick={onBack}>
+            {t('common.back')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <ul className="space-y-2" aria-label={destTitle(menu)} data-testid={`export-menu-${menu}`}>
+        {MENUS[menu].map((d) => (
+          <li key={d}>
+            <button type="button" onClick={() => onPick(d)} aria-labelledby={`export-dest-${d}-title`} aria-describedby={`export-dest-${d}`} data-testid={`export-dest-${d}`} className="flex min-h-16 w-full items-center gap-4 rounded-xl border border-border px-4 py-3 text-left transition-colors hover:bg-raised">
+              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-raised text-accent-text [&_svg]:size-5">
+                {ICONS[d]}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span id={`export-dest-${d}-title`} className="block text-sm font-medium">
+                  {destTitle(d)}
+                </span>
+                <span id={`export-dest-${d}`} className="block text-xs text-muted-foreground">
+                  {destHint(d)}
+                </span>
+              </span>
+              {isMenu(d) ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </PanelShell>
+  );
+}
+
+export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Kept for callers that still pass it: the covers now open on top of this dialog. */ onCovers?: (menuTemplate?: string) => void; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+  const { t } = useT();
+  const [dest, setDest] = useState<Dest>('home');
+  const [coversOpen, setCoversOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [header, setHeader] = useState<DialogHeader | null>(null);
-  // A panel with unsaved edits (the photobook preview) registers a guard that asks before the dialog closes or changes tab.
+  // A panel with unsaved edits (the photobook preview) registers a guard that asks before the dialog closes or changes screen.
   const guard = useRef<(() => boolean) | null>(null);
   const allowed = (): boolean => guard.current === null || guard.current();
   const close = (): void => {
@@ -768,30 +870,84 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
       onOpenChange(false);
     }
   };
+  const go = (next: Dest): void => {
+    if (!allowed()) {
+      return;
+    }
+    if (next === 'covers') {
+      setCoversOpen(true);
+      return;
+    }
+    setHeader(null);
+    setDest(next);
+  };
+  // Every opening starts at «¿Dónde la vas a ver?»; focus goes back to whatever opened the dialog when it closes.
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && typeof document !== 'undefined') {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  wasOpen.current = open;
+  useEffect(() => {
+    if (open) {
+      setDest('home');
+      setHeader(null);
+    }
+  }, [open]);
   const wide = header?.wide === true;
-  const inFlow = (header?.step ?? 1) > 1 || header?.hideTabs === true;
   useKeepAwake('export', busy);
   useEffect(() => {
     markBusy('export', busy ? t('export.dialog.busy') : null);
     return () => markBusy('export', null);
   }, [busy]);
+  const back = (): void => go(parentOf(dest));
+  const panel = (): React.ReactNode => {
+    if (!open) {
+      return null;
+    }
+    if (isMenu(dest)) {
+      return <DestinationList key={dest} menu={dest} onPick={go} onBack={dest === 'home' ? undefined : back} />;
+    }
+    switch (dest) {
+      case 'computer':
+        return <Mp4Panel key="computer" project={project} profiles={['hq', 'small']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+      case 'vertical':
+        return <Mp4Panel key="vertical" project={project} profiles={['mobile']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+      case 'youtube':
+        return <Mp4Panel key="youtube" project={project} profiles={['youtube']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+      case 'custom':
+        return <Mp4Panel key="custom" project={project} profiles={['custom']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+      case 'bluray':
+        return <DiscPanel key="bd" kind="bluray" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
+      case 'dvd':
+        return <DiscPanel key="dvd" kind="dvd" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
+      case 'photobook':
+        return <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} />;
+      case 'covers':
+        return null;
+      default:
+        return <ExtrasPanel key={dest} view={dest} project={project} onBack={back} onHome={() => go('home')} onClose={close} setBusy={setBusy} setHeader={setHeader} playhead={playhead} />;
+    }
+  };
   return (
     <Dialog open={open} onOpenChange={(o) => (busy || (!o && !allowed()) ? undefined : onOpenChange(o))}>
       <DialogContent
-        title={header?.title ?? t('export.dialog.title')}
-        description={busy || header ? header?.description : t('export.dialog.description')}
+        title={header?.title ?? destTitle(dest)}
+        description={busy ? undefined : header ? header.description : destHint(dest)}
         closable={!busy}
         onEscapeKeyDown={(e) => (document.activeElement?.getAttribute('role') === 'application' ? e.preventDefault() : undefined)}
+        onCloseAutoFocus={(e) => {
+          if (opener.current && document.contains(opener.current)) {
+            e.preventDefault();
+            opener.current.focus();
+          }
+        }}
         bodyClassName="flex min-h-0 flex-1 flex-col"
-        className={cn('flex flex-col transition-[width] duration-200 motion-reduce:transition-none', wide ? 'h-[min(820px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))]' : 'h-[min(640px,calc(100vh-48px))] w-[min(580px,calc(100vw-48px))]')}
+        className={cn('flex flex-col transition-[width] duration-200 motion-reduce:transition-none', wide ? 'h-[min(880px,calc(100vh-32px))] w-[min(1180px,calc(100vw-32px))]' : 'h-[min(880px,calc(100vh-48px))] w-[min(640px,calc(100vw-48px))]')}
       >
-        {!busy && !inFlow ? <Segmented label={t('export.dialog.formatLabel')} className="mb-6 w-full shrink-0 [&>button]:flex-1 [&>button]:px-2" value={tab} onChange={(next) => (allowed() ? setTab(next) : undefined)} options={tabs} /> : null}
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
-        {open && tab === 'mp4' ? <Mp4Panel key="mp4" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onBurn={() => setTab('bluray')} onUseCanvas={onUseCanvas} /> : null}
-        {open && tab === 'photobook' ? <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} /> : null}
-        {open && tab === 'bluray' ? <DiscPanel key="bd" kind="bluray" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
-        {open && tab === 'dvd' ? <DiscPanel key="dvd" kind="dvd" project={project} onClose={close} setBusy={setBusy} setHeader={setHeader} onCovers={onCovers} /> : null}
-        {open && tab === 'more' ? <ExtrasPanel key="more" project={project} onClose={close} setBusy={setBusy} playhead={playhead} /> : null}
+        {panel()}
+        <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={project} projectPath={projectPath ?? null} />
       </DialogContent>
     </Dialog>
   );
