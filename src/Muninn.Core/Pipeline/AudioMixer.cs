@@ -470,7 +470,8 @@ public static class AudioMixer
             return args;
         }
 
-        args.AddRange(new[] { "-filter_complex", string.Join(";", filters), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", outputPath });
+        // -rf64 auto: a 48 kHz stereo mix passes the 4 GiB limit of a plain WAV at 6 h 12 min.
+        args.AddRange(new[] { "-filter_complex", string.Join(";", filters), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-rf64", "auto", outputPath });
         return args;
     }
 

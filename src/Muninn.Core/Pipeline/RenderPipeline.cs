@@ -67,13 +67,19 @@ public sealed record RenderResult(string FilmId, string? VideoPath, double Rende
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 }
 
-/// <summary>Runs two jobs together; when one fails the other is cancelled and the first real error surfaces.</summary>
+/// <summary>Runs jobs together; when one fails the others are cancelled and the first real error surfaces.</summary>
 public static class LinkedTasks
 {
-    public static async Task RunTogetherAsync(Func<CancellationToken, Task> first, Func<CancellationToken, Task> second, CancellationToken cancellationToken)
+    public static Task RunTogetherAsync(Func<CancellationToken, Task> first, Func<CancellationToken, Task> second, CancellationToken cancellationToken)
+    {
+        return RunAllAsync(new[] { first, second }, cancellationToken);
+    }
+
+    /// <summary>Any number of jobs (a disc film's video and sound encodes): a failed one does not leave the others running for hours.</summary>
+    public static async Task RunAllAsync(IEnumerable<Func<CancellationToken, Task>> jobs, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var pending = new List<Task> { Task.Run(() => first(linked.Token), CancellationToken.None), Task.Run(() => second(linked.Token), CancellationToken.None) };
+        var pending = jobs.Select(job => Task.Run(() => job(linked.Token), CancellationToken.None)).ToList();
         Exception? firstError = null;
         while (pending.Count > 0)
         {

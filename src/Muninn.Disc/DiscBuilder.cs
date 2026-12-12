@@ -655,12 +655,20 @@ public sealed class DiscBuilder
             // The cap that makes the films fit the disc (null: the encoder's own limits).
             var bdMax = Math.Min(options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 25000, options.VideoCapKbps ?? int.MaxValue);
             var uhdMax = Math.Min(options.UhdMaxRateKbps, options.VideoCapKbps ?? int.MaxValue);
-            var videoTask = uhd
-                ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, uhdMax, ct)
-                : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, ct, bdMax, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 30000, Math.Min(DiscBudget.NormalKbps(options.Format), bdMax));
-            var audioTask = BluRayEncoding.EncodeAudioAsync(render.WorkAudioPath!, Path.Combine(dir, id + "_a1.ac3"), ct);
-            var originalTask = hasOriginal ? BluRayEncoding.EncodeAudioAsync(audioOriginal, Path.Combine(dir, id + "_a2.ac3"), ct) : Task.CompletedTask;
-            await Task.WhenAll(videoTask, audioTask, originalTask).ConfigureAwait(false);
+            // Linked: when one encode fails, the others (an x265 encode can run for hours) stop instead of running to the end first.
+            var encodes = new List<Func<CancellationToken, Task>>
+            {
+                token => uhd
+                    ? UhdEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X265Preset, options.UhdCrf, uhdMax, token)
+                    : BluRayEncoding.EncodeVideoAsync(render.WorkVideoPath!, Path.Combine(dir, id + videoExt), format, options.X264Preset, token, bdMax, options.Format == DiscFormat.Avchd ? AvchdBuilder.MaxRateKbps : 30000, Math.Min(DiscBudget.NormalKbps(options.Format), bdMax)),
+                token => BluRayEncoding.EncodeAudioAsync(render.WorkAudioPath!, Path.Combine(dir, id + "_a1.ac3"), token),
+            };
+            if (hasOriginal)
+            {
+                encodes.Add(token => BluRayEncoding.EncodeAudioAsync(audioOriginal, Path.Combine(dir, id + "_a2.ac3"), token));
+            }
+
+            await LinkedTasks.RunAllAsync(encodes, ct).ConfigureAwait(false);
 
             // Stills for the menus come from the finished film (the render's own MP4).
             await Still(Path.Combine(dir, "film.mp4"), StillTime(plan, plan.Duration * 0.35), 1920, 1080, Path.Combine(dir, "background.jpg"), ct).ConfigureAwait(false);
