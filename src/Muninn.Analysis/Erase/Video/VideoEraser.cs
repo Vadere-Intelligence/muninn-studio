@@ -217,6 +217,12 @@ public sealed class VideoEraser
                 continue;
             }
 
+            // A job of another window (another backend process) that is still running: never pulled from under it, however old its files.
+            if (OwnedByAnotherLiveProcess(ReadOwner(dir)))
+            {
+                continue;
+            }
+
             try
             {
                 var newest = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(f => File.GetLastWriteTimeUtc(f)).DefaultIfEmpty(Directory.GetLastWriteTimeUtc(dir)).Max();
@@ -235,7 +241,7 @@ public sealed class VideoEraser
         {
             try
             {
-                if (File.GetLastWriteTimeUtc(file) < limit)
+                if (File.GetLastWriteTimeUtc(file) < limit && !OwnedByAnotherLiveProcess(PartOwner(file)))
                 {
                     File.Delete(file);
                 }
@@ -247,9 +253,56 @@ public sealed class VideoEraser
         }
     }
 
+    private const string OwnerFile = "owner.pid";
+
+    /// <summary>The work folder of a job, created and marked with the id of this process (so another window's sweep leaves it alone).</summary>
     private static string Work(string cacheDir, string key)
     {
-        return System.IO.Path.Combine(cacheDir, "video-erase", "work-" + key);
+        var dir = System.IO.Path.Combine(cacheDir, "video-erase", "work-" + key);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(System.IO.Path.Combine(dir, OwnerFile), Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        return dir;
+    }
+
+    private static int? ReadOwner(string dir)
+    {
+        try
+        {
+            var file = System.IO.Path.Combine(dir, OwnerFile);
+            return File.Exists(file) && int.TryParse(File.ReadAllText(file).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) ? pid : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The process that writes a half-written file (<see cref="CacheFile.TempPath"/>: <c>name.pid.guid.part.ext</c>).</summary>
+    private static int? PartOwner(string file)
+    {
+        var name = System.IO.Path.GetFileName(file);
+        var at = name.LastIndexOf(".part", StringComparison.Ordinal);
+        var parts = at > 0 ? name[..at].Split('.') : Array.Empty<string>();
+        return parts.Length >= 3 && int.TryParse(parts[^2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) ? pid : null;
+    }
+
+    /// <summary>True when <paramref name="pid"/> is another process that is still running. This process's own jobs are guarded by the callers' gate.</summary>
+    internal static bool OwnedByAnotherLiveProcess(int? pid)
+    {
+        if (pid is not { } id || id == Environment.ProcessId || id <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return !process.HasExited;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>Extracts the working-size frames of the range as <c>frames/00000.jpg</c> and returns the folder.</summary>
