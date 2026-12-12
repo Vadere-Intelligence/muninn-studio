@@ -66,7 +66,8 @@ public static class PortraitPairs
     }
 
     /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> (consecutive, in film order) can share a scene.</summary>
-    public static bool Compatible(PairCandidate a, PairCandidate b, OutputSettings output)
+    /// <param name="unknownTimes">Two photos whose capture times are both unknown may share a scene (the director always knows a time, at worst the file's).</param>
+    public static bool Compatible(PairCandidate a, PairCandidate b, OutputSettings output, bool unknownTimes = true)
     {
         if (!a.Photo || !b.Photo || a.Pinned || b.Pinned || a.Chapter != b.Chapter)
         {
@@ -86,7 +87,7 @@ public static class PortraitPairs
                 return false;
             }
         }
-        else if (a.Taken is not null || b.Taken is not null)
+        else if (a.Taken is not null || b.Taken is not null || !unknownTimes)
         {
             return false;
         }
@@ -113,14 +114,14 @@ public static class PortraitPairs
     /// The photos that start a diptych: index <c>i</c> in the list means photos <c>i</c> and <c>i + 1</c> share a scene. Left to right, the first pair that is allowed is taken;
     /// after <see cref="MaxPairsInARow"/> pairs in a row the next portrait stays single, so the film breathes; an odd photo stays single.
     /// </summary>
-    public static List<int> Choose(IReadOnlyList<PairCandidate> items, OutputSettings output)
+    public static List<int> Choose(IReadOnlyList<PairCandidate> items, OutputSettings output, bool unknownTimes = true)
     {
         var starts = new List<int>();
         var run = 0;
         var i = 0;
         while (i < items.Count)
         {
-            if (i + 1 < items.Count && run < MaxPairsInARow && Compatible(items[i], items[i + 1], output))
+            if (i + 1 < items.Count && run < MaxPairsInARow && Compatible(items[i], items[i + 1], output, unknownTimes))
             {
                 starts.Add(i);
                 run++;
@@ -164,7 +165,9 @@ public static class PortraitPairs
     /// Pairs the scenes of film 0 that the rules allow (a film that is already made: lengths are kept, so a pair lasts as long as the two scenes did and every cut stays on its beat).
     /// Scenes that are already paired are left alone. Sets <see cref="Film.PairPortraits"/>.
     /// </summary>
-    public static Project PairAll(Project project, IReadOnlyDictionary<string, PhotoInsight>? insights)
+    /// <param name="takenOf">Capture time of a source (clocks corrected, the file's time when there is no other) for the scenes that do not carry one (a film made without analysis).
+    /// Two scenes whose times stay unknown are never paired: nothing says they were taken close together.</param>
+    public static Project PairAll(Project project, IReadOnlyDictionary<string, PhotoInsight>? insights, Func<string, DateTimeOffset?>? takenOf = null)
     {
         if (project.Films.Count == 0)
         {
@@ -174,8 +177,12 @@ public static class PortraitPairs
         var film = project.Films[0];
         var clips = film.Tracks.Visual;
         var starts = ClipStartsOf(film);
-        var candidates = clips.Select((c, i) => CandidateOf(film, c, starts[i], insights)).ToList();
-        var chosen = Enabled(project.Output, true) ? Choose(candidates, project.Output).ToHashSet() : new HashSet<int>();
+        var candidates = clips.Select((c, i) =>
+        {
+            var candidate = CandidateOf(film, c, starts[i], insights);
+            return candidate.Taken is null && takenOf is not null ? candidate with { Taken = takenOf(c.Source) } : candidate;
+        }).ToList();
+        var chosen = Enabled(project.Output, true) ? Choose(candidates, project.Output, unknownTimes: false).ToHashSet() : new HashSet<int>();
         var result = new List<Clip>();
         for (var i = 0; i < clips.Count; i++)
         {

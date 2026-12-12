@@ -371,11 +371,18 @@ public class PortraitPairsTests
         return Make(Portraits(12), pair: false);
     }
 
+    /// <summary>Capture times of the photos of <see cref="Portraits"/> (what the server reads from the files for a film made without analysis).</summary>
+    private static Func<string, DateTimeOffset?> TakenOf(int count = 12, int minutesApart = 2)
+    {
+        var times = Portraits(count, minutesApart).ToDictionary(m => m.Path, m => m.CapturedAt);
+        return source => times.GetValueOrDefault(source);
+    }
+
     [Fact]
     public void PairAllThenUnpairAllKeepsEveryPhotoAndTheLength()
     {
         var single = Singles();
-        var paired = PortraitPairs.PairAll(single, null);
+        var paired = PortraitPairs.PairAll(single, null, TakenOf());
         Assert.True(paired.Films[0].PairPortraits);
         Assert.Contains(paired.Films[0].Tracks.Visual, c => c.Pair is not null);
         Assert.Equal(TimelineResolver.TotalDuration(single.Films[0]), TimelineResolver.TotalDuration(paired.Films[0]), 2);
@@ -395,6 +402,25 @@ public class PortraitPairsTests
         var locked = film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select((c, i) => i < 2 ? c with { Locked = true } : c).ToList() } };
         var paired = PortraitPairs.PairAll(single with { Films = new List<Film> { locked } }, null);
         Assert.All(paired.Films[0].Tracks.Visual.Take(2), c => Assert.Null(c.Pair));
+    }
+
+    [Fact]
+    public void PairAllNeverPairsPhotosItKnowsNothingAboutOrThatAreFarApart()
+    {
+        // A film made without analysis has no capture times on its scenes: «both unknown» used to count as compatible, so photos a day apart were paired.
+        var media = Portraits(20, minutesApart: 24 * 60);
+        var generated = Make(media);
+        Assert.All(generated.Films[0].Tracks.Visual, c => Assert.Null(c.Pair));
+
+        var again = PortraitPairs.PairAll(PortraitPairs.UnpairAll(generated, null), null);
+        Assert.All(again.Films[0].Tracks.Visual, c => Assert.Null(c.Pair));
+
+        var withTimes = PortraitPairs.PairAll(PortraitPairs.UnpairAll(generated, null), null, TakenOf(20, 24 * 60));
+        Assert.All(withTimes.Films[0].Tracks.Visual, c => Assert.Null(c.Pair));
+
+        // close in time, the same rule as the director's
+        var close = PortraitPairs.PairAll(Singles(), null, TakenOf());
+        Assert.Contains(close.Films[0].Tracks.Visual, c => c.Pair is not null);
     }
 
     [Fact]
