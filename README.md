@@ -131,7 +131,7 @@ None of these are inside the installers. Muninn starts and makes films without a
 
 `MUNINN_MODELS` and `MUNINN_TOOLS` override them. The setup scripts under `tools/` use the same folders.
 
-**AI models.** Open **Settings, Extras** (or **Download AI models** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos, 3D photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
+**AI models.** Open **Preferences, Extras** (the gear at the top; or **Download the extras** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos, 3D photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
 
 The models Muninn exports itself (photo scoring and tags, the beat model, upscaling, face restoration, colourising and the art styles) are hosted as assets of the [`models-1` release](https://github.com/Vadere-Intelligence/muninn-studio/releases/tag/models-1) and download from the same panel; each file is checked against its SHA-256. Without them the app picks photos in date order, uses a fixed beat grid and hides those tools. To build them yourself instead you need a clone of the repository, `bash`, `curl` and [`uv`](https://docs.astral.sh/uv/) (Linux or macOS; on Windows, Git Bash is untested):
 
@@ -140,7 +140,7 @@ git clone <this repository> && cd <folder>
 tools/export-models/setup_models.sh ~/muninn-tools
 ```
 
-Then, in the app, choose that `models` folder (**Choose folder** on the first-run screen), or set `MUNINN_MODELS=~/muninn-tools/models` (or `MUNINN_TOOLS=~/muninn-tools`, from which Muninn reads `models/` and `geonames/`). An `export` only reaches apps started from that shell, not from the Dock, Finder or the Start menu.
+Then, in the app, choose that `models` folder (**I already have them in a folder…** on the first-run screen), or set `MUNINN_MODELS=~/muninn-tools/models` (or `MUNINN_TOOLS=~/muninn-tools`, from which Muninn reads `models/` and `geonames/`). An `export` only reaches apps started from that shell, not from the Dock, Finder or the Start menu.
 
 **Sound and voice** (Linux only): `tools/setup-audio.sh` (Piper voices, whisper.cpp, RNNoise) and `tools/setup-audio-library.sh` (about 120 CC0 and CC BY sounds and songs, with credits). On Windows the installer already carries Piper and whisper.cpp; the voice and speech models have no download route on Windows or macOS yet.
 
@@ -149,7 +149,7 @@ Then, in the app, choose that `models` folder (**Choose folder** on the first-ru
 | Pack | What for | Licence | Read this |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Removing objects from video | S-Lab License 1.0: **non-commercial use only** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| Stable Diffusion 1.5 inpainting (Settings, Extras; high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Stable Diffusion 1.5 inpainting (Preferences, Extras; high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 They are never bundled and never downloaded unless you ask for them. The interface marks the non-commercial ones. If you need commercial use, do not install them; the rest of Muninn does not depend on them.
 
@@ -198,7 +198,7 @@ Copyright (C) 2026 Pedro Manso. Muninn is free software under the **GNU General 
 
 The exception is the eight test scripts in `bluray/` that import OpenBDAuth: they are under the MIT licence ([bluray/LICENSE-MIT.txt](bluray/LICENSE-MIT.txt)), because OpenBDAuth's licence does not fit the GPL.
 
-Third-party components keep their own licences. They are listed, with their terms, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same notice is reachable in the app under Settings, About.
+Third-party components keep their own licences. They are listed, with their terms, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same notice is reachable in the app under Preferences, About.
 
 ## Credits
 
