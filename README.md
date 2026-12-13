@@ -18,7 +18,7 @@
 
 <p align="center"><sub>Photos by Wikimedia Commons contributors; the clip is licensed CC BY-SA 4.0. <a href="docs/media/CREDITS.md">Image credits</a>.</sub></p>
 
-Muninn takes a folder of photos and videos plus a few songs and builds a film: cuts on the beat, Ken Burns moves that aim at faces, transitions chosen to suit the pace, an opening slide with the place and date. You can then edit every scene, or export as it is: an MP4, or a Blu-ray, UHD Blu-ray, DVD or AVCHD disc with real menus. The analysis runs on your computer. Nothing is uploaded.
+Muninn takes a folder of photos and videos plus a few songs and builds a film: cuts on the beat, Ken Burns moves that aim at faces, transitions chosen to suit the pace, an opening slide with the place and date. You can then edit every scene, or export as it is: an MP4, a Blu-ray, UHD Blu-ray, DVD or AVCHD disc with real menus, or a photobook PDF ready to print. The analysis runs on your computer. Nothing is uploaded.
 
 It runs on Linux, Windows and macOS, and is released under the GPL-3.0-or-later.
 
@@ -31,12 +31,15 @@ The name comes from Odin's raven of memory.
 - One-click montage from a folder and some music: beat-synced cuts, tempo-aware transitions (over 120 from the `gl-transitions` collection plus Muninn's own 3D and cross-fade styles), a seed so you can re-roll the result and lock the scenes you like.
 - Photos that are blurred, badly exposed, screenshots or near-duplicates are left out, and Muninn says why for each one. «Why this photo?» works for the ones it kept.
 - Ken Burns moves that keep faces in frame; panoramas, 360° photos, RAW files and HEIC are handled.
+- Optionally, cuts that follow the song's structure: longer shots in the quiet parts, quicker ones in the choruses, the best photos where the song peaks.
+- 3D photos: the camera moves a little and the foreground moves against the background, per scene or picked automatically.
 - Two portrait photos taken together share one scene, side by side, in a widescreen film (the framing keeps the faces in each half); you can split, join and swap them.
 - Motion photos (Samsung, Google Pixel, iPhone Live Photos): each scene can stay a photo, play its short clip, or play the clip and then hold on the photo; the film has a default for all of them.
 - Storyboard and multitrack timeline, live preview that matches the export, undo and redo, saved projects in readable JSON.
 - Text layer with 24 templates, lower thirds, credits, an offline animated travel map, subtitles from speech.
 - Four audio tracks (music, original sound, voice, effects) with ducking, a voice-over recorder, offline voices, noise reduction and EBU R128 loudness.
-- Canvas formats 16:9, 9:16, 1:1, 4:5, 4:3 and 21:9; exports up to 8K and HDR10; HEVC, YouTube and GIF profiles.
+- Canvas formats 16:9, 9:16, 1:1, 4:5, 4:3 and 21:9; exports up to 8K and HDR10; HEVC, YouTube and GIF profiles; one-click exports for WhatsApp, Telegram and a TV's USB port.
+- A print-ready photobook or booklet (PDF) made from the film: the chapters become pages, and no face is cut by a crop.
 
 **Discs**
 
@@ -128,7 +131,7 @@ None of these are inside the installers. Muninn starts and makes films without a
 
 `MUNINN_MODELS` and `MUNINN_TOOLS` override them. The setup scripts under `tools/` use the same folders.
 
-**AI models.** Open **Settings, AI models** (or **Download AI models** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
+**AI models.** Open **Preferences, Extras** (the gear at the top; or **Download the extras** on the first-run screen) to download them inside the app: face detection and recognition, speech detection, search by words, AI slow motion, object removal in photos, 3D photos and photo descriptions for title suggestions. Each file is checked against its SHA-256, an interrupted download resumes, and the files go to the app's models folder. Licences: MIT and Apache-2.0, except the optional high-quality object removal (Stable Diffusion 1.5, CreativeML OpenRAIL-M, 2.1 GB), which is a separate download with its licence named. The full list: [`tools/export-models/MODELS.md`](tools/export-models/MODELS.md).
 
 The models Muninn exports itself (photo scoring and tags, the beat model, upscaling, face restoration, colourising and the art styles) are hosted as assets of the [`models-1` release](https://github.com/Vadere-Intelligence/muninn-studio/releases/tag/models-1) and download from the same panel; each file is checked against its SHA-256. Without them the app picks photos in date order, uses a fixed beat grid and hides those tools. To build them yourself instead you need a clone of the repository, `bash`, `curl` and [`uv`](https://docs.astral.sh/uv/) (Linux or macOS; on Windows, Git Bash is untested):
 
@@ -137,7 +140,7 @@ git clone <this repository> && cd <folder>
 tools/export-models/setup_models.sh ~/muninn-tools
 ```
 
-Then, in the app, choose that `models` folder (**Choose folder** on the first-run screen), or set `MUNINN_MODELS=~/muninn-tools/models` (or `MUNINN_TOOLS=~/muninn-tools`, from which Muninn reads `models/` and `geonames/`). An `export` only reaches apps started from that shell, not from the Dock, Finder or the Start menu.
+Then, in the app, choose that `models` folder (**I already have them in a folder…** on the first-run screen), or set `MUNINN_MODELS=~/muninn-tools/models` (or `MUNINN_TOOLS=~/muninn-tools`, from which Muninn reads `models/` and `geonames/`). An `export` only reaches apps started from that shell, not from the Dock, Finder or the Start menu.
 
 **Sound and voice** (Linux only): `tools/setup-audio.sh` (Piper voices, whisper.cpp, RNNoise) and `tools/setup-audio-library.sh` (about 120 CC0 and CC BY sounds and songs, with credits). On Windows the installer already carries Piper and whisper.cpp; the voice and speech models have no download route on Windows or macOS yet.
 
@@ -146,7 +149,7 @@ Then, in the app, choose that `models` folder (**Choose folder** on the first-ru
 | Pack | What for | Licence | Read this |
 |---|---|---|---|
 | ProPainter (`tools/video-erase/setup.sh`) | Removing objects from video | S-Lab License 1.0: **non-commercial use only** | [`docs/VIDEO_ERASE.md`](docs/VIDEO_ERASE.md) |
-| Stable Diffusion 1.5 inpainting (Settings, AI models; high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
+| Stable Diffusion 1.5 inpainting (Preferences, Extras; high-quality mode of object removal in photos) | Object removal in photos | CreativeML OpenRAIL-M: commercial use allowed, with use restrictions | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 They are never bundled and never downloaded unless you ask for them. The interface marks the non-commercial ones. If you need commercial use, do not install them; the rest of Muninn does not depend on them.
 
@@ -195,7 +198,7 @@ Copyright (C) 2026 Pedro Manso. Muninn is free software under the **GNU General 
 
 The exception is the eight test scripts in `bluray/` that import OpenBDAuth: they are under the MIT licence ([bluray/LICENSE-MIT.txt](bluray/LICENSE-MIT.txt)), because OpenBDAuth's licence does not fit the GPL.
 
-Third-party components keep their own licences. They are listed, with their terms, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same notice is reachable in the app under Settings, About.
+Third-party components keep their own licences. They are listed, with their terms, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The same notice is reachable in the app under Preferences, About.
 
 ## Credits
 
