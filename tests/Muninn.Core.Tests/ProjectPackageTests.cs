@@ -78,6 +78,28 @@ public sealed class ProjectPackageTests : IDisposable
     }
 
     [Fact]
+    public void TheRetouchStackOfAPhotoComesBackAsItWas()
+    {
+        // the stack of lot C (clip.retouches, pair.retouches) is opaque JSON: the package carries it untouched
+        const string stack = "{\"steps\":[{\"id\":\"s1\",\"kind\":\"look\",\"label\":\"Filtro\",\"params\":{\"preset\":\"warm\",\"intensity\":0.7},\"at\":1765756800000},{\"id\":\"s2\",\"kind\":\"look\",\"label\":\"Luz\",\"params\":{\"exposure\":0.3},\"at\":1765756860000}],\"position\":1}";
+        var retouches = System.Text.Json.JsonDocument.Parse(stack).RootElement.Clone();
+        var project = ProjectWithFiles();
+        var film = project.Films[0];
+        var clips = film.Tracks.Visual.ToList();
+        var index = clips.FindIndex(c => c.Kind == ClipKind.Photo);
+        clips[index] = clips[index] with { Retouches = retouches };
+        project = project with { Films = [film with { Tracks = film.Tracks with { Visual = clips } }] };
+
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var opened = ProjectPackage.Open(path, _cache);
+        var back = opened.Project.Films[0].Tracks.Visual[index].Retouches;
+        Assert.NotNull(back);
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(JsonNode.Parse(stack), JsonNode.Parse(back!.Value.GetRawText())));
+        Assert.Equal(ProjectJson.Serialize(project), ProjectJson.Serialize(opened.Project));
+    }
+
+    [Fact]
     public void TheProjectJsonInsideIsTheSameAsAMuninnJsonFile()
     {
         var project = ProjectWithFiles();
