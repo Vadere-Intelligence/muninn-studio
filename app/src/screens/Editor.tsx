@@ -30,6 +30,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
+import { droppedPaths, sortDrop } from '@/lib/drop';
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
@@ -1051,8 +1052,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
   const pickAndAdd = useCallback(async () => addFiles(await window.muninn.pickPhotos()), [addFiles]);
 
-  const addSongs = useCallback(async () => {
-    const files = await window.muninn.pickSongs();
+  /** Puts songs at the end of the music track (chosen with the dialog or dropped on the window). */
+  const addSongFiles = useCallback(async (files: string[]) => {
     if (files.length === 0) {
       return;
     }
@@ -1065,6 +1066,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       toast.error(t('editor.toast.addMusicFailed'), { description: friendlyError(e) });
     }
   }, [project, session]);
+  const addSongs = useCallback(async () => addSongFiles(await window.muninn.pickSongs()), [addSongFiles]);
 
   /** The right-click menu of a scene (it has been selected by then). */
   const sceneAction = useCallback(
@@ -1451,17 +1453,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     e.preventDefault();
     dragDepth.current = 0;
     setDropping(false);
-    const paths = [...e.dataTransfer.files].map((f) => window.muninn.pathForFile(f));
+    const { paths, mimes } = droppedPaths(e.dataTransfer.files, (f) => window.muninn.pathForFile(f));
     if (paths.length === 0) {
       return;
     }
-    const info = await window.muninn.classify(paths);
-    const media = info.filter((i) => i.kind === 'photo' || i.kind === 'video').map((i) => i.path);
-    if (media.length === 0) {
-      toast(t('editor.toast.dropOnly'), { description: info.some((i) => i.kind === 'folder') ? t('editor.toast.dropFolder') : t('editor.toast.dropMusic') });
+    const dropped = sortDrop(await window.muninn.classify(paths), mimes);
+    if (dropped.media.length === 0 && dropped.audio.length === 0) {
+      toast(t('editor.toast.dropOnly'), { description: dropped.folder ? t('editor.toast.dropFolder') : t('editor.toast.dropUnknown') });
       return;
     }
-    await addFiles(media);
+    // Songs go to the music track, as «Mis canciones» does; photos and videos to the film.
+    await addSongFiles(dropped.audio);
+    await addFiles(dropped.media);
   };
 
   const live = useMemo(

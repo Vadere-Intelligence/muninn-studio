@@ -167,5 +167,11 @@
   "start.import.cancel": "Stop importing",
   "start.drop.looseTitle_one": "Muninn makes a film from a folder, not from a loose file",
   "start.drop.looseTitle_other": "Muninn makes a film from a folder, not from {count} loose files",
-  "start.drop.looseHint": "Drop the folder that holds them, or choose it with the button."
+  "start.drop.looseHint": "Drop the folder that holds them, or choose it with the button.",
+  "start.drop.notSongsTitle_one": "That isn’t a song: only music goes in this panel",
+  "start.drop.notSongsTitle_other": "Those aren’t songs: only music goes in this panel",
+  "start.drop.notSongsHint": "Photos and videos come from a folder: drop it on the left, or choose it with the button.",
+  "start.drop.unknownTitle_one": "Muninn can’t use this file",
+  "start.drop.unknownTitle_other": "Muninn can’t use these {count} files",
+  "start.drop.unknownHint": "Drop songs (MP3, FLAC, WAV, OGG, M4A, AAC, Opus or WMA) or the folder with your photos and videos."
 }
