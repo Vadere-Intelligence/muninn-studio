@@ -26,7 +26,8 @@ public static class ProjectEditor
         var film = project.Films.FirstOrDefault() ?? throw new ArgumentException("The project has no film.");
         if (film.Tracks.Visual.Count == 0)
         {
-            throw new ArgumentException("The film has no clips.");
+            // a film made by hand starts empty and may be emptied again; an automatic film always keeps at least one scene
+            return film.Manual ? project : throw new ArgumentException("The film has no clips.");
         }
 
         var restyled = style is not null && !string.Equals(style, project.Style, StringComparison.OrdinalIgnoreCase);
@@ -48,13 +49,16 @@ public static class ProjectEditor
             var transition = clip.Transition;
             if (transition is null || !catalog.Contains(transition.Name))
             {
-                transition = new Transition { Name = Director.PickTransition(catalog, profile, rng, previous), Duration = DefaultTransition(profile) };
+                // by hand, a new scene joins with a plain fade: the person chooses the effects, not the style
+                transition = film.Manual
+                    ? new Transition { Name = BlankProject.Transition, Duration = film.Timing.TransitionSeconds.Seconds ?? BlankProject.TransitionSeconds }
+                    : new Transition { Name = Director.PickTransition(catalog, profile, rng, previous), Duration = DefaultTransition(profile) };
             }
             else if (reroll && !transition.Locked)
             {
                 transition = transition with { Name = Director.PickTransition(catalog, profile, rng, previous), Params = new() };
             }
-            else if (transition.Name == previous && !transition.Locked)
+            else if (transition.Name == previous && !transition.Locked && !film.Manual)
             {
                 // Two neighbours that ended up with the same effect after a move: re-pick this one.
                 transition = transition with { Name = Director.PickTransition(catalog, profile, rng, previous), Params = new() };
@@ -158,7 +162,8 @@ public static class ProjectEditor
 
     /// <summary>A clip for a photo or video the user adds by hand: same fit and framing rules as the director, a default transition and a note saying it was added by hand.</summary>
     /// <param name="insight">Face / saliency analysis of the photo: when given, the Ken Burns aims at it like the director's photos do.</param>
-    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed, PhotoInsight? insight = null, string? theme = null)
+    /// <param name="manual">The film is made by hand (<see cref="Film.Manual"/>): the scene joins the next one with a plain fade, not with a transition of the style.</param>
+    public static Clip CreateClip(MediaItem media, string id, string styleName, OutputSettings output, long seed, PhotoInsight? insight = null, string? theme = null, bool manual = false)
     {
         var style = FilmThemes.Tune(StyleProfile.Get(styleName), theme);
         var rng = new Prng(seed);
@@ -186,7 +191,9 @@ public static class ProjectEditor
             Fit = fit,
             KenBurns = kenBurns,
             Panorama = panorama == PanoramaModes.Off ? null : panorama,
-            Transition = new Transition { Name = Director.PickTransition(TransitionCatalog.Default, style, rng, null), Duration = DefaultTransition(style) },
+            Transition = manual
+                ? new Transition { Name = BlankProject.Transition, Duration = BlankProject.TransitionSeconds }
+                : new Transition { Name = Director.PickTransition(TransitionCatalog.Default, style, rng, null), Duration = DefaultTransition(style) },
             HasAudio = isVideo && media.HasAudio,
             Volume = isVideo && media.HasAudio ? 1.0 : 0.0,
             Hdr = media.Hdr,

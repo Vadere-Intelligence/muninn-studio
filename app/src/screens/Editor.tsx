@@ -977,7 +977,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const remove = useCallback(
     (ids: string[]) => {
-      if (ids.length >= film.tracks.visual.length) {
+      if (ids.length >= film.tracks.visual.length && !film.manual) {
         toast(t('editor.toast.needScene'));
         return;
       }

@@ -20,7 +20,7 @@ import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
-import type { EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
+import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
 import { Editor } from '@/screens/Editor';
 import { Import } from '@/screens/Import';
@@ -141,6 +141,25 @@ export function App(): React.JSX.Element {
     },
   }), []);
 
+  /** «Empezar desde cero»: an empty film (or the folder's photos in date order) that the person puts together in the editor. */
+  const blankJob = useCallback((request: BlankProjectRequest): Job => ({
+    id: crypto.randomUUID(),
+    title: t('misc.app.creatingFilm'),
+    mosaicFolder: request.mediaFolder,
+    run: (onProgress) => {
+      let current: { cancel: () => void } = { cancel: () => undefined };
+      const promise = (async (): Promise<Loaded> => {
+        const created = rpc<ProjectReply>('project.blank', request, onProgress);
+        current = created;
+        const reply = (await created.promise) as ProjectReply & { skipped?: Loaded['skipped'] };
+        const prep = preparePreview(reply.project, onProgress);
+        current = prep;
+        return { project: reply.project, preview: await prep.promise, path: null, request: null, skipped: reply.skipped };
+      })();
+      return { promise, cancel: () => current.cancel() };
+    },
+  }), []);
+
   const openJob = useCallback((path: string): Job => ({
     id: crypto.randomUUID(),
     path,
@@ -184,6 +203,14 @@ export function App(): React.JSX.Element {
       }
     });
   }, [createJob, leaveEditor]);
+
+  const startBlank = useCallback((request: BlankProjectRequest) => {
+    void leaveEditor().then((ok) => {
+      if (ok) {
+        setScreen({ name: 'loading', job: blankJob(request), back: null, fromName: '' });
+      }
+    });
+  }, [blankJob, leaveEditor]);
 
   const editorPath = useRef<string | null>(null);
   const editorLoaded = useRef<Loaded | null>(null);
@@ -270,6 +297,7 @@ export function App(): React.JSX.Element {
             toggleTheme={toggle}
             recent={recent}
             onCreate={startCreate}
+            onCreateBlank={startBlank}
             onOpen={open}
             onForgetRecent={(p) => void window.muninn.recent.remove(p).then(refreshRecent)}
           />
