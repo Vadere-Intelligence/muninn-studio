@@ -6,6 +6,7 @@ import type { SoundsRequest } from '@/components/audio/AudioPanel';
 import { type Transport } from '@/components/audio/shared';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
+import { LibraryDownload } from '@/components/audio/LibraryDownload';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Tip } from '@/components/ui/tooltip';
@@ -76,7 +77,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       alive = false;
       clearTimeout(timer);
     };
-  }, [query, kind, category]);
+  }, [query, kind, category, tools?.library.installed]);
 
   useEffect(
     () => () => {
@@ -158,6 +159,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
         <p className="font-medium">{t('audio.sounds.notInstalled')}</p>
         <p className="text-xs text-muted-foreground">{t('audio.sounds.notInstalledHint')}</p>
+        <LibraryDownload />
       </div>
     );
   }

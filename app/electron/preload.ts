@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { CloseReply, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
+import type { CloseReply, LibraryDownloadProgress, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
   call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
@@ -37,6 +37,16 @@ const api: MuninnApi = {
   pickOutputFolder: () => ipcRenderer.invoke('dialog:out-folder'),
   pickFile: (kind) => ipcRenderer.invoke('dialog:file', kind),
   pickModelsFolder: () => ipcRenderer.invoke('dialog:models-folder'),
+  library: {
+    state: () => ipcRenderer.invoke('library:state'),
+    download: () => ipcRenderer.invoke('library:download'),
+    cancel: () => ipcRenderer.send('library:cancel'),
+    onProgress: (listener) => {
+      const handler = (_event: unknown, payload: LibraryDownloadProgress): void => listener(payload);
+      ipcRenderer.on('library:progress', handler);
+      return () => ipcRenderer.removeListener('library:progress', handler);
+    },
+  },
   models: {
     states: () => ipcRenderer.invoke('models:states'),
     download: (ids) => ipcRenderer.invoke('models:download', ids),
