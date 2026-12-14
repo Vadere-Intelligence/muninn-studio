@@ -19,6 +19,9 @@ public sealed record PairSpec
 
     public Look? Look { get; init; }
 
+    /// <inheritdoc cref="Clip.Retouches"/>
+    public System.Text.Json.JsonElement? Retouches { get; init; }
+
     public FitMode Fit { get; init; } = FitMode.Cover;
 
     public FaceBlurSpec? FaceBlur { get; init; }
@@ -92,6 +95,7 @@ public static class PairLayout
             Fit = pair.Fit,
             KenBurns = pair.KenBurns,
             Look = pair.Look,
+            Retouches = pair.Retouches,
             FaceBlur = pair.FaceBlur,
             Reframe = pair.Reframe,
             Place = pair.Place,
@@ -119,6 +123,7 @@ public static class PairLayout
             SourceHeight = clip.SourceHeight,
             KenBurns = clip.KenBurns,
             Look = clip.Look,
+            Retouches = clip.Retouches,
             Fit = clip.Fit,
             FaceBlur = clip.FaceBlur,
             Reframe = clip.Reframe,
@@ -141,6 +146,7 @@ public static class PairLayout
             SourceHeight = photo.SourceHeight,
             KenBurns = photo.KenBurns,
             Look = photo.Look,
+            Retouches = photo.Retouches,
             Fit = photo.Fit,
             FaceBlur = photo.FaceBlur,
             Reframe = photo.Reframe,
