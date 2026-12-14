@@ -1830,7 +1830,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && (photoZoom.grabbing ? 'cursor-grabbing' : photoZoom.view.scale > 1 || photoZoom.spaceHeld ? 'cursor-grab' : ''))}
             >
               <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
-                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
+                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas
                   key={`${version}-${glEpoch}`}
                   ref={canvasRef}
