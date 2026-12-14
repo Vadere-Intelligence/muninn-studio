@@ -90,7 +90,7 @@ export class OutputGuard {
         return typeof t === 'string' && t.length > 0 ? tm('main.guard.notThere', { path: t }) : tm('main.guard.noPlace');
       }
     }
-    if (method === 'project.save' && typeof p.path === 'string' && !p.path.toLowerCase().endsWith('.json')) {
+    if (method === 'project.save' && typeof p.path === 'string' && !/\.(json|muninn)$/i.test(p.path)) {
       return tm('main.guard.projectOnly');
     }
     return null;

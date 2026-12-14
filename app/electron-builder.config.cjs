@@ -29,6 +29,8 @@ module.exports = {
     // Binaries of each OS (ffmpeg, ffprobe, tsMuxeR...), found by the server through MUNINN_BIN. app/bin/<os>-<arch>/ is filled by the port of each system.
     { from: 'bin/${os}-${arch}', to: 'bin/${os}-${arch}', filter: ['**/*'] },
   ],
+  // Double-clicking a project opens it in Muninn (Windows registry, macOS Info.plist, the MimeType of the Linux .desktop entry).
+  fileAssociations: [{ ext: 'muninn', name: 'Muninn project', description: 'Muninn project', role: 'Editor', mimeType: 'application/x-muninn-project' }],
   linux: { artifactName: 'Muninn-${version}-x86_64.AppImage', target: [{ target: 'AppImage', arch: ['x64'] }], category: 'AudioVideo',
     // Lower-case program name on Linux only (the convention there); Windows and macOS use the product name (Muninn.exe, Muninn.app).
     executableName: 'muninn',

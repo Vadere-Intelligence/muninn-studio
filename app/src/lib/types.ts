@@ -489,6 +489,12 @@ export interface ProjectReply {
   relinked?: number;
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** A `.muninn` project: the undo history it was saved with (see `projectFile.ts`), or null. */
+  history?: unknown;
+  /** A `.muninn` project: files that had moved and were found again. */
+  relocated?: number;
+  /** A `.muninn` copy with its photos: the folder they were unpacked to. */
+  mediaFolder?: string | null;
 }
 
 /** Reply of project.update / project.retime, which the editor calls with `includePlan: false`: the plan comes from preview.prepare. */
@@ -594,4 +600,6 @@ export interface Loaded {
   /** Set when the project was rebuilt from the last saved copy: a calm one-time notice for the editor. */
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** The undo history saved in a `.muninn` (restored by the editor's session). */
+  history?: unknown;
 }

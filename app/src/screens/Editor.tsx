@@ -30,6 +30,7 @@ import { useZoomPan } from '@/components/photo/useZoomPan';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ProjectFileButton } from '@/components/project/ProjectFileButton';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
@@ -76,6 +77,8 @@ interface Props {
   onExportOpenChange: (open: boolean) => void;
   /** Closes the film and opens it again (the way out when the preview cannot come back); null while it has never been saved. */
   onReopen?: (() => void) | null;
+  /** Opens another project file (a `.muninn` dropped on the editor); this one is saved first. */
+  onOpenProject?: ((path: string) => void) | null;
 }
 
 declare global {
@@ -239,7 +242,7 @@ function HeaderButton({ label, ariaLabel, tip, shortcut, icon, narrow, tight = f
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null }: Props): React.JSX.Element {
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null, onOpenProject = null }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
   // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
@@ -1670,6 +1673,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       await addFolder(dropped.folder);
       return;
     }
+    if (dropped.project && dropped.media.length === 0 && dropped.audio.length === 0 && onOpenProject) {
+      // a project file dropped on the editor opens it, as on the start screen
+      onOpenProject(dropped.project);
+      return;
+    }
     if (dropped.media.length === 0 && dropped.audio.length === 0) {
       toast(t('editor.toast.dropOnly'), { description: dropped.folder ? t('editor.toast.dropFolder') : t('editor.toast.dropUnknown') });
       return;
@@ -1755,6 +1763,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
+          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} saveCopy={session.saveCopy} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
