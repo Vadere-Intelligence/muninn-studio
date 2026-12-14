@@ -43,8 +43,21 @@ public static class ProjectStore
 
     public static Project Load(string path)
     {
+        if (ProjectPackage.OpensAsPackage(path))
+        {
+            return ProjectPackage.Read(path);
+        }
+
         var full = Path.GetFullPath(path);
-        var text = File.ReadAllText(full);
+        return FromText(File.ReadAllText(full), Path.GetDirectoryName(full)!);
+    }
+
+    /// <summary>
+    /// A project from its JSON text (a <c>.muninn.json</c> file, or the one inside a <c>.muninn</c> package): a newer version is refused before anything else
+    /// is read, relative paths are resolved against <paramref name="projectDir"/> and absurd values brought into range.
+    /// </summary>
+    public static Project FromText(string text, string projectDir)
+    {
         if (VersionOf(text) is { } version && version > Project.CurrentVersion)
         {
             // checked before reading the rest: a newer project may have fields or kinds this version does not know
@@ -53,7 +66,7 @@ public static class ProjectStore
             throw newer;
         }
 
-        var project = Parse(text, Path.GetDirectoryName(full)!);
+        var project = Parse(text, projectDir);
         if (project.Version != Project.CurrentVersion)
         {
             throw new InvalidDataException($"Unsupported project version {project.Version} (expected {Project.CurrentVersion}).");
@@ -88,6 +101,12 @@ public static class ProjectStore
     /// </summary>
     public static LoadedProject LoadWithRecovery(string path)
     {
+        if (ProjectPackage.OpensAsPackage(path))
+        {
+            var package = ProjectPackage.Open(path, Muninn.Core.Platforms.PlatformPaths.CacheRoot());
+            return new LoadedProject(package.Project, package.RecoveredFrom);
+        }
+
         try
         {
             return new LoadedProject(Load(path), null);
@@ -117,6 +136,12 @@ public static class ProjectStore
 
     public static void Save(Project project, string path)
     {
+        if (ProjectPackage.IsPackage(path))
+        {
+            ProjectPackage.Save(project, path, new PackageSaveOptions());
+            return;
+        }
+
         var full = Path.GetFullPath(path);
         var dir = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(dir);
@@ -229,6 +254,12 @@ public static class ProjectStore
         return paths.Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>Passes every file path in <paramref name="node"/> (a project, or any JSON holding projects) through <paramref name="map"/>, in place.</summary>
+    public static void RewritePaths(JsonNode? node, Func<string, string> map)
+    {
+        Rewrite(node, map);
+    }
+
     private static void Rewrite(JsonNode? node, Func<string, string> map)
     {
         switch (node)
@@ -261,7 +292,7 @@ public static class ProjectStore
         }
     }
 
-    private static void KeepBackup(string full)
+    internal static void KeepBackup(string full)
     {
         if (!File.Exists(full))
         {
