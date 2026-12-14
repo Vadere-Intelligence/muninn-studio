@@ -71,5 +71,12 @@
   "main.menu.window": "Window",
   "main.menu.minimise": "Minimise",
   "main.menu.zoom": "Zoom",
-  "main.menu.front": "Bring All to Front"
+  "main.menu.front": "Bring All to Front",
+  "main.launcher.question": "Add Muninn to the applications menu?",
+  "main.launcher.detail": "It then shows, with its icon, in the desktop’s menu and search. You can change this at any time in Muninn preferences.",
+  "main.launcher.add": "Add",
+  "main.launcher.no": "No, thanks",
+  "main.launcher.failed": "Muninn couldn’t be added to the applications menu.",
+  "main.launcher.genericName": "Film maker",
+  "main.launcher.comment": "Photos, videos and music turned into a film"
 }

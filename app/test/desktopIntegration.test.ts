@@ -1,0 +1,112 @@
+// The AppImage launcher (.desktop + icon under ~/.local/share): its content, where it goes and when Muninn writes it.
+import { describe, expect, it } from 'vitest';
+import { desktopEntry, desktopPaths, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
+
+const APP = '/home/pedro/Applications/Muninn-1.1.0-x86_64.AppImage';
+
+function memFs(files: Record<string, string | Uint8Array> = {}): LauncherFs & { files: Record<string, string | Uint8Array> } {
+  return {
+    files,
+    readText: (f) => (typeof files[f] === 'string' ? (files[f] as string) : null),
+    write: (f, d) => {
+      files[f] = d;
+    },
+    remove: (f) => {
+      delete files[f];
+    },
+  };
+}
+
+describe('desktopPaths', () => {
+  it('puts the launcher and the icon under ~/.local/share by default', () => {
+    expect(desktopPaths({}, '/home/pedro')).toEqual({
+      desktopFile: '/home/pedro/.local/share/applications/muninn.desktop',
+      iconFile: '/home/pedro/.local/share/icons/hicolor/512x512/apps/muninn.png',
+    });
+  });
+
+  it('respects XDG_DATA_HOME, and ignores a relative one as the spec says', () => {
+    expect(desktopPaths({ XDG_DATA_HOME: '/data/me' }, '/home/pedro').desktopFile).toBe('/data/me/applications/muninn.desktop');
+    expect(desktopPaths({ XDG_DATA_HOME: 'rel' }, '/home/pedro').desktopFile).toBe('/home/pedro/.local/share/applications/muninn.desktop');
+  });
+});
+
+describe('desktopEntry', () => {
+  it('opens the AppImage with the icon and window class of the app', () => {
+    const e = desktopEntry(APP);
+    expect(e.startsWith('[Desktop Entry]\n')).toBe(true);
+    expect(e).toContain(`Exec="${APP}" %U`);
+    expect(e).toContain('Icon=muninn\n');
+    expect(e).toContain('StartupWMClass=muninn\n');
+    expect(e).toContain('Categories=AudioVideo;\n');
+    expect(e).toContain('Comment[es]=Fotos, vídeos y música hechos película');
+    expect(e).toContain('Type=Application\n');
+  });
+
+  it('quotes paths with spaces and the reserved characters', () => {
+    expect(execArg('/home/a b/M.AppImage')).toBe('"/home/a b/M.AppImage"');
+    // `$` is escaped inside the quotes (\$) and the backslash doubled for the string value (\\$).
+    expect(execArg('/home/$x/M')).toBe('"/home/\\\\$x/M"');
+    expect(execArg('/a"b')).toBe('"/a\\\\"b"');
+  });
+
+  it('records the AppImage it opens, even with odd characters', () => {
+    for (const p of [APP, '/home/a b/$weird\\name.AppImage']) {
+      expect(launcherTarget(desktopEntry(p))).toBe(p);
+    }
+    expect(launcherTarget('[Desktop Entry]\nName=Other\n')).toBeNull();
+  });
+});
+
+describe('launcherState and startAction', () => {
+  it('tells our launcher (current or moved) from a missing or foreign one', () => {
+    expect(launcherState(null, APP)).toBe('missing');
+    expect(launcherState(desktopEntry(APP), APP)).toBe('current');
+    expect(launcherState(desktopEntry('/tmp/old.AppImage'), APP)).toBe('moved');
+    expect(launcherState('[Desktop Entry]\nExec=/usr/bin/muninn\n', APP)).toBe('foreign');
+  });
+
+  it('asks once, then follows the answer; a moved AppImage is updated without asking', () => {
+    expect(startAction(undefined, 'missing')).toBe('ask');
+    expect(startAction('yes', 'missing')).toBe('write');
+    expect(startAction('yes', 'moved')).toBe('write');
+    expect(startAction('yes', 'current')).toBe('nothing');
+    expect(startAction(undefined, 'moved')).toBe('write');
+    expect(startAction(undefined, 'current')).toBe('nothing');
+    expect(startAction('no', 'missing')).toBe('nothing');
+    expect(startAction('no', 'moved')).toBe('nothing');
+  });
+
+  it('never touches a launcher it did not write', () => {
+    expect(startAction(undefined, 'foreign')).toBe('nothing');
+    expect(startAction('yes', 'foreign')).toBe('nothing');
+  });
+});
+
+describe('writeLauncher and removeLauncher', () => {
+  const paths = desktopPaths({}, '/home/pedro');
+
+  it('writes both files and removes them again', () => {
+    const fs = memFs();
+    writeLauncher(fs, paths, APP, new Uint8Array([1, 2, 3]));
+    expect(fs.files[paths.desktopFile]).toBe(desktopEntry(APP));
+    expect(fs.files[paths.iconFile]).toEqual(new Uint8Array([1, 2, 3]));
+    expect(removeLauncher(fs, paths)).toBe(true);
+    expect(Object.keys(fs.files)).toHaveLength(0);
+  });
+
+  it('leaves someone else’s launcher alone', () => {
+    const fs = memFs({ [paths.desktopFile]: '[Desktop Entry]\nName=Mine\n' });
+    expect(removeLauncher(fs, paths)).toBe(false);
+    expect(fs.files[paths.desktopFile]).toBeDefined();
+  });
+});
+
+describe('runningAppImage', () => {
+  it('is the APPIMAGE path on Linux only', () => {
+    expect(runningAppImage('linux', { APPIMAGE: APP })).toBe(APP);
+    expect(runningAppImage('linux', {})).toBeNull();
+    expect(runningAppImage('linux', { APPIMAGE: 'rel.AppImage' })).toBeNull();
+    expect(runningAppImage('win32', { APPIMAGE: APP })).toBeNull();
+  });
+});

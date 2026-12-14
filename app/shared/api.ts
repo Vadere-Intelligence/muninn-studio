@@ -212,6 +212,14 @@ export interface LanguageInfo {
   system: 'en' | 'es';
 }
 
+/** Linux AppImage: the launcher in the applications menu (Settings, General). */
+export interface DesktopIntegrationStatus {
+  /** Only an AppImage needs it (the other installers add Muninn to the menu themselves). */
+  available: boolean;
+  /** The launcher of this AppImage is in ~/.local/share/applications. */
+  installed: boolean;
+}
+
 export interface AppInfo {
   language: LanguageInfo;
   version: string;
@@ -275,6 +283,11 @@ export interface MuninnApi {
    * It does not ask about unsaved work: save first. Meant for when the graphics stopped working and only a new process brings them back.
    */
   restart(): Promise<void>;
+  /** Linux AppImage launcher: its state, and adding or removing it (the choice is kept). */
+  launcher: {
+    status(): Promise<DesktopIntegrationStatus>;
+    set(on: boolean): Promise<DesktopIntegrationStatus>;
+  };
   /** Saves the language (`auto`, `en`, `es`), tells the engine and returns what is in use now. */
   setLanguage(pref: 'auto' | 'en' | 'es'): Promise<LanguageInfo>;
   /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */

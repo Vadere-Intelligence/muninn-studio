@@ -71,5 +71,12 @@
   "main.menu.window": "Ventana",
   "main.menu.minimise": "Minimizar",
   "main.menu.zoom": "Zoom",
-  "main.menu.front": "Traer todo al frente"
+  "main.menu.front": "Traer todo al frente",
+  "main.launcher.question": "¿Añadir Muninn al menú de aplicaciones?",
+  "main.launcher.detail": "Así aparece, con su icono, en el menú y en el buscador del escritorio. Puedes cambiarlo cuando quieras en Preferencias de Muninn.",
+  "main.launcher.add": "Añadir",
+  "main.launcher.no": "No, gracias",
+  "main.launcher.failed": "No se ha podido añadir Muninn al menú de aplicaciones.",
+  "main.launcher.genericName": "Creador de películas",
+  "main.launcher.comment": "Fotos, vídeos y música hechos película"
 }
