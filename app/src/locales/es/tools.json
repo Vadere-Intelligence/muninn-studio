@@ -329,7 +329,7 @@
   "tools.videoErase.label": "Objeto {n} · {from} a {to}",
   "tools.videoErase.preparing": "Preparando",
   "tools.videoErase.licenceBody": "Lo que ningún otro fotograma deja ver lo rellena ProPainter o MiniMax-Remover, paquetes opcionales que se instalan aparte y solo pueden usarse sin ánimo de lucro.",
-  "tools.videoErase.noPack": "Sin el paquete opcional el fondo se recompone con otros fotogramas del vídeo. Funciona mejor con la cámara quieta; para huecos que ningún fotograma deja ver puedes instalar el paquete con tools/video-erase/setup.sh (se explica en Ajustes, en la comprobación del sistema; uso no comercial).",
+  "tools.videoErase.noPack": "Sin el paquete opcional el fondo se recompone con otros fotogramas del vídeo. Funciona mejor con la cámara quieta. El paquete que rellena los huecos que ningún fotograma deja ver (uso no comercial) todavía no se puede descargar desde Muninn.",
   "tools.videoErase.noGpu": "No se ha encontrado una tarjeta gráfica compatible: funcionará, pero muy despacio.",
   "tools.videoErase.removeErase": "Quitar el borrado {n}",
   "tools.videoErase.stale": "Has cambiado el tramo de la escena y el borrado ya no la cubre entera. Ejecuta el borrado otra vez para cubrirla.",

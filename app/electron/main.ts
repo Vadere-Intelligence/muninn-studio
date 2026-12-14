@@ -4,9 +4,11 @@ import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renam
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
 import { ModelDownloadManager, packStates } from './modelDownloader';
+import { LibraryDownloadManager } from './libraryInstaller';
+import { LIBRARY_PACKAGE, libraryDownloadable } from '../shared/library';
 import { registerModelRemoval } from './modelRemoval';
 import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
@@ -647,6 +649,9 @@ function registerIpc(): void {
     modelsManager.cancel();
   });
   registerModelRemoval(ipcMain, { getDir: () => modelsDirectory(), busy: () => modelsManager.current() !== null });
+  ipcMain.handle('library:state', (): LibraryDownloadState => ({ downloadable: libraryDownloadable(LIBRARY_PACKAGE), size: LIBRARY_PACKAGE.size, running: libraryManager.current() }));
+  ipcMain.handle('library:download', (): Promise<LibraryDownloadResult> => libraryManager.start());
+  ipcMain.on('library:cancel', () => libraryManager.cancel());
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
   });
@@ -654,6 +659,19 @@ function registerIpc(): void {
 
 /** The AI-model download (one at a time); it remembers what is running for a page that opens meanwhile. */
 const modelsManager = new ModelDownloadManager({ getDir: () => modelsDirectory(), send: (channel, payload) => mainWindow?.webContents.send(channel, payload) });
+
+/** The sound library download (one at a time). */
+const libraryManager = new LibraryDownloadManager({ getDir: () => libraryDirectory(), send: (channel, payload) => mainWindow?.webContents.send(channel, payload) });
+
+/** The sound library folder the engine reads (`<tools>/library`), asked of the engine like the models folder. */
+async function libraryDirectory(): Promise<string> {
+  const reply = (await rpc?.call('audio.tools', {})) as { library?: { folder?: unknown } } | undefined;
+  const dir = reply?.library?.folder;
+  if (typeof dir !== 'string' || dir.length === 0 || !path.isAbsolute(dir)) {
+    throw new Error('the engine did not say where the sound library goes');
+  }
+  return dir;
+}
 
 /** The models folder the engine reads: asked of the engine so the downloader and the analysis always agree. */
 async function modelsDirectory(): Promise<string> {
@@ -982,6 +1000,7 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   modelsManager.cancel();
+  libraryManager.cancel();
   rpc?.stop();
   app.quit();
 });
