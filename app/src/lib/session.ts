@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
+import { recordRetouches } from './retouchHistory';
 import { errorCode } from './errors';
 import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
@@ -515,7 +516,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         }
         next = { ...present };
       }
-      change(next, step);
+      // every change of a photo's look becomes a step of its «Historial de retoques»
+      change(recordRetouches(present, next), step);
     }),
     [change],
   );
@@ -545,10 +547,10 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       const present = historyRef.current.present;
       if (base && present !== base) {
         // The user went on editing while the server worked: keep both, and let the server fit the result.
-        change(merge3(base, present, project), { kind: 'update' });
+        change(recordRetouches(present, merge3(base, present, project)), { kind: 'update' });
         return;
       }
-      change(project, { kind: 'none' });
+      change(recordRetouches(present, project), { kind: 'none' });
     }),
     [change],
   );

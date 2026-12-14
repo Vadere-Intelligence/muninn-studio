@@ -319,7 +319,7 @@ export class Player {
   }
 
   /** Editor helpers of the manual editing: red overlay over one local mask (by id) and the before / after divider (0..1 of the width, null = off). */
-  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+  setDevelopView(view: Parameters<FrameRenderer['setDevelopView']>[0]): void {
     this.renderer.setDevelopView(view);
     this.forced = true;
   }
