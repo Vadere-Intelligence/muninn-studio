@@ -616,7 +616,6 @@ public sealed partial class AppMethods
     private async Task<object?> StartRender(RpcContext ctx)
     {
         var p = ctx.Get<RenderParams>();
-        RequireScenes(p.Project);
         SharePlan? share = null;
         if (p.Preset is not null)
         {
@@ -710,6 +709,8 @@ public sealed partial class AppMethods
                 ctx.Notify("log", new { requestId = ctx.Id, line = warning });
             }
 
+            // checked after the settings, so a wrong format or size is still reported as such
+            RequireScenes(p.Project);
             CheckWritable(p.Out);
             FreeIdleModels();
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;
