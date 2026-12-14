@@ -5,7 +5,7 @@ import { journey } from '../lib/app';
  * «Empezar desde cero» (point 1 of the 1.0.1 feedback): a film made by hand. The start screen keeps «Crear película» as it was and adds the new button; the
  * editor opens with an empty film and says how to fill it; «Exportar» with nothing in it says so; a folder goes in from the empty state.
  */
-const j = journey({ name: '44-from-scratch' });
+const j = journey({ name: '45-from-scratch' });
 
 test.describe('start from scratch', () => {
   test('an empty film opens the editor with instructions and nothing to export', async ({}, info) => {
