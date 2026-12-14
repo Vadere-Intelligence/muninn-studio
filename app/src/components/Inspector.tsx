@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ClipboardCopy, CopyCheck, Film as FilmIcon, Lightbulb, Music2, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ClipboardCopy, CopyCheck, Film as FilmIcon, Lightbulb, Maximize2, Music2, Shuffle, Trash2, Type, Volume2, VolumeX, X } from 'lucide-react';
 import { PRESET_BY_ID } from 'muninn-renderer';
 import { Collapsible } from 'radix-ui';
 import * as React from 'react';
@@ -37,6 +37,8 @@ import { VideoTools } from '@/components/inspector/VideoTools';
 import type { Selection } from '@/components/Storyboard';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Tip } from '@/components/ui/tooltip';
+import { canEditPhoto } from '@/lib/photoEditor';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
@@ -85,6 +87,10 @@ interface Props {
   /** What the overlay panels need from the editor (playhead, live preview). */
   overlay: Omit<OverlayPanelProps, 'session' | 'id' | 'onSelect' | 'onClose'> & { onCollageCreated: (clipId: string) => void };
   live: LiveLook;
+  /** «Editor grande» of a photo scene: opens the big photo editor on it. */
+  onOpenPhotoEditor?: (clipId: string) => void;
+  /** The inspector is the side panel of the big photo editor: wider, the retouch history in a «Historial» tab of its own, and «Cerrar» closes the editor. */
+  photoMode?: boolean;
 }
 
 /** A video must be longer than this for «Mejores momentos» to be offered (a few seconds are not worth searching). */
@@ -98,7 +104,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
@@ -291,7 +297,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     <>
       {pairHalf(false)}
       <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="aspect" />
-      <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} />
+      {photoMode ? null : <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} />}
     </>
   );
 
@@ -304,20 +310,32 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     </>
   );
 
+  const bigEditor =
+    !photoMode && onOpenPhotoEditor && canEditPhoto(first) ? (
+      <Tip label={t('editor.photo.openTip')}>
+        <Button variant="secondary" className="h-8 shrink-0 gap-1.5 px-2.5 text-xs" onClick={() => onOpenPhotoEditor(first.id)} data-testid="photo-editor-open">
+          <Maximize2 /> {t('editor.photo.openShort')}
+        </Button>
+      </Tip>
+    ) : null;
+
   return (
     <TabbedShell
       title={isVideo ? t('inspector.clip.video') : t('inspector.clip.photo')}
       subtitle={t('inspector.clip.sceneOf', { index: index + 1, total: clips.length })}
       onClose={onClose}
+      action={bigEditor}
+      wide={!!photoMode}
       tab={tab}
       onTab={setTab}
       tabs={[
         { id: 'basic', label: t('inspector.clip.tabBasic'), content: basic },
         { id: 'look', label: t('inspector.clip.tabLook'), content: aspect },
         { id: 'more', label: t('inspector.clip.tabMore'), content: more },
+        ...(photoMode && !isVideo ? [{ id: 'history', label: t('editor.photo.history'), content: <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} /> }] : []),
       ]}
       footer={
-        <>
+        photoMode ? undefined : <>
           <Button variant="secondary" className="h-14 min-w-0 flex-1 flex-col gap-1 px-1 text-xs" onClick={() => onAddText(first.id)}>
             <Type /> {t('inspector.clip.addText')}
           </Button>
@@ -844,7 +862,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
   );
 }
 
-export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, projectName, previousVersion, text, overlay, live }: Props): React.JSX.Element | null {
+export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, projectName, previousVersion, text, overlay, live, onOpenPhotoEditor, photoMode }: Props): React.JSX.Element | null {
   if (settingsOpen) {
     return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} projectName={projectName} previousVersion={previousVersion} live={live} />;
   }
@@ -858,7 +876,7 @@ export function Inspector({ session, selection, settingsOpen, autoKenBurns, onCl
     return <OverlayPanel session={session} id={selection.id} onSelect={(id) => onSelect({ type: 'overlay', id })} onClose={onClose} {...overlay} />;
   }
   if (selection?.type === 'clips') {
-    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} />;
+    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} onOpenPhotoEditor={onOpenPhotoEditor} photoMode={photoMode} />;
   }
   if (selection?.type === 'transition') {
     return <TransitionPanel session={session} clipId={selection.clipId} onClose={onClose} />;

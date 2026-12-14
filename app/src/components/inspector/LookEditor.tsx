@@ -27,6 +27,7 @@ import { developState } from '@/lib/develop';
 import { baseName } from '@/lib/format';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
 import { LookPreviewer } from '@/lib/lookPreview';
+import { useSplitView } from '@/lib/splitView';
 import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { dataLabel } from '@/lib/dataLabels';
@@ -273,7 +274,9 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const toggleFold = (k: string) => (o: boolean) => setFold((prev) => ({ ...prev, [k]: o }));
   const [marking, setMarking] = useState(false);
   const [allFilters, setAllFilters] = useState(false);
-  const [split, setSplit] = useState<number | null>(null);
+  // the divider is shared with the handle drawn over the picture (preview and big editor), so both move the same line
+  const [split, setSplit] = useSplitView();
+  const ownsSplit = part === 'aspect' || part === 'all';
   const viewRef = useRef<{ maskOverlay?: string | null; split?: number | null }>({});
   const setView = useCallback(
     (patch: { maskOverlay?: string | null; split?: number | null }) => {
@@ -284,14 +287,19 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   );
   const setOverlay = useCallback((id: string | null) => setView({ maskOverlay: id }), [setView]);
   useEffect(() => {
-    setView({ split });
-  }, [split, setView]);
+    if (ownsSplit) {
+      setView({ split });
+    }
+  }, [split, setView, ownsSplit]);
   useEffect(
     () => () => {
       viewRef.current = {};
       onView?.({});
+      if (ownsSplit) {
+        setSplit(null);
+      }
     },
-    [onView],
+    [onView, ownsSplit, setSplit],
   );
   // Hold the backslash key to see the photo as it was (the same as holding "Antes").
   useEffect(() => {
