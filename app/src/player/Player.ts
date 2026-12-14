@@ -502,6 +502,11 @@ export class Player {
   };
 
   private async draw(frame: number): Promise<void> {
+    if (this.plan.clips.length === 0) {
+      // a film made by hand with no scenes yet: nothing to draw (the editor shows how to add them over the preview)
+      this.lastFrame = frame;
+      return;
+    }
     this.rendering = true;
     try {
       await this.renderer.renderFrame(describeFrame(this.plan, frame), this.media);

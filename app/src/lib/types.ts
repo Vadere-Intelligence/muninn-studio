@@ -428,6 +428,8 @@ export interface Film {
   depth3dAuto?: boolean | null;
   /** «Seguir la estructura de la canción»: the cuts follow the sections of the music (shorter shots in the loud parts, cuts on the section changes). Absent = off. */
   followSongStructure?: boolean;
+  /** «Empezar desde cero»: a film the person makes by hand. It may have no scenes, and new scenes join with a plain fade. Absent = an automatic film. */
+  manual?: boolean;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
   /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */
@@ -558,6 +560,15 @@ export interface NewProjectRequest {
   fillMusic?: boolean;
   /** Library id of each chosen song that comes from Muninn's music (app only): a song put back by `fillMusic` keeps its credit. */
   libraryIds?: Record<string, string>;
+}
+
+/** «Empezar desde cero» (`project.blank`): an empty film, or the photos of a folder in date order, made by hand. */
+export interface BlankProjectRequest {
+  /** Its photos and videos go in by capture date, with no automatic editing; null = an empty film. */
+  mediaFolder: string | null;
+  /** Songs for the music track, in this order; nothing is fitted to them. */
+  songs: string[];
+  name?: string;
 }
 
 export interface Progress {

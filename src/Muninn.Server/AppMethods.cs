@@ -160,6 +160,7 @@ public sealed partial class AppMethods
         rpc.Register("render.estimate", RenderEstimate);
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
+        RegisterBlank(rpc);
         RegisterLooks(rpc);
         RegisterErase(rpc);
         RegisterDepth3d(rpc);
@@ -615,6 +616,7 @@ public sealed partial class AppMethods
     private async Task<object?> StartRender(RpcContext ctx)
     {
         var p = ctx.Get<RenderParams>();
+        RequireScenes(p.Project);
         SharePlan? share = null;
         if (p.Preset is not null)
         {
