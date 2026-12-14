@@ -89,6 +89,7 @@ export const RPC_METHODS = [
   'erase.select',
   'erase.preview',
   'erase.variants',
+  'erase.people',
   'retouch.info',
   'retouch.faces',
   'retouch.preview',

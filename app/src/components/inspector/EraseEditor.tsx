@@ -13,7 +13,7 @@ import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { ModelOffer } from '@/components/ModelOffer';
 import { useModelsRevision } from '@/lib/modelFeatures';
-import { PeopleLayer, usePeople } from './ErasePeople';
+import { PeopleLayer, usePeople } from './ErasePeopleLayer';
 import { PEOPLE_GROW, personAt, personFromBox, togglePerson, type PersonPrompt } from './erasePeople';
 
 /** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
