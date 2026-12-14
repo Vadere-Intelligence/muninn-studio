@@ -470,6 +470,10 @@ export class FrameRenderer {
   private looksOn = true;
   private maskOverlayId: string | null = null;
   private splitAt = 0;
+  /** «Historial de retoques»: the before / after of one step of one scene (the divider shows `before` on its left and `after` on its right). */
+  private stepCompare: { clip: string; before: Look | null; after: Look | null } | null = null;
+  /** Scratch target of the «before» half of a step's comparison (made the first time it is needed). */
+  private stepTarget: Target | null = null;
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
   private readonly backdropTextures = new Map<string, WebGLTexture>();
@@ -529,9 +533,10 @@ export class FrameRenderer {
   }
 
   /** Editor view helpers (not part of the film): red overlay over one local mask (by id) and the before / after divider (0 = off, else 0..1 of the width). */
-  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+  setDevelopView(view: { maskOverlay?: string | null; split?: number | null; step?: { clip: string; before: Look | null; after: Look | null } | null }): void {
     this.maskOverlayId = view.maskOverlay ?? null;
     this.splitAt = view.split && view.split > 0 ? Math.min(1, view.split) : 0;
+    this.stepCompare = view.step ?? null;
   }
 
   /** Live preview: false draws every photo without any look (hold to compare with the original). */
@@ -681,6 +686,11 @@ export class FrameRenderer {
       await this.drawPairScene(clip, localFrame, target, media);
       return;
     }
+    const step = this.stepCompare;
+    if (step && this.splitAt > 0 && !region && target.width === this.width && target.height === this.height && sceneIdOf(clip.id) === step.clip) {
+      await this.drawStepCompare(clip, localFrame, target, media, step);
+      return;
+    }
     const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const frameW = region?.w ?? this.width;
@@ -744,6 +754,43 @@ export class FrameRenderer {
     if (clip.miniMap && !region) {
       await this.drawMiniMap(clip, localFrame, target);
     }
+  }
+
+  /**
+   * Before / after of one retouch step: the scene is drawn twice, with the look before the step (into a scratch target) and with the look after it,
+   * and the left of the divider is copied from the first. A thin white line marks the divider, as the plain before / after does.
+   */
+  private async drawStepCompare(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider, step: { clip: string; before: Look | null; after: Look | null }): Promise<void> {
+    const gl = this.gl;
+    const split = this.splitAt;
+    const overrides = this.lookOverrides;
+    this.stepTarget ??= this.target(this.width, this.height);
+    const scratch = this.stepTarget;
+    this.stepCompare = null;
+    this.splitAt = 0;
+    try {
+      this.lookOverrides = { ...(overrides ?? {}), clips: { ...(overrides?.clips ?? {}), [step.clip]: step.before } };
+      await this.drawLayer(clip, localFrame, scratch, media);
+      this.lookOverrides = { ...(overrides ?? {}), clips: { ...(overrides?.clips ?? {}), [step.clip]: step.after } };
+      await this.drawLayer(clip, localFrame, target, media);
+    } finally {
+      this.lookOverrides = overrides;
+      this.stepCompare = step;
+      this.splitAt = split;
+    }
+    const x = Math.round(split * this.width);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scratch.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
+    if (x > 0) {
+      gl.blitFramebuffer(0, 0, x, this.height, 0, 0, x, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.max(0, x - 1), 0, 2, this.height);
+    gl.clearColor(1, 1, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+    this.bindTarget(target);
   }
 
   /**

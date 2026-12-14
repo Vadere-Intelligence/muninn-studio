@@ -293,5 +293,6 @@
   "editor.why.paired": "It shares its scene with the next portrait photo, taken a few minutes later, so the two fill the screen together.",
   "editor.why.pairedSecond": "It shares its scene with the previous portrait photo, so the two fill the screen together.",
   "editor.why.joined": "You joined it with the next portrait photo.",
-  "editor.storyboard.scenePair": "Scene {n}, {seconds} seconds, two photos"
+  "editor.storyboard.scenePair": "Scene {n}, {seconds} seconds, two photos",
+  "editor.preview.updating": "Updating the preview…"
 }

@@ -476,6 +476,13 @@ public sealed record Clip
     /// <summary>Colour, filter, frame, crop... of this clip (added to the film's look).</summary>
     public Look? Look { get; init; }
 
+    /// <summary>
+    /// «Historial de retoques»: the steps that made <see cref="Look"/>, in order, and how many are applied (written and read by the app, see
+    /// <c>app/src/lib/retouchHistory.ts</c>). The engine never reads it: it is kept as it came so that the history survives every round trip through the
+    /// server. Null in projects made before it (the app then starts the history from the look).
+    /// </summary>
+    public JsonElement? Retouches { get; init; }
+
     /// <summary>Transition into the next clip. Null on the last clip.</summary>
     public Transition? Transition { get; init; }
 

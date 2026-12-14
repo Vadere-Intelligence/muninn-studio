@@ -35,6 +35,7 @@ import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWi
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
+import { PreviewFreeze } from '@/lib/previewFreeze';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
@@ -307,6 +308,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     writePref('muninn.ripple', on ? 'on' : 'off');
   }, []);
   const lastGlow = useRef(0);
+  // The last good frame stays over the preview while a new one is built after an edit (no black flash; see previewFreeze.ts).
+  const freezeRef = useRef<HTMLCanvasElement>(null);
+  const freeze = useRef(new PreviewFreeze());
+  const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
   const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
   const pairedBefore = useRef(new Map<string, boolean>());
@@ -381,9 +386,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     let player: Player;
+    let isPlaying = false;
     try {
       player = new Player(canvas, plan, audioRef.current, {
         onContextLost: () => {
+          freeze.current.reset();
+          setFrozen(false);
           const now = performance.now();
           const twice = lostAt.current > 0 && now - lostAt.current < 15000;
           lostAt.current = now;
@@ -406,6 +414,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             lastTick.current = now;
             setTime(t);
           }
+          isPlaying = p;
           setPlaying((prev) => (prev === p ? prev : p));
           if (p) {
             setHasPlayed(true);
@@ -417,6 +426,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           if (glow && (now - lastGlow.current > 220 || frame === 0)) {
             lastGlow.current = now;
             glow.getContext('2d')?.drawImage(canvas, 0, 0, glow.width, glow.height);
+          }
+          // a new preview's first frame takes the kept one away; then this frame is kept for the next edit
+          if (freeze.current.drawn()) {
+            setFrozen(false);
+          }
+          const still = freezeRef.current;
+          if (still && freeze.current.shouldCapture(now, isPlaying)) {
+            if (still.width !== canvas.width || still.height !== canvas.height) {
+              still.width = canvas.width;
+              still.height = canvas.height;
+            }
+            still.getContext('2d')?.drawImage(canvas, 0, 0);
+            freeze.current.markCaptured(now);
           }
         },
       });
@@ -451,6 +473,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       window.__muninn = hooks;
     }
     return () => {
+      // the next preview starts empty: the last frame stays on screen until it draws
+      if (freeze.current.replace(performance.now())) {
+        setFrozen(true);
+      }
       player.dispose();
       playerRef.current = null;
       if (hooks && window.__muninn === hooks) {
@@ -458,6 +484,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
     };
   }, [plan, version, glEpoch]);
+
+  // A new preview that never draws does not keep the old frame on screen for ever.
+  useEffect(() => {
+    if (!frozen) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (freeze.current.expired(performance.now())) {
+        freeze.current.reset();
+        setFrozen(false);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [frozen]);
 
   // While a camera path is edited the photo is shown whole; pressing play shows the path itself.
   useEffect(() => {
@@ -1471,7 +1511,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     () => ({
       set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
-      view: (v: { maskOverlay?: string | null; split?: number | null }) => playerRef.current?.setDevelopView(v),
+      view: (v: Parameters<Player['setDevelopView']>[0]) => playerRef.current?.setDevelopView(v),
     }),
     [],
   );
@@ -1639,6 +1679,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               <div className="group relative" style={{ width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas key={`${version}-${glEpoch}`} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label={t('editor.preview.label')} className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                <canvas
+                  ref={freezeRef}
+                  aria-hidden="true"
+                  data-testid="preview-freeze"
+                  className={cn('pointer-events-none absolute inset-0 size-full', !frozen && 'invisible', view === 'normal' ? 'rounded-2xl' : 'rounded-none')}
+                />
+                {frozen && session.photosProcessing === 0 ? (
+                  <span role="status" data-testid="preview-updating" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
+                    <Loader2 className="size-3 animate-spin" /> {t('editor.preview.updating')}
+                  </span>
+                ) : null}
                 {view === 'normal' ? (
                   <Tip label={t('editor.preview.fullscreen')} shortcut="F">
                     <button type="button" onClick={toggleFull} aria-label={t('editor.preview.fullscreen')} className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">

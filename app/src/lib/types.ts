@@ -1,4 +1,5 @@
 import type { CollageSpec, Look, MapSpec, MapTransport, MiniMapCorner, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
+import type { RetouchHistory } from './retouchHistory';
 
 export type { CollageSpec, Look, MapSpec, OverlayItem, TextItem };
 
@@ -165,6 +166,8 @@ export interface PairSpec {
   sourceHeight: number;
   kenBurns?: KenBurns | null;
   look?: Look | null;
+  /** «Historial de retoques» of this photo (see retouchHistory.ts). */
+  retouches?: RetouchHistory | null;
   fit: 'cover' | 'contain-blur';
   faceBlur?: FaceBlurSpec | null;
   reframe?: { keys: { t: number; x: number; y: number }[]; source: string } | null;
@@ -184,6 +187,8 @@ export interface Clip {
   fit: 'cover' | 'contain-blur';
   kenBurns?: KenBurns | null;
   look?: Look | null;
+  /** «Historial de retoques»: the steps that made `look`, in order (see retouchHistory.ts). Absent in projects made before it. */
+  retouches?: RetouchHistory | null;
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;

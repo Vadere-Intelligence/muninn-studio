@@ -19,8 +19,8 @@ import { useModelsRevision } from '@/lib/modelFeatures';
 export interface LiveLook {
   set: (overrides: { film?: Look | null; clips?: Record<string, Look | null> } | null) => void;
   compare: (on: boolean) => void;
-  /** Editor-only view helpers: mask overlay (mask id) and before / after divider (0..1, null off). */
-  view?: (v: { maskOverlay?: string | null; split?: number | null }) => void;
+  /** Editor-only view helpers: mask overlay (mask id), before / after divider (0..1, null off) and, with it, the before / after of one retouch step. */
+  view?: (v: { maskOverlay?: string | null; split?: number | null; step?: { clip: string; before: Look | null; after: Look | null } | null }) => void;
 }
 
 interface UpscaleInfo {
