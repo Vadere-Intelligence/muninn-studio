@@ -23,6 +23,7 @@
   "server.erase.highModelMissing": "The high-quality model is missing on this computer. You can find it in Settings, in the system check.",
   "server.erase.modelMissing": "The model for removing objects is missing on this computer.",
   "server.erase.selectModelMissing": "The model for picking objects with one click is missing on this computer. You can still mark them by hand with the brush.",
+  "server.erase.peopleModelMissing": "The model that finds the people in the photo (Florence-2) is missing. It can be downloaded from the app.",
   "server.export.noEncoder": "This computer can’t save as {format}: an ffmpeg encoder is missing.",
   "server.faces.areaOutside": "The area isn’t inside the picture.",
   "server.faces.photosVideos": "Faces can only be searched for in photos and videos.",

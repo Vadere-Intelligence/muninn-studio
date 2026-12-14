@@ -16,7 +16,8 @@ namespace Muninn.Server;
 /// <param name="Points">Clicks on (or off) the object, 0..1 of the upright picture.</param>
 /// <param name="Box">Optional box around the object (0..1).</param>
 /// <param name="Strokes">Brush strokes applied after the selection, in order.</param>
-public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null);
+/// <param name="People">Whole people to add ("Personas" tool): the prompts <c>erase.people</c> returned for them.</param>
+public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null, List<PersonPrompt>? People = null);
 
 /// <param name="Removals">The removals to apply (the clip's active ones plus the one being tried).</param>
 public sealed record ErasePreviewParams(string Source, List<EraseOp> Removals);
@@ -37,6 +38,7 @@ public sealed partial class AppMethods
         rpc.Register("erase.select", EraseSelect);
         rpc.Register("erase.preview", ErasePreview);
         rpc.Register("erase.variants", EraseVariants);
+        rpc.Register("erase.people", ErasePeople);
     }
 
     /// <summary><c>{ fill, select, device }</c>: whether the model that fills (LaMa) and the one that selects (SAM 2) are installed.</summary>
@@ -47,6 +49,7 @@ public sealed partial class AppMethods
             fill = LamaInpainter.ModelInstalled,
             high = LamaInpainter.ModelInstalled && SdInpainter.ModelsInstalled,
             select = Sam2Segmenter.ModelsInstalled,
+            people = Sam2Segmenter.ModelsInstalled && PeopleAvailable,
             files = new[] { LamaInpainter.ModelFile, Sam2Segmenter.EncoderFile, Sam2Segmenter.DecoderFile }.Concat(SdInpainter.Files.Where(f => f.StartsWith(SdInpainter.Folder, StringComparison.Ordinal))).ToArray(),
         });
     }
@@ -63,7 +66,7 @@ public sealed partial class AppMethods
             throw MissingFileError(p.Source);
         }
 
-        var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
+        var usesModel = p.Points is { Count: > 0 } || p.Box is not null || p.People is { Count: > 0 };
         if (usesModel && !Sam2Segmenter.ModelsInstalled)
         {
             throw RpcException.Say(-32000, "server.erase.selectModelMissing");
@@ -75,7 +78,7 @@ public sealed partial class AppMethods
             {
                 if (usesModel)
                 {
-                    return Segmenter.Select(p.Source, p.Points, p.Box, p.Strokes);
+                    return Segmenter.Select(p.Source, p.Points, p.Box, p.Strokes, p.People);
                 }
 
                 // Only the brush: the grid is the picture's own, at most 1024 px on the long side.

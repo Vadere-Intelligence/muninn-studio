@@ -82,6 +82,98 @@ public sealed class FlorenceCaptioner : IDisposable
 
     private string Describe(RgbImage image, bool detailed)
     {
+        return _tokenizer.Decode(Generate(image, Prompt(detailed), MaxTokens, noRepeat: true));
+    }
+
+    /// <summary>Prompt of the Florence-2 object detection task (<c>&lt;OD&gt;</c>).</summary>
+    public const string DetectPrompt = "Locate the objects with category name in the image.";
+
+    /// <summary>Longest answer of the detection task: about six tokens per object.</summary>
+    public const int MaxDetectTokens = 400;
+
+    /// <summary>
+    /// The objects Florence-2 finds in the photo (its <c>&lt;OD&gt;</c> task): label and box in 0..1 of the photo. Slow on the processor (a few seconds);
+    /// on an out-of-memory error on the graphics card the model moves to the processor like <see cref="Caption"/>.
+    /// </summary>
+    public IReadOnlyList<DetectedObject> Detect(RgbImage image)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                return ParseDetections(Generate(image, DetectPrompt, MaxDetectTokens, noRepeat: false), _tokenizer.Decode);
+            }
+            catch (OnnxRuntimeException) when (!_onCpu)
+            {
+                _onCpu = true;
+                Dispose();
+                (_vision, _embed, _encoder, _decoder) = Open(new OnnxRuntimeFactory(ComputeMode.Cpu));
+                return ParseDetections(Generate(image, DetectPrompt, MaxDetectTokens, noRepeat: false), _tokenizer.Decode);
+            }
+        }
+    }
+
+    /// <summary>Id of <c>&lt;loc_0&gt;</c>; the thousand location tokens follow it (added tokens of the Florence-2 tokenizer, not in vocab.json).</summary>
+    public const int FirstLocation = 50269;
+
+    public const int Locations = 1000;
+
+    /// <summary>
+    /// Reads the answer of the detection task: label text followed by four location tokens (x0, y0, x1, y1 in thousandths of the photo), again and
+    /// again. Text tokens between boxes form the next label; a label followed by fewer than four locations is dropped.
+    /// </summary>
+    public static IReadOnlyList<DetectedObject> ParseDetections(IReadOnlyList<int> tokens, Func<IEnumerable<int>, string> decode)
+    {
+        var found = new List<DetectedObject>();
+        var text = new List<int>();
+        var locs = new List<int>();
+        string label = string.Empty;
+        foreach (var token in tokens)
+        {
+            if (token is >= FirstLocation and < FirstLocation + Locations)
+            {
+                if (locs.Count == 0)
+                {
+                    var words = decode(text).Trim();
+                    label = words.Length > 0 ? words : label;
+                    text.Clear();
+                }
+
+                locs.Add(token - FirstLocation);
+                if (locs.Count == 4)
+                {
+                    static double At(int bin) => (bin + 0.5) / Locations;
+                    var x0 = At(Math.Min(locs[0], locs[2]));
+                    var y0 = At(Math.Min(locs[1], locs[3]));
+                    var x1 = At(Math.Max(locs[0], locs[2]));
+                    var y1 = At(Math.Max(locs[1], locs[3]));
+                    if (label.Length > 0)
+                    {
+                        found.Add(new DetectedObject(label, x0, y0, x1 - x0, y1 - y0));
+                    }
+
+                    locs.Clear();
+                }
+
+                continue;
+            }
+
+            if (token is 0 or 1 or 2)
+            {
+                continue;
+            }
+
+            // text after an unfinished box: that box is lost, a new label starts
+            locs.Clear();
+            text.Add(token);
+        }
+
+        return found;
+    }
+
+    /// <summary>Greedy decoding of <paramref name="prompt"/> about <paramref name="image"/>: the tokens of the answer (without the start markers).</summary>
+    private List<int> Generate(RgbImage image, string prompt, int maxTokens, bool noRepeat)
+    {
         var pixels = Preprocess(image);
         using var run = new RunOptions();
         float[] features;
@@ -93,7 +185,7 @@ public sealed class FlorenceCaptioner : IDisposable
             featureTokens = features.Length / 768;
         }
 
-        var promptIds = _tokenizer.Encode(Prompt(detailed));
+        var promptIds = _tokenizer.Encode(prompt);
         var promptEmbeds = Embed(promptIds, run);
         var encoderInput = new float[features.Length + promptEmbeds.Length];
         features.CopyTo(encoderInput, 0);
@@ -111,7 +203,7 @@ public sealed class FlorenceCaptioner : IDisposable
 
         // Decoder starts with </s> then the forced <s>, like the reference implementation.
         var tokens = new List<int> { 2, 0 };
-        for (var step = 0; step < MaxTokens; step++)
+        for (var step = 0; step < maxTokens; step++)
         {
             var embedded = Embed(tokens.ToArray(), run);
             int next;
@@ -126,7 +218,7 @@ public sealed class FlorenceCaptioner : IDisposable
             {
                 var logits = outputs[0].GetTensorDataAsSpan<float>();
                 var vocab = logits.Length / tokens.Count;
-                next = Pick(logits.Slice((tokens.Count - 1) * vocab, vocab), tokens);
+                next = Pick(logits.Slice((tokens.Count - 1) * vocab, vocab), tokens, noRepeat);
             }
 
             if (next == 2)
@@ -137,14 +229,14 @@ public sealed class FlorenceCaptioner : IDisposable
             tokens.Add(next);
         }
 
-        return _tokenizer.Decode(tokens.Skip(2));
+        return tokens.Skip(2).ToList();
     }
 
     /// <summary>Greedy pick that never closes a 3-gram already written.</summary>
-    private static int Pick(ReadOnlySpan<float> logits, List<int> tokens)
+    private static int Pick(ReadOnlySpan<float> logits, List<int> tokens, bool noRepeat)
     {
         var banned = new HashSet<int>();
-        if (tokens.Count >= 3)
+        if (noRepeat && tokens.Count >= 3)
         {
             var a = tokens[^2];
             var b = tokens[^1];
@@ -210,6 +302,9 @@ public sealed class FlorenceCaptioner : IDisposable
         _decoder.Dispose();
     }
 }
+
+/// <summary>An object found by <see cref="FlorenceCaptioner.Detect"/>: its label and its box in 0..1 of the photo.</summary>
+public sealed record DetectedObject(string Label, double X, double Y, double W, double H);
 
 /// <summary>GPT-2 style byte-level BPE (the BART tokenizer of Florence-2).</summary>
 internal sealed class ByteLevelBpe
