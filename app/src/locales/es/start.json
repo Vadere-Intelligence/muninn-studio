@@ -167,5 +167,11 @@
   "start.import.cancel": "Detener la importación",
   "start.drop.looseTitle_one": "Muninn hace la película a partir de una carpeta, no de un archivo suelto",
   "start.drop.looseTitle_other": "Muninn hace la película a partir de una carpeta, no de {count} archivos sueltos",
-  "start.drop.looseHint": "Suelta la carpeta que los contiene o elígela con el botón."
+  "start.drop.looseHint": "Suelta la carpeta que los contiene o elígela con el botón.",
+  "start.drop.notSongsTitle_one": "Eso no es una canción: en este panel solo va música",
+  "start.drop.notSongsTitle_other": "Eso no son canciones: en este panel solo va música",
+  "start.drop.notSongsHint": "Las fotos y los vídeos salen de una carpeta: suéltala a la izquierda o elígela con el botón.",
+  "start.drop.unknownTitle_one": "Muninn no puede usar este archivo",
+  "start.drop.unknownTitle_other": "Muninn no puede usar estos {count} archivos",
+  "start.drop.unknownHint": "Suelta canciones (MP3, FLAC, WAV, OGG, M4A, AAC, Opus o WMA) o la carpeta con tus fotos y vídeos."
 }

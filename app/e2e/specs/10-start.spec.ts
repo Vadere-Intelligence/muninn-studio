@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
 
@@ -28,6 +28,37 @@ test.describe('start screen', () => {
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled({ timeout: 20000 });
     await m.shot('dropped-songs', info);
     await expect(m.page.getByText(/Carefree|Gymnop/).first(), 'the dropped songs are listed by title').toBeVisible();
+  });
+
+  test('songs dropped on the music panel or anywhere else join the music; a photo there gets a word', async ({}, info) => {
+    const m = j.m();
+    const panel = m.page.getByTestId('music-panel');
+    const list = m.page.getByRole('list', { name: 'Canciones, en orden de reproducción' });
+    const box = await panel.boundingBox();
+    expect(box, 'the music panel is on screen').not.toBeNull();
+    const centre = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+    const before = await list.getByRole('listitem').count();
+    // New copies of the songs, so they are not the ones already in the list; .flac and .opus are the ones Linux often drops without a MIME type.
+    const dir = path.join(m.dir, 'dropped-songs');
+    mkdirSync(dir, { recursive: true });
+    const flac = path.join(dir, 'otra canción.flac');
+    const opus = path.join(dir, 'y otra más.opus');
+    copyFileSync(m.media.songs[0]!, flac);
+    copyFileSync(m.media.songs[1]!, opus);
+
+    // A photo on the music panel: not taken for a song, and the toast says where photos go.
+    await dropFiles(m, [m.media.extraPhotos[0]!], centre);
+    await expect(m.page.getByText(/en este panel solo va música/)).toBeVisible({ timeout: 5000 });
+    await expect(m.page.getByText(/Aquí solo se pueden soltar fotos/)).toHaveCount(0);
+    expect(await list.getByRole('listitem').count()).toBe(before);
+
+    // A song on the music panel.
+    await dropFiles(m, [flac], centre);
+    await expect(list.getByRole('listitem')).toHaveCount(before + 1, { timeout: 10000 });
+    // A song on the folder side of the screen goes to the music too.
+    await dropFiles(m, [opus], { x: 300, y: 300 });
+    await expect(list.getByRole('listitem')).toHaveCount(before + 2, { timeout: 10000 });
+    await m.shot('dropped-more-songs', info);
   });
 
   test('theme switch changes the whole window and is remembered', async ({}, info) => {

@@ -26,6 +26,7 @@ import type { Theme } from '@/lib/theme';
 import { estimateFilmSeconds, moodForTheme, musicCut, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
 import type { NewProjectRequest, SongInfo } from '@/lib/types';
+import { droppedPaths, overSongsZone, sortDrop, startDropTarget } from '@/lib/drop';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
 
@@ -168,23 +169,29 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       if (event.dataTransfer.types.includes('application/x-muninn-song')) {
         return;
       }
-      const paths = Array.from(event.dataTransfer.files).map((f) => window.muninn.pathForFile(f));
-      const kinds = await window.muninn.classify(paths);
-      const folderDrop = kinds.find((k) => k.kind === 'folder');
-      const projectDrop = kinds.find((k) => k.kind === 'project');
-      const audio = kinds.filter((k) => k.kind === 'audio').map((k) => k.path);
+      const onSongs = overSongsZone(event.target);
+      const { paths, mimes } = droppedPaths(event.dataTransfer.files, (f) => window.muninn.pathForFile(f));
+      if (paths.length === 0) {
+        return;
+      }
+      const dropped = sortDrop(await window.muninn.classify(paths), mimes);
+      const { audio, media } = dropped;
       if (audio.length > 0) {
         addSongs(audio);
         setMusicMode('mine');
       }
-      const media = kinds.filter((k) => k.kind === 'photo' || k.kind === 'video');
-      if (folderDrop) {
-        setFolder(folderDrop.path);
-      } else if (projectDrop && audio.length === 0) {
-        onOpen(projectDrop.path);
+      if (dropped.folder) {
+        setFolder(dropped.folder);
+      } else if (dropped.project && audio.length === 0) {
+        onOpen(dropped.project);
+      } else if (media.length > 0 && audio.length === 0 && onSongs) {
+        // Photos on the music panel: say where they go instead of taking them for songs.
+        toast(t('start.drop.notSongsTitle', { count: media.length }), { description: t('start.drop.notSongsHint') });
       } else if (media.length > 0) {
         // A film starts from a folder: loose photos are not lost without a word.
         toast(t('start.drop.looseTitle', { count: media.length }), { description: t('start.drop.looseHint') });
+      } else if (audio.length === 0 && dropped.other.length > 0) {
+        toast(t('start.drop.unknownTitle', { count: dropped.other.length }), { description: t('start.drop.unknownHint') });
       }
     },
     [addSongs, onOpen],
@@ -195,8 +202,10 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
       return;
     }
     event.preventDefault();
-    const item = event.dataTransfer.items[0];
-    setDropTarget(item && item.type.startsWith('audio/') ? 'songs' : 'folder');
+    const types = Array.from(event.dataTransfer.items)
+      .filter((i) => i.kind === 'file')
+      .map((i) => i.type);
+    setDropTarget(startDropTarget(event.target, types));
   };
 
   const mediaCount = listing ? listing.photos.length + listing.videos.length : null;

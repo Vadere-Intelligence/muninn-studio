@@ -98,7 +98,7 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
     { value: 'none', label: t('music.panel.none') },
   ];
   return (
-    <section aria-label={t('music.panel.aria')} className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
+    <section aria-label={t('music.panel.aria')} data-drop-zone="songs" data-testid="music-panel" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
       <Segmented label={t('music.panel.sourceLabel')} value={mode} onChange={onModeChange} options={options} fill />
       {mode === 'muninn' && library ? (
         <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
