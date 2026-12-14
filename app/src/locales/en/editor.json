@@ -311,5 +311,13 @@
   "editor.photo.divider": "Before / after divider",
   "editor.photo.history": "History",
   "editor.photo.prev": "Previous photo",
-  "editor.photo.next": "Next photo"
+  "editor.photo.next": "Next photo",
+  "editor.empty.title": "Your film is empty",
+  "editor.empty.hint": "Add photos, videos or a whole folder, or drop them here. They go in by date, every photo lasts the same and you decide the rest: order, length, transitions and music.",
+  "editor.empty.addPhotos": "Add photos or videos",
+  "editor.empty.addFolder": "Add a folder",
+  "editor.empty.addMusic": "Add music",
+  "editor.empty.folderEmpty": "That folder has no photos or videos",
+  "editor.empty.nothingToExport": "There is nothing to export yet",
+  "editor.empty.nothingToExportHint": "Add at least one photo or video to the film."
 }
