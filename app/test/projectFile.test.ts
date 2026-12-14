@@ -38,6 +38,19 @@ describe('the .muninn project file', () => {
     expect(back.future.map((p) => p.name)).toEqual(['c', 'd']);
   });
 
+  it('leaves out the farthest steps when the history would be too big, nearest undo and redo first', () => {
+    const big = (name: string): Project => ({ name, films: [], pad: 'x'.repeat(1000) }) as unknown as Project;
+    const h = { past: ['p1', 'p2', 'p3', 'p4'].map(big), present: big('now'), future: ['f1', 'f2', 'f3'].map(big) };
+    const size = JSON.stringify(big('p1')).length;
+    const saved = savedHistory(h, SAVED_HISTORY_STEPS, size * 3 + 10);
+    expect(saved.past.map((p) => p.name)).toEqual(['p3', 'p4']);
+    expect(saved.future.map((p) => p.name)).toEqual(['f1']);
+    // a budget that fits everything keeps everything
+    const all = savedHistory(h, SAVED_HISTORY_STEPS, size * 100);
+    expect(all.past).toHaveLength(4);
+    expect(all.future).toHaveLength(3);
+  });
+
   it('opens without undo steps when the saved history cannot be read', () => {
     const present = project('p');
     for (const bad of [null, 'x', 42, {}, { version: 2, past: [project('a')] }, { version: 1, past: 'no' }]) {

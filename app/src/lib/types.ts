@@ -578,7 +578,7 @@ export interface BlankProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook' | 'save';
   stage: string;
   done: number;
   total: number;

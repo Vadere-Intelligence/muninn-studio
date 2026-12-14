@@ -292,7 +292,7 @@ public static class ProjectStore
         }
     }
 
-    internal static void KeepBackup(string full)
+    internal static void KeepBackup(string full, Action<string, string>? copy = null)
     {
         if (!File.Exists(full))
         {
@@ -316,7 +316,24 @@ public static class ProjectStore
 
             Directory.CreateDirectory(dir);
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            File.Copy(full, Path.Combine(dir, $"{Path.GetFileName(full)}.{stamp}.bak"), overwrite: true);
+            var backup = Path.Combine(dir, $"{Path.GetFileName(full)}.{stamp}.bak");
+            if (copy is null)
+            {
+                File.Copy(full, backup, overwrite: true);
+            }
+            else
+            {
+                try
+                {
+                    copy(full, backup);
+                }
+                catch (InvalidDataException)
+                {
+                    // a package that cannot be read is kept as it is
+                    File.Copy(full, backup, overwrite: true);
+                }
+            }
+
             foreach (var old in Backups(full).Skip(BackupsKept))
             {
                 File.Delete(old);

@@ -28,9 +28,41 @@ export interface SavedHistory {
   future: Project[];
 }
 
-/** The undo history as it is saved: the nearest steps only, so the file stays small. */
-export function savedHistory(history: History<Project>, steps = SAVED_HISTORY_STEPS): SavedHistory {
-  return { version: 1, past: steps > 0 ? history.past.slice(-steps) : [], future: history.future.slice(0, steps) };
+/**
+ * Most bytes of JSON the saved history may take. Each step is a whole project: in a film of hundreds of scenes with masks, 50 + 50 steps are tens of
+ * MB written with every save of the history and read on opening; past this, the farthest steps are left out.
+ */
+export const SAVED_HISTORY_BYTES = 16 * 1024 * 1024;
+
+/** The undo history as it is saved: the nearest steps only (by count and by size), so the file stays small. */
+export function savedHistory(history: History<Project>, steps = SAVED_HISTORY_STEPS, maxBytes = SAVED_HISTORY_BYTES): SavedHistory {
+  const past = steps > 0 ? history.past.slice(-steps) : [];
+  const future = history.future.slice(0, steps);
+  // nearest first, one undo and one redo step in turn, until the budget is spent (the length of the JSON text is close enough to its bytes)
+  let budget = maxBytes;
+  let keptPast = 0;
+  let keptFuture = 0;
+  let pastOpen = true;
+  let futureOpen = true;
+  const fits = (step: Project): boolean => {
+    const size = JSON.stringify(step).length;
+    if (size > budget) {
+      return false;
+    }
+    budget -= size;
+    return true;
+  };
+  for (let i = 0; (pastOpen && i < past.length) || (futureOpen && i < future.length); i++) {
+    if (pastOpen && i < past.length) {
+      pastOpen = fits(past[past.length - 1 - i]!);
+      keptPast += pastOpen ? 1 : 0;
+    }
+    if (futureOpen && i < future.length) {
+      futureOpen = fits(future[i]!);
+      keptFuture += futureOpen ? 1 : 0;
+    }
+  }
+  return { version: 1, past: keptPast > 0 ? past.slice(-keptPast) : [], future: future.slice(0, keptFuture) };
 }
 
 function looksLikeProject(value: unknown): value is Project {

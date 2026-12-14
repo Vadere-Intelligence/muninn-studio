@@ -1763,7 +1763,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
-          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} saveCopy={session.saveCopy} />
+          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} project={session.project} saveCopy={session.saveCopy} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
