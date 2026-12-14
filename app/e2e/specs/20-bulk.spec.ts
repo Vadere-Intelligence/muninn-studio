@@ -39,6 +39,18 @@ test.describe('bulk editing', () => {
     }
   });
 
+  test('selected scenes are marked clearly: veil, white line and a ✓ on each one', async ({}, info) => {
+    const m = j.m();
+    await m.tiles().nth(0).click();
+    await m.tiles().nth(2).click({ modifiers: ['Shift'] });
+    for (const i of [0, 1, 2]) {
+      await expect(m.tiles().nth(i)).toHaveAttribute('aria-pressed', 'true');
+      await expect(m.tiles().nth(i).locator('[data-selected-mark]'), `scene ${i + 1} carries the selection mark`).toHaveCount(1);
+    }
+    await expect(m.tiles().nth(3).locator('[data-selected-mark]'), 'an unselected scene has none').toHaveCount(0);
+    await m.shot('selection-marked', info);
+  });
+
   test('«Sin transición» makes hard cuts of the selection', async () => {
     const m = j.m();
     const page = m.page;
