@@ -25,7 +25,6 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { CameraLayer } from '@/components/CameraLayer';
 import { PhotoEditorBar } from '@/components/photo/PhotoEditorBar';
-import { PhotoHistorySlot } from '@/components/photo/PhotoHistorySlot';
 import { SplitHandle } from '@/components/photo/SplitHandle';
 import { useZoomPan } from '@/components/photo/useZoomPan';
 import { ZoomBar } from '@/components/photo/ZoomBar';
@@ -2078,7 +2077,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 setSettingsOpen(false);
               }}
               onOpenPhotoEditor={openPhotoEditor}
-              photoMode={photoEdit ? { history: <PhotoHistorySlot session={session} clipId={photoEdit} /> } : null}
+              photoMode={!!photoEdit}
               onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
               onRemove={remove}
               onVary={onVary}

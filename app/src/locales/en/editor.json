@@ -308,8 +308,6 @@
   "editor.photo.hint": "Wheel: zoom · drag or Space + drag: move · double click: fit · Esc: close",
   "editor.photo.divider": "Before / after divider",
   "editor.photo.history": "History",
-  "editor.photo.historySoon": "The retouch history of this photo will show here: every step, to go back to it or remove it.",
-  "editor.photo.cameraOff": "This photo has no camera move. Choose «Manual» in Framing to place points on the photo.",
   "editor.photo.prev": "Previous photo",
   "editor.photo.next": "Next photo"
 }
