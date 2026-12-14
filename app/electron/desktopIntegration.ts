@@ -10,12 +10,18 @@ export const DESKTOP_ID = 'muninn';
 export const ICON_SIZE = 512;
 /** Key of our own launcher that records which AppImage it opens: a launcher without it was not written by Muninn and is never touched. */
 export const APPIMAGE_KEY = 'X-Muninn-AppImage';
+/** Type of the `.muninn` project file (the same as `fileAssociations` in electron-builder.config.cjs): a double click opens it in Muninn. */
+export const PROJECT_MIME = 'application/x-muninn-project';
 
 export interface DesktopPaths {
   /** `<data>/applications/muninn.desktop` */
   desktopFile: string;
   /** `<data>/icons/hicolor/512x512/apps/muninn.png` */
   iconFile: string;
+  /** `<data>/mime/packages/muninn.xml`: tells the desktop that `*.muninn` files are Muninn projects. */
+  mimeFile: string;
+  /** `<data>/mime`, the folder `update-mime-database` rebuilds after the file is written or removed. */
+  mimeDir: string;
 }
 
 /** Where the launcher and the icon go: `$XDG_DATA_HOME` (default `~/.local/share`), as the freedesktop specs say. */
@@ -24,6 +30,8 @@ export function desktopPaths(env: Record<string, string | undefined>, home: stri
   return {
     desktopFile: path.posix.join(data, 'applications', `${DESKTOP_ID}.desktop`),
     iconFile: path.posix.join(data, 'icons', 'hicolor', `${ICON_SIZE}x${ICON_SIZE}`, 'apps', `${DESKTOP_ID}.png`),
+    mimeFile: path.posix.join(data, 'mime', 'packages', `${DESKTOP_ID}.xml`),
+    mimeDir: path.posix.join(data, 'mime'),
   };
 }
 
@@ -56,6 +64,7 @@ export function desktopEntry(appImage: string): string {
     'Terminal=false',
     'Categories=AudioVideo;',
     `StartupWMClass=${DESKTOP_ID}`,
+    `MimeType=${PROJECT_MIME};`,
     `${APPIMAGE_KEY}=${value(appImage)}`,
     '',
   ].join('\n');
@@ -119,9 +128,25 @@ export interface LauncherFs {
   remove(file: string): void;
 }
 
-/** Writes the launcher and the icon. */
+/** The shared-mime-info description of the project file (freedesktop «Shared MIME-info Database»). */
+export function projectMimeXml(): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">',
+    `  <mime-type type="${PROJECT_MIME}">`,
+    `    <comment>${en['main.filter.project']}</comment>`,
+    `    <comment xml:lang="es">${es['main.filter.project']}</comment>`,
+    '    <glob pattern="*.muninn"/>',
+    '  </mime-type>',
+    '</mime-info>',
+    '',
+  ].join('\n');
+}
+
+/** Writes the launcher, the icon and the type of the project file (the caller then runs `update-mime-database`). */
 export function writeLauncher(fs: LauncherFs, paths: DesktopPaths, appImage: string, icon: Uint8Array): void {
   fs.write(paths.iconFile, icon);
+  fs.write(paths.mimeFile, projectMimeXml());
   fs.write(paths.desktopFile, desktopEntry(appImage), 0o755);
 }
 
@@ -133,5 +158,6 @@ export function removeLauncher(fs: LauncherFs, paths: DesktopPaths): boolean {
   }
   fs.remove(paths.desktopFile);
   fs.remove(paths.iconFile);
+  fs.remove(paths.mimeFile);
   return true;
 }

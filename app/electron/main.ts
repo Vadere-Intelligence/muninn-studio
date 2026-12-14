@@ -266,10 +266,23 @@ function launcherPaths(): ReturnType<typeof desktopPaths> {
   return desktopPaths(process.env, os.homedir());
 }
 
+/** The desktop reads the new type of the project file (`*.muninn`) and the launcher's MimeType again; nothing happens when the tools are missing. */
+function refreshDesktopDatabases(): void {
+  const paths = launcherPaths();
+  for (const [tool, dir] of [['update-mime-database', paths.mimeDir], ['update-desktop-database', path.dirname(paths.desktopFile)]] as const) {
+    try {
+      spawn(tool, [dir], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
+    } catch {
+      // not installed: the double click works after the next login
+    }
+  }
+}
+
 /** Writes the launcher and icon for the running AppImage. False (and nothing said) when it cannot. */
 function installLauncher(appImage: string): boolean {
   try {
     writeLauncher(launcherFs, launcherPaths(), appImage, readFileSync(windowIcon()));
+    refreshDesktopDatabases();
     return true;
   } catch {
     return false;
@@ -420,7 +433,9 @@ function registerIpc(): void {
         installLauncher(appImage);
       } else {
         try {
-          removeLauncher(launcherFs, launcherPaths());
+          if (removeLauncher(launcherFs, launcherPaths())) {
+            refreshDesktopDatabases();
+          }
         } catch {
           // left as it was: the status below says so
         }

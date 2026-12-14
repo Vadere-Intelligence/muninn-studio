@@ -1,6 +1,6 @@
 // The AppImage launcher (.desktop + icon under ~/.local/share): its content, where it goes and when Muninn writes it.
 import { describe, expect, it } from 'vitest';
-import { desktopEntry, desktopPaths, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
+import { desktopEntry, desktopPaths, projectMimeXml, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
 
 const APP = '/home/pedro/Applications/Muninn-1.1.0-x86_64.AppImage';
 
@@ -22,6 +22,8 @@ describe('desktopPaths', () => {
     expect(desktopPaths({}, '/home/pedro')).toEqual({
       desktopFile: '/home/pedro/.local/share/applications/muninn.desktop',
       iconFile: '/home/pedro/.local/share/icons/hicolor/512x512/apps/muninn.png',
+      mimeFile: '/home/pedro/.local/share/mime/packages/muninn.xml',
+      mimeDir: '/home/pedro/.local/share/mime',
     });
   });
 
@@ -41,6 +43,8 @@ describe('desktopEntry', () => {
     expect(e).toContain('Categories=AudioVideo;\n');
     expect(e).toContain('Comment[es]=Fotos, vídeos y música hechos película');
     expect(e).toContain('Type=Application\n');
+    // a double click on a .muninn opens it in Muninn
+    expect(e).toContain('MimeType=application/x-muninn-project;\n');
   });
 
   it('quotes paths with spaces and the reserved characters', () => {
@@ -91,6 +95,8 @@ describe('writeLauncher and removeLauncher', () => {
     writeLauncher(fs, paths, APP, new Uint8Array([1, 2, 3]));
     expect(fs.files[paths.desktopFile]).toBe(desktopEntry(APP));
     expect(fs.files[paths.iconFile]).toEqual(new Uint8Array([1, 2, 3]));
+    expect(fs.files[paths.mimeFile]).toBe(projectMimeXml());
+    expect(projectMimeXml()).toContain('<glob pattern="*.muninn"/>');
     expect(removeLauncher(fs, paths)).toBe(true);
     expect(Object.keys(fs.files)).toHaveLength(0);
   });

@@ -8,7 +8,7 @@ import { readProjectFile, zipEntry } from '../lib/projectFile';
  * The `.muninn` project file (point 10 of the 1.1 usability round): the film is one zip with the project and its undo history, so closing and
  * opening it again keeps the steps to undo; «Guardar una copia…» with «Incluir las fotos y vídeos» puts them inside.
  */
-const j = journey({ name: '44-project-file' }, async (m) => {
+const j = journey({ name: '46-project-file' }, async (m) => {
   await m.openBaseProject();
 });
 
