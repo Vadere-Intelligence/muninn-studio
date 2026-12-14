@@ -100,6 +100,22 @@ public sealed class ProjectPackageTests : IDisposable
     }
 
     [Fact]
+    public void AFilmMadeFromScratchComesBackAsItWas()
+    {
+        // lot D: «Empezar desde cero» makes a manual film, which may still have no scenes at all
+        var project = ProjectWithFiles();
+        var film = project.Films[0];
+        project = project with { Films = [film with { Manual = true, Tracks = film.Tracks with { Visual = [] } }] };
+
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, HistoryJson = History });
+        var opened = ProjectPackage.Open(path, _cache);
+        Assert.True(opened.Project.Films[0].Manual);
+        Assert.Empty(opened.Project.Films[0].Tracks.Visual);
+        Assert.Equal(ProjectJson.Serialize(project), ProjectJson.Serialize(opened.Project));
+    }
+
+    [Fact]
     public void TheProjectJsonInsideIsTheSameAsAMuninnJsonFile()
     {
         var project = ProjectWithFiles();
