@@ -17,7 +17,8 @@ namespace Muninn.Server;
 /// <param name="Box">Optional box around the object (0..1).</param>
 /// <param name="Strokes">Brush strokes applied after the selection, in order.</param>
 /// <param name="People">Whole people to add ("Personas" tool): the prompts <c>erase.people</c> returned for them.</param>
-public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null, List<PersonPrompt>? People = null);
+/// <param name="Removals">Removals already made in the editor («Seguir quitando»): the selection is made on the photo without them.</param>
+public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null, List<PersonPrompt>? People = null, List<EraseOp>? Removals = null);
 
 /// <param name="Removals">The removals to apply (the clip's active ones plus the one being tried).</param>
 public sealed record ErasePreviewParams(string Source, List<EraseOp> Removals);
@@ -73,16 +74,17 @@ public sealed partial class AppMethods
         }
 
         var watch = Stopwatch.StartNew();
+        var picture = await SelectionPictureAsync(p.Source, p.Removals, ctx.Cancellation).ConfigureAwait(false);
         var (mask, width, height) = await Task.Run(
             () =>
             {
                 if (usesModel)
                 {
-                    return Segmenter.Select(p.Source, p.Points, p.Box, p.Strokes, p.People);
+                    return Segmenter.Select(picture, p.Points, p.Box, p.Strokes, p.People);
                 }
 
                 // Only the brush: the grid is the picture's own, at most 1024 px on the long side.
-                var size = ImageLoader.Load(p.Source, 1024);
+                var size = ImageLoader.Load(picture, 1024);
                 var plain = new byte[size.Width * size.Height];
                 Sam2Segmenter.ApplyStrokes(plain, size.Width, size.Height, p.Strokes);
                 return (plain, size.Width, size.Height);
@@ -98,6 +100,22 @@ public sealed partial class AppMethods
             overlay = OverlayDataUrl(mask, width, height),
             seconds = Math.Round(watch.Elapsed.TotalSeconds, 2),
         };
+    }
+
+    /// <summary>
+    /// The picture a selection is made on: the photo itself, or the result of the removals already made in the editor, so the next object
+    /// is chosen on what the person sees (the result is the one the before / after showed, from the same cache). Same size and orientation.
+    /// </summary>
+    private async Task<string> SelectionPictureAsync(string source, List<EraseOp>? removals, CancellationToken ct)
+    {
+        var usable = removals?.Where(ErasePolicy.IsUsable).ToList() ?? [];
+        if (usable.Count == 0 || PhotoErasers.Default is not { Available: true })
+        {
+            return source;
+        }
+
+        var rendered = await RenderEraseAsync(source, usable, ct, null).ConfigureAwait(false);
+        return rendered.After;
     }
 
     private static string OverlayDataUrl(byte[] mask, int width, int height)
