@@ -500,6 +500,40 @@ public class MusicFitTests
         Assert.Equal(158, TimelineResolver.TotalDuration(after), 2);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SongsAddedToAOneSongFilmCrossfadeAsWhenTheFilmIsMade(bool fit)
+    {
+        // A film made with one song has no crossfade; songs added in the editor get the style's (travel: 3 s), as the director gives a film made with several.
+        var song = Song("a", 300);
+        var other = Song("b", 200);
+        var project = WithSongSeconds(Generate(20, 0, Song("a", 120)), 20);
+        Assert.Equal(0, project.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Crossfade);
+        var more = WithMusic(fit ? FitOn(project) : project, songs => songs.Concat(new[] { new Song { File = other.File, Duration = 60 } }).ToList());
+        var music = Retimer.Retime(more, Lookup(song, other)).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        Assert.Equal(2, music.Songs.Count);
+        Assert.Equal(Math.Min(StyleProfile.Travel.Crossfade, 20 * 0.25), music.Crossfade, 3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AShortSongCapsTheCrossfadeAtAQuarterOfIt(bool fit)
+    {
+        // 45, 30, 20 and 15 s: a 4 s crossfade would leave the 15 s song with more than half of it fading; a quarter of it (3.75 s) at most, as the director does.
+        var songs = new[] { Song("s45", 45), Song("s30", 30), Song("s20", 20), Song("s15", 15) };
+        var project = WithSongSeconds(Generate(20, 0, Song("a", 120)), 45);
+        var four = WithMusic(fit ? FitOn(project) : project, _ => songs.Select(s => new Song { File = s.File, Duration = s.Duration }).ToList(), t => t with { Crossfade = 4 });
+        var film = Retimer.Retime(four, Lookup(songs)).Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        Assert.Equal(3.75, music.Crossfade, 3);
+        if (fit)
+        {
+            Assert.Equal(45 + 30 + 20 + 15 - (3 * 3.75), MusicLength(film), 3);
+        }
+    }
+
     [Fact]
     public void TransitionsNeverExceedHalfOfTheShorterNeighbour()
     {

@@ -180,6 +180,54 @@ export function beatTimes(songs: readonly { duration: number; bpm?: number }[], 
   return out;
 }
 
+// ---- songs ----
+
+/** A song on the music lane: where it sounds (`start`..`end`, film seconds) and the part of the lane it is drawn on (`shownStart`..`shownEnd`). */
+export interface SongSpan {
+  index: number;
+  start: number;
+  end: number;
+  shownStart: number;
+  shownEnd: number;
+  /** Seconds it fades in from the song before (0 for the first) and out into the next (0 for the last). */
+  fadeIn: number;
+  fadeOut: number;
+}
+
+/**
+ * The songs one after the other, each overlapping the next by the crossfade (as the mix plays them). Like scenes with their transition, each one is drawn
+ * up to the middle of the crossfade, so the blocks sit side by side and the fade is marked on the seam instead of two blocks covering each other.
+ */
+export function songLayout(songs: readonly { duration: number }[], crossfade: number): SongSpan[] {
+  const fade = (k: number): number => {
+    const a = songs[k];
+    const b = songs[k + 1];
+    return a && b && crossfade > 0 ? Math.max(0, Math.min(crossfade, a.duration, b.duration)) : 0;
+  };
+  const out: SongSpan[] = [];
+  let at = 0;
+  songs.forEach((s, i) => {
+    const fadeIn = i > 0 ? fade(i - 1) : 0;
+    const fadeOut = fade(i);
+    const start = at;
+    const end = at + Math.max(0, s.duration);
+    out.push({ index: i, start, end, shownStart: start + fadeIn / 2, shownEnd: Math.max(start + fadeIn / 2, end - fadeOut / 2), fadeIn, fadeOut });
+    at = end - fadeOut;
+  });
+  return out;
+}
+
+/** The songs with the one at `from` moved to `to` (an index of the result); the same array when nothing moves. */
+export function moveSong<T>(songs: readonly T[], from: number, to: number): T[] {
+  if (from < 0 || from >= songs.length || to < 0 || to >= songs.length || from === to) {
+    return songs as T[];
+  }
+  const next = songs.slice();
+  const [song] = next.splice(from, 1);
+  next.splice(to, 0, song as T);
+  return next;
+}
+
 // ---- trims ----
 
 export const MIN_PHOTO = 0.5;

@@ -14,6 +14,7 @@ import {
   MAX_PPS,
   MIN_PPS,
   moveBlock,
+  moveSong,
   neighbourCut,
   packRows,
   parseKey,
@@ -22,6 +23,7 @@ import {
   sceneWindow,
   snap,
   snapBlock,
+  songLayout,
   timeToX,
   xToTime,
   zoomAround,
@@ -315,5 +317,56 @@ describe('item keys and cuts', () => {
     expect(neighbourCut(cuts, 5, 1)).toBe(10);
     expect(neighbourCut(cuts, 5, -1)).toBe(0);
     expect(neighbourCut(cuts, 10, 1)).toBeNull();
+  });
+});
+
+describe('songs on the music lane', () => {
+  // The case Pedro saw: 45, 30, 20 and 15 s with the 3.75 s crossfade a 15 s song allows.
+  const songs = [{ duration: 45 }, { duration: 30 }, { duration: 20 }, { duration: 15 }];
+
+  it('plays the songs one after the other, each overlapping the next by the crossfade', () => {
+    const spans = songLayout(songs, 3.75);
+    expect(spans.map((s) => s.start)).toEqual([0, 41.25, 67.5, 83.75]);
+    expect(spans[3]!.end).toBe(98.75);
+    expect(spans.map((s) => [s.fadeIn, s.fadeOut])).toEqual([
+      [0, 3.75],
+      [3.75, 3.75],
+      [3.75, 3.75],
+      [3.75, 0],
+    ]);
+  });
+
+  it('draws the blocks side by side, meeting in the middle of each crossfade', () => {
+    const spans = songLayout(songs, 3.75);
+    for (let k = 1; k < spans.length; k++) {
+      expect(spans[k]!.shownStart).toBeCloseTo(spans[k - 1]!.shownEnd, 9);
+    }
+    expect(spans[0]!.shownStart).toBe(0);
+    expect(spans[1]!.shownStart).toBeCloseTo(41.25 + 1.875);
+    expect(spans[3]!.shownEnd).toBe(98.75);
+  });
+
+  it('without a crossfade, or with one song, the songs just follow each other', () => {
+    expect(songLayout(songs, 0).map((s) => [s.start, s.end])).toEqual([
+      [0, 45],
+      [45, 75],
+      [75, 95],
+      [95, 110],
+    ]);
+    expect(songLayout([{ duration: 20 }], 4)).toEqual([{ index: 0, start: 0, end: 20, shownStart: 0, shownEnd: 20, fadeIn: 0, fadeOut: 0 }]);
+  });
+
+  it('a song that has no length yet (just added) never gets a negative block', () => {
+    const spans = songLayout([{ duration: 30 }, { duration: 0 }], 3);
+    expect(spans[1]!.shownEnd).toBeGreaterThanOrEqual(spans[1]!.shownStart);
+    expect(spans[0]!.fadeOut).toBe(0);
+  });
+
+  it('moves a song to another place in the list', () => {
+    expect(moveSong(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd']);
+    expect(moveSong(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c']);
+    const same = ['a', 'b'];
+    expect(moveSong(same, 1, 1)).toBe(same);
+    expect(moveSong(same, 1, 5)).toBe(same);
   });
 });
