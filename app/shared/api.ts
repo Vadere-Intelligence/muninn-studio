@@ -251,6 +251,25 @@ export interface ModelsSnapshot {
   download: { ids: string[]; progress: ModelsProgress | null } | null;
 }
 
+export interface LibraryDownloadProgress {
+  phase: 'download' | 'unpack';
+  done: number;
+  total: number;
+}
+
+export interface LibraryDownloadState {
+  /** False until the package is published with its SHA-256 (the button stays disabled and says so). */
+  downloadable: boolean;
+  /** Bytes of the package, or null while unknown. */
+  size: number | null;
+  running: { progress: LibraryDownloadProgress | null } | null;
+}
+
+export type LibraryDownloadResult =
+  | { ok: true }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled: false; code: string; needBytes?: number; freeBytes?: number };
+
 export interface ModelsProgress {
   packId: string;
   file: string;
@@ -338,6 +357,14 @@ export interface MuninnApi {
     onProgress(listener: (progress: ModelsProgress) => void): () => void;
     /** Called when a download ends, whichever screen started it. */
     onFinished(listener: (result: ModelsDownloadResult) => void): () => void;
+  };
+  /** The sound library package (shared/library.ts), downloaded with a button and unpacked into `<tools>/library`. The page sends no address or path. */
+  library: {
+    /** Whether the package can be downloaded yet (published, with its SHA-256), its size, and a download in progress. */
+    state(): Promise<LibraryDownloadState>;
+    download(): Promise<LibraryDownloadResult>;
+    cancel(): void;
+    onProgress(listener: (progress: LibraryDownloadProgress) => void): () => void;
   };
   /** Opens an https page in the default browser. */
   openExternal(url: string): void;

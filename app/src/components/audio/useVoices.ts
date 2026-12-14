@@ -15,7 +15,7 @@ export interface AudioToolsStatus {
   subtitles: { available: boolean; models: string[]; gpu?: boolean };
   denoise: { neural: boolean };
   presets?: { id: string; label: string; eq?: AudioEq | null }[];
-  library: { installed: boolean; count: number };
+  library: { installed: boolean; count: number; folder?: string };
   formats: string[];
 }
 
@@ -32,8 +32,24 @@ export function audioTools(): Promise<AudioToolsStatus> {
   return cached;
 }
 
+const listeners = new Set<() => void>();
+
+/** Asks again (after the library was downloaded): every open `useAudioTools` gets the new answer, no restart needed. */
+export function refreshAudioTools(): void {
+  cached = null;
+  listeners.forEach((l) => l());
+}
+
 export function useAudioTools(): AudioToolsStatus | null {
   const [tools, setTools] = useState<AudioToolsStatus | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const bump = (): void => setVersion((v) => v + 1);
+    listeners.add(bump);
+    return () => {
+      listeners.delete(bump);
+    };
+  }, []);
   useEffect(() => {
     let alive = true;
     void audioTools()
@@ -42,7 +58,7 @@ export function useAudioTools(): AudioToolsStatus | null {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [version]);
   return tools;
 }
 
