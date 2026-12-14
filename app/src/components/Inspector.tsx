@@ -15,6 +15,7 @@ import { CanvasSection, canvasOf } from '@/components/inspector/CanvasSection';
 import { JoinPanorama } from '@/components/inspector/JoinPanorama';
 import { FaceBlurSection } from '@/components/inspector/FaceBlurSection';
 import { SoundSeparationSection } from '@/components/inspector/SoundSeparationSection';
+import { RetouchHistory } from '@/components/inspector/RetouchHistory';
 import { LookSection, type LiveLook } from '@/components/inspector/LookSection';
 import { copyClipSettings, PasteSettings } from '@/components/inspector/PasteSettings';
 import { KenBurnsEditor } from '@/components/inspector/KenBurnsEditor';
@@ -290,6 +291,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     <>
       {pairHalf(false)}
       <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="aspect" />
+      <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} />
     </>
   );
 
