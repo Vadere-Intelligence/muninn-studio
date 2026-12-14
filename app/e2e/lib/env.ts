@@ -28,7 +28,7 @@ export const mediaDir = path.join(e2eRoot, '_media');
 /** Cache shared by every spec of a run (thumbnails, proxies). */
 export const cacheDir = (): string => path.join(runDir(), '_cache');
 /** Project written by the "create" spec; the other specs open a copy of it. */
-export const baseProject = (): string => path.join(runDir(), '_base', 'base.muninn.json');
+export const baseProject = (): string => path.join(runDir(), '_base', 'base.muninn');
 
 /**
  * Developer convenience, never shipped: without MUNINN_TOOLS the e2e runs use the developer's own tools folder (models, piper, whisper...) when it exists.

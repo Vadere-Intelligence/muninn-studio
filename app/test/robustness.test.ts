@@ -161,6 +161,8 @@ describe('main process guards (SE-1, SE-4)', () => {
     expect(g.check('render.start', { out: '/home/ana/Vídeos/../.ssh/x' })).toMatch(/can’t save to/);
     g.allowFolder('/home/ana/Muninn');
     expect(g.check('project.save', { path: '/home/ana/Muninn/Roma.muninn.json' })).toBeNull();
+    expect(g.check('project.save', { path: '/home/ana/Muninn/Roma.muninn' }), 'the project file of 1.1').toBeNull();
+    expect(g.check('project.save', { path: '/home/ana/Muninn/Roma.MUNINN' })).toBeNull();
     expect(g.check('project.save', { path: '/home/ana/Muninn/evil.sh' }), 'project files only').toMatch(/\.json/);
     g.allowExact('/data/old/viaje.muninn.json');
     expect(g.check('project.save', { path: '/data/old/viaje.muninn.json' })).toBeNull();

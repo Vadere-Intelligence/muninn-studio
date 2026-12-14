@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { readProjectFile } from '../lib/projectFile';
 import { journey, Muninn } from '../lib/app';
 import { cacheDir } from '../lib/env';
 
@@ -21,7 +22,7 @@ async function rename(m: Muninn, name: string): Promise<void> {
 }
 
 /** The project file as it is on disk right now. */
-const onDisk = (file: string): any => JSON.parse(readFileSync(file, 'utf8'));
+const onDisk = (file: string): any => readProjectFile(file);
 
 test.describe('robustness', () => {
   test('Ctrl+Z with nothing to undo keeps the preview playing (FE-10)', async () => {

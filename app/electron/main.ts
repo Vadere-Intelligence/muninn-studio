@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
+import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { LibraryDownloadManager } from './libraryInstaller';
 import { LIBRARY_PACKAGE, libraryDownloadable } from '../shared/library';
@@ -69,11 +70,31 @@ const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
 /** Hooks for the e2e battery and the review scripts (window.__muninn): never in the packaged app unless asked for. */
 const debugHooks = !app.isPackaged || process.env.MUNINN_DEBUG_HOOKS === '1';
 
+/** A project file the system asked to open (a double click on a `.muninn`), waiting for the page to take it. */
+const pendingOpen = new PendingOpen();
+// macOS hands the file over with an event (it can come before the app is ready); the other systems start the program with it as an argument.
+app.on('open-file', (event, file) => {
+  event.preventDefault();
+  pendingOpen.request(file);
+  mainWindow?.focus();
+});
+{
+  const fromArgs = projectFromArgs(process.argv, existsSync);
+  if (fromArgs) {
+    pendingOpen.request(fromArgs);
+  }
+}
+
 // One Muninn at a time per profile: two would share the cache and the recent list, and could save over each other's project.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    // a project double-clicked while Muninn is open opens in this window
+    const file = projectFromArgs(argv, existsSync);
+    if (file) {
+      pendingOpen.request(file);
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) {
         mainWindow.restore();
@@ -245,10 +266,23 @@ function launcherPaths(): ReturnType<typeof desktopPaths> {
   return desktopPaths(process.env, os.homedir());
 }
 
+/** The desktop reads the new type of the project file (`*.muninn`) and the launcher's MimeType again; nothing happens when the tools are missing. */
+function refreshDesktopDatabases(): void {
+  const paths = launcherPaths();
+  for (const [tool, dir] of [['update-mime-database', paths.mimeDir], ['update-desktop-database', path.dirname(paths.desktopFile)]] as const) {
+    try {
+      spawn(tool, [dir], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
+    } catch {
+      // not installed: the double click works after the next login
+    }
+  }
+}
+
 /** Writes the launcher and icon for the running AppImage. False (and nothing said) when it cannot. */
 function installLauncher(appImage: string): boolean {
   try {
     writeLauncher(launcherFs, launcherPaths(), appImage, readFileSync(windowIcon()));
+    refreshDesktopDatabases();
     return true;
   } catch {
     return false;
@@ -333,6 +367,14 @@ function fileNameFor(title: string): string {
 }
 
 /** Remembers a path the user chose to save to, and returns it. */
+/** A project saved where the person typed a name without `.muninn` (Linux dialogs do not add it) gets it. */
+function withProjectExtension(file: string | null | undefined): string | null {
+  if (!file) {
+    return null;
+  }
+  return /\.muninn(\.json)?$/i.test(file) ? file : `${file}.muninn`;
+}
+
 function chosenFile(file: string | null | undefined): string | null {
   if (file) {
     outputs.allowFile(file);
@@ -391,7 +433,9 @@ function registerIpc(): void {
         installLauncher(appImage);
       } else {
         try {
-          removeLauncher(launcherFs, launcherPaths());
+          if (removeLauncher(launcherFs, launcherPaths())) {
+            refreshDesktopDatabases();
+          }
         } catch {
           // left as it was: the status below says so
         }
@@ -464,27 +508,38 @@ function registerIpc(): void {
     mkdirSync(dir, { recursive: true });
     outputs.allowFolder(dir);
     const base = fileNameFor(name);
-    let candidate = path.join(dir, `${base}.muninn.json`);
-    for (let n = 2; existsSync(candidate); n++) {
-      candidate = path.join(dir, `${base} ${n}.muninn.json`);
+    // a new film is a `.muninn`; the name of an old `.muninn.json` (or its cover design) is never reused
+    const taken = (stem: string): boolean => ['.muninn', '.muninn.json', '.cover.json'].some((ext) => existsSync(path.join(dir, stem + ext)));
+    let stem = base;
+    for (let n = 2; taken(stem); n++) {
+      stem = `${base} ${n}`;
     }
-    return candidate;
+    return path.join(dir, `${stem}.muninn`);
   });
   ipcMain.handle('dialog:project', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
       title: tm('main.dialog.projectOpen'),
       properties: ['openFile'],
-      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
+      filters: [{ name: tm('main.filter.project'), extensions: ['muninn', 'json'] }],
     });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
-  ipcMain.handle('dialog:save-project', async (_event, defaultName: string) => {
+  ipcMain.handle('dialog:save-project', async (_event, defaultName: string, copy?: boolean) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
-      title: tm('main.dialog.projectSave'),
-      defaultPath: path.join(os.homedir(), `${fileNameFor(defaultName)}.muninn.json`),
-      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
+      title: tm(copy ? 'main.dialog.projectCopy' : 'main.dialog.projectSave'),
+      defaultPath: path.join(copy ? app.getPath('documents') : os.homedir(), `${fileNameFor(defaultName)}.muninn`),
+      filters: [{ name: tm('main.filter.project'), extensions: ['muninn'] }],
     });
-    return r.canceled ? null : chosenFile(r.filePath);
+    return r.canceled ? null : chosenFile(withProjectExtension(r.filePath));
+  });
+  // The page says it is listening: a project double-clicked before (or while) Muninn started opens now.
+  ipcMain.on('app:open-ready', (event) => {
+    const target = event.sender;
+    pendingOpen.attach((file) => {
+      if (!target.isDestroyed()) {
+        target.send('app:open-project', file);
+      }
+    });
   });
   ipcMain.handle('dialog:save-export', async (_event, defaultName: string, extension?: string) => {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
@@ -531,7 +586,7 @@ function registerIpc(): void {
         if (VIDEO_EXTENSIONS.has(ext)) {
           return { path: p, kind: 'video' as const };
         }
-        if (p.toLowerCase().endsWith('.json')) {
+        if (p.toLowerCase().endsWith('.json') || ext === '.muninn') {
           return { path: p, kind: 'project' as const };
         }
       } catch {
@@ -916,6 +971,8 @@ function createWindow(): void {
   mainWindow.on('maximize', remember);
   mainWindow.on('unmaximize', remember);
   const win = mainWindow;
+  // a reload: files asked for meanwhile wait until the new page listens
+  win.webContents.on('did-start-loading', () => pendingOpen.detach());
   win.on('close', (event) => {
     if (closeAllowed) {
       return;

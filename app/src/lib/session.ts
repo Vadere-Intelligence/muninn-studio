@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
 import { recordRetouches } from './retouchHistory';
+import { historyDue, isPackagePath, restoredHistory, savedHistory } from './projectFile';
 import { errorCode } from './errors';
 import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
@@ -111,6 +112,11 @@ export interface Session {
   /** Saves now; true when it was written. */
   saveNow: () => Promise<boolean>;
   /**
+   * Saves a copy of the film as a `.muninn` somewhere else, with its undo history and, if asked, its photos, videos and songs inside (to take it to
+   * another computer). The editor goes on working on its own file.
+   */
+  saveCopy: (target: string, includeMedia: boolean) => Promise<void>;
+  /**
    * Takes a project that came from the server (e.g. after adding photos). `base` is the project the server worked on: edits made while
    * it was busy are kept (the server's changes are merged on top of them) instead of being overwritten.
    */
@@ -164,7 +170,8 @@ export function flushEditor(): Promise<boolean> {
 
 /** Edit history, live preview and autosave of the project that is open in the editor. */
 export function useSession(initial: Loaded, onSaved: (path: string, name: string) => void): Session {
-  const [history, setHistory] = useState<History<Project>>(() => startHistory(initial.project));
+  // A `.muninn` brings back the undo steps it was closed with.
+  const [history, setHistory] = useState<History<Project>>(() => (initial.history ? restoredHistory(initial.project, initial.history) : startHistory(initial.project)));
   const historyRef = useRef(history);
   const [preview, setPreview] = useState<PreviewReply>(initial.preview);
   const [version, setVersion] = useState(0);
@@ -191,6 +198,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const activeSettle = useRef(0);
   /** Something changed that is not on disk yet. */
   const dirty = useRef(false);
+  /** When the undo history last went to disk with a save (null: not yet), and whether it changed since. */
+  const historySentAt = useRef<number | null>(null);
+  const historyStale = useRef(false);
   /** Grows with every change of the project (edit, undo, redo, adopt). */
   const revision = useRef(0);
   const saveChain = useRef<Promise<void>>(Promise.resolve());
@@ -218,6 +228,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   });
 
   const setPresentHistory = useCallback((h: History<Project>) => {
+    if (h.past !== historyRef.current.past || h.future !== historyRef.current.future) {
+      historyStale.current = true;
+    }
     historyRef.current = h;
     setHistory(h);
   }, []);
@@ -269,7 +282,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
    * Writes a project to its file. Saves run one after the other (an older one can never land after a newer one), and the badge only says
    * "Guardado" when this was the last save and no edit is still being applied (`owner` is the settle that asked for it, if any).
    */
-  const persist = useCallback((project: Project, owner = 0): Promise<void> => {
+  const persist = useCallback((project: Project, owner = 0, withHistory = false): Promise<void> => {
     const mine = ++saveSequence.current;
     setSaveState('saving');
     const run = saveChain.current
@@ -281,9 +294,19 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
           pathRef.current = target;
           setPath(target);
         }
-        await rpc('project.save', { path: target, project }).promise;
+        // A `.muninn` keeps the undo history too: on closing, and with an automatic save once a minute (the whole zip is written each time).
+        const now = Date.now();
+        const sendHistory = historyDue(target, historySentAt.current, now, withHistory) && (withHistory || historyStale.current || historySentAt.current === null);
+        const history = sendHistory ? historyRef.current : null;
+        await rpc('project.save', history ? { path: target, project, history: savedHistory(history) } : { path: target, project }).promise;
         if (project === historyRef.current.present) {
           dirty.current = false;
+        }
+        if (history) {
+          historySentAt.current = now;
+          if (history === historyRef.current) {
+            historyStale.current = false;
+          }
         }
         onSavedRef.current(target, project.name || t('misc.app.defaultFilmName'));
       });
@@ -584,8 +607,21 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const flush = useCallback(async (): Promise<boolean> => {
     // The present goes to disk at once, as it is: a settle only saves after the server has fitted the edit and prepared the preview, which
     // can take long (new proxies for a long video, hundreds of photos), and closing the window must not wait for that or lose the edit.
-    return flushPresent(dirty, () => persist(historyRef.current.present), saveFailed);
+    if (!dirty.current && historyStale.current && isPackagePath(pathRef.current)) {
+      // Only the undo history is not on disk yet (it goes once a minute): it is written now, so closing keeps every step.
+      try {
+        await persist(historyRef.current.present, 0, true);
+      } catch (e) {
+        saveFailed(e);
+        return false;
+      }
+    }
+    return flushPresent(dirty, () => persist(historyRef.current.present, 0, true), saveFailed);
   }, [persist, saveFailed]);
+
+  const saveCopy = useCallback(async (target: string, includeMedia: boolean): Promise<void> => {
+    await rpc('project.save', { path: target, project: historyRef.current.present, history: savedHistory(historyRef.current), includeMedia, copy: true }).promise;
+  }, []);
 
   useEffect(() => {
     openEditorFlush = flush;
@@ -612,8 +648,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       audioJob.current?.cancel();
       photoJob.current?.cancel();
       // Leaving without a flush (e.g. the editor crashed): at least what the user did is written, even if the server has not fitted it.
-      if (dirty.current) {
-        void persist(historyRef.current.present).catch(() => undefined);
+      if (dirty.current || historyStale.current) {
+        void persist(historyRef.current.present, 0, true).catch(() => undefined);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -635,6 +671,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       undo,
       redo,
       saveNow,
+      saveCopy,
       adopt,
       current,
       undoAction,
@@ -643,6 +680,6 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       stems,
       cancelStems,
     }),
-    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, adopt, current, undoAction, flush, refreshAudio, stems, cancelStems],
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, current, undoAction, flush, refreshAudio, stems, cancelStems],
   );
 }

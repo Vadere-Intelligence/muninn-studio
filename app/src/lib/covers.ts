@@ -150,7 +150,7 @@ export function withCrop(design: CoverDesign, patch: Partial<CoverCrop>): CoverD
   return { ...design, hero: { ...design.hero, crop } };
 }
 
-/** Where the design is saved: next to the project file (`Trip.muninn.json` gives `Trip.cover.json`), or null when the project has no file yet. */
+/** Where the design is saved: next to the project file (`Trip.muninn` and `Trip.muninn.json` give `Trip.cover.json`; the server keeps a copy inside a `.muninn`), or null when the project has no file yet. */
 export function sidecarPath(projectPath: string | null | undefined): string | null {
   if (!projectPath) {
     return null;
