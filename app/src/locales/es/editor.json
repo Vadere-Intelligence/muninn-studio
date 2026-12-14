@@ -298,6 +298,7 @@
   "editor.photo.title": "Editor de foto",
   "editor.photo.open": "Abrir el editor grande",
   "editor.photo.openTip": "Edita la foto a pantalla completa, con zoom y los puntos de la cámara",
+  "editor.photo.openShort": "Editor grande",
   "editor.photo.close": "Cerrar el editor de foto",
   "editor.photo.fit": "Ajustar",
   "editor.photo.oneToOne": "100 %",
