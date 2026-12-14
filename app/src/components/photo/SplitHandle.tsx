@@ -25,7 +25,7 @@ export function SplitHandle({ value, onChange, line = false, className, testId =
       ref={self}
       role="slider"
       tabIndex={0}
-      aria-label={t('photoEditor.divider')}
+      aria-label={t('editor.photo.divider')}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}

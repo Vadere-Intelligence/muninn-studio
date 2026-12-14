@@ -296,5 +296,21 @@
   "editor.why.pairedSecond": "Comparte escena con la foto vertical anterior, para llenar juntas la pantalla.",
   "editor.why.joined": "La juntaste con la siguiente foto vertical.",
   "editor.storyboard.scenePair": "Escena {n}, {seconds} segundos, dos fotos",
-  "editor.preview.updating": "Actualizando la vista previa…"
+  "editor.preview.updating": "Actualizando la vista previa…",
+  "editor.photo.title": "Editor de foto",
+  "editor.photo.open": "Abrir el editor grande",
+  "editor.photo.openTip": "Edita la foto a pantalla completa, con zoom y los puntos de la cámara",
+  "editor.photo.close": "Cerrar el editor de foto",
+  "editor.photo.fit": "Ajustar",
+  "editor.photo.oneToOne": "100 %",
+  "editor.photo.zoomIn": "Acercar",
+  "editor.photo.zoomOut": "Alejar",
+  "editor.photo.zoom": "Zoom {percent} %",
+  "editor.photo.hint": "Rueda: zoom · arrastrar o espacio + arrastrar: mover · doble clic: ajustar · Esc: cerrar",
+  "editor.photo.divider": "Divisor antes / después",
+  "editor.photo.history": "Historial",
+  "editor.photo.historySoon": "Aquí aparecerá el historial de retoques de esta foto: cada paso, para volver a él o quitarlo.",
+  "editor.photo.cameraOff": "Esta foto no tiene movimiento de cámara. Elige «A mano» en Encuadre para poner puntos sobre la foto.",
+  "editor.photo.prev": "Foto anterior",
+  "editor.photo.next": "Foto siguiente"
 }
