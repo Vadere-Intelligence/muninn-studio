@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion } from './closing';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { registerModelRemoval } from './modelRemoval';
@@ -12,6 +12,7 @@ import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
+import { desktopPaths, launcherState, removeLauncher, runningAppImage, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
@@ -34,6 +35,9 @@ if (process.env.MUNINN_USER_DATA) {
 
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  // The window's WM_CLASS (X11) as the launcher's StartupWMClass, so the dock and the search group the window with «Muninn»
+  // (Wayland's app id comes from `desktopName` in package.json).
+  app.commandLine.appendSwitch('class', 'muninn');
 }
 // ANGLE's OpenGL backend only on Linux (MUNINN_ANGLE overrides it everywhere): Windows keeps D3D11 and macOS Metal, which also work without a vendor OpenGL driver.
 const angle = process.env.MUNINN_ANGLE ?? (process.platform === 'linux' ? 'gl' : 'default');
@@ -180,6 +184,8 @@ interface AppConfig {
   modelsDir?: string;
   /** The language chosen in Settings: `auto` (the system's), `en` or `es`. */
   language?: LanguagePref;
+  /** Linux AppImage: the answer to «add Muninn to the applications menu?» (asked once; Settings can change it). */
+  desktopIntegration?: IntegrationChoice;
 }
 
 /** The language to use now: the saved choice (or MUNINN_LANG) resolved against the system's language. */
@@ -207,6 +213,87 @@ function writeConfig(patch: Partial<AppConfig>): void {
     writeFileSync(configFile(), JSON.stringify({ ...readConfig(), ...patch }, null, 2));
   } catch {
     // not saved: the app just starts with its defaults next time
+  }
+}
+
+/** The window and dialog icon: build/icon.png, copied to dist/ by scripts/build.mjs (which fails if it is not there). */
+function windowIcon(): string {
+  return path.join(__dirname, '..', 'dist', 'icon.png');
+}
+
+const launcherFs: LauncherFs = {
+  readText: (file) => {
+    try {
+      return readFileSync(file, 'utf8');
+    } catch {
+      return null;
+    }
+  },
+  write: (file, data, mode) => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, data);
+    if (mode !== undefined) {
+      chmodSync(file, mode);
+    }
+  },
+  remove: (file) => rmSync(file, { force: true }),
+};
+
+function launcherPaths(): ReturnType<typeof desktopPaths> {
+  return desktopPaths(process.env, os.homedir());
+}
+
+/** Writes the launcher and icon for the running AppImage. False (and nothing said) when it cannot. */
+function installLauncher(appImage: string): boolean {
+  try {
+    writeLauncher(launcherFs, launcherPaths(), appImage, readFileSync(windowIcon()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What Settings shows: whether this is an AppImage at all, and whether the launcher of this AppImage is in the menu. */
+function launcherStatus(): DesktopIntegrationStatus {
+  const appImage = runningAppImage(process.platform, process.env);
+  if (!appImage) {
+    return { available: false, installed: false };
+  }
+  return { available: true, installed: launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage) === 'current' };
+}
+
+/**
+ * First start of an AppImage: offer to add Muninn to the applications menu and the search (an AppImage does not do it by itself).
+ * The answer is kept; with «yes» a moved AppImage gets its launcher updated without asking again.
+ */
+async function offerDesktopIntegration(win: BrowserWindow): Promise<void> {
+  const appImage = runningAppImage(process.platform, process.env);
+  if (!appImage) {
+    return;
+  }
+  const choice = readConfig().desktopIntegration;
+  const action = startAction(choice, launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage));
+  if (action === 'write') {
+    installLauncher(appImage);
+    return;
+  }
+  if (action !== 'ask' || win.isDestroyed()) {
+    return;
+  }
+  const r = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Muninn',
+    icon: windowIcon(),
+    buttons: [tm('main.launcher.add'), tm('main.launcher.no')],
+    defaultId: 0,
+    cancelId: 1,
+    message: tm('main.launcher.question'),
+    detail: tm('main.launcher.detail'),
+  });
+  const yes = r.response === 0;
+  writeConfig({ desktopIntegration: yes ? 'yes' : 'no' });
+  if (yes && !installLauncher(appImage) && !win.isDestroyed()) {
+    await dialog.showMessageBox(win, { type: 'warning', title: 'Muninn', icon: windowIcon(), message: tm('main.launcher.failed') });
   }
 }
 
@@ -293,6 +380,23 @@ function registerIpc(): void {
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
+  ipcMain.handle('launcher:status', (): DesktopIntegrationStatus => launcherStatus());
+  ipcMain.handle('launcher:set', (_event, on: unknown): DesktopIntegrationStatus => {
+    const appImage = runningAppImage(process.platform, process.env);
+    if (appImage) {
+      writeConfig({ desktopIntegration: on === true ? 'yes' : 'no' });
+      if (on === true) {
+        installLauncher(appImage);
+      } else {
+        try {
+          removeLauncher(launcherFs, launcherPaths());
+        } catch {
+          // left as it was: the status below says so
+        }
+      }
+    }
+    return launcherStatus();
+  });
   ipcMain.handle('language:set', (_event, pref: unknown): LanguageState => {
     writeConfig({ language: pref === 'en' || pref === 'es' ? pref : 'auto' });
     const state = currentLanguage();
@@ -660,7 +764,7 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
-        icon: path.join(__dirname, '..', 'dist', 'icon.png'),
+        icon: windowIcon(),
         buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
@@ -749,7 +853,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
-    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
+    icon: windowIcon(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -764,7 +868,15 @@ function createWindow(): void {
   if (saved?.maximized) {
     mainWindow.maximize();
   }
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    // A moment later, so the question comes over a drawn window.
+    setTimeout(() => {
+      if (mainWindow) {
+        void offerDesktopIntegration(mainWindow).catch(() => undefined);
+      }
+    }, 1500);
+  });
   // Remember where the window is and how big (not while it is maximised or full screen: then the normal bounds are kept).
   let saveTimer: NodeJS.Timeout | null = null;
   const remember = (): void => {
