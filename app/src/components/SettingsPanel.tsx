@@ -125,12 +125,15 @@ export function TransitionPrefsSection(): React.JSX.Element {
   );
 }
 
-export function SettingsPanel({ value, onChange, themeName }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null }): React.JSX.Element {
+export function SettingsPanel({ value, onChange, themeName, closeButton }: { value: Settings; onChange: (s: Settings) => void; themeName?: string | null; /** Shown at the right of the title (the popover's ✕). */ closeButton?: React.ReactNode }): React.JSX.Element {
   const { t } = useT();
   const set = <K extends keyof Settings>(k: K, v: Settings[K]): void => onChange({ ...value, [k]: v });
   return (
     <div className="w-[min(460px,calc(100vw-64px))] space-y-5">
-      <h2 className="font-display text-lg font-semibold tracking-tight">{t('settings.film.title')}</h2>
+      <div className="-mr-2 -mt-1 flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-semibold tracking-tight">{t('settings.film.title')}</h2>
+        {closeButton}
+      </div>
       <div className="space-y-2">
         <div className="text-sm font-medium">{t('settings.pace.title')}</div>
         <div className={themeName ? 'pointer-events-none opacity-45' : undefined} aria-disabled={themeName ? true : undefined}>

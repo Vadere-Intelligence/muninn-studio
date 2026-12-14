@@ -192,4 +192,23 @@ test.describe('start screen: music, empty folder, recents', () => {
       await m.close();
     }
   });
+  test('the film settings panel closes with its ✕, with Esc and with a click outside', async ({}, info) => {
+    const m = j.m();
+    await m.passCheck();
+    const open = m.page.getByRole('button', { name: 'Ajustes' });
+    const panel = m.page.getByRole('dialog', { name: 'Cómo quieres la película' });
+    await open.click();
+    await expect(panel).toBeVisible();
+    await m.shot('settings-with-close', info);
+    await panel.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(panel, 'the ✕ closes it').toBeHidden();
+    await open.click();
+    await expect(panel).toBeVisible();
+    await m.page.keyboard.press('Escape');
+    await expect(panel, 'Esc still closes it').toBeHidden();
+    await open.click();
+    await expect(panel).toBeVisible();
+    await m.page.mouse.click(5, 5);
+    await expect(panel, 'a click outside still closes it').toBeHidden();
+  });
 });
