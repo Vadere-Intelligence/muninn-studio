@@ -138,7 +138,7 @@ public sealed class ProjectFileRobustnessTests : IDisposable
     [Fact]
     public void AProjectFromANewerVersionIsNeverReplacedByAnOldBackup()
     {
-        var path = Path.Combine(_dir, "film.muninn");
+        var path = Path.Combine(_dir, "film.muninn.json");
         ProjectStore.Save(TestData.Project(3), path);
         ProjectStore.Save(TestData.Project(4), path);
         Assert.NotEmpty(ProjectStore.Backups(path));
@@ -155,7 +155,7 @@ public sealed class ProjectFileRobustnessTests : IDisposable
     [Fact]
     public void ADamagedProjectStillOpensFromItsBackup()
     {
-        var path = Path.Combine(_dir, "film.muninn");
+        var path = Path.Combine(_dir, "film.muninn.json");
         ProjectStore.Save(TestData.Project(3), path);
         ProjectStore.Save(TestData.Project(4), path);
         var node = JsonNode.Parse(File.ReadAllText(path))!.AsObject();

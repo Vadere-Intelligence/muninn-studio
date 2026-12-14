@@ -45,7 +45,10 @@ public sealed record PathParams(string Path);
 
 public sealed record ListParams(string Folder);
 
-public sealed record SaveParams(string Path, Project Project);
+/// <param name="History">The undo history (any JSON the app keeps), saved in a <c>.muninn</c> package; null keeps the package's own.</param>
+/// <param name="IncludeMedia">A <c>.muninn</c> package with the photos, videos and songs inside (to take to another computer).</param>
+/// <param name="Copy">A copy saved somewhere else: the window keeps working on (and holding) its own project file.</param>
+public sealed record SaveParams(string Path, Project Project, System.Text.Json.JsonElement? History = null, bool IncludeMedia = false, bool Copy = false);
 
 public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true, bool FitNow = false);
 
@@ -311,11 +314,21 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectMissing, p.Path, rpcCode: -32602);
         }
 
+        var isPackage = ProjectPackage.OpensAsPackage(p.Path);
         LoadedProject loaded;
+        LoadedPackage? package = null;
         try
         {
             // a project cut short by a power failure or a full disk opens from its newest backup
-            loaded = ProjectStore.LoadWithRecovery(p.Path);
+            if (isPackage)
+            {
+                package = ProjectPackage.Open(p.Path, _cacheDir);
+                loaded = new LoadedProject(package.Project, package.RecoveredFrom);
+            }
+            else
+            {
+                loaded = ProjectStore.LoadWithRecovery(p.Path);
+            }
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
         {
@@ -335,17 +348,69 @@ public sealed partial class AppMethods
             plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
             missing = MediaGuard.Missing(project),
             recoveredFrom = loaded.RecoveredFrom,
-            notice = loaded.RecoveredFrom is null ? null : Loc.T("server.project.recovered"),
+            notice = PackageNotice(loaded.RecoveredFrom, package),
+            history = package?.HistoryJson is { } h ? ParseHistory(h) : null,
+            relocated = package?.Relocated.Count ?? 0,
+            mediaFolder = package?.MediaFolder,
         };
         AcquireProjectLock(p.Path);
         return Task.FromResult<object?>(reply);
     }
 
+    /// <summary>What to tell the person after opening: a backup was used, files that moved were found, or the photos of a copy were unpacked.</summary>
+    private static string? PackageNotice(string? recoveredFrom, LoadedPackage? package)
+    {
+        var lines = new List<string>();
+        if (recoveredFrom is not null)
+        {
+            lines.Add(Loc.T("server.project.recovered"));
+        }
+
+        if (package?.MediaFolder is { } folder)
+        {
+            lines.Add(Loc.T("server.package.unpacked", ("folder", folder)));
+        }
+
+        if (package is { Relocated.Count: > 0 })
+        {
+            lines.Add(Loc.T("server.package.relocated", ("count", package.Relocated.Count)));
+        }
+
+        return lines.Count == 0 ? null : string.Join(" ", lines);
+    }
+
+    private static JsonElement? ParseHistory(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            // a damaged history opens the film without its undo steps
+            return null;
+        }
+    }
+
     private Task<object?> SaveProject(RpcContext ctx)
     {
         var p = ctx.Get<SaveParams>();
-        AcquireProjectLock(p.Path);
-        p.Project.Save(p.Path);
+        if (!p.Copy)
+        {
+            AcquireProjectLock(p.Path);
+        }
+
+        if (ProjectPackage.IsPackage(p.Path))
+        {
+            var history = p.History is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } h ? h.GetRawText() : null;
+            ProjectPackage.Save(p.Project, p.Path, new PackageSaveOptions { HistoryJson = history, IncludeMedia = p.IncludeMedia, CacheDir = _cacheDir });
+        }
+        else
+        {
+            p.Project.Save(p.Path);
+        }
+
         return Task.FromResult<object?>(new { path = Path.GetFullPath(p.Path) });
     }
 
