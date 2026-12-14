@@ -32,6 +32,10 @@ module.exports = {
   linux: { artifactName: 'Muninn-${version}-x86_64.AppImage', target: [{ target: 'AppImage', arch: ['x64'] }], category: 'AudioVideo',
     // Lower-case program name on Linux only (the convention there); Windows and macOS use the product name (Muninn.exe, Muninn.app).
     executableName: 'muninn',
+    // The launcher inside the AppImage is muninn.desktop, the same name as `desktopName` in package.json: the window's app id (Wayland)
+    // and the StartupWMClass then match, so the dock shows Muninn's icon. The launcher Muninn writes on first start uses the same name.
+    syncDesktopName: true,
+    icon: path.join(__dirname, 'build', 'icon.png'),
     maintainer: 'Pedro Manso',
     synopsis: 'Photos, videos and music turned into a film',
     description: 'Photos, videos and music turned into a film',

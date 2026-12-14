@@ -10,6 +10,10 @@ const api: MuninnApi = {
     return () => ipcRenderer.removeListener('rpc:event', handler);
   },
   appInfo: () => ipcRenderer.invoke('app:info'),
+  launcher: {
+    status: () => ipcRenderer.invoke('launcher:status'),
+    set: (on) => ipcRenderer.invoke('launcher:set', on),
+  },
   restart: () => ipcRenderer.invoke('app:restart'),
   setLanguage: (pref) => ipcRenderer.invoke('language:set', pref),
   tile: (z, x, y) => ipcRenderer.invoke('map:tile', z, x, y),
