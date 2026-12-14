@@ -8,6 +8,7 @@ import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { ModelOffer } from '@/components/ModelOffer';
+import { SplitKnob } from '@/components/photo/SplitHandle';
 
 export interface RestorePair {
   before: string;
@@ -38,7 +39,7 @@ export function BeforeAfter({ before, after, afterLabel }: { before: string; aft
       aria-valuemax={100}
       aria-valuenow={Math.round(split * 100)}
       data-testid="restore-compare"
-      className="relative w-full cursor-ew-resize touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border"
+      className="group/split relative w-full cursor-ew-resize touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border"
       style={{ aspectRatio: String(Math.max(0.5, Math.min(2.2, aspect))) }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -56,7 +57,7 @@ export function BeforeAfter({ before, after, afterLabel }: { before: string; aft
     >
       <img src={fileUrl(after)} alt={afterLabel ?? t('tools.restore.afterDefault')} draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
       <img src={fileUrl(before)} alt={t('tools.restore.original')} draggable={false} className="absolute inset-0 size-full object-contain" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }} />
-      <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" style={{ left: `${split * 100}%` }} />
+      <SplitKnob at={split} />
       <span className="pointer-events-none absolute top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white" style={{ left: 8 }}>
         {t('tools.restore.before')}
       </span>
