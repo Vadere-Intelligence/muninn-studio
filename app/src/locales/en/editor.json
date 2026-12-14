@@ -300,6 +300,7 @@
   "editor.photo.title": "Photo editor",
   "editor.photo.open": "Open the big editor",
   "editor.photo.openTip": "Edit the photo full screen, with zoom and the camera points",
+  "editor.photo.openShort": "Big editor",
   "editor.photo.close": "Close the photo editor",
   "editor.photo.fit": "Fit",
   "editor.photo.oneToOne": "100%",
