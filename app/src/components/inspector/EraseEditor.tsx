@@ -13,6 +13,8 @@ import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { ModelOffer } from '@/components/ModelOffer';
 import { useModelsRevision } from '@/lib/modelFeatures';
+import { PeopleLayer, usePeople } from './ErasePeopleLayer';
+import { PEOPLE_GROW, personAt, personFromBox, togglePerson, type PersonPrompt } from './erasePeople';
 
 /** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
 export const BIG_MASK = 0.35;
@@ -24,6 +26,8 @@ export interface EraseInfo {
   select: boolean;
   /** The diffusion model of "Calidad alta" is installed. */
   high?: boolean;
+  /** The "Personas" tool can find people (Florence-2 and SAM 2 are installed). */
+  people?: boolean;
 }
 
 export type Quality = 'standard' | 'high';
@@ -46,6 +50,8 @@ interface Selection {
   points: ErasePoint[];
   box: { x: number; y: number; w: number; h: number } | null;
   strokes: EraseStroke[];
+  /** Whole people chosen with the "Personas" tool. */
+  people?: PersonPrompt[];
 }
 
 interface SelectReply {
@@ -57,7 +63,7 @@ interface SelectReply {
   seconds: number;
 }
 
-type Mode = 'pick' | 'brush' | 'rub';
+type Mode = 'pick' | 'people' | 'brush' | 'rub';
 
 const EMPTY: Selection = { points: [], box: null, strokes: [] };
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
@@ -153,6 +159,10 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const [seed, setSeed] = useState(0);
   const [fraction, setFraction] = useState(0);
   const touchedQuality = useRef(false);
+  const touchedGrow = useRef(false);
+  const [hover, setHover] = useState(-1);
+  const found = usePeople(source, mode === 'people' && info?.people === true);
+  const people = found.status === 'ready' ? found.people : [];
   const running = useRef<CallHandle<unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   // the last error came from the fill itself (not the selection): the person can run it again from the message
@@ -192,13 +202,13 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       setPair(null);
       setVariants([]);
       setError(null);
-      if (next.points.length === 0 && !next.box && next.strokes.length === 0) {
+      if (next.points.length === 0 && !next.box && next.strokes.length === 0 && (next.people ?? []).length === 0) {
         setReply(null);
         return;
       }
       setBusy('select');
       try {
-        const r = await rpc<SelectReply>('erase.select', { source, points: next.points, box: next.box, strokes: next.strokes }).promise;
+        const r = await rpc<SelectReply>('erase.select', { source, points: next.points, box: next.box, strokes: next.strokes, people: next.people ?? [] }).promise;
         if (mine === ticket.current) {
           setReply(r);
         }
@@ -215,6 +225,10 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     [source],
   );
   const change = (next: Selection): void => {
+    // whole people need a wider margin (hair, shoes, the soft edge): unless the margin was set by hand
+    if ((next.people ?? []).length > 0 && !touchedGrow.current) {
+      setGrow((g) => Math.max(g, PEOPLE_GROW));
+    }
     setPast((p) => [...p, sel]);
     setFuture([]);
     void select(next);
@@ -248,20 +262,24 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     const p = at(e);
     const rub = mode === 'rub' || (mode === 'pick' && (e.button === 2 || e.altKey));
     gesture.current = { x: e.clientX, y: e.clientY, moved: false, rub, stroke: [[p.x, p.y]] };
-    if (mode !== 'pick') {
+    if (mode !== 'pick' && mode !== 'people') {
       setDraft([p]);
     }
   };
   const onMove = (e: React.PointerEvent): void => {
     const g = gesture.current;
     if (!g) {
+      if (mode === 'people') {
+        const p = at(e);
+        setHover(personAt(people, p.x, p.y));
+      }
       return;
     }
     const p = at(e);
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PIXELS) {
       g.moved = true;
     }
-    if (mode === 'pick') {
+    if (mode === 'pick' || mode === 'people') {
       if (g.moved && !g.rub) {
         const first = g.stroke[0] ?? [p.x, p.y];
         setDrawing({ x0: first[0] ?? 0, y0: first[1] ?? 0, x: p.x, y: p.y });
@@ -280,6 +298,17 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       return;
     }
     const p = at(e);
+    if (mode === 'people') {
+      const first = g.stroke[0] ?? [p.x, p.y];
+      const x0 = first[0] ?? 0;
+      const y0 = first[1] ?? 0;
+      // a click picks (or drops) the person under it; a drag marks one the detector missed
+      const person = g.moved ? personFromBox({ x: Math.min(x0, p.x), y: Math.min(y0, p.y), w: Math.abs(p.x - x0), h: Math.abs(p.y - y0) }) : (people[personAt(people, p.x, p.y)] ?? null);
+      if (person) {
+        change({ ...sel, people: togglePerson(sel.people ?? [], person) });
+      }
+      return;
+    }
     if (mode === 'pick') {
       const first = g.stroke[0] ?? [p.x, p.y];
       const x0 = first[0] ?? 0;
@@ -341,8 +370,19 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       <DialogContent title={t('tools.erase.eraseObjects')} description={t('tools.erase.description')} className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" data-testid="erase-hint">
-            {mode === 'pick' ? t('tools.erase.hintPick') : mode === 'brush' ? t('tools.erase.hintBrush') : t('tools.erase.hintRub')}
+            {mode === 'pick' ? t('tools.erase.hintPick') : mode === 'people' ? t('tools.erase.hintPeople') : mode === 'brush' ? t('tools.erase.hintBrush') : t('tools.erase.hintRub')}
           </p>
+          {mode === 'people' && info?.select && !info.people ? <ModelOffer pack="captions" note={t('tools.erase.peopleNeedsModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+          {mode === 'people' && found.status === 'failed' ? (
+            <p className="text-sm text-destructive" data-testid="erase-people-error">
+              {found.error}
+            </p>
+          ) : null}
+          {mode === 'people' && found.status === 'ready' && found.people.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="erase-people-none">
+              {t('tools.erase.peopleNone')}
+            </p>
+          ) : null}
           {pair ? (
             <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(52vh, 500px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
               <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
@@ -374,16 +414,18 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               <div
                 ref={picture}
                 className="relative touch-none select-none"
-                style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: 'crosshair' }}
+                style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: mode === 'people' && hover >= 0 ? 'pointer' : 'crosshair' }}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
                 onPointerCancel={() => (gesture.current = null)}
+                onPointerLeave={() => setHover(-1)}
                 onContextMenu={(e) => e.preventDefault()}
                 data-testid="erase-stage"
               >
                 {url ? <img src={url} alt={t('tools.erase.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.erase.loading')}</p>}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
+                {mode === 'people' && people.length > 0 ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
                 {sel.points.map((p, i) => (
                   <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
                 ))}
@@ -399,9 +441,19 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                   <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? t('tools.erase.removingHigh', { percent: percentText(fraction) }) : t('tools.erase.removing')) : t('tools.erase.finding')} {secondsText(elapsed)}
                 </span>
               ) : null}
+              {mode === 'people' && found.status === 'finding' && !busy ? (
+                <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-people-finding">
+                  <Loader2 className="size-3.5 animate-spin" /> {t('tools.erase.findingPeople')}
+                </span>
+              ) : null}
             </div>
           )}
 
+          {mode === 'people' && (sel.people ?? []).length > 0 && !warning ? (
+            <p className="text-sm text-muted-foreground" data-testid="erase-people-note">
+              {info?.high ? t('tools.erase.peopleNoteHigh') : t('tools.erase.peopleNote')}
+            </p>
+          ) : null}
           {warning ? (
             <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="erase-warning">
               {warning}
@@ -428,11 +480,12 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 onChange={setMode}
                 options={[
                   ...(canPick ? [{ value: 'pick' as Mode, label: t('tools.erase.toolPick') }] : []),
+                  ...(canPick ? [{ value: 'people' as Mode, label: t('tools.erase.toolPeople') }] : []),
                   { value: 'brush', label: t('tools.erase.toolBrush') },
                   { value: 'rub', label: t('tools.erase.toolRub') },
                 ]}
               />
-              {mode !== 'pick' ? (
+              {mode === 'brush' || mode === 'rub' ? (
                 <div className="grid w-56 grid-cols-[3.5rem_1fr] items-center gap-2">
                   <span className="text-sm text-muted-foreground">{t('tools.erase.size')}</span>
                   <Slider aria-label={t('tools.erase.brushSize')} min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
@@ -440,7 +493,14 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               ) : null}
               <div className="ml-auto grid w-64 grid-cols-[4rem_1fr_2rem] items-center gap-2">
                 <span className="text-sm text-muted-foreground">{t('tools.erase.margin')}</span>
-                <Slider aria-label={t('tools.erase.marginLabel')} min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
+                <Slider aria-label={t('tools.erase.marginLabel')} min={0} max={24} step={1} value={[grow]}
+                  onValueChange={([v]) => {
+                    if (v !== undefined) {
+                      touchedGrow.current = true;
+                      setGrow(v);
+                    }
+                  }}
+                />
                 <span className="text-right text-xs tabular">{grow}</span>
               </div>
               {info?.high && hasSelectionNow ? (
@@ -467,7 +527,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
             <Button variant="secondary" className="h-9 px-3" onClick={redo} disabled={future.length === 0 || busy === 'fill'}>
               <Redo2 /> {t('common.redo')}
             </Button>
-            <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!hasSelection && sel.strokes.length === 0}>
+            <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!hasSelection && sel.strokes.length === 0 && (sel.people ?? []).length === 0}>
               {t('tools.erase.startAgain')}
             </Button>
             {pair ? (

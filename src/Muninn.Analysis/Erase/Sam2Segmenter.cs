@@ -268,10 +268,16 @@ public sealed class Sam2Segmenter : IIdleReleasable
     /// The selection the editor shows: SAM's mask for the clicks and box (when there are any) with the brush strokes applied in order
     /// (add paints in, erase paints out). Radii are fractions of the long side.
     /// </summary>
-    public (byte[] Mask, int Width, int Height) Select(string path, IReadOnlyList<ErasePoint>? points, Rect? box, IReadOnlyList<EraseStroke>? strokes)
+    /// <remarks><paramref name="people"/> (the "Personas" tool) adds whole people: each one segmented from its own prompt and clipped to its box (see <see cref="PersonFinder"/>).</remarks>
+    public (byte[] Mask, int Width, int Height) Select(string path, IReadOnlyList<ErasePoint>? points, Rect? box, IReadOnlyList<EraseStroke>? strokes, IReadOnlyList<PersonPrompt>? people = null)
     {
         var embedding = Embed(path);
         var mask = points is { Count: > 0 } || box is not null ? Segment(embedding, points ?? Array.Empty<ErasePoint>(), box) : new byte[embedding.Width * embedding.Height];
+        if (people is { Count: > 0 })
+        {
+            PersonFinder.AddPeople(mask, embedding.Width, embedding.Height, people, p => Segment(embedding, p.Points, p.Box));
+        }
+
         ApplyStrokes(mask, embedding.Width, embedding.Height, strokes);
         return (mask, embedding.Width, embedding.Height);
     }

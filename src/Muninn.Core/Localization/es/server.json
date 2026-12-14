@@ -23,6 +23,7 @@
   "server.erase.highModelMissing": "Falta el modelo de calidad alta en este equipo. Está en Ajustes, en la comprobación del sistema.",
   "server.erase.modelMissing": "Falta el modelo para borrar objetos en este equipo.",
   "server.erase.selectModelMissing": "Falta el modelo para elegir objetos con un clic en este equipo. Con el pincel se puede marcar a mano.",
+  "server.erase.peopleModelMissing": "Falta el modelo que encuentra a las personas en la foto (Florence-2). Se puede descargar desde la app.",
   "server.export.noEncoder": "Este equipo no puede guardar en {format}: falta un codificador de ffmpeg.",
   "server.faces.areaOutside": "La zona no está dentro de la imagen.",
   "server.faces.photosVideos": "Las caras se buscan en fotos y vídeos.",
