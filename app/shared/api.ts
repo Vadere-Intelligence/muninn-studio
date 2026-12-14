@@ -6,6 +6,7 @@ export const RPC_METHODS = [
   'project.new',
   'project.open',
   'project.save',
+  'project.mediaSize',
   'project.retime',
   'preview.prepare',
   'preview.audio',

@@ -1,11 +1,15 @@
-import { FileArchive, FolderOpen, Loader2, Save } from 'lucide-react';
+import { FileArchive, FolderOpen, Loader2, Save, X } from 'lucide-react';
 import * as React from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Tip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
+import { Progress } from '@/components/ui/progress';
+import { formatBytes } from '@/lib/library';
+import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
+import type { Project } from '@/lib/types';
 import { useT } from '@/lib/i18n';
 import { copyName, isPackagePath } from '@/lib/projectFile';
 import { saveErrorText } from '@/lib/session';
@@ -14,18 +18,37 @@ interface Props {
   /** Where the film is saved (null until its first save). */
   path: string | null;
   name: string;
-  /** Saves a copy as a `.muninn` (see `Session.saveCopy`). */
-  saveCopy: (target: string, includeMedia: boolean) => Promise<void>;
+  /** The film as it is now: the size of its photos and videos is shown next to «Incluir las fotos y vídeos». */
+  project: Project;
+  /** Saves a copy as a `.muninn` (see `Session.saveCopy`); the handle stops it. */
+  saveCopy: (target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void) => CallHandle<unknown>;
 }
 
 /**
  * Where the film is saved and «Guardar una copia…»: a `.muninn` with the undo history, and with the photos and videos inside when they are asked
  * for (to take it to another computer). The editor goes on with its own file.
  */
-export function ProjectFileButton({ path, name, saveCopy }: Props): React.JSX.Element {
+export function ProjectFileButton({ path, name, project, saveCopy }: Props): React.JSX.Element {
   const { t } = useT();
   const [includeMedia, setIncludeMedia] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [mediaBytes, setMediaBytes] = useState<number | null>(null);
+  const call = useRef<CallHandle<unknown> | null>(null);
+
+  // the size of the photos and videos, asked for when the switch is turned on (the film can change while the panel is open)
+  useEffect(() => {
+    if (!includeMedia) {
+      return;
+    }
+    let live = true;
+    rpc<{ bytes: number }>('project.mediaSize', { project })
+      .promise.then((r) => live && setMediaBytes(r.bytes))
+      .catch(() => live && setMediaBytes(null));
+    return () => {
+      live = false;
+    };
+  }, [includeMedia, project]);
 
   const copy = async (): Promise<void> => {
     const target = await window.muninn.pickProjectSavePath(copyName(name, t('editor.projectFile.copyName')), true);
@@ -33,16 +56,25 @@ export function ProjectFileButton({ path, name, saveCopy }: Props): React.JSX.El
       return;
     }
     setSaving(true);
+    setProgress(null);
     try {
-      await saveCopy(target, includeMedia);
+      const handle = saveCopy(target, includeMedia, (done, total) => setProgress({ done, total }));
+      call.current = handle;
+      await handle.promise;
       toast(includeMedia ? t('editor.projectFile.savedWithMedia') : t('editor.projectFile.saved'), {
         description: target,
         action: { label: t('editor.projectFile.show'), onClick: () => window.muninn.showInFolder(target) },
       });
     } catch (e) {
-      toast.error(t('editor.projectFile.failed'), { description: saveErrorText(e) });
+      if (isCancelled(e)) {
+        toast(t('editor.projectFile.cancelled'));
+      } else {
+        toast.error(t('editor.projectFile.failed'), { description: saveErrorText(e) });
+      }
     } finally {
+      call.current = null;
       setSaving(false);
+      setProgress(null);
     }
   };
 
@@ -77,14 +109,28 @@ export function ProjectFileButton({ path, name, saveCopy }: Props): React.JSX.El
           <span>
             {t('editor.projectFile.includeMedia')}
             <span id="project-file-media-hint" className="block text-xs text-muted-foreground">
-              {t('editor.projectFile.includeMediaHint')}
+              {includeMedia && mediaBytes !== null ? t('editor.projectFile.includeMediaSize', { size: formatBytes(mediaBytes) }) : t('editor.projectFile.includeMediaHint')}
             </span>
           </span>
         </label>
-        <Button className="w-full" variant="outline" disabled={saving} onClick={() => void copy()}>
-          {saving ? <Loader2 className="animate-spin" /> : <Save />}
-          {saving ? t('editor.projectFile.saving') : t('editor.projectFile.saveCopy')}
-        </Button>
+        {saving && progress && progress.total > 0 ? (
+          <div className="space-y-1" data-testid="project-copy-progress">
+            <Progress value={(100 * progress.done) / progress.total} label={t('editor.projectFile.saving')} />
+            <p className="text-xs text-muted-foreground">{t('editor.projectFile.progress', { done: formatBytes(progress.done), total: formatBytes(progress.total) })}</p>
+          </div>
+        ) : null}
+        <div className="flex gap-2">
+          <Button className="flex-1" variant="outline" disabled={saving} onClick={() => void copy()}>
+            {saving ? <Loader2 className="animate-spin" /> : <Save />}
+            {saving ? t('editor.projectFile.saving') : t('editor.projectFile.saveCopy')}
+          </Button>
+          {saving ? (
+            <Button variant="ghost" onClick={() => call.current?.cancel()}>
+              <X />
+              {t('editor.projectFile.cancel')}
+            </Button>
+          ) : null}
+        </div>
       </PopoverContent>
     </Popover>
   );

@@ -48,7 +48,14 @@ public sealed record ListParams(string Folder);
 /// <param name="History">The undo history (any JSON the app keeps), saved in a <c>.muninn</c> package; null keeps the package's own.</param>
 /// <param name="IncludeMedia">A <c>.muninn</c> package with the photos, videos and songs inside (to take to another computer).</param>
 /// <param name="Copy">A copy saved somewhere else: the window keeps working on (and holding) its own project file.</param>
-public sealed record SaveParams(string Path, Project Project, System.Text.Json.JsonElement? History = null, bool IncludeMedia = false, bool Copy = false);
+/// <param name="Source">The project file a copy is made from: its cover design goes into the copy.</param>
+/// <param name="Autosave">An automatic save: the slow results (objects removed from videos) are left in the cache and packed when the film closes.</param>
+public sealed record SaveParams(string Path, Project Project, System.Text.Json.JsonElement? History = null, bool IncludeMedia = false, bool Copy = false, string? Source = null, bool Autosave = false);
+
+/// <summary>Parameters of <c>project.mediaSize</c>.</summary>
+/// <param name="Project">The film whose photos, videos and songs are counted.</param>
+/// <param name="Folder">Where a copy would go, to say how much room it has (optional).</param>
+public sealed record MediaSizeParams(Project Project, string? Folder = null);
 
 public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true, bool FitNow = false);
 
@@ -152,6 +159,7 @@ public sealed partial class AppMethods
         rpc.Register("project.new", NewProject);
         rpc.Register("project.open", OpenProject);
         rpc.Register("project.save", SaveProject);
+        rpc.Register("project.mediaSize", MediaSize);
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
         rpc.Register("preview.audio", WaitPreviewAudio);
@@ -404,7 +412,36 @@ public sealed partial class AppMethods
         if (ProjectPackage.IsPackage(p.Path))
         {
             var history = p.History is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } h ? h.GetRawText() : null;
-            ProjectPackage.Save(p.Project, p.Path, new PackageSaveOptions { HistoryJson = history, IncludeMedia = p.IncludeMedia, CacheDir = _cacheDir });
+            if (p.IncludeMedia)
+            {
+                // a copy with the photos and videos can be many GB: refused at once when it cannot fit, not after writing most of it
+                var needed = ProjectPackage.MediaBytes(p.Project, _cacheDir);
+                var folder = Path.GetDirectoryName(Path.GetFullPath(p.Path))!;
+                if (FreeBytes(folder) is { } free && free < needed + (64L << 20))
+                {
+                    throw ErrorCatalog.Error(ErrorCatalog.DiskFull, p.Path, $"{needed} bytes needed, {free} free");
+                }
+            }
+
+            long lastSent = -1;
+            ProjectPackage.Save(p.Project, p.Path, new PackageSaveOptions
+            {
+                HistoryJson = history,
+                IncludeMedia = p.IncludeMedia,
+                IncludeResults = !p.Autosave || p.Copy,
+                CopyOf = p.Copy ? p.Source : null,
+                CacheDir = _cacheDir,
+                Cancellation = ctx.Cancellation,
+                Progress = (done, total) =>
+                {
+                    // at most a notification per percent
+                    if (total > 0 && (done == total || done - lastSent >= total / 100))
+                    {
+                        lastSent = done;
+                        ctx.Notify("progress", new { requestId = ctx.Id, task = "save", stage = "copy", done, total });
+                    }
+                },
+            });
         }
         else
         {
@@ -412,6 +449,26 @@ public sealed partial class AppMethods
         }
 
         return Task.FromResult<object?>(new { path = Path.GetFullPath(p.Path) });
+    }
+
+    /// <summary>How many bytes the photos, videos and songs of a film take, and how much room the folder of a copy has: shown next to «Incluir las fotos y vídeos».</summary>
+    private Task<object?> MediaSize(RpcContext ctx)
+    {
+        var p = ctx.Get<MediaSizeParams>();
+        var free = p.Folder is { Length: > 0 } folder && Directory.Exists(folder) ? FreeBytes(folder) : null;
+        return Task.FromResult<object?>(new { bytes = ProjectPackage.MediaBytes(p.Project, _cacheDir), free });
+    }
+
+    private static long? FreeBytes(string folder)
+    {
+        try
+        {
+            return new DriveInfo(folder).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private async Task<object?> Retime(RpcContext ctx)
