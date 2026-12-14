@@ -106,6 +106,14 @@ vec2 containUv(vec2 q) {
 vec3 tone(vec3 c) {
   return lookLut(lookGrade(c));
 }
+// How much of this output pixel the contained photo covers (0..1), from the photo coordinate e and its change per pixel.
+// A hard inside/outside test made the photo's edge jump a whole pixel at a time while the Ken Burns moved it (a vertical photo's
+// sides crawled «a tirones»); with sub-pixel coverage the edge glides. Call it in uniform control flow (fwidth).
+float photoCoverage(vec2 e) {
+  vec2 w = max(fwidth(e), vec2(1e-6));
+  vec2 c = clamp(min(e, 1.0 - e) / w + 0.5, 0.0, 1.0);
+  return c.x * c.y;
+}
 ${fxGlsl(custom)}
 ${PLANET_GLSL}
 ${FACE_GLSL}
@@ -231,6 +239,8 @@ void main() {
   gLod = max(0.0, log2(max(max(length(dFdx(suv0 * uTexSize)), length(dFdy(suv0 * uTexSize))), 1e-6)));
   gE = e;
   vec2 suvW = uFx == 0 ? suv0 : lookGeo(fxWarp(e));
+  // Out here, not in the branches below, so the derivatives are taken by every pixel of the quad.
+  float photoCover = photoCoverage(e);
 
   vec3 pic;
   if (uMode == 3) {
@@ -247,8 +257,7 @@ void main() {
     if (uLookOn != 0) {
       bg = tone(bg);
     }
-    bool inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0;
-    pic = inside ? photo(suvW) : bg;
+    pic = photoCover >= 1.0 ? photo(suvW) : photoCover <= 0.0 ? bg : mix(bg, photo(suvW), photoCover);
   }
   if (uLookOn != 0) {
     pic = lookFinish(pic, ptIn, uOutAspect);
@@ -257,8 +266,8 @@ void main() {
     // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
     if (pt.x < uSplit) {
       pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
-      if (uMode != 0 && !(e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0)) {
-        pic = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
+      if (uMode != 0) {
+        pic = mix(texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, pic, photoCover);
       }
     }
     pic = mix(pic, vec3(1.0), 0.9 * (1.0 - smoothstep(0.0, 1.6, abs(pt.x - uSplit) * uOutHeight * uOutAspectReal)));
@@ -276,7 +285,9 @@ void main() {
     float rad = uFrameRadius;
     vec2 dd = abs(p) - hs + rad;
     float sd = length(max(dd, 0.0)) + min(max(dd.x, dd.y), 0.0) - rad;
-    float mask = 1.0 - smoothstep(-0.0012, 0.0012, sd);
+    // At least a pixel of soft edge at any output size (the fixed width was under half a pixel in a small preview).
+    float aa = max(0.0012, 0.75 * fwidth(sd));
+    float mask = 1.0 - smoothstep(-aa, aa, sd);
     vec3 back = uFrameColor;
     if (uFrameBlur > 0.5) {
       back = texture(uBlur, vec2(pt.x, 1.0 - pt.y)).rgb * 0.62;
