@@ -1,4 +1,4 @@
-import { ArrowRight, Camera, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, Camera, FolderOpen, Images, Library, PenLine, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +25,8 @@ import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
 import { estimateFilmSeconds, moodForTheme, musicCut, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
-import type { NewProjectRequest, SongInfo } from '@/lib/types';
+import type { BlankProjectRequest, NewProjectRequest, SongInfo } from '@/lib/types';
+import { blankHintKey, blankRequest } from '@/lib/blank';
 import { droppedPaths, overSongsZone, sortDrop, startDropTarget } from '@/lib/drop';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
@@ -35,6 +36,8 @@ interface Props {
   toggleTheme: () => void;
   recent: RecentProject[];
   onCreate: (request: NewProjectRequest) => void;
+  /** «Empezar desde cero»: a film made by hand, with no style and no automatic editing (the folder and songs chosen, if any, go in as they are). */
+  onCreateBlank: (request: BlankProjectRequest) => void;
   onOpen: (path: string) => void;
   onForgetRecent: (path: string) => void;
   /** A folder chosen elsewhere (the library's «Nueva película»): it starts as if it had been dropped here. */
@@ -88,7 +91,7 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
+export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
@@ -524,6 +527,17 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               {estimate !== null ? <p className="text-muted-foreground">{t('start.estimate', { length: approximateLength(estimate) })}</p> : null}
               {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
             </div>
+            <Tip label={t(blankHintKey({ folder, emptyFolder }))}>
+              <Button
+                variant="outline"
+                size="lg"
+                data-testid="start-blank"
+                disabled={creating}
+                onClick={() => onCreateBlank(blankRequest({ folder, emptyFolder, songs, noMusic: mode === 'none', unusable }))}
+              >
+                <PenLine /> {t('start.blank.button')}
+              </Button>
+            </Tip>
             <Button variant="primary" size="lg" disabled={!ready || creating} onClick={() => void create()}>
               {t('start.create')} <ArrowRight />
             </Button>

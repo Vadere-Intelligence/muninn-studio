@@ -869,6 +869,13 @@ public sealed record Film
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FollowSongStructure { get; init; }
 
+    /// <summary>
+    /// «Empezar desde cero»: a film the person puts together by hand (see <c>BlankProject</c>). It may have no scenes yet, and the scenes added later get a plain fade
+    /// instead of the transitions the style would pick. False (every film the director made) = the usual automatic film.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Manual { get; init; }
+
     /// <summary>Film-wide look: added to the look of every clip.</summary>
     public Look? Look { get; init; }
 

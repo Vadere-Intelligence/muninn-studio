@@ -160,6 +160,7 @@ public sealed partial class AppMethods
         rpc.Register("render.estimate", RenderEstimate);
         rpc.Register("export.formats", ExportFormats);
         RegisterEditing(rpc);
+        RegisterBlank(rpc);
         RegisterLooks(rpc);
         RegisterErase(rpc);
         RegisterDepth3d(rpc);
@@ -708,6 +709,8 @@ public sealed partial class AppMethods
                 ctx.Notify("log", new { requestId = ctx.Id, line = warning });
             }
 
+            // checked after the settings, so a wrong format or size is still reported as such
+            RequireScenes(p.Project);
             CheckWritable(p.Out);
             FreeIdleModels();
             var loudness = p.Loudness == "online" ? LoudnessSpec.Online : LoudnessSpec.File;

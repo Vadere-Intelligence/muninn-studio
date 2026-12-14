@@ -71,7 +71,8 @@ export function mapClip(project: Project, id: string, change: (clip: Clip) => Cl
 export function removeClips(project: Project, ids: string[]): Project {
   const gone = new Set(ids);
   const film = project.films[0];
-  if (!film || film.tracks.visual.length - gone.size < 1) {
+  // an automatic film keeps at least one scene; a film made by hand («Empezar desde cero») may be emptied again
+  if (!film || (film.tracks.visual.length - gone.size < 1 && !film.manual)) {
     return project;
   }
   const removed = film.tracks.visual.filter((c) => gone.has(c.id));

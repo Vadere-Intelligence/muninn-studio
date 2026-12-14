@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +34,9 @@ import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
+import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
+import { listFolder } from '@/lib/media';
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
@@ -275,6 +277,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [panoOffer, setPanoOffer] = useState<string[] | null>(null);
   const [panoSkipped, setPanoSkipped] = useState<string[]>([]);
   // A film that was just made opens with its premiere (full window); one that was opened from disk goes straight to the editor.
+  const emptyFilm = isEmptyFilm(project);
   const [isNewFilm] = useState(() => loaded.path === null && loaded.request !== null);
   const [view, setView] = useState<'normal' | 'full' | 'premiere'>(isNewFilm ? 'premiere' : 'normal');
   const [muted, setMuted] = useState(false);
@@ -977,7 +980,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const remove = useCallback(
     (ids: string[]) => {
-      if (ids.length >= film.tracks.visual.length) {
+      if (ids.length >= film.tracks.visual.length && !film.manual) {
         toast(t('editor.toast.needScene'));
         return;
       }
@@ -1100,6 +1103,39 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [session],
   );
   const pickAndAdd = useCallback(async () => addFiles(await window.muninn.pickPhotos()), [addFiles]);
+  /** A whole folder into a film made by hand: its photos and videos in date order, with no automatic editing. */
+  const addFolder = useCallback(async (folder: string | null) => {
+    if (folder === null) {
+      return;
+    }
+    try {
+      const sources = folderSources(await listFolder(folder));
+      if (sources.length === 0) {
+        toast(t('editor.empty.folderEmpty'));
+        return;
+      }
+      await addFiles(sources);
+    } catch (e) {
+      toast.error(t('editor.toast.addFailed'), { description: friendlyError(e) });
+    }
+  }, [addFiles]);
+  const pickFolderAndAdd = useCallback(async () => addFolder(await window.muninn.pickFolder()), [addFolder]);
+
+  /** «Exportar» with nothing in the film says so instead of opening the export window. */
+  const requestExport = useCallback(() => {
+    if (!canExport(session.current())) {
+      toast(t('editor.empty.nothingToExport'), { description: t('editor.empty.nothingToExportHint') });
+      return;
+    }
+    onExportOpenChange(true);
+  }, [session, onExportOpenChange]);
+  // the export window asked from outside the editor (the app menu) with an empty film
+  useEffect(() => {
+    if (openExport && !canExport(project)) {
+      onExportOpenChange(false);
+      toast(t('editor.empty.nothingToExport'), { description: t('editor.empty.nothingToExportHint') });
+    }
+  }, [openExport, project, onExportOpenChange]);
 
   /** Puts songs at the end of the music track (chosen with the dialog or dropped on the window). */
   const addSongFiles = useCallback(async (files: string[]) => {
@@ -1359,7 +1395,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        onExportOpenChange(true);
+        requestExport();
         return;
       }
       // Single keys belong to the focused control when it uses them (a select, a slider, a tab, a button pressed with Space...).
@@ -1488,7 +1524,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select, closePhotoEditor]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, requestExport, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select, closePhotoEditor]);
 
   // The premiere: a film that was just made plays from the start, full window.
   useEffect(() => {
@@ -1582,6 +1618,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     const dropped = sortDrop(await window.muninn.classify(paths), mimes);
+    if (dropped.media.length === 0 && dropped.audio.length === 0 && dropped.folder !== null && takesFolders(session.current())) {
+      // a film made by hand takes a whole folder, as «Añadir una carpeta» does
+      await addFolder(dropped.folder);
+      return;
+    }
     if (dropped.media.length === 0 && dropped.audio.length === 0) {
       toast(t('editor.toast.dropOnly'), { description: dropped.folder ? t('editor.toast.dropFolder') : t('editor.toast.dropUnknown') });
       return;
@@ -1748,7 +1789,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             tight={narrow}
             variant="primary"
             badge={queued > 0 ? <span aria-hidden="true" data-testid="export-queue-count" className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1 text-[11px] font-semibold leading-none text-background tabular">{queued}</span> : null}
-            onClick={() => onExportOpenChange(true)}
+            onClick={requestExport}
           />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
@@ -1810,7 +1851,24 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </span>
                 ) : null}
                 {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} /> : null}
-                {view === 'normal' && !photoEdit ? (
+                {emptyFilm ? (
+                  <div data-testid="editor-empty" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-2xl bg-black/80 p-6 text-center text-white">
+                    <p className="font-display text-2xl font-semibold">{t('editor.empty.title')}</p>
+                    <p className="max-w-md text-sm text-white/75">{t('editor.empty.hint')}</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button variant="primary" data-testid="editor-empty-photos" onClick={() => void pickAndAdd()}>
+                        <ImagePlus /> {t('editor.empty.addPhotos')}
+                      </Button>
+                      <Button variant="outline" data-testid="editor-empty-folder" onClick={() => void pickFolderAndAdd()}>
+                        <FolderOpen /> {t('editor.empty.addFolder')}
+                      </Button>
+                      <Button variant="outline" data-testid="editor-empty-music" onClick={() => void addSongs()}>
+                        <Music /> {t('editor.empty.addMusic')}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                {view === 'normal' && !photoEdit && !emptyFilm ? (
                   <Tip label={t('editor.preview.fullscreen')} shortcut="F">
                     <button type="button" onClick={toggleFull} aria-label={t('editor.preview.fullscreen')} className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">
                       <Maximize2 className="size-4" />
@@ -1860,7 +1918,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <span className={cn('whitespace-pre-line rounded-md px-2.5 py-0.5 [box-decoration-break:clone]', film.subtitles?.style?.background === false ? '[text-shadow:0_1px_6px_rgba(0,0,0,.9)]' : 'bg-black/55')}>{subtitle.text}</span>
                   </p>
                 ) : null}
-                {!playing && !error && !glLost && !photoEdit ? (
+                {!playing && !error && !glLost && !photoEdit && !emptyFilm ? (
                   <button
                     type="button"
                     onClick={toggle}
@@ -1920,7 +1978,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onExit={exitView}
                   onSave={() => {
                     exitView();
-                    onExportOpenChange(true);
+                    requestExport();
                   }}
                 />
               ) : null}
