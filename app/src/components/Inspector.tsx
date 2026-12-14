@@ -89,13 +89,8 @@ interface Props {
   live: LiveLook;
   /** «Editor grande» of a photo scene: opens the big photo editor on it. */
   onOpenPhotoEditor?: (clipId: string) => void;
-  /** The inspector is the side panel of the big photo editor: wider, with the «Historial» tab, and «Cerrar» closes the editor. */
-  photoMode?: PhotoMode | null;
-}
-
-export interface PhotoMode {
-  /** What the «Historial» tab shows (the retouch history of the photo). */
-  history: React.ReactNode;
+  /** The inspector is the side panel of the big photo editor: wider, the retouch history in a «Historial» tab of its own, and «Cerrar» closes the editor. */
+  photoMode?: boolean;
 }
 
 /** A video must be longer than this for «Mejores momentos» to be offered (a few seconds are not worth searching). */
@@ -109,7 +104,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: PhotoMode | null }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
@@ -302,7 +297,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
     <>
       {pairHalf(false)}
       <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="aspect" />
-      <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} />
+      {photoMode ? null : <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} />}
     </>
   );
 
@@ -337,7 +332,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         { id: 'basic', label: t('inspector.clip.tabBasic'), content: basic },
         { id: 'look', label: t('inspector.clip.tabLook'), content: aspect },
         { id: 'more', label: t('inspector.clip.tabMore'), content: more },
-        ...(photoMode ? [{ id: 'history', label: t('editor.photo.history'), content: photoMode.history }] : []),
+        ...(photoMode && !isVideo ? [{ id: 'history', label: t('editor.photo.history'), content: <RetouchHistory key={`history-${target.id}`} session={session} sceneId={target.id} live={live} /> }] : []),
       ]}
       footer={
         photoMode ? undefined : <>

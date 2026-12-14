@@ -310,8 +310,6 @@
   "editor.photo.hint": "Rueda: zoom · arrastrar o espacio + arrastrar: mover · doble clic: ajustar · Esc: cerrar",
   "editor.photo.divider": "Divisor antes / después",
   "editor.photo.history": "Historial",
-  "editor.photo.historySoon": "Aquí aparecerá el historial de retoques de esta foto: cada paso, para volver a él o quitarlo.",
-  "editor.photo.cameraOff": "Esta foto no tiene movimiento de cámara. Elige «A mano» en Encuadre para poner puntos sobre la foto.",
   "editor.photo.prev": "Foto anterior",
   "editor.photo.next": "Foto siguiente"
 }
