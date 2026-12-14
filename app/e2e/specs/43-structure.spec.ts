@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey } from '../lib/app';
+import { readProjectFile } from '../lib/projectFile';
 
 /**
  * «Seguir la estructura de la canción»: the fold of the film settings. Switching it on stores `followSongStructure` in the film, switching it off clears it;
@@ -44,13 +45,13 @@ test.describe('song structure setting', () => {
     }
 
     await m.settle();
-    const saved = JSON.parse(readFileSync(path.join(m.projectsDir, 'journey.muninn.json'), 'utf8'));
+    const saved = readProjectFile(path.join(m.projectsDir, 'journey.muninn'));
     expect(saved.films[0].followSongStructure).toBe(true);
 
     await toggle.click();
     await expect(page.getByText('Los cortes vuelven a seguir solo el compás.')).toBeVisible({ timeout: 120000 });
     await m.settle();
-    const off = JSON.parse(readFileSync(path.join(m.projectsDir, 'journey.muninn.json'), 'utf8'));
+    const off = readProjectFile(path.join(m.projectsDir, 'journey.muninn'));
     expect(off.films[0].followSongStructure ?? false).toBe(false);
   });
 });

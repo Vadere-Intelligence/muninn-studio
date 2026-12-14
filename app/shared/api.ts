@@ -328,7 +328,8 @@ export interface MuninnApi {
   pickIsoFile(): Promise<string | null>;
   /** A fresh path for the project file of a new film, in the user's Muninn folder. */
   defaultProjectPath(name: string): Promise<string>;
-  pickProjectSavePath(defaultName: string): Promise<string | null>;
+  /** Where to save the film as a `.muninn` (`copy`: a copy of it, offered in the documents folder). */
+  pickProjectSavePath(defaultName: string, copy?: boolean): Promise<string | null>;
   pickExportPath(defaultName: string, extension?: string): Promise<string | null>;
   /** Classifies dropped paths (folder, song, project). */
   classify(paths: string[]): Promise<PathInfo[]>;
@@ -400,6 +401,8 @@ export interface MuninnApi {
   debugHooks: boolean;
   /** Called when the window is about to close: save what is pending and say what would be lost. */
   onCloseRequest(handler: () => Promise<CloseReply>): () => void;
+  /** Project files the system asks Muninn to open (a double click on a `.muninn`, also one made before the window existed). */
+  onOpenProject(handler: (path: string) => void): () => void;
 }
 
 declare global {

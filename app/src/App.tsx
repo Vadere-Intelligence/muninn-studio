@@ -174,7 +174,7 @@ export function App(): React.JSX.Element {
         const { project } = reply;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom, history: reply.history ?? null };
       })();
       return { promise, cancel: () => current.cancel() };
     },
@@ -241,6 +241,16 @@ export function App(): React.JSX.Element {
       }
     });
   }, [leaveEditor]);
+
+  // A `.muninn` double-clicked in the file manager (before Muninn started, or while it is open) opens once the check screen is passed.
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => window.muninn.onOpenProject(setAsked), []);
+  useEffect(() => {
+    if (asked && screen.name !== 'check') {
+      setAsked(null);
+      open(asked);
+    }
+  }, [asked, screen.name, open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -363,6 +373,7 @@ export function App(): React.JSX.Element {
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}
+            onOpenProject={open}
             onReopen={() => {
               const path = editorPath.current;
               if (path) {

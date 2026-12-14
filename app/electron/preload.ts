@@ -27,7 +27,7 @@ const api: MuninnApi = {
   pickIsoPath: (defaultName) => ipcRenderer.invoke('dialog:save-iso', defaultName),
   pickIsoFile: () => ipcRenderer.invoke('dialog:open-iso'),
   defaultProjectPath: (name) => ipcRenderer.invoke('project:default-path', name),
-  pickProjectSavePath: (defaultName) => ipcRenderer.invoke('dialog:save-project', defaultName),
+  pickProjectSavePath: (defaultName, copy) => ipcRenderer.invoke('dialog:save-project', defaultName, copy),
   pickExportPath: (defaultName, extension) => ipcRenderer.invoke('dialog:save-export', defaultName, extension),
   classify: (paths) => ipcRenderer.invoke('fs:classify', paths),
   pathForFile: (file) => webUtils.getPathForFile(file),
@@ -92,6 +92,12 @@ const api: MuninnApi = {
     };
     ipcRenderer.on('app:flush', listener);
     return () => ipcRenderer.removeListener('app:flush', listener);
+  },
+  onOpenProject: (handler) => {
+    const listener = (_event: unknown, file: string): void => handler(file);
+    ipcRenderer.on('app:open-project', listener);
+    ipcRenderer.send('app:open-ready');
+    return () => ipcRenderer.removeListener('app:open-project', listener);
   },
 };
 
