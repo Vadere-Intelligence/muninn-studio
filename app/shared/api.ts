@@ -25,6 +25,7 @@ export const RPC_METHODS = [
   'project.update',
   'project.excluded',
   'project.addMedia',
+  'project.blank',
   'disc.estimate',
   'disc.start',
   'disc.cancel',

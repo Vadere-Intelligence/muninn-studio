@@ -35,3 +35,13 @@ export function isEmptyFilm(project: Project): boolean {
 export function canExport(project: Project): boolean {
   return project.films.some((f) => f.tracks.visual.length > 0);
 }
+
+/** A film made by hand («Empezar desde cero») takes a whole folder in the editor: its photos and videos go in by date like any added file. */
+export function takesFolders(project: Project): boolean {
+  return project.films[0]?.manual === true;
+}
+
+/** The files of a folder listing that go into the film, photos and videos together (the server puts them in date order). */
+export function folderSources(listing: { photos: string[]; videos: string[] }): string[] {
+  return [...listing.photos, ...listing.videos];
+}
