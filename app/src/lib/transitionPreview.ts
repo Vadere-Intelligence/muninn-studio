@@ -40,9 +40,9 @@ export class TransitionPreviewer {
     W,
     H,
     async (room, names, next) => {
-      // the shaders of the next tiles compile while these are drawn
-      next.forEach((name) => void warmUpTransition(room.gl, name));
       await Promise.all([warmUp(room.gl), ...names.map((name) => warmUpTransition(room.gl, name))]);
+      // the shaders of the next tiles compile while these are drawn (not before: all at once, the first one waited for the rest)
+      next.forEach((name) => void warmUpTransition(room.gl, name));
     },
     (room, name) => this.render(room, name, REST),
   );

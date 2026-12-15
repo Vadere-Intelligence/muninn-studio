@@ -73,9 +73,16 @@ async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
 
 /** A button is held down: something is being dragged, and the window has to keep up with it before any tile is drawn. */
 let holding = false;
-globalThis.addEventListener?.('pointerdown', () => (holding = true), { capture: true, passive: true });
+let pressedAt = -Infinity;
+/** Without a graphics card, how long tiles wait after a press: what is pressed next is often a drag, and a tile that has started cannot be stopped. */
+const AFTER_PRESS_MS = 250;
+const press = (held: boolean) => (): void => {
+  holding = held;
+  pressedAt = performance.now();
+};
+globalThis.addEventListener?.('pointerdown', press(true), { capture: true, passive: true });
 for (const type of ['pointerup', 'pointercancel', 'dragend'] as const) {
-  globalThis.addEventListener?.(type, () => (holding = false), { capture: true, passive: true });
+  globalThis.addEventListener?.(type, press(false), { capture: true, passive: true });
 }
 // let go of outside the window. Only the window's own «blur»: the ones of its controls come through here too
 globalThis.addEventListener?.('blur', (e) => e.target === globalThis && (holding = false), { capture: true, passive: true });
@@ -95,7 +102,7 @@ async function next(): Promise<{ task: Task; ahead: boolean } | null> {
       return { task, ahead: false };
     }
     if (queues.tiles.length > 0) {
-      if (!holding) {
+      if (!holding && !(studio?.software && performance.now() - pressedAt < AFTER_PRESS_MS)) {
         return { task: queues.tiles.shift()!, ahead: false };
       }
       await new Promise((r) => setTimeout(r, 30));

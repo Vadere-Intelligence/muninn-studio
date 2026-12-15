@@ -83,6 +83,18 @@ const blocked = async () => {
 
 await open();
 await page.waitForTimeout(4000);
+// opening has its own stop without a graphics card (the first picture compiles the shader of the photos): it is over once the window has drawn for two
+// seconds without a pause
+await page.evaluate(async () => {
+  let last = performance.now();
+  let quiet = last;
+  while (last - quiet < 2000) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const now = performance.now();
+    quiet = now - last > 250 ? now : quiet;
+    last = now;
+  }
+});
 const tiles = page.locator('[aria-label^="Escena "][aria-pressed]');
 
 /** Drags the length thumb in 40 steps; each is timed from the event to the second frame after it. */
