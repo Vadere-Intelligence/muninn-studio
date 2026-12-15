@@ -76,19 +76,18 @@ test.describe('robustness', () => {
     await m.openProject(file);
   });
 
-  test('editing while photos are being added keeps the edit and the photos (FE-03)', async ({}, info) => {
+  test('adding photos right after an edit keeps the edit and the photos (FE-03)', async ({}, info) => {
     const m = j.m();
     await m.page.keyboard.press('Escape');
     const before = await m.tiles().count();
     await m.setDialogs({ pick: m.media.extraPhotos.slice(0, 1) });
-    await m.page.getByRole('button', { name: 'Añadir fotos o vídeos' }).click();
-    // rename while "Añadiendo a la película…" is on screen
-    await expect(m.page.getByText('Añadiendo a la película…')).toBeVisible({ timeout: 10000 });
+    // the window is blocked while the photos are read (only a notice that lasts shows), so the rename goes first and may still be on its way to the server
     await rename(m, 'FE03 mientras añade');
+    await m.page.getByRole('button', { name: 'Añadir fotos o vídeos' }).click();
     await expect(m.page.getByText(/Añadida a la película/).first()).toBeVisible({ timeout: 90000 });
     await m.settle();
     await expect.poll(() => m.tiles().count(), { timeout: 30000 }).toBe(before + 1);
-    await expect.poll(() => m.project().name, { message: 'the rename made during the long operation is kept', timeout: 20000 }).toBe('FE03 mientras añade');
+    await expect.poll(() => m.project().name, { message: 'the rename made just before the long operation is kept', timeout: 20000 }).toBe('FE03 mientras añade');
     expect(m.visualTrack().length, 'and the photo is in the saved project').toBeGreaterThanOrEqual(before + 1);
     await expect(titleButton(m)).toContainText('FE03 mientras añade');
     await m.shot('fe03-both-kept', info);

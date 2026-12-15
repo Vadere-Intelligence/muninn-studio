@@ -134,8 +134,27 @@ public static class PhotoNormalizer
         return RawDeveloper.IsRaw(source) ? Task.Run(() => RawDeveloper.Develop(source), cancellationToken) : Task.FromResult(source);
     }
 
-    /// <summary>Width and height from the first start-of-frame marker of a JPEG.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Stamp, NormalizedAsset Asset)> JpegSizes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Width and height from the first start-of-frame marker of a JPEG. Remembered by size and date: the preview of a film asks for two pictures of
+    /// every photo after each edit, and opening hundreds of files is most of what it takes.
+    /// </summary>
     public static NormalizedAsset ReadJpegSize(string path)
+    {
+        var info = new FileInfo(path);
+        var stamp = info.Exists ? $"{info.Length}|{info.LastWriteTimeUtc.Ticks}" : string.Empty;
+        if (stamp.Length > 0 && JpegSizes.TryGetValue(path, out var known) && known.Stamp == stamp)
+        {
+            return known.Asset;
+        }
+
+        var asset = ReadJpegHeader(path);
+        JpegSizes[path] = (stamp, asset);
+        return asset;
+    }
+
+    private static NormalizedAsset ReadJpegHeader(string path)
     {
         using var stream = File.OpenRead(path);
         var b = new byte[4];

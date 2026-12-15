@@ -13,7 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { clock } from '@/lib/format';
 import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
-import { fileUrl, isCancelled, rpc } from '@/lib/rpc';
+import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { plainWarnings } from '@/lib/serverInfo';
 import { cn } from '@/lib/utils';
@@ -96,13 +96,19 @@ function useFrameAt(project: Project, at: number, enabled: boolean): { url: stri
       return;
     }
     let alive = true;
+    let call: CallHandle<unknown> | null = null;
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
           const info = await window.muninn.appInfo();
           const out = `${info.cache}/moments/at-${Math.round(at * 10)}-${Date.now()}.jpg`;
-          await rpc('export.frame', { project, at, out }).promise;
+          if (!alive) {
+            return;
+          }
+          call = rpc('export.frame', { project, at, out });
+          await call.promise;
           if (alive) {
+            setFailed(false);
             setUrl(fileUrl(out));
           }
         } catch {
@@ -116,6 +122,8 @@ function useFrameAt(project: Project, at: number, enabled: boolean): { url: stri
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      // the slider moved on: that picture (the renderer starts for each one) is not wanted any more
+      call?.cancel();
     };
     // The film is read when the moment changes: it does not follow every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps

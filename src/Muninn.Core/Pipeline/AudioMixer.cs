@@ -633,7 +633,8 @@ public static class AudioMixer
         }
 
         // -70 LUFS is the floor of the scale: there was nothing above it
-        return Read("I") is { } i and > -69.9 && Read("LRA") is { } lra && Read("Threshold") is { } threshold && Read("Peak") is { } peak ? new LoudnessMeasurement(i, peak, lra, threshold, 0) : null;
+        // loudnorm takes a range of exactly 0 (music that never changes its level) for «not measured» and falls back to the slow dynamic pass
+        return Read("I") is { } i and > -69.9 && Read("LRA") is { } lra && Read("Threshold") is { } threshold && Read("Peak") is { } peak ? new LoudnessMeasurement(i, peak, Math.Max(0.1, lra), threshold, 0) : null;
     }
 
     /// <summary>Most a quiet mix is raised by the loudness normalisation: a film of faint ambience is not pushed up to programme level, with its hiss.</summary>

@@ -1,6 +1,6 @@
 import { Pause, Play, Plus, Search } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { SoundsRequest } from '@/components/audio/AudioPanel';
 import { type Transport } from '@/components/audio/shared';
@@ -21,6 +21,7 @@ import { tDynamic, useT } from '@/lib/i18n';
 import { originalTitles, shownTitle } from '@/lib/libraryTitles';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
+import { useStable } from '@/lib/stable';
 import type { AudioClip, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { callWorking } from '@/lib/workingCall';
@@ -51,8 +52,35 @@ const HIDDEN_CATEGORY = 'ui';
 const titleOf = (item: Item, locale: string): string => (item.kind === 'music' || locale === 'en' ? item.title : item.titleEs || item.title);
 const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
 
-export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
+/** One song or sound. Memoised, and only laid out when it is near the view: the library has hundreds, and each key typed in the search draws the panel again. */
+const SoundRow = memo(function SoundRow({ item, playing, starting, onPreview, onAdd }: { item: Item; playing: boolean; starting: boolean; onPreview: (item: Item) => void; onAdd: (item: Item) => void }): React.JSX.Element {
   const { t, locale } = useT();
+  const title = titleOf(item, locale);
+  return (
+    <li className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-raised">
+      <button type="button" onClick={() => onPreview(item)} aria-label={playing ? t('audio.sounds.stop', { title }) : t('audio.sounds.play', { title })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
+        {starting ? <Spinner /> : playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium">{title}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {t(item.credit ? 'audio.sounds.metaCredit' : 'audio.sounds.meta', {
+            duration: item.duration < 1 ? t('audio.sounds.underOneSecond') : clock(item.duration),
+            what: item.kind === 'music' ? item.author : categoryOf(item.category, item.categoryEs),
+          })}
+        </div>
+      </div>
+      <Tip label={item.kind === 'music' ? t('audio.sounds.addToMusic') : t('audio.sounds.placeHere')}>
+        <button type="button" onClick={() => onAdd(item)} aria-label={t('audio.sounds.addAria', { title })} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+          <Plus className="size-4" />
+        </button>
+      </Tip>
+    </li>
+  );
+});
+
+export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
+  const { t } = useT();
   const tools = useAudioTools();
   // the tab is «Música»: songs first, sound effects one click away
   const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'music');
@@ -164,6 +192,9 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
     }
   };
 
+  const onPreview = useStable((item: Item) => void preview(item));
+  const onAdd = useStable((item: Item) => void add(item).catch(() => undefined));
+
   // Interface clicks (open, back, close) have no place in a family film.
   const items = (data?.items ?? []).filter((i) => i.category !== HIDDEN_CATEGORY);
   const categories = (data?.categories ?? []).filter((c) => c.id !== HIDDEN_CATEGORY);
@@ -215,25 +246,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       {data ? null : <SkeletonRows rows={8} rowClassName="h-[52px] rounded-xl" label={t('common.loading')} className="space-y-1.5" />}
       <ul className="space-y-1.5">
         {items.map((item) => (
-          <li key={item.id} className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 hover:bg-raised">
-            <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? t('audio.sounds.stop', { title: titleOf(item, locale) }) : t('audio.sounds.play', { title: titleOf(item, locale) })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
-              {starting === item.id && startingSlow ? <Spinner /> : playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
-            </button>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{titleOf(item, locale)}</div>
-              <div className="truncate text-xs text-muted-foreground">
-                {t(item.credit ? 'audio.sounds.metaCredit' : 'audio.sounds.meta', {
-                  duration: item.duration < 1 ? t('audio.sounds.underOneSecond') : clock(item.duration),
-                  what: item.kind === 'music' ? item.author : categoryOf(item.category, item.categoryEs),
-                })}
-              </div>
-            </div>
-            <Tip label={item.kind === 'music' ? t('audio.sounds.addToMusic') : t('audio.sounds.placeHere')}>
-              <button type="button" onClick={() => void add(item).catch(() => undefined)} aria-label={t('audio.sounds.addAria', { title: titleOf(item, locale) })} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-                <Plus className="size-4" />
-              </button>
-            </Tip>
-          </li>
+          <SoundRow key={item.id} item={item} playing={playing === item.id} starting={starting === item.id && startingSlow} onPreview={onPreview} onAdd={onAdd} />
         ))}
       </ul>
       {data && items.length === 0 ? <p className="text-sm text-muted-foreground">{t('audio.sounds.noResults')}</p> : null}

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -589,14 +590,15 @@ function registerIpc(): void {
     });
     return r.canceled ? null : chosenFile(r.filePath);
   });
-  ipcMain.handle('recording:save', (_event, bytes: ArrayBuffer): string => {
+  ipcMain.handle('recording:save', async (_event, bytes: ArrayBuffer): Promise<string> => {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > MAX_RECORDING_BYTES) {
       throw new Error(tm('main.error.recordingTooLong'));
     }
     const dir = path.join(cacheDir, 'recordings');
-    mkdirSync(dir, { recursive: true });
+    await mkdir(dir, { recursive: true });
     const file = path.join(dir, `rec-${Date.now()}.webm`);
-    writeFileSync(file, Buffer.from(bytes));
+    // a long recording is written without stopping the window
+    await writeFile(file, Buffer.from(bytes));
     return file;
   });
   ipcMain.handle('fs:classify', (_event, paths: string[]): PathInfo[] =>

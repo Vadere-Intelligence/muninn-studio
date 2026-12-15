@@ -46,16 +46,33 @@ public sealed class AudioLibrary
 
     public bool Installed => File.Exists(Path.Combine(_directory, "manifest.json"));
 
+    /// <summary>The manifests already read, by path, size and date: each key typed in the search asks for the list, and reading it checks every file.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Stamp, IReadOnlyList<LibraryItem> Items)> Loaded = new(StringComparer.Ordinal);
+
     public IReadOnlyList<LibraryItem> Items()
     {
-        var path = Path.Combine(_directory, "manifest.json");
-        if (!File.Exists(path))
+        var path = Path.GetFullPath(Path.Combine(_directory, "manifest.json"));
+        var info = new FileInfo(path);
+        if (!info.Exists)
         {
             return Array.Empty<LibraryItem>();
         }
 
+        var stamp = $"{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (Loaded.TryGetValue(path, out var known) && known.Stamp == stamp)
+        {
+            return known.Items;
+        }
+
         var manifest = ProjectJson.Deserialize<LibraryManifest>(File.ReadAllText(path));
-        return manifest.Items.Where(i => File.Exists(FilePath(i))).ToList();
+        var items = manifest.Items.Where(i => File.Exists(FilePath(i))).ToList();
+        // a library with files still missing (it is being put in place) is looked at again
+        if (items.Count == manifest.Items.Count)
+        {
+            Loaded[path] = (stamp, items);
+        }
+
+        return items;
     }
 
     public string FilePath(LibraryItem item)

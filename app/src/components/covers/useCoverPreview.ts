@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoverDesign, CoverFormatId } from '@/lib/covers';
-import { rpc } from '@/lib/rpc';
+import { rpc, type CallHandle } from '@/lib/rpc';
 
 export interface CoverMeasures {
   bluraySpineMm: number;
@@ -33,9 +33,12 @@ export function useCoverPreview(design: CoverDesign | null, format: CoverFormatI
       return;
     }
     setState((s) => ({ ...s, loading: true, failed: false }));
+    let call: CallHandle<unknown> | null = null;
     const timer = window.setTimeout(() => {
-      rpc<{ png: string; warnings: string[] }>('covers.preview', { design, format, maxSide, guides, options: measures })
-        .promise.then((r) => {
+      const drawing = rpc<{ png: string; warnings: string[] }>('covers.preview', { design, format, maxSide, guides, options: measures });
+      call = drawing;
+      drawing.promise
+        .then((r) => {
           if (mine === token.current) {
             setState({ png: r.png, warnings: r.warnings, loading: false, failed: false });
           }
@@ -46,7 +49,12 @@ export function useCoverPreview(design: CoverDesign | null, format: CoverFormatI
           }
         });
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      // another change came: the eight sheets of this one are not drawn for nobody
+      token.current++;
+      call?.cancel();
+    };
     // the key holds everything the picture depends on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

@@ -125,7 +125,15 @@ export function WaveCanvas({ items, pps, scroller, height, viewWidth }: { items:
         continue;
       }
       const wave = waveCache.get(it.file);
-      if (!wave || wave.peaks.length === 0 || wave.duration <= 0) {
+      if (!wave) {
+        // still being read: a quiet line says that the sound is there
+        ctx.fillStyle = cssColor(it.color);
+        ctx.globalAlpha = 0.25;
+        const x = Math.max(0, it.start * pps - left);
+        ctx.fillRect(x, height / 2 - 1, Math.max(0, Math.min(width, it.end * pps - left) - x), 2);
+        continue;
+      }
+      if (wave.peaks.length === 0 || wave.duration <= 0) {
         continue;
       }
       ctx.fillStyle = cssColor(it.color);

@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { cleanMenu, fileName, loadThemes, type MenuCustomization, type MenuPage, type MenuPreviewReply, type MenuTheme } from '@/lib/disc';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { errorMessage, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 const NO_SONG = 'none';
@@ -125,10 +125,13 @@ export function MenuEditor({
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    let call: CallHandle<unknown> | null = null;
     const timer = window.setTimeout(() => {
       const params = JSON.parse(request) as unknown;
-      rpc<MenuPreviewReply>('disc.menuPreview', params)
-        .promise.then((r) => {
+      const drawing = rpc<MenuPreviewReply>('disc.menuPreview', params);
+      call = drawing;
+      drawing.promise
+        .then((r) => {
           if (alive) {
             setPreview(r);
             setError(null);
@@ -140,6 +143,7 @@ export function MenuEditor({
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      call?.cancel();
     };
   }, [request]);
 

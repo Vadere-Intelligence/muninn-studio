@@ -3,6 +3,8 @@ import { Reorder } from 'motion/react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlayheadLine } from '@/components/AtTime';
+import { AfterAWhile } from '@/components/ui/loading';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -33,12 +35,14 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
   const { t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [wave, setWave] = useState<Wave | null>(null);
+  const [reading, setReading] = useState(true);
 
   useEffect(() => {
     let alive = true;
     void waveform(song.file)
       .then((w) => alive && setWave(w))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => alive && setReading(false));
     return () => {
       alive = false;
     };
@@ -81,6 +85,11 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
   return (
     <div className="group relative h-full overflow-hidden rounded-md border border-border bg-raised">
       <canvas ref={canvas} className="absolute inset-0 size-full" aria-hidden="true" />
+      {reading ? (
+        <AfterAWhile className="absolute inset-x-1 inset-y-[30%]">
+          <Skeleton className="size-full" />
+        </AfterAWhile>
+      ) : null}
       <span className="absolute inset-x-1.5 bottom-0.5 truncate text-[11px] leading-4 text-foreground/90">{label}</span>
       {canRemove ? (
         <button

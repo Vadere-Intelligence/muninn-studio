@@ -1,7 +1,15 @@
 // What a person feels in the film part of the editor: playing, seeking, the storyboard, the timeline, undo, music, sound, texts, maps, themes and
 // covers. It only waits for things that version 1.1.0 shows too, so both can be measured with it.
-// Usage: node app/scripts/perf-film.mjs --open project.json [--out dir] [--tag name] [--only play,board,timeline,edits,sound,texts,settings,extras] [--profile]
-import { finish, openProject, opt, page, phase as plainPhase, saved, shot, stat } from './perf-lib.mjs';
+// Usage: node app/scripts/perf-film.mjs --open project.json [--out dir] [--tag name] [--only play,board,timeline,edits,sound,texts,settings,extras] [--library dir] [--profile]
+// --library is a sound library to use (a folder with its manifest.json): the container has none.
+import path from 'node:path';
+
+const at = process.argv.indexOf('--library');
+if (at > 0) {
+  process.env.MUNINN_AUDIO_LIBRARY = path.resolve(process.argv[at + 1]);
+}
+// launches the app, with the environment above
+const { finish, openProject, opt, page, phase: plainPhase, saved, shot, stat } = await import('./perf-lib.mjs');
 
 page.setDefaultTimeout(15000);
 const only = opt('only', null)?.split(',');
@@ -194,6 +202,10 @@ if (wants('board')) {
   await phase('selectAll', async () => ({ allMs: Math.round(await shown(() => page.keyboard.press('Control+a'))) }));
   await page.waitForTimeout(800);
   await phase('selectNone', async () => ({ noneMs: Math.round(await shown(() => page.keyboard.press('Escape'))) }));
+  // once more: the first time the card compiles the shaders of the filters that the panel of several photos shows
+  await phase('selectAllAgain', async () => ({ allMs: Math.round(await shown(() => page.keyboard.press('Control+a'))) }));
+  await page.waitForTimeout(800);
+  await phase('selectNoneAgain', async () => ({ noneMs: Math.round(await shown(() => page.keyboard.press('Escape'))) }));
   await phase('boardDrag', async () => {
     const from = await centre(tiles.nth(2));
     return { step: await dragBy(from, 430) };
@@ -303,6 +315,35 @@ if (wants('sound')) {
       return { tabMs };
     });
   }
+  if (at > 0) {
+    const tab = (name) => panel.getByRole('radio', { name, exact: true }).or(panel.getByRole('button', { name, exact: true })).or(panel.getByRole('tab', { name, exact: true })).first();
+    await phase('libraryList', async () => {
+      const t = performance.now();
+      await tab('Música').click();
+      await panel.locator('ul li').first().waitFor();
+      await painted();
+      return { listMs: Math.round(performance.now() - t) };
+    });
+    await page.waitForTimeout(1500);
+    await shot('library');
+    await phase('librarySounds', async () => {
+      const t = performance.now();
+      await panel.getByText('Efectos de sonido', { exact: true }).click();
+      await panel.getByText('Sonido 1', { exact: true }).waitFor();
+      await painted();
+      return { listMs: Math.round(performance.now() - t) };
+    });
+    await phase('librarySearch', async () => {
+      await panel.getByRole('textbox', { name: 'Buscar' }).click();
+      const times = [];
+      for (const ch of 'sonido 44') {
+        times.push(await shown(() => page.keyboard.type(ch)));
+      }
+      const t = performance.now();
+      await panel.getByText('Sonido 1', { exact: true }).waitFor({ state: 'detached' });
+      return { key: stat(times), afterLastMs: Math.round(performance.now() - t) };
+    });
+  }
   await panel.getByRole('radio', { name: 'Mezcla' }).or(panel.getByRole('tab', { name: 'Mezcla' })).or(panel.getByRole('button', { name: 'Mezcla' })).first().click();
   await page.waitForTimeout(400);
   await phase('mixSwitch', () => applied(() => panel.getByRole('switch', { name: 'Bajar la música', exact: true }).click()));
@@ -388,7 +429,38 @@ if (wants('extras')) {
     return { openMs: Math.round(performance.now() - t) };
   });
   await shot('export');
-  await page.keyboard.press('Escape');
+  const go = async (...names) => {
+    for (const name of names) {
+      await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+    }
+  };
+  /** From opening a place of «Exportar» to each stage of it. */
+  const place = async (name, path_, stages) => {
+    await phase(name, async () => {
+      const t = performance.now();
+      await go(...path_);
+      await painted();
+      const out = { firstMs: Math.round(performance.now() - t) };
+      for (const [key, there] of Object.entries(stages)) {
+        await there();
+        out[key] = Math.round(performance.now() - t);
+      }
+      return out;
+    });
+    await shot(name);
+    for (let i = 0; i < 4 && (await page.getByRole('dialog').count()) > 0; i++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    }
+    await page.keyboard.press('Control+e');
+    await page.getByRole('dialog').first().waitFor();
+  };
+  const pictures = (selector, count) => () => page.waitForFunction(([sel, n]) => [...document.querySelectorAll(sel)].filter((i) => i.complete && i.naturalWidth > 0).length >= n, [selector, count], { polling: 30, timeout: 120000 });
+  await place('extraFrame', ['Más opciones', 'Foto de un momento'], { pictureMs: pictures('[data-testid="moment-picture"] img', 1) });
+  await place('extraGif', ['Más opciones', 'GIF animado'], { picturesMs: pictures('[data-testid="moment-picture"] img', 2) });
+  await place('covers', ['Imprimirla', 'Carátula'], { proposalsMs: () => page.getByTestId('cover-proposal').first().waitFor({ timeout: 120000 }), firstPictureMs: pictures('[data-testid="cover-proposal"] img', 1), picturesMs: pictures('[data-testid="cover-proposal"] img', 3) });
+  await place('photobook', ['Imprimirla', 'Fotolibro', 'Ver las páginas'], { plannedMs: () => page.getByTestId('photobook-spread').first().waitFor({ timeout: 120000 }), firstSpreadMs: pictures('[data-testid="photobook-spread"] img', 1) });
+  await place('discMenu', ['En la tele', 'En un Blu-ray', 'Siguiente: el menú'], { pictureMs: pictures('[role="application"] img', 1) });
 }
 
 await finish('film');
