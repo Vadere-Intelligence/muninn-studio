@@ -82,7 +82,8 @@ describe('Wayland or X11', () => {
   });
 
   it('is decided before the app loads, and never for the exporter', () => {
-    const entry = readFileSync(path.join(__dirname, '..', 'electron', 'entry.ts'), 'utf8');
+    // a checkout on Windows has CRLF line ends
+    const entry = readFileSync(path.join(__dirname, '..', 'electron', 'entry.ts'), 'utf8').replaceAll('\r\n', '\n');
     expect(entry).toMatch(/require\(exporter\);\n\} else \{\n {2}startOnRightPlatform\(\);\n {2}require\(/);
     expect(readFileSync(path.join(__dirname, '..', 'electron', 'main.ts'), 'utf8')).not.toContain("appendSwitch('ozone-platform");
   });

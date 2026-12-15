@@ -131,12 +131,15 @@ export function GraphicsField(): React.JSX.Element | null {
   if (!info) {
     return null;
   }
-  const state = info.accelerated
-    ? t('settings.app.graphicsGpu', { card: info.card ?? t('settings.app.graphicsUnknownCard') })
-    : info.card
-      ? t('settings.app.graphicsSoftwareCard', { card: info.card })
-      : t('settings.app.graphicsSoftware');
-  const advice = info.accelerated ? undefined : t(info.windowing ? 'settings.app.graphicsAdviceLinux' : 'settings.app.graphicsAdvice');
+  const state =
+    info.accelerated === null
+      ? t('settings.app.graphicsUnknown')
+      : info.accelerated
+        ? t('settings.app.graphicsGpu', { card: info.card ?? t('settings.app.graphicsUnknownCard') })
+        : info.card
+          ? t('settings.app.graphicsSoftwareCard', { card: info.card })
+          : t('settings.app.graphicsSoftware');
+  const advice = info.accelerated !== false ? undefined : t(info.windowing ? 'settings.app.graphicsAdviceLinux' : 'settings.app.graphicsAdvice');
   return (
     <Field label={t('settings.app.graphics')} hint={advice}>
       <p className="text-sm text-muted-foreground" data-testid="graphics-state">

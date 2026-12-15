@@ -235,6 +235,12 @@ test.describe('robustness', () => {
     m.problems.splice(0, m.problems.length, ...kept);
   });
 
+  test('the name of what draws is known: the page may ask for it under its Content Security Policy (R1-1)', async () => {
+    const graphics = await j.m().page.evaluate(() => window.muninn.graphics());
+    // without a name it could not tell the card from software
+    expect(graphics.accelerated).not.toBeNull();
+  });
+
   test('the preview comes back after the graphics card drops it (FE-04)', async ({}, info) => {
     const m = j.m();
     const page = m.page;

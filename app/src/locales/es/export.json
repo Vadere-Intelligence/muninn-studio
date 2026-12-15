@@ -274,7 +274,6 @@
   "export.mp4.reframeSmartHint": "El recorte sigue a las personas y lo importante, con un movimiento suave.",
   "export.mp4.reframeCentreHint": "Se recorta siempre por el centro.",
   "export.mp4.reframeBandsHint": "Se ve entero sobre un fondo borroso, y el zoom de las fotos sigue a las caras.",
-  "export.mp4.preparingPreview": "Preparando la vista previa…",
   "export.mp4.previewReshaped": "La vista previa ya tiene esta forma",
   "export.mp4.previewReshapedHint": "Puedes deshacerlo en el editor.",
   "export.mp4.previewFailed": "No se ha podido cambiar la vista previa",

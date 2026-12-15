@@ -65,6 +65,7 @@
   "settings.app.graphics": "Graphics",
   "settings.app.graphicsGpu": "Drawn by the graphics card: {card}",
   "settings.app.graphicsUnknownCard": "unknown model",
+  "settings.app.graphicsUnknown": "Could not find out whether the graphics card is drawing",
   "settings.app.graphicsSoftware": "Drawn by software, without a graphics card",
   "settings.app.graphicsSoftwareCard": "Drawn by software: {card} is not being used",
   "settings.app.graphicsAdvice": "Muninn will be slow. Update the graphics card driver and restart the computer.",

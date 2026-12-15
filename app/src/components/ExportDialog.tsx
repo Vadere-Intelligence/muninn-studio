@@ -406,10 +406,9 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
               variant="ghost"
               data-testid="export-preview-shape"
               onClick={() => {
-                const toastId = toast.loading(t('export.mp4.preparingPreview'));
                 onUseCanvas(isVertical(settings.resolution) ? '9:16' : '16:9', reframe)
-                  .then(() => toast.success(t('export.mp4.previewReshaped'), { id: toastId, description: t('export.mp4.previewReshapedHint') }))
-                  .catch((e: unknown) => toast.error(t('export.mp4.previewFailed'), { id: toastId, description: friendlyError(e) }));
+                  .then(() => toast.success(t('export.mp4.previewReshaped'), { description: t('export.mp4.previewReshapedHint') }))
+                  .catch((e: unknown) => !isCancelled(e) && toast.error(t('export.mp4.previewFailed'), { description: friendlyError(e) }));
               }}
             >
               {t('export.mp4.seePreview')}

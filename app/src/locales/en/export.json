@@ -274,7 +274,6 @@
   "export.mp4.reframeSmartHint": "The crop follows the people and what matters, with a smooth movement.",
   "export.mp4.reframeCentreHint": "It is always cropped from the centre.",
   "export.mp4.reframeBandsHint": "It is shown whole over a blurred background, and the zoom on photos follows the faces.",
-  "export.mp4.preparingPreview": "Preparing the preview…",
   "export.mp4.previewReshaped": "The preview now has this shape",
   "export.mp4.previewReshapedHint": "You can undo it in the editor.",
   "export.mp4.previewFailed": "The preview couldn’t be changed",

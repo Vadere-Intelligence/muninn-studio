@@ -146,7 +146,8 @@ describe('long work in progress (FE-17)', () => {
 
 describe('main process guards (SE-1, SE-4)', () => {
   // realpath: on macOS the temp folder sits behind the /var -> /private/var link
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-')));
+  // the native one, as `fs.promises.realpath` in the guard: on Windows the other keeps short names («RUNNER~1»)
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-')));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it('the server only writes where the user chose', () => {

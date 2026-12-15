@@ -646,6 +646,7 @@ export class FrameRenderer {
 
   /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
   present(): void {
+    this.alive();
     const gl = this.gl;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);

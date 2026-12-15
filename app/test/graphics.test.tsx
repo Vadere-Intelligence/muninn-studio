@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { cardName, graphicsLogLine, isSoftwareRenderer, readGraphics, windowSystem } from '../electron/graphics';
+import { cardName, graphicsLogLine, isSoftwareRenderer, readGraphics, WEBGL_RENDERER_SCRIPT, windowSystem } from '../electron/graphics';
 import type { GraphicsInfo } from '../shared/api';
 import { en, es } from '../src/locales';
 import { fakeBridge } from './fakeBridge';
@@ -30,6 +32,14 @@ describe('what draws Muninn', () => {
     expect(readGraphics({ features: { gpu_compositing: 'disabled_software', webgl: 'enabled_readback' }, info: null, renderer: NVIDIA, windowing: 'wayland' })).toMatchObject({ accelerated: false, card: 'NVIDIA GeForce RTX 3080' });
   });
 
+  it('does not call software what it could not find out: no name, but Electron says the card does everything', () => {
+    const info = { gpuDevice: [{ vendorId: 0x10de, deviceId: 0x2206 }] };
+    const unknown = readGraphics({ features: on, info, renderer: '', windowing: 'wayland' });
+    expect(unknown).toEqual({ accelerated: null, card: 'NVIDIA', windowing: 'wayland' });
+    expect(graphicsLogLine(unknown, on, '')).toMatch(/^\[graphics\] UNKNOWN drawing, card NVIDIA, .*renderer none\)$/);
+    expect(readGraphics({ features: { ...on, webgl: 'disabled_off' }, info, renderer: '', windowing: 'wayland' }).accelerated).toBe(false);
+  });
+
   it('names the card the computer has when it is not being used', () => {
     const info = { gpuDevice: [{ vendorId: 0, deviceId: 0 }, { vendorId: 0x10de, deviceId: 0x2206 }] };
     expect(readGraphics({ features: {}, info, renderer: '', windowing: null })).toEqual({ accelerated: false, card: 'NVIDIA', windowing: null });
@@ -40,6 +50,14 @@ describe('what draws Muninn', () => {
     expect(windowSystem('linux', 'x11', { WAYLAND_DISPLAY: 'wayland-1' })).toBe('xwayland');
     expect(windowSystem('linux', 'x11', { XDG_SESSION_TYPE: 'x11' })).toBe('x11');
     expect(windowSystem('win32', '', {})).toBeNull();
+  });
+
+  it('asks from a file of the app, the only kind of worker the Content Security Policy of the page lets in', () => {
+    const app = path.join(__dirname, '..');
+    const file = /new Worker\(new URL\('([^']+)', document\.baseURI\)\)/.exec(WEBGL_RENDERER_SCRIPT)?.[1];
+    expect(file).toBeDefined();
+    expect(existsSync(path.join(app, 'public', file!))).toBe(true);
+    expect(WEBGL_RENDERER_SCRIPT).not.toMatch(/blob/i);
   });
 
   it('writes one line for the log', () => {
@@ -64,6 +82,9 @@ describe('what draws Muninn', () => {
     expect(fast).toContain('NVIDIA GeForce RTX 3080 · Wayland');
     expect(fast).not.toContain('MUNINN_OZONE');
     expect(await shown({ accelerated: false, card: null, windowing: 'xwayland' })).toMatch(/ · XWayland.*MUNINN_OZONE=x11/);
+    const unknown = await shown({ accelerated: null, card: 'NVIDIA', windowing: 'wayland' });
+    expect([en, es].some((l) => unknown.includes(`${l['settings.app.graphicsUnknown']} · Wayland`))).toBe(true);
+    expect(unknown).not.toContain('MUNINN_OZONE');
     const mac = await shown({ accelerated: false, card: null, windowing: null });
     expect([en, es].some((l) => mac.includes(l['settings.app.graphicsAdvice']))).toBe(true);
     expect(mac).not.toContain('MUNINN_OZONE');
