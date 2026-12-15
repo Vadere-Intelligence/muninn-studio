@@ -90,6 +90,35 @@ The flow is three steps: drop the photo folder, add the songs, press "Crear pel�
 * **Biblioteca** (start screen, lot 6g): a persistent library of the folders you watch (SQLite in `~/.local/share/muninn/library.db`; `MUNINN_LIBRARY` or `--library` to move it), rescanned on start and on demand. A virtualised grid with search by what the photos show, by place, date, person and your own tags, 1 to 5 stars, albums and smart albums (a saved search), people that you name once and are recognised everywhere, and **Nueva película** from a selection or an album. **Importar** brings new photos off a camera, phone or card (DCIM under `/run/media`, MTP/PTP mounts of gvfs; `MUNINN_FAKE_CAMERA=<dir>` pretends one) into `~/Pictures/Muninn/AAAA-MM-DD` without repeating anything, and scans with SANE when `scanimage` is installed.
 * **First run**: a check screen lists what Muninn needs (ffmpeg, models, exporter) and what is optional (GPU, GeoNames, libheif, disc tools, burning program), with the command that fixes each one.
 
+### Wayland, X11 and the graphics card (Linux)
+
+In a Wayland session Muninn opens as a native Wayland window, also when the AppImage is started directly. Electron 41 settles this before it runs any JavaScript, and only looks at `XDG_SESSION_TYPE`: unless it is exactly `wayland` it takes X11 (XWayland). `--ozone-platform-hint`, `ELECTRON_OZONE_PLATFORM_HINT` and switches appended in `main.ts` have no effect. So `electron/entry.ts` decides first (`ozone.ts`) and, when Electron took the wrong one, replaces its own process with the same command plus `--ozone-platform=…` (`ozoneStart.ts`: same PID, terminal, arguments and AppImage mount). It happens once at most (`MUNINN_OZONE_STAGE` marks the second start), and never for the exporter or under Playwright or a debugger (those keep what Electron takes; pass `--ozone-platform=wayland` to test Wayland).
+
+Electron crashes when the compositor refuses it, so a small `sh` waits during the first seconds of a Wayland start and opens Muninn through X11 if it dies («[muninn] Wayland did not start: opening through X11»). Without a Wayland socket X11 is used straight away.
+
+| Setting | What it does |
+| --- | --- |
+| `--ozone-platform=wayland\|x11` | Electron's own switch: always obeyed, nothing is decided and there is no safety net |
+| `--ozone-platform-hint=wayland\|x11\|auto` | the same as `MUNINN_OZONE`, and wins over it |
+| `MUNINN_OZONE=wayland\|x11\|auto` | `auto` (the default) is Wayland when the compositor is there; a system that is not there is never used |
+| `MUNINN_ANGLE=default\|gl\|gl-egl\|vulkan` | what WebGL is drawn with; `gl` by default on Linux |
+
+`WaylandWindowDecorations` is already on by default in Electron 41; Muninn also asks for it, unless it is in `--disable-features`. `use-angle=gl` is kept: in our container it picks the same backend as Chromium's own default, on X11 and on Wayland. It has not been compared on an NVIDIA card.
+
+Settings → General → *Graphics* says whether the card draws Muninn, which one and through what, and four seconds after the window opens the same goes to the log in one `[graphics]` line. The name comes from WebGL because `app.getGPUInfo('complete')` came back without it on Linux (Electron 41.10.7).
+
+**To check on a real machine** (Arch, Hyprland, NVIDIA), from a terminal, closing Muninn between one and the next:
+
+```bash
+echo "type=$XDG_SESSION_TYPE wayland=$WAYLAND_DISPLAY x11=$DISPLAY"     # type other than «wayland» explains the XWayland window of 1.1.0
+./Muninn-*.AppImage 2>&1 | grep -E '^\[(graphics|muninn)\]'            # expected: GPU drawing, card NVIDIA GeForce RTX 3080, window system wayland
+hyprctl clients -j | jq '.[] | select(.class=="muninn") | {xwayland, pid}'   # in another terminal, with Muninn open: "xwayland": false
+MUNINN_OZONE=x11 ./Muninn-*.AppImage                                   # the old way, to compare the length slider
+MUNINN_ANGLE=default ./Muninn-*.AppImage                               # Chromium's own choice, then the same with gl-egl
+WAYLAND_DISPLAY=/tmp/nothing ./Muninn-*.AppImage                       # no Wayland: it must open through X11
+coredumpctl list muninn                                                # after closing Muninn normally there must be no new line
+```
+
 ### Burning and AppImage
 
 Burning uses `growisofs` (`sudo pacman -S dvd+rw-tools`), or `xorriso` / `cdrecord`. Drives and media are read from udev; nothing is written unless you press *Grabar el disco*. For development and reviews `MUNINN_FAKE_DRIVE=1` pretends a blank BD-R and `MUNINN_BURN_DRYRUN=1` makes every burn a simulation (nothing is written to any device).
