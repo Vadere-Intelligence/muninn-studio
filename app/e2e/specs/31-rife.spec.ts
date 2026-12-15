@@ -18,7 +18,7 @@ test.describe('AI slow motion', () => {
     await m.page.waitForTimeout(1200);
     await m.inspectorTab('Básico');
     const tool = m.page.getByRole('button', { name: /^Velocidad/ }).first();
-    test.skip((await tool.count()) === 0, 'no speed tool in this build');
+    await expect(tool).toBeVisible();
     if ((await tool.getAttribute('aria-expanded')) !== 'true') {
       await tool.click();
     }

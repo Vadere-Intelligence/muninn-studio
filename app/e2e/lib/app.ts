@@ -401,8 +401,8 @@ export class Muninn {
     }
   }
 
-  /** Whether an optional part is installed, as the check screen says it. */
-  private async hasPart(id: string): Promise<boolean> {
+  /** Whether an optional part is installed, as the check screen says it (the ids of `system.check`). */
+  async hasPart(id: string): Promise<boolean> {
     return this.page.evaluate(async (part) => {
       const check = (await window.muninn.call('system.check', {}, 9003)) as { items: { id: string; ok: boolean }[] };
       const item = check.items.find((i) => i.id === part);

@@ -103,7 +103,7 @@ test.describe('travel map', () => {
   test('GPX track: the map follows the real route @smoke', async ({}, info) => {
     const m = j.m();
     const load = m.page.getByRole('button', { name: /Cargar un recorrido/ });
-    test.skip((await load.count()) === 0, 'no GPX import in this build');
+    await expect(load).toBeVisible();
     await m.setDialogs({ gpx: m.media.gpx });
     await load.click();
     await expect(m.page.getByText(/Recorrido cargado: /).first()).toBeVisible({ timeout: 30000 });
