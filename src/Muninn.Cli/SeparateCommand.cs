@@ -35,7 +35,7 @@ public static class SeparateCommand
             using var separator = new DemucsSeparator(parse.GetValue(cpu) ? new Muninn.Analysis.Runtime.OnnxRuntimeFactory(Muninn.Analysis.Runtime.ComputeMode.Cpu) : null);
             if (!separator.Available)
             {
-                Console.Error.WriteLine($"The model {DemucsSeparator.ModelFile} is not installed: download it in Settings, under AI models (or see tools/export-models/MODELS.md).");
+                Console.Error.WriteLine($"The model {DemucsSeparator.ModelFile} is not installed: download it in Muninn preferences, under Extras (or see tools/export-models/MODELS.md).");
                 return 3;
             }
 

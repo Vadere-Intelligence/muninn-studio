@@ -41,6 +41,11 @@ describe('project files handed over by the system', () => {
     expect(argumentPath('Trip.muninn')).toBe('Trip.muninn');
   });
 
+  it('on the first start too, a relative path is taken from the folder Muninn was started in (R2-12)', () => {
+    const file = path.join(process.cwd(), 'Viaje.muninn');
+    expect(projectFromArgs(['/opt/Muninn/muninn', 'Viaje.muninn'], (f) => f === file)).toBe(file);
+  });
+
   it('keeps a file asked for before the page listens, and hands later ones over at once', () => {
     const pending = new PendingOpen();
     pending.request('/a.muninn');

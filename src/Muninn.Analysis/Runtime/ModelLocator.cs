@@ -4,7 +4,7 @@ namespace Muninn.Analysis.Runtime;
 public sealed class ModelMissingException : FileNotFoundException
 {
     public ModelMissingException(string fileName, string directory, string path)
-        : base($"Model '{fileName}' not found in '{directory}'. Download it in Settings, under AI models, or see tools/export-models/MODELS.md.", path)
+        : base($"Model '{fileName}' not found in '{directory}'. Download it in Muninn preferences, under Extras, or see tools/export-models/MODELS.md.", path)
     {
         ModelFile = fileName;
     }

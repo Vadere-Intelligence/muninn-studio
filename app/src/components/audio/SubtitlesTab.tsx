@@ -135,7 +135,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
           </Button>
           {tools && !tools.subtitles.available ? (
             <p className="text-xs text-muted-foreground">
-              {t('audio.subtitles.whisperMissing')} <ExtrasLink />
+              {t('audio.subtitles.whisperMissing')} <ExtrasLink extra="whisper" />
             </p>
           ) : null}
         </div>

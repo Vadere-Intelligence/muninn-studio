@@ -79,7 +79,7 @@
   "server.skipped.songUnreadable": "the song is damaged or can’t be read",
   "server.skipped.tooShort": "is too short",
   "server.skipped.unreadable": "is damaged, or isn’t a photo or video",
-  "server.sound.modelMissing": "The sound separation model is missing. Download it in Settings, under AI models.",
+  "server.sound.modelMissing": "The sound separation model is missing. Download it in Muninn preferences, under Extras.",
   "server.sound.noSound": "This scene has no sound of its own to separate.",
   "server.structure.fitted": "This only works with automatic photo time: a film fitted to its music keeps its own lengths.",
   "server.structure.fixedTime": "This only works with automatic photo time: with a fixed time, every photo lasts as long as you chose.",

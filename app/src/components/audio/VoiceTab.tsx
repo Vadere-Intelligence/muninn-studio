@@ -190,7 +190,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
             </div>
             {tools && !tools.speech.available ? (
               <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">
-                {t('audio.voice.voicesMissing')} <ExtrasLink />
+                {t('audio.voice.voicesMissing')} <ExtrasLink extra="piper" />
               </p>
             ) : (
               <>
