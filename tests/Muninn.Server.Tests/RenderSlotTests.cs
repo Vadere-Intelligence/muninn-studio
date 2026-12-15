@@ -75,4 +75,19 @@ public sealed class RenderSlotTests : IDisposable
             Assert.False(again.Token.IsCancellationRequested);
         }
     }
+
+    [Fact]
+    public async Task APictureOfAPanelGivesWayToWhatThePersonAsksFor()
+    {
+        var picture = _methods.TakeRenderSlot(CancellationToken.None, picture: true);
+        var gif = Call("export.extra", new JsonObject { ["kind"] = "gif", ["project"] = OnePhotoProject(), ["out"] = Path.Combine(_dir, "film.gif") });
+        Assert.True(picture.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(30)), "the picture is told to stop");
+        Assert.False(gif.IsCompleted, "the GIF waits until the picture has let go");
+
+        picture.Dispose();
+        var answer = await gif.WaitAsync(TimeSpan.FromSeconds(60));
+        // the photo does not exist, so the GIF fails, but not because the server was busy
+        Assert.NotEqual("render-busy", answer["error"]!["data"]?["code"]?.GetValue<string>());
+        await _methods.PictureGivesWayAsync(CancellationToken.None);
+    }
 }

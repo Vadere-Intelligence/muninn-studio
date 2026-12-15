@@ -42,7 +42,7 @@ function usePoster(project: Project): { url: string | null; failed: boolean } {
         if (!alive) {
           return;
         }
-        call = rpc('export.frame', { project, at: filmSeconds(project) / 2, out });
+        call = rpc('export.frame', { project, at: filmSeconds(project) / 2, out, background: true });
         await call.promise;
         if (alive) {
           real = true;

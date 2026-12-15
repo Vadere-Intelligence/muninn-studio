@@ -113,7 +113,7 @@ function useFrameAt(project: Project, at: number, enabled: boolean): { url: stri
           const out = `${info.cache}/moments/at-${Math.round(at * 10)}-${Date.now()}.jpg`;
           await inFrameTurn(async () => {
             if (alive) {
-              call = rpc('export.frame', { project, at, out });
+              call = rpc('export.frame', { project, at, out, background: true });
               await call.promise;
             }
           });
