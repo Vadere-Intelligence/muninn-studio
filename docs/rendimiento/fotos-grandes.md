@@ -47,3 +47,61 @@ Memoria: pico del proceso entero, con los modelos dentro.
 
 Con una sola ejecución, diferencias de uno o dos segundos no dicen nada. Los picos de más de 2 GB son de los modelos y ya estaban. Leer una zona de una foto sin
 cambios usa unos 270 MB de proceso, y la foto entera de 200 Mpx con sus cambios se recorre en 1 a 2,6 s.
+
+## ¿Sigue fluida la aplicación mientras calcula?
+
+Motor real por JSON-RPC con un proyecto de 20 fotos de 24 Mpx. Mientras trabaja sobre la foto de 200 Mpx se le pide sin parar `preview.prepare` con otra duración, como
+al mover un deslizador. Cinco rondas alternadas de 1.1.1 y de la rama, con el Mac reservado.
+
+| Qué | 1.1.1 (mediana; mínimo-máximo) | Rama |
+| --- | --- | --- |
+| Vista previa de dos manchas, primera vez en esa foto | 3,5 s (3,4-5,1) | 4,2 s (3,5-6,5) |
+| Vista previa de retrato, primera vez en esa foto | 7,7 s (7,0-9,6) | 8,9 s (6,2-11,2) |
+| Después, dos manchas a resolución original | no existía | 0,7 s (0,6-1,0) |
+| Después, retrato a resolución original | no existía | 1,8 s (1,6-2,4) |
+| Respuesta a otra llamada mientras calcula a resolución original | no existía | 1-3 ms de mediana, 8 ms la peor |
+| Respuesta a otra llamada mientras hace la vista previa | 2-3 ms, 29 ms la peor | 2-3 ms, 13 ms la peor |
+| Contestar a una cancelación pedida a los 300 ms | no existía | 6-10 ms |
+
+⚠️ **La primera vista previa sale algo más lenta**: entre 0,6 y 1,2 s de mediana, sobre 3,5 y 7,7 s. Los márgenes se solapan (una de las cinco rondas de retrato salió más
+rápida) y la causa no está aislada; el cambio en ese camino es el filtro con el que se reduce la foto a 3840.
+
+## La exportación
+
+| Escena con la foto de 200 Mpx | Antes | Después |
+| --- | --- | --- |
+| Quieta, Full HD | 1,1 s, 283 MB | 0,7 s, 205 MB |
+| Quieta, 4K | 1,2 s, 314 MB | 0,9 s, 254 MB |
+| Recorte al 25 %, 4K | **49,8 s**, 647 MB | 3,0 s, 322 MB |
+| Zoom hasta 5 ×, 4K | **48,3 s**, 642 MB | 13,3 s, 382 MB (una sola parte; con partes por tramos, sin repetir esta medida) |
+| Zoom hasta 4 ×, 4K, con partes por tramos | sin medir | 3,7 s |
+
+Los 49 s de antes eran de la mejora por IA (solo si su modelo está instalado): ampliaba la foto reducida y la volvía a dejar en 3840, sin ganar resolución. Ya no se
+lanza con fotos que tienen esos píxeles.
+
+## Lo que se ve en el vídeo
+
+Fotogramas dibujados por el exportador real (WebGL2 por software, en GitHub), comparados con una reducción ideal del original. «Detalle fino» es el contraste entre
+píxeles vecinos que queda (100 % = el de la reducción ideal). «Textura» es una imagen sintética de 200 Mpx con detalle a todos los tamaños, como una escena real;
+«carta», la de rayas de un píxel. Zoom lineal de la foto entera a una cuarta parte.
+
+| Fotograma | Textura, antes | Textura, después | Carta, antes | Carta, después |
+| --- | --- | --- | --- | --- |
+| Full HD, cámara quieta | 37,6 dB · 62 % | idéntico · 100 % | 39,4 dB · 73 % | idéntico · 100 % |
+| Full HD, final del zoom | 33,7 dB · 22 % | idéntico · 100 % | 35,6 dB · 27 % | idéntico · 100 % |
+| Full HD, principio del zoom | 37,6 dB · 62 % | 43,7 dB · 105 % | 39,4 dB · 73 % | 45,7 dB · 102 % |
+| 4K, cámara quieta | 42,1 dB · 72 % | idéntico · 100 % | 49,1 dB · 98 % | idéntico · 100 % |
+| 4K, final del zoom | 32,6 dB · 9 % | 40,1 dB · 40 % | 20,5 dB · 1 % | 20,0 dB · 10 % |
+| 4K, principio del zoom | 42,1 dB · 72 % | 45,3 dB · 86 % | **49,1 dB · 98 %** | **44,5 dB · 86 %** |
+
+- Un píxel de foto por cada píxel del fotograma da el mejor resultado: con 1,25 o 1,6 la tarjeta promedia y queda entre el 67 y el 75 % del detalle.
+- **Peor que antes:** el principio del zoom en 4K con la carta de rayas. La 1.1.1 tenía ahí justo un píxel por punto y lo perdía en cuanto la cámara avanzaba.
+- **Final del zoom en 4K:** ese encuadre tiene 4080 píxeles para 3840. El 60 % que falta se atribuye a que la tarjeta lee entre dos píxeles; no está comprobado.
+  Las rayas de un píxel no caben en esos 3840, así que la carta da una trama falsa en cualquier caso.
+- La tarjeta recibe, además de la foto a 3840, partes de 8192 píxeles de lado y 48 Mpx como mucho. Un barrido muy largo a mucho aumento puede quedarse en ese tope.
+
+## Sin verificar
+
+- Una tarjeta gráfica real, Windows y Linux fuera de la CI, y una foto auténtica de 200 Mpx: las de prueba son sintéticas o ampliadas.
+- «Calidad alta» del borrado (Stable Diffusion): no se descargó. Usa el mismo camino que LaMa.
+- JPEG progresivos, PNG y HEIC de 200 Mpx. Los que no se pueden leer por filas se decodifican enteros (800 MB), de uno en uno en todo el programa.
