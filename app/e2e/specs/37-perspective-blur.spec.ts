@@ -1,14 +1,47 @@
 import { expect, test } from '@playwright/test';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { journey } from '../lib/app';
-import { frameAt, frameDiff } from '../lib/media-tools';
+import { journey, type Muninn } from '../lib/app';
+import { FACE_PHOTO, hasFacePhoto } from '../lib/faces';
+import { frameAt, frameDiff, probe, run } from '../lib/media-tools';
 
 /**
  * «Perspectiva» and «Desenfoque de fondo»: the sliders and «Automático» write the look, and the export (the same shader as the preview) shows the
  * building straightened and the background of a photo blurred while the rest of the picture stays as it was.
- * Scene 0 is a building photographed from the street; scene 6 is a photo with a clear subject.
+ * The film is written by the spec: scene 0 is a building seen from the street (drawn: a front of windows whose verticals meet at the top), and scene 2 a
+ * photo with a clear subject when the sample library has one.
  */
-const j = journey({ name: '37-perspective-blur' }, (m) => m.openBaseProject().then(() => undefined));
+const j = journey({ name: '37-perspective-blur' }, (m) => m.openProject(writeFilm(m)));
+
+function building(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, 'building.jpg');
+  const r = run('ffmpeg', [
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x9aa7b5:s=1600x1200',
+    '-vf', 'drawgrid=w=160:h=150:t=14:c=0x2b333c,perspective=x0=210:y0=0:x1=W-210:y1=0:x2=0:y2=H:x3=W:y3=H:sense=destination',
+    '-frames:v', '1', '-q:v', '2', out,
+  ]);
+  expect(r.status, r.stderr).toBe(0);
+  return out;
+}
+
+function writeFilm(m: Muninn): string {
+  const photos = readdirSync(m.media.short).filter((f) => /\.jpe?g$/i.test(f)).sort().map((f) => path.join(m.media.short, f));
+  const sources = [building(path.join(m.dir, 'media')), photos[0]!, hasFacePhoto() ? FACE_PHOTO : photos[1]!, photos[2]!];
+  const visual = sources.map((source, i) => {
+    const v = probe(source).video!;
+    return { id: `c00${i + 1}`, kind: 'photo', source, sourceWidth: v.width, sourceHeight: v.height, duration: 3, fit: 'contain-blur', transition: i < sources.length - 1 ? { name: 'fade', duration: 1 } : null };
+  });
+  const film = {
+    id: 'f1', name: 'perspectiva', chapters: [], excluded: [], fadeIn: 0, fadeOut: 0.3,
+    tracks: { visual, audio: [{ id: 'music', kind: 'music', volume: 1, crossfade: 0, songs: [{ file: m.media.songs[0], duration: 20 }] }] },
+    timing: { photoSeconds: 3, snapToBeat: false, transitionSeconds: 1 },
+  };
+  const project = { version: 1, name: 'perspectiva', seed: 1, style: 'soft', output: { width: 1920, height: 1080, fps: { num: 25, den: 1 } }, films: [film] };
+  const file = path.join(m.projectsDir, 'perspectiva.muninn.json');
+  writeFileSync(file, JSON.stringify(project, null, 2));
+  return file;
+}
 
 const clipLook = (m: ReturnType<typeof j.m>, i: number): any => m.visualTrack()[i]?.look ?? null;
 
@@ -23,7 +56,7 @@ test.describe('perspective and background blur', () => {
     const plan = await m.plan();
     const mid = (c: { at: number; len: number }) => c.at + c.len / 2;
     const buildingScene = 0;
-    const subjectScene = 6;
+    const subjectScene = 2;
     const b0 = frameAt(before, mid(m.sceneClip(plan, buildingScene)), { png: framePng('building-before') });
     const b6 = frameAt(before, mid(m.sceneClip(plan, subjectScene)), { png: framePng('subject-before') });
 
