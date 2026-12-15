@@ -168,7 +168,7 @@ export class Muninn {
   private async installDialogs(): Promise<void> {
     await this.app.evaluate(({ dialog }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1 };
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1, asked: 0 };
       // Questions (e.g. "close anyway?" with work in progress): answered with `answer` (1 = the second button) and remembered.
       dialog.showMessageBox = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
@@ -177,6 +177,7 @@ export class Muninn {
       }) as any;
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
+        d.asked++;
         const title: string = options?.title ?? '';
         if (options?.properties?.includes('openDirectory')) {
           return { canceled: !d.folder, filePaths: d.folder ? [d.folder] : [] };
@@ -211,6 +212,11 @@ export class Muninn {
 
   async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; shader: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string; answer: number }>): Promise<void> {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
+  }
+
+  /** How many times the app has asked for files or a folder: a change means it already has the answer of that moment. */
+  async timesAsked(): Promise<number> {
+    return this.app.evaluate(() => (globalThis as any).__dlg.asked);
   }
 
   /** Folder where the save dialogs write. Pass `as` for an exact file name, `prefix` to tell exports apart. */

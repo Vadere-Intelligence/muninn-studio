@@ -31,7 +31,9 @@ test.describe('robustness', () => {
     await m.page.keyboard.press('Escape');
     await expect(m.page.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
     await m.page.evaluate(() => window.__muninn!.play());
-    await m.page.waitForTimeout(1200);
+    // the first play compiles the shaders, some seconds without a card: the film is moving before the key is pressed
+    const start = await m.stats();
+    await expect.poll(async () => (await m.stats()).framesDrawn, { message: 'the film plays', timeout: 60000 }).toBeGreaterThan(start.framesDrawn + 5);
     const before = await m.stats();
     await m.page.keyboard.press('Control+z');
     await m.page.waitForTimeout(1200);
@@ -283,8 +285,10 @@ test.describe('robustness', () => {
     data.name = 'SECOND-PROJECT';
     writeFileSync(second, JSON.stringify(data));
     await m.setDialogs({ project: file });
+    const asked = await m.timesAsked();
     await m.page.keyboard.press('Control+o');
-    await expect(m.page.getByText('Abriendo tu proyecto')).toBeVisible({ timeout: 15000 });
+    // the first one is on its way as soon as its file is chosen (a quick opening shows no notice: there is nothing on screen to wait for)
+    await expect.poll(() => m.timesAsked(), { timeout: 15000, intervals: [10] }).toBe(asked + 1);
     await m.setDialogs({ project: second });
     await m.page.keyboard.press('Control+o');
     await m.waitEditor(240000);
@@ -294,7 +298,7 @@ test.describe('robustness', () => {
 
   test('closing the window right after an edit saves it (FE-02)', async () => {
     const m = j.m();
-    const file = path.join(m.projectsDir, 'second.muninn.json');
+    const file = m.projectFile();
     await m.page.keyboard.press('Escape');
     await rename(m, 'FE02 antes de cerrar');
     await m.close();
