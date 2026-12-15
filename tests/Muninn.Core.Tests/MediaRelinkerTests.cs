@@ -133,6 +133,13 @@ public sealed class MediaRelinkerTests : IDisposable
     }
 
     [Fact]
+    public void FoldersAreComparedWithTheSeparatorsOfAnySystem()
+    {
+        Assert.Equal(2, MediaRelinker.SharedTail(@"C:\trip\day1\IMG_0001.JPG", @"D:\new\day1\img_0001.jpg"));
+        Assert.Equal(2, MediaRelinker.SharedTail(@"C:\trip\day1\IMG_0001.JPG", "/new/day1/IMG_0001.JPG"));
+    }
+
+    [Fact]
     public async Task ASearchCanBeCancelled()
     {
         Put("new/IMG_0001.JPG", "one");
