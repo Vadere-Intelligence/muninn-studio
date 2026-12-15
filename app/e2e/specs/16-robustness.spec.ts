@@ -30,10 +30,17 @@ test.describe('robustness', () => {
     const m = j.m();
     await m.page.keyboard.press('Escape');
     await expect(m.page.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+    // The first play compiles the shaders, seconds each without a card, and this short film can be over meanwhile: play its beginning until it moves.
+    await expect(async () => {
+      await m.seek(0.3, 300);
+      await m.page.evaluate(() => window.__muninn!.play());
+      const start = (await m.stats()).framesDrawn;
+      await m.page.waitForTimeout(1500);
+      expect((await m.stats()).framesDrawn, 'the film plays').toBeGreaterThan(start + 5);
+    }).toPass({ timeout: 180000 });
+    await m.seek(0.3, 300);
     await m.page.evaluate(() => window.__muninn!.play());
-    // the first play compiles the shaders, some seconds without a card: the film is moving before the key is pressed
-    const start = await m.stats();
-    await expect.poll(async () => (await m.stats()).framesDrawn, { message: 'the film plays', timeout: 60000 }).toBeGreaterThan(start.framesDrawn + 5);
+    await m.page.waitForTimeout(600);
     const before = await m.stats();
     await m.page.keyboard.press('Control+z');
     await m.page.waitForTimeout(1200);
