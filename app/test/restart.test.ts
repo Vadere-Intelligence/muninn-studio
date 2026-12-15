@@ -29,6 +29,10 @@ describe('starting Muninn again', () => {
     expect(main).toMatch(/restartApp\(\{ cleanups: \[\(\) => modelsManager\.cancel\(\), \(\) => rpc\?\.stop\(\)\]/);
   });
 
+  it('opens the AppImage again, not the program mounted from it, which is gone when Muninn closes', () => {
+    expect(source('electron/main.ts')).toContain('app.relaunch({ execPath: startCommand(process.env, process.execPath), args: process.argv.slice(1) })');
+  });
+
   it('lets a page whose WebGL context was lost make a new one: 3D blocking is off before the app is ready', () => {
     const main = source('electron/main.ts');
     const call = main.indexOf('app.disableDomainBlockingFor3DAPIs();');
