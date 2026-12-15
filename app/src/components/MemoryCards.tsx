@@ -1,7 +1,9 @@
-import { ChevronDown, EyeOff, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
+import { ChevronDown, EyeOff, Film, FolderPlus, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/lib/i18n';
 import { formatSpan, labelKey, type Memory, type MemoryPhoto } from '@/lib/memories';
@@ -27,7 +29,7 @@ function Picture({ photo, size, className }: { photo: MemoryPhoto | undefined; s
     };
   }, [path, size]);
   // absolutely placed in a relative box: the size of the box (not the shape of the photo) decides the size of the card
-  return src ? <img src={fileUrl(src)} alt="" draggable={false} className={cn('pop-in absolute inset-0 size-full object-cover', className)} /> : <div className={cn('breathe absolute inset-0 size-full bg-raised', className)} />;
+  return src ? <img src={fileUrl(src)} alt="" draggable={false} className={cn('pop-in absolute inset-0 size-full object-cover', className)} /> : <Skeleton className={cn('absolute inset-0 size-full rounded-none', className)} />;
 }
 
 /** The cover big on the left and the other thumbnails stacked beside it: the whole story at a glance. */
@@ -108,7 +110,7 @@ export function MemoryCard({ memory, themeName, busy, compact = false, layout = 
         </p>
         <div className="mt-auto flex items-center gap-2 pt-2">
           <Button variant="primary" className="h-9 min-w-0 flex-1 px-3" disabled={busy} onClick={() => onCreate(memory)}>
-            {busy ? <Loader2 className="animate-spin" /> : <Film />} {t('memories.create')}
+            {busy ? <Spinner /> : <Film />} {t('memories.create')}
           </Button>
           <Tip label={t('memories.dismiss')}>
             <Button variant="ghost" size="icon" className="size-9" aria-label={`${t('memories.dismiss')}: ${memory.title}`} disabled={busy} onClick={() => onDismiss(memory)}>

@@ -2,6 +2,7 @@ import { Check, ImageOff } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { loadStylePreviews, styleInfo, type StyleChoice, type StyleInfo } from '@/lib/artStyle';
 import { useT } from '@/lib/i18n';
@@ -28,6 +29,7 @@ function Card({ label, selected, onClick, picture, state, testId }: { label: str
       type="button"
       onClick={onClick}
       aria-pressed={selected}
+      aria-busy={state === 'loading'}
       data-testid={testId}
       data-state={state}
       className={cn(
@@ -36,7 +38,7 @@ function Card({ label, selected, onClick, picture, state, testId }: { label: str
       )}
     >
       <span className={cn('relative block aspect-[4/3] w-full overflow-hidden rounded-lg bg-raised ring-1', selected ? 'ring-2 ring-accent' : 'ring-border')}>
-        {state === 'loading' ? <span className="absolute inset-0 animate-pulse bg-gradient-to-br from-raised to-muted/40" aria-hidden /> : null}
+        {state === 'loading' ? <Skeleton className="absolute inset-0" /> : null}
         {state === 'failed' ? (
           <span className="absolute inset-0 flex items-center justify-center text-muted-foreground">
             <ImageOff className="size-5" aria-label={t('tools.style.failedTile')} />
@@ -49,7 +51,7 @@ function Card({ label, selected, onClick, picture, state, testId }: { label: str
           </span>
         ) : null}
       </span>
-      <span className={cn('truncate px-0.5 text-xs', selected ? 'font-medium text-foreground' : 'text-muted-foreground')}>{label}</span>
+      <span className={cn('truncate px-0.5 text-xs', selected ? 'font-medium text-foreground' : 'text-muted-foreground')}>{label || <Skeleton className="my-0.5 h-3 w-2/3 rounded" />}</span>
     </button>
   );
 }

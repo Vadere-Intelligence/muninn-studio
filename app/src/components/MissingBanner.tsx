@@ -30,7 +30,7 @@ export function MissingBanner({ missing, busy, canRelink, onRelink }: { missing:
       {open ? (
         <ul className="mt-2 max-h-28 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
           {missing.map((m) => (
-            <li key={m} className="truncate" title={m}>
+            <li key={m} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 16px' }} className="truncate" title={m}>
               {baseName(m)}
             </li>
           ))}

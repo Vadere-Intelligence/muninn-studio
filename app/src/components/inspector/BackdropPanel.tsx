@@ -1,8 +1,8 @@
 import type { BackgroundBlur, LocalMask } from 'muninn-renderer';
-import { Loader2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { backdropPatch, backdropValues, enableBackdrop, subjectRasterFrom } from '@/lib/backdrop';
 import { friendlyError } from '@/lib/errors';
@@ -91,12 +91,17 @@ export function BackdropPanel({ source, blur, masks, onLive, onCommit }: { sourc
           <span className="block text-xs text-muted-foreground">{t('tools.backdrop.hint')}</span>
         </span>
         {busy ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={t('tools.backdrop.working')} />
+          <Spinner className="text-muted-foreground" />
         ) : (
           <Switch checked={on} disabled={available === false && !own} onCheckedChange={(next) => (next ? void turnOn() : onCommit(backdropPatch(blur, { enabled: false })))} aria-label={t('tools.backdrop.switch')} data-testid="backdrop-switch" />
         )}
       </label>
       {available === false && !own ? <ModelOffer pack="select" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+      {busy ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('tools.backdrop.working')}…
+        </p>
+      ) : null}
       {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
       {on ? (
         <>

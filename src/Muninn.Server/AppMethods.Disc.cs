@@ -236,6 +236,7 @@ public sealed partial class AppMethods
             throw RpcException.Say(-32000, "server.disc.toolsMissing", ("detail", ex.Message));
         }
 
+        await PictureGivesWayAsync(ctx.Cancellation).ConfigureAwait(false);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancellation);
         lock (_discLock)
         {

@@ -1,5 +1,5 @@
 import { useModelFeature } from '@/lib/modelFeatures';
-import { Check, Circle, Loader2, ScanFace, Square, SquareDashed, Trash2 } from 'lucide-react';
+import { Check, Circle, ScanFace, Square, SquareDashed, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -9,13 +9,15 @@ import { SliderRow } from '@/components/text/TextPanel';
 import { TrackSection } from '@/components/track/TrackSection';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { visibleSeconds } from '@/lib/edit';
 import { addOverlay, overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
 import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
-import { rpc } from '@/lib/rpc';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 import { ModelOffer } from '@/components/ModelOffer';
 
 const pct = (v: number): string => f.percent(v);
@@ -71,18 +73,19 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
       return;
     }
     setBusy(true);
-    const toastId = toast.loading(t('overlay.blur.searching'));
     try {
-      const reply = await rpc<{ items: OverlayItem[]; faces: number }>('blur.faces', { project: session.project, clipId: video.id, style: mosaic ? 'mosaic' : 'soft', strength: item.strength ?? 0.7 }).promise;
+      const reply = await callWorking(t('overlay.blur.searching'), (onProgress) => rpc<{ items: OverlayItem[]; faces: number }>('blur.faces', { project: session.project, clipId: video.id, style: mosaic ? 'mosaic' : 'soft', strength: item.strength ?? 0.7 }, onProgress), { cancel: true });
       if (reply.items.length === 0) {
-        toast(t('overlay.blur.noFaces'), { id: toastId, description: t('overlay.blur.noFacesHint') });
+        toast(t('overlay.blur.noFaces'), { description: t('overlay.blur.noFacesHint') });
         return;
       }
       session.edit((p) => reply.items.reduce((acc, it) => addOverlay(acc, it), removeOverlay(p, item.id)), { kind: 'none' });
       onSelect(reply.items[0]!.id);
-      toast.success(t('overlay.blur.blurred', { count: reply.items.length }), { id: toastId, description: t('overlay.blur.blurredHint') });
+      toast.success(t('overlay.blur.blurred', { count: reply.items.length }), { description: t('overlay.blur.blurredHint') });
     } catch (e) {
-      toast.error(t('overlay.blur.searchFailed'), { id: toastId, description: friendlyError(e) });
+      if (!isCancelled(e)) {
+        toast.error(t('overlay.blur.searchFailed'), { description: friendlyError(e) });
+      }
     } finally {
       setBusy(false);
     }
@@ -159,7 +162,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
       {video ? (
         <Section title={t('overlay.blur.facesTitle')} hint={t('overlay.blur.facesHint')}>
           <Button variant="secondary" className="w-full" disabled={busy || !facesReady} onClick={() => void findFaces()}>
-            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {t('overlay.blur.blurFaces')}
+            {busy ? <Spinner /> : <ScanFace />} {t('overlay.blur.blurFaces')}
           </Button>
           {!facesReady ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
         </Section>

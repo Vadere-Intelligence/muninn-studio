@@ -1,8 +1,9 @@
 import type { Look } from 'muninn-renderer';
-import { Loader2, Wand2 } from 'lucide-react';
+import { Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
@@ -77,7 +78,7 @@ export function PerspectivePanel({ source, look, onLive, onCommit }: { source?: 
       })}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" className="h-9" disabled={!source || busy} onClick={() => void detect()} data-testid="perspective-auto">
-          {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {t('inspector.perspective.auto')}
+          {busy ? <Spinner /> : <Wand2 />} {t('inspector.perspective.auto')}
         </Button>
         {hasPerspective(look?.perspective) ? (
           <Button variant="ghost" className="h-9" onClick={() => onCommit({ perspective: null })} data-testid="perspective-reset">

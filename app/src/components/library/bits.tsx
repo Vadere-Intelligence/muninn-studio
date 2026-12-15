@@ -3,43 +3,53 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { faceCrop } from '@/lib/library';
-import { thumbnail } from '@/lib/media';
+import { thumbnail, thumbnailNow } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 /** The cached thumbnail of a photo or video as a loadable URL (null while it is being made). */
 export function useThumb(path: string | null, size = 360): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ path: string; size: number; file: string } | null>(null);
+  const known = path ? (loaded?.path === path && loaded.size === size ? loaded.file : thumbnailNow(path, size)) : null;
   useEffect(() => {
-    let alive = true;
-    setUrl(null);
-    if (path) {
-      thumbnail(path, size)
-        .then((p) => alive && setUrl(fileUrl(p)))
-        .catch(() => undefined);
+    if (!path || known) {
+      return;
     }
+    let alive = true;
+    thumbnail(path, size)
+      .then((file) => alive && setLoaded({ path, size, file }))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [path, size]);
-  return url;
+  }, [path, size, known]);
+  return known ? fileUrl(known) : null;
 }
 
 /** Five stars. Pressing the star that is already lit takes the rating off. */
 export function Stars({ value, onChange, size = 'md', label }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'md'; label?: string }): React.JSX.Element {
   const { t } = useT();
   const px = size === 'sm' ? 'size-3.5' : 'size-5';
+  if (!onChange) {
+    // only shown: a photo cell is a button itself, and buttons inside a button are five more nodes for each cell and not valid
+    return (
+      <span role="img" aria-label={label ?? t('library.stars.n', { count: value })} className="inline-flex items-center gap-0.5">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star key={n} aria-hidden="true" className={cn(px, 'm-0.5', value >= n ? 'fill-current text-accent' : 'text-muted-foreground/60')} />
+        ))}
+      </span>
+    );
+  }
   return (
     <div role="group" aria-label={label ?? t('library.stars.label')} className="inline-flex items-center gap-0.5">
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
           type="button"
-          disabled={!onChange}
           aria-label={t('library.stars.n', { count: n })}
           aria-pressed={value >= n}
-          onClick={() => onChange?.(value === n ? 0 : n)}
-          className={cn('grid place-items-center rounded-md p-0.5 transition-transform enabled:hover:scale-110 disabled:cursor-default', value >= n ? 'text-accent' : 'text-muted-foreground/60 enabled:hover:text-accent')}
+          onClick={() => onChange(value === n ? 0 : n)}
+          className={cn('grid place-items-center rounded-md p-0.5 transition-transform hover:scale-110', value >= n ? 'text-accent' : 'text-muted-foreground/60 hover:text-accent')}
         >
           <Star className={cn(px, value >= n && 'fill-current')} />
         </button>

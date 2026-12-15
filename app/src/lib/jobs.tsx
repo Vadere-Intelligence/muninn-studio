@@ -45,6 +45,26 @@ export interface JobsApi {
 
 const JobsContext = createContext<JobsApi | null>(null);
 
+/** What a screen that only counts the jobs needs. It changes when a job comes, goes or ends, and not with the progress of the one that runs. */
+export interface JobsGlance {
+  /** Waiting or running. */
+  active: number;
+  /** Every job of the list, the finished ones too. */
+  total: number;
+  setCleanOpen: (open: boolean) => void;
+}
+
+const GlanceContext = createContext<JobsGlance | null>(null);
+
+/** The count of jobs for a screen that is expensive to draw (the editor, the start): `useJobs` draws it again several times a second while a job runs. */
+export function useJobsGlance(): JobsGlance {
+  const glance = useContext(GlanceContext);
+  if (!glance) {
+    throw new Error('useJobsGlance needs a JobsProvider');
+  }
+  return glance;
+}
+
 export function useJobs(): JobsApi {
   const api = useContext(JobsContext);
   if (!api) {
@@ -213,9 +233,13 @@ export function JobsProvider({ children }: { children: React.ReactNode }): React
     [queue, running, timings, record, power, panelOpen, cleanOpen, startCountdown],
   );
 
+  const active = activeCount(queue);
+  const total = queue.jobs.length;
+  const glance = useMemo<JobsGlance>(() => ({ active, total, setCleanOpen }), [active, total]);
+
   return (
     <JobsContext.Provider value={api}>
-      {children}
+      <GlanceContext.Provider value={glance}>{children}</GlanceContext.Provider>
       <PowerCountdown
         countdown={countdown}
         setCountdown={setCountdown}

@@ -1,5 +1,5 @@
 // Checks the main process applies to what the UI asks for. Kept free of Electron imports so the unit tests can load it.
-import { realpathSync, statSync } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { tm } from './language';
 import { pathFromUrlPathname } from './platformPaths';
@@ -129,10 +129,10 @@ export function trustedQueueOutputs(saved: unknown, chosen: { files: string[]; f
 }
 
 /**
- * The file of the app cache a muninn-file:// URL points to, or null when it must not be served: outside the cache (also through `..`,
+ * The file of the app cache a muninn-file:// URL points to (with its size), or null when it must not be served: outside the cache (also through `..`,
  * encoded dots or a symbolic link that leads out of it), a folder, missing, or a malformed address.
  */
-export function cacheFileFor(urlPathname: string, cacheDir: string, extraRoots: string[] = []): string | null {
+export async function cacheFileFor(urlPathname: string, cacheDir: string, extraRoots: string[] = []): Promise<{ path: string; size: number } | null> {
   let decoded: string;
   try {
     decoded = decodeURIComponent(urlPathname);
@@ -143,19 +143,20 @@ export function cacheFileFor(urlPathname: string, cacheDir: string, extraRoots: 
     return null;
   }
   try {
-    const file = realpathSync(path.resolve(pathFromUrlPathname(decoded, process.platform)));
-    const inside = [cacheDir, ...extraRoots].some((dir) => {
-      try {
-        const root = realpathSync(path.resolve(dir));
-        return file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
-      } catch {
-        return false;
+    const file = await fs.realpath(path.resolve(pathFromUrlPathname(decoded, process.platform)));
+    let inside = false;
+    for (const dir of [cacheDir, ...extraRoots]) {
+      const root = await fs.realpath(path.resolve(dir)).catch(() => null);
+      if (root !== null && file.startsWith(root.endsWith(path.sep) ? root : root + path.sep)) {
+        inside = true;
+        break;
       }
-    });
+    }
     if (!inside) {
       return null;
     }
-    return statSync(file).isFile() ? file : null;
+    const info = await fs.stat(file);
+    return info.isFile() ? { path: file, size: info.size } : null;
   } catch {
     return null;
   }

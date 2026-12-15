@@ -146,7 +146,8 @@ describe('long work in progress (FE-17)', () => {
 
 describe('main process guards (SE-1, SE-4)', () => {
   // realpath: on macOS the temp folder sits behind the /var -> /private/var link
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-')));
+  // the native one, as `fs.promises.realpath` in the guard: on Windows the other keeps short names («RUNNER~1»)
+  const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'muninn-guards-')));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it('the server only writes where the user chose', () => {
@@ -238,7 +239,7 @@ describe('main process guards (SE-1, SE-4)', () => {
     expect(FLUSH_ALIVE_EVERY_MS * 3).toBeLessThan(FLUSH_IDLE_MS);
   });
 
-  it('muninn-file:// serves files of the cache only: no links out of it, no folders, no malformed addresses', () => {
+  it('muninn-file:// serves files of the cache only: no links out of it, no folders, no malformed addresses', async () => {
     const cache = path.join(root, 'cache');
     mkdirSync(path.join(cache, 'thumbs'), { recursive: true });
     const inside = path.join(cache, 'thumbs', 'a b.jpg');
@@ -246,16 +247,16 @@ describe('main process guards (SE-1, SE-4)', () => {
     const outside = path.join(root, 'secret.txt');
     writeFileSync(outside, 'secret');
     symlinkSync(outside, path.join(cache, 'link.txt'));
-    expect(cacheFileFor(encodeURI(inside), cache)).toBe(inside);
-    expect(cacheFileFor(encodeURI(path.join(cache, 'link.txt')), cache)).toBeNull();
-    expect(cacheFileFor(encodeURI(path.join(cache, 'thumbs')), cache)).toBeNull();
-    expect(cacheFileFor(encodeURI(outside), cache)).toBeNull();
+    expect((await cacheFileFor(encodeURI(inside), cache))?.path).toBe(inside);
+    expect(await cacheFileFor(encodeURI(path.join(cache, 'link.txt')), cache)).toBeNull();
+    expect(await cacheFileFor(encodeURI(path.join(cache, 'thumbs')), cache)).toBeNull();
+    expect(await cacheFileFor(encodeURI(outside), cache)).toBeNull();
     // an extra root (the folder of imported shaders and their mask pictures) is served too, with the same symlink and traversal rules
-    expect(cacheFileFor(encodeURI(outside), cache, [root])).toBe(outside);
-    expect(cacheFileFor(encodeURI(outside), cache, [path.join(root, 'no-such-folder')])).toBeNull();
-    expect(cacheFileFor(`${encodeURI(cache)}/%2e%2e/secret.txt`, cache)).toBeNull();
-    expect(cacheFileFor('%E0%A4%A', cache)).toBeNull();
-    expect(cacheFileFor(encodeURI(path.join(cache, 'missing.jpg')), cache)).toBeNull();
+    expect((await cacheFileFor(encodeURI(outside), cache, [root]))?.path).toBe(outside);
+    expect(await cacheFileFor(encodeURI(outside), cache, [path.join(root, 'no-such-folder')])).toBeNull();
+    expect(await cacheFileFor(`${encodeURI(cache)}/%2e%2e/secret.txt`, cache)).toBeNull();
+    expect(await cacheFileFor('%E0%A4%A', cache)).toBeNull();
+    expect(await cacheFileFor(encodeURI(path.join(cache, 'missing.jpg')), cache)).toBeNull();
   });
 });
 

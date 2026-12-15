@@ -21,12 +21,15 @@ import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEd
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { developState } from '@/lib/develop';
 import { baseName } from '@/lib/format';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
-import { LookPreviewer } from '@/lib/lookPreview';
+import { useLookPreviewer } from '@/lib/lookPreview';
+import { LookTile } from '@/components/inspector/LookTile';
 import { setCompareStep, useCompareStep, useSplitView } from '@/lib/splitView';
 import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -127,28 +130,6 @@ function Chip({ active, onClick, children, label }: { active: boolean; onClick: 
   );
 }
 
-function PresetTile({ label, look, previewer, selected, onPick }: { label: string; look: Look | null; previewer: LookPreviewer; selected: boolean; onPick: () => void }): React.JSX.Element {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (ctx) {
-      void previewer.draw(look, ctx);
-    }
-  }, [previewer, look]);
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-pressed={selected}
-      aria-label={label}
-      className={cn('group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
-    >
-      <canvas ref={canvas} width={168} height={94} className="block aspect-video w-full" />
-      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 via-black/45 to-transparent px-1.5 pb-1 pt-4 text-left text-[11px] leading-tight text-white">{label}</span>
-    </button>
-  );
-}
-
 // ---- crop and straighten ----
 
 type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
@@ -190,15 +171,15 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<Rect | null>(null);
+  const [drawn, setDrawn] = useState(false);
   const crop = draft ?? look?.crop ?? FULL;
   const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
   const geometry = useMemo<Look>(() => ({ rotate: look?.rotate ?? 0, straighten: look?.straighten ?? 0, perspective: look?.perspective ?? null }), [look?.rotate, look?.straighten, look?.perspective]);
-  const previewer = useMemo(() => new LookPreviewer(thumb, luts, 312, Math.round(312 / frameAspect)), [thumb, luts, frameAspect]);
-  useEffect(() => () => previewer.dispose(), [previewer]);
+  const previewer = useLookPreviewer(thumb, luts, 312, Math.round(312 / frameAspect));
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (ctx) {
-      void previewer.draw(geometry, ctx);
+      void previewer?.draw(geometry, ctx).then((done) => done && setDrawn(true));
     }
   }, [previewer, geometry]);
 
@@ -234,6 +215,7 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
     <div className="space-y-2.5">
       <div ref={box} className="relative w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: String(frameAspect) }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
         <canvas ref={canvas} width={312} height={Math.round(312 / frameAspect)} className="absolute inset-0 size-full" />
+        {drawn ? null : <Skeleton className="absolute inset-0 rounded-none" />}
         <div className="pointer-events-none absolute inset-0 bg-black/55" style={{ clipPath: `polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${crop.x * 100}% ${crop.y * 100}%, ${crop.x * 100}% ${(crop.y + crop.h) * 100}%, ${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%, ${(crop.x + crop.w) * 100}% ${crop.y * 100}%, ${crop.x * 100}% ${crop.y * 100}%)` }} />
         <div className="absolute cursor-move rounded-sm border-2 border-accent" style={pct(crop)} onPointerDown={begin('move')} role="presentation">
           <span className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
@@ -267,9 +249,11 @@ const mattes = (): { label: string; color: string | null }[] => [
 export function LookEditor({ scope, part = 'all', video = false, onMatch, look, thumb, luts, aspect = 4 / 3, onCommit, onLive, onCompare, onView, onAuto, onImportLut, smallPhoto, output, filmLook, source, faces, onRestorePreview, colorInfo, onColorPreview }: LookEditorProps): React.JSX.Element {
   const { t } = useT();
   const [draft, setDraft] = useState<Look | null>(look);
-  useEffect(() => setDraft(look), [look]);
-  const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, luts) : null), [thumb, luts]);
-  useEffect(() => () => previewer?.dispose(), [previewer]);
+  // by content: the answer of the server brings the same look in a new object, and a slider being dragged then went back to where it was
+  const committed = useMemo(() => JSON.stringify(look), [look]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setDraft(look), [committed]);
+  const previewer = useLookPreviewer(thumb, luts);
   const [fold, setFold] = useState<Record<string, boolean>>({});
   const toggleFold = (k: string) => (o: boolean) => setFold((prev) => ({ ...prev, [k]: o }));
   const [marking, setMarking] = useState(false);
@@ -444,9 +428,9 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showAspect && previewer ? (
         <div className="space-y-2">
           <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('inspector.look.filters')}>
-            <PresetTile label={t('inspector.look.original')} look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
+            <LookTile label={t('inspector.look.original')} look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
             {shownPresets.map((p) => (
-              <PresetTile key={p.id} label={dataLabel('preset', p.id, p.label)} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
+              <LookTile key={p.id} label={dataLabel('preset', p.id, p.label)} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
             ))}
           </div>
           {collapsedFilters ? (
@@ -613,8 +597,13 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.redEye')} hint={t('inspector.look.redEyeHint')} open={fold.redeye} onOpenChange={toggleFold('redeye')} badge={(draft?.redEye?.length ?? 0) > 0}>
-          <p className="text-xs text-muted-foreground" data-testid="redeye-state">
-            {(draft?.redEye?.length ?? 0) > 0 ? t('inspector.look.marks', { count: draft?.redEye?.length ?? 0 }) : faces && faces.spots.length > 0 ? t('inspector.look.redEyeDetected') : faces?.available === false ? t('inspector.look.noFaceModel') : faces && faces.faces > 0 ? t('inspector.look.noRedEyes') : t('inspector.look.noFaces')}
+          <p className="text-xs text-muted-foreground" data-testid="redeye-state" role="status">
+            {!faces && (draft?.redEye?.length ?? 0) === 0 ? (
+              <span className="flex items-center gap-1.5 text-accent-text">
+                <Spinner className="size-3.5" /> {t('inspector.look.lookingAtPhoto')}
+              </span>
+            ) : null}
+            {(draft?.redEye?.length ?? 0) > 0 ? t('inspector.look.marks', { count: draft?.redEye?.length ?? 0 }) : faces && faces.spots.length > 0 ? t('inspector.look.redEyeDetected') : faces?.available === false ? t('inspector.look.noFaceModel') : faces && faces.faces > 0 ? t('inspector.look.noRedEyes') : faces ? t('inspector.look.noFaces') : null}
           </p>
           {faces?.available === false ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
           <div className="flex flex-wrap gap-2">
@@ -630,19 +619,19 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
               </Button>
             ) : null}
           </div>
-          <RedEyeEditor open={marking} onOpenChange={setMarking} source={source} spots={draft?.redEye ?? []} eyes={faces?.eyes ?? []} onDone={(spots) => commit({ redEye: spots.length > 0 ? spots : null })} />
+          <RedEyeEditor open={marking} onOpenChange={setMarking} source={source} aspect={pictureAspect} spots={draft?.redEye ?? []} eyes={faces?.eyes ?? []} onDone={(spots) => commit({ redEye: spots.length > 0 ? spots : null })} />
         </Fold>
       ) : null}
 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.erase')} hint={t('inspector.look.eraseHint')} open={fold.erase} onOpenChange={toggleFold('erase')} badge={(draft?.erase?.length ?? 0) > 0}>
-          <EraseEditor source={source} ops={draft?.erase ?? []} onChange={(erase) => commit({ erase })} />
+          <EraseEditor source={source} aspect={pictureAspect} ops={draft?.erase ?? []} onChange={(erase) => commit({ erase })} />
         </Fold>
       ) : null}
 
       {showMore && !video && scope === 'clip' && source ? (
         <Fold title={t('inspector.look.retouch')} hint={t('inspector.look.retouchHint')} open={fold.retouch} onOpenChange={toggleFold('retouch')} badge={(draft?.spots?.length ?? 0) > 0 || draft?.portrait?.enabled === true}>
-          <RetouchPanel source={source} output={output} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
+          <RetouchPanel source={source} aspect={pictureAspect} output={output} spots={draft?.spots ?? []} portrait={draft?.portrait ?? null} erase={draft?.erase ?? []} onSpots={(spots) => commit({ spots })} onPortrait={(portrait) => commit({ portrait })} />
         </Fold>
       ) : null}
 
@@ -662,6 +651,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             onMode={(m) => commit({ restore: m === 'off' ? null : m, restoreAmount: m === 'off' ? null : draft?.restoreAmount ?? null })}
             onAmount={(a) => commit({ restoreAmount: a === 1 ? null : a })}
             preview={onRestorePreview}
+            aspect={pictureAspect}
           />
         </Fold>
       ) : null}
@@ -675,6 +665,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             onOn={(on) => commit({ colorize: on ? true : null, colorizeAmount: on ? draft?.colorizeAmount ?? null : null })}
             onAmount={(a) => commit({ colorizeAmount: a === 0.8 ? null : a })}
             preview={onColorPreview}
+            aspect={pictureAspect}
           />
         </Fold>
       ) : null}

@@ -18,6 +18,8 @@ test.describe('retouch history', () => {
     // the last good frame stays over the preview while the new one is built (no black flash)
     await expect(page.getByTestId('preview-freeze')).toBeAttached();
     await m.settle();
+    // two looks picked within 1.5 s (MERGE_MS of retouchHistory.ts) are one step on purpose
+    await page.waitForTimeout(1600);
     await page.getByRole('button', { name: 'Cine', exact: true }).click();
     await m.settle();
     await expect.poll(() => retouches(m, 1)?.steps.length ?? 0).toBeGreaterThanOrEqual(2);

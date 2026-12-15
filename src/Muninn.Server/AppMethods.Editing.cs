@@ -31,6 +31,9 @@ public sealed partial class AppMethods
 {
     private readonly Dictionary<string, MediaInfo> _infoCache = new(StringComparer.Ordinal);
 
+    /// <summary>Files read at the same time when photos and videos are added (each one is a small read or an ffprobe).</summary>
+    private static readonly int ProbesAtOnce = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+
     private void RegisterEditing(RpcDispatcher rpc)
     {
         rpc.Register("media.songs", Songs);
@@ -440,7 +443,7 @@ public sealed partial class AppMethods
             p.Sources,
             p.UseAi,
             p.SkipUnusable,
-            p.SkipUnusable ? (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }) : null,
+            (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }),
             ctx.Cancellation).ConfigureAwait(false);
         foreach (var s in skipped)
         {
@@ -485,29 +488,46 @@ public sealed partial class AppMethods
         var insights = useAi
             ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ct), ct).ConfigureAwait(false)
             : new Dictionary<string, PhotoInsight>();
-        var probed = new List<MediaItem>();
-        for (var i = 0; i < fresh.Count; i++)
+        // Each file is read on its own (ffprobe, EXIF): several at once, and the answers are then taken in the order the files came in.
+        var read = new (MediaItem? Media, Exception? Failure)[fresh.Count];
+        var finished = 0;
+        progress?.Invoke(0, fresh.Count, null);
+        await Parallel.ForEachAsync(Enumerable.Range(0, fresh.Count), new ParallelOptions { MaxDegreeOfParallelism = ProbesAtOnce, CancellationToken = ct }, async (i, token) =>
         {
             var source = fresh[i];
-            progress?.Invoke(i, fresh.Count, source);
             if (!MediaProbe.IsPhoto(source) && !MediaProbe.IsVideo(source))
             {
-                if (skipUnusable)
-                {
-                    continue;
-                }
-
-                throw new RpcException(-32602, $"Not a photo or video: {source}");
+                read[i] = (null, skipUnusable ? null : new RpcException(-32602, $"Not a photo or video: {source}"));
+                return;
             }
 
             try
             {
                 RequireFile(source);
-                probed.Add(MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ct).ConfigureAwait(false)));
+                read[i] = (MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, token).ConfigureAwait(false)), null);
             }
-            catch (Exception ex) when (skipUnusable && ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                skipped.Add(SkippedMedia.From(source, ex));
+                read[i] = (null, ex);
+            }
+
+            progress?.Invoke(Interlocked.Increment(ref finished), fresh.Count, source);
+        }).ConfigureAwait(false);
+        var probed = new List<MediaItem>();
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            if (read[i].Media is { } media)
+            {
+                probed.Add(media);
+            }
+            else if (read[i].Failure is { } failure)
+            {
+                if (!skipUnusable)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+                }
+
+                skipped.Add(SkippedMedia.From(fresh[i], failure));
             }
         }
 
@@ -543,9 +563,15 @@ public sealed partial class AppMethods
         var existing = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
         if (added.Count > 0)
         {
-            foreach (var clip in film.Tracks.Visual)
+            var known = film.Tracks.Visual.Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
+            var dates = new DateTimeOffset?[known.Count];
+            await Parallel.ForEachAsync(Enumerable.Range(0, known.Count), new ParallelOptions { MaxDegreeOfParallelism = ProbesAtOnce, CancellationToken = ct }, async (i, token) =>
             {
-                existing[clip.Source] = await CapturedAsync(clip.Source, ct, deviceClocks).ConfigureAwait(false);
+                dates[i] = await CapturedAsync(known[i], token, deviceClocks).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            for (var i = 0; i < known.Count; i++)
+            {
+                existing[known[i]] = dates[i];
             }
         }
 

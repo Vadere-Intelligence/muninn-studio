@@ -8,7 +8,8 @@ namespace Muninn.Server;
 
 public sealed record ExtraParams(string Kind, string Out, string? Source = null, Project? Project = null, double Start = 0, double Seconds = 8, int Width = 480, int Fps = 12, double PerSecond = 1, string Format = "jpg");
 
-public sealed record FrameParams(Project Project, double At, string Out);
+/// <summary><c>Background</c>: the picture only dresses a panel (the poster of the last screen, the moments of the GIF), so it gives way to any other render.</summary>
+public sealed record FrameParams(Project Project, double At, string Out, bool Background = false);
 
 /// <summary>Discs and output extras (lot 5): menu templates, the menu preview the app shows and simulates, printable artwork, GIF, frames, audio and still pictures.</summary>
 public sealed partial class AppMethods
@@ -195,6 +196,7 @@ public sealed partial class AppMethods
         }
 
         // One render at a time, shared with render.start (two renders fight for the graphics memory).
+        await PictureGivesWayAsync(ctx.Cancellation).ConfigureAwait(false);
         using var slot = TakeRenderSlot(ctx.Cancellation);
         // Scenes that hide faces are searched again when the search no longer covers them, as for the MP4 (cached stretches cost nothing).
         project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, _cacheDir, slot.Token).ConfigureAwait(false);
@@ -218,7 +220,8 @@ public sealed partial class AppMethods
         {
             var options = new RenderOptions { OutputPath = Path.Combine(dir, "unused.mp4"), CacheDir = _cacheDir, FilmId = film.Id, PreviewFrames = 1, PreviewDir = dir, PreviewClips = new[] { clip.Id }, PreviewFraction = fraction };
             List<RenderResult> results;
-            using (var slot = TakeRenderSlot(ctx.Cancellation))
+            await PictureGivesWayAsync(ctx.Cancellation).ConfigureAwait(false);
+            using (var slot = TakeRenderSlot(ctx.Cancellation, p.Background))
             {
                 var project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, slot.Token).ConfigureAwait(false);
                 results = await RenderPipeline.RenderAsync(project, options, _ => { }, slot.Token).ConfigureAwait(false);

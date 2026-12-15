@@ -25,6 +25,7 @@
   "misc.missingBanner.many": "Faltan {count} archivos. Puede que se hayan movido de sitio.",
   "misc.missingBanner.show": "Ver cuáles",
   "misc.missingBanner.relink": "Buscar archivos",
+  "misc.missingBanner.searching": "Buscando los archivos…",
   "misc.themePicker.label": "Estilo de la película",
   "misc.themePicker.autoHint": "Muninn elige el ritmo y los rótulos",
   "misc.themeToggle.light": "Tema claro",
@@ -54,5 +55,7 @@
   "misc.camera.speed.fast": "Rápido",
   "misc.camera.point.start": "Inicio",
   "misc.camera.point.end": "Final",
-  "misc.camera.point.n": "Punto {number}"
+  "misc.camera.point.n": "Punto {number}",
+  "misc.app.savingFilm": "Guardando la película…",
+  "misc.working.cancelling": "Cancelando…"
 }

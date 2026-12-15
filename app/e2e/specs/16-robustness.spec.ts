@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readProjectFile } from '../lib/projectFile';
+import { WEBGL_RENDERER_SCRIPT } from '../../electron/graphics';
 import { journey, Muninn } from '../lib/app';
 import { cacheDir } from '../lib/env';
 
@@ -76,19 +77,18 @@ test.describe('robustness', () => {
     await m.openProject(file);
   });
 
-  test('editing while photos are being added keeps the edit and the photos (FE-03)', async ({}, info) => {
+  test('an edit still on its way when photos are added keeps the edit and the photos (FE-03)', async ({}, info) => {
     const m = j.m();
     await m.page.keyboard.press('Escape');
     const before = await m.tiles().count();
     await m.setDialogs({ pick: m.media.extraPhotos.slice(0, 1) });
-    await m.page.getByRole('button', { name: 'Añadir fotos o vídeos' }).click();
-    // rename while "Añadiendo a la película…" is on screen
-    await expect(m.page.getByText('Añadiendo a la película…')).toBeVisible({ timeout: 10000 });
+    // the rename has not been saved yet when the photos are asked for (while they are added, the notice over the window lets nothing else start)
     await rename(m, 'FE03 mientras añade');
+    await m.page.getByRole('button', { name: 'Añadir fotos o vídeos' }).click();
     await expect(m.page.getByText(/Añadida a la película/).first()).toBeVisible({ timeout: 90000 });
     await m.settle();
     await expect.poll(() => m.tiles().count(), { timeout: 30000 }).toBe(before + 1);
-    await expect.poll(() => m.project().name, { message: 'the rename made during the long operation is kept', timeout: 20000 }).toBe('FE03 mientras añade');
+    await expect.poll(() => m.project().name, { message: 'the rename made just before the long operation is kept', timeout: 20000 }).toBe('FE03 mientras añade');
     expect(m.visualTrack().length, 'and the photo is in the saved project').toBeGreaterThanOrEqual(before + 1);
     await expect(titleButton(m)).toContainText('FE03 mientras añade');
     await m.shot('fe03-both-kept', info);
@@ -105,7 +105,8 @@ test.describe('robustness', () => {
     await page.getByRole('button', { name: 'Variar las transiciones' }).click();
     await m.settle();
     await expect.poll(names, { timeout: 15000 }).not.toBe(before);
-    await expect(page.getByRole('button', { name: 'Deshacer' })).toBeEnabled();
+    // the header's button: the notice of the change before may still be there with its own «Deshacer»
+    await expect(page.getByRole('button', { name: 'Deshacer' }).first()).toBeEnabled();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+z');
     await m.settle();
@@ -234,6 +235,12 @@ test.describe('robustness', () => {
     // The refused loads above are what this test asks for: their "404" console lines are not problems of the app.
     const kept = m.problems.filter((p) => !/status of 404|e2e-guard|%E0%A4%A/.test(p));
     m.problems.splice(0, m.problems.length, ...kept);
+  });
+
+  test('the name of what draws is known: the page may ask for it under its Content Security Policy (R1-1)', async () => {
+    // the very script of the main process: a worker that does not start answers '', and that looks like «software» on a computer without a card
+    const name = await j.m().app.evaluate(({ BrowserWindow }, script) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(script), WEBGL_RENDERER_SCRIPT);
+    expect(name).not.toBe('');
   });
 
   test('the preview comes back after the graphics card drops it (FE-04)', async ({}, info) => {

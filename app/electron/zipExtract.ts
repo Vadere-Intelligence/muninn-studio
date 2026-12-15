@@ -6,10 +6,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { inflateRaw } from 'node:zlib';
+import * as zlib from 'node:zlib';
 import { isSafeRelativePath } from '../shared/models';
 
-const inflate = promisify(inflateRaw);
+const inflate = promisify(zlib.inflateRaw);
+/** Node's own CRC-32 (compiled: a song of 8 MB takes 1 ms and not 30), which older builds lack. */
+const nativeCrc = (zlib as { crc32?: (data: Uint8Array) => number }).crc32;
 
 export class ZipError extends Error {
   constructor(readonly detail: string) {
@@ -38,8 +40,11 @@ export const DEFAULT_LIMITS: ZipLimits = { maxEntries: 20000, maxBytes: 4 * 1024
 
 let crcTable: Uint32Array | null = null;
 
-/** CRC-32 (the zip one), without depending on zlib.crc32, which older Node builds lack. */
+/** CRC-32 (the zip one). `start` goes on from an earlier piece. */
 export function crc32(data: Uint8Array, start = 0): number {
+  if (nativeCrc && start === 0) {
+    return nativeCrc(data);
+  }
   if (!crcTable) {
     crcTable = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {

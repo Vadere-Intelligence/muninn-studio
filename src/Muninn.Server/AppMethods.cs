@@ -96,6 +96,9 @@ public sealed partial class AppMethods
     private readonly object _renderLock = new();
     private CancellationTokenSource? _render;
 
+    /// <summary>Set while the render slot is held by a picture that only dresses a panel: it gives the slot up to anything else, and this ends when it has.</summary>
+    private TaskCompletionSource? _pictureDone;
+
     /// <param name="libraryPath">The library database file (<c>--library</c>); null falls back to <c>MUNINN_LIBRARY</c> and then to <c>~/.local/share/muninn/library.db</c>.</param>
     public AppMethods(string cacheDir, string? libraryPath = null)
     {
@@ -139,7 +142,7 @@ public sealed partial class AppMethods
             try
             {
                 Muninn.Core.Processing.CacheJanitor.SweepStale(cacheDir, StaleWorkAge);
-                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, Muninn.Core.Processing.CacheJanitor.MaxBytes(), Muninn.Core.Processing.CacheJanitor.Recent);
+                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, null, Muninn.Core.Processing.CacheJanitor.Recent);
                 Muninn.Disc.DiscBuilder.PruneStreams(Path.Combine(cacheDir, DiscStreamsFolder), Array.Empty<string>(), DiscStreamsAge);
 
                 // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.
@@ -829,6 +832,7 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"Unknown resolution '{p.Resolution}'.");
         }
 
+        await PictureGivesWayAsync(ctx.Cancellation).ConfigureAwait(false);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Cancellation);
         lock (_renderLock)
         {
@@ -969,7 +973,7 @@ public sealed partial class AppMethods
     /// once fight for the graphics memory and one fails halfway, so a second one is answered <c>render-busy</c>, also while a disc is being made.
     /// <c>render.cancel</c> stops whoever holds it. Dispose to give it back.
     /// </summary>
-    internal RenderSlot TakeRenderSlot(CancellationToken outer)
+    internal RenderSlot TakeRenderSlot(CancellationToken outer, bool picture = false)
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         lock (_renderLock)
@@ -987,9 +991,36 @@ public sealed partial class AppMethods
             }
 
             _render = cts;
+            _pictureDone = picture ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null;
         }
 
         return new RenderSlot(this, cts);
+    }
+
+    /// <summary>
+    /// Stops the picture of a panel that holds the render slot, if there is one, and waits until it has let go. Whatever the person asks for goes first:
+    /// a GIF chosen while its two pictures were still being drawn, or a film exported right after another, was answered <c>render-busy</c>.
+    /// </summary>
+    internal async Task PictureGivesWayAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            Task done;
+            lock (_renderLock)
+            {
+                if (_pictureDone is null)
+                {
+                    return;
+                }
+
+                // Read before cancelling: a picture that was waiting for a file lets go inside Cancel() itself, on this thread, and clears it.
+                done = _pictureDone.Task;
+                _render?.Cancel();
+            }
+
+            // Looked at again afterwards: the next picture of the panel may have taken the slot meanwhile.
+            await done.WaitAsync(ct).ConfigureAwait(false);
+        }
     }
 
     internal sealed class RenderSlot : IDisposable
@@ -1012,6 +1043,8 @@ public sealed partial class AppMethods
                 if (ReferenceEquals(_owner._render, _cts))
                 {
                     _owner._render = null;
+                    _owner._pictureDone?.TrySetResult();
+                    _owner._pictureDone = null;
                 }
             }
 

@@ -1,8 +1,10 @@
-import { Loader2, ScanFace } from 'lucide-react';
+import { ScanFace } from 'lucide-react';
 import type { RestoreMode } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { PictureWait } from '@/components/inspector/PictureWait';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
@@ -17,12 +19,23 @@ export interface RestorePair {
   seconds: number;
 }
 
+const pairShape = (aspect: number): string => String(Math.max(0.5, Math.min(2.2, aspect)));
+
+/** The place of the before / after while the server makes it. */
+export function PairWait({ aspect = 1.5, text }: { aspect?: number; text: string }): React.JSX.Element {
+  return (
+    <div className="relative w-full overflow-hidden rounded-xl" style={{ aspectRatio: pairShape(aspect) }}>
+      <PictureWait text={text} />
+    </div>
+  );
+}
+
 /** Two pictures of the same photo with a draggable divider: the left side shows the original, the right side the restored one. */
-export function BeforeAfter({ before, after, afterLabel }: { before: string; after: string; afterLabel?: string }): React.JSX.Element {
+export function BeforeAfter({ before, after, afterLabel, aspect: known = 1.5 }: { before: string; after: string; afterLabel?: string; /** Width over height, when it is known before the pictures load. */ aspect?: number }): React.JSX.Element {
   const { t } = useT();
   const [split, setSplit] = useState(0.5);
   const box = useRef<HTMLDivElement>(null);
-  const [aspect, setAspect] = useState(1.5);
+  const [aspect, setAspect] = useState(known);
   const place = (clientX: number): void => {
     const r = box.current?.getBoundingClientRect();
     if (r) {
@@ -40,7 +53,7 @@ export function BeforeAfter({ before, after, afterLabel }: { before: string; aft
       aria-valuenow={Math.round(split * 100)}
       data-testid="restore-compare"
       className="group/split relative w-full cursor-ew-resize touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border"
-      style={{ aspectRatio: String(Math.max(0.5, Math.min(2.2, aspect))) }}
+      style={{ aspectRatio: pairShape(aspect) }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         place(e.clientX);
@@ -75,10 +88,12 @@ export interface RestorePanelProps {
   onMode: (mode: RestoreMode) => void;
   onAmount: (amount: number) => void;
   preview: (mode: RestoreMode, amount: number) => Promise<RestorePair>;
+  /** Width over height of the photo. */
+  aspect?: number;
 }
 
 /** "Restaurar foto": off / faces / old photo, strength, and a before / after check done by the server as the export would do it. */
-export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, preview }: RestorePanelProps): React.JSX.Element {
+export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, preview, aspect }: RestorePanelProps): React.JSX.Element {
   const { t, f } = useT();
   const [pair, setPair] = useState<RestorePair | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,12 +140,13 @@ export function RestorePanel({ mode, amount, faceModel, onMode, onAmount, previe
             <span className="text-right text-xs tabular">{Math.round(live * 100)}</span>
           </div>
           <Button variant="secondary" className="h-9 w-full" disabled={busy || !faceModel} onClick={() => void run()} data-testid="restore-preview">
-            {busy ? <Loader2 className="animate-spin" /> : <ScanFace />} {pair ? t('tools.restore.compareAgain') : t('tools.restore.compareBtn')}
+            {busy ? <Spinner /> : <ScanFace />} {pair ? t('tools.restore.compareAgain') : t('tools.restore.compareBtn')}
           </Button>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          {busy && !pair ? <PairWait aspect={aspect} text={t('inspector.look.workingOnPhoto')} /> : null}
           {pair ? (
             <div className="space-y-1.5">
-              <BeforeAfter before={pair.before} after={pair.after} />
+              <BeforeAfter before={pair.before} after={pair.after} aspect={aspect} />
               <p className="text-xs text-muted-foreground">
                 {t('tools.restore.summary', { faces: t('tools.restore.restoredFaces', { count: pair.faces }), time: pair.seconds > 0 ? t('tools.restore.summaryTime', { seconds: f.number(pair.seconds, 2) }) : '' })}
               </p>

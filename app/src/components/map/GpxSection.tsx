@@ -12,6 +12,7 @@ import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { Clip, ProjectReply } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 
 interface GpxReply extends ProjectReply {
   summary: { name: string | null; points: number; km: number; hasTimes: boolean; placed: number; timed: number };
@@ -33,7 +34,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
     setBusy(true);
     try {
       const base = current();
-      const reply = await rpc<GpxReply>('gpx.import', { project: base, path }).promise;
+      const reply = await callWorking(t('music.map.gpx.reading'), () => rpc<GpxReply>('gpx.import', { project: base, path }));
       adopt(reply.project, base);
       const s = reply.summary;
       const loaded = t('music.map.gpx.loaded', { km: f.number(s.km, 1) });
@@ -49,7 +50,7 @@ export function GpxSection({ session }: { session: Session }): React.JSX.Element
     setBusy(true);
     try {
       const base = current();
-      const reply = await rpc<ProjectReply>('gpx.clear', { project: base }).promise;
+      const reply = await callWorking(t('common.applyingChange'), () => rpc<ProjectReply>('gpx.clear', { project: base }));
       adopt(reply.project, base);
     } catch (e) {
       toastError(t('music.map.gpx.clearFailed'), e);

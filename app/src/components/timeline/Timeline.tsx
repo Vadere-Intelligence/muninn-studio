@@ -3,7 +3,7 @@ import { speedOf } from '@/lib/clipSpeed';
 import { Aperture, Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight, Check } from 'lucide-react';
 import type { PlanOverlay, PlanText, RenderPlan } from 'muninn-renderer';
 import * as React from 'react';
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LABEL, RulerCanvas, WaveCanvas, type WaveItem } from '@/components/timeline/canvases';
 import type { Selection } from '@/components/Storyboard';
 import { Tip } from '@/components/ui/tooltip';
@@ -17,6 +17,7 @@ import { t, useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { fileName, overlayLabel, patchOverlay, startAt, type OverlayItem } from '@/lib/overlay';
 import { companionId } from '@/lib/pair';
+import { useClock, type ClockStore } from '@/lib/playhead';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { moveClip, setTrack, trackOf } from '@/lib/audio';
@@ -43,43 +44,16 @@ import {
   type Guide,
   type ItemKind,
 } from '@/lib/timeline';
+import { useStable } from '@/lib/stable';
 import type { AudioClip, AudioTrackKind, Clip, Film, Song } from '@/lib/types';
 import { setSongs } from '@/lib/edit';
 import { ContextMenu as C } from 'radix-ui';
 import { cn } from '@/lib/utils';
+import { useWorkingKind } from '@/lib/working';
 
 export interface TimelineHandle {
   zoom: (factor: number) => void;
   fit: () => void;
-}
-
-/** The playhead time outside React state: only the small parts that draw it listen, the blocks never re-render for it. */
-export interface ClockStore {
-  get: () => number;
-  set: (t: number) => void;
-  subscribe: (fn: () => void) => () => void;
-}
-
-function createClock(): ClockStore {
-  let value = 0;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => value,
-    set: (t) => {
-      if (t !== value) {
-        value = t;
-        listeners.forEach((l) => l());
-      }
-    },
-    subscribe: (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-  };
-}
-
-function useClock(store: ClockStore): number {
-  return useSyncExternalStore(store.subscribe, store.get);
 }
 
 export interface TimelineProps {
@@ -89,7 +63,8 @@ export interface TimelineProps {
   thumbnails: Record<string, string>;
   fps: number;
   duration: number;
-  time: number;
+  /** The playhead, outside React state: only the line that marks it listens, the blocks never draw again for it. */
+  clock: ClockStore;
   playing: boolean;
   selection: Selection;
   clipStarts: Map<string, number>;
@@ -111,7 +86,7 @@ export interface TimelineProps {
   onAddText?: () => void;
 }
 
-type BodyProps = Omit<TimelineProps, 'session' | 'time'> & { edit: Session['edit']; clock: ClockStore };
+type BodyProps = Omit<TimelineProps, 'session'> & { edit: Session['edit'] };
 
 const RULER = 26;
 const SCENES = 58;
@@ -415,6 +390,21 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const [guide, setGuide] = useState<number | null>(null);
   const [trim, setTrim] = useState<{ id: string; edge: 'start' | 'end'; delta: number } | null>(null);
   const [ghosts, setGhosts] = useState<Record<string, { start: number; end: number }>>({});
+  // Let go of, a block stays where it was left (and a trimmed edge where it was put) until the film has the change: it went back to its old place
+  // for the moment the server takes, and then jumped again.
+  const [sent, setSent] = useState(false);
+  const applying = useWorkingKind('edit');
+  const clearGesture = useCallback(() => {
+    setSent(false);
+    setDrop(null);
+    setTrim(null);
+    setGhosts({});
+  }, []);
+  useEffect(() => {
+    if (sent && !applying) {
+      clearGesture();
+    }
+  }, [sent, applying, clearGesture]);
   const timeRef = { current: 0 };
   Object.defineProperty(timeRef, 'current', { get: () => clockStore.get() });
 
@@ -430,7 +420,8 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
+  // before the first paint, so the film is not drawn at one zoom and at once at another
+  useLayoutEffect(() => {
     if (!userZoomed.current && width > LABEL + 40) {
       setPps(fitPps(duration, width - LABEL - 24));
     }
@@ -584,7 +575,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const voiceClips = trackOf(film, 'voice')?.clips ?? [];
   const effectClips = trackOf(film, 'effects')?.clips ?? [];
 
-  const selectedScene = new Set(selection?.type === 'clips' ? selection.ids : []);
+  const selectedScene = useMemo(() => new Set(selection?.type === 'clips' ? selection.ids : []), [selection]);
   const selectedText = selection?.type === 'text' ? selection.id : null;
   const selectedOverlay = selection?.type === 'overlay' ? selection.id : null;
 
@@ -652,11 +643,12 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const sceneOrder = useMemo(() => film.tracks.visual.map((c) => c.id), [film.tracks.visual]);
   const anchorScene = useRef<string | null>(null);
 
-  const sceneDown = useCallback(
+  const sceneDown = useStable(
     (e: React.PointerEvent, span: SceneSpan) => {
       if ((e.target as HTMLElement).dataset.edge) {
         return;
       }
+      clearGesture();
       const shift = e.shiftKey;
       const ctrl = e.ctrlKey || e.metaKey;
       const wasSelected = selectedScene.has(span.id);
@@ -675,14 +667,17 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           setDrop({ before, t: before ? (real.find((s) => s.id === before)?.start ?? t) : (real[real.length - 1]?.end ?? t), moving });
         },
         (moved) => {
-          setDrop(null);
           if (moved && span.clip) {
             const next = moveBlock(sceneOrder, moving, target);
             if (next.join() !== sceneOrder.join()) {
               edit((p) => orderClips(p, next));
+              setSent(true);
+            } else {
+              setDrop(null);
             }
             return;
           }
+          setDrop(null);
           let ids: string[];
           if (shift && anchorScene.current && span.clip) {
             const a = sceneOrder.indexOf(anchorScene.current);
@@ -705,16 +700,15 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         () => setDrop(null),
       );
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spans, sceneOrder, selection, edit, timeAtEvent, props.select],
   );
 
-  const edgeDown = useCallback(
+  const edgeDown = useStable(
     (e: React.PointerEvent, span: SceneSpan, edge: 'start' | 'end') => {
       const clip = span.clip;
       if (!clip) {
         return;
       }
+      clearGesture();
       const isVideo = clip.kind === 'video';
       let source: number | null = null;
       if (isVideo) {
@@ -752,14 +746,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         e,
         (dx, ev) => setTrim({ id: span.id, edge, delta: resolve(dx, ev) }),
         (moved, dx, ev) => {
-          setTrim(null);
-          setGuide(null);
-          if (!moved) {
-            return;
-          }
-          const delta = resolve(dx, ev);
+          const delta = moved ? resolve(dx, ev) : 0;
           setGuide(null);
           if (Math.abs(delta) < 0.04) {
+            setTrim(null);
             return;
           }
           let visible = clampPhotoLength(span.visible + (edge === 'end' ? delta : -delta));
@@ -777,6 +767,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
             },
             { kind: 'update', options: { durations: { [clip.id]: visible } } },
           );
+          setSent(true);
         },
         () => {
           setTrim(null);
@@ -784,10 +775,9 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         },
       );
     },
-    [film.tracks.visual, guidesFor, pps, snapOn, edit, props],
   );
 
-  const transitionClick = useCallback((span: SceneSpan) => props.select({ type: 'transition', clipId: span.id }, null), [props]);
+  const transitionClick = useStable((span: SceneSpan) => props.select({ type: 'transition', clipId: span.id }, null));
 
   // ---- time-based items: texts, overlays, audio pieces ----
   const startOf = useCallback(
@@ -855,6 +845,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         });
         return;
       }
+      clearGesture();
       const group = mode === 'move' && multi.has(key) && multi.size > 1 ? [...multi] : [key];
       const base = group.map((k) => ({ key: k, ...(startOf(k) ?? { start: 0, end: 0 }) }));
       const guides = guidesFor(new Set(group));
@@ -900,14 +891,15 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           setGhosts(Object.fromEntries(latest.map((l) => [l.key, { start: l.start, end: l.end }])));
         },
         (moved) => {
-          setGhosts({});
           setGuide(null);
           if (!moved) {
+            setGhosts({});
             setMulti(new Set());
             open();
             return;
           }
           commitItems(latest.map((l) => ({ key: l.key, start: l.start, length: l.end - l.start })));
+          setSent(true);
         },
         () => {
           setGhosts({});
@@ -915,7 +907,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         },
       );
     },
-    [multi, startOf, guidesFor, pps, snapOn, film, commitItems, props],
+    [multi, startOf, guidesFor, pps, snapOn, film, commitItems, props, clearGesture],
   );
 
   /** Moves a song to another place of the playlist; it stays selected. */
@@ -1227,17 +1219,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   );
 }));
 
-/** The multitrack timeline. A thin shell keeps the clock out of the blocks: everything but the playhead is memoised. */
+/** The multitrack timeline. A thin shell gives the memoised body actions that never change, so it is drawn again only when the film or the selection do. */
 export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(props, ref) {
-  const store = useRef<ClockStore>(null as unknown as ClockStore);
-  if (!store.current) {
-    store.current = createClock();
-  }
   const latest = useRef(props);
   latest.current = props;
-  useEffect(() => {
-    store.current.set(props.time);
-  }, [props.time]);
   const stable = useMemo(
     () => ({
       onRipple: (on: boolean) => latest.current.onRipple(on),
@@ -1247,12 +1232,15 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
       onAudio: (tab: 'voice' | 'sounds' | 'mix', clipId: string | null) => latest.current.onAudio(tab, clipId),
       onSplit: () => latest.current.onSplit(),
       onDuplicate: () => latest.current.onDuplicate(),
+      onSong: (index: number) => latest.current.onSong(index),
+      onRemoveSong: (index: number) => latest.current.onRemoveSong(index),
+      onAddText: () => latest.current.onAddText?.(),
     }),
     [],
   );
-  const { session, time: _time, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, ...data } = props;
-  void [_time, _a, _b, _c, _d, _e, _f, _g];
-  return <Body ref={ref} {...data} {...stable} edit={session.edit} clock={store.current} />;
+  const { session, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, onSong: _h, onRemoveSong: _i, onAddText: _j, ...data } = props;
+  void [_a, _b, _c, _d, _e, _f, _g, _h, _i, _j];
+  return <Body ref={ref} {...data} {...stable} edit={session.edit} />;
 });
 
 function trackOfClip(film: Film, id: string): AudioTrackKind | null {

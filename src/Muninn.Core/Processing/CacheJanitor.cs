@@ -12,11 +12,14 @@ public static class CacheJanitor
     public static readonly IReadOnlyList<string> DerivedFolders = new[]
     {
         "videos", "photos", "photos-jpg", "thumbs", "stabilize", "rife", "heif", "raw", "video-proxies", "preview-audio", "photos-preview",
-        "style-preview", "retouch-preview", "restore-preview", "erase-preview", "library-preview", "waveforms", "menus", "face-thumbs", "disc-streams",
+        "style-preview", "retouch-preview", "restore-preview", "erase-preview", "library-preview", "waveforms", "menus", "face-thumbs", "disc-streams", "posters",
     };
 
     /// <summary>Default bound of the derived folders together; <c>MUNINN_CACHE_MAX_GB</c> changes it.</summary>
     public const long DefaultMaxBytes = 40L * 1024 * 1024 * 1024;
+
+    /// <summary>The cache is always allowed this much: less would make it remake the photos of the film that is open over and over.</summary>
+    public const long MinBytes = 4L * 1024 * 1024 * 1024;
 
     /// <summary>Entries used more recently than this are never pruned: another window may be exporting with them right now.</summary>
     public static readonly TimeSpan Recent = TimeSpan.FromHours(24);
@@ -24,20 +27,27 @@ public static class CacheJanitor
     /// <summary>A work folder or a <c>.part</c> file whose newest content is older than this belongs to no running job.</summary>
     public static readonly TimeSpan StaleAge = TimeSpan.FromHours(12);
 
-    /// <summary>The bound in bytes: <c>MUNINN_CACHE_MAX_GB</c> when set to a positive number, else <see cref="DefaultMaxBytes"/>.</summary>
-    public static long MaxBytes()
+    /// <summary>
+    /// The bound in bytes for a cache that takes <paramref name="used"/> on a disk with <paramref name="free"/> left: <c>MUNINN_CACHE_MAX_GB</c> when set to
+    /// a positive number; else <see cref="DefaultMaxBytes"/>, or a third of the room there would be without the cache when that is less, so a disk that is
+    /// nearly full is not filled up by it (never under <see cref="MinBytes"/>). Null: the system cannot tell the free room.
+    /// </summary>
+    public static long Bound(long used, long? free)
     {
         var text = Environment.GetEnvironmentVariable("MUNINN_CACHE_MAX_GB");
-        return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb > 0
-            ? (long)(gb * 1024 * 1024 * 1024)
-            : DefaultMaxBytes;
+        if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb > 0)
+        {
+            return (long)(gb * 1024 * 1024 * 1024);
+        }
+
+        return free is { } room ? Math.Clamp((used + room) / 3, MinBytes, DefaultMaxBytes) : DefaultMaxBytes;
     }
 
     /// <summary>Both jobs: the stale leftovers, then the size bound. Never throws.</summary>
     public static void Clean(string cacheDir, long? maxBytes = null)
     {
         SweepStale(cacheDir, StaleAge);
-        PruneDerived(cacheDir, maxBytes ?? MaxBytes(), Recent);
+        PruneDerived(cacheDir, maxBytes, Recent);
     }
 
     /// <summary>
@@ -94,11 +104,17 @@ public static class CacheJanitor
     }
 
     /// <summary>
-    /// Bounds the <see cref="DerivedFolders"/> together: when their entries pass <paramref name="maxBytes"/>, the least recently used go (by the later
+    /// Bounds the <see cref="DerivedFolders"/> together: when their entries pass <paramref name="maxBytes"/> (null: <see cref="Bound"/> of this disk), the least recently used go (by the later
     /// of last write and last access, which <see cref="CacheFile.Touch"/> refreshes on a cache hit) until they are under three quarters of it. Entries used within
     /// <paramref name="recent"/> and <c>.part</c> files stay. A sub-folder (a disc stream) counts as one entry. Never throws.
     /// </summary>
-    public static void PruneDerived(string cacheDir, long maxBytes, TimeSpan recent)
+    public static void PruneDerived(string cacheDir, long? maxBytes, TimeSpan recent)
+    {
+        PruneDerived(cacheDir, maxBytes, recent, null);
+    }
+
+    /// <param name="listed">Called once the entries are listed and before any goes (tests: what is used meanwhile).</param>
+    internal static void PruneDerived(string cacheDir, long? maxBytes, TimeSpan recent, Action? listed)
     {
         try
         {
@@ -118,30 +134,31 @@ public static class CacheJanitor
                         continue;
                     }
 
-                    if (info is DirectoryInfo d)
-                    {
-                        var files = d.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
-                        entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(CacheFile.LastUsed)));
-                    }
-                    else if (info is FileInfo f)
-                    {
-                        entries.Add((f.FullName, false, f.Length, CacheFile.LastUsed(f)));
-                    }
+                    var (bytes, when) = Measure(info);
+                    entries.Add((info.FullName, info is DirectoryInfo, bytes, when));
                 }
             }
 
             var total = entries.Sum(e => e.Bytes);
-            if (total <= maxBytes)
+            var bound = maxBytes ?? Bound(total, FreeBytes(cacheDir));
+            if (total <= bound)
             {
                 return;
             }
 
             var keepAfter = DateTime.UtcNow - recent;
+            listed?.Invoke();
             foreach (var e in entries.Where(e => e.When < keepAfter).OrderBy(e => e.When))
             {
-                if (total <= maxBytes * 3 / 4)
+                if (total <= bound * 3 / 4)
                 {
                     break;
+                }
+
+                // a film being opened may have taken it since it was listed
+                if (UsedSince(e.Path, e.Folder, keepAfter))
+                {
+                    continue;
                 }
 
                 var gone = e.Folder ? Pipeline.OutputFiles.TryDeleteDirectory(e.Path) : TryDelete(e.Path);
@@ -154,6 +171,47 @@ public static class CacheJanitor
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // a cache that cannot be listed is left as it is
+        }
+    }
+
+    /// <summary>The size of an entry and when it was last used: for a folder, the newest use of the files inside it.</summary>
+    private static (long Bytes, DateTime When) Measure(FileSystemInfo entry)
+    {
+        if (entry is FileInfo file)
+        {
+            return (file.Length, CacheFile.LastUsed(file));
+        }
+
+        var files = ((DirectoryInfo)entry).EnumerateFiles("*", SearchOption.AllDirectories).ToList();
+        return (files.Sum(f => f.Length), files.Count == 0 ? entry.LastWriteTimeUtc : files.Max(CacheFile.LastUsed));
+    }
+
+    /// <summary>Asks the disk again. An entry that cannot be read now is left alone (true); one that is gone already is not in use.</summary>
+    private static bool UsedSince(string path, bool folder, DateTime limit)
+    {
+        try
+        {
+            return Measure(folder ? new DirectoryInfo(path) : new FileInfo(path)).When >= limit;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static long? FreeBytes(string folder)
+    {
+        try
+        {
+            return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

@@ -14,7 +14,7 @@ import { closeAppSettings, openAppSettings, setAppSettingsSection, useAppSetting
 import { useT } from '@/lib/i18n';
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import type { DesktopIntegrationStatus } from '../../shared/api';
+import type { DesktopIntegrationStatus, GraphicsInfo } from '../../shared/api';
 
 /** The gear of every screen's header: opens «Ajustes de Muninn». */
 export function AppSettingsButton(): React.JSX.Element {
@@ -112,6 +112,43 @@ function LauncherField(): React.JSX.Element | null {
   );
 }
 
+const WINDOWING = { wayland: 'Wayland', xwayland: 'XWayland', x11: 'X11' } as const;
+
+/** Whether the graphics card draws Muninn, which one and through what; a short advice when it does not. */
+export function GraphicsField(): React.JSX.Element | null {
+  const { t } = useT();
+  const [info, setInfo] = useState<GraphicsInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.muninn
+      .graphics()
+      .then((g) => live && setInfo(g))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!info) {
+    return null;
+  }
+  const state =
+    info.accelerated === null
+      ? t('settings.app.graphicsUnknown')
+      : info.accelerated
+        ? t('settings.app.graphicsGpu', { card: info.card ?? t('settings.app.graphicsUnknownCard') })
+        : info.card
+          ? t('settings.app.graphicsSoftwareCard', { card: info.card })
+          : t('settings.app.graphicsSoftware');
+  const advice = info.accelerated !== false ? undefined : t(info.windowing ? 'settings.app.graphicsAdviceLinux' : 'settings.app.graphicsAdvice');
+  return (
+    <Field label={t('settings.app.graphics')} hint={advice}>
+      <p className="text-sm text-muted-foreground" data-testid="graphics-state">
+        {info.windowing ? `${state} · ${WINDOWING[info.windowing]}` : state}
+      </p>
+    </Field>
+  );
+}
+
 const SECTIONS: { id: SettingsSection; icon: React.ReactNode }[] = [
   { id: 'general', icon: <Languages /> },
   { id: 'extras', icon: <Sparkles /> },
@@ -167,6 +204,7 @@ export function AppSettings(): React.JSX.Element {
                 />
               </Field>
               <LauncherField />
+              <GraphicsField />
             </Tabs.Content>
             <Tabs.Content value="extras" className="outline-none">
               <ModelsSection />

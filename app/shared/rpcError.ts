@@ -43,3 +43,21 @@ export function unpackRpcError(message: string): PackedRpcError | null {
     return null;
   }
 }
+
+/** The answer of a cancelled call on its way from the main process to the preload (which turns it back into an error for the page). */
+interface CancelledReply {
+  muninnCancelled: string;
+}
+
+export function cancelledReply(packed: string): CancelledReply {
+  return { muninnCancelled: packed };
+}
+
+/** Rejects a cancelled call as the page expects it (see `isCancelled` in app/src/lib/rpc.ts); any other answer goes through. */
+export function throwIfCancelled<T>(reply: T): T {
+  const packed = typeof reply === 'object' && reply !== null ? (reply as Partial<CancelledReply>).muninnCancelled : undefined;
+  if (typeof packed === 'string') {
+    throw new Error(packed);
+  }
+  return reply;
+}

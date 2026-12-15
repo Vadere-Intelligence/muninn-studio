@@ -5,9 +5,10 @@ import { toast } from 'sonner';
 import { filmSeconds } from '@/components/ExtrasPanel';
 import { durationWords, folderOf, PanelShell, sizeLabel } from '@/components/ExportShell';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { fileUrl, rpc, type CallHandle } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
 import { Isotype } from '@/components/Brand';
@@ -16,11 +17,13 @@ import { Isotype } from '@/components/Brand';
  * A picture of the film for the final screen: at once the thumbnail of the scene in the middle (the editor already made it), then a frame
  * from the middle of the film drawn into the app's cache. Null only while neither is there.
  */
-function usePoster(project: Project): string | null {
+function usePoster(project: Project): { url: string | null; failed: boolean } {
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
     let real = false;
+    let call: CallHandle<unknown> | null = null;
     const clips = project.films[0]?.tracks.visual ?? [];
     const middle = clips[Math.floor(clips.length / 2)];
     if (middle?.source) {
@@ -36,22 +39,31 @@ function usePoster(project: Project): string | null {
       try {
         const info = await window.muninn.appInfo();
         const out = `${info.cache}/posters/final-${Date.now()}.jpg`;
-        await rpc('export.frame', { project, at: filmSeconds(project) / 2, out }).promise;
+        if (!alive) {
+          return;
+        }
+        call = rpc('export.frame', { project, at: filmSeconds(project) / 2, out, background: true });
+        await call.promise;
         if (alive) {
           real = true;
           setUrl(fileUrl(out));
         }
       } catch {
         // The thumbnail (or the empty frame) stays: the screen works without it.
+        if (alive) {
+          setFailed(true);
+        }
       }
     })();
     return () => {
       alive = false;
+      // the server draws one film at a time: a picture nobody sees any more made the next export fail («Ya se está creando un vídeo»)
+      call?.cancel();
     };
     // The poster is made once, when the screen appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return url;
+  return { url, failed };
 }
 
 /** The brand's isotype that opens once over the poster: the only celebration, quiet, and still when the system asks for less motion. */
@@ -97,7 +109,7 @@ export function ExportFinished({
   const { t } = useT();
   const poster = usePoster(project);
   // The saved file itself is never shown: the page may only read the app's own folders, so every kind shows the film's poster.
-  const picture = poster;
+  const picture = poster.url;
   const [bytes, setBytes] = useState<number | null>(null);
   useEffect(() => {
     if (kind === 'folder') {
@@ -149,7 +161,7 @@ export function ExportFinished({
     >
       <div className="space-y-4">
         <div className="relative mx-auto aspect-video w-[min(100%,440px)] overflow-hidden rounded-xl bg-raised shadow-[0_12px_40px_-16px_rgb(0_0_0/0.55)]" data-testid="export-poster">
-          {picture ? <img src={picture} alt={t('export.finished.posterAlt')} className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
+          {picture ? <img src={picture} alt={t('export.finished.posterAlt')} className="size-full object-cover duration-200 animate-in fade-in-0 motion-reduce:animate-none" /> : poster.failed ? null : <Skeleton className="size-full rounded-none" />}
           <RavenEye />
         </div>
         <div className="min-w-0 text-center">

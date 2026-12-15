@@ -1,5 +1,5 @@
 import { ExtrasLink } from './ExtrasLink';
-import { Captions, Download, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Captions, Download, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -7,21 +7,25 @@ import { CommitSlider, Field, type Transport } from '@/components/audio/shared';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { addCue, editCueText, removeCue, setSubtitles, updateCue } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import { toastError } from '@/lib/errors';
 import { getLocale, useT } from '@/lib/i18n';
-import { rpc } from '@/lib/rpc';
+import { useClockValue, type ClockStore } from '@/lib/playhead';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { SubtitleCue, SubtitlePreset } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 
 const PRESETS: SubtitlePreset[] = ['classic', 'box', 'karaoke', 'cine'];
 
-function CueRow({ cue, active, onSeek, session }: { cue: SubtitleCue; active: boolean; onSeek: () => void; session: Session }): React.JSX.Element {
+function CueRow({ cue, clock: playhead, onSeek, session }: { cue: SubtitleCue; clock: ClockStore; onSeek: () => void; session: Session }): React.JSX.Element {
   const { t } = useT();
+  const active = useClockValue(playhead, (time) => time >= cue.start && time < cue.end);
   return (
     <li className={cn('space-y-1.5 rounded-xl border p-2.5 transition-colors', active ? 'border-accent/60 bg-accent/10' : 'border-transparent bg-raised/60')}>
       <div className="flex items-center justify-between gap-2">
@@ -66,7 +70,7 @@ function CueRow({ cue, active, onSeek, session }: { cue: SubtitleCue; active: bo
   );
 }
 
-export function SubtitlesTab({ session, transport, time }: { session: Session; transport: Transport; time: number }): React.JSX.Element {
+export function SubtitlesTab({ session, transport, clock: playhead }: { session: Session; transport: Transport; clock: ClockStore }): React.JSX.Element {
   const { t, f } = useT();
   const tools = useAudioTools();
   const film = session.project.films[0]!;
@@ -80,7 +84,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
   const generate = async (): Promise<void> => {
     setBusy(true);
     try {
-      const { cues: made } = await rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language: getLocale(), model }).promise;
+      const { cues: made } = await callWorking(t('audio.subtitles.writing'), () => rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language: getLocale(), model }), { cancel: true });
       if (made.length === 0) {
         toast(t('audio.subtitles.nobody'), { description: t('audio.subtitles.nobodyHint') });
       } else {
@@ -88,7 +92,9 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
         toast.success(t('audio.subtitles.ready', { count: made.length }));
       }
     } catch (e) {
-      toastError(t('audio.subtitles.generateFailed'), e);
+      if (!isCancelled(e)) {
+        toastError(t('audio.subtitles.generateFailed'), e);
+      }
     } finally {
       setBusy(false);
     }
@@ -131,7 +137,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
             />
           ) : null}
           <Button variant="primary" className="w-full" disabled={busy || (tools !== null && !tools.subtitles.available)} onClick={() => void generate()}>
-            {busy ? <Loader2 className="animate-spin" /> : <Captions />} {busy ? t('audio.subtitles.listening') : t('audio.subtitles.create')}
+            {busy ? <Spinner /> : <Captions />} {busy ? t('audio.subtitles.listening') : t('audio.subtitles.create')}
           </Button>
           {tools && !tools.subtitles.available ? (
             <p className="text-xs text-muted-foreground">
@@ -182,7 +188,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
       </div>
       <ul className="space-y-2" aria-label={t('audio.panel.tab.subtitles')}>
         {cues.map((c) => (
-          <CueRow key={c.id} cue={c} active={time >= c.start && time < c.end} onSeek={() => transport.seek(c.start)} session={session} />
+          <CueRow key={c.id} cue={c} clock={playhead} onSeek={() => transport.seek(c.start)} session={session} />
         ))}
       </ul>
       <div className="grid grid-cols-2 gap-2">
@@ -194,7 +200,7 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
         </Button>
       </div>
       <Button variant="ghost" className="w-full text-muted-foreground" disabled={busy} onClick={() => void generate()}>
-        {busy ? <Loader2 className="animate-spin" /> : null} {t('audio.subtitles.regenerate')}
+        {busy ? <Spinner /> : null} {t('audio.subtitles.regenerate')}
       </Button>
       <Button variant="ghost" className="w-full text-muted-foreground" onClick={() => session.edit((p) => setSubtitles(p, (s) => ({ ...s, cues: [] })), { kind: 'none' })}>
         {t('audio.subtitles.removeAll')}

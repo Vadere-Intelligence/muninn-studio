@@ -1,8 +1,9 @@
-import { Loader2, Palette } from 'lucide-react';
+import { Palette } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
-import { BeforeAfter, type RestorePair } from '@/components/inspector/RestorePanel';
+import { BeforeAfter, PairWait, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
@@ -21,10 +22,12 @@ export interface ColorizePanelProps {
   onOn: (on: boolean) => void;
   onAmount: (amount: number) => void;
   preview: (amount: number) => Promise<RestorePair>;
+  /** Width over height of the photo. */
+  aspect?: number;
 }
 
 /** "Colorear foto": off / on, strength, and a before / after check done by the server as the export would do it (restoration included). */
-export function ColorizePanel({ on, amount, colorInfo, onOn, onAmount, preview }: ColorizePanelProps): React.JSX.Element {
+export function ColorizePanel({ on, amount, colorInfo, onOn, onAmount, preview, aspect }: ColorizePanelProps): React.JSX.Element {
   const { t, f } = useT();
   const [pair, setPair] = useState<RestorePair | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,12 +73,13 @@ export function ColorizePanel({ on, amount, colorInfo, onOn, onAmount, preview }
             <span className="text-right text-xs tabular">{Math.round(live * 100)}</span>
           </div>
           <Button variant="secondary" className="h-9 w-full" disabled={busy || !available} onClick={() => void run()} data-testid="colorize-preview">
-            {busy ? <Loader2 className="animate-spin" /> : <Palette />} {pair ? t('tools.colorize.compareAgain') : t('tools.colorize.compare')}
+            {busy ? <Spinner /> : <Palette />} {pair ? t('tools.colorize.compareAgain') : t('tools.colorize.compare')}
           </Button>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          {busy && !pair ? <PairWait aspect={aspect} text={t('inspector.look.workingOnPhoto')} /> : null}
           {pair ? (
             <div className="space-y-1.5" data-testid="colorize-compare">
-              <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.colorize.after')} />
+              <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.colorize.after')} aspect={aspect} />
               <p className="text-xs text-muted-foreground">
                 {t('tools.colorize.result', { time: pair.seconds > 0 ? t('tools.colorize.resultTime', { seconds: f.number(pair.seconds, 2) }) : '' })}
               </p>

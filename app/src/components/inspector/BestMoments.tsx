@@ -3,7 +3,9 @@ import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { clock } from '@/lib/format';
 import { canTrimToRanges, findHighlights, heatOf, highlightSettings, isApplied, MAX_TARGET_SECONDS, MIN_TARGET_SECONDS, trimToRanges, type HighlightReply } from '@/lib/highlights';
 import { useT } from '@/lib/i18n';
@@ -112,7 +114,7 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
     <div className="space-y-3" data-testid="best-moments">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => search(seconds, pieces)} data-testid="best-moments-find">
-          <Sparkles /> {busy ? t('highlights.searching') : reply ? t('highlights.again') : t('highlights.button')}
+          {busy ? <Spinner /> : <Sparkles />} {busy ? t('highlights.searching') : reply ? t('highlights.again') : t('highlights.button')}
         </Button>
         {undo ? (
           <Button
@@ -128,6 +130,7 @@ export function BestMoments({ session, clip, film, sourceDuration }: { session: 
         ) : null}
       </div>
       {!reply && !error ? <p className="text-xs text-muted-foreground">{busy ? t('highlights.searchingHint') : t('highlights.hint')}</p> : null}
+      {busy && !reply ? <Skeleton className="h-7 rounded-md" /> : null}
       {error ? <p className="text-xs text-destructive" role="alert">{t('highlights.failed', { message: error })}</p> : null}
       {reply ? (
         <>

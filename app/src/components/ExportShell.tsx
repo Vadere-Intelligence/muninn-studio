@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
 import { visibleSeconds } from '@/lib/edit';
 import { clock } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
@@ -11,6 +12,7 @@ import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 import type { Film, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { beginWorking, type WorkingHandle } from '@/lib/working';
 
 /** What the export dialog shows above its content: the dialog title and, inside a disc flow, which step of it this is. */
 export interface DialogHeader {
@@ -119,6 +121,9 @@ export function renderAt(p: RenderStatus, filmSeconds: number): number | null {
   return p.stage === 'rendering' && p.total > 0 && filmSeconds > 0 ? Math.min(1, p.done / p.total) * filmSeconds : null;
 }
 
+/** A job that does not answer «Cancelar» in this long gives the window back (its screen is still there to try again). */
+const STOP_WAIT_MS = 30_000;
+
 /** What is being stopped, for the question before stopping it. */
 export type CancelWhat = 'film' | 'disc' | 'burn' | 'file';
 
@@ -146,13 +151,30 @@ export function RunningPanel({ title, fraction, detail, started, secondsLeft, no
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // «Cancelar» is answered when the encoder has let go of its files, which can take seconds: the notice says so until this screen goes away
+  const stopping = useRef<{ notice: WorkingHandle; timer: number } | null>(null);
+  const stop = (): void => {
+    if (!stopping.current) {
+      const notice = beginWorking({ title: t('misc.working.cancelling') });
+      stopping.current = { notice, timer: window.setTimeout(endStop, STOP_WAIT_MS) };
+    }
+    onCancel();
+  };
+  const endStop = (): void => {
+    if (stopping.current) {
+      window.clearTimeout(stopping.current.timer);
+      stopping.current.notice.end();
+      stopping.current = null;
+    }
+  };
+  useEffect(() => endStop, []);
   const elapsed = (Date.now() - started) / 1000;
   const left = secondsLeft != null && secondsLeft >= 0 && fraction !== null && fraction > 0 ? remainingFromSeconds(secondsLeft) : fraction !== null ? remainingText(elapsed, fraction) : null;
   const cancel = (): void => {
     if (what === 'burn' || elapsed >= 60) {
       setAsking(true);
     } else {
-      onCancel();
+      stop();
     }
   };
   return (
@@ -195,7 +217,7 @@ export function RunningPanel({ title, fraction, detail, started, secondsLeft, no
               variant="ghost"
               onClick={() => {
                 setAsking(false);
-                onCancel();
+                stop();
               }}
             >
               {t('export.progress.cancelAsk.stop')}
@@ -256,7 +278,7 @@ export function RenderPeek({ project, at }: { project: Project; /** Seconds into
   const { width, height } = project.output;
   return (
     <div className="mx-auto h-[min(280px,36vh)] max-w-full shrink-0 overflow-hidden rounded-xl bg-raised shadow-[0_12px_40px_-16px_rgb(0_0_0/0.55)]" style={{ aspectRatio: `${width} / ${height}` }} data-testid="render-peek">
-      {url ? <img key={url} src={url} alt={t('export.progress.peekAlt')} className="size-full object-cover duration-300 animate-in fade-in-0 motion-reduce:animate-none" /> : null}
+      {url ? <img key={url} src={url} alt={t('export.progress.peekAlt')} className="size-full object-cover duration-300 animate-in fade-in-0 motion-reduce:animate-none" /> : source ? <Skeleton className="size-full rounded-none" /> : null}
     </div>
   );
 }

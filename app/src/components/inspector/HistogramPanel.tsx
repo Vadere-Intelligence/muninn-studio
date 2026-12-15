@@ -3,11 +3,12 @@ import type { Look, PlanLut } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { maskPictureLook } from '@/lib/develop';
 import { clippingView, computeHistogram, histogramSize, plotHeights, type Histogram } from '@/lib/histogram';
 import { useT } from '@/lib/i18n';
-import { LookPreviewer } from '@/lib/lookPreview';
+import { useLookPreviewer } from '@/lib/lookPreview';
 
 const W = 312;
 type Channel = 'rgb' | 'luma';
@@ -21,8 +22,7 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
   // The whole picture in its own shape (no crop, turn or perspective), with the film-wide look under the photo's own, as the film shows it.
   const H = histogramSize(aspect, W).height;
   const whole = useMemo(() => maskPictureLook(look), [look]);
-  const previewer = useMemo(() => new LookPreviewer(thumb, luts, W, H), [thumb, luts, H]);
-  useEffect(() => () => previewer.dispose(), [previewer]);
+  const previewer = useLookPreviewer(thumb, luts, W, H);
   const source = useRef<HTMLCanvasElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
   const plot = useRef<HTMLCanvasElement>(null);
@@ -35,11 +35,11 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
     let alive = true;
     const timer = setTimeout(() => {
       const ctx = source.current?.getContext('2d', { willReadFrequently: true });
-      if (!ctx) {
+      if (!ctx || !previewer) {
         return;
       }
-      void previewer.draw(whole, ctx, undefined, filmLook).then(() => {
-        if (!alive) {
+      void previewer.draw(whole, ctx, undefined, filmLook).then((drawn) => {
+        if (!alive || !drawn) {
           return;
         }
         const data = ctx.getImageData(0, 0, W, H).data;
@@ -99,7 +99,8 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
   return (
     <div className="space-y-2.5" data-testid="histogram-panel">
       <canvas ref={source} width={W} height={H} className="hidden" />
-      <div className="rounded-lg bg-raised p-2">
+      <div className="relative overflow-hidden rounded-lg bg-raised p-2" aria-busy={!hist}>
+        {hist ? null : <Skeleton className="absolute inset-0" />}
         <canvas ref={plot} width={W} height={80} className="block h-20 w-full text-muted-foreground" role="img" aria-label={t('tools.histogram.plotLabel')} data-testid="histogram-plot" />
       </div>
       <Segmented<Channel>
@@ -129,12 +130,20 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
             </dd>
           </div>
         </dl>
-      ) : null}
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <Skeleton className="h-12" />
+          <Skeleton className="h-12" />
+        </div>
+      )}
       <label className="flex items-center justify-between gap-3 text-sm">
         <span>{t('tools.histogram.showClipping')}</span>
         <Switch checked={warn} onCheckedChange={setWarn} aria-label={t('tools.histogram.showClipping')} data-testid="histogram-warn" />
       </label>
-      <canvas ref={picture} width={W} height={H} style={{ aspectRatio: `${W} / ${H}` }} className="block w-full rounded-lg ring-1 ring-border" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
+      <div className="relative overflow-hidden rounded-lg ring-1 ring-border">
+        <canvas ref={picture} width={W} height={H} style={{ aspectRatio: `${W} / ${H}` }} className="block w-full" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
+        {hist ? null : <Skeleton className="absolute inset-0" />}
+      </div>
       {warn ? <p className="text-xs text-muted-foreground">{t('tools.histogram.legend')}</p> : null}
     </div>
   );

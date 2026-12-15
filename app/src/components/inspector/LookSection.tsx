@@ -9,7 +9,8 @@ import { sceneClips } from '@/lib/pair';
 import { applyLookChange, patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
 import { friendlyError } from '@/lib/errors';
-import { rpc } from '@/lib/rpc';
+import { cancellable, changeProject, progressOf } from '@/lib/projectWork';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
 import { useT } from '@/lib/i18n';
@@ -27,6 +28,9 @@ interface UpscaleInfo {
   available: boolean;
   items: { clipId: string; width: number; height: number; scale: number }[];
 }
+
+/** A photo that could not be looked at: the panel says that no face was seen instead of looking for ever. */
+const NO_FACES: FaceInfo = { available: true, faces: 0, eyes: [], spots: [] };
 
 const faceCache = new Map<string, Promise<FaceInfo>>();
 
@@ -54,8 +58,20 @@ function photoColor(source: string): Promise<ColorInfo> {
   return p;
 }
 
-/** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
-export function LookSection({ session, ids, live, part = 'all' }: { session: Session; ids: string[] | null; live: LiveLook; part?: 'all' | 'aspect' | 'crop' | 'more' }): React.JSX.Element | null {
+interface LookSectionProps {
+  session: Session;
+  ids: string[] | null;
+  live: LiveLook;
+  part?: 'all' | 'aspect' | 'crop' | 'more';
+}
+
+/**
+ * "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. While the film
+ * plays the panel is drawn again with each tick of the clock: this part, with dozens of tiles and sliders, has nothing to do with the clock.
+ */
+export const LookSection = React.memo(LookSectionView, (a, b) => a.session === b.session && a.live === b.live && a.part === b.part && a.ids?.join() === b.ids?.join());
+
+function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0];
@@ -95,7 +111,7 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
       // a download just ended: what the photo shows may be known now
       faceCache.delete(singleSource);
     }
-    void photoFaces(singleSource).then((info) => alive && setFaces({ source: singleSource, info })).catch(() => undefined);
+    void photoFaces(singleSource).then((info) => alive && setFaces({ source: singleSource, info })).catch(() => alive && setFaces({ source: singleSource, info: NO_FACES }));
     return () => {
       alive = false;
     };
@@ -132,25 +148,23 @@ export function LookSection({ session, ids, live, part = 'all' }: { session: Ses
     live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, targets.length > 1 ? applyLookChange(own.get(id), look, next) : next])) } : { film: next });
   };
   const auto = async (): Promise<void> => {
-    const tid = toast.loading(t('inspector.lookSection.looking'));
     try {
-      const base = session.current();
-      const reply = await rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }).promise;
-      session.adopt(reply.project, base);
-      toast.success(ids ? t('inspector.lookSection.autoDoneClips') : t('inspector.lookSection.autoDoneAll'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      await changeProject(session, { title: t('inspector.lookSection.looking') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }, progressOf(notice)))).project);
+      toast.success(ids ? t('inspector.lookSection.autoDoneClips') : t('inspector.lookSection.autoDoneAll'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error(t('inspector.lookSection.autoFailed'), { id: tid, description: friendlyError(e) });
+      if (!isCancelled(e)) {
+        toast.error(t('inspector.lookSection.autoFailed'), { description: friendlyError(e) });
+      }
     }
   };
   const matchTones = async (): Promise<void> => {
-    const tid = toast.loading(t('inspector.lookSection.matching'));
     try {
-      const base = session.current();
-      const reply = await rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }).promise;
-      session.adopt(reply.project, base);
-      toast.success(t('inspector.lookSection.matchDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      await changeProject(session, { title: t('inspector.lookSection.matching') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }, progressOf(notice)))).project);
+      toast.success(t('inspector.lookSection.matchDone'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error(t('inspector.lookSection.matchFailed'), { id: tid, description: friendlyError(e) });
+      if (!isCancelled(e)) {
+        toast.error(t('inspector.lookSection.matchFailed'), { description: friendlyError(e) });
+      }
     }
   };
   const importLut = async (): Promise<void> => {

@@ -6,7 +6,8 @@ import { frameAt, frameDiff, saturation } from '../lib/media-tools';
 /** "Aspecto": filters, fine adjustments, effects, frames, crop, Auto, compare, film-wide look; the export proves the pixels changed. */
 const j = journey({ name: '02-look' }, (m) => m.openBaseProject().then(() => undefined));
 
-const clipJson = (m: ReturnType<typeof j.m>, i: number): string => JSON.stringify(m.visualTrack()[i]);
+/** The scene as it is now: its history of changes keeps the names of the looks that were taken off. */
+const clipJson = (m: ReturnType<typeof j.m>, i: number): string => JSON.stringify({ ...m.visualTrack()[i], retouches: undefined });
 
 test.describe('look', () => {
   test('filter: Sepia then Original then Cine @smoke', async ({}, info) => {

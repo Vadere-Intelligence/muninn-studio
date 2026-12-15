@@ -1,8 +1,9 @@
-import { Bandage, Loader2, Minus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Bandage, Minus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import type { PortraitRetouch, SpotOp } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
@@ -15,6 +16,9 @@ import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmoun
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 import { ModelOffer } from '@/components/ModelOffer';
+import { useSlow } from '@/lib/slow';
+import { WorkingNote } from '@/components/WorkingNote';
+import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
 
 export interface RetouchInfo {
@@ -50,6 +54,7 @@ function Row({ label, shown, children }: { label: string; shown: string; childre
  */
 export function RetouchPanel({
   source,
+  aspect,
   spots,
   portrait,
   erase,
@@ -58,6 +63,8 @@ export function RetouchPanel({
   output,
 }: {
   source: string;
+  /** Width over height of the photo, so its place is kept while it loads. */
+  aspect?: number;
   /** The film's picture size: the before / after is made at the size the export uses for it. */
   output?: { width: number; height: number };
   spots: SpotOp[];
@@ -69,6 +76,7 @@ export function RetouchPanel({
   const { t, f } = useT();
   const [info, setInfo] = useState<RetouchInfo | null>(null);
   const [faces, setFaces] = useState<FacesReply | null>(null);
+  const [facesFailed, setFacesFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [live, setLive] = useState<PortraitRetouch | null>(portrait);
   const [more, setMore] = useState(false);
@@ -87,12 +95,14 @@ export function RetouchPanel({
       return;
     }
     let alive = true;
-    void rpc<FacesReply>('retouch.faces', { source }).promise.then((r) => alive && setFaces(r)).catch(() => alive && setFaces(null));
+    setFacesFailed(false);
+    void rpc<FacesReply>('retouch.faces', { source }).promise.then((r) => alive && setFaces(r)).catch(() => alive && setFacesFailed(true));
     return () => {
       alive = false;
     };
   }, [portraitOn, info?.portrait, source]);
 
+  const findingFaces = useSlow(portraitOn && info?.portrait === true && faces === null && !facesFailed);
   const shownPortrait = live ?? portrait;
   const master = shownPortrait?.amount ?? 0.6;
   const share = (k: 'skin' | 'eyes' | 'teeth'): number => shownPortrait?.[k] ?? 1;
@@ -117,6 +127,7 @@ export function RetouchPanel({
             <Row label={t('tools.retouch.amount')} shown={pct(master)}>
               <Slider aria-label={t('tools.retouch.amount')} min={0} max={1} step={0.02} value={[master]} onValueChange={([v]) => v !== undefined && setLiveField({ amount: v })} onValueCommit={([v]) => v !== undefined && commitField({ amount: v })} />
             </Row>
+            {findingFaces ? <WorkingNote text={t('tools.faceBlur.searching')} /> : null}
             {faces && faces.faces.length === 0 ? <p className="text-xs text-muted-foreground">{t('tools.retouch.noFaces')}</p> : null}
             <button type="button" className="text-xs font-medium text-accent-text hover:underline" aria-expanded={more} onClick={() => setMore((m) => !m)} data-testid="portrait-more">
               {more ? t('tools.retouch.lessOptions') : t('tools.retouch.moreOptions')}
@@ -174,7 +185,7 @@ export function RetouchPanel({
           ) : null}
         </div>
       </div>
-      {open ? <SpotDialog source={source} output={output} initial={spots} portrait={portrait} erase={erase} onClose={() => setOpen(false)} onDone={(next) => onSpots(next.length > 0 ? next : null)} /> : null}
+      {open ? <SpotDialog source={source} photoAspect={aspect} output={output} initial={spots} portrait={portrait} erase={erase} onClose={() => setOpen(false)} onDone={(next) => onSpots(next.length > 0 ? next : null)} /> : null}
     </div>
   );
 }
@@ -183,7 +194,7 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 16;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-function SpotDialog({ source, output, initial, portrait, erase, onClose, onDone }: { source: string; output?: { width: number; height: number }; initial: SpotOp[]; portrait: PortraitRetouch | null; erase: unknown[]; onClose: () => void; onDone: (spots: SpotOp[]) => void }): React.JSX.Element {
+function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, erase, onClose, onDone }: { source: string; photoAspect?: number; output?: { width: number; height: number }; initial: SpotOp[]; portrait: PortraitRetouch | null; erase: unknown[]; onClose: () => void; onDone: (spots: SpotOp[]) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [spots, setSpots] = useState<SpotOp[]>(initial);
   const [past, setPast] = useState<SpotOp[][]>([]);
@@ -196,9 +207,11 @@ function SpotDialog({ source, output, initial, portrait, erase, onClose, onDone 
   const [offset, setOffset] = useState<Point | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [afterUrl, setAfterUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(1.5);
+  const [aspect, setAspect] = useState(photoAspect);
+  const [loaded, setLoaded] = useState(false);
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
+  const telling = useSlow(busy);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -494,7 +507,8 @@ function SpotDialog({ source, output, initial, portrait, erase, onClose, onDone 
           >
             <div className="absolute inset-0 grid place-items-center">
               <div ref={picture} className="relative" style={{ width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
-                {shown ? <img src={shown} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} data-testid="spot-image" /> : null}
+                {shown ? <img src={shown} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} data-testid="spot-image" /> : null}
+                {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {ring ? (
                   <span
                     className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
@@ -526,10 +540,9 @@ function SpotDialog({ source, output, initial, portrait, erase, onClose, onDone 
                 ) : null}
               </div>
             </div>
-            {!url ? <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.redEye.loading')}</p> : null}
-            {busy ? (
-              <span className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white" data-testid="spot-busy">
-                <Loader2 className="size-3.5 animate-spin" /> {t('tools.retouch.processing')}
+            {telling ? (
+              <span role="status" className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white" data-testid="spot-busy">
+                <Spinner className="size-3.5" /> {t('tools.retouch.processing')}
               </span>
             ) : null}
             {original ? <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white">{t('tools.retouch.originalBadge')}</span> : null}

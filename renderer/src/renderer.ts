@@ -22,6 +22,7 @@ import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
+import { type ContextPrograms, programsOf } from './programs.js';
 
 /** Where pixels come from. Export implements it with ffmpeg + files; the live preview can use WebCodecs. */
 export interface MediaProvider {
@@ -409,6 +410,31 @@ void main() {
 }
 `;
 
+/** A frame was still being drawn when its renderer was disposed. Not a failure: another renderer took over. */
+export class RendererDisposedError extends Error {
+  constructor() {
+    super('The renderer was disposed');
+    this.name = 'RendererDisposedError';
+  }
+}
+
+/**
+ * Compiles the shaders every frame needs without stopping the page: the driver works on them and the promise resolves when they are ready, so a
+ * `FrameRenderer` made afterwards on the same context starts at once. Resolves without waiting when they are ready already.
+ */
+export function warmUp(gl: WebGL2RenderingContext): Promise<void> | null {
+  return programsOf(gl).warm([LAYER_FS, COVER_FS, BLUR_FS, POST_FS, OVERLAY_FS].map((fs) => [VERTEX_SHADER, fs] as const));
+}
+
+/** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */
+export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Promise<void> | null {
+  try {
+    return programsOf(gl).warm([[VERTEX_SHADER, buildFragmentShader(getTransition(name))]]);
+  } catch {
+    return null;
+  }
+}
+
 const NEUTRAL_LOOK: ResolvedLook = resolveLook(null, null);
 const lutSizes = new WeakMap<WebGLTexture, number>();
 
@@ -419,6 +445,7 @@ export class FrameRenderer {
   readonly output: Target;
 
   private readonly gl: WebGL2RenderingContext;
+  private readonly programs: ContextPrograms;
   private readonly plan: RenderPlan;
   private readonly vao: WebGLVertexArrayObject;
   private readonly layerProgram: WebGLProgram;
@@ -493,8 +520,14 @@ export class FrameRenderer {
   private emptyCurve: WebGLTexture | null = null;
   private emptyMasks: WebGLTexture | null = null;
 
+  /** Everything this renderer made on the graphics card, so `dispose` gives it back (the context may go on with another renderer). */
+  private readonly ownTextures = new Set<WebGLTexture>();
+  private readonly ownFramebuffers = new Set<WebGLFramebuffer>();
+  private disposed = false;
+
   constructor(gl: WebGL2RenderingContext, plan: RenderPlan) {
     this.gl = gl;
+    this.programs = programsOf(gl);
     this.plan = plan;
     this.width = plan.width;
     this.height = plan.height;
@@ -613,6 +646,7 @@ export class FrameRenderer {
 
   /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
   present(): void {
+    this.alive();
     const gl = this.gl;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -864,8 +898,8 @@ export class FrameRenderer {
     let made = this.depth3dTargets.get(clip.id);
     if (!made || made.target.width !== width || made.target.height !== height) {
       if (made) {
-        gl.deleteTexture(made.target.tex);
-        gl.deleteFramebuffer(made.target.fbo);
+        this.dropTexture(made.target.tex);
+        this.dropFramebuffer(made.target.fbo);
       }
       const target = this.target(width, height);
       // With a mip chain, like a photo: soft focus, denoise, sharpen, clarity, glow and face blur read its coarser levels, and the blurred backdrop minifies it.
@@ -912,8 +946,8 @@ export class FrameRenderer {
   private freeDepth3d(id: string): void {
     const made = this.depth3dTargets.get(id);
     if (made) {
-      this.gl.deleteTexture(made.target.tex);
-      this.gl.deleteFramebuffer(made.target.fbo);
+      this.dropTexture(made.target.tex);
+      this.dropFramebuffer(made.target.fbo);
       this.depth3dTargets.delete(id);
     }
   }
@@ -941,7 +975,7 @@ export class FrameRenderer {
       this.miniKey = '';
     }
     if (!this.miniTexture) {
-      const made = gl.createTexture();
+      const made = this.newTexture();
       if (!made) {
         throw new Error('Cannot create a texture');
       }
@@ -1008,7 +1042,7 @@ export class FrameRenderer {
     drawMapFrame(ctx, this.width, this.height, spec, p, geo, { tiles });
     let tex = this.mapTextures.get(clip.id);
     if (!tex) {
-      const made = gl.createTexture();
+      const made = this.newTexture();
       if (!made) {
         throw new Error('Cannot create a texture');
       }
@@ -1072,7 +1106,7 @@ export class FrameRenderer {
       this.textCanvas = new OffscreenCanvas(this.width, this.height);
     }
     if (!this.textTexture) {
-      const made = this.gl.createTexture();
+      const made = this.newTexture();
       if (!made) {
         throw new Error('Cannot create a texture');
       }
@@ -1355,7 +1389,7 @@ export class FrameRenderer {
     if (tex === undefined) {
       try {
         const source = await media.loadMask(file);
-        const created = this.gl.createTexture();
+        const created = this.newTexture();
         if (!created) {
           throw new Error('Cannot create a mask texture');
         }
@@ -1509,7 +1543,7 @@ export class FrameRenderer {
         }
       }
     }
-    const tex = gl.createTexture();
+    const tex = this.newTexture();
     if (!tex) {
       throw new Error('Cannot create a 3D texture');
     }
@@ -1619,7 +1653,7 @@ export class FrameRenderer {
 
   private makeCurveTexture(data: Float32Array | null): WebGLTexture {
     const gl = this.gl;
-    const tex = gl.createTexture();
+    const tex = this.newTexture();
     if (!tex) {
       throw new Error('Cannot create a curve texture');
     }
@@ -1664,7 +1698,7 @@ export class FrameRenderer {
     if (!map) {
       return null;
     }
-    const t = gl.createTexture();
+    const t = this.newTexture();
     if (!t) {
       throw new Error('Cannot create a texture');
     }
@@ -1684,7 +1718,7 @@ export class FrameRenderer {
     this.backdropTextures.set(key, t);
     if (this.backdropTextures.size > 6) {
       const oldest = this.backdropTextures.keys().next().value as string;
-      gl.deleteTexture(this.backdropTextures.get(oldest) ?? null);
+      this.dropTexture(this.backdropTextures.get(oldest) ?? null);
       this.backdropTextures.delete(oldest);
     }
     return t;
@@ -1696,7 +1730,7 @@ export class FrameRenderer {
     const brushes = look.dev.masks.filter((m) => m.kind === 2);
     if (brushes.length === 0) {
       if (!this.emptyMasks) {
-        const t = gl.createTexture();
+        const t = this.newTexture();
         if (!t) {
           throw new Error('Cannot create a mask texture');
         }
@@ -1729,7 +1763,7 @@ export class FrameRenderer {
     const key = `${width}x${height}:${ids.join(',')}`;
     let tex = this.brushTextures.get(key);
     if (!tex) {
-      const t = gl.createTexture();
+      const t = this.newTexture();
       if (!t) {
         throw new Error('Cannot create a mask texture');
       }
@@ -1752,7 +1786,7 @@ export class FrameRenderer {
       this.brushTextures.set(key, t);
       if (this.brushTextures.size > 12) {
         const oldest = this.brushTextures.keys().next().value as string;
-        gl.deleteTexture(this.brushTextures.get(oldest) ?? null);
+        this.dropTexture(this.brushTextures.get(oldest) ?? null);
         this.brushTextures.delete(oldest);
       }
       tex = t;
@@ -1839,11 +1873,12 @@ export class FrameRenderer {
     }
 
     const live = media.getVideoSource ? await media.getVideoSource(clip, localFrame) : null;
+    this.alive();
     if (live) {
       let existing = this.clipTextures.get(clip.id);
       if (!existing || existing.width !== live.width || existing.height !== live.height) {
         if (existing) {
-          gl.deleteTexture(existing.tex);
+          this.dropTexture(existing.tex);
         }
         existing = { tex: this.createTexture(live.width, live.height, live.source), width: live.width, height: live.height, video: true };
         this.clipTextures.set(clip.id, existing);
@@ -1857,10 +1892,11 @@ export class FrameRenderer {
     }
 
     const frame = await media.getVideoFrame(clip, localFrame);
+    this.alive();
     let entry = this.clipTextures.get(clip.id);
     if (!entry || entry.width !== frame.width || entry.height !== frame.height) {
       if (entry) {
-        gl.deleteTexture(entry.tex);
+        this.dropTexture(entry.tex);
       }
       entry = { tex: this.createTexture(frame.width, frame.height, frame.data), width: frame.width, height: frame.height, video: true };
       this.clipTextures.set(clip.id, entry);
@@ -1883,7 +1919,7 @@ export class FrameRenderer {
     for (const id of this.textureLru.evict(Math.max(0, this.textureBudgetBytes - reserved), new Set([justUsed, ...this.frameTextures]), 6)) {
       const entry = this.clipTextures.get(id);
       if (entry) {
-        this.gl.deleteTexture(entry.tex);
+        this.dropTexture(entry.tex);
         this.clipTextures.delete(id);
         if (entry.clip) {
           media.release(entry.clip);
@@ -1894,7 +1930,7 @@ export class FrameRenderer {
 
   private createTexture(width: number, height: number, source: TexImageSource | Uint8Array): WebGLTexture {
     const gl = this.gl;
-    const tex = gl.createTexture();
+    const tex = this.newTexture();
     if (!tex) {
       throw new Error('Cannot create a texture');
     }
@@ -1916,7 +1952,7 @@ export class FrameRenderer {
 
   /** A frame-sized canvas as a new texture, without mip levels (it is only ever drawn at its own size). */
   private canvasTexture(canvas: OffscreenCanvas): WebGLTexture {
-    const tex = this.gl.createTexture();
+    const tex = this.newTexture();
     if (!tex) {
       throw new Error('Cannot create a texture');
     }
@@ -1928,13 +1964,13 @@ export class FrameRenderer {
   private releaseText(state: FrameState): void {
     for (const [text, tex] of this.titleTextures) {
       if (state.title?.title.text !== text) {
-        this.gl.deleteTexture(tex);
+        this.dropTexture(tex);
         this.titleTextures.delete(text);
       }
     }
     for (const [key, tex] of this.introTextures) {
       if (!this.introsDrawn.has(key)) {
-        this.gl.deleteTexture(tex);
+        this.dropTexture(tex);
         this.introTextures.delete(key);
       }
     }
@@ -2069,11 +2105,21 @@ export class FrameRenderer {
   }
 
   private prefetchAhead(state: FrameState, media: MediaProvider): void {
+    const fps = this.plan.fps.num / this.plan.fps.den;
+    const horizon = state.frame + Math.round(fps * 2);
     if (!media.prefetch) {
       return;
     }
-    const fps = this.plan.fps.num / this.plan.fps.den;
-    const horizon = state.frame + Math.round(fps * 2);
+    // Live preview: the shader of the next transition is compiled on the driver's side while the scene plays, so the cut does not stutter.
+    for (const tr of this.plan.transitions) {
+      if (tr.startFrame > state.frame && tr.startFrame <= horizon && !this.transitionPrograms.has(tr.name) && !this.transitionFailures.has(tr.name)) {
+        try {
+          this.programs.start(VERTEX_SHADER, buildFragmentShader(getTransition(tr.name)));
+        } catch {
+          // an unknown transition is reported (and drawn as a fade) when it plays
+        }
+      }
+    }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
     media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c)]));
   }
@@ -2100,7 +2146,7 @@ export class FrameRenderer {
       for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
-          gl.deleteTexture(cell.tex);
+          this.dropTexture(cell.tex);
           this.clipTextures.delete(owned.id);
           this.textureLru.remove(owned.id);
           media.release(owned);
@@ -2111,14 +2157,14 @@ export class FrameRenderer {
       }
       const entry = this.clipTextures.get(clip.id);
       if (entry && !keep.has(clip.id)) {
-        gl.deleteTexture(entry.tex);
+        this.dropTexture(entry.tex);
         this.clipTextures.delete(clip.id);
         this.textureLru.remove(clip.id);
         media.release(clip);
       }
       const mapTex = this.mapTextures.get(clip.id);
       if (mapTex && !keep.has(clip.id)) {
-        gl.deleteTexture(mapTex);
+        this.dropTexture(mapTex);
         this.mapTextures.delete(clip.id);
       }
     }
@@ -2132,13 +2178,13 @@ export class FrameRenderer {
         this.freeDepth3d(clip.id);
         const mapTex = this.mapTextures.get(clip.id);
         if (mapTex) {
-          gl.deleteTexture(mapTex);
+          this.dropTexture(mapTex);
           this.mapTextures.delete(clip.id);
         }
         for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
-            gl.deleteTexture(entry.tex);
+            this.dropTexture(entry.tex);
             this.clipTextures.delete(owned.id);
             this.textureLru.remove(owned.id);
             media.release(owned);
@@ -2151,7 +2197,7 @@ export class FrameRenderer {
         const pseudo = this.pseudoOverlayClip(po);
         const entry = this.clipTextures.get(pseudo.id);
         if (entry) {
-          gl.deleteTexture(entry.tex);
+          this.dropTexture(entry.tex);
           this.clipTextures.delete(pseudo.id);
           this.textureLru.remove(pseudo.id);
           media.release(pseudo);
@@ -2162,10 +2208,70 @@ export class FrameRenderer {
 
   // ---- GL helpers ----
 
+  /**
+   * Frees what this renderer holds on the graphics card and leaves the context (and its compiled shaders) for the next one. A frame that was still
+   * waiting for its media stops with `RendererDisposedError` instead of drawing over the next renderer's work.
+   */
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    const gl = this.gl;
+    for (const tex of this.ownTextures) {
+      gl.deleteTexture(tex);
+    }
+    for (const fbo of this.ownFramebuffers) {
+      gl.deleteFramebuffer(fbo);
+    }
+    gl.deleteVertexArray(this.vao);
+    this.ownTextures.clear();
+    this.ownFramebuffers.clear();
+    this.clipTextures.clear();
+  }
+
+  private alive(): void {
+    if (this.disposed) {
+      throw new RendererDisposedError();
+    }
+  }
+
+  private newTexture(): WebGLTexture | null {
+    this.alive();
+    const tex = this.gl.createTexture();
+    if (tex) {
+      this.ownTextures.add(tex);
+    }
+    return tex;
+  }
+
+  private dropTexture(tex: WebGLTexture | null): void {
+    if (tex) {
+      this.ownTextures.delete(tex);
+      this.gl.deleteTexture(tex);
+    }
+  }
+
+  private newFramebuffer(): WebGLFramebuffer | null {
+    this.alive();
+    const fbo = this.gl.createFramebuffer();
+    if (fbo) {
+      this.ownFramebuffers.add(fbo);
+    }
+    return fbo;
+  }
+
+  private dropFramebuffer(fbo: WebGLFramebuffer | null): void {
+    if (fbo) {
+      this.ownFramebuffers.delete(fbo);
+      this.gl.deleteFramebuffer(fbo);
+    }
+  }
+
   private target(width: number, height: number, half = false): Target {
     const gl = this.gl;
-    const tex = gl.createTexture();
-    const fbo = gl.createFramebuffer();
+    const tex = this.newTexture();
+    const fbo = this.newFramebuffer();
     if (!tex || !fbo) {
       throw new Error('Cannot create a render target');
     }
@@ -2181,13 +2287,19 @@ export class FrameRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      throw new Error('Incomplete framebuffer');
+    // asking stops the page until the graphics card has caught up with everything it was given: once per format and context
+    const checked = programsOf(gl).targetFormats;
+    if (!checked.has(half)) {
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Incomplete framebuffer');
+      }
+      checked.add(half);
     }
     return { fbo, tex, width, height };
   }
 
   private bindTarget(target: Target): void {
+    this.alive();
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
     gl.viewport(0, 0, target.width, target.height);
@@ -2199,13 +2311,11 @@ export class FrameRenderer {
     gl.bindTexture(gl.TEXTURE_2D, tex);
   }
 
-  private uniformCache = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
-
   private loc(program: WebGLProgram, name: string): WebGLUniformLocation | null {
-    let map = this.uniformCache.get(program);
+    let map = this.programs.uniforms.get(program);
     if (!map) {
       map = new Map();
-      this.uniformCache.set(program, map);
+      this.programs.uniforms.set(program, map);
     }
     if (!map.has(name)) {
       map.set(name, this.gl.getUniformLocation(program, name));
@@ -2256,38 +2366,7 @@ export class FrameRenderer {
   }
 
   private program(vs: string, fs: string, label: string): WebGLProgram {
-    const gl = this.gl;
-    const compile = (type: number, src: string): WebGLShader => {
-      const shader = gl.createShader(type);
-      if (!shader) {
-        throw new Error('Cannot create a shader');
-      }
-      gl.shaderSource(shader, src);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader) ?? '';
-        gl.deleteShader(shader);
-        throw new Error(`Shader compile error in ${label}: ${log}`);
-      }
-      return shader;
-    };
-    const program = gl.createProgram();
-    if (!program) {
-      throw new Error('Cannot create a program');
-    }
-    const v = compile(gl.VERTEX_SHADER, vs);
-    const f = compile(gl.FRAGMENT_SHADER, fs);
-    gl.attachShader(program, v);
-    gl.attachShader(program, f);
-    gl.linkProgram(program);
-    gl.deleteShader(v);
-    gl.deleteShader(f);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(program) ?? '';
-      gl.deleteProgram(program);
-      throw new Error(`Program link error in ${label}: ${log}`);
-    }
-    return program;
+    return this.programs.get(vs, fs, label);
   }
 }
 

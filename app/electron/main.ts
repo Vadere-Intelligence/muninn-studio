@@ -1,24 +1,27 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, promises as fs, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type GraphicsInfo, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion, FlushWait } from './closing';
 import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { LibraryDownloadManager } from './libraryInstaller';
 import { LIBRARY_PACKAGE, libraryDownloadable } from '../shared/library';
+import { inOrder, stillThere, writeJson } from './files';
 import { registerModelRemoval } from './modelRemoval';
+import { startCommand } from './ozone';
 import { restartApp } from './restart';
+import { graphicsLogLine, readGraphics, WEBGL_RENDERER_SCRIPT, windowSystem } from './graphics';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
 import { desktopPaths, ICON_SIZES, installedState, launcherState, refreshCommands, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs, type LauncherIcon } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
-import { packRpcError, type RpcErrorData } from '../shared/rpcError';
+import { CANCELLED_CODE, cancelledReply, packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
 import { isStoreName, readStore, writeStore } from './jsonStore';
 import { isPowerAction, requestPower, type PowerCommand } from './power';
@@ -37,7 +40,7 @@ if (process.env.MUNINN_USER_DATA) {
 }
 
 if (process.platform === 'linux') {
-  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  // Wayland or X11 is settled before this file runs (ozoneStart.ts): a switch set here would come too late.
   // The window's WM_CLASS (X11) as the launcher's StartupWMClass, so the dock and the search group the window with «Muninn»
   // (Wayland's app id comes from `desktopName` in package.json).
   app.commandLine.appendSwitch('class', 'muninn');
@@ -186,13 +189,19 @@ function recentFile(): string {
   return path.join(app.getPath('userData'), 'recent.json');
 }
 
-function readRecent(): RecentProject[] {
+/** The recent films whose file is still there (a disk that takes long to answer keeps its films in the list). */
+async function readRecent(): Promise<RecentProject[]> {
   try {
-    return (JSON.parse(readFileSync(recentFile(), 'utf8')) as RecentProject[]).filter((r) => existsSync(r.path));
+    const list = JSON.parse(await fs.readFile(recentFile(), 'utf8')) as RecentProject[];
+    const there = await Promise.all(list.map((r) => stillThere(r.path)));
+    return list.filter((_, i) => there[i]);
   } catch {
     return [];
   }
 }
+
+/** Changes of the recent list, one after the other. */
+const recentChanges = inOrder();
 
 interface WindowBounds {
   x: number;
@@ -387,12 +396,8 @@ function savedBounds(): WindowBounds | null {
   return visible ? w : null;
 }
 
-function writeRecent(list: RecentProject[]): void {
-  mkdirSync(path.dirname(recentFile()), { recursive: true });
-  // Written next to it and renamed: a crash in the middle never leaves a broken list.
-  const temp = `${recentFile()}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(list.slice(0, 8), null, 2));
-  renameSync(temp, recentFile());
+function writeRecent(list: RecentProject[]): Promise<void> {
+  return writeJson(recentFile(), list.slice(0, 8));
 }
 
 /** A proposed file name for a film title; an empty title proposes «My film» in the app's language. */
@@ -417,6 +422,19 @@ function chosenFile(file: string | null | undefined): string | null {
   return file ?? null;
 }
 
+/** What Settings shows about the graphics, asked again each time (the GPU process can fail while Muninn is open). `log` also writes it down. */
+async function graphicsInfo(log = false): Promise<GraphicsInfo> {
+  const page = mainWindow?.webContents;
+  const renderer = page ? await page.executeJavaScript(WEBGL_RENDERER_SCRIPT).then(String, () => '') : '';
+  const info: unknown = await app.getGPUInfo('complete').catch(() => null);
+  const features = app.getGPUFeatureStatus();
+  const graphics = readGraphics({ features, info, renderer, windowing: windowSystem(process.platform, app.commandLine.getSwitchValue('ozone-platform'), process.env) });
+  if (log) {
+    console.log(graphicsLogLine(graphics, features, renderer));
+  }
+  return graphics;
+}
+
 function registerIpc(): void {
   ipcMain.handle('rpc:call', async (_event, method: string, params: unknown, callId: number) => {
     if (!(RPC_METHODS as readonly string[]).includes(method)) {
@@ -439,7 +457,12 @@ function registerIpc(): void {
     } catch (e) {
       // Electron keeps only the message of an error: pack the code and data in it (unpacked by MuninnError in the page).
       const err = e as RpcError;
-      throw new Error(packRpcError({ message: err.message, code: typeof err.code === 'number' ? err.code : -32000, data: err.data as RpcErrorData | undefined }));
+      const packed = packRpcError({ message: err.message, code: typeof err.code === 'number' ? err.code : -32000, data: err.data as RpcErrorData | undefined });
+      if (err.code === CANCELLED_CODE) {
+        // Not a failure (a newer edit took its place): Electron writes «Error occurred in handler» for everything thrown here, so the preload throws it.
+        return cancelledReply(packed);
+      }
+      throw new Error(packed);
     }
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
@@ -454,9 +477,12 @@ function registerIpc(): void {
     if (event.sender !== mainWindow?.webContents) {
       return;
     }
-    restartApp({ cleanups: [() => modelsManager.cancel(), () => rpc?.stop()], relaunch: () => app.relaunch(), exit: (code) => app.exit(code) });
+    // from an AppImage, the AppImage itself: the program inside it is gone as soon as this process ends, and Muninn closed without opening again
+    const relaunch = (): void => app.relaunch({ execPath: startCommand(process.env, process.execPath), args: process.argv.slice(1) });
+    restartApp({ cleanups: [() => modelsManager.cancel(), () => rpc?.stop()], relaunch, exit: (code) => app.exit(code) });
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
+  ipcMain.handle('app:graphics', (): Promise<GraphicsInfo> => graphicsInfo());
 
   ipcMain.handle('launcher:status', (): DesktopIntegrationStatus => launcherStatus());
   ipcMain.handle('launcher:set', (_event, on: unknown): DesktopIntegrationStatus => {
@@ -490,13 +516,7 @@ function registerIpc(): void {
     void rpc?.call('app.setLocale', { locale: state.locale }).catch(() => undefined);
     return state;
   });
-  ipcMain.handle('fs:size', (_event, p: string): number => {
-    try {
-      return statSync(p).size;
-    } catch {
-      return 0;
-    }
-  });
+  ipcMain.handle('fs:size', (_event, p: string): Promise<number> => fs.stat(p).then((s) => s.size, () => 0));
 
   ipcMain.handle('dialog:folder', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.folder'), properties: ['openDirectory'] });
@@ -598,21 +618,20 @@ function registerIpc(): void {
     });
     return r.canceled ? null : chosenFile(r.filePath);
   });
-  ipcMain.handle('recording:save', (_event, bytes: ArrayBuffer): string => {
+  ipcMain.handle('recording:save', async (_event, bytes: ArrayBuffer): Promise<string> => {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > MAX_RECORDING_BYTES) {
       throw new Error(tm('main.error.recordingTooLong'));
     }
     const dir = path.join(cacheDir, 'recordings');
-    mkdirSync(dir, { recursive: true });
+    await fs.mkdir(dir, { recursive: true });
     const file = path.join(dir, `rec-${Date.now()}.webm`);
-    writeFileSync(file, Buffer.from(bytes));
+    await fs.writeFile(file, Buffer.from(bytes));
     return file;
   });
-  ipcMain.handle('fs:classify', (_event, paths: string[]): PathInfo[] =>
-    paths.map((p) => {
+  ipcMain.handle('fs:classify', (_event, paths: string[]): Promise<PathInfo[]> =>
+    Promise.all(paths.map(async (p) => {
       try {
-        const st = statSync(p);
-        if (st.isDirectory()) {
+        if ((await fs.stat(p)).isDirectory()) {
           return { path: p, kind: 'folder' as const };
         }
         const ext = path.extname(p).toLowerCase();
@@ -632,7 +651,7 @@ function registerIpc(): void {
         // fall through
       }
       return { path: p, kind: 'other' as const };
-    }),
+    })),
   );
   // Only what the app wrote or the user chose (a saved film, a log of the app): the page cannot reveal or start any other file.
   ipcMain.on('shell:show', (_event, p: unknown) => {
@@ -715,12 +734,15 @@ function registerIpc(): void {
     setAwake(String(reason), on === true);
   });
   ipcMain.handle('recent:list', () => readRecent());
-  ipcMain.handle('recent:add', (_event, entry: { path: string; name: string; cover?: string | null; seconds?: number | null }) => {
-    const before = readRecent().find((r) => r.path === entry.path);
-    // A save that knows nothing new about the cover or the length keeps what the entry already had.
-    const merged: RecentProject = { ...entry, cover: entry.cover ?? before?.cover ?? null, seconds: entry.seconds ?? before?.seconds ?? null, openedAt: Date.now() };
-    writeRecent([merged, ...readRecent().filter((r) => r.path !== entry.path)]);
-  });
+  ipcMain.handle('recent:add', (_event, entry: { path: string; name: string; cover?: string | null; seconds?: number | null }) =>
+    recentChanges(async () => {
+      const list = await readRecent();
+      const before = list.find((r) => r.path === entry.path);
+      // A save that knows nothing new about the cover or the length keeps what the entry already had.
+      const merged: RecentProject = { ...entry, cover: entry.cover ?? before?.cover ?? null, seconds: entry.seconds ?? before?.seconds ?? null, openedAt: Date.now() };
+      await writeRecent([merged, ...list.filter((r) => r.path !== entry.path)]);
+    }),
+  );
   ipcMain.handle('dialog:models-folder', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.modelsFolder'), properties: ['openDirectory'] });
     const dir = r.canceled ? null : (r.filePaths[0] ?? null);
@@ -746,9 +768,7 @@ function registerIpc(): void {
   ipcMain.handle('library:state', (): LibraryDownloadState => ({ downloadable: libraryDownloadable(LIBRARY_PACKAGE), size: LIBRARY_PACKAGE.size, running: libraryManager.current() }));
   ipcMain.handle('library:download', (): Promise<LibraryDownloadResult> => libraryManager.start());
   ipcMain.on('library:cancel', () => libraryManager.cancel());
-  ipcMain.handle('recent:remove', (_event, p: string) => {
-    writeRecent(readRecent().filter((r) => r.path !== p));
-  });
+  ipcMain.handle('recent:remove', (_event, p: string) => recentChanges(async () => writeRecent((await readRecent()).filter((r) => r.path !== p))));
 }
 
 /** The AI-model download (one at a time); it remembers what is running for a page that opens meanwhile. */
@@ -787,8 +807,7 @@ const MIME: Record<string, string> = {
 };
 
 /** Serves a file with byte ranges: a <video> can only seek (and show a frame in the middle of a clip) when the server answers 206. */
-function serveFile(file: string, request: Request): Response {
-  const size = statSync(file).size;
+function serveFile(file: string, size: number, request: Request): Response {
   const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
   // The UI loads these with crossOrigin="anonymous" (WebGL needs untainted pixels), so the answer must allow it. Only this app's window can
   // reach the scheme at all, so "*" opens nothing to anyone else.
@@ -811,11 +830,11 @@ function serveFile(file: string, request: Request): Response {
 }
 
 function registerFileProtocol(): void {
-  protocol.handle('muninn-file', (request) => {
-    let file: string | null = null;
+  protocol.handle('muninn-file', async (request) => {
+    let file: { path: string; size: number } | null = null;
     try {
       // the cache folder, plus the pictures of imported luma transitions (they live next to the imported shaders)
-      file = cacheFileFor(new URL(request.url).pathname, cacheDir, [shadersDir]);
+      file = await cacheFileFor(new URL(request.url).pathname, cacheDir, [shadersDir]);
     } catch {
       file = null;
     }
@@ -823,7 +842,7 @@ function registerFileProtocol(): void {
       return new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     try {
-      return serveFile(file, request);
+      return serveFile(file.path, file.size, request);
     } catch {
       return new Response('Not found', { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
     }
@@ -994,15 +1013,25 @@ function createWindow(): void {
   if (saved?.maximized) {
     mainWindow.maximize();
   }
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+  let shown = false;
+  const showWindow = (): void => {
+    if (shown || !mainWindow) {
+      return;
+    }
+    shown = true;
+    mainWindow.show();
     // A moment later, so the question comes over a drawn window.
     setTimeout(() => {
       if (mainWindow) {
         void offerDesktopIntegration(mainWindow).catch(() => undefined);
       }
     }, 1500);
-  });
+    // one line in the log, well after the window is up so that it never delays the start
+    setTimeout(() => void graphicsInfo(true).catch(() => undefined), 4000).unref();
+  };
+  mainWindow.once('ready-to-show', showWindow);
+  // On Wayland without GPU compositing a hidden window may never be painted, and then «ready-to-show» never comes: Muninn ran with no window at all.
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(showWindow, 250));
   // Remember where the window is and how big (not while it is maximised or full screen: then the normal bounds are kept).
   let saveTimer: NodeJS.Timeout | null = null;
   const remember = (): void => {
@@ -1112,5 +1141,6 @@ app.on('window-all-closed', () => {
   modelsManager.cancel();
   libraryManager.cancel();
   rpc?.stop();
-  app.quit();
+  // the last save puts the film in the recent list: that write ends first
+  void recentChanges(async () => undefined).finally(() => app.quit());
 });

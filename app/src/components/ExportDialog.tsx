@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { WorkingNote } from '@/components/WorkingNote';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { timeText } from '@/lib/estimate';
@@ -35,7 +37,9 @@ import { errorDetails, errorLogFile, friendlyError, isCancelledError, openErrorL
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project, ProjectReply, ReframeMode } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
+import { useSlow } from '@/lib/slow';
 import { cn } from '@/lib/utils';
+import { runWorking } from '@/lib/working';
 
 type Phase = { name: 'config' } | { name: 'running'; stage: string; done: number; total: number; fps: number; started: number; film?: number; films?: number } | { name: 'done'; path: string; seconds: number; extra?: string[] } | { name: 'error'; message: string; error?: unknown };
 
@@ -113,7 +117,7 @@ function Failed({ what, message, error, onClose, onRetry, onElsewhere }: { what:
 // ---- Film (MP4 and the other video files) ----
 
 /** One choice of the film's file: its name, what it is for, and how big and how long. */
-function ProfileText({ id, size, time }: { id: ProfileId; size: string | null; time: string | null }): React.JSX.Element {
+function ProfileText({ id, size, time, sizing }: { id: ProfileId; size: string | null; time: string | null; /** The size is being worked out: its place is kept in grey. */ sizing: boolean }): React.JSX.Element {
   return (
     <span className="min-w-0">
       <span className="block text-sm font-medium">{profileTitle(id)}</span>
@@ -123,6 +127,8 @@ function ProfileText({ id, size, time }: { id: ProfileId; size: string | null; t
           <span data-testid={`size-${id}`}>{size}</span>
           {time ? <span data-testid={`time-${id}`}>· {time}</span> : null}
         </span>
+      ) : sizing ? (
+        <Skeleton className="my-0.5 h-3 w-44" />
       ) : null}
     </span>
   );
@@ -138,7 +144,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
   const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
   // The size every choice would give, under its name; «Formato a medida» follows the settings live.
   const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.filter((p) => profiles.includes(p.id)).map((p) => [p.id, settingsFor(p.id, custom)])), [custom, profiles]);
-  const sizes = useSizeRanges(project, allSettings);
+  const { ranges: sizes, pending: sizing } = useSizeRanges(project, allSettings);
   const jobs = useJobs();
   const [hardware, setHardware] = useState(false);
   useEffect(() => {
@@ -176,19 +182,24 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
   // 8K and HDR10 are checked against this machine (memory, encoder) as soon as they are chosen, not half an hour into the export.
   const [limits, setLimits] = useState<{ ok: boolean; problems: string[]; warnings: string[] } | null>(null);
   const heavy = settings.resolution === '4320p' || settings.hdr === true;
+  const [checking, setChecking] = useState(false);
+  const slowCheck = useSlow(checking);
   useEffect(() => {
     if (!heavy) {
       setLimits(null);
       return;
     }
     let alive = true;
+    setChecking(true);
     void window.muninn.appInfo().then((info) =>
       rpc<{ ok: boolean; problems: string[]; warnings: string[] }>('render.limits', { project, resolution: settings.resolution, codec: settings.codec, hw: info.hw, hdr: settings.hdr === true, format: settings.format })
         .promise.then((r) => alive && setLimits(r))
-        .catch(() => undefined),
+        .catch(() => undefined)
+        .finally(() => alive && setChecking(false)),
     );
     return () => {
       alive = false;
+      setChecking(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
@@ -294,14 +305,14 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
             return (
               <RadioGroup.Item key={id} value={id} onFocus={() => setProfile(id)} className={cn('flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors', on ? 'bg-raised' : 'hover:bg-raised/60')}>
                 <span aria-hidden className={cn('mt-1 size-4 shrink-0 rounded-full border-2', on ? 'border-accent bg-accent shadow-[inset_0_0_0_3px_var(--raised)]' : 'border-muted-foreground/60')} />
-                <ProfileText id={id} size={sizeOf(id)} time={timeOf(id)} />
+                <ProfileText id={id} size={sizeOf(id)} time={timeOf(id)} sizing={sizing.has(id)} />
               </RadioGroup.Item>
             );
           })}
         </RadioGroup.Root>
       ) : (
         <p className="flex min-h-5 flex-wrap gap-x-2 text-sm tabular text-muted-foreground">
-          {sizeOf(profile) ? <span data-testid={`size-${profile}`}>{sizeOf(profile)}</span> : null}
+          {sizeOf(profile) ? <span data-testid={`size-${profile}`}>{sizeOf(profile)}</span> : sizing.has(profile) ? <Skeleton className="my-0.5 h-4 w-52" /> : null}
           {sizeOf(profile) && timeOf(profile) ? <span data-testid={`time-${profile}`}>· {timeOf(profile)}</span> : null}
         </p>
       )}
@@ -356,6 +367,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
               <Switch checked={custom.hdr} onCheckedChange={(on) => set('hdr', on)} aria-label={t('export.mp4.hdr')} />
             </label>
           ) : null}
+          {slowCheck ? <WorkingNote text={t('export.mp4.checkingLimits')} /> : null}
           {limits && (limits.problems.length > 0 || limits.warnings.length > 0) ? (
             <ul className="space-y-1 text-xs" data-testid="export-limits">
               {limits.problems.map((m) => (
@@ -394,10 +406,9 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
               variant="ghost"
               data-testid="export-preview-shape"
               onClick={() => {
-                const toastId = toast.loading(t('export.mp4.preparingPreview'));
                 onUseCanvas(isVertical(settings.resolution) ? '9:16' : '16:9', reframe)
-                  .then(() => toast.success(t('export.mp4.previewReshaped'), { id: toastId, description: t('export.mp4.previewReshapedHint') }))
-                  .catch((e: unknown) => toast.error(t('export.mp4.previewFailed'), { id: toastId, description: friendlyError(e) }));
+                  .then(() => toast.success(t('export.mp4.previewReshaped'), { description: t('export.mp4.previewReshapedHint') }))
+                  .catch((e: unknown) => !isCancelled(e) && toast.error(t('export.mp4.previewFailed'), { description: friendlyError(e) }));
               }}
             >
               {t('export.mp4.seePreview')}
@@ -475,6 +486,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   const [coversOpen, setCoversOpen] = useState(false);
   // Selectable subtitles cannot go on a disc: «Poner los subtítulos en la imagen» paints them on its picture (the project is not changed).
   const [burnSubtitles, setBurnSubtitles] = useState(false);
+  const slowEstimate = useSlow(estimating);
   const call = useRef<{ cancel: () => void } | null>(null);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   // Leaving while it runs (the editor closes) stops the work on the server instead of leaving it running unseen.
@@ -532,7 +544,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       return;
     }
     try {
-      const r = await rpc<ProjectReply>('project.open', { path }).promise;
+      const r = await runWorking({ title: t('export.disc.openingOther'), detail: baseName(path) }, () => rpc<ProjectReply>('project.open', { path }).promise);
       setEntries((prev) => [...prev, { key: path, path, name: r.project.name, seconds: r.plan.duration }]);
     } catch (e) {
       toast.error(t('export.disc.openFailed'), { description: friendlyError(e) });
@@ -685,7 +697,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       footer={
         <>
           <span className="mr-auto text-xs text-muted-foreground" data-testid="disc-footer-size" aria-live="polite">
-            {estimating && !estimate ? t('export.disc.calculating') : estimate && !estimate.fits ? <span className="text-destructive">{t('export.disc.sizeNoFit', { size: roughSize(estimate.bytes) })}</span> : estimate ? sizeLine : t('export.disc.sizeFailed')}
+            {slowEstimate ? <WorkingNote text={t('export.disc.calculating')} /> : estimating && !estimate ? null : estimate && !estimate.fits ? <span className="text-destructive">{t('export.disc.sizeNoFit', { size: roughSize(estimate.bytes) })}</span> : estimate ? sizeLine : t('export.disc.sizeFailed')}
           </span>
           <Button variant="ghost" onClick={onBack}>
             {t('common.back')}

@@ -67,6 +67,25 @@ public sealed class CacheJanitorTests : IDisposable
     }
 
     [Fact]
+    public void WhatIsUsedWhileTheCacheIsBeingCleanedStays()
+    {
+        var used = File("photos/a.png", 400, LongAgo - TimeSpan.FromDays(2));
+        var inStream = File("disc-streams/film1-abc/film1.264", 400, LongAgo - TimeSpan.FromDays(1));
+        var unused = File("videos/b.mp4", 400, LongAgo);
+
+        // a film is opened between the listing and the removal
+        CacheJanitor.PruneDerived(_cache, 500, TimeSpan.FromHours(24), () =>
+        {
+            CacheFile.Touch(used);
+            CacheFile.Touch(inStream);
+        });
+
+        Assert.True(System.IO.File.Exists(used));
+        Assert.True(System.IO.File.Exists(inStream));
+        Assert.False(System.IO.File.Exists(unused));
+    }
+
+    [Fact]
     public void TheDerivedFoldersAreBoundedOldestFirstAndNothingElseIsTouched()
     {
         var oldest = File("videos/a.mp4", 400, LongAgo - TimeSpan.FromDays(2));
@@ -96,6 +115,20 @@ public sealed class CacheJanitorTests : IDisposable
         var today = File("videos/today.mp4", 5000, DateTime.UtcNow - TimeSpan.FromHours(2));
         CacheJanitor.PruneDerived(_cache, 100, TimeSpan.FromHours(24));
         Assert.True(System.IO.File.Exists(today));
+    }
+
+    [Fact]
+    public void TheBoundFollowsTheRoomOfTheDisk()
+    {
+        const long gb = 1024L * 1024 * 1024;
+
+        // plenty of room, or a system that cannot tell: the usual bound
+        Assert.Equal(CacheJanitor.DefaultMaxBytes, CacheJanitor.Bound(10 * gb, 500 * gb));
+        Assert.Equal(CacheJanitor.DefaultMaxBytes, CacheJanitor.Bound(10 * gb, null));
+
+        // a disk that is nearly full: a third of what would be free without the cache, and never too little to work with
+        Assert.Equal(20 * gb, CacheJanitor.Bound(35 * gb, 25 * gb));
+        Assert.Equal(CacheJanitor.MinBytes, CacheJanitor.Bound(1 * gb, 2 * gb));
     }
 
     [Fact]

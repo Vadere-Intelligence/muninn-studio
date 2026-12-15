@@ -9,6 +9,7 @@ import { VideoEraseTool } from '@/components/inspector/VideoEraseEditor';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { meanSpeed, type SpeedKey } from '@/lib/clipSpeed';
 import { freezeFrame, mapClip, seconds1, splitClip, type StillPhoto } from '@/lib/edit';
@@ -385,10 +386,10 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
             <Scissors /> {t('tools.video.cutHere')}
           </Button>
           <Button variant="secondary" disabled={playhead === null || busy !== null} onClick={() => void run('freeze')}>
-            <Snowflake /> {t('tools.video.freezeFrame')}
+            {busy === 'freeze' ? <Spinner /> : <Snowflake />} {t('tools.video.freezeFrame')}
           </Button>
           <Button variant="ghost" disabled={playhead === null || busy !== null} onClick={() => void run('still')}>
-            <Camera /> {t('tools.video.saveFrame')}
+            {busy === 'still' ? <Spinner /> : <Camera />} {t('tools.video.saveFrame')}
           </Button>
         </div>
       </Section>

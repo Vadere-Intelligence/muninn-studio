@@ -1,13 +1,15 @@
 import { Aperture, FileWarning, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
-import { Reorder } from 'motion/react';
+import { motion as animated, Reorder } from 'motion/react';
 import { ContextMenu as C } from 'radix-ui';
 import * as React from 'react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tip } from '@/components/ui/tooltip';
 import { transitionLabel, seconds1 } from '@/lib/edit';
 import { f, useT } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
+import { useStable } from '@/lib/stable';
 import { mergeWindowOrder, sameRange, scrollLeftFor, visibleRange, type Range } from '@/lib/virtual';
 import { motionModeOf } from '@/lib/motion';
 import { companionId } from '@/lib/pair';
@@ -142,12 +144,13 @@ const Thumb = memo(function Thumb({
           {t('editor.storyboard.fileMissing')}
         </span>
       ) : null}
+      {!thumbnail && !absent && (clip.kind === 'photo' || clip.kind === 'video') ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
       {clip.kind === 'map' && clip.map ? <MapThumb spec={clip.map} className="size-full object-cover" /> : null}
-      {thumbnail && clip.kind !== 'map' && !secondThumbnail ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="size-full object-cover" draggable={false} /> : null}
+      {thumbnail && clip.kind !== 'map' && !secondThumbnail ? <img src={fileUrl(thumbnail)} alt="" loading="lazy" decoding="async" className="size-full object-cover" draggable={false} /> : null}
       {thumbnail && secondThumbnail ? (
         <span className="flex size-full gap-px bg-black" data-pair-thumbs="">
-          <img src={fileUrl(thumbnail)} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
-          <img src={fileUrl(secondThumbnail)} alt="" loading="lazy" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+          <img src={fileUrl(thumbnail)} alt="" loading="lazy" decoding="async" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+          <img src={fileUrl(secondThumbnail)} alt="" loading="lazy" decoding="async" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
         </span>
       ) : null}
       {clip.kind === 'map' ? (
@@ -181,8 +184,82 @@ const Thumb = memo(function Thumb({
   );
 });
 
+/** What a card does. The same object for the life of the storyboard, so the cards are only drawn again when what they show changes. */
+interface CardActions {
+  click: (id: string, e: React.MouseEvent) => void;
+  menuOpened: (id: string) => void;
+  action: (action: SceneAction, id: string) => void;
+  transition: (id: string) => void;
+  dragStart: () => void;
+  dragEnd: () => void;
+  focusStop: React.FocusEventHandler<HTMLButtonElement>;
+}
+
+const WHILE_DRAG = { scale: 1.06, zIndex: 20, boxShadow: '0 18px 30px -12px rgba(0,0,0,0.6)' };
+const SPRING = { type: 'spring', stiffness: 520, damping: 40, mass: 0.8 } as const;
+
+/** One scene of the strip: its card, its right-click menu and the chip of its transition. */
+const SceneCard = memo(function SceneCard({
+  clip,
+  index,
+  seconds,
+  thumbnail,
+  secondThumbnail,
+  current,
+  selected,
+  absent,
+  motion,
+  transition,
+  transitionSelected,
+  cardStop,
+  chipStop,
+  actions,
+}: {
+  clip: Clip;
+  index: number;
+  seconds: number;
+  thumbnail: string | null;
+  secondThumbnail: string | null;
+  current: boolean;
+  selected: boolean;
+  absent: boolean;
+  motion: MotionMode;
+  /** Name of the transition to the next scene; null for the last one. */
+  transition: string | null;
+  transitionSelected: boolean;
+  cardStop: number;
+  chipStop: number;
+  actions: CardActions;
+}): React.JSX.Element {
+  const { t } = useT();
+  const id = clip.id;
+  return (
+    <Reorder.Item as="div" value={id} role="listitem" className="flex shrink-0 items-center" whileDrag={WHILE_DRAG} transition={SPRING} onDragStart={actions.dragStart} onDragEnd={actions.dragEnd}>
+      <C.Root onOpenChange={(open) => open && actions.menuOpened(id)}>
+        <C.Trigger asChild>
+          <div className="contents">
+            <Thumb clip={clip} index={index} seconds={seconds} thumbnail={thumbnail} secondThumbnail={secondThumbnail} current={current} selected={selected} onClick={(e) => actions.click(id, e)} tabIndex={cardStop} onFocusStop={actions.focusStop} absent={absent} motion={motion} />
+          </div>
+        </C.Trigger>
+        <C.Portal>
+          <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
+            {MENU.map((m) => (
+              <C.Item key={m.action} onSelect={() => actions.action(m.action, id)} className={cn('flex cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised', m.danger && 'text-destructive')}>
+                {t(m.labelKey)}
+              </C.Item>
+            ))}
+          </C.Content>
+        </C.Portal>
+      </C.Root>
+      <div className="grid w-9 place-items-center">
+        {transition !== null ? <Chip name={transition} selected={transitionSelected} onClick={() => actions.transition(id)} label={t('editor.storyboard.transition')} stop={`chip:${id}`} tabIndex={chipStop} onFocusStop={actions.focusStop} /> : null}
+      </div>
+    </Reorder.Item>
+  );
+});
+
 /** The film as cards: drag to reorder, click to select (Ctrl or Shift for several), the chips between cards change the transition. */
-export function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing }: Props): React.JSX.Element {
+export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing }: Props): React.JSX.Element {
   const { t } = useT();
   const clips = film.tracks.visual;
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
@@ -246,18 +323,18 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
     el.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
   }, [currentId, leading]);
 
-  const byId = new Map(clips.map((c, i) => [c.id, { clip: c, index: i }]));
+  const byId = useMemo(() => new Map(clips.map((c, i) => [c.id, { clip: c, index: i }])), [clips]);
   const start = Math.min(range.start, order.length);
   const end = Math.min(Math.max(range.end, start), order.length);
   const windowIds = order.slice(start, end);
-  const selected = new Set(selection?.type === 'clips' ? selection.ids : []);
+  const selected = useMemo(() => new Set(selection?.type === 'clips' ? selection.ids : []), [selection]);
   // The cover borrows the picture of the first scene that has one (a map scene in front has none).
-  const firstThumb = clips.map((c) => thumbnails[c.id]).find((t): t is string => !!t) ?? null;
+  const firstThumb = useMemo(() => clips.map((c) => thumbnails[c.id]).find((t): t is string => !!t) ?? null, [clips, thumbnails]);
 
   // One tab stop for the whole row: the arrow keys move between cards and transitions.
   const [activeStop, setActiveStop] = useState<string | null>(null);
   const stopOf = (key: string): number => ((activeStop ?? (selection?.type === 'clips' && selection.ids[0] ? `card:${selection.ids[0]}` : currentId && currentId !== 'intro' ? `card:${currentId}` : hasIntro ? 'intro' : `card:${clips[0]?.id ?? ''}`)) === key ? 0 : -1);
-  const onFocusStop = (e: React.FocusEvent<HTMLElement>): void => setActiveStop(e.currentTarget.dataset.stop ?? null);
+  const onFocusStop = useCallback((e: React.FocusEvent<HTMLElement>): void => setActiveStop(e.currentTarget.dataset.stop ?? null), []);
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) {
       return;
@@ -290,9 +367,46 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
     }
     onSelect(ids.length ? { type: 'clips', ids } : null, ids.length === 1 ? { clipId: id } : null);
   };
+  const stableClick = useStable(click);
+  const menuOpened = useStable((id: string) => {
+    if (!selected.has(id)) {
+      anchor.current = id;
+      onSelect({ type: 'clips', ids: [id] }, { clipId: id });
+    }
+  });
+  const action = useStable((what: SceneAction, id: string) => onAction?.(what, id));
+  const transition = useStable((id: string) => onSelect({ type: 'transition', clipId: id }, null));
+  const dragEnd = useStable(() => {
+    window.setTimeout(() => {
+      dragged.current = false;
+    }, 60);
+    const next = orderRef.current;
+    const now = clips.map((c) => c.id);
+    if (next.join() !== now.join()) {
+      onReorder(next);
+    } else {
+      orderRef.current = now;
+      setOrder(now);
+    }
+  });
+  const actions = useMemo<CardActions>(
+    () => ({
+      click: stableClick,
+      menuOpened,
+      action,
+      transition,
+      dragStart: () => {
+        dragged.current = true;
+      },
+      dragEnd,
+      focusStop: onFocusStop,
+    }),
+    [stableClick, menuOpened, action, transition, dragEnd, onFocusStop],
+  );
 
   return (
-    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label={t('editor.storyboard.scenes')} role="list" onKeyDown={onKeyDown}>
+    // `layoutScroll`: the cards did not move when the strip did. Without it they slid by as much as it had scrolled (closing the side panel scrolls it), and a drag started then took nothing.
+    <animated.div ref={scroller} layoutScroll onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label={t('editor.storyboard.scenes')} role="list" onKeyDown={onKeyDown}>
       {hasIntro ? (
         <div className="flex shrink-0 items-center" role="listitem">
           <button
@@ -337,77 +451,24 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
             return null;
           }
           const { clip, index } = entry;
-          const isLast = index === clips.length - 1;
           return (
-            <Reorder.Item
+            <SceneCard
               key={id}
-              as="div"
-              value={id}
-              role="listitem"
-              className="flex shrink-0 items-center"
-              whileDrag={{ scale: 1.06, zIndex: 20, boxShadow: '0 18px 30px -12px rgba(0,0,0,0.6)' }}
-              transition={{ type: 'spring', stiffness: 520, damping: 40, mass: 0.8 }}
-              onDragStart={() => {
-                dragged.current = true;
-              }}
-              onDragEnd={() => {
-                window.setTimeout(() => {
-                  dragged.current = false;
-                }, 60);
-                const next = orderRef.current;
-                const now = clips.map((c) => c.id);
-                if (next.join() !== now.join()) {
-                  onReorder(next);
-                } else {
-                  orderRef.current = now;
-                  setOrder(now);
-                }
-              }}
-            >
-              <C.Root
-                onOpenChange={(open) => {
-                  if (open && !selected.has(id)) {
-                    anchor.current = id;
-                    onSelect({ type: 'clips', ids: [id] }, { clipId: id });
-                  }
-                }}
-              >
-                <C.Trigger asChild>
-                  <div className="contents">
-                    <Thumb
-                      clip={clip}
-                      index={index}
-                      seconds={visible[index] ?? clip.duration}
-                      thumbnail={thumbnails[id] ?? null}
-                      secondThumbnail={clip.pair ? (thumbnails[companionId(id)] ?? null) : null}
-                      current={currentId === id}
-                      selected={selected.has(id)}
-                      onClick={(e) => click(id, e)}
-                      tabIndex={stopOf(`card:${id}`)}
-                      onFocusStop={onFocusStop}
-                      absent={!!missing?.has(clip.source)}
-                      motion={motionModeOf(film, clip)}
-                    />
-                  </div>
-                </C.Trigger>
-                <C.Portal>
-                  <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
-                    {MENU.map((m) => (
-                      <C.Item
-                        key={m.action}
-                        onSelect={() => onAction?.(m.action, id)}
-                        className={cn('flex cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised', m.danger && 'text-destructive')}
-                      >
-                        {t(m.labelKey)}
-                      </C.Item>
-                    ))}
-                  </C.Content>
-                </C.Portal>
-              </C.Root>
-              <div className="grid w-9 place-items-center">
-                {!isLast && clip.transition ? <Chip name={clip.transition.name} selected={selection?.type === 'transition' && selection.clipId === id} onClick={() => onSelect({ type: 'transition', clipId: id }, null)} label={t('editor.storyboard.transition')} stop={`chip:${id}`} tabIndex={stopOf(`chip:${id}`)} onFocusStop={onFocusStop} /> : null}
-              </div>
-            </Reorder.Item>
+              clip={clip}
+              index={index}
+              seconds={visible[index] ?? clip.duration}
+              thumbnail={thumbnails[id] ?? null}
+              secondThumbnail={clip.pair ? (thumbnails[companionId(id)] ?? null) : null}
+              current={currentId === id}
+              selected={selected.has(id)}
+              absent={!!missing?.has(clip.source)}
+              motion={motionModeOf(film, clip)}
+              transition={index < clips.length - 1 && clip.transition ? clip.transition.name : null}
+              transitionSelected={selection?.type === 'transition' && selection.clipId === id}
+              cardStop={stopOf(`card:${id}`)}
+              chipStop={stopOf(`chip:${id}`)}
+              actions={actions}
+            />
           );
         })}
       </Reorder.Group>
@@ -428,6 +489,6 @@ export function Storyboard({ film, visible, thumbnails, currentId, selection, on
           </span>
         </button>
       </Tip>
-    </div>
+    </animated.div>
   );
-}
+});

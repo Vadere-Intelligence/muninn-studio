@@ -1,106 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '../src/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '../src/lib/detailPreview';
+import type { PlanClip, RenderPlan } from 'muninn-renderer';
 import { DETAIL_MAX_WIDTH } from '../src/lib/photoEditor';
 import { oneToOneScale, sharpestScale, zoomPercent } from '../src/lib/zoomPan';
-
-// A stand-in for the WebGL side of the preview, as `Player` uses it: the canvas gives the same context every time it is asked, `dispose()` lets
-// go of it for good (WEBGL_lose_context), and a renderer built on a context that was let go of cannot compile its shaders.
-class FakeContext {
-  lost = false;
-}
-
-class FakeCanvas {
-  readonly context = new FakeContext();
-  getContext(): FakeContext {
-    return this.context;
-  }
-}
-
-class FakePlayer {
-  private readonly context: FakeContext;
-  constructor(canvas: FakeCanvas, readonly plan: object) {
-    this.context = canvas.getContext();
-    if (this.context.lost) {
-      throw new Error('Shader compile error');
-    }
-  }
-  dispose(): void {
-    this.context.lost = true;
-  }
-}
-
-interface Shown {
-  version: number;
-  glEpoch: number;
-  plan: object;
-  shown: object;
-}
-
-/**
- * The editor's preview as React runs it: the canvas is new when its key changes; then the effect's cleanup disposes the old player and the effect
- * builds a new one on the canvas in place. Returns the errors the players gave (an error is the «vista previa perdida» panel).
- */
-function run(steps: Shown[], key: (s: Shown) => string): string[] {
-  const errors: string[] = [];
-  let canvas: FakeCanvas | null = null;
-  let canvasKey: string | null = null;
-  let player: FakePlayer | null = null;
-  let last: Shown | null = null;
-  for (const step of steps) {
-    const k = key(step);
-    if (k !== canvasKey) {
-      canvas = new FakeCanvas();
-      canvasKey = k;
-    }
-    if (!last || last.plan !== step.plan || last.shown !== step.shown || last.version !== step.version || last.glEpoch !== step.glEpoch) {
-      player?.dispose();
-      player = null;
-      try {
-        player = new FakePlayer(canvas!, step.shown);
-      } catch (e) {
-        errors.push((e as Error).message);
-      }
-    }
-    last = step;
-  }
-  return errors;
-}
-
-describe('the big photo editor gets a canvas for each picture it draws (R2-1)', () => {
-  const film = { name: 'preview of the film' };
-  const detail = { name: 'detail at 2048' };
-  const zoomed = { name: 'detail at 4096' };
-  const edited = { name: 'preview after an edit' };
-  const editedDetail = { name: 'detail after the edit' };
-  // open the editor, its detail arrives, zoom in, close; open again, edit inside it (a new preview, then its detail), close
-  const cycle: Shown[] = [
-    { version: 1, glEpoch: 0, plan: film, shown: film },
-    { version: 1, glEpoch: 0, plan: film, shown: detail },
-    { version: 1, glEpoch: 0, plan: film, shown: zoomed },
-    { version: 1, glEpoch: 0, plan: film, shown: film },
-    { version: 1, glEpoch: 0, plan: film, shown: detail },
-    { version: 2, glEpoch: 0, plan: edited, shown: edited },
-    { version: 2, glEpoch: 0, plan: edited, shown: editedDetail },
-    { version: 2, glEpoch: 0, plan: edited, shown: edited },
-  ];
-
-  it('the key of the canvas before the fix kept the canvas whose context the last player let go of', () => {
-    // what R2-1 describes: every change of picture without a new version is a player on a dead context
-    expect(run(cycle, (s) => `${s.version}-${s.glEpoch}`)).toHaveLength(6);
-  });
-
-  it('now every player is built on a canvas of its own, opening, zooming, closing and editing', () => {
-    const keys = new PlanKeys();
-    expect(run(cycle, (s) => previewCanvasKey(s.version, s.glEpoch, keys, s.plan, s.shown))).toEqual([]);
-  });
-
-  it('the same plan keeps its key, another plan gets another', () => {
-    const keys = new PlanKeys();
-    expect(previewCanvasKey(1, 0, keys, film, film)).toBe(previewCanvasKey(1, 0, keys, film, film));
-    expect(previewCanvasKey(1, 0, keys, film, detail)).not.toBe(previewCanvasKey(1, 0, keys, film, film));
-    expect(previewCanvasKey(1, 1, keys, film, film)).not.toBe(previewCanvasKey(1, 0, keys, film, film));
-  });
-});
 
 describe('the detail is drawn only with the preview it was made from (R2-2)', () => {
   const made = (version: number, clipId = 'c1'): DetailPicture<string> => ({ clipId, width: 2048, version, plan: `detail v${version}` });
@@ -127,6 +29,26 @@ describe('the detail is drawn only with the preview it was made from (R2-2)', ()
     expect(detailRequestKey(null, true, 2048, 3)).toBeNull();
     expect(detailRequestKey('c1', false, 2048, 3)).toBeNull();
     expect(detailRequestKey('c1', true, 0, 3)).toBeNull();
+  });
+});
+
+describe('an edit of the look alone keeps the detail on screen', () => {
+  const clip = (asset: string, look: object | null, more: object = {}): PlanClip => ({ id: 'c1', kind: 'photo', asset, assetWidth: 10, assetHeight: 10, startFrame: 50, frames: 100, fit: 'cover', kenBurns: null, look, ...more }) as PlanClip;
+  const planOf = (width: number, c: PlanClip, more: object = {}): RenderPlan => ({ width, height: width / 2, clips: [c], luts: null, ...more }) as unknown as RenderPlan;
+  const detail = (film: RenderPlan): DetailPicture<RenderPlan> => ({ clipId: 'c1', width: 2048, version: 1, film, plan: planOf(2048, { ...clip('big.jpg', { contrast: 0 }), startFrame: 0 }) });
+
+  it('the big picture with the new look, the film look and its colour tables', () => {
+    const next = withNewLook(detail(planOf(960, clip('small.jpg', { contrast: 0 }))), 'c1', planOf(960, { ...clip('small.jpg', { contrast: 0.5 }), startFrame: 80 }, { look: { warmth: 1 }, luts: { a: 1 } }));
+    expect(next).toMatchObject({ width: 2048, look: { warmth: 1 }, luts: { a: 1 }, clips: [{ asset: 'big.jpg', startFrame: 0, look: { contrast: 0.5 } }] });
+  });
+
+  it('not when the picture, the camera or the length changed, nor for another photo', () => {
+    const before = detail(planOf(960, clip('small.jpg', null)));
+    expect(withNewLook(before, 'c1', planOf(960, clip('restored.jpg', null)))).toBeNull();
+    expect(withNewLook(before, 'c1', planOf(960, clip('small.jpg', null, { kenBurns: { from: 1 } })))).toBeNull();
+    expect(withNewLook(before, 'c1', planOf(960, clip('small.jpg', null, { frames: 120 })))).toBeNull();
+    expect(withNewLook(before, 'c2', planOf(960, clip('small.jpg', null)))).toBeNull();
+    expect(withNewLook(null, 'c1', planOf(960, clip('small.jpg', null)))).toBeNull();
   });
 });
 

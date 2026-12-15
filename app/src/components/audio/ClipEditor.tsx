@@ -1,4 +1,4 @@
-import { ArrowLeft, Loader2, Mic, Trash2, Wand2 } from 'lucide-react';
+import { ArrowLeft, Mic, Trash2, Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -9,12 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { allClips, removeClip, updateClip } from '@/lib/audio';
 import { toastError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
-import { rpc } from '@/lib/rpc';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
+import { callWorking } from '@/lib/workingCall';
 import type { AudioClip } from '@/lib/types';
 import { useVoices } from '@/components/audio/useVoices';
 
@@ -46,10 +48,12 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
     }
     setBusy(true);
     try {
-      const r = await rpc<{ file: string; duration: number; voice: string }>('tts.speak', { text, voice: clip.voice ?? undefined }).promise;
+      const r = await callWorking(tr('audio.voice.creating'), () => rpc<{ file: string; duration: number; voice: string }>('tts.speak', { text, voice: clip.voice ?? undefined }), { cancel: true });
       set({ file: r.file, duration: r.duration, text, voice: r.voice, in: 0 });
     } catch (e) {
-      toastError(tr('audio.clip.speakFailed'), e);
+      if (!isCancelled(e)) {
+        toastError(tr('audio.clip.speakFailed'), e);
+      }
     } finally {
       setBusy(false);
     }
@@ -138,7 +142,7 @@ export function ClipEditor({ session, clipId, onBack, onRerecord }: { session: S
           <div className="flex items-center gap-2">
             <Select<string> label={tr('audio.clip.voice')} className="min-w-0 flex-1" value={clip.voice ?? voices[0]?.id ?? 'none'} onChange={(v) => set({ voice: v })} options={voices.map((v) => ({ value: v.id, label: `${v.name} (${v.gender})` }))} />
             <Button variant="secondary" disabled={busy || !text.trim() || text === clip.text} onClick={() => void speakAgain()}>
-              {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {tr('audio.clip.sayAgain')}
+              {busy ? <Spinner /> : <Wand2 />} {tr('audio.clip.sayAgain')}
             </Button>
           </div>
         </Field>

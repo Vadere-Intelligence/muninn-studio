@@ -217,7 +217,6 @@
   "editor.toast.added_one": "Added to the film",
   "editor.toast.added_other": "{count} added to the film",
   "editor.toast.addFailed": "Couldn’t add",
-  "editor.toast.addingProgress": "Adding to the film… {done} of {total}",
   "editor.toast.addedSkipped_one": "{count} file couldn’t be used: it’s in «Your photos and videos».",
   "editor.toast.addedSkipped_other": "{count} files couldn’t be used: they’re in «Your photos and videos».",
   "editor.toast.addCancelled": "Nothing was added",
@@ -348,5 +347,6 @@
   "editor.projectFile.keptInside_other": "{count} photos or videos are only inside this file: every save writes them again. Free some space and open the film again to take them out.",
   "editor.projectFile.mediaNotInside": "The photos and videos are no longer inside this file: they are used from where they are. To take it complete, save a copy with the photos and videos.",
   "editor.toast.packageTitle": "About the file of this film",
-  "editor.toast.understood": "Got it"
+  "editor.toast.understood": "Got it",
+  "editor.toast.relinking": "Looking for the files…"
 }

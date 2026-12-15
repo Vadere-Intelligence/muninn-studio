@@ -144,7 +144,7 @@ public static class RenderPipeline
 
         // Every export adds normalised clips and photos to the cache: keep it within its bound (in the background, never failing the export).
         var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
-        _ = Task.Run(() => CacheJanitor.PruneDerived(cacheDir, CacheJanitor.MaxBytes(), CacheJanitor.Recent), CancellationToken.None);
+        _ = Task.Run(() => CacheJanitor.PruneDerived(cacheDir, null, CacheJanitor.Recent), CancellationToken.None);
         return results;
     }
 

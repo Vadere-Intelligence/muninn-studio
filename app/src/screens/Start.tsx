@@ -12,13 +12,16 @@ import { ThemePicker } from '@/components/ThemePicker';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { QueueButton } from '@/components/QueuePanel';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
-import { useJobs } from '@/lib/jobs';
+import { useJobsGlance } from '@/lib/jobs';
+import { useSlow } from '@/lib/slow';
+import { runWorking } from '@/lib/working';
 import { listFolder, runPool, spread, thumbnail, type FolderListing } from '@/lib/media';
 import { createFilm as stageMemory, themeFor, useMemories, type Memory } from '@/lib/memories';
 import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
@@ -52,9 +55,9 @@ interface Props {
 
 type DropTarget = 'folder' | 'songs' | null;
 
-function useMosaic(folder: string | null): { listing: FolderListing | null; thumbs: string[] } {
+function useMosaic(folder: string | null): { listing: FolderListing | null; thumbs: (string | null | undefined)[] } {
   const [listing, setListing] = useState<FolderListing | null>(null);
-  const [thumbs, setThumbs] = useState<string[]>([]);
+  const [thumbs, setThumbs] = useState<(string | null | undefined)[]>([]);
   useEffect(() => {
     setListing(null);
     setThumbs([]);
@@ -69,15 +72,17 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
         }
         setListing(l);
         const picks = spread([...l.photos, ...l.videos.slice(0, 2)], 9);
-        const out: string[] = [];
+        const out: (string | null | undefined)[] = [];
         await runPool(
           picks,
           3,
           async (p, i) => {
-            const thumb = await thumbnail(p, 480);
+            // null: a picture that cannot be made leaves its place empty, not waiting for ever
+            const thumb = await thumbnail(p, 480).catch(() => null);
             if (!cancelled) {
+              // each picture in its own place: one that arrives earlier never moves the others
               out[i] = thumb;
-              setThumbs(out.filter(Boolean));
+              setThumbs(Array.from(out));
             }
           },
           () => cancelled,
@@ -95,7 +100,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
-  const { setCleanOpen, queue } = useJobs();
+  const { setCleanOpen, total: queuedJobs } = useJobsGlance();
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS, theme: prefillTheme });
   const themes = useThemes();
   const memories = useMemories(0);
@@ -136,6 +141,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
   }, [songs, info]);
   const musicSeconds = songs.reduce((sum, s) => sum + (info[s]?.duration ?? 0), 0);
   // Until the person chooses, Muninn's own music is the first offer when it is installed.
+  const slowMusic = useSlow(library === null);
   const mode: MusicMode | null = musicMode ?? (library === null ? null : library.installed && library.items.length > 0 ? 'muninn' : 'mine');
 
   const addLibrarySongs = useCallback(async (items: LibrarySong[]): Promise<void> => {
@@ -316,7 +322,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
   const startFromMemory = async (m: Memory): Promise<void> => {
     setMemoryBusy(m.key);
     try {
-      const r = await stageMemory(m.key);
+      const r = await runWorking({ title: t('start.working.photos') }, () => stageMemory(m.key));
       setFolder(r.folder);
       // a theme this build does not know is left out: the picker keeps its default
       setSettings((s) => ({ ...s, theme: themes.length > 0 ? themeFor({ theme: r.theme }, themes) : r.theme }));
@@ -339,7 +345,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
     let songsToUse = chosenSongs;
     if (mode === 'muninn' && songs.length === 0 && hasLibrary) {
       try {
-        songsToUse = await autoSongs();
+        songsToUse = await runWorking({ title: t('start.working.music') }, autoSongs);
       } catch {
         songsToUse = [];
       }
@@ -388,7 +394,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
               <Sparkles /> {t('start.clean.button')}
             </Button>
           </Tip>
-          {queue.jobs.length > 0 ? <QueueButton /> : null}
+          {queuedJobs > 0 ? <QueueButton /> : null}
           <Tip label={t('start.import.tip')}>
             <Button variant="outline" onClick={onImport}>
               <Camera /> {t('start.import.button')}
@@ -495,7 +501,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
               }
             />
           ) : (
-            <section aria-label={t('start.music.label')} className="rounded-xl border border-border bg-surface p-4" />
+            <section aria-label={t('start.music.label')} aria-busy="true" className="space-y-3 rounded-xl border border-border bg-surface p-4">{slowMusic ? <><Skeleton className="h-10 w-full" /><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></> : null}</section>
           )}
         </div>
 
@@ -560,7 +566,7 @@ function folderCounts(photos: number, videos: number): string {
   return t('start.folder.counts', { photos: t('common.photos', { count: photos }), videos: t('common.videos', { count: videos }) });
 }
 
-function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: string[]; active: boolean; short: boolean; onChoose: () => void }): React.JSX.Element {
+function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { folder: string | null; listing: FolderListing | null; thumbs: (string | null | undefined)[]; active: boolean; short: boolean; onChoose: () => void }): React.JSX.Element {
   const { t } = useT();
   return (
     <section aria-label={t('start.folder.label')} className="relative">
@@ -596,8 +602,11 @@ function FolderScreen({ folder, listing, thumbs, active, short, onChoose }: { fo
                 const cls = i === 0 ? 'col-span-2 row-span-2' : '';
                 return src ? (
                   <img key={src} src={fileUrl(src)} alt="" className={cn('pop-in size-full rounded-lg object-cover', cls)} style={{ animationDelay: `${i * 50}ms` }} />
+                ) : src === undefined && (!listing || i < listing.photos.length + Math.min(2, listing.videos.length)) ? (
+                  <Skeleton key={i} className={cn('size-full', cls)} />
                 ) : (
-                  <div key={i} className={cn('breathe rounded-lg bg-raised', cls)} />
+                  // a folder with fewer pictures than places: nothing more is coming
+                  <div key={i} className={cn('rounded-lg bg-raised', cls)} />
                 );
               })}
             </div>

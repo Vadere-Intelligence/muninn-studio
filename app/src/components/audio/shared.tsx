@@ -35,6 +35,8 @@ export function Field({ label, value, children, className }: { label: string; va
 /** A slider that only commits when released, so dragging does not rebuild the mix at every step. */
 export function CommitSlider({ label, value, min, max, step, onCommit, format }: { label: string; value: number; min: number; max: number; step: number; onCommit: (v: number) => void; format: (v: number) => string }): React.JSX.Element {
   const [draft, setDraft] = React.useState<number | null>(null);
+  // with the keys the slider says «committed» before it says «changed»: that late change must not hold the thumb when the value changes (an undo)
+  const sent = React.useRef<number | null>(null);
   const shown = draft ?? value;
   return (
     <Field label={label} value={format(shown)}>
@@ -44,10 +46,16 @@ export function CommitSlider({ label, value, min, max, step, onCommit, format }:
         max={max}
         step={step}
         value={[Math.min(max, Math.max(min, shown))]}
-        onValueChange={([v]) => setDraft(v ?? null)}
+        onValueChange={([v]) => {
+          if (v !== sent.current) {
+            sent.current = null;
+            setDraft(v ?? null);
+          }
+        }}
         onValueCommit={([v]) => {
           setDraft(null);
           if (v !== undefined) {
+            sent.current = v;
             onCommit(v);
           }
         }}

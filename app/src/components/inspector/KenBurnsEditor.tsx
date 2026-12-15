@@ -3,6 +3,7 @@ import { GripVertical, Plus, ScanFace, Timer, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Select } from '@/components/ui/select';
 import { CAMERA_PRESETS, facesMove, HOLDS, insertAfter, pointName, pointsOf, presetOf, reorder, smooth, SPEEDS, speedIdOf, withPoints, type CameraPoint } from '@/lib/camera';
 import { useCameraEdit } from '@/lib/cameraEdit';
@@ -111,7 +112,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
       {clip.kind === 'photo' ? (
         <div className="space-y-1">
           <Button variant="outline" className="w-full" disabled={faces === 'busy'} onClick={() => void goToFaces()}>
-            <ScanFace /> {faces === 'busy' ? t('inspector.camera.searching') : t('inspector.camera.goToFaces')}
+            {faces === 'busy' ? <Spinner /> : <ScanFace />} {faces === 'busy' ? t('inspector.camera.searching') : t('inspector.camera.goToFaces')}
           </Button>
           {faces === 'none' ? <p className="text-xs text-muted-foreground">{t('inspector.camera.noFaces')}</p> : null}
         </div>

@@ -42,10 +42,12 @@ import { canEditPhoto } from '@/lib/photoEditor';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
 import { friendlyError } from '@/lib/errors';
+import { changeProject } from '@/lib/projectWork';
 import { coverFallbackTitle, friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
@@ -67,6 +69,7 @@ import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
 import { t, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
+import { usePreparedLooks } from '@/lib/preparedLooks';
 import { dataLabel } from '@/lib/dataLabels';
 import { ModelOffer } from '@/components/ModelOffer';
 
@@ -114,6 +117,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   const [picked, setPicked] = useState<{ id: string; mode: 'manual' } | null>(null);
   const [halfPick, setHalfPick] = useState<{ id: string; side: PairSide } | null>(null);
   const [tab, setTab] = useRememberedTab('clip', 'basic');
+  usePreparedLooks(ids.length === 1 && first && first.kind !== 'map' && first.kind !== 'collage' ? (preview.thumbnails[first.id] ?? null) : null);
   if (!first) {
     return null;
   }
@@ -230,7 +234,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
             }}
           />
         ) : (
-          <div className="h-14 animate-pulse rounded-lg bg-raised" />
+          <Skeleton className="h-14" />
         )}
         {info && info.duration > MIN_BEST_MOMENTS_SOURCE && !isFrozen(first) ? <BestMoments key={first.id} session={session} clip={first} film={film} sourceDuration={info.duration} /> : null}
       </Section>
@@ -608,8 +612,7 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
     setNone(null);
     try {
       const base = session.current();
-      const next = await applyPairs(base, enabled);
-      session.adopt(next, base);
+      const next = await changeProject(session, { title: enabled ? t('inspector.settings.pairsWorking') : t('common.applyingChange') }, () => applyPairs(base, enabled));
       const made = next.films[0]?.tracks.visual.filter((c) => c.pair).length ?? 0;
       if (enabled && made === 0) {
         // the time and the shape can be checked here; when they are right, the photos did not look like the same moment
@@ -633,7 +636,6 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
         </span>
         <Switch checked={on} disabled={!allowed || busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.pairsSwitch')} data-testid="pair-switch" />
       </label>
-      {busy ? <WorkingNote text={t('inspector.settings.pairsWorking')} /> : null}
       <p className="text-xs text-muted-foreground">{allowed ? (on ? t('inspector.settings.pairsHintOn', { count: pairs, minutes: PAIR_MAX_GAP_MINUTES }) : t('inspector.settings.pairsHint', { minutes: PAIR_MAX_GAP_MINUTES })) : t('inspector.settings.pairsOnlyWide')}</p>
       {on && pairs === 0 && none ? (
         <p className="rounded-lg bg-raised/60 p-2.5 text-xs" data-testid="pairs-none">
@@ -661,9 +663,7 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
     setBusy(true);
     setNone(false);
     try {
-      const base = session.current();
-      const next = await applyDepth3d(base, enabled);
-      session.adopt(next, base);
+      const next = await changeProject(session, { title: enabled ? t('inspector.settings.depth3dWorking') : t('common.applyingChange') }, (base) => applyDepth3d(base, enabled));
       const made = depth3dCount(next.films[0]).auto;
       if (enabled && made === 0 && hasDepth !== false) {
         setNone(true);
@@ -685,7 +685,6 @@ function Depth3dSetting({ session }: { session: Session }): React.JSX.Element {
         </span>
         <Switch checked={on} disabled={busy} onCheckedChange={(v) => void change(v)} aria-label={t('inspector.settings.depth3dSwitch')} data-testid="depth3d-auto-switch" />
       </label>
-      {busy ? <WorkingNote text={t('inspector.settings.depth3dWorking')} /> : null}
       <p className="text-xs text-muted-foreground">{on ? t('inspector.settings.depth3dHintOn', { count: count.auto }) : t('inspector.settings.depth3dHint')}</p>
       {on && none && count.auto === 0 ? (
         <p className="rounded-lg bg-raised/60 p-2.5 text-xs" data-testid="depth3d-none">

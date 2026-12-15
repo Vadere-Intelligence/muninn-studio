@@ -334,6 +334,30 @@ export function visibleRows(scrollTop: number, viewport: number, rowHeight: numb
   return { start: Math.max(0, first - overscan), end: Math.min(rows, last + overscan), rows };
 }
 
+/** Whether two row ranges mount the same cells: scrolling inside a row draws nothing again. */
+export function sameRows(a: RowRange, b: RowRange): boolean {
+  return a.start === b.start && a.end === b.end && a.rows === b.rows;
+}
+
+/** The new rows, with the old object of every photo that has not changed: only the cells that changed are drawn again when the library is asked again. */
+export function keepRows(old: LibRow[], fresh: LibRow[]): LibRow[] {
+  const before = new Map(old.map((r) => [r.id, r]));
+  let same = old.length === fresh.length;
+  const rows = fresh.map((row, i) => {
+    const was = before.get(row.id);
+    const kept = was && (Object.keys(row) as (keyof LibRow)[]).every((k) => row[k] === was[k]) && Object.keys(was).length === Object.keys(row).length ? was : row;
+    same &&= kept === old[i];
+    return kept;
+  });
+  return same ? old : rows;
+}
+
+/** The rows with the stars the person has just given, before the engine has written them. */
+export function withRating(rows: LibRow[], ids: readonly number[], rating: number): LibRow[] {
+  const picked = new Set(ids);
+  return rows.map((r) => (picked.has(r.id) && r.rating !== rating ? { ...r, rating } : r));
+}
+
 /** Scroll position that brings row `row` fully into view (null when it already is). */
 export function scrollToRow(row: number, scrollTop: number, viewport: number, rowHeight: number): number | null {
   const top = row * rowHeight;

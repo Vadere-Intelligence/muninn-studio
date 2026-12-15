@@ -217,7 +217,6 @@
   "editor.toast.added_one": "Añadida a la película",
   "editor.toast.added_other": "{count} añadidas a la película",
   "editor.toast.addFailed": "No se ha podido añadir",
-  "editor.toast.addingProgress": "Añadiendo a la película… {done} de {total}",
   "editor.toast.addedSkipped_one": "{count} archivo no se ha podido usar: está en «Tus fotos y vídeos».",
   "editor.toast.addedSkipped_other": "{count} archivos no se han podido usar: están en «Tus fotos y vídeos».",
   "editor.toast.addCancelled": "No se ha añadido nada",
@@ -348,5 +347,6 @@
   "editor.projectFile.keptInside_other": "{count} fotos o vídeos siguen solo dentro de este fichero: cada guardado los vuelve a escribir. Libera espacio y vuelve a abrir la película para sacarlos.",
   "editor.projectFile.mediaNotInside": "Las fotos y vídeos ya no van dentro de este fichero: se usan desde donde están. Para llevarlo completo, guarda una copia con las fotos y vídeos.",
   "editor.toast.packageTitle": "Sobre el fichero de esta película",
-  "editor.toast.understood": "Entendido"
+  "editor.toast.understood": "Entendido",
+  "editor.toast.relinking": "Buscando los archivos…"
 }

@@ -429,5 +429,6 @@
   "tools.backdrop.bloom": "Bright spots",
   "tools.backdrop.nothingFound": "No clear subject was found in this photo.",
   "tools.backdrop.failed": "Couldn’t blur the background. {message}",
-  "tools.backdrop.working": "Finding the subject"
+  "tools.backdrop.working": "Finding the subject",
+  "tools.clean.opening": "Opening the file…"
 }

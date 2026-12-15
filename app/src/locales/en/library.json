@@ -179,5 +179,8 @@
   "library.detail.motion": "Motion photo",
   "library.detail.motionValue": "Motion photo, with a short clip",
   "library.counts.motion_one": "{count} motion photo",
-  "library.counts.motion_other": "{count} motion photos"
+  "library.counts.motion_other": "{count} motion photos",
+  "library.working.addFolder": "Adding the folder…",
+  "library.working.saving": "Saving the changes…",
+  "library.loading": "Loading the library…"
 }

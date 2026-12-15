@@ -25,6 +25,7 @@
   "misc.missingBanner.many": "{count} files are missing. They may have been moved.",
   "misc.missingBanner.show": "Show which",
   "misc.missingBanner.relink": "Find files",
+  "misc.missingBanner.searching": "Looking for the files…",
   "misc.themePicker.label": "Film style",
   "misc.themePicker.autoHint": "Muninn chooses the pace and the titles",
   "misc.themeToggle.light": "Light theme",
@@ -54,5 +55,7 @@
   "misc.camera.speed.fast": "Fast",
   "misc.camera.point.start": "Start",
   "misc.camera.point.end": "End",
-  "misc.camera.point.n": "Point {number}"
+  "misc.camera.point.n": "Point {number}",
+  "misc.app.savingFilm": "Saving the film…",
+  "misc.working.cancelling": "Cancelling…"
 }

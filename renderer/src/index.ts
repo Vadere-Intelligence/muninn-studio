@@ -1,5 +1,5 @@
 // Public entry of the renderer for the desktop app's live preview (the headless exporter bundles host/ instead).
-export { FrameRenderer, layerFs, type MediaProvider } from './renderer.js';
+export { FrameRenderer, RendererDisposedError, warmUp, warmUpTransition, layerFs, type MediaProvider } from './renderer.js';
 export { shaderCompileError } from './shaderCheck.js';
 export { describeFrame, windowAt, ease, pairClip, pairRegions, PAIR_SUFFIX, type RenderPlan, type PlanClip, type PlanPair, type PlanDepth3d, type PlanTransition, type FrameState } from './plan.js';
 export { listTransitions } from './transitionLibrary.js';
