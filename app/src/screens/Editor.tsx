@@ -15,6 +15,7 @@ import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
 import { FullOverlay } from '@/components/FullOverlay';
 import { MissingBanner } from '@/components/MissingBanner';
+import { MissingDialog } from '@/components/MissingDialog';
 import { Inspector } from '@/components/Inspector';
 import { FitToMusic } from '@/components/FitToMusic';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
@@ -50,7 +51,7 @@ import { addOverlay, collageSources, overlays as overlayItems, overlayStartSecon
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
-import { friendlyError } from '@/lib/errors';
+import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
@@ -61,7 +62,7 @@ import { callWorking } from '@/lib/workingCall';
 import { useStable } from '@/lib/stable';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
-import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
+import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, RelinkDoubt, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
@@ -221,6 +222,9 @@ function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode
   );
 }
 
+const NO_PLACES: Record<string, string> = {};
+const NO_DOUBTS: Record<string, RelinkDoubt> = {};
+
 /** True while the window is narrower than the given width (CSS pixels). */
 function useNarrow(width: number): boolean {
   const query = `(max-width: ${width - 1}px)`;
@@ -307,6 +311,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const mutedRef = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [missing, setMissing] = useState<string[]>(() => loaded.missing ?? loaded.preview.missing ?? []);
+  const [mediaTotal, setMediaTotal] = useState(() => loaded.mediaTotal ?? 0);
+  // a film that opens without some of its files says so in a dialog (after the one about its file, if there is one); the bar stays for later
+  const [missingOpen, setMissingOpen] = useState(() => (loaded.missing ?? []).length > 0);
+  const [lastSearch, setLastSearch] = useState<{ found: number; doubts: Record<string, RelinkDoubt> } | null>(null);
   const [relinkBusy, setRelinkBusy] = useState(false);
   const [canRelink, setCanRelink] = useState(true);
   const [lanesOpen, setLanesOpen] = useState(false);
@@ -1280,7 +1288,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [duplicateScenes, copyScenes, pasteScenes, move, remove, targetScenes],
   );
 
-  /** Looks for the missing files in a folder the person picks. */
+  // an edit, an undo or a disk that came back can change which files are missing: the last preview knows
+  useEffect(() => {
+    const now = preview.missing;
+    if (version > 0 && now) {
+      setMissing((old) => (old.length === now.length && old.every((m, i) => m === now[i]) ? old : now));
+    }
+  }, [preview, version]);
+
+  /** Looks for the missing files in a folder the person picks; what is still missing shows in the dialog, to look in another one. */
   const relink = useCallback(async () => {
     const folder = await window.muninn.pickFolder();
     if (!folder) {
@@ -1288,13 +1304,26 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     setRelinkBusy(true);
     try {
-      const base = session.project;
-      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: base, folder }));
-      session.adopt(reply.project, base);
-      setMissing(reply.missing ?? []);
-      const found = reply.relinked ?? 0;
-      toast(found > 0 ? t('editor.toast.filesFound', { count: found }) : t('editor.toast.noneFound'));
+      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: session.current(), folder, path: session.path, includePlan: false }), { cancel: true });
+      const still = reply.missing ?? [];
+      const found = missing.length - still.length;
+      // also when none was found but some are back where they were (their disk was plugged in), or only the moving part of a live photo was
+      if (found > 0 || Object.keys(reply.found ?? {}).length > 0) {
+        session.relocate(reply.found ?? {});
+      }
+      setMissing(still);
+      setMediaTotal((old) => reply.mediaTotal ?? old);
+      setLastSearch({ found: Math.max(0, found), doubts: reply.doubts ?? {} });
+      if (still.length > 0) {
+        setMissingOpen(true);
+      } else {
+        setMissingOpen(false);
+        toast.success(t('editor.toast.allFound'));
+      }
     } catch (e) {
+      if (isCancelledError(e)) {
+        return;
+      }
       if (/method not found|-32601/i.test(`${(e as { code?: unknown }).code ?? ''} ${e instanceof Error ? e.message : ''}`)) {
         setCanRelink(false);
       }
@@ -1302,19 +1331,25 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     } finally {
       setRelinkBusy(false);
     }
-  }, [session]);
+  }, [session, missing]);
 
   // The project was put back from its last saved copy: say so once, calmly. When the file stops carrying the photos the person put in it, or some
   // are only inside it, the notice waits for «Entendido» (it is the one time this is told; «Fichero del proyecto» keeps a line of it: R3-5).
-  const [packageNotice, setPackageNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (loaded.notice && noticeMustStay(loaded.package)) {
-      setPackageNotice(loaded.notice);
-    } else if (loaded.notice || loaded.recoveredFrom) {
-      toast(loaded.notice || t('editor.toast.recovered'), { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
+  // One thing at a time: the dialog of the missing files comes after this one, and a notice that goes away by itself waits until that one is closed.
+  const [packageNotice, setPackageNotice] = useState<string | null>(() => (loaded.notice && noticeMustStay(loaded.package) ? loaded.notice : null));
+  const passingNotice = useRef(packageNotice === null && (loaded.notice || loaded.recoveredFrom) ? loaded.notice || t('editor.toast.recovered') : null);
+  const tellPassingNotice = useCallback(() => {
+    const text = passingNotice.current;
+    passingNotice.current = null;
+    if (text) {
+      toast(text, { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!missingOpen || missing.length === 0) {
+      tellPassingNotice();
+    }
+  }, [missingOpen, missing, tellPassingNotice]);
 
   const goHome = useCallback(() => {
     // lets go of the project file (the server keeps it locked while it is open)
@@ -2391,6 +2426,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             );
           }
         }}
+      />
+      <MissingDialog
+        open={missingOpen && missing.length > 0 && packageNotice === null}
+        missing={missing}
+        total={Math.max(mediaTotal, missing.length)}
+        lastPlaces={loaded.lastPlaces ?? NO_PLACES}
+        doubts={lastSearch?.doubts ?? NO_DOUBTS}
+        found={lastSearch?.found ?? null}
+        busy={relinkBusy}
+        canRelink={canRelink}
+        onRelink={() => void relink()}
+        onClose={() => setMissingOpen(false)}
       />
       <Dialog open={packageNotice !== null} onOpenChange={(open) => (open ? undefined : setPackageNotice(null))}>
         <DialogContent role="alertdialog" title={t('editor.toast.packageTitle')} description={packageNotice ?? ''} closable className="w-[min(520px,calc(100vw-48px))]" data-testid="package-notice">

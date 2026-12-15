@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
+import { relocateHistory } from './relocate';
 import { recordRetouches } from './retouchHistory';
 import { flushProject, isPackagePath, restoredHistory, savedHistory, type SaveRefs, writeProject } from './projectFile';
 import { errorCode } from './errors';
@@ -122,6 +123,11 @@ export interface Session {
    * it was busy are kept (the server's changes are merged on top of them) instead of being overwritten.
    */
   adopt: (project: Project, base?: Project) => void;
+  /**
+   * Files that were missing have been found (old path → new path): the whole history points at them, with no step to undo (undoing would lose
+   * them again), and the preview is made anew. Also with nothing to change, when the files are back where they were.
+   */
+  relocate: (found: Record<string, string>) => void;
   /** The newest project, including edits not rendered yet (use it as the base of a server call). */
   current: () => Project;
   /** An undo for a toast: it undoes only while nothing else has changed since, so an old toast never undoes something else. */
@@ -605,6 +611,29 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     [change],
   );
 
+  const relocate = useCallback(
+    whenOpen(closed, (found: Record<string, string>) => {
+      const before = historyRef.current;
+      const after = relocateHistory(before, found);
+      // the steps the server has not fitted yet still need it
+      const steps = (h: History<Project>): Project[] => [...h.past, h.present, ...h.future];
+      const moved = steps(after);
+      steps(before).forEach((p, i) => {
+        const step = unfitted.current.get(p);
+        if (step) {
+          unfitted.current.set(moved[i]!, step);
+        }
+      });
+      if (lastGood.current) {
+        lastGood.current = relocateHistory(lastGood.current, found);
+      }
+      setPresentHistory(after);
+      dirty.current = true;
+      settle();
+    }),
+    [settle, setPresentHistory],
+  );
+
   const current = useCallback(() => historyRef.current.present, []);
 
   const undoAction = useCallback(() => {
@@ -699,6 +728,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       saveNow,
       saveCopy,
       adopt,
+      relocate,
       current,
       undoAction,
       flush,
@@ -706,6 +736,6 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       stems,
       cancelStems,
     }),
-    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, current, undoAction, flush, refreshAudio, stems, cancelStems],
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, relocate, current, undoAction, flush, refreshAudio, stems, cancelStems],
   );
 }

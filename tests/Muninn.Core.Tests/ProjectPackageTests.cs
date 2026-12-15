@@ -784,6 +784,56 @@ public sealed class ProjectPackageTests : IDisposable
         Assert.All(ProjectStore.Paths(again.Project), p => Assert.True(File.Exists(p), p));
     }
 
+    /// <summary>Photos, videos and songs: where each one was stays in the file whatever is done with the file itself while they are gone (#46).</summary>
+    [Theory]
+    [InlineData("renamed")]
+    [InlineData("moved")]
+    [InlineData("copy")]
+    [InlineData("damaged")]
+    public void ThePlaceOfEveryFileIsRememberedWhileItIsMissing(string what)
+    {
+        var project = ProjectWithFiles();
+        var files = ProjectStore.Paths(project);
+        Assert.Contains(project.Films[0].Tracks.Audio.SelectMany(t => t.Songs).First().File, files);
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var prints = files.ToDictionary(f => f, ProjectPackage.Fingerprint);
+        Directory.Delete(Path.Combine(_dir, "fotos"), true);
+
+        var now = path;
+        if (what == "damaged")
+        {
+            // the second save keeps the first as a backup; then the file is cut short and the film opens from the backup
+            ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+            File.WriteAllBytes(path, File.ReadAllBytes(path)[..200]);
+        }
+        else if (what == "copy")
+        {
+            now = Path.Combine(_root, "copies", "Trip (copy).muninn");
+            ProjectPackage.Save(ProjectPackage.Open(path, _cache).Project, now, new PackageSaveOptions { CacheDir = _cache, CopyOf = path });
+        }
+        else
+        {
+            now = what == "moved" ? Path.Combine(_root, "elsewhere", "Trip.muninn") : Path.Combine(_dir, "Summer.muninn");
+            Directory.CreateDirectory(Path.GetDirectoryName(now)!);
+            File.Move(path, now);
+        }
+
+        // opened, changed and saved twice with nothing there
+        for (var i = 0; i < 2; i++)
+        {
+            var opened = ProjectPackage.Open(now, _cache);
+            Assert.Equal(what == "damaged" && i == 0, opened.RecoveredFrom is not null);
+            ProjectPackage.Save(opened.Project with { Name = "Edited " + i }, now, new PackageSaveOptions { CacheDir = _cache });
+        }
+
+        var last = ProjectPackage.Open(now, _cache).Project;
+        var remembered = ProjectPackage.Remembered(now);
+        var places = ProjectStore.Paths(last).Select(p => remembered[p]).ToList();
+        Assert.Equal(files.Order(StringComparer.Ordinal), places.Select(r => r.Path).Order(StringComparer.Ordinal));
+        Assert.All(places, r => Assert.Equal(prints[r.Path], r.Fingerprint));
+    }
+
     // ---- a package that was moved, saved while its files are missing (R3-2), results of videos that are missing (R3-3), saved elsewhere (R3-4) ----
 
     /// <summary>The package is copied alone to <c>docs/</c> and its photos are unplugged; it is opened from there and saved: nothing of them is lost.</summary>
