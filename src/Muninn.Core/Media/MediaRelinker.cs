@@ -211,8 +211,10 @@ public static class MediaRelinker
     /// <summary>How many trailing path segments two paths share (the file name counts as one).</summary>
     internal static int SharedTail(string a, string b)
     {
-        var x = a.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
-        var y = b.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+        // as an array: Split('/', '\\', options) takes the second one for a count
+        char[] separators = ['/', '\\'];
+        var x = a.Split(separators, StringSplitOptions.RemoveEmptyEntries);
+        var y = b.Split(separators, StringSplitOptions.RemoveEmptyEntries);
         var n = 0;
         while (n < x.Length && n < y.Length && string.Equals(x[^(n + 1)], y[^(n + 1)], StringComparison.OrdinalIgnoreCase))
         {
