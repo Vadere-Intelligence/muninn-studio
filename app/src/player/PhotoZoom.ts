@@ -18,6 +18,8 @@ const TILES_PER_FRAME = 2;
 export interface ZoomedPlayer {
   setPhotoView(view: PhotoView | null): void;
   setPhotoDetails(details: ReadonlyMap<string, LiveDetail>): void;
+  preparePhotoView(): void;
+  readonly photoPartBusy: boolean;
 }
 
 export interface ZoomScene {
@@ -98,6 +100,9 @@ export class PhotoZoom {
   setScene(scene: ZoomScene | null): void {
     this.scene = scene;
     this.live = false;
+    if (scene) {
+      this.player?.preparePhotoView();
+    }
     const clip = this.clip();
     const file = scene && clip ? scene.files[clip.id] : undefined;
     if (scene && (file?.path !== this.sharp?.tiles.path || (file?.edit ?? null) !== (this.sharp?.tiles.edit ?? null))) {
@@ -223,6 +228,9 @@ export class PhotoZoom {
   }
 
   private tell(): void {
+    if (this.scene) {
+      this.player?.preparePhotoView();
+    }
     this.player?.setPhotoView(this.scene ? this.view : null);
     this.player?.setPhotoDetails(this.details());
   }
@@ -321,7 +329,9 @@ export class PhotoZoom {
     this.queue.push(work);
     if (!this.raf) {
       const turn = (): void => {
-        this.queue.splice(0, TILES_PER_FRAME).forEach((w) => w());
+        if (!this.player || !this.player.photoPartBusy) {
+          this.queue.splice(0, TILES_PER_FRAME).forEach((w) => w());
+        }
         this.raf = this.queue.length > 0 ? requestAnimationFrame(turn) : 0;
       };
       this.raf = requestAnimationFrame(turn);

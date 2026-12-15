@@ -56,7 +56,7 @@ const queues: { now: Task[]; tiles: Task[]; later: Task[] } = { now: [], tiles: 
 let working = false;
 
 /** Resolves when the card has finished what it was given. */
-async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
+export async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!fence) {
     return;

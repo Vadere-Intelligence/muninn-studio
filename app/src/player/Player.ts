@@ -1,5 +1,6 @@
 import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
+import { cardIdle } from '@/lib/lookPreview';
 import { fileUrl } from '@/lib/rpc';
 import { frameAtTime } from './frames';
 
@@ -279,6 +280,7 @@ export class Player {
   private lost = false;
   private audioInSync = false;
   private photoView: PhotoView | null = null;
+  private partsAsked = false;
   private partsReady = false;
   /** The whole frame was drawn by this player: the copy kept behind a part of it shows the look of now. */
   private wholeShown = false;
@@ -414,19 +416,31 @@ export class Player {
   setPhotoView(view: PhotoView | null): void {
     this.photoView = view;
     this.forced = true;
-    if (view && !this.partsReady) {
-      // until its shader is compiled the whole frame goes on being drawn
-      const compiling = warmUpView(this.gl);
-      const ready = (): void => {
-        this.partsReady = true;
-        this.forced = true;
-      };
-      if (compiling) {
-        void compiling.then(ready);
-      } else {
-        ready();
-      }
+    if (view) {
+      this.preparePhotoView();
     }
+  }
+
+  /** Compiles what draws a part of a photo, once the frame on screen is drawn. Until it is ready the whole frame goes on being drawn. */
+  preparePhotoView(): void {
+    if (this.partsAsked) {
+      return;
+    }
+    this.partsAsked = true;
+    void (async () => {
+      await cardIdle(this.gl);
+      await warmUpView(this.gl);
+      this.partsReady = true;
+      this.forced = true;
+    })();
+  }
+
+  /**
+   * The card has work of a part of a photo that it has not finished (the first time, without a graphics card, it compiles for many seconds). What is
+   * uploaded meanwhile fills its queue, and a full queue stops the page.
+   */
+  get photoPartBusy(): boolean {
+    return !this.partsReady || this.rendering;
   }
 
   /** The pixels of the full photos that are on the graphics card, by clip id. */
@@ -646,6 +660,8 @@ export class Player {
           await renderer.renderView(state, this.media, whole, 1);
         }
         await renderer.renderView(state, this.media, part, 0);
+        // changing the size of the canvas and copying it stop the page until the card is done: only once it is
+        await cardIdle(this.gl);
         if (this.disposed || this.lost) {
           return;
         }
