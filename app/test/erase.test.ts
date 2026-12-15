@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BIG_MASK, buildOp, coverageWarning, DEFAULT_GROW, percentText, secondsText, suggestHigh } from '../src/components/inspector/EraseEditor';
 import { patchLook, tidyLook } from '../src/lib/look';
+import { erasePicture } from '../src/lib/eraseChain';
 
 describe('erase editor helpers', () => {
   it('warns only for a mask over 35 % of the photo', () => {
@@ -50,5 +51,17 @@ describe('erase editor helpers', () => {
     expect(percentText(0.347)).toBe('35\u00a0%');
     expect(percentText(2)).toBe('100\u00a0%');
     expect(percentText(-1)).toBe('0\u00a0%');
+  });
+});
+
+describe('«Borrar objetos» works only on a picture that is on screen (R2-10)', () => {
+  it('while the result of the photo’s removals loads there is no picture to click on', () => {
+    expect(erasePicture(null, { status: 'loading' }, 'photo.jpg')).toBeNull();
+    expect(erasePicture(null, { status: 'ready', after: 'after.jpg' }, 'photo.jpg')).toBe('after.jpg');
+    // it failed: the original, and the person is told why
+    expect(erasePicture(null, { status: 'failed' }, 'photo.jpg')).toBe('photo.jpg');
+    expect(erasePicture(null, { status: 'none' }, null)).toBeNull();
+    // a removal kept in the dialog is what the next one is chosen on
+    expect(erasePicture('chained.jpg', { status: 'loading' }, 'photo.jpg')).toBe('chained.jpg');
   });
 });

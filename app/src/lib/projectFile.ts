@@ -98,6 +98,11 @@ export function fullSaveDue(path: string | null, dirty: boolean, historyStale: b
   return isPackagePath(path) && !dirty && (historyStale || resultsLeftOut);
 }
 
+/** How far a copy «con las fotos y vídeos» has gone, 0..1, for `Progress` (which takes a fraction, not a percent: R2-5). */
+export function copyFraction(done: number, total: number): number {
+  return total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+}
+
 /** Name of a saved copy: «Viaje» gives «Viaje (copia)», in the language of the app. */
 export function copyName(name: string, suffix: string): string {
   return `${name.trim() || 'Muninn'} (${suffix})`;
