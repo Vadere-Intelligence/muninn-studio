@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readProjectFile } from '../lib/projectFile';
+import { WEBGL_RENDERER_SCRIPT } from '../../electron/graphics';
 import { journey, Muninn } from '../lib/app';
 import { cacheDir } from '../lib/env';
 
@@ -236,9 +237,9 @@ test.describe('robustness', () => {
   });
 
   test('the name of what draws is known: the page may ask for it under its Content Security Policy (R1-1)', async () => {
-    const graphics = await j.m().page.evaluate(() => window.muninn.graphics());
-    // without a name it could not tell the card from software
-    expect(graphics.accelerated).not.toBeNull();
+    // the very script of the main process: a worker that does not start answers '', and that looks like «software» on a computer without a card
+    const name = await j.m().app.evaluate(({ BrowserWindow }, script) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(script), WEBGL_RENDERER_SCRIPT);
+    expect(name).not.toBe('');
   });
 
   test('the preview comes back after the graphics card drops it (FE-04)', async ({}, info) => {
