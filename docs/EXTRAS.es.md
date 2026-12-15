@@ -1,6 +1,6 @@
 # Extras opcionales que se instalan a mano
 
-Muninn descarga con un botón sus modelos de IA y (en cuanto se publique el paquete `library-1`) la biblioteca de sonidos. Algunos extras todavía
+Muninn descarga con un botón sus modelos de IA y la biblioteca de sonidos. Algunos extras todavía
 no los puede descargar la app; esta página explica cómo instalarlos. Todo va a la **carpeta de herramientas** de Muninn, la misma que lee la app:
 
 | Sistema | Carpeta de herramientas |
@@ -56,7 +56,7 @@ bash tools/video-erase/setup.sh
 
 Más detalles, también para Windows y macOS, en [VIDEO_ERASE.md](VIDEO_ERASE.md).
 
-## Biblioteca de sonidos (mientras no funcione el botón)
+## Biblioteca de sonidos (a mano, si no puedes usar el botón)
 
 ```sh
 bash tools/setup-audio-library.sh

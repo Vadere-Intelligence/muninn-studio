@@ -3,8 +3,8 @@
 // `<tools>/library`. The zip is made by tools/pack-audio-library.sh from tools/setup-audio-library.sh (manifest.json, the files, and the
 // credits of the CC BY pieces: CREDITS.md and LICENSES.txt).
 //
-// ⚠️ A confirmar por Pedro: publicar `library-1`. Until the package is published its SHA-256 and size are unknown (null) and the app shows
-// the button disabled with a sentence that says so; tools/pack-audio-library.sh prints the two values to paste here.
+// tools/pack-audio-library.sh prints the SHA-256 and the size to paste here. A package that is not published yet has null in both, and the
+// app then shows the button disabled with a sentence that says so.
 import type { ModelPack } from './models';
 
 export interface LibraryPackage {
@@ -23,8 +23,8 @@ const RELEASE_URL = `https://github.com/Vadere-Intelligence/muninn-studio/releas
 export const LIBRARY_PACKAGE: LibraryPackage = {
   file: 'muninn-audio-library-1.zip',
   url: `${RELEASE_URL}/muninn-audio-library-1.zip`,
-  sha256: null,
-  size: null,
+  sha256: 'cda200530d0515ebfb4f71e73c05ea209e811b38032c30b0d5ad70b16e56159b',
+  size: 121_087_963,
 };
 
 /** The download id of the library (it is not a model pack: it never shows in the models list). */
