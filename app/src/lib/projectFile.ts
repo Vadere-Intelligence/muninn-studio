@@ -1,4 +1,5 @@
 import { startHistory, type History } from './edit';
+import type { TKey } from '@/locales';
 import type { Project } from './types';
 
 /** Extension of the project file: one zip with the project, its undo history and everything slow to make again (`ProjectPackage` in Muninn.Core). */
@@ -106,4 +107,122 @@ export function copyFraction(done: number, total: number): number {
 /** Name of a saved copy: «Viaje» gives «Viaje (copia)», in the language of the app. */
 export function copyName(name: string, suffix: string): string {
   return `${name.trim() || 'Muninn'} (${suffix})`;
+}
+
+interface Box<T> {
+  current: T;
+}
+
+/** What a save of the editor's session reads and updates (its refs). */
+export interface SaveRefs {
+  /** Where the film is saved; null until its first save. */
+  path: Box<string | null>;
+  /** The file the film was opened from or last written to: when `path` is another one («Guardar en otro sitio»), what is only inside it goes along. */
+  savedTo: Box<string | null>;
+  history: Box<History<Project>>;
+  historySentAt: Box<number | null>;
+  historyStale: Box<boolean>;
+  /** The last automatic save left objects removed from videos in the cache (R2-6). */
+  resultsLeftOut: Box<boolean>;
+  dirty: Box<boolean>;
+}
+
+/** How a save reaches the server and the window. */
+export interface SaveIo {
+  save(params: Record<string, unknown>): Promise<unknown>;
+  defaultPath(name: string): Promise<string>;
+  pathChosen(path: string): void;
+}
+
+/**
+ * One save of the session (the body of `persist`): to the film's file (a new film gets one), with the undo history when it is due, and as an
+ * automatic save unless `full` (closing, Ctrl+S): then the objects removed from videos go into the file too. Returns where it was written.
+ */
+export async function writeProject(io: SaveIo, refs: SaveRefs, project: Project, full: boolean, now: number, defaultName: string): Promise<string> {
+  let target = refs.path.current;
+  if (!target) {
+    target = await io.defaultPath(project.name || defaultName);
+    refs.path.current = target;
+    io.pathChosen(target);
+  }
+  // A `.muninn` keeps the undo history too: on closing, and with an automatic save once a minute (the whole zip is written each time).
+  const sendHistory = historyDue(target, refs.historySentAt.current, now, full) && (full || refs.historyStale.current || refs.historySentAt.current === null);
+  const history = sendHistory ? refs.history.current : null;
+  const params: Record<string, unknown> = { path: target, project, autosave: !full };
+  if (history) {
+    params.history = savedHistory(history);
+  }
+  // saved somewhere else than before: the server takes from the old file what is only inside it (R3-4)
+  const from = refs.savedTo.current;
+  if (from && from !== target) {
+    params.source = from;
+  }
+  const reply = (await io.save(params)) as { resultsLeftOut?: boolean } | null;
+  refs.savedTo.current = target;
+  refs.resultsLeftOut.current = reply?.resultsLeftOut === true;
+  if (project === refs.history.current.present) {
+    refs.dirty.current = false;
+  }
+  if (history) {
+    refs.historySentAt.current = now;
+    if (history === refs.history.current) {
+      refs.historyStale.current = false;
+    }
+  }
+  return target;
+}
+
+/**
+ * Before the window closes (or the editor is left): the whole `.muninn` is written when the history or the objects removed from videos are not in it
+ * yet, then the present until it is on disk. False when a save failed.
+ */
+export async function flushProject(refs: SaveRefs, saveFull: () => Promise<void>, failed: (e: unknown) => void): Promise<boolean> {
+  if (fullSaveDue(refs.path.current, refs.dirty.current, refs.historyStale.current, refs.resultsLeftOut.current)) {
+    try {
+      await saveFull();
+    } catch (e) {
+      failed(e);
+      return false;
+    }
+  }
+  // The present can change while it is written (the server's fitted copy of the same edit replaces it): then the newer one is written too.
+  for (let attempt = 0; attempt < 3 && refs.dirty.current; attempt++) {
+    try {
+      await saveFull();
+    } catch (e) {
+      failed(e);
+      return false;
+    }
+  }
+  return !refs.dirty.current;
+}
+
+/** What `project.open` says about a `.muninn` for as long as the film is open (R3-5). */
+export interface PackageState {
+  /** Photos and videos that could not be taken out of the file (no room, a read-only folder): they show as missing and stay inside it. */
+  keptInside: number;
+  /** The file had the photos and videos inside (a copy for another computer): it is saved without them from now on. */
+  includedMedia: boolean;
+  /** Where the photos and videos were taken out to. */
+  mediaFolders: string[];
+}
+
+/**
+ * Whether the notice after opening must wait for «Entendido» instead of going away by itself: the file stops carrying the photos the person asked to
+ * have inside, or some of them are only inside it (R3-5).
+ */
+export function noticeMustStay(state: PackageState | null | undefined): boolean {
+  return !!state && (state.keptInside > 0 || state.includedMedia);
+}
+
+/** Keys (and count) of the lines «Fichero del proyecto» shows about the photos and videos of the file. */
+export function packageLines(state: PackageState | null | undefined): Array<{ key: TKey; count?: number }> {
+  const lines: Array<{ key: TKey; count?: number }> = [];
+  if (state?.keptInside) {
+    lines.push({ key: 'editor.projectFile.keptInside', count: state.keptInside });
+  }
+  if (state?.includedMedia) {
+    lines.push({ key: 'editor.projectFile.mediaNotInside' });
+  }
+  return lines;
 }

@@ -366,6 +366,8 @@ public sealed partial class AppMethods
             history = package?.HistoryJson is { } h ? ParseHistory(h) : null,
             relocated = package?.Relocated.Count ?? 0,
             mediaFolder = package?.MediaFolder,
+            // what the person must know about this file for as long as the film is open: shown in a dialog and in «Fichero del proyecto» (R3-5)
+            package = package is null ? null : new { keptInside = package.KeptInside, includedMedia = package.IncludedMedia, mediaFolders = package.MediaFolders },
         };
         AcquireProjectLock(p.Path);
         return Task.FromResult<object?>(reply);
@@ -391,7 +393,11 @@ public sealed partial class AppMethods
             lines.Add(Loc.T("server.project.recovered"));
         }
 
-        if (package?.MediaFolder is { } folder)
+        if (package is { MediaFolders: [var first, var second, ..] })
+        {
+            lines.Add(Loc.T("server.package.unpackedTwo", ("folder", first), ("other", second)));
+        }
+        else if (package?.MediaFolder is { } folder)
         {
             lines.Add(Loc.T("server.package.unpacked", ("folder", folder)));
         }
@@ -458,6 +464,8 @@ public sealed partial class AppMethods
                 IncludeMedia = p.IncludeMedia,
                 IncludeResults = !p.Autosave || p.Copy,
                 CopyOf = p.Copy ? p.Source : null,
+                // «Guardar en otro sitio»: what is only inside the file it was saved to until now (photos that did not fit) goes into the new one (R3-4)
+                From = p.Copy ? null : p.Source,
                 CacheDir = _cacheDir,
                 Cancellation = ctx.Cancellation,
                 Progress = (done, total) =>

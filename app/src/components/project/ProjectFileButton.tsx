@@ -11,7 +11,7 @@ import { formatBytes } from '@/lib/library';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { useT } from '@/lib/i18n';
-import { copyFraction, copyName, isPackagePath } from '@/lib/projectFile';
+import { copyFraction, copyName, isPackagePath, type PackageState, packageLines } from '@/lib/projectFile';
 import { saveErrorText } from '@/lib/session';
 
 interface Props {
@@ -22,13 +22,15 @@ interface Props {
   project: Project;
   /** Saves a copy as a `.muninn` (see `Session.saveCopy`); the handle stops it. */
   saveCopy: (target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void) => CallHandle<unknown>;
+  /** What opening the `.muninn` said about its photos and videos: kept in a line here for as long as the film is open (R3-5). */
+  packageState?: PackageState | null;
 }
 
 /**
  * Where the film is saved and «Guardar una copia…»: a `.muninn` with the undo history, and with the photos and videos inside when they are asked
  * for (to take it to another computer). The editor goes on with its own file.
  */
-export function ProjectFileButton({ path, name, project, saveCopy }: Props): React.JSX.Element {
+export function ProjectFileButton({ path, name, project, saveCopy, packageState }: Props): React.JSX.Element {
   const { t } = useT();
   const [includeMedia, setIncludeMedia] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -92,6 +94,11 @@ export function ProjectFileButton({ path, name, project, saveCopy }: Props): Rea
         {path ? (
           <>
             <p className="text-xs text-muted-foreground">{isPackagePath(path) ? t('editor.projectFile.package') : t('editor.projectFile.legacy')}</p>
+            {packageLines(packageState).map((line) => (
+              <p key={line.key} role="status" className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive" data-testid="project-file-status">
+                {t(line.key, line.count === undefined ? undefined : { count: line.count })}
+              </p>
+            ))}
             <div className="flex items-start gap-2">
               <code className="min-w-0 flex-1 select-text break-all rounded bg-raised px-2 py-1 text-xs">{path}</code>
               <Tip label={t('editor.projectFile.show')}>

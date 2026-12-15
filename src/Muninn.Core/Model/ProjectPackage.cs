@@ -17,7 +17,11 @@ namespace Muninn.Core.Model;
 public sealed record PackageFile(string Path, string? Relative, long Size, DateTime Modified, string Fingerprint, string? Entry);
 
 /// <summary>A result that is slow to make again (an object removed from a video), kept in the package with the clip it belongs to.</summary>
-public sealed record PackageResult(string Kind, string ClipId, string Entry);
+/// <param name="Ops">
+/// Hash of the removals it was made for (<see cref="VideoEraseResult.OpsKey"/>): a result kept while its video was not on disk is only given back
+/// to a clip whose removals are still the same. Null in packages saved before it was written.
+/// </param>
+public sealed record PackageResult(string Kind, string ClipId, string Entry, string? Ops = null);
 
 /// <summary><c>manifest.json</c> of a <c>.muninn</c> package.</summary>
 public sealed record PackageManifest
@@ -60,6 +64,13 @@ public sealed record PackageSaveOptions
     /// <summary>The project file this one is a copy of: its cover design goes into the copy («Guardar una copia»).</summary>
     public string? CopyOf { get; init; }
 
+    /// <summary>
+    /// The project file the film was opened from (or last saved to), when it is now saved somewhere else («Guardar en otro sitio»). What is not on disk
+    /// (photos that stayed inside it, results of videos on an unplugged disk) and the cover are taken from it, as a save takes them from the file it
+    /// replaces. <see cref="CopyOf"/> is taken the same way.
+    /// </summary>
+    public string? From { get; init; }
+
     /// <summary>Told how many bytes of photos and videos have been copied, of how many (a copy with the media can be many GB).</summary>
     public Action<long, long>? Progress { get; init; }
 
@@ -85,6 +96,9 @@ public sealed record LoadedPackage(Project Project, string? HistoryJson, string?
 
     /// <summary>Photos and videos packed in it that could not be unpacked (no room, nowhere to write): they show as missing and stay in the package.</summary>
     public int KeptInside { get; init; }
+
+    /// <summary>Every folder photos and videos were unpacked to (next to the package and, once that one is full, the folder of films), in that order.</summary>
+    public IReadOnlyList<string> MediaFolders { get; init; } = [];
 }
 
 /// <summary>
@@ -113,6 +127,9 @@ public static class ProjectPackage
     private const string AssetsFolder = "assets/";
     private const string MediaFolderEntry = "media/";
     private const string ResultsFolder = "results/";
+
+    /// <summary>Room a save leaves free on top of the photos it carries over from the package it replaces.</summary>
+    private const long SaveMargin = 64L << 20;
     private const string VideoEraseKind = "video-erase";
 
     /// <summary>Folder of the cache where the assets of opened packages are unpacked.</summary>
@@ -238,8 +255,11 @@ public static class ProjectPackage
         var cacheDir = Path.GetFullPath(options.CacheDir ?? Platforms.PlatformPaths.CacheRoot());
         var cacheRoot = cacheDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
-        var previous = ReadPreviousManifest(full);
-        var history = options.HistoryJson ?? ReadEntryText(full, HistoryEntry);
+        // the package the film's files were last written to: the one replaced, or the one a copy (or a save in another place) is made from (R3-4)
+        var sourcePackage = (options.From ?? options.CopyOf) is { } other ? Path.GetFullPath(other) : full;
+        var sourceDir = Path.GetDirectoryName(sourcePackage)!;
+        var previous = ReadPreviousManifest(sourcePackage);
+        var history = options.HistoryJson ?? ReadEntryText(sourcePackage, HistoryEntry);
         var paths = new List<string>(ProjectStore.Paths(project));
         if (history is not null)
         {
@@ -247,6 +267,45 @@ public static class ProjectPackage
         }
 
         var dirRoot = dir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var distinct = paths.Distinct(StringComparer.Ordinal).ToList();
+        var known = previous?.Files.GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        // A file the project still cites but that is not on disk now (an unplugged disk, photos that did not fit when a copy was unpacked): its record
+        // is kept, so it is found again by its fingerprint, and so is its copy inside the package, which may be the only one left. It is looked for by
+        // the path it had and by its path next to the package (R3-2): a package that was moved cites its files from its new folder, and the history
+        // that would still name the old place may have no step from before.
+        var carried = new List<PackageFile>();
+        if (previous is not null)
+        {
+            var byRelative = new Dictionary<string, PackageFile>(StringComparer.Ordinal);
+            foreach (var file in previous.Files)
+            {
+                if (file.Relative is { Length: > 2 } relative && RelativeTarget(sourceDir, relative) is { } there)
+                {
+                    byRelative.TryAdd(there, file);
+                }
+            }
+
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var gone in distinct.Where(f => !File.Exists(f)))
+            {
+                if ((known!.TryGetValue(gone, out var record) || byRelative.TryGetValue(gone, out record)) && taken.Add(record.Path))
+                {
+                    carried.Add(record);
+                }
+            }
+        }
+
+        var previousResults = previous?.Results.Where(r => r.Kind == VideoEraseKind && r.Ops is not null).GroupBy(r => r.ClipId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
+            ?? new Dictionary<string, PackageResult>(StringComparer.Ordinal);
+
+        // what is carried over is written again whole: a disk without room for it is said at once, not after writing GB (R3-4)
+        var carriedBytes = carried.Where(c => c.Entry is not null).Sum(c => c.Size);
+        if (carriedBytes > 0 && Processing.DiskSpace.Probe(dir) is { } drive && drive.Free < carriedBytes + SaveMargin)
+        {
+            throw new Processing.NotEnoughSpaceException(drive.Volume, carriedBytes + SaveMargin, drive.Free);
+        }
+
         var temp = Path.Combine(dir, $".{Path.GetFileName(full)}.{Environment.ProcessId}.{Environment.CurrentManagedThreadId}.tmp");
         try
         {
@@ -256,8 +315,6 @@ public static class ProjectPackage
                 {
                     var files = new List<PackageFile>();
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    var known = previous?.Files.GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-                    var distinct = paths.Distinct(StringComparer.Ordinal).ToList();
                     var infos = distinct.Where(File.Exists).Select(f => new FileInfo(f)).ToList();
                     var mediaTotal = options.IncludeMedia ? infos.Where(i => !i.FullName.StartsWith(cacheRoot, StringComparison.Ordinal)).Sum(i => i.Length) : 0;
                     long mediaDone = 0;
@@ -278,28 +335,18 @@ public static class ProjectPackage
                         }
 
                         // the fingerprint of a file that did not change since the last save is not read again (a save comes after every edit)
-                        var fingerprint = known is not null && known.TryGetValue(info.FullName, out var before) && before.Size == info.Length && before.Modified == info.LastWriteTimeUtc
-                            ? before.Fingerprint
+                        var fingerprint = known is not null && known.TryGetValue(info.FullName, out var last) && last.Size == info.Length && last.Modified == info.LastWriteTimeUtc
+                            ? last.Fingerprint
                             : Fingerprint(info.FullName);
                         var relative = info.FullName.StartsWith(dirRoot, StringComparison.Ordinal) ? "./" + info.FullName[dirRoot.Length..].Replace(Path.DirectorySeparatorChar, '/') : null;
                         files.Add(new PackageFile(info.FullName, relative, info.Length, info.LastWriteTimeUtc, fingerprint, entry));
                     }
 
-                    // A file the project still cites but that is not on disk now (an unplugged disk, photos that did not fit when a copy was unpacked):
-                    // its record is kept, so it is found again by its fingerprint, and so is its copy inside the package, which may be the only one left.
-                    if (known is not null)
+                    using var before = previous is null ? null : OpenPrevious(sourcePackage);
+                    foreach (var record in carried)
                     {
-                        using var before = OpenPrevious(full);
-                        foreach (var gone in distinct.Where(f => !File.Exists(f)))
-                        {
-                            options.Cancellation.ThrowIfCancellationRequested();
-                            if (!known.TryGetValue(gone, out var record))
-                            {
-                                continue;
-                            }
-
-                            files.Add(record with { Entry = KeepEntry(before, zip, record, used, options.Cancellation) });
-                        }
+                        options.Cancellation.ThrowIfCancellationRequested();
+                        files.Add(record with { Entry = KeepEntry(before, zip, record, used, options.Cancellation) });
                     }
 
                     var results = new List<PackageResult>();
@@ -307,21 +354,33 @@ public static class ProjectPackage
                     {
                         options.Cancellation.ThrowIfCancellationRequested();
                         var ops = VideoEraseResult.Active(clip);
-                        if (ops.Count == 0 || !File.Exists(clip.Source))
+                        if (ops.Count == 0)
                         {
                             continue;
                         }
 
-                        var result = VideoEraseResult.FilePath(cacheDir, VideoEraseResult.Key(clip.Source, ops));
-                        if (File.Exists(result) && !options.IncludeResults)
+                        var opsKey = VideoEraseResult.OpsKey(ops);
+                        var result = File.Exists(clip.Source) ? VideoEraseResult.FilePath(cacheDir, VideoEraseResult.Key(clip.Source, ops)) : null;
+                        if (result is not null && File.Exists(result) && !options.IncludeResults)
                         {
                             resultsLeftOut = true;
                         }
-                        else if (File.Exists(result))
+                        else if (result is not null && File.Exists(result))
                         {
                             var entry = UniqueEntry(ResultsFolder + VideoEraseKind + "/", Path.GetFileName(result), used);
                             AddFile(zip, entry, result, options.Cancellation, null);
-                            results.Add(new PackageResult(VideoEraseKind, clip.Id, entry));
+                            results.Add(new PackageResult(VideoEraseKind, clip.Id, entry, opsKey));
+                        }
+                        else if (previousResults.TryGetValue(clip.Id, out var kept) && kept.Ops == opsKey && KeepResult(before, zip, kept.Entry, used, options.Cancellation) is { } entry)
+                        {
+                            // Not in the cache (its video is on an unplugged disk, or the cache was emptied): the one in the package may be the only one
+                            // left, minutes of work. It is carried over while its removals stay the same, also by the automatic saves (R3-3).
+                            results.Add(kept with { Entry = entry });
+                            if (result is not null)
+                            {
+                                // the video is back: the cache gets the result again, so the preview and the export use it without opening the film anew
+                                Quietly(() => Unpack(before!, kept.Entry, Inside(Path.GetDirectoryName(result)!, Path.GetFileName(result)), null));
+                            }
                         }
                     }
 
@@ -336,7 +395,7 @@ public static class ProjectPackage
                     var historyOf = history is null ? null : options.HistoryJson is not null ? ShortHash(projectText) : previous?.HistoryOf;
 
                     // a copy takes the cover design of the film it copies; a save keeps the one next to it (or the one it already had)
-                    var source = options.CopyOf is { } copyOf ? Path.GetFullPath(copyOf) : full;
+                    var source = sourcePackage;
                     var cover = CoverPathFor(source);
                     var coverText = File.Exists(cover) ? File.ReadAllText(cover) : ReadEntryText(source, CoverEntry);
                     if (coverText is not null && Encoding.UTF8.GetByteCount(coverText) <= MaxCoverBytes)
@@ -451,6 +510,7 @@ public static class ProjectPackage
 
         var blockedFolders = new HashSet<string>(StringComparer.Ordinal);
         string? mediaFolder = null;
+        var usedFolders = new List<string>();
         var keptInside = 0;
         var relocated = new List<string>();
         var unpacked = new List<string>();
@@ -491,7 +551,15 @@ public static class ProjectPackage
                             found = Unpack(zip, file.Entry!, Inside(folder, name), file, out var noRoom);
                             if (found is not null || !noRoom)
                             {
-                                mediaFolder ??= found is null ? null : folder;
+                                if (found is not null)
+                                {
+                                    mediaFolder ??= folder;
+                                    if (!usedFolders.Contains(folder))
+                                    {
+                                        usedFolders.Add(folder);
+                                    }
+                                }
+
                                 break;
                             }
                         }
@@ -543,7 +611,7 @@ public static class ProjectPackage
         }
 
         TidyAssets(cacheDir, assets, packagePath, unpackedAssets, inUse);
-        return new LoadedPackage(project, history, recoveredFrom, relocated, unpacked, mediaFolder) { IncludedMedia = manifest.IncludesMedia, KeptInside = keptInside };
+        return new LoadedPackage(project, history, recoveredFrom, relocated, unpacked, mediaFolder) { IncludedMedia = manifest.IncludesMedia, KeptInside = keptInside, MediaFolders = usedFolders };
     }
 
     /// <summary>
@@ -749,23 +817,61 @@ public static class ProjectPackage
             }
 
             var entry = UniqueEntry(folder, SafeEntryName(name, folder), used);
-            var copy = zip.CreateEntry(entry, CompressionLevel.NoCompression);
-            copy.LastWriteTime = source.LastWriteTime;
-            using var input = new BoundedStream(source.Open(), source.Length);
-            using var output = copy.Open();
-            var buffer = new byte[1024 * 1024];
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, read);
-            }
-
+            CopyEntry(source, zip, entry, cancellation);
             return entry;
         }
         catch (InvalidDataException)
         {
             // a damaged entry is not carried over
+            return null;
+        }
+    }
+
+    /// <summary>Copies a slow result from the package being replaced into the new one; its new name, or null when it is not there or cannot be read.</summary>
+    private static string? KeepResult(ZipArchive? before, ZipArchive zip, string name, HashSet<string> used, CancellationToken cancellation)
+    {
+        var folder = ResultsFolder + VideoEraseKind + "/";
+        try
+        {
+            if (before?.GetEntry(name) is not { } source)
+            {
+                return null;
+            }
+
+            var entry = UniqueEntry(folder, SafeEntryName(name, folder), used);
+            CopyEntry(source, zip, entry, cancellation);
+            return entry;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static void CopyEntry(ZipArchiveEntry source, ZipArchive zip, string entry, CancellationToken cancellation)
+    {
+        var copy = zip.CreateEntry(entry, CompressionLevel.NoCompression);
+        copy.LastWriteTime = source.LastWriteTime;
+        using var input = new BoundedStream(source.Open(), source.Length);
+        using var output = copy.Open();
+        var buffer = new byte[1024 * 1024];
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            output.Write(buffer, 0, read);
+        }
+    }
+
+    /// <summary>Where a relative path of the manifest (<c>./fotos/a.jpg</c>) is next to a package in <paramref name="dir"/>; null for one that is odd.</summary>
+    private static string? RelativeTarget(string dir, string relative)
+    {
+        try
+        {
+            return Path.GetFullPath(Path.Combine(dir, relative[2..].Replace('/', Path.DirectorySeparatorChar)));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
             return null;
         }
     }
@@ -997,8 +1103,9 @@ public static class ProjectPackage
             }
 
             var ops = VideoEraseResult.Active(clip);
-            if (ops.Count == 0)
+            if (ops.Count == 0 || (result.Ops is { } made && made != VideoEraseResult.OpsKey(ops)))
             {
+                // a result made for other removals than the clip has now is not given back under their key
                 continue;
             }
 
@@ -1184,14 +1291,8 @@ public static class ProjectPackage
 
     private static long? FreeSpace(string folder)
     {
-        try
-        {
-            return new DriveInfo(folder).AvailableFreeSpace;
-        }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        // the same probe the exports use (and the tests replace)
+        return Processing.DiskSpace.Probe(folder)?.Free;
     }
 
     private static IEnumerable<string> PathsIn(string json)

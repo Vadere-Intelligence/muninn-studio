@@ -784,6 +784,156 @@ public sealed class ProjectPackageTests : IDisposable
         Assert.All(ProjectStore.Paths(again.Project), p => Assert.True(File.Exists(p), p));
     }
 
+    // ---- a package that was moved, saved while its files are missing (R3-2), results of videos that are missing (R3-3), saved elsewhere (R3-4) ----
+
+    /// <summary>The package is copied alone to <c>docs/</c> and its photos are unplugged; it is opened from there and saved: nothing of them is lost.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMovedPackageSavedWhileItsPhotosAreMissingStillKnowsThem(bool withHistory)
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var count = ProjectStore.Paths(project).Distinct().Count();
+
+        var docs = Path.Combine(_root, "docs", "Trip.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(docs)!);
+        File.Copy(path, docs);
+        var unplugged = Path.Combine(_root, "unplugged");
+        Directory.Move(Path.Combine(_dir, "fotos"), unplugged);
+
+        var opened = ProjectPackage.Open(docs, _cache);
+        Assert.All(ProjectStore.Paths(opened.Project), p => Assert.False(File.Exists(p), p));
+        // no step of the history names the old place (a package made by the command line, a history with only steps of this session)
+        ProjectPackage.Save(opened.Project with { Name = "Edited" }, docs, new PackageSaveOptions { CacheDir = _cache, HistoryJson = withHistory ? History : null });
+        Assert.Equal(count, ManifestFiles(docs).Count);
+
+        // the photos come back to where they always were
+        Directory.Move(unplugged, Path.Combine(_dir, "fotos"));
+        var again = ProjectPackage.Open(docs, _cache);
+        Assert.Equal("Edited", again.Project.Name);
+        Assert.All(ProjectStore.Paths(again.Project), p => Assert.True(File.Exists(p), p));
+    }
+
+    [Fact]
+    public void ACopyWithThePhotosMovedWhereTheyCannotBeUnpackedKeepsThemInsideAfterASave()
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, IncludeMedia = true });
+        var count = ProjectStore.Paths(project).Distinct().Count();
+
+        // taken alone to another computer, where its folder for the photos cannot be made (a file is in the way)
+        var other = Path.Combine(_root, "other", "Trip.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.Copy(path, other);
+        File.WriteAllText(Path.Combine(_root, "other", ProjectPackage.MediaFolderName(other)), "in the way");
+        Directory.Delete(_dir, true);
+
+        var opened = ProjectPackage.Open(other, _cache);
+        Assert.Equal(count, opened.KeptInside);
+        ProjectPackage.Save(opened.Project with { Name = "Edited" }, other, new PackageSaveOptions { CacheDir = _cache });
+        Assert.Equal(count, EntryNames(other).Count(e => e.StartsWith("media/", StringComparison.Ordinal)));
+        Assert.Equal(count, ManifestFiles(other).Count);
+
+        // once there is room, they come out
+        File.Delete(Path.Combine(_root, "other", ProjectPackage.MediaFolderName(other)));
+        var again = ProjectPackage.Open(other, _cache);
+        Assert.Equal(count, again.Unpacked.Count);
+        Assert.All(ProjectStore.Paths(again.Project), p => Assert.True(File.Exists(p), p));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PhotosKeptInsideGoIntoACopyOrASaveInAnotherPlace(bool copy)
+    {
+        var project = ProjectWithFiles();
+        var usb = Path.Combine(_root, "usb", "Trip.muninn");
+        ProjectPackage.Save(project, usb, new PackageSaveOptions { CacheDir = _cache, IncludeMedia = true });
+        var count = ProjectStore.Paths(project).Distinct().Count();
+        File.WriteAllText(Path.Combine(_root, "usb", ProjectPackage.MediaFolderName(usb)), "in the way");
+        Directory.Delete(_dir, true);
+        var opened = ProjectPackage.Open(usb, _cache);
+        Assert.Equal(count, opened.KeptInside);
+
+        // «Guardar una copia» (without the photos: they are nowhere else) or «Guardar en otro sitio» after a save failed
+        var elsewhere = Path.Combine(_root, "elsewhere", "Trip.muninn");
+        ProjectPackage.Save(opened.Project, elsewhere, copy ? new PackageSaveOptions { CacheDir = _cache, CopyOf = usb } : new PackageSaveOptions { CacheDir = _cache, From = usb });
+        Assert.Equal(count, EntryNames(elsewhere).Count(e => e.StartsWith("media/", StringComparison.Ordinal)));
+        Assert.Equal(count, ManifestFiles(elsewhere).Count);
+        var again = ProjectPackage.Open(elsewhere, _cache);
+        Assert.Equal(count, again.Unpacked.Count);
+    }
+
+    private (Project Project, Clip Clip, string Result) FilmWithAVideoErase(string mask = "0,16")
+    {
+        var project = ProjectWithFiles();
+        var film = project.Films[0];
+        var clips = film.Tracks.Visual.ToList();
+        var index = clips.FindIndex(c => c.Kind == ClipKind.Video);
+        var op = new VideoEraseOp { Id = "e1", Start = 0, End = 2, Keys = [new VideoEraseKey(0.5, 4, 4, mask)] };
+        clips[index] = clips[index] with { Video = (clips[index].Video ?? new VideoEdit()) with { Erase = [op] } };
+        project = project with { Films = [film with { Tracks = film.Tracks with { Visual = clips } }] };
+        var result = VideoEraseResult.FilePath(_cache, VideoEraseResult.Key(clips[index].Source, VideoEraseResult.Active(clips[index])));
+        Directory.CreateDirectory(Path.GetDirectoryName(result)!);
+        File.WriteAllBytes(result, new byte[] { 9, 9, 9 });
+        return (project, clips[index], result);
+    }
+
+    private static int ResultEntries(string package)
+    {
+        return EntryNames(package).Count(e => e.StartsWith("results/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheResultOfAVideoOnAnUnpluggedDiskStaysInThePackage()
+    {
+        var (project, clip, result) = FilmWithAVideoErase();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        Assert.Equal(1, ResultEntries(path));
+
+        // the disk of the video is unplugged and the cache is emptied (another computer, or its 40 GB limit)
+        var unplugged = Path.Combine(_root, "unplugged");
+        Directory.Move(Path.GetDirectoryName(clip.Source)!, unplugged);
+        File.Delete(result);
+        var opened = ProjectPackage.Open(path, _cache);
+        ProjectPackage.Save(opened.Project with { Name = "Edited" }, path, new PackageSaveOptions { CacheDir = _cache, IncludeResults = false });
+        Assert.Equal(1, ResultEntries(path));
+        ProjectPackage.Save(opened.Project with { Name = "Closed" }, path, new PackageSaveOptions { CacheDir = _cache });
+        Assert.Equal(1, ResultEntries(path));
+
+        // the disk comes back: the result is given back without running again
+        Directory.Move(unplugged, Path.GetDirectoryName(clip.Source)!);
+        ProjectPackage.Open(path, _cache);
+        Assert.Equal(new byte[] { 9, 9, 9 }, File.ReadAllBytes(result));
+    }
+
+    [Fact]
+    public void AKeptResultIsNotGivenToRemovalsThatChangedMeanwhile()
+    {
+        var (project, clip, result) = FilmWithAVideoErase();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var unplugged = Path.Combine(_root, "unplugged");
+        Directory.Move(Path.GetDirectoryName(clip.Source)!, unplugged);
+        File.Delete(result);
+
+        // the removal is changed while the video is missing: the old result does not belong to it any more
+        var film = project.Films[0];
+        var changed = film.Tracks.Visual.Select(c => c.Id == clip.Id ? c with { Video = c.Video! with { Erase = [c.Video.Erase![0] with { End = 3 }] } } : c).ToList();
+        var edited = project with { Films = [film with { Tracks = film.Tracks with { Visual = changed } }] };
+        ProjectPackage.Save(edited, path, new PackageSaveOptions { CacheDir = _cache });
+        Assert.Equal(0, ResultEntries(path));
+
+        Directory.Move(unplugged, Path.GetDirectoryName(clip.Source)!);
+        ProjectPackage.Open(path, _cache);
+        var newClip = edited.Films[0].Tracks.Visual.First(c => c.Id == clip.Id);
+        Assert.False(File.Exists(VideoEraseResult.FilePath(_cache, VideoEraseResult.Key(newClip.Source, VideoEraseResult.Active(newClip)))));
+    }
+
     [Fact]
     public void OpeningACopyWithThePhotosSaysThatItIsSavedWithoutThemFromThenOn()
     {
@@ -947,5 +1097,76 @@ public sealed class ProjectPackageTests : IDisposable
         File.Delete(cover);
         ProjectPackage.Open(path, _cache);
         Assert.False(File.Exists(cover));
+    }
+}
+
+/// <summary>A save that carries GB of photos kept inside a package says at once that the disk has no room for them (R3-4).</summary>
+[Collection("DiskSpace")]
+public sealed class ProjectPackageSpaceTests : IDisposable
+{
+    private readonly Func<string, (string Volume, long Free)?> _probe = Muninn.Core.Processing.DiskSpace.Probe;
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "muninn-package-space-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        Muninn.Core.Processing.DiskSpace.Probe = _probe;
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, true);
+        }
+    }
+
+    [Fact]
+    public void PhotosKeptInsideThatDoNotFitAreRefusedBeforeAnythingIsWritten()
+    {
+        var media = Path.Combine(_root, "Trip", "fotos");
+        Directory.CreateDirectory(media);
+        var cache = Path.Combine(_root, "cache");
+        var project = ProjectStore.MapPaths(TestData.Project(2), p =>
+        {
+            var target = Path.Combine(media, Path.GetFileName(p));
+            File.WriteAllBytes(target, new byte[4096]);
+            return target;
+        });
+        var usb = Path.Combine(_root, "usb", "Trip.muninn");
+        ProjectPackage.Save(project, usb, new PackageSaveOptions { CacheDir = cache, IncludeMedia = true });
+        File.WriteAllText(Path.Combine(_root, "usb", ProjectPackage.MediaFolderName(usb)), "in the way");
+        Directory.Delete(Path.Combine(_root, "Trip"), true);
+        var opened = ProjectPackage.Open(usb, cache);
+        Assert.True(opened.KeptInside > 0);
+        var before = File.ReadAllBytes(usb);
+
+        Muninn.Core.Processing.DiskSpace.Probe = p => p.StartsWith(_root, StringComparison.Ordinal) ? ("/usb", 1024) : null;
+        Assert.Throws<Muninn.Core.Processing.NotEnoughSpaceException>(() => ProjectPackage.Save(opened.Project with { Name = "Edited" }, usb, new PackageSaveOptions { CacheDir = cache }));
+        Assert.Equal(before, File.ReadAllBytes(usb));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "usb"), "*.tmp"));
+    }
+    [Fact]
+    public void PhotosUnpackedIntoTwoFoldersNameBoth()
+    {
+        var media = Path.Combine(_root, "Trip", "fotos");
+        Directory.CreateDirectory(media);
+        var cache = Path.Combine(_root, "cache");
+        var n = 0;
+        var project = ProjectStore.MapPaths(TestData.Project(3), p =>
+        {
+            var target = Path.Combine(media, Path.GetFileName(p));
+            File.WriteAllBytes(target, Enumerable.Range(0, 4096 + n++).Select(i => (byte)(i + n)).ToArray());
+            return target;
+        });
+        var usb = Path.Combine(_root, "usb", "Trip.muninn");
+        ProjectPackage.Save(project, usb, new PackageSaveOptions { CacheDir = cache, IncludeMedia = true });
+        Directory.Delete(Path.Combine(_root, "Trip"), true);
+
+        // the folder next to the copy has room for one photo only; the rest go to the folder of films
+        var films = Path.Combine(_root, "Muninn");
+        var asked = 0;
+        Muninn.Core.Processing.DiskSpace.Probe = p => p.StartsWith(Path.Combine(_root, "usb"), StringComparison.Ordinal) ? ("/usb", asked++ == 0 ? 1L << 40 : 0) : ("/home", 1L << 40);
+        var opened = ProjectPackage.Open(usb, cache, films);
+        Assert.Equal(2, opened.MediaFolders.Count);
+        Assert.StartsWith(Path.Combine(_root, "usb"), opened.MediaFolders[0], StringComparison.Ordinal);
+        Assert.StartsWith(films, opened.MediaFolders[1], StringComparison.Ordinal);
+        Assert.Equal(opened.MediaFolders[0], opened.MediaFolder);
+        Assert.All(ProjectStore.Paths(opened.Project), p => Assert.True(File.Exists(p), p));
     }
 }
