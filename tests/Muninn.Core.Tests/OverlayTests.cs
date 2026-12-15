@@ -234,6 +234,31 @@ public class OverlayTests
     }
 
     [Fact]
+    public void MakeCollageKeepsTheTextsAndLayersOfThePhotosItTakes()
+    {
+        var film = FilmOf(Photo("c001", 3), Photo("c002", 3), Photo("c003", 3), Photo("c004", 3), Photo("c005", 3)) with
+        {
+            TextItems = new List<TextItem> { new() { Id = "t1", Text = "Hola", Anchor = TextAnchor.Clip, ClipId = "c003", Start = 0.5, Duration = 1 } },
+            Overlays = new List<OverlayItem>
+            {
+                new() { Id = "o001", Anchor = TextAnchor.Clip, ClipId = "c004", Start = 0.5, Duration = 4 },
+                new() { Id = "o002", Anchor = TextAnchor.Clip, ClipId = "c005", Start = 1, Duration = 2 },
+                new() { Id = "o003", Anchor = TextAnchor.Time, Start = 7, Duration = 2 },
+            },
+        };
+        var before = TimelineResolver.ClipStarts(film);
+        var result = OverlayFactory.MakeCollage(ProjectOf(film), new[] { "c002", "c003", "c004" }, "hero-3", "c006").Films[0];
+
+        var text = result.TextItems.Single();
+        Assert.Equal("c006", text.ClipId);
+        Assert.Equal(before[2] - before[1] + 0.5, text.Start, 2);
+        // the collage lasts 5 s and the photo of this layer started 6 s after the first one: the layer plays at its end instead of after it
+        Assert.Equal(("c006", 1.0), (result.Overlays[0].ClipId, result.Overlays[0].Start));
+        Assert.Equal(("c005", 1.0), (result.Overlays[1].ClipId, result.Overlays[1].Start));
+        Assert.Equal(7.0, result.Overlays[2].Start);
+    }
+
+    [Fact]
     public void MakeCollageTakesTheNextPhotosWhenTooFewArePicked()
     {
         var film = FilmOf(Photo("c001", 3), Photo("c002", 3), Photo("c003", 3), Photo("c004", 3));

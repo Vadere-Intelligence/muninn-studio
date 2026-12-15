@@ -247,6 +247,29 @@ public static class ProjectEditor
         return $"c{highest + 1:D3}";
     }
 
+    /// <summary>
+    /// The texts and overlays anchored to a scene that became part of another one hang on that one now, at the same moment of the film
+    /// (offset by where the absorbed scene started), so they neither disappear nor jump to whatever scene gets the freed id later.
+    /// </summary>
+    /// <param name="moved">Absorbed scene → the scene it is in now and how much later it started than that one.</param>
+    /// <param name="hostSeconds">Length of the new scene when it is shorter than the ones it takes the place of: what hung on them still plays inside it.</param>
+    public static Film Reanchor(Film film, IReadOnlyDictionary<string, (string Host, double Offset)> moved, double? hostSeconds = null)
+    {
+        double StartIn(double start, double length, double offset)
+        {
+            var at = start + offset;
+            return Director.Round(hostSeconds is { } room ? Math.Min(at, Math.Max(0, room - length)) : at);
+        }
+
+        var texts = film.TextItems.Select(t => t.Anchor == TextAnchor.Clip && t.ClipId is { } id && moved.TryGetValue(id, out var to)
+            ? t with { ClipId = to.Host, Start = StartIn(t.Start, t.Duration, to.Offset) }
+            : t).ToList();
+        var overlays = film.Overlays.Select(o => o.Anchor == TextAnchor.Clip && o.ClipId is { } id && moved.TryGetValue(id, out var to)
+            ? o with { ClipId = to.Host, Start = StartIn(o.Start, o.Duration, to.Offset) }
+            : o).ToList();
+        return film with { TextItems = texts, Overlays = overlays };
+    }
+
     /// <summary>Every clip id the film uses or still refers to: its scenes and the scenes its texts and overlays are anchored to.</summary>
     public static IEnumerable<string> IdsInUse(Film film)
     {
