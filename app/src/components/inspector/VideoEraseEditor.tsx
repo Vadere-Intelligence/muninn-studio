@@ -13,7 +13,7 @@ import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
 import { activeErases, clipWindow, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newVideoEraseId, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
 import { ModelOffer } from '@/components/ModelOffer';
-import { useLasting } from '@/lib/lasting';
+import { useSlow } from '@/lib/slow';
 import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
 
@@ -126,7 +126,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
     }
     onChange(next.length > 0 ? next : null);
   };
-  const looking = useLasting(info === null);
+  const looking = useSlow(info === null);
   const problem = needsRun(state, ops, clip);
 
   return (
@@ -216,7 +216,7 @@ function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; m
   const [busy, setBusy] = useState<'frame' | 'select' | 'track' | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const telling = useLasting(busy === 'frame' || busy === 'select');
+  const telling = useSlow(busy === 'frame' || busy === 'select');
   const [grow] = useState(DEFAULT_GROW);
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; x0: number; y0: number; moved: boolean; rub: boolean } | null>(null);

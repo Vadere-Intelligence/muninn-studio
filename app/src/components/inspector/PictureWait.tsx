@@ -1,11 +1,11 @@
 import * as React from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { useLasting } from '@/lib/lasting';
+import { useSlow } from '@/lib/slow';
 
 /** Takes the place of a picture of a dialog until it is there: a grey block of its size and, if it lasts, a line that says what is being done. */
 export function PictureWait({ text, testId }: { text: string; testId?: string }): React.JSX.Element {
-  const tell = useLasting(true);
+  const tell = useSlow(true);
   return (
     <div className="absolute inset-0 grid place-items-center" role="status" aria-busy="true" data-testid={testId}>
       <Skeleton className="absolute inset-0 rounded-none" />

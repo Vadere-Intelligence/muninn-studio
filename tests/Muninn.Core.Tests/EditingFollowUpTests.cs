@@ -180,6 +180,34 @@ public class LoudnessTests
         Assert.Null(Muninn.Core.Pipeline.AudioMixer.ParseMeasurement("no json here"));
     }
 
+    private const string Summary = """
+        [Parsed_ebur128_3 @ 0x6000038dc240] Summary:
+
+          Integrated loudness:
+            I:         -26.2 LUFS
+            Threshold: -36.2 LUFS
+
+          Loudness range:
+            LRA:         3.4 LU
+            Threshold: -46.2 LUFS
+            LRA low:   -29.0 LUFS
+            LRA high:  -25.6 LUFS
+
+          True peak:
+            Peak:      -18.3 dBFS
+
+        """;
+
+    [Fact]
+    public void ParsesTheQuickMeasurementOfThePreview()
+    {
+        Assert.Equal(new Muninn.Core.Pipeline.LoudnessMeasurement(-26.2, -18.3, 3.4, -36.2, 0), Muninn.Core.Pipeline.AudioMixer.ParseSummary(Summary));
+        Assert.Null(Muninn.Core.Pipeline.AudioMixer.ParseSummary(Summary.Replace("-26.2 LUFS", "-70.0 LUFS", StringComparison.Ordinal)));
+        Assert.Null(Muninn.Core.Pipeline.AudioMixer.ParseSummary(Summary.Replace("-18.3", "-inf", StringComparison.Ordinal)));
+        Assert.Equal(0.1, Muninn.Core.Pipeline.AudioMixer.ParseSummary(Summary.Replace("3.4 LU", "0.0 LU", StringComparison.Ordinal))!.InputLra);
+        Assert.Null(Muninn.Core.Pipeline.AudioMixer.ParseSummary("nothing"));
+    }
+
     [Fact]
     public void SecondPassCarriesTheMeasuredValuesAndTheOutputTarget()
     {
@@ -196,7 +224,7 @@ public class LoudnessTests
         var finalGraph = final[final.IndexOf("-filter_complex") + 1];
         Assert.Contains("loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=-21.84:measured_TP=-3.2:measured_LRA=5.4:measured_thresh=-32.1:offset=0.2:linear=true", finalGraph);
 
-        // The preview mix stays single pass at -16 LUFS.
+        // Without measured values (the fallback of the preview, a silent film) it is a single pass at -16 LUFS.
         var preview = Muninn.Core.Pipeline.AudioMixer.BuildArgs(film, plan, "p.wav");
         Assert.Contains("loudnorm=I=-16:TP=-1.5:LRA=11,", preview[preview.IndexOf("-filter_complex") + 1]);
     }

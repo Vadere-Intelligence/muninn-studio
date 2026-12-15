@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +9,7 @@ import { ExcludedDrawer } from '@/components/ExcludedDrawer';
 import { joinPanorama } from '@/components/inspector/JoinPanorama';
 import { ExportDialog } from '@/components/ExportDialog';
 import { applyCanvas } from '@/components/inspector/CanvasSection';
+import { AtTime, PlayTime } from '@/components/AtTime';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
@@ -31,6 +32,7 @@ import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Spinner } from '@/components/ui/spinner';
 import { ProjectFileButton } from '@/components/project/ProjectFileButton';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
@@ -46,19 +48,22 @@ import { companionId } from '@/lib/pair';
 import { PreviewFreeze } from '@/lib/previewFreeze';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
-import { baseName, clock, songTitle } from '@/lib/format';
+import { clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
-import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
+import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobsGlance } from '@/lib/jobs';
-import { runWorking } from '@/lib/working';
+import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
 import { useSession, type SaveState } from '@/lib/session';
+import { callWorking } from '@/lib/workingCall';
+import { useStable } from '@/lib/stable';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
@@ -112,14 +117,14 @@ function SaveBadge({ state, audioUpdating, photosProcessing }: { state: SaveStat
   const { t } = useT();
   const info =
     state === 'saved' && photosProcessing > 0
-      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: t('editor.saveBadge.processing'), tone: 'text-muted-foreground' }
+      ? { icon: <Spinner className="size-3.5" />, text: t('editor.saveBadge.processing'), tone: 'text-muted-foreground' }
       : state === 'saved' && audioUpdating
-      ? { icon: <Loader2 className="size-3.5 animate-spin" />, text: t('editor.saveBadge.updatingMusic'), tone: 'text-muted-foreground' }
+      ? { icon: <Spinner className="size-3.5" />, text: t('editor.saveBadge.updatingMusic'), tone: 'text-muted-foreground' }
       : state === 'saved'
       ? { icon: <Check className="size-3.5" />, text: t('editor.saveBadge.saved'), tone: 'text-muted-foreground' }
       : state === 'error'
         ? { icon: <AlertCircle className="size-3.5" />, text: t('editor.saveBadge.unsaved'), tone: 'text-destructive' }
-        : { icon: <Loader2 className="size-3.5 animate-spin" />, text: state === 'saving' ? t('editor.saveBadge.saving') : t('editor.saveBadge.updating'), tone: 'text-muted-foreground' };
+        : { icon: <Spinner className="size-3.5" />, text: state === 'saving' ? t('editor.saveBadge.saving') : t('editor.saveBadge.updating'), tone: 'text-muted-foreground' };
   return (
     <span role="status" aria-live="polite" className={cn('flex w-[150px] shrink-0 items-center gap-1.5 whitespace-nowrap text-xs transition-colors', info.tone)}>
       {info.icon}
@@ -274,7 +279,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const timeRef = useRef(0);
   const audioRef = useRef<string | null>(preview.audio);
   const rangeEnd = useRef<number | null>(null);
-  const [time, setTime] = useState(0);
+  // the playhead lives outside React state: while the film plays only the parts that draw it are drawn again (lib/playhead.ts)
+  const [playhead] = useState(createClock);
+  const setTime = playhead.set;
   const [playing, setPlaying] = useState(false);
   const [hasPlayed, setHasPlayed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -571,7 +578,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     playerRef.current?.setCameraHold(cameraHold);
   }, [cameraHold, plan, shownPlan, version, glEpoch]);
   const cameraKb = cameraTarget ? film.tracks.visual.find((c) => c.id === cameraTarget.clipId)?.kenBurns : null;
-  const cameraShown = cameraEditing && !!cameraKb && !!cameraClip && time >= cameraClip.startFrame / fps - 0.001 && time < (cameraClip.startFrame + cameraClip.frames) / fps;
+  const cameraShown = useClockValue(playhead, (time) => cameraEditing && !!cameraKb && !!cameraClip && time >= cameraClip.startFrame / fps - 0.001 && time < (cameraClip.startFrame + cameraClip.frames) / fps);
   const commitCamera = useCallback(
     (rect: Rect) => {
       const t = cameraTarget;
@@ -703,7 +710,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [film.tracks.visual, plan.clips, fps],
   );
   // Subtitles painted on the picture come in the plan like any other text; the HTML line is only the preview of the selectable track.
-  const subtitle = film.subtitles?.burn ? null : cueAt(film, time);
+  const subtitle = useClockValue(playhead, (time) => (film.subtitles?.burn ? null : cueAt(film, time)));
   const openAudio = useCallback((tab: AudioTab, clip: string | null = null, sounds?: SoundsRequest['kind']) => {
     if (sounds) {
       setSoundsRequest((prev) => ({ kind: sounds, n: (prev?.n ?? 0) + 1 }));
@@ -718,25 +725,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const clipStarts = useMemo(() => plan.clips.map((c) => c.startFrame / fps), [plan, fps]);
   const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
 
-  const currentId = useMemo(() => {
-    let id: string | null = plan.clips[0]?.id ?? null;
-    for (const c of plan.clips) {
-      if (c.startFrame / fps <= time + 0.001) {
-        id = c.id;
-      }
-    }
-    return id;
-  }, [plan.clips, fps, time]);
-
-  const chapter = useMemo(() => {
-    let found: string | null = null;
-    for (const c of film.chapters) {
-      if (c.time <= time + 0.05) {
-        found = c.title;
-      }
-    }
-    return found;
-  }, [film.chapters, time]);
+  const currentId = useClockValue(playhead, (time) => sceneAt(plan.clips, fps, time));
+  const chapter = useClockValue(playhead, (time) => chapterAt(film.chapters, time));
 
   const currentOverlayIsBlur = selection?.type === 'overlay' && !!selection.id && overlayItems(film).find((o) => o.id === selection.id)?.kind === 'blur';
   const clipStartMap = useMemo(() => new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])), [plan, fps]);
@@ -814,11 +804,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   /** Where a new overlay goes: on the scene under the playhead, a moment after it starts. */
   const whereNow = useCallback((): { clipId: string | null; start: number } => {
     const here = currentId && currentId !== 'intro' ? currentId : null;
+    const time = playhead.get();
     if (!here) {
       return { clipId: null, start: Math.max(0, Math.round(time * 10) / 10) };
     }
     return { clipId: here, start: Math.max(0, Math.round((time - (clipStartMap.get(here) ?? 0)) * 10) / 10) };
-  }, [currentId, time, clipStartMap]);
+  }, [currentId, playhead, clipStartMap]);
 
   const addSticker = useCallback(
     async (stickerId: string) => {
@@ -856,13 +847,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     if (!first) {
       return;
     }
-    const toastId = toast.loading(t('editor.overlay.placing'));
     try {
-      const item = await createOverlay(session.project, first, null, whereNow());
+      const item = await runWorking({ title: t('editor.overlay.placing') }, () => createOverlay(session.project, first, null, whereNow()));
       insertOverlay(item);
-      toast.success(t('editor.overlay.placed'), { id: toastId });
+      toast.success(t('editor.overlay.placed'));
     } catch (e) {
-      toast.error(t('editor.overlay.placeFailed'), { id: toastId, description: friendlyError(e) });
+      toast.error(t('editor.overlay.placeFailed'), { description: friendlyError(e) });
     }
   }, [session.project, whereNow, insertOverlay]);
 
@@ -897,13 +887,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     (dir: 1 | -1) => {
       const i = plan.clips.findIndex((it) => it.id === currentId);
       const here = plan.clips[i];
-      const target = dir === 1 ? plan.clips[i + 1] : here && time - here.startFrame / fps > 1 ? here : plan.clips[i - 1];
+      const target = dir === 1 ? plan.clips[i + 1] : here && playhead.get() - here.startFrame / fps > 1 ? here : plan.clips[i - 1];
       const at = target ? shownAt(target.id) : null;
       if (at !== null) {
         playerRef.current?.seek(at);
       }
     },
-    [plan.clips, currentId, time, fps, shownAt],
+    [plan.clips, currentId, playhead, fps, shownAt],
   );
 
   /** Plays a short stretch (the transition and a moment before and after) and stops. */
@@ -1186,46 +1176,30 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   /**
    * Adds photos and videos. A whole folder (`folder`) goes the tolerant way of «Empezar desde cero» (R1-15): files that cannot be read and the
-   * short videos of Live Photos stay out and are listed, the progress is shown and the person can stop it; files picked one by one still fail
-   * on the first unreadable one.
+   * short videos of Live Photos stay out and are listed; files picked one by one still fail on the first unreadable one. Both show how far they
+   * are and can be stopped.
    */
   const addFiles = useCallback(
     async (sources: string[], folder = false) => {
       if (sources.length === 0) {
         return;
       }
-      const toastId = `add-${crypto.randomUUID()}`;
       try {
         const base = session.current();
-        const reply = await runWorking({ title: t('editor.toast.adding') }, (notice) => {
-          const call: CallHandle<AddMediaReply> = rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, (p) => {
-            if (p.total > 0) {
-              notice.update({ done: p.done, total: p.total, detail: t('editor.toast.addingProgress', { done: p.done, total: p.total }) });
-            }
-          });
-          notice.update({
-            onCancel: () => {
-              notice.update({ title: t('misc.working.cancelling'), onCancel: null });
-              call.cancel();
-            },
-          });
-          return call.promise;
-        });
+        const reply = await callWorking(t('editor.toast.adding'), (onProgress) => rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, onProgress), { cancel: true });
         session.adopt(reply.project, base);
         // what really went in: files already in the film and the ones left out are not counted
         const added = reply.added ?? sources.length;
         const skipped = reply.skipped ?? [];
-        toast.success(t('editor.toast.added', { count: added }), {
-          id: toastId,
-          action: undefined,
+        const toastId = toast.success(t('editor.toast.added', { count: added }), {
           description: skipped.length > 0 ? t('editor.toast.addedSkipped', { count: skipped.length }) : undefined,
         });
         void autoTrimAdded(session, base, reply.project, { signal: closing.current?.signal, toastId });
       } catch (e) {
         if (isCancelled(e)) {
-          toast(t('editor.toast.addCancelled'), { id: toastId, action: undefined });
+          toast(t('editor.toast.addCancelled'));
         } else {
-          toast.error(t('editor.toast.addFailed'), { id: toastId, action: undefined, description: friendlyError(e) });
+          toast.error(t('editor.toast.addFailed'), { description: friendlyError(e) });
         }
       }
     },
@@ -1315,7 +1289,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     setRelinkBusy(true);
     try {
       const base = session.project;
-      const reply = await runWorking({ title: t('editor.toast.relinking'), detail: baseName(folder) }, () => rpc<ProjectReply>('project.relink', { project: base, folder }).promise);
+      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: base, folder }));
       session.adopt(reply.project, base);
       setMissing(reply.missing ?? []);
       const found = reply.relinked ?? 0;
@@ -1820,6 +1794,16 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [],
   );
 
+  // actions that never change, for the parts of the screen that are only drawn again when what they show does
+  const seekTo = useStable((t: number) => playerRef.current?.seek(t));
+  const changeSongs = useStable((next: Song[]) => session.edit((p) => setSongs(p, next)));
+  const pickSongs = useStable(() => void addSongs());
+  const selectScene = useStable(select);
+  const reorderScenes = useStable((ids: string[]) => session.edit((p) => orderClips(p, ids)));
+  const pickScenes = useStable(() => void pickAndAdd());
+  const onSceneAction = useStable(sceneAction);
+  /** The panels that use the playhead: a text, something over the picture, and a video scene (where to cut it). */
+  const panelNeedsTime = selection?.type === 'text' || selection?.type === 'overlay' || (selection?.type === 'clips' && selection.ids.length === 1 && film.tracks.visual.find((c) => c.id === selection.ids[0])?.kind === 'video');
   const excludedCount = film.excluded.length;
   const missingSet = useMemo(() => new Set(missing), [missing]);
   const voiceClips = trackOf(film, 'voice')?.clips ?? [];
@@ -2027,7 +2011,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 />
                 {frozen && session.photosProcessing === 0 ? (
                   <span role="status" data-testid="preview-updating" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
-                    <Loader2 className="size-3 animate-spin" /> {t('editor.preview.updating')}
+                    <Spinner className="size-3" /> {t('editor.preview.updating')}
                   </span>
                 ) : null}
                 {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} /> : null}
@@ -2057,42 +2041,48 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 ) : null}
                 {session.photosProcessing > 0 ? (
                   <span role="status" data-testid="photos-processing" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
-                    <Loader2 className="size-3 animate-spin" /> {t('editor.saveBadge.processing')}
+                    <Spinner className="size-3" /> {t('editor.saveBadge.processing')}
                   </span>
                 ) : null}
                 {cameraShown && cameraKb && cameraTarget ? (
                   <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} wheelOnFrame={!!photoEdit} />
                 ) : null}
-                <OverlayLayer
-                  overlays={view === 'normal' && !photoEdit ? (plan.overlays ?? []) : []}
-                  frame={{ width: plan.width, height: plan.height }}
-                  fps={fps}
-                  time={time}
-                  selectedId={selection?.type === 'overlay' ? selection.id : null}
-                  editingEnd={editingEnd}
-                  onSelect={(id) => {
-                    setSettingsOpen(false);
-                    setEditingEnd(false);
-                    setSelection({ type: 'overlay', id });
-                  }}
-                  onLive={liveOverlay}
-                  onCommit={commitOverlay}
-                />
-                <TextOverlay
-                  texts={view === 'normal' && !photoEdit ? (plan.texts ?? []) : []}
-                  frame={{ width: plan.width, height: plan.height }}
-                  fps={fps}
-                  time={time}
-                  shownWidth={fit.width}
-                  selectedId={selection?.type === 'text' ? selection.id : null}
-                  revision={textRevision}
-                  onSelect={(id) => {
-                    setSettingsOpen(false);
-                    setSelection({ type: 'text', id });
-                  }}
-                  onLive={liveText}
-                  onCommit={commitText}
-                />
+                <AtTime clock={playhead} follow={view === 'normal' && !photoEdit}>
+                  {(time) => (
+                    <>
+                    <OverlayLayer
+                      overlays={view === 'normal' && !photoEdit ? (plan.overlays ?? []) : []}
+                      frame={{ width: plan.width, height: plan.height }}
+                      fps={fps}
+                      time={time}
+                      selectedId={selection?.type === 'overlay' ? selection.id : null}
+                      editingEnd={editingEnd}
+                      onSelect={(id) => {
+                        setSettingsOpen(false);
+                        setEditingEnd(false);
+                        setSelection({ type: 'overlay', id });
+                      }}
+                      onLive={liveOverlay}
+                      onCommit={commitOverlay}
+                    />
+                    <TextOverlay
+                      texts={view === 'normal' && !photoEdit ? (plan.texts ?? []) : []}
+                      frame={{ width: plan.width, height: plan.height }}
+                      fps={fps}
+                      time={time}
+                      shownWidth={fit.width}
+                      selectedId={selection?.type === 'text' ? selection.id : null}
+                      revision={textRevision}
+                      onSelect={(id) => {
+                        setSettingsOpen(false);
+                        setSelection({ type: 'text', id });
+                      }}
+                      onLive={liveText}
+                      onCommit={commitText}
+                    />
+                    </>
+                  )}
+                </AtTime>
                 {subtitle && !photoEdit ? (
                   <p className="pointer-events-none absolute inset-x-[6%] bottom-[7%] z-10 text-center font-medium leading-snug text-white" style={{ fontSize: `${Math.max(11, fit.height * ((film.subtitles?.style?.size ?? 5.2) / 100))}px`, [film.subtitles?.style?.position === 'top' ? 'top' : 'bottom']: '7%', ...(film.subtitles?.style?.position === 'top' ? { bottom: 'auto' } : {}) }}>
                     <span className={cn('whitespace-pre-line rounded-md px-2.5 py-0.5 [box-decoration-break:clone]', film.subtitles?.style?.background === false ? '[text-shadow:0_1px_6px_rgba(0,0,0,.9)]' : 'bg-black/55')}>{subtitle.text}</span>
@@ -2112,7 +2102,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   <div role="alert" data-testid="preview-problem" className={cn('absolute inset-0 z-30 grid place-items-center bg-black/70 p-6 text-center text-sm', view === 'normal' && 'rounded-2xl')}>
                     {glLost === 'recovering' ? (
                       <p className="flex items-center justify-center gap-2 text-white">
-                        <Loader2 className="size-4 animate-spin" /> {t('editor.preview.recovering')}
+                        <Spinner /> {t('editor.preview.recovering')}
                       </p>
                     ) : (
                       <div className="w-full max-w-[420px] space-y-4 rounded-xl border border-border bg-surface p-5 text-foreground shadow-xl">
@@ -2127,7 +2117,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                             </Button>
                           ) : null}
                           <Button variant="secondary" disabled={restarting} onClick={() => void restartMuninn()}>
-                            {restarting ? <Loader2 className="animate-spin" /> : null}
+                            {restarting ? <Spinner /> : null}
                             {t('editor.preview.restart')}
                           </Button>
                         </div>
@@ -2143,24 +2133,28 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               </div>
               {photoEdit ? <ZoomBar zoom={photoZoom} className="absolute bottom-3 right-3" /> : null}
               {view !== 'normal' ? (
-                <FullOverlay
-                  mode={view === 'premiere' ? 'premiere' : 'full'}
-                  playing={playing}
-                  time={time}
-                  duration={duration}
-                  chapters={film.chapters}
-                  clipStarts={clipStarts}
-                  muted={muted}
-                  showEnd={view === 'premiere' && hasPlayed && !playing}
-                  onToggle={toggle}
-                  onSeek={(t) => playerRef.current?.seek(t)}
-                  onMute={toggleMuted}
-                  onExit={exitView}
-                  onSave={() => {
-                    exitView();
-                    requestExport();
-                  }}
-                />
+                <AtTime clock={playhead}>
+                  {(time) => (
+                    <FullOverlay
+                      mode={view === 'premiere' ? 'premiere' : 'full'}
+                      playing={playing}
+                      time={time}
+                      duration={duration}
+                      chapters={film.chapters}
+                      clipStarts={clipStarts}
+                      muted={muted}
+                      showEnd={view === 'premiere' && hasPlayed && !playing}
+                      onToggle={toggle}
+                      onSeek={seekTo}
+                      onMute={toggleMuted}
+                      onExit={exitView}
+                      onSave={() => {
+                        exitView();
+                        requestExport();
+                      }}
+                    />
+                  )}
+                </AtTime>
               ) : null}
             </div>
 
@@ -2172,9 +2166,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                     </Button>
                   </Tip>
-                  <span className="shrink-0 text-sm tabular text-muted-foreground">
-                    <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
-                  </span>
+                  <PlayTime clock={playhead} duration={duration} />
                   <FitToMusic session={session} onAddSongs={() => void addSongs()} />
                   {inlineSuggestion ? inlineOffer : <p className="min-w-0 flex-1 truncate px-2 text-xs text-muted-foreground" aria-live="off">{chapter ? t('editor.scrubber.chapter', { title: chapter }) : ''}</p>}
                   <MuteButton muted={muted} onClick={toggleMuted} />
@@ -2188,7 +2180,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   thumbnails={preview.thumbnails}
                   fps={fps}
                   duration={duration}
-                  time={time}
+                  clock={playhead}
                   playing={playing}
                   selection={selection}
                   clipStarts={clipStartMap}
@@ -2226,14 +2218,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
                   </Button>
                 </Tip>
-                <span className="shrink-0 text-sm tabular text-muted-foreground">
-                  <span className="text-foreground">{clock(time)}</span> / {clock(duration)}
-                </span>
+                <PlayTime clock={playhead} duration={duration} />
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
-              <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={(t) => playerRef.current?.seek(t)} />
+              <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
-              <MusicLane compact film={film} duration={duration} time={time} onChange={(songs) => session.edit((p) => setSongs(p, songs))} onAdd={() => void addSongs()} />
+              <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onAdd={pickSongs} />
               {hasLayers ? (
                 <>
                   <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
@@ -2254,7 +2244,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     effects={effectClips}
                     fps={fps}
                     duration={duration}
-                    time={time}
+                    clock={playhead}
                     selectedText={selection?.type === 'text' ? selection.id : null}
                     selectedOverlay={selection?.type === 'overlay' ? selection.id : null}
                     selectedAudio={audioOpen ? audioClip : null}
@@ -2274,7 +2264,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 </>
               ) : null}
               {lanesOpen && voiceClips.length + effectClips.length > 0 ? (
-                <AudioLanes film={film} duration={duration} time={time} session={session} videoSpans={videoSpans} selectedClip={audioOpen ? audioClip : null} onSelectClip={(id) => openAudio(audioTab, id)} />
+                <AudioLanes film={film} duration={duration} clock={playhead} session={session} videoSpans={videoSpans} selectedClip={audioOpen ? audioClip : null} onSelectClip={(id) => openAudio(audioTab, id)} />
               ) : null}
             </div>
             )}
@@ -2288,10 +2278,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               thumbnails={preview.thumbnails}
               currentId={currentId}
               selection={selection}
-              onSelect={select}
-              onReorder={(ids) => session.edit((p) => orderClips(p, ids))}
-              onAdd={() => void pickAndAdd()}
-              onAction={sceneAction}
+              onSelect={selectScene}
+              onReorder={reorderScenes}
+              onAdd={pickScenes}
+              onAction={onSceneAction}
               missing={missingSet}
             />
           </footer>
@@ -2301,52 +2291,56 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
             {audioOpen ? (
-              <AudioPanel session={session} transport={transport} time={time} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
+              <AudioPanel session={session} transport={transport} clock={playhead} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
             ) : (
-            <Inspector
-              session={session}
-              selection={selection}
-              settingsOpen={settingsOpen}
-              autoKenBurns={autoKenBurns.current}
-              onClose={() => {
-                if (photoEditRef.current) {
-                  closePhotoEditor();
-                  return;
-                }
-                setSelection(null);
-                setSettingsOpen(false);
-              }}
-              onOpenPhotoEditor={openPhotoEditor}
-              photoMode={!!photoEdit}
-              onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
-              onRemove={remove}
-              onVary={onVary}
-              projectName={session.project.name}
-              previousVersion={previousVersion ?? null}
-              text={{
-                frame: { width: plan.width, height: plan.height },
-                clipStarts: new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])),
-                time,
-                backdropSrc: preview.thumbnails[currentId ?? ''] ?? null,
-                onLive: liveText,
-                onReveal: revealText,
-              }}
-              overlay={{
-                clipStarts: clipStartMap,
-                filmSeconds: duration,
-                time,
-                editingEnd,
-                onEditingEnd: setEditingEnd,
-                onLive: liveOverlay,
-                onReveal: revealOverlay,
-                onAddSticker: (id) => void addSticker(id),
-                onCollageCreated: (clipId) => {
-                  setSelection({ type: 'clips', ids: [clipId] });
-                  pendingCollage.current = { id: clipId, at: Date.now() };
-                },
-              }}
-              live={live}
-            />
+              <AtTime clock={playhead} follow={panelNeedsTime} step={playing ? 0.25 : 0}>
+                {(time) => (
+                  <Inspector
+                    session={session}
+                    selection={selection}
+                    settingsOpen={settingsOpen}
+                    autoKenBurns={autoKenBurns.current}
+                    onClose={() => {
+                      if (photoEditRef.current) {
+                        closePhotoEditor();
+                        return;
+                      }
+                      setSelection(null);
+                      setSettingsOpen(false);
+                    }}
+                    onOpenPhotoEditor={openPhotoEditor}
+                    photoMode={!!photoEdit}
+                    onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
+                    onRemove={remove}
+                    onVary={onVary}
+                    projectName={session.project.name}
+                    previousVersion={previousVersion ?? null}
+                    text={{
+                      frame: { width: plan.width, height: plan.height },
+                      clipStarts: clipStartMap,
+                      time,
+                      backdropSrc: preview.thumbnails[currentId ?? ''] ?? null,
+                      onLive: liveText,
+                      onReveal: revealText,
+                    }}
+                    overlay={{
+                      clipStarts: clipStartMap,
+                      filmSeconds: duration,
+                      time,
+                      editingEnd,
+                      onEditingEnd: setEditingEnd,
+                      onLive: liveOverlay,
+                      onReveal: revealOverlay,
+                      onAddSticker: (id) => void addSticker(id),
+                      onCollageCreated: (clipId) => {
+                        setSelection({ type: 'clips', ids: [clipId] });
+                        pendingCollage.current = { id: clipId, at: Date.now() };
+                      },
+                    }}
+                    live={live}
+                  />
+                )}
+              </AtTime>
             )}
           </div>
         ) : null}
@@ -2364,7 +2358,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         onOpenChange={onExportOpenChange}
         project={project}
         projectPath={loaded.path}
-        playhead={time}
+        playhead={openExport ? playhead.get() : 0}
         onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)}
       />
       <ExcludedDrawer

@@ -2,6 +2,10 @@ import { Check, Pause, Play, Plus, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { AfterAWhile } from '@/components/ui/loading';
+import { useSlow } from '@/lib/slow';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { friendlyError } from '@/lib/errors';
 import { clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -27,6 +31,8 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
   const { t } = useT();
   const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const startingSlow = useSlow(starting !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const titles = useOriginalTitles();
@@ -45,8 +51,13 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
     return (
       <section aria-label={t('music.suggested.title')} aria-busy="true" className={className}>
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Sparkles className="size-4 animate-pulse text-accent-text" aria-hidden="true" /> {t('music.suggested.searching')}
+          <Sparkles className="size-4 animate-pulse text-accent-text motion-reduce:animate-none" aria-hidden="true" /> {t('music.suggested.searching')}
         </p>
+        <AfterAWhile className="mt-2 flex flex-col gap-1.5">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-12" />
+          ))}
+        </AfterAWhile>
       </section>
     );
   }
@@ -66,6 +77,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
     }
     audio.current?.pause();
     setProblem(null);
+    setStarting(song.id);
     try {
       onBeforePlay?.();
       const path = song.source === 'library' ? (await rpc<{ path: string }>('library.preview', { id: song.id }).promise).path : (song.file ?? '');
@@ -77,6 +89,8 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
     } catch (e) {
       setPlaying(null);
       setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
+    } finally {
+      setStarting(null);
     }
   };
 
@@ -115,7 +129,7 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
           return (
             <li key={s.song.id} className="flex min-h-12 items-center gap-2 rounded-lg bg-raised py-1 pl-1.5 pr-2">
               <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t(playing === s.song.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title })} onClick={() => void preview(s.song)}>
-                {playing === s.song.id ? <Pause /> : <Play />}
+                {starting === s.song.id && startingSlow ? <Spinner /> : playing === s.song.id ? <Pause /> : <Play />}
               </Button>
               {/* the reason is the same mood line as the heading: it stays as the row's tooltip */}
               <span className="min-w-0 flex-1" title={s.reason}>

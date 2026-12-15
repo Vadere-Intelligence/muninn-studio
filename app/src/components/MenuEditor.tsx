@@ -5,11 +5,12 @@ import { MenuSimulator } from '@/components/MenuSimulator';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { cleanMenu, fileName, loadThemes, type MenuCustomization, type MenuPage, type MenuPreviewReply, type MenuTheme } from '@/lib/disc';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { errorMessage, rpc } from '@/lib/rpc';
+import { errorMessage, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 const NO_SONG = 'none';
@@ -124,10 +125,13 @@ export function MenuEditor({
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    let call: CallHandle<unknown> | null = null;
     const timer = window.setTimeout(() => {
       const params = JSON.parse(request) as unknown;
-      rpc<MenuPreviewReply>('disc.menuPreview', params)
-        .promise.then((r) => {
+      const drawing = rpc<MenuPreviewReply>('disc.menuPreview', params);
+      call = drawing;
+      drawing.promise
+        .then((r) => {
           if (alive) {
             setPreview(r);
             setError(null);
@@ -139,6 +143,7 @@ export function MenuEditor({
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      call?.cancel();
     };
   }, [request]);
 
@@ -176,16 +181,21 @@ export function MenuEditor({
         {themes.map((th) => (
           <TemplateCard key={th.id} theme={th} selected={th.id === value.template} onPick={() => set({ template: th.id })} />
         ))}
-        {themes.length === 0 ? <div className="h-[53px] w-full animate-pulse rounded-xl bg-raised/60" /> : null}
+        {themes.length === 0
+          ? [0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-[53px] w-[176px] shrink-0 rounded-xl" />)
+          : null}
       </div>
 
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
-        <div className={cn('min-h-[280px] w-full min-w-0 transition-opacity [container-type:size]', loading ? 'opacity-70' : 'opacity-100')}>
+        <div className={cn('min-h-[280px] w-full min-w-0 transition-opacity [container-type:size]', loading ? 'opacity-70 delay-300' : 'opacity-100')} aria-busy={loading}>
           <div className="mx-auto" style={{ width: previewWidth }}>
             {preview ? (
               <MenuSimulator pages={preview.pages} theme={preview.theme} filmNames={filmNames} onFocus={(page, id) => setFocused({ page, id })} />
             ) : (
-              <div className="grid aspect-video place-items-center rounded-xl bg-raised text-sm text-muted-foreground">{error ? <span className="px-6 text-center text-destructive">{error}</span> : t('export.menu.drawing')}</div>
+              <div className="relative grid aspect-video place-items-center overflow-hidden rounded-xl bg-raised text-sm text-muted-foreground" role="status">
+                {error ? null : <Skeleton className="absolute inset-0 rounded-none" />}
+                {error ? <span className="px-6 text-center text-destructive">{error}</span> : <span className="relative">{t('export.menu.drawing')}</span>}
+              </div>
             )}
             {preview && preview.problems.length > 0 ? <p className="mt-2 text-xs text-destructive">{preview.problems.join(' · ')}</p> : null}
             {error && preview ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}

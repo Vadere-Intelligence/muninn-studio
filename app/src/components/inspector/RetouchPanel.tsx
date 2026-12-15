@@ -16,7 +16,7 @@ import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmoun
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 import { ModelOffer } from '@/components/ModelOffer';
-import { useLasting } from '@/lib/lasting';
+import { useSlow } from '@/lib/slow';
 import { WorkingNote } from '@/components/WorkingNote';
 import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
@@ -102,7 +102,7 @@ export function RetouchPanel({
     };
   }, [portraitOn, info?.portrait, source]);
 
-  const findingFaces = useLasting(portraitOn && info?.portrait === true && faces === null && !facesFailed);
+  const findingFaces = useSlow(portraitOn && info?.portrait === true && faces === null && !facesFailed);
   const shownPortrait = live ?? portrait;
   const master = shownPortrait?.amount ?? 0.6;
   const share = (k: 'skin' | 'eyes' | 'teeth'): number => shownPortrait?.[k] ?? 1;
@@ -211,7 +211,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
   const [loaded, setLoaded] = useState(false);
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
-  const telling = useLasting(busy);
+  const telling = useSlow(busy);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });

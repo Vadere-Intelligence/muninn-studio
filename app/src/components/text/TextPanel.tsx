@@ -74,6 +74,8 @@ export function SelectRow({ label, value, options, onChange }: { label: string; 
 /** A slider that shows its change in the preview while it moves and saves it when let go. */
 export function SliderRow({ label, value, min, max, step, format, onLive, onCommit }: { label: string; value: number; min: number; max: number; step: number; format?: (v: number) => string; onLive?: (v: number) => void; onCommit: (v: number) => void }): React.JSX.Element {
   const [draft, setDraft] = useState<number | null>(null);
+  // with the keys the slider says «committed» before it says «changed»: that late change must not hold the thumb when the value changes (an undo)
+  const sent = useRef<number | null>(null);
   const shown = draft ?? value;
   return (
     <div className="space-y-0.5">
@@ -88,7 +90,8 @@ export function SliderRow({ label, value, min, max, step, format, onLive, onComm
         step={step}
         value={[Math.min(max, Math.max(min, shown))]}
         onValueChange={([v]) => {
-          if (v !== undefined) {
+          if (v !== undefined && v !== sent.current) {
+            sent.current = null;
             setDraft(v);
             onLive?.(v);
           }
@@ -96,6 +99,7 @@ export function SliderRow({ label, value, min, max, step, format, onLive, onComm
         onValueCommit={([v]) => {
           setDraft(null);
           if (v !== undefined) {
+            sent.current = v;
             onCommit(v);
           }
         }}

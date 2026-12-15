@@ -1,6 +1,6 @@
 import { Pause, Play, Plus, Search } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { SoundsRequest } from '@/components/audio/AudioPanel';
 import { type Transport } from '@/components/audio/shared';
@@ -8,7 +8,10 @@ import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { LibraryDownload } from '@/components/audio/LibraryDownload';
 import { Input } from '@/components/ui/input';
+import { SkeletonRows } from '@/components/ui/loading';
+import { useSlow } from '@/lib/slow';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { addClip, nextClipId, trackOf } from '@/lib/audio';
 import { setSongs } from '@/lib/edit';
@@ -19,8 +22,10 @@ import { tDynamic, useT } from '@/lib/i18n';
 import { originalTitles, shownTitle } from '@/lib/libraryTitles';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
+import { useStable } from '@/lib/stable';
 import type { AudioClip, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 
 interface Item {
   id: string;
@@ -48,8 +53,35 @@ const HIDDEN_CATEGORY = 'ui';
 const titleOf = (item: Item, locale: string): string => (item.kind === 'music' || locale === 'en' ? item.title : item.titleEs || item.title);
 const categoryOf = (id: string, labelEs: string): string => tDynamic(`audio.category.${id}`, labelEs);
 
-export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
+/** One song or sound. Memoised, and only laid out when it is near the view: the library has hundreds, and each key typed in the search draws the panel again. */
+const SoundRow = memo(function SoundRow({ item, playing, starting, onPreview, onAdd }: { item: Item; playing: boolean; starting: boolean; onPreview: (item: Item) => void; onAdd: (item: Item) => void }): React.JSX.Element {
   const { t, locale } = useT();
+  const title = titleOf(item, locale);
+  return (
+    <li className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-raised">
+      <button type="button" onClick={() => onPreview(item)} aria-label={playing ? t('audio.sounds.stop', { title }) : t('audio.sounds.play', { title })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
+        {starting ? <Spinner /> : playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium">{title}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {t(item.credit ? 'audio.sounds.metaCredit' : 'audio.sounds.meta', {
+            duration: item.duration < 1 ? t('audio.sounds.underOneSecond') : clock(item.duration),
+            what: item.kind === 'music' ? item.author : categoryOf(item.category, item.categoryEs),
+          })}
+        </div>
+      </div>
+      <Tip label={item.kind === 'music' ? t('audio.sounds.addToMusic') : t('audio.sounds.placeHere')}>
+        <button type="button" onClick={() => onAdd(item)} aria-label={t('audio.sounds.addAria', { title })} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+          <Plus className="size-4" />
+        </button>
+      </Tip>
+    </li>
+  );
+});
+
+export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
+  const { t } = useT();
   const tools = useAudioTools();
   // the tab is «Música»: songs first, sound effects one click away
   const [kind, setKind] = useState<'sound' | 'music'>(request?.kind ?? 'music');
@@ -62,17 +94,25 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       setCategory(null);
     }
   }, [request]);
-  const [data, setData] = useState<ListReply | null>(null);
+  // the answer and the list it belongs to: the songs never stay on screen under «Efectos de sonido» while the sounds come
+  const [answer, setAnswer] = useState<{ kind: 'sound' | 'music'; reply: ListReply } | null>(null);
+  const data = answer?.kind === kind ? answer.reply : null;
+  const typed = useRef(query);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const startingSlow = useSlow(starting !== null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let alive = true;
+    // only typing waits a little for the next key
+    const wait = typed.current === query ? 0 : 120;
+    typed.current = query;
     const timer = setTimeout(() => {
       void rpc<ListReply>('library.list', { query, kind, category: category ?? undefined })
-        .promise.then((r) => alive && setData(r))
+        .promise.then((r) => alive && setAnswer({ kind, reply: r }))
         .catch(() => undefined);
-    }, 120);
+    }, wait);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -93,6 +133,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       return;
     }
     audio.current?.pause();
+    setStarting(item.id);
     try {
       transport.pause();
       const { path } = await rpc<{ path: string }>('library.preview', { id: item.id }).promise;
@@ -104,6 +145,8 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
     } catch (e) {
       setPlaying(null);
       toastError(t('audio.sounds.previewFailed'), e);
+    } finally {
+      setStarting(null);
     }
   };
 
@@ -129,7 +172,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
 
   const add = async (item: { id: string }): Promise<void> => {
     try {
-      const used = await rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }).promise;
+      const used = await callWorking(t('editor.toast.adding'), () => rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }));
       if (used.song) {
         const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
         // the server names library songs in Spanish: the film keeps the original title
@@ -149,6 +192,9 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       throw e;
     }
   };
+
+  const onPreview = useStable((item: Item) => void preview(item));
+  const onAdd = useStable((item: Item) => void add(item).catch(() => undefined));
 
   // Interface clicks (open, back, close) have no place in a family film.
   const items = (data?.items ?? []).filter((i) => i.category !== HIDDEN_CATEGORY);
@@ -198,27 +244,10 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
           ))}
         </div>
       ) : null}
+      {data ? null : <SkeletonRows rows={8} rowClassName="h-[52px] rounded-xl" label={t('common.loading')} className="space-y-1.5" />}
       <ul className="space-y-1.5">
         {items.map((item) => (
-          <li key={item.id} className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 hover:bg-raised">
-            <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? t('audio.sounds.stop', { title: titleOf(item, locale) }) : t('audio.sounds.play', { title: titleOf(item, locale) })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
-              {playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
-            </button>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{titleOf(item, locale)}</div>
-              <div className="truncate text-xs text-muted-foreground">
-                {t(item.credit ? 'audio.sounds.metaCredit' : 'audio.sounds.meta', {
-                  duration: item.duration < 1 ? t('audio.sounds.underOneSecond') : clock(item.duration),
-                  what: item.kind === 'music' ? item.author : categoryOf(item.category, item.categoryEs),
-                })}
-              </div>
-            </div>
-            <Tip label={item.kind === 'music' ? t('audio.sounds.addToMusic') : t('audio.sounds.placeHere')}>
-              <button type="button" onClick={() => void add(item).catch(() => undefined)} aria-label={t('audio.sounds.addAria', { title: titleOf(item, locale) })} className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-                <Plus className="size-4" />
-              </button>
-            </Tip>
-          </li>
+          <SoundRow key={item.id} item={item} playing={playing === item.id} starting={starting === item.id && startingSlow} onPreview={onPreview} onAdd={onAdd} />
         ))}
       </ul>
       {data && items.length === 0 ? <p className="text-sm text-muted-foreground">{t('audio.sounds.noResults')}</p> : null}

@@ -633,6 +633,33 @@ public class SoundTests
         Assert.True(before > -40);
     }
 
+    [Fact]
+    public async Task ThePreviewSoundsLikeTheExportedFile()
+    {
+        if (!Ffmpeg.Available)
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        var music = Path.Combine(dir.Path, "music.wav");
+        await Ffmpeg.RunAsync("-f", "lavfi", "-i", "sine=f=220:d=20", "-af", "volume='if(lt(t,10),0.5,0.2)':eval=frame", music);
+        var film = SmallFilm(new[] { Music(new Song { File = music, Duration = 20 }) }, seconds: 20) with { FadeOut = 0.5 };
+        var plan = Plan(film);
+        var preview = Path.Combine(dir.Path, "preview.wav");
+        await AudioMixer.MixPreviewAsync(film, plan, preview, CancellationToken.None);
+        var export = Path.Combine(dir.Path, "export.wav");
+        await AudioMixer.MixTwoPassAsync(film, plan, export, LoudnessSpec.File);
+        Assert.InRange(Rms(preview, 2, 8) - Rms(export, 2, 8), -0.5, 0.5);
+        Assert.InRange(Rms(preview, 12, 16) - Rms(export, 12, 16), -0.5, 0.5);
+
+        // a film with no sound at all still gets its (silent) track
+        var mute = SmallFilm(Array.Empty<AudioTrack>(), seconds: 3);
+        var silence = Path.Combine(dir.Path, "silence.wav");
+        await AudioMixer.MixPreviewAsync(mute, Plan(mute), silence, CancellationToken.None);
+        Assert.True(File.Exists(silence));
+    }
+
     private static double BandRms(string wav, double hz, double from, double to)
     {
         var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };

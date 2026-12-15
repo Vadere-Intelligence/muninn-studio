@@ -18,7 +18,7 @@ import { useZoomPan } from '@/components/photo/useZoomPan';
 import { Tip } from '@/components/ui/tooltip';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
 import { cn } from '@/lib/utils';
-import { useLasting } from '@/lib/lasting';
+import { useSlow } from '@/lib/slow';
 import { useModelsRevision } from '@/lib/modelFeatures';
 import { PictureWait } from './PictureWait';
 import { PeopleLayer, usePeople } from './ErasePeopleLayer';
@@ -117,7 +117,7 @@ export function EraseEditor({ source, aspect, ops, onChange }: { source: string;
       alive = false;
     };
   }, [models]);
-  const looking = useLasting(info === null);
+  const looking = useSlow(info === null);
   const set = (next: EraseOp[]): void => onChange(next.length > 0 ? next : null);
   return (
     <div className="space-y-3" data-testid="erase-panel">
@@ -187,7 +187,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
   const ticket = useRef(0);
-  const telling = useLasting(busy !== null);
+  const telling = useSlow(busy !== null);
   const warning = reply ? coverageWarning(reply.coverage) : null;
   // the picture the next object is chosen on: the photo, or the result of the removals kept so far
   const base = chainResult(hist.now);

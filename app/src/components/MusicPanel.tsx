@@ -2,7 +2,9 @@ import { Check, GripVertical, TriangleAlert, Music2, Pause, Play, Plus, VolumeX,
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { useSlow } from '@/lib/slow';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { friendlyError } from '@/lib/errors';
 import { fileUrl, rpc } from '@/lib/rpc';
@@ -153,6 +155,9 @@ function LibraryList({
   const proposal = useMemo(() => (suggested ? proposeSongs(library.items, suggested) : []), [library.items, suggested]);
   const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const slow = useSlow(busy !== null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const startingSlow = useSlow(starting !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
@@ -173,6 +178,7 @@ function LibraryList({
     }
     audio.current?.pause();
     setProblem(null);
+    setStarting(item.id);
     try {
       const { path } = await rpc<{ path: string }>('library.preview', { id: item.id }).promise;
       const el = (audio.current ??= new Audio());
@@ -183,6 +189,8 @@ function LibraryList({
     } catch (e) {
       setPlaying(null);
       setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
+    } finally {
+      setStarting(null);
     }
   };
 
@@ -255,7 +263,7 @@ function LibraryList({
             <li key={item.id} className="flex h-12 shrink-0 items-center gap-2 rounded-lg bg-raised pl-1.5 pr-2">
               <Tip label={playing === item.id ? t('music.panel.stop') : t('music.panel.listen')}>
                 <Button variant="ghost" size="icon" className="size-8" aria-label={t(playing === item.id ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title })} onClick={() => void preview(item)}>
-                  {playing === item.id ? <Pause /> : <Play />}
+                  {starting === item.id && startingSlow ? <Spinner /> : playing === item.id ? <Pause /> : <Play />}
                 </Button>
               </Tip>
               <span className="min-w-0 flex-1" title={`${title} · ${item.author}`}>
@@ -274,11 +282,11 @@ function LibraryList({
               >
                 {added ? (
                   <>
-                    <Check /> {t('music.panel.added')}
+                    {slow && busy === item.id ? <Spinner /> : <Check />} {t('music.panel.added')}
                   </>
                 ) : (
                   <>
-                    <Plus /> {t('music.panel.add')}
+                    {slow && busy === item.id ? <Spinner /> : <Plus />} {t('music.panel.add')}
                   </>
                 )}
               </Button>

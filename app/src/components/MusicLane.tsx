@@ -2,10 +2,14 @@ import { Music2, Pencil, Plus, X } from 'lucide-react';
 import { Reorder } from 'motion/react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PlayheadLine } from '@/components/AtTime';
+import { AfterAWhile } from '@/components/ui/loading';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
+import type { ClockStore } from '@/lib/playhead';
 import { rpc } from '@/lib/rpc';
 import type { Film, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -31,12 +35,14 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
   const { t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [wave, setWave] = useState<Wave | null>(null);
+  const [reading, setReading] = useState(true);
 
   useEffect(() => {
     let alive = true;
     void waveform(song.file)
       .then((w) => alive && setWave(w))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => alive && setReading(false));
     return () => {
       alive = false;
     };
@@ -79,6 +85,11 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
   return (
     <div className="group relative h-full overflow-hidden rounded-md border border-border bg-raised">
       <canvas ref={canvas} className="absolute inset-0 size-full" aria-hidden="true" />
+      {reading ? (
+        <AfterAWhile className="absolute inset-x-1 inset-y-[30%]">
+          <Skeleton className="size-full" />
+        </AfterAWhile>
+      ) : null}
       <span className="absolute inset-x-1.5 bottom-0.5 truncate text-[11px] leading-4 text-foreground/90">{label}</span>
       {canRemove ? (
         <button
@@ -96,7 +107,7 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
 }
 
 /** The soundtrack under the scrub bar: one block per song (drag to reorder), its wave and the bars of its tempo. */
-export function MusicLane({ film, duration, time, onChange, onAdd, compact = false }: { film: Film; duration: number; time: number; onChange: (songs: Song[]) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
+export const MusicLane = React.memo(function MusicLane({ film, duration, clock: playhead, onChange, onAdd, compact = false }: { film: Film; duration: number; clock: ClockStore; onChange: (songs: Song[]) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
   const { t } = useT();
   const music = film.tracks.audio.find((t) => t.kind === 'music');
   const songs = useMemo(() => music?.songs ?? [], [music]);
@@ -183,10 +194,10 @@ export function MusicLane({ film, duration, time, onChange, onAdd, compact = fal
           </button>
         </Tip>
       )}
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: compact ? `${Math.min(1, time / Math.max(1, duration)) * 100}%` : `calc((100% - 44px) * ${Math.min(1, time / Math.max(1, duration))})` }} />
+      <PlayheadLine clock={playhead} duration={duration} inset={compact ? 0 : 44} className="pointer-events-none absolute inset-y-0 w-px bg-accent" />
     </div>
   );
-}
+});
 
 /** «♪ 1 canción» beside the music lane: the obvious way to change the music (it opens the list of songs). */
 export function MusicLabel({ count, pressed = false, onOpen }: { count: number; pressed?: boolean; onOpen: () => void }): React.JSX.Element {

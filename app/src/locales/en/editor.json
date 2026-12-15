@@ -217,7 +217,6 @@
   "editor.toast.added_one": "Added to the film",
   "editor.toast.added_other": "{count} added to the film",
   "editor.toast.addFailed": "Couldn’t add",
-  "editor.toast.addingProgress": "Adding to the film… {done} of {total}",
   "editor.toast.addedSkipped_one": "{count} file couldn’t be used: it’s in «Your photos and videos».",
   "editor.toast.addedSkipped_other": "{count} files couldn’t be used: they’re in «Your photos and videos».",
   "editor.toast.addCancelled": "Nothing was added",

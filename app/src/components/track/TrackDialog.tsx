@@ -1,10 +1,12 @@
-import { Crosshair, Loader2 } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { seconds1, visibleSeconds } from '@/lib/edit';
 import { baseName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -217,7 +219,7 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
           ) : null}
           <div className="mx-auto w-full overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, maxHeight: '52vh' }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }}>
-              {frame ? <img src={fileUrl(frame)} alt={t('tools.track.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
+              {frame ? <img src={fileUrl(frame)} alt={t('tools.track.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-contain" /> : <Skeleton className="absolute inset-0 rounded-none" />}
               {mode === 'draw' && box ? <div className={cn('pointer-events-none absolute rounded-md border-2 border-accent bg-accent/15', busy && 'animate-pulse')} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }} /> : null}
               {mode === 'fix' && point ? (
                 <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-accent drop-shadow" style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}>
@@ -250,7 +252,7 @@ export function TrackDialog({ open, onOpenChange, project, film, mode, clipId, c
             </Button>
             {mode === 'draw' ? (
               <Button variant="primary" disabled={!box || busy} onClick={() => void run()}>
-                {busy ? <Loader2 className="animate-spin" /> : <Crosshair />} {busy ? t('tools.track.tracking') : t('tools.track.track')}
+                {busy ? <Spinner /> : <Crosshair />} {busy ? t('tools.track.tracking') : t('tools.track.track')}
               </Button>
             ) : (
               <Button variant="primary" disabled={!point} onClick={fix}>

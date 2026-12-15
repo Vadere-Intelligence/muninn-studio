@@ -1,9 +1,9 @@
-import { Loader2 } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 import { useT } from '@/lib/i18n';
 import { useShownWorking, type WorkingInfo } from '@/lib/working';
 
@@ -51,12 +51,15 @@ function Notice({ info }: { info: WorkingInfo }): React.JSX.Element {
   const { t, f } = useT();
   const box = useRef<HTMLDivElement>(null);
   useBlockedWindow(box);
+  // the operation told to stop: pressing «Cancelar» must answer at once, although stopping takes a moment
+  const [stopped, setStopped] = useState<WorkingInfo['onCancel']>(null);
+  const stopping = Boolean(info.onCancel) && stopped === info.onCancel;
   const share = info.total && info.total > 0 ? Math.min(1, Math.max(0, (info.done ?? 0) / info.total)) : null;
   return createPortal(
     <div ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-busy="true" aria-label={info.title} data-testid="working-overlay" className="pointer-events-auto fixed inset-0 z-[200] grid cursor-progress place-items-center bg-black/45 p-6 outline-none">
       <div className="w-full max-w-[380px] space-y-3 rounded-2xl border border-border bg-surface p-5 text-foreground shadow-xl">
         <p role="status" className="flex items-center gap-3 font-medium">
-          <Loader2 className="size-5 shrink-0 animate-spin text-accent-text" aria-hidden="true" />
+          <Spinner className="size-5 text-accent-text" />
           <span className="min-w-0 flex-1">{info.title}</span>
           {share !== null ? <span className="text-sm tabular text-muted-foreground">{f.percent(share)}</span> : null}
         </p>
@@ -64,8 +67,15 @@ function Notice({ info }: { info: WorkingInfo }): React.JSX.Element {
         {info.detail ? <p className="truncate text-xs text-muted-foreground">{info.detail}</p> : null}
         {info.onCancel ? (
           <div className="flex justify-end">
-            <Button variant="secondary" onClick={info.onCancel}>
-              {t('common.cancel')}
+            <Button
+              variant="secondary"
+              disabled={stopping}
+              onClick={() => {
+                setStopped(() => info.onCancel);
+                info.onCancel?.();
+              }}
+            >
+              {stopping ? t('misc.working.cancelling') : t('common.cancel')}
             </Button>
           </div>
         ) : null}

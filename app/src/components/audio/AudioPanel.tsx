@@ -10,6 +10,7 @@ import type { Transport } from '@/components/audio/shared';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { useT } from '@/lib/i18n';
+import type { ClockStore } from '@/lib/playhead';
 import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 
@@ -27,7 +28,7 @@ const TABS: AudioTab[] = ['voice', 'sounds', 'subtitles', 'mix'];
 export function AudioPanel({
   session,
   transport,
-  time,
+  clock,
   tab,
   onTab,
   clipId,
@@ -37,7 +38,7 @@ export function AudioPanel({
 }: {
   session: Session;
   transport: Transport;
-  time: number;
+  clock: ClockStore;
   tab: AudioTab;
   onTab: (t: AudioTab) => void;
   clipId: string | null;
@@ -92,7 +93,7 @@ export function AudioPanel({
         ) : tab === 'sounds' ? (
           <SoundsTab session={session} transport={transport} onSelect={(id) => onClip(id)} request={soundsRequest} />
         ) : tab === 'subtitles' ? (
-          <SubtitlesTab session={session} transport={transport} time={time} />
+          <SubtitlesTab session={session} transport={transport} clock={clock} />
         ) : (
           <MixTab session={session} />
         )}

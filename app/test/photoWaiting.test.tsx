@@ -8,7 +8,7 @@ import { RestorePanel, type RestorePair } from '../src/components/inspector/Rest
 import { TransitionPicker } from '../src/components/inspector/TransitionPicker';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { t } from '../src/lib/i18n';
-import { useLasting } from '../src/lib/lasting';
+import { useSlow } from '../src/lib/slow';
 import { WORKING_DELAY_MS } from '../src/lib/working';
 import { fakeBridge } from './fakeBridge';
 
@@ -69,7 +69,7 @@ describe('what the photo tools say while they wait', () => {
     vi.useFakeTimers();
     const seen: boolean[] = [];
     const Probe = ({ busy }: { busy: boolean }): null => {
-      seen.push(useLasting(busy));
+      seen.push(useSlow(busy));
       return null;
     };
     await show(<Probe busy />);

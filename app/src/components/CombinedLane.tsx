@@ -1,10 +1,12 @@
 import { AudioLines, Mic, PictureInPicture2, ScanFace, Snowflake, Sticker, Type } from 'lucide-react';
 import * as React from 'react';
 import { PARTICLE_STYLES, type PlanOverlay, type PlanText } from 'muninn-renderer';
+import { PlayheadLine } from '@/components/AtTime';
 import { Tip } from '@/components/ui/tooltip';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
 import { fileName, overlayLabel } from '@/lib/overlay';
+import type { ClockStore } from '@/lib/playhead';
 import type { AudioClip } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +49,7 @@ export function CombinedLane({
   effects,
   fps,
   duration,
-  time,
+  clock,
   selectedText,
   selectedOverlay,
   selectedAudio,
@@ -61,7 +63,7 @@ export function CombinedLane({
   effects: AudioClip[];
   fps: number;
   duration: number;
-  time: number;
+  clock: ClockStore;
   selectedText: string | null;
   selectedOverlay: string | null;
   selectedAudio: string | null;
@@ -158,7 +160,7 @@ export function CombinedLane({
           );
         }),
       )}
-      <span className="pointer-events-none absolute inset-y-0 w-px bg-foreground/60" style={{ left: `${Math.min(1, time / total) * 100}%` }} />
+      <PlayheadLine clock={clock} duration={duration} className="pointer-events-none absolute inset-y-0 w-px bg-foreground/60" />
     </div>
   );
 }
