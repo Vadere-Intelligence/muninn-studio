@@ -131,3 +131,17 @@ Un fotograma del minuto 70 (nº 106.108) sale bien: el acceso a cualquier punto 
 * La agrupación de caras usa una matriz de n² números (15.000 caras = 1,8 GB).
 * En el guion gráfico no se puede arrastrar una escena más allá de las tarjetas montadas (unas 30); para moverla lejos hay que arrastrarla por tramos (el guion se desplaza entre arrastres).
 * Los PNG intermedios de una película de 2 h ocupan unos 13 GB en la caché de exportación.
+
+## Interfaz: todo lo que se pulsa, se arrastra o se abre (2026-12-15)
+
+Revisión de toda la app interacción por interacción, con los tiempos de la 1.1.0 y los de después, el indicador de cada espera y las causas:
+
+- [Inspector y editor de fotos](rendimiento/editor-de-fotos.md)
+- [Película y sonido](rendimiento/pelicula-y-sonido.md)
+- [Proyecto, biblioteca, exportación y proceso principal](rendimiento/proyecto-y-biblioteca.md)
+
+Se mide sobre la app real con `app/scripts/perf-ui.mjs`, `perf-photo.mjs`, `perf-film.mjs`, `perf-project.mjs` y `perf-start.mjs` (los cuatro primeros usan `perf-lib.mjs`).
+`MUNINN_PERF_APP` mide otra versión compilada con el mismo guion.
+
+Para una espera nueva: `Skeleton` si se carga contenido, `runWorking` (aviso que bloquea la ventana) si cambia el proyecto o sus ficheros, `Spinner` o `WorkingNote` si es
+algo local. Ninguno debe verse por debajo de 300 ms (`useSlow`).

@@ -4,15 +4,34 @@ import type { GraphicsInfo, WindowSystem } from '../shared/api';
 
 const VENDORS: Record<number, string> = { 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel', 0x106b: 'Apple', 0x5143: 'Qualcomm' };
 
-/** Runs in the page: the renderer WebGL really uses (the same the preview gets), or '' without WebGL. `getGPUInfo` of Electron 41 leaves it empty on Linux. */
-export const WEBGL_RENDERER_SCRIPT = `(() => {
-  const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return '';
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return name;
-})()`;
+/**
+ * Runs in the page: the renderer WebGL really uses (the same the preview gets), or '' without WebGL. `getGPUInfo` of Electron 41 leaves it empty on
+ * Linux. It asks from a worker: the answer waits for the card, and while it compiles the shaders of a film just opened that stopped the window for
+ * seconds (9 s once, drawing by software).
+ */
+export const WEBGL_RENDERER_SCRIPT = `new Promise((resolve) => {
+  const ask = () => {
+    let name = '';
+    try {
+      const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
+      if (gl) {
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    } catch {}
+    postMessage(name);
+  };
+  const url = URL.createObjectURL(new Blob(['(' + ask + ')()'], { type: 'text/javascript' }));
+  const worker = new Worker(url);
+  const end = (name) => {
+    worker.terminate();
+    URL.revokeObjectURL(url);
+    resolve(name);
+  };
+  worker.onmessage = (e) => end(e.data);
+  worker.onerror = () => end('');
+})`;
 
 /** Splits at the commas that are not inside brackets: Mesa names carry their own («AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17)»). */
 function topLevelParts(text: string): string[] {

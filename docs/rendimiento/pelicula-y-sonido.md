@@ -134,9 +134,8 @@ Si la mezcla no admite una ganancia fija (picos o rango de volumen demasiado alt
 
 ## Lo que queda
 
-* **El diagnóstico de gráficos puede parar la ventana al abrir una película** (no es de esta zona): `graphicsInfo` en `electron/main.ts` abre un contexto WebGL nuevo en la página para
-  leer el nombre de la tarjeta. Si coincide con la compilación de los shaders, la página espera: 9,1 s en una de las cuatro aperturas miradas en el contenedor; las otras tres, menos de 0,8 s.
-
+* **El diagnóstico de gráficos podía parar la ventana al abrir una película** (9,1 s en una de cuatro aperturas en el contenedor). Arreglado al integrar: el nombre de la tarjeta
+  se pregunta desde un worker, que puede esperar sin parar la página.
 * **La primera vez que se eligen varias escenas** la ventana tarda de 8 a 9 s en dibujar en el contenedor: se compilan los shaders de los filtros. La página ya no se bloquea, pero
   sin tarjeta gráfica el dibujo espera. La segunda vez son unos 100 ms. En un ordenador con tarjeta no está medido; es de la zona de fotos.
 * **Si a la máquina le falta la tipografía del menú de disco**, Muninn dice «Falta una foto o un vídeo de la película». El mensaje es engañoso; no se ha tocado.
