@@ -1,6 +1,6 @@
 # Optional extras that are installed by hand
 
-Muninn downloads its AI models and (once the `library-1` package is published) the sound library with a button. A few extras cannot be
+Muninn downloads its AI models and the sound library with a button. A few extras cannot be
 downloaded by the app yet, and this page says how to install them. Everything goes into the **tools folder** of Muninn, the same one the app reads:
 
 | System | Tools folder |
@@ -56,7 +56,7 @@ bash tools/video-erase/setup.sh
 
 See [VIDEO_ERASE.md](VIDEO_ERASE.md) for what it installs and how to use it on Windows and macOS.
 
-## Sound library (until the button works)
+## Sound library (by hand, if you cannot use the button)
 
 ```sh
 bash tools/setup-audio-library.sh

@@ -8,7 +8,7 @@
 # effects/ folders at its root: the layout the app unpacks into <tools>/library. Entries are sorted and dated 1980-01-01 so the same files
 # always give the same zip. At the end it prints the SHA-256 and the size to paste into LIBRARY_PACKAGE (app/shared/library.ts).
 #
-# The zip is then attached to the `library-1` release of the repository. ⚠️ Publishing it is Pedro's decision: this script never uploads.
+# The zip is then attached to the `library-1` release of the repository. This script never uploads.
 #
 # Requires: bash, python3 (and what setup-audio-library.sh needs: curl, ffmpeg, ffprobe).
 

@@ -225,6 +225,11 @@ describe('the package entry', () => {
     expect(LIBRARY_PACKAGE.url.endsWith(`/${LIBRARY_PACKAGE.file}`)).toBe(true);
   });
 
+  it('is published: pinned by its SHA-256 and size', () => {
+    expect(libraryDownloadable()).toBe(true);
+    expect(libraryAsPack()?.files[0]).toMatchObject({ sha256: LIBRARY_PACKAGE.sha256, size: LIBRARY_PACKAGE.size });
+  });
+
   it('is downloadable only with a real SHA-256 and size', () => {
     expect(libraryDownloadable({ ...LIBRARY_PACKAGE, sha256: null, size: null })).toBe(false);
     expect(libraryDownloadable({ ...LIBRARY_PACKAGE, sha256: 'abc', size: 10 })).toBe(false);

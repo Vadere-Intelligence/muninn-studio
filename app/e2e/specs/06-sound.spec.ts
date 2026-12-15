@@ -27,9 +27,9 @@ test.describe('sound', () => {
     test.skip(!(await missing.isVisible().catch(() => false)), 'the sound library is installed here');
     const box = m.page.getByTestId('library-download');
     await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeVisible();
-    // Until library-1 is published the button is there but disabled, and says why.
-    await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeDisabled();
-    await expect(box.getByText(/todavía no puede descargarla/)).toBeVisible();
+    // The library-1 package is published and pinned: the button works (it is not pressed here: it downloads 121 MB).
+    await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeEnabled();
+    await expect(box.getByText(/todavía no puede descargarla/)).toHaveCount(0);
     await expect(m.page.getByText(/tools\/|setup-audio/)).toHaveCount(0);
     await m.shot('library-download', info);
     await radio(m, 'Voz').first().click();
