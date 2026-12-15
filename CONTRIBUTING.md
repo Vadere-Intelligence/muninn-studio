@@ -57,7 +57,7 @@ Add or update a test with every behaviour change. A bug fix should come with a t
 - Commit messages in English, imperative, with a short subject (about 70 characters) that says what changes: `Fix crash when a folder has no photos`. A scope prefix is welcome when it helps (`i18n: ...`, `disc: ...`). Use the body to explain why when it is not obvious.
 - One logical change per commit where you can; keep the history readable.
 - Open the pull request against `main`. Fill in the template: what and why, how you tested it, screenshots for interface changes (dark and light, if both are affected).
-- The CI runs the .NET, renderer and app tests on Linux and Windows. It needs to be green.
+- The CI runs the .NET, renderer and app tests on Linux and Windows, and a few e2e journeys of the app on Linux with software OpenGL. It needs to be green.
 - Be patient and kind in reviews. This is a small project and review takes time.
 
 ## Reporting bugs and asking for features

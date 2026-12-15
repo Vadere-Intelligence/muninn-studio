@@ -1,6 +1,6 @@
 name: CI
 
-# Pull requests (also from forks) run the Linux and Windows tests with a read-only token. Pushes run them too; the macOS tests and the three
+# Pull requests (also from forks) run the Linux and Windows tests and the Linux e2e with a read-only token. Pushes run them too; the macOS tests and the three
 # installers run only on main and by hand (workflow_dispatch), never for a pull request.
 on:
   push:
@@ -17,7 +17,8 @@ concurrency:
 env:
   DOTNET_NOLOGO: 1
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
-  # No GPU, no Electron binary and none of the optional tools (ffmpeg models, Piper, Whisper...) on the runners.
+  # No GPU, no Electron binary and none of the optional tools (ffmpeg models, Piper, Whisper...) on the runners
+  # (e2e-linux turns the first two back on: it draws with Mesa's software OpenGL).
   MUNINN_NO_GL: 1
   ELECTRON_SKIP_BINARY_DOWNLOAD: 1
   MUNINN_TOOLS: ${{ github.workspace }}/.no-tools
@@ -130,6 +131,78 @@ jobs:
       - name: Build the app
         if: matrix.os == 'ubuntu-latest'
         run: npm run app:build
+
+  e2e-linux:
+    # The app as a person uses it (Playwright + Electron) and the pixel test of the zoom on vertical photos, on a Linux runner with no GPU:
+    # a virtual screen (Xvfb) and Mesa's software OpenGL (llvmpipe) behind ANGLE. Only the journeys of the usability round (45 to 49) and the
+    # film they start from (00-create): the whole battery needs the sample library and the models, which the runners do not have.
+    # Without the models 47-erase-people stops at the «Borrar objetos» panel and counts as skipped.
+    name: e2e and pixels (Linux, software GL)
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MUNINN_NO_GL: '0'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+      MUNINN_PX_STRICT: '1'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      E2E_WORKERS: '2'
+      E2E_OUT: ${{ github.workspace }}/out/e2e
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: ffmpeg, a virtual screen and software OpenGL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg exiv2 xvfb xauth libgl1-mesa-dri libegl1 libgbm1 libnss3 libasound2t64 libgtk-3-0t64 libxss1 fonts-dejavu-core
+          echo "MUNINN_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" >> "$GITHUB_ENV"
+
+      - name: Install npm packages (with the Electron binary)
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the app
+        run: npm run app:build
+
+      - name: Sample media for the battery (made with ffmpeg)
+        # where the battery and app/scripts/make-trip-media.sh look for it by default
+        run: bash app/e2e/ci-library.sh "$HOME/projects/photostory-media"
+
+      - name: Pixel test of the zoom on vertical photos (point 3)
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm test -w renderer -- kenburnsEdge
+
+      - name: e2e of the usability round
+        if: ${{ !cancelled() }}
+        working-directory: app
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test -c e2e/playwright.config.ts e2e/specs/00-create.spec.ts e2e/specs/45-from-scratch.spec.ts e2e/specs/46-project-file.spec.ts e2e/specs/47-erase-people.spec.ts e2e/specs/48-photo-editor.spec.ts e2e/specs/49-retouch-history.spec.ts
+
+      - name: Keep the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-linux-report
+          path: |
+            out/e2e/latest/report
+            out/e2e/latest/results.json
+          retention-days: 7
 
   dist-linux:
     name: AppImage (linux)
