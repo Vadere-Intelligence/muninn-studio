@@ -4,21 +4,23 @@ import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renam
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type GraphicsInfo, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
 import { closeQuestion, FlushWait } from './closing';
 import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { LibraryDownloadManager } from './libraryInstaller';
 import { LIBRARY_PACKAGE, libraryDownloadable } from '../shared/library';
 import { registerModelRemoval } from './modelRemoval';
+import { startCommand } from './ozone';
 import { restartApp } from './restart';
+import { graphicsLogLine, readGraphics, WEBGL_RENDERER_SCRIPT, windowSystem } from './graphics';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
 import { desktopPaths, launcherState, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
-import { packRpcError, type RpcErrorData } from '../shared/rpcError';
+import { CANCELLED_CODE, cancelledReply, packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
 import { isStoreName, readStore, writeStore } from './jsonStore';
 import { isPowerAction, requestPower, type PowerCommand } from './power';
@@ -37,7 +39,7 @@ if (process.env.MUNINN_USER_DATA) {
 }
 
 if (process.platform === 'linux') {
-  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  // Wayland or X11 is settled before this file runs (ozoneStart.ts): a switch set here would come too late.
   // The window's WM_CLASS (X11) as the launcher's StartupWMClass, so the dock and the search group the window with «Muninn»
   // (Wayland's app id comes from `desktopName` in package.json).
   app.commandLine.appendSwitch('class', 'muninn');
@@ -385,6 +387,19 @@ function chosenFile(file: string | null | undefined): string | null {
   return file ?? null;
 }
 
+/** What Settings shows about the graphics, asked again each time (the GPU process can fail while Muninn is open). `log` also writes it down. */
+async function graphicsInfo(log = false): Promise<GraphicsInfo> {
+  const page = mainWindow?.webContents;
+  const renderer = page ? await page.executeJavaScript(WEBGL_RENDERER_SCRIPT).then(String, () => '') : '';
+  const info: unknown = await app.getGPUInfo('complete').catch(() => null);
+  const features = app.getGPUFeatureStatus();
+  const graphics = readGraphics({ features, info, renderer, windowing: windowSystem(process.platform, app.commandLine.getSwitchValue('ozone-platform'), process.env) });
+  if (log) {
+    console.log(graphicsLogLine(graphics, features, renderer));
+  }
+  return graphics;
+}
+
 function registerIpc(): void {
   ipcMain.handle('rpc:call', async (_event, method: string, params: unknown, callId: number) => {
     if (!(RPC_METHODS as readonly string[]).includes(method)) {
@@ -407,7 +422,12 @@ function registerIpc(): void {
     } catch (e) {
       // Electron keeps only the message of an error: pack the code and data in it (unpacked by MuninnError in the page).
       const err = e as RpcError;
-      throw new Error(packRpcError({ message: err.message, code: typeof err.code === 'number' ? err.code : -32000, data: err.data as RpcErrorData | undefined }));
+      const packed = packRpcError({ message: err.message, code: typeof err.code === 'number' ? err.code : -32000, data: err.data as RpcErrorData | undefined });
+      if (err.code === CANCELLED_CODE) {
+        // Not a failure (a newer edit took its place): Electron writes «Error occurred in handler» for everything thrown here, so the preload throws it.
+        return cancelledReply(packed);
+      }
+      throw new Error(packed);
     }
   });
   ipcMain.on('rpc:cancel', (_event, callId: number) => rpc?.cancel(callId));
@@ -422,9 +442,12 @@ function registerIpc(): void {
     if (event.sender !== mainWindow?.webContents) {
       return;
     }
-    restartApp({ cleanups: [() => modelsManager.cancel(), () => rpc?.stop()], relaunch: () => app.relaunch(), exit: (code) => app.exit(code) });
+    // from an AppImage, the AppImage itself: the program inside it is gone as soon as this process ends, and Muninn closed without opening again
+    const relaunch = (): void => app.relaunch({ execPath: startCommand(process.env, process.execPath), args: process.argv.slice(1) });
+    restartApp({ cleanups: [() => modelsManager.cancel(), () => rpc?.stop()], relaunch, exit: (code) => app.exit(code) });
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
+  ipcMain.handle('app:graphics', (): Promise<GraphicsInfo> => graphicsInfo());
 
   ipcMain.handle('launcher:status', (): DesktopIntegrationStatus => launcherStatus());
   ipcMain.handle('launcher:set', (_event, on: unknown): DesktopIntegrationStatus => {
@@ -960,15 +983,25 @@ function createWindow(): void {
   if (saved?.maximized) {
     mainWindow.maximize();
   }
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
+  let shown = false;
+  const showWindow = (): void => {
+    if (shown || !mainWindow) {
+      return;
+    }
+    shown = true;
+    mainWindow.show();
     // A moment later, so the question comes over a drawn window.
     setTimeout(() => {
       if (mainWindow) {
         void offerDesktopIntegration(mainWindow).catch(() => undefined);
       }
     }, 1500);
-  });
+    // one line in the log, well after the window is up so that it never delays the start
+    setTimeout(() => void graphicsInfo(true).catch(() => undefined), 4000).unref();
+  };
+  mainWindow.once('ready-to-show', showWindow);
+  // On Wayland without GPU compositing a hidden window may never be painted, and then «ready-to-show» never comes: Muninn ran with no window at all.
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(showWindow, 250));
   // Remember where the window is and how big (not while it is maximised or full screen: then the normal bounds are kept).
   let saveTimer: NodeJS.Timeout | null = null;
   const remember = (): void => {
