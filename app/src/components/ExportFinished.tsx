@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { fileUrl, rpc, type CallHandle } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
 import { Isotype } from '@/components/Brand';
@@ -23,6 +23,7 @@ function usePoster(project: Project): { url: string | null; failed: boolean } {
   useEffect(() => {
     let alive = true;
     let real = false;
+    let call: CallHandle<unknown> | null = null;
     const clips = project.films[0]?.tracks.visual ?? [];
     const middle = clips[Math.floor(clips.length / 2)];
     if (middle?.source) {
@@ -38,7 +39,11 @@ function usePoster(project: Project): { url: string | null; failed: boolean } {
       try {
         const info = await window.muninn.appInfo();
         const out = `${info.cache}/posters/final-${Date.now()}.jpg`;
-        await rpc('export.frame', { project, at: filmSeconds(project) / 2, out }).promise;
+        if (!alive) {
+          return;
+        }
+        call = rpc('export.frame', { project, at: filmSeconds(project) / 2, out });
+        await call.promise;
         if (alive) {
           real = true;
           setUrl(fileUrl(out));
@@ -52,6 +57,8 @@ function usePoster(project: Project): { url: string | null; failed: boolean } {
     })();
     return () => {
       alive = false;
+      // the server draws one film at a time: a picture nobody sees any more made the next export fail («Ya se está creando un vídeo»)
+      call?.cancel();
     };
     // The poster is made once, when the screen appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -105,7 +105,8 @@ test.describe('robustness', () => {
     await page.getByRole('button', { name: 'Variar las transiciones' }).click();
     await m.settle();
     await expect.poll(names, { timeout: 15000 }).not.toBe(before);
-    await expect(page.getByRole('button', { name: 'Deshacer' })).toBeEnabled();
+    // the header's button: the notice of the change before may still be there with its own «Deshacer»
+    await expect(page.getByRole('button', { name: 'Deshacer' }).first()).toBeEnabled();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+z');
     await m.settle();
