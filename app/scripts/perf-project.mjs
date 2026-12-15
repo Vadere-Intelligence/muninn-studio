@@ -5,7 +5,7 @@
 // What this machine cannot do (a burner, a long export, a slow disk) is answered by a stand-in in the main process: those phases are named «fake:…».
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { answerOpenDialog, app, finish, openProject, opt, page, phase, project, saved, shot, stat, until } from './perf-lib.mjs';
+import { answerOpenDialog, app, finish, openProject, opt, page, phase as timed, project, saved, shot, stat } from './perf-lib.mjs';
 
 const only = opt('only', '').split(',').filter(Boolean);
 const wants = (part) => only.length === 0 || only.includes(part);
@@ -13,6 +13,39 @@ const libraryFolder = path.resolve(opt('library', path.join(process.env.MUNINN_P
 const button = (name, root = page) => root.getByRole('button', { name }).first();
 const grid = page.getByTestId('library-grid');
 const twoFrames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+// ---- the measures ----
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Performance.enable');
+/** Milliseconds the page has spent running scripts, and working out styles and layout, since it loaded. */
+const spent = async () => {
+  const { metrics } = await cdp.send('Performance.getMetrics');
+  const of = (name) => (metrics.find((m) => m.name === name)?.value ?? 0) * 1000;
+  return { script: of('ScriptDuration'), style: of('RecalcStyleDuration') + of('LayoutDuration') };
+};
+/** One phase with what it cost the page; one that cannot be done here (or in an older build) is said and the rest goes on. */
+const phase = async (name, run) => {
+  try {
+    await timed(name, async () => {
+      const before = await spent();
+      const extra = (await run()) ?? {};
+      const after = await spent();
+      return { ...extra, scriptMs: Math.round(after.script - before.script), styleMs: Math.round(after.style - before.style) };
+    });
+  } catch (e) {
+    console.log(`FAILED ${name}: ${String(e.message).split('\n').slice(0, 4).join(' | ')}`);
+    await shot(`failed-${name.replaceAll(':', '-')}`).catch(() => undefined);
+  }
+};
+// Playwright waits for a button to be still before it presses it: times count from the moment the page got the press, not from the order
+await page.evaluate(() => {
+  for (const type of ['pointerup', 'keydown']) {
+    window.addEventListener(type, () => { window.__input ??= performance.now(); }, true);
+  }
+});
+const forgetInput = () => page.evaluate(() => { window.__input = undefined; });
+/** Milliseconds since the press (null when there was none). */
+const sinceInput = () => page.evaluate(() => (window.__input === undefined ? null : Math.round(performance.now() - window.__input)));
 
 // ---- stand-ins of the main process ----
 await app.evaluate(({ ipcMain, webContents }) => {
@@ -57,12 +90,13 @@ const watchSigns = () =>
     const kinds = { modal: '[data-testid="working-overlay"]', skeleton: '[data-testid="skeleton"], .breathe', spinner: '.animate-spin', bar: '[role="progressbar"]', busy: '[aria-busy="true"]', toast: '[data-sonner-toast]' };
     const count = (sel) => document.querySelectorAll(sel).length;
     const before = Object.fromEntries(Object.entries(kinds).map(([k, sel]) => [k, count(sel)]));
-    const t0 = performance.now();
+    window.__input = undefined;
     const seen = {};
+    const t0 = performance.now();
     const look = () => {
       for (const [k, sel] of Object.entries(kinds)) {
         if (!(k in seen) && count(sel) > before[k]) {
-          seen[k] = Math.round(performance.now() - t0);
+          seen[k] = Math.round(performance.now() - (window.__input ?? t0));
         }
       }
       window.__signs = { seen, stop: false };
@@ -80,7 +114,10 @@ const signs = async () => page.evaluate(() => window.__stopSigns?.() ?? {});
 const act = async (name, run, there) =>
   phase(name, async () => {
     await watchSigns();
-    const ms = await until(run, there);
+    const t = performance.now();
+    await run();
+    await there.waitFor();
+    const ms = (await sinceInput()) ?? Math.round(performance.now() - t);
     return { ms, signs: await signs() };
   });
 
@@ -210,10 +247,10 @@ if (wants('library') && existsSync(libraryFolder)) {
   await slow('library.rate', 1200);
   await phase('library:star', async () => {
     const star = page.getByTestId('library-detail').getByRole('button', { name: /4 estrellas/ }).first();
-    const t = performance.now();
+    await forgetInput();
     await star.click();
     await page.waitForFunction(() => document.querySelector('[data-testid="library-detail"] [aria-label^="4 estrellas"]')?.getAttribute('aria-pressed') === 'true', null, { polling: 16 });
-    return { ms: Math.round(performance.now() - t) };
+    return { ms: await sinceInput() };
   });
   await slow('library.rate', 0);
   await page.waitForTimeout(1500);
@@ -255,10 +292,9 @@ if (wants('library') && existsSync(libraryFolder)) {
     await phase(name, async () => {
       const before = await total();
       await watchSigns();
-      const t = performance.now();
       await run();
       await page.waitForFunction((b) => document.querySelector('[data-testid="library-count"]')?.textContent !== b && !/Buscando/.test(document.querySelector('[data-testid="library-count"]')?.textContent ?? ''), before, { polling: 16 });
-      return { ms: Math.round(performance.now() - t), signs: await signs() };
+      return { ms: await sinceInput(), signs: await signs() };
     });
     await slow('library.query', 0);
     await page.waitForTimeout(600);
@@ -309,7 +345,10 @@ if (wants('create') && photosFolder && existsSync(photosFolder)) {
 // ---- open, save, leave ----
 if (project) {
   await answerOpenDialog(project);
-  await act('open', openProject, page.getByLabel('Vista previa de la película'));
+  await act('open', async () => {
+    // the first preview compiles its shaders here without a graphics card: minutes, but not for ever
+    await Promise.race([openProject(), new Promise((_, no) => setTimeout(() => no(new Error('the project did not open')), 420000))]);
+  }, page.getByLabel('Vista previa de la película'));
   await page.waitForTimeout(6000);
   if (wants('save')) {
     await phase('save:ctrlS', async () => {
@@ -325,8 +364,10 @@ if (project) {
       await page.keyboard.type(name);
       await page.keyboard.press('Enter');
     };
-    await slow('project.save', 2500);
     await rename('Viaje lento');
+    await saved();
+    await page.waitForTimeout(500);
+    await slow('project.save', 2500);
     await act('fake:closeSlowSave', () => button('Volver al inicio').click(), button('Crear película'));
     await slow('project.save', 0);
     await page.waitForTimeout(1500);
@@ -349,7 +390,7 @@ if (project) {
     await act('photos:openDrawer', () => button(/^Fotos/).click(), page.getByRole('dialog').first());
     const search = page.getByRole('dialog').getByRole('searchbox').or(page.getByRole('dialog').locator('input')).first();
     await slow('media.search', 1500);
-    await act('photos:search', () => search.pressSequentially('julio', { delay: 40 }), page.getByRole('dialog').getByText(/\d+ fotos/).first());
+    await act('photos:search', () => search.pressSequentially('julio', { delay: 40 }), page.locator('[data-testid="search-results"] p[aria-live]').first());
     await slow('media.search', 0);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);

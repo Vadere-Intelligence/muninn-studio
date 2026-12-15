@@ -698,7 +698,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
       footer={
         <>
           <span className="mr-auto text-xs text-muted-foreground" data-testid="disc-footer-size" aria-live="polite">
-            {slowEstimate || (estimating && !estimate) ? <WorkingNote text={t('export.disc.calculating')} /> : estimate && !estimate.fits ? <span className="text-destructive">{t('export.disc.sizeNoFit', { size: roughSize(estimate.bytes) })}</span> : estimate ? sizeLine : t('export.disc.sizeFailed')}
+            {slowEstimate ? <WorkingNote text={t('export.disc.calculating')} /> : estimating && !estimate ? null : estimate && !estimate.fits ? <span className="text-destructive">{t('export.disc.sizeNoFit', { size: roughSize(estimate.bytes) })}</span> : estimate ? sizeLine : t('export.disc.sizeFailed')}
           </span>
           <Button variant="ghost" onClick={onBack}>
             {t('common.back')}
