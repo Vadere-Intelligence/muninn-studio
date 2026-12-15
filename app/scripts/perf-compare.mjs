@@ -1,12 +1,12 @@
 // Compares versions of the app with perf-first-use.mjs: the versions take turns (first, second, first, second…), every run opens the app anew, and the
 // result is the median and the range of each number.
 // Usage: node app/scripts/perf-compare.mjs --open project.json --app 1.1.0=/path/v110/app --app main=/path/main/app
-//          [--runs 5] [--host electron|chromium] [--out dir] [--parts drag,transitions] [--cold]
+//          [--runs 5] [--host electron|chromium] [--out dir] [--parts drag,transitions] [--cold] [--append]
 // Mesa (Linux) keeps the compiled shaders on disk: with --cold every run starts without them, as the first time Muninn is used on a computer;
-// without it, as any other day.
+// without it, as any other day. --append adds the runs to the ones already in <out>/compare.json (long comparisons, in several sittings).
 // Every version keeps its own cache (<out>/cache-<name>): one run of each, not counted, fills it.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -45,10 +45,12 @@ function run(name, folder, part, tag) {
   return null;
 }
 
-const results = Object.fromEntries(apps.map(([name]) => [name, {}]));
+const before = args.includes('--append') && existsSync(path.join(out, 'compare.json')) ? JSON.parse(readFileSync(path.join(out, 'compare.json'), 'utf8')) : null;
+const results = Object.fromEntries(apps.map(([name]) => [name, before?.results[name] ?? {}]));
+const total = runs + (before?.runs ?? 0);
 const flat = (value, prefix = '') => Object.entries(value).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${prefix}${k}.`) : typeof v === 'number' ? [[prefix + k, v]] : []));
-let gpu = '';
-for (let i = 0; i <= runs; i++) {
+let gpu = before?.gpu ?? '';
+for (let i = before ? 1 : 0; i <= runs; i++) {
   for (const part of parts) {
     for (const [name, folder] of apps) {
       const r = run(name, folder, part, i === 0 ? 'warm' : `r${i}`);
@@ -64,7 +66,7 @@ const median = (list) => {
   const s = [...list].sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : Math.round((s[s.length / 2 - 1] + s[s.length / 2]) / 2);
 };
-const cell = (list) => (list ? `${median(list)} (${Math.min(...list)}–${Math.max(...list)}${list.length < runs ? `, n=${list.length}` : ''})` : '–');
+const cell = (list) => (list ? `${median(list)} (${Math.min(...list)}–${Math.max(...list)}${list.length < total ? `, n=${list.length}` : ''})` : '–');
 const ROWS = [
   ['firstDrag.p95', 'Primer arrastre, p95 de los pasos'],
   ['firstDrag.median', 'Primer arrastre, mediana de los pasos'],
@@ -82,12 +84,12 @@ const ROWS = [
   ['transitions.longestFrameMs', 'Transiciones: el fotograma más largo'],
 ];
 const table = [
-  `Medianas (mínimo–máximo) de ${runs} repeticiones alternadas, en ms. ${opt('host', 'electron')}, ${gpu}`,
+  `Medianas (mínimo–máximo) de ${total} repeticiones alternadas, en ms. ${opt('host', 'electron')}${args.includes('--cold') ? ', sin shaders guardados' : ''}, ${gpu}`,
   '',
   `| Medida | ${apps.map(([n]) => n).join(' | ')} |`,
   `| --- |${apps.map(() => ' --- |').join('')}`,
   ...ROWS.filter(([key]) => apps.some(([n]) => results[n][key])).map(([key, label]) => `| ${label} | ${apps.map(([n]) => cell(results[n][key])).join(' | ')} |`),
 ].join('\n');
-writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ gpu, runs, results }, null, 2));
+writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ gpu, runs: total, results }, null, 2));
 writeFileSync(path.join(out, 'compare.md'), `${table}\n`);
 console.log(table);
