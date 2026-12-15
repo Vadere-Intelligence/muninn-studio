@@ -1,6 +1,6 @@
 import { Aperture, FileWarning, ImagePlus, LayoutGrid, Lock, Map as MapIcon, Film as FilmIcon } from 'lucide-react';
 import { MapThumb } from '@/components/map/MapThumb';
-import { Reorder } from 'motion/react';
+import { motion as animated, Reorder } from 'motion/react';
 import { ContextMenu as C } from 'radix-ui';
 import * as React from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -405,7 +405,8 @@ export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, 
   );
 
   return (
-    <div ref={scroller} onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label={t('editor.storyboard.scenes')} role="list" onKeyDown={onKeyDown}>
+    // `layoutScroll`: the cards did not move when the strip did. Without it they slid by as much as it had scrolled (closing the side panel scrolls it), and a drag started then took nothing.
+    <animated.div ref={scroller} layoutScroll onScroll={updateRange} className="flex h-full items-center overflow-x-auto overflow-y-hidden px-1 pb-2 pt-1" aria-label={t('editor.storyboard.scenes')} role="list" onKeyDown={onKeyDown}>
       {hasIntro ? (
         <div className="flex shrink-0 items-center" role="listitem">
           <button
@@ -488,6 +489,6 @@ export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, 
           </span>
         </button>
       </Tip>
-    </div>
+    </animated.div>
   );
 });
