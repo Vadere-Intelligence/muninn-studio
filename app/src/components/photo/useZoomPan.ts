@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTyping } from '@/lib/keys';
-import { clampView, FIT_VIEW, fittedSize, maxScaleFor, oneToOneScale, panBy, wheelFactor, zoomAt, type Size, type ZoomView } from '@/lib/zoomPan';
+import { clampView, FIT_VIEW, fittedSize, maxScaleFor, oneToOneScale, panBy, sharpestScale, wheelFactor, zoomAt, type Size, type ZoomView } from '@/lib/zoomPan';
 
 export interface ZoomPan {
   /** Put on the viewport (the box the picture moves inside). */
@@ -19,6 +19,8 @@ export interface ZoomPan {
   zoomBy: (factor: number) => void;
   /** The scale «100 %» stands for (one pixel of the picture on one pixel of the screen). */
   oneToOneAt: number;
+  /** The scale the «100 %» button goes to: `oneToOneAt`, or less when the picture drawn cannot show every pixel (`sharpWidth`). */
+  sharpestAt: number;
 }
 
 interface Options {
@@ -26,6 +28,8 @@ interface Options {
   aspect: number;
   /** The picture's width in pixels, for «100 %». */
   naturalWidth: number;
+  /** The widest the picture can be drawn at, when less than `naturalWidth` is possible: the «100 %» button stops there. */
+  sharpWidth?: number;
   enabled?: boolean;
   /** A plain drag with the left button moves the picture (the big editor); otherwise only Space + drag and the middle button do. */
   plainDrag?: boolean;
@@ -45,7 +49,7 @@ function isPanSurface(target: EventTarget | null, viewport: HTMLElement): boolea
  * Zoom and pan of a picture inside a viewport: the wheel zooms where the pointer is, a drag (Space + drag, the middle button, or a plain
  * drag when `plainDrag`) moves it, and `fit` / `oneToOne` are the «Ajustar» and «100 %» buttons. The arithmetic is in `lib/zoomPan`.
  */
-export function useZoomPan({ aspect, naturalWidth, enabled = true, plainDrag = false, resetKey }: Options): ZoomPan {
+export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, plainDrag = false, resetKey }: Options): ZoomPan {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [view, setView] = useState<ZoomView>(FIT_VIEW);
@@ -55,6 +59,7 @@ export function useZoomPan({ aspect, naturalWidth, enabled = true, plainDrag = f
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const maxScale = maxScaleFor(naturalWidth, fitted.w, dpr);
   const oneToOneAt = oneToOneScale(naturalWidth, fitted.w, dpr);
+  const sharpestAt = sharpestScale(naturalWidth, sharpWidth, fitted.w, dpr);
   const latest = useRef({ view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld });
   latest.current = { view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld };
   const hovering = useRef(false);
@@ -206,8 +211,8 @@ export function useZoomPan({ aspect, naturalWidth, enabled = true, plainDrag = f
   const fit = useCallback(() => setView(FIT_VIEW), []);
   const oneToOne = useCallback(() => {
     const s = latest.current;
-    setView(clampView({ scale: oneToOneAt, x: s.view.x * (oneToOneAt / s.view.scale), y: s.view.y * (oneToOneAt / s.view.scale) }, s.viewport, s.fitted, s.maxScale));
-  }, [oneToOneAt]);
+    setView(clampView({ scale: sharpestAt, x: s.view.x * (sharpestAt / s.view.scale), y: s.view.y * (sharpestAt / s.view.scale) }, s.viewport, s.fitted, s.maxScale));
+  }, [sharpestAt]);
   const zoomBy = useCallback((factor: number) => {
     const s = latest.current;
     setView(zoomAt(s.view, factor, { x: 0, y: 0 }, s.viewport, s.fitted, s.maxScale));
@@ -225,5 +230,6 @@ export function useZoomPan({ aspect, naturalWidth, enabled = true, plainDrag = f
     oneToOne,
     zoomBy,
     oneToOneAt,
+    sharpestAt,
   };
 }

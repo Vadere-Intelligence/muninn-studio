@@ -72,6 +72,15 @@ export function oneToOneScale(natural: number, fittedWidth: number, dpr = 1): nu
   return Math.max(MIN_SCALE, natural / (fittedWidth * Math.max(1, dpr)));
 }
 
+/**
+ * The zoom of the «100 %» button: one pixel of the photo per pixel of the screen, or less when the picture drawn cannot be that wide (`sharp`: the big
+ * editor's detail stops at 5K for the whole frame, so a portrait or a very big photo never shows all its pixels; R2-7). Past it the picture is only
+ * enlarged, and the toolbar's number says how far the button really goes.
+ */
+export function sharpestScale(natural: number, sharp: number | undefined, fittedWidth: number, dpr = 1): number {
+  return oneToOneScale(sharp !== undefined && sharp > 0 && natural > 0 ? Math.min(natural, sharp) : natural, fittedWidth, dpr);
+}
+
 /** The highest useful zoom: a few times past 100 % (to place points precisely), never less than the general limit. */
 export function maxScaleFor(natural: number, fittedWidth: number, dpr = 1): number {
   return Math.max(MAX_SCALE, oneToOneScale(natural, fittedWidth, dpr) * 4);

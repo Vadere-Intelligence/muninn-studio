@@ -58,7 +58,8 @@ import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { canEditPhoto, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
+import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey } from '@/lib/detailPreview';
+import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
 import { Player, type PlayerStats } from '@/player/Player';
@@ -256,8 +257,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const film = project.films[0]!;
   const plan = preview.plan;
   // The big photo editor draws its photo alone at the size it is looked at (`preview.detail`), not the film's 960 px preview stretched (R1-3).
-  const [detail, setDetail] = useState<{ clipId: string; width: number; plan: RenderPlan } | null>(null);
-  const shownPlan = detail?.plan ?? plan;
+  // Only with the preview it was made from: right after an edit the film's preview (with the change) shows until the new detail comes (R2-2).
+  const [detail, setDetail] = useState<DetailPicture<RenderPlan> | null>(null);
+  const [photoEdit, setPhotoEdit] = useState<string | null>(null);
+  const shownPlan = currentDetail(detail, photoEdit, session.version) ?? plan;
+  // every plan drawn gets a canvas of its own: a player let go of lets go of its canvas's graphics context too (R2-1)
+  const planKeys = useRef(new PlanKeys()).current;
   /** The mask overlay, divider and step compared shown over the preview (kept here so a new player gets them too). */
   const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1338,7 +1343,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   // The big photo editor: the preview and the scene's inspector take the whole window (same player, same panels), with zoom and pan,
   // the camera points over the photo and the before / after divider on it. It opens with a double click on a photo scene.
-  const [photoEdit, setPhotoEdit] = useState<string | null>(null);
   const photoEditRef = useRef(photoEdit);
   photoEditRef.current = photoEdit;
   photoEditing.current = photoEdit;
@@ -1371,32 +1375,38 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       closePhotoEditor();
     }
   }, [photoEdit, photoClip, closePhotoEditor]);
+  // the frame width at which the photo shows one pixel per pixel (the photo being shown whole inside the frame)
+  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
   const photoZoom = useZoomPan({
     aspect: plan.width / Math.max(1, plan.height),
-    // «100 %»: one pixel of the photo on one pixel of the screen, the photo being shown whole inside the frame
-    naturalWidth: photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : plan.width,
+    // «100 %»: one pixel of the photo on one pixel of the screen
+    naturalWidth: detailNatural > 0 ? detailNatural : plan.width,
+    // the detail is at most 5K wide (the whole frame of the film): a portrait or a very big photo cannot show all its pixels (R2-7)
+    sharpWidth: DETAIL_MAX_WIDTH,
     enabled: !!photoEdit,
     plainDrag: true,
     resetKey: photoEdit,
   });
   // The photo at the size it is looked at: the screen when fitted, more when zoomed in, up to the photo's own pixels. Asked again when the zoom
   // settles, when the photo changes (an edit, another photo) and dropped when the editor closes.
-  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
   const wantedDetail = photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, photoZoom.view.scale, detailNatural) : 0;
   const [detailTarget, setDetailTarget] = useState(0);
   useEffect(() => {
     const timer = window.setTimeout(() => setDetailTarget(wantedDetail), 250);
     return () => window.clearTimeout(timer);
   }, [wantedDetail]);
+  // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
+  const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
   useEffect(() => {
-    if (!photoEdit || !photoClip || detailTarget === 0) {
+    if (!detailKey || !photoEdit) {
       setDetail(null);
       return;
     }
     let alive = true;
+    const asked = { clipId: photoEdit, width: detailTarget, version };
     const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
     call.promise
-      .then((r) => alive && setDetail({ clipId: photoEdit, width: detailTarget, plan: r.plan }))
+      .then((r) => alive && setDetail({ ...asked, plan: r.plan }))
       .catch(() => {
         // the film's preview stays on screen: softer, but the editor works
       });
@@ -1404,7 +1414,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       alive = false;
       call.cancel();
     };
-  }, [photoEdit, photoClip, detailTarget]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailKey]);
   const viewport = useCallback(
     (el: HTMLDivElement | null) => {
       fit.ref.current = el;
@@ -1903,7 +1914,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas
-                  key={`${version}-${glEpoch}`}
+                  key={previewCanvasKey(version, glEpoch, planKeys, plan, shownPlan)}
                   ref={canvasRef}
                   onClick={photoEdit ? undefined : toggle}
                   onDoubleClick={() => {
