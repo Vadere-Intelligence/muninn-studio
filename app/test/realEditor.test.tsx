@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { t } from '../src/lib/i18n';
@@ -284,6 +285,7 @@ describe('the real editor: a film that opens without some of its files (#46)', (
   const missing = ['/p/a.jpg', '/p/b.jpg'];
   const dialog = () => byTestId('missing-dialog');
   const button = (name: string) => [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === name) ?? null;
+  const toastText = () => toast.getHistory().map((x) => String((x as { title?: unknown }).title ?? ''));
   const search = () => press(button(t('misc.missingDialog.search')));
   const sources = () => (panel.session as Session).current().films[0]!.tracks.visual.map((c) => c.source);
   /** The server finds these and leaves the rest. */
@@ -322,6 +324,13 @@ describe('the real editor: a film that opens without some of its files (#46)', (
     await press([...byTestId('package-notice')!.querySelectorAll('button')].find((b) => b.textContent === t('editor.toast.understood')) ?? null);
     expect(dialog()).not.toBeNull();
     expect(document.querySelectorAll('[role="alertdialog"], [role="dialog"]')).toHaveLength(1);
+  });
+
+  it('a notice that goes away by itself waits until the dialog is closed', async () => {
+    await open(loaded({ missing, mediaTotal: 3, recoveredFrom: '/films/backup.bak', notice: 'Recuperada' }));
+    expect(toastText()).not.toContain('Recuperada');
+    await press(button(t('misc.missingDialog.goOn')));
+    expect(toastText()).toContain('Recuperada');
   });
 
   it('a cancelled folder changes nothing', async () => {

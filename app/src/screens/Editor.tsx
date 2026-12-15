@@ -222,10 +222,10 @@ function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode
   );
 }
 
-/** True while the window is narrower than the given width (CSS pixels). */
 const NO_PLACES: Record<string, string> = {};
 const NO_DOUBTS: Record<string, RelinkDoubt> = {};
 
+/** True while the window is narrower than the given width (CSS pixels). */
 function useNarrow(width: number): boolean {
   const query = `(max-width: ${width - 1}px)`;
   const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
@@ -1346,10 +1346,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
   }, []);
   useEffect(() => {
-    if (!missingOpen) {
+    if (!missingOpen || missing.length === 0) {
       tellPassingNotice();
     }
-  }, [missingOpen, tellPassingNotice]);
+  }, [missingOpen, missing, tellPassingNotice]);
 
   const goHome = useCallback(() => {
     // lets go of the project file (the server keeps it locked while it is open)
