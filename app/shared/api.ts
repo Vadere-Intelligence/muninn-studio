@@ -407,6 +407,8 @@ export interface MuninnApi {
   debugHooks: boolean;
   /** Called when the window is about to close: save what is pending and say what would be lost. */
   onCloseRequest(handler: () => Promise<CloseReply>): () => void;
+  /** The person chose to stay when Muninn asked before closing: the window is not closing any more. */
+  onCloseKept(handler: () => void): () => void;
   /** Project files the system asks Muninn to open (a double click on a `.muninn`, also one made before the window existed). */
   onOpenProject(handler: (path: string) => void): () => void;
 }
@@ -416,6 +418,12 @@ declare global {
     muninn: MuninnApi;
   }
 }
+
+/**
+ * The page says it is saving before closing once that has lasted this long, and from then on closing again asks at once (R4-2). A save that is
+ * quicker shows nothing, and a double click on the X never asks.
+ */
+export const CLOSING_NOTICE_AFTER_MS = 600;
 
 /** How often the page tells the window it is still saving while the window waits to close (see `flushWaitLeft` in `electron/closing.ts`). */
 export const FLUSH_ALIVE_EVERY_MS = 2_000;

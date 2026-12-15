@@ -4,8 +4,8 @@ import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renam
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
-import { closeQuestion, flushWaitLeft } from './closing';
+import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { closeQuestion, FlushWait } from './closing';
 import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { LibraryDownloadManager } from './libraryInstaller';
@@ -798,70 +798,55 @@ function registerFileProtocol(): void {
   });
 }
 
-/** What the UI answers when the window is about to close: changes it could not save, or an export or a disc in progress. */
-interface CloseReply {
-  unsaved: boolean;
-  busy: string | null;
-}
-
-/**
- * Asks the UI to finish saving before the window closes: its answer, `crashed` when the page is gone, `late` when it did not answer in time. The
- * page says it is still saving every couple of seconds; the wait goes on while it does, up to a limit (`flushWaitLeft`, R3-7).
- */
-function askUiToFlush(win: BrowserWindow): Promise<CloseReply | 'crashed' | 'late'> {
-  return new Promise((resolve) => {
-    if (win.webContents.isCrashed()) {
-      resolve('crashed');
-      return;
+/** Asks the UI to finish saving before the window closes, and waits for its answer (see `FlushWait`). */
+function askUiToFlush(win: BrowserWindow): FlushWait {
+  const token = Math.random().toString(36).slice(2);
+  const mine = (event: Electron.IpcMainEvent, answer: string): boolean => answer === token && event.sender === win.webContents;
+  const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
+    if (mine(event, answer)) {
+      wait.replied(reply);
     }
-    const token = Math.random().toString(36).slice(2);
-    const startedAt = Date.now();
-    let lastAlive = startedAt;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const done = (reply: CloseReply | 'crashed' | 'late'): void => {
-      if (timer) {
-        clearTimeout(timer);
-      }
+  };
+  const onAlive = (event: Electron.IpcMainEvent, answer: string): void => {
+    if (mine(event, answer)) {
+      wait.alive();
+    }
+  };
+  const wait = new FlushWait(
+    () => win.isDestroyed() || win.webContents.isCrashed(),
+    () => {
       ipcMain.removeListener('app:flushed', onReply);
       ipcMain.removeListener('app:flushing', onAlive);
-      resolve(reply);
-    };
-    const wait = (): void => {
-      const left = flushWaitLeft(Date.now(), startedAt, lastAlive);
-      if (left <= 0) {
-        done(win.webContents.isCrashed() ? 'crashed' : 'late');
-        return;
-      }
-      timer = setTimeout(wait, left);
-    };
-    const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
-      if (answer === token && event.sender === win.webContents) {
-        done(reply);
-      }
-    };
-    const onAlive = (event: Electron.IpcMainEvent, answer: string): void => {
-      if (answer === token && event.sender === win.webContents) {
-        lastAlive = Date.now();
-      }
-    };
-    ipcMain.on('app:flushed', onReply);
-    ipcMain.on('app:flushing', onAlive);
+    },
+  );
+  ipcMain.on('app:flushed', onReply);
+  ipcMain.on('app:flushing', onAlive);
+  if (!win.webContents.isCrashed()) {
     win.webContents.send('app:flush', token);
-    wait();
-  });
+  }
+  return wait;
 }
 
 let closeAllowed = false;
 let closeAsked = false;
+/** The wait for the page's last save, while it lasts. */
+let flushWait: FlushWait | null = null;
 
-/** Closing the window: the last edits are saved first, and a running export (or unsaved work, or a save that takes long) asks before it is thrown away. */
+/**
+ * Closing the window: the last edits are saved first, and a running export (or unsaved work, or a save that takes long) asks before it is thrown away.
+ * While the save goes on the page says so; closing again asks at once instead of waiting for it (R4-2).
+ */
 async function closeWhenSafe(win: BrowserWindow): Promise<void> {
   if (closeAsked) {
+    flushWait?.closeAgain();
     return;
   }
   closeAsked = true;
   try {
-    const question = closeQuestion(await askUiToFlush(win));
+    flushWait = askUiToFlush(win);
+    const reply = await flushWait.result;
+    flushWait = null;
+    const question = closeQuestion(reply);
     if (question && !win.isDestroyed()) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
@@ -874,6 +859,10 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
         detail: question.detail,
       });
       if (r.response !== 1) {
+        if (!win.isDestroyed()) {
+          // the window stays: the page takes its «saving before closing» away, even if that save is still going
+          win.webContents.send('app:close-kept');
+        }
         return;
       }
     }
@@ -882,6 +871,7 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       win.close();
     }
   } finally {
+    flushWait = null;
     closeAsked = false;
   }
 }

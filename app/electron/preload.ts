@@ -104,6 +104,11 @@ const api: MuninnApi = {
     ipcRenderer.on('app:flush', listener);
     return () => ipcRenderer.removeListener('app:flush', listener);
   },
+  onCloseKept: (handler) => {
+    const listener = (): void => handler();
+    ipcRenderer.on('app:close-kept', listener);
+    return () => ipcRenderer.removeListener('app:close-kept', listener);
+  },
   onOpenProject: (handler) => {
     const listener = (_event: unknown, file: string): void => handler(file);
     ipcRenderer.on('app:open-project', listener);
