@@ -1,9 +1,9 @@
 // Checks the app scripts/dist.mjs has just packed (the unpacked folder electron-builder turns into the installer) before it is uploaded:
-// licence files, fonts, bundled tools, CPU architecture, no symbolic link that leaves the bundle, and on macOS the signature and minimum system.
+// licence files, fonts, the icon, bundled tools, CPU architecture, no symbolic link that leaves the bundle, and on macOS the signature and minimum system.
 // Exits with a non-zero code and lists every problem found. Run after `node scripts/dist.mjs` on the same machine: node scripts/verify-dist.mjs
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, lstatSync, openSync, readSync, closeSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -80,6 +80,70 @@ function peMachine(file) {
   }
 }
 
+const icons = path.join(root, 'app', 'build', 'icons');
+
+/** `file` (or the bytes of one) is exactly the icon `rel` of app/build/icons, which app/test/icons.test.ts checks against docs/brand. */
+function sameIcon(what, data, rel) {
+  if (data && readFileSync(path.join(icons, rel)).equals(data)) {
+    ok(`icon: ${what} is ${rel}`);
+  } else {
+    fail(`icon: ${what} is not app/build/icons/${rel}`);
+  }
+}
+
+const read = (file) => (existsSync(file) ? readFileSync(file) : null);
+
+/** The icons inside the AppImage itself: .DirIcon, the one of the .desktop file and the hicolor sizes (1.1.0 shipped the «M» from before the brand). */
+function appImageIcons() {
+  const name = readdirSync(dist).find((f) => f.endsWith('.AppImage'));
+  if (!name) {
+    fail('no AppImage under out/dist');
+    return;
+  }
+  const tmp = mkdtempSync(path.join(dist, 'appimage-icons-'));
+  try {
+    for (const pattern of ['.DirIcon', '*.desktop', 'muninn.png', 'usr/share/icons/*']) {
+      const r = spawnSync(path.join(dist, name), ['--appimage-extract', pattern], { cwd: tmp, encoding: 'utf8' });
+      if (r.status !== 0) {
+        fail(`--appimage-extract ${pattern} failed: ${(r.error?.message ?? r.stderr ?? '').trim()}`);
+      }
+    }
+    const app = path.join(tmp, 'squashfs-root');
+    sameIcon('.DirIcon', read(path.join(app, '.DirIcon')), 'linux/512x512.png');
+    sameIcon('muninn.png', read(path.join(app, 'muninn.png')), 'linux/512x512.png');
+    for (const f of readdirSync(path.join(icons, 'linux'))) {
+      const size = path.basename(f, '.png');
+      sameIcon(`hicolor/${size}`, read(path.join(app, 'usr', 'share', 'icons', 'hicolor', size, 'apps', 'muninn.png')), `linux/${f}`);
+    }
+    const entry = read(path.join(app, 'muninn.desktop'))?.toString() ?? '';
+    for (const line of ['Icon=muninn', 'StartupWMClass=muninn']) {
+      if (entry.split('\n').includes(line)) {
+        ok(`muninn.desktop: ${line}`);
+      } else {
+        fail(`muninn.desktop has no ${line}`);
+      }
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Every picture of icon.ico is inside the .exe, byte by byte (that is how Windows resources keep them). */
+function exeIcon(file) {
+  const exe = read(file);
+  const ico = readFileSync(path.join(icons, 'icon.ico'));
+  for (let i = 0; i < ico.readUInt16LE(4); i += 1) {
+    const at = 6 + 16 * i;
+    const size = ico.readUInt8(at) || 256;
+    const start = ico.readUInt32LE(at + 12);
+    if (!exe || !exe.includes(ico.subarray(start, start + ico.readUInt32LE(at + 8)))) {
+      fail(`icon: ${path.basename(file)} does not carry the ${size} px picture of icon.ico`);
+      return;
+    }
+  }
+  ok(`icon: ${path.basename(file)} carries every size of icon.ico`);
+}
+
 function common(resources) {
   for (const f of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     mustExist(resources, f);
@@ -100,6 +164,11 @@ function common(resources) {
     } else {
       ok(`app.asar: ${files.length} entries, no node_modules`);
     }
+    // the window's icon, and the ones the Linux launcher installs
+    for (const f of readdirSync(path.join(icons, 'linux'))) {
+      const packed = path.join('dist', 'icons', f);
+      sameIcon(`app.asar ${packed}`, files.includes(path.sep + packed) ? asar.extractFile(path.join(resources, 'app.asar'), packed) : null, `linux/${f}`);
+    }
   }
   mustExist(resources, 'bluray');
   mustNotExist(resources, 'default_app.asar');
@@ -119,6 +188,7 @@ function linux() {
       ok(`${f}: x86-64`);
     }
   }
+  appImageIcons();
   checkLinks(app);
 }
 
@@ -128,6 +198,10 @@ function windows() {
   const bin = path.join(resources, 'bin', 'win-x64');
   common(resources);
   mustExist(app, 'Muninn.exe');
+  exeIcon(path.join(app, 'Muninn.exe'));
+  for (const f of readdirSync(dist).filter((x) => x.endsWith('.exe'))) {
+    exeIcon(path.join(dist, f));
+  }
   mustExist(resources, path.join('server', 'muninn-server.exe'));
   for (const f of ['ffmpeg.exe', 'ffprobe.exe', 'tsMuxeR.exe', 'whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'piper.exe', 'espeak-ng-data', path.join('python', 'python.exe'), path.join('openbdauth', 'main.py')]) {
     mustExist(bin, f);
@@ -174,6 +248,8 @@ function mac() {
   common(resources);
   mustExist(resources, path.join('server', 'muninn-server'));
   mustExist(resources, path.join('server', 'libonnxruntime.dylib'));
+  const plistIcon = out('plutil', ['-extract', 'CFBundleIconFile', 'raw', path.join(app, 'Contents', 'Info.plist')]);
+  sameIcon('Muninn.app', plistIcon && read(path.join(resources, plistIcon)), 'icon.icns');
   for (const f of ['ffmpeg', 'ffprobe', 'tsMuxeR', 'whisper-cli', path.join('python', 'bin', 'python3'), path.join('openbdauth', 'main.py')]) {
     mustExist(bin, f);
   }
