@@ -106,7 +106,7 @@ test.describe('smart vertical', () => {
     expect([p.video?.width, p.video?.height]).toEqual([1080, 1920]);
     const plan = await m.plan();
     const index = m.visualTrack().findIndex((c: any) => String(c.source ?? '').includes('wide-left'));
-    const clip = plan.clips[index]!;
+    const clip = m.sceneClip(plan, index);
     const frame = frameAt(file, clip.at + Math.min(1.5, clip.len / 2), { width: 135, png: path.join(m.dir, 'vertical-smart.png') });
     keep(path.join(m.dir, 'vertical-smart.png'), 'vertical-smart-frame.png');
     expect(fractionNear(frame, MAGENTA, 90), 'the empty magenta part of the wide photo is not what the film shows').toBeLessThan(0.12);

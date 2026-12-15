@@ -75,7 +75,7 @@ async function block(m: Muninn, at: number, label: string): Promise<number> {
 
 /** Where scene `index` starts in the film (seconds), from the plan the server computes. */
 async function startOf(m: Muninn, index: number): Promise<number> {
-  return (await m.plan()).clips[index]!.at;
+  return m.sceneClip(await m.plan(), index).at;
 }
 
 const modeRadio = (m: Muninn, name: string) => m.page.getByRole('radio', { name, exact: true });

@@ -18,13 +18,11 @@ test.describe('photo editing', () => {
     // Baseline export before any edit.
     const before = await m.exportMp4(/Para el móvil/, 'edit-before');
     const plan = await m.plan();
-    const photos = plan.clips.filter((c) => c.kind === 'photo');
     const mid = (c: { at: number; len: number }) => c.at + c.len / 2;
-    // plan clip 0 is the opening slide: visual scene i is plan clip i + 1
     const curveScene = 1;
     const maskScene = 3;
-    const b1 = frameAt(before, mid(photos[curveScene + 1]), { png: framePng('curve-before') });
-    const b3 = frameAt(before, mid(photos[maskScene + 1]), { png: framePng('mask-before') });
+    const b1 = frameAt(before, mid(m.sceneClip(plan, curveScene)), { png: framePng('curve-before') });
+    const b3 = frameAt(before, mid(m.sceneClip(plan, maskScene)), { png: framePng('mask-before') });
 
     // Curve: lift the midtones of scene 1.
     await m.tiles().nth(curveScene).click();
@@ -55,8 +53,8 @@ test.describe('photo editing', () => {
     await page.getByTestId('mask-overlay').click();
 
     const after = await m.exportMp4(/Para el móvil/, 'edit-after');
-    const a1 = frameAt(after, mid(photos[curveScene + 1]), { png: framePng('curve-after') });
-    const a3 = frameAt(after, mid(photos[maskScene + 1]), { png: framePng('mask-after') });
+    const a1 = frameAt(after, mid(m.sceneClip(plan, curveScene)), { png: framePng('curve-after') });
+    const a3 = frameAt(after, mid(m.sceneClip(plan, maskScene)), { png: framePng('mask-after') });
     expect(frameDiff(b1, a1), 'the curve changed the whole picture').toBeGreaterThan(2);
     const centre = frameDiff(b3, a3, { x: 0.4, y: 0.4, w: 0.2, h: 0.2 });
     const corners = Math.max(frameDiff(b3, a3, { x: 0, y: 0, w: 0.12, h: 0.12 }), frameDiff(b3, a3, { x: 0.88, y: 0.88, w: 0.12, h: 0.12 }));

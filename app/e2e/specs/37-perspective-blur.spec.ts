@@ -21,12 +21,11 @@ test.describe('perspective and background blur', () => {
 
     const before = await m.exportMp4(/Para el móvil/, 'persp-before');
     const plan = await m.plan();
-    const photos = plan.clips.filter((c) => c.kind === 'photo');
     const mid = (c: { at: number; len: number }) => c.at + c.len / 2;
     const buildingScene = 0;
     const subjectScene = 6;
-    const b0 = frameAt(before, mid(photos[buildingScene + 1]), { png: framePng('building-before') });
-    const b6 = frameAt(before, mid(photos[subjectScene + 1]), { png: framePng('subject-before') });
+    const b0 = frameAt(before, mid(m.sceneClip(plan, buildingScene)), { png: framePng('building-before') });
+    const b6 = frameAt(before, mid(m.sceneClip(plan, subjectScene)), { png: framePng('subject-before') });
 
     // Perspective: the fold sits in the Básico tab with the crop and the straighten angle.
     await m.tiles().nth(buildingScene).click();
@@ -89,8 +88,8 @@ test.describe('perspective and background blur', () => {
     }
 
     const after = await m.exportMp4(/Para el móvil/, 'persp-after');
-    const a0 = frameAt(after, mid(photos[buildingScene + 1]), { png: framePng('building-after') });
-    const a6 = frameAt(after, mid(photos[subjectScene + 1]), { png: framePng('subject-after') });
+    const a0 = frameAt(after, mid(m.sceneClip(plan, buildingScene)), { png: framePng('building-after') });
+    const a6 = frameAt(after, mid(m.sceneClip(plan, subjectScene)), { png: framePng('subject-after') });
     expect(frameDiff(b0, a0), 'the correction changed the building').toBeGreaterThan(4);
     if (clipLook(m, subjectScene)?.backgroundBlur?.enabled) {
       const whole = frameDiff(b6, a6);

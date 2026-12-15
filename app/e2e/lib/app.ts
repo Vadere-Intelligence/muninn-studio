@@ -481,6 +481,15 @@ export class Muninn {
     };
   }
 
+  /** Scene `index` of the project in a plan: the plan has one clip more, first, when the film opens with its slide. */
+  sceneClip(plan: Awaited<ReturnType<Muninn['plan']>>, index: number): { kind: string; at: number; len: number; source?: string } {
+    const clip = plan.clips[index + plan.clips.length - this.visualTrack().length];
+    if (!clip) {
+      throw new Error(`scene ${index} is not in the render plan`);
+    }
+    return clip;
+  }
+
   /** Exports with the MP4 dialog. `profile` is the name of the profile radio (e.g. /Alta calidad/). Returns the written file. */
   /**
    * Opens «Exportar» and walks the «¿Dónde la vas a ver?» lists: `openExport('En el móvil', 'Enviar por WhatsApp')`. Each step is the visible
