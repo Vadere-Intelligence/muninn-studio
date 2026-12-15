@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey } from '../lib/app';
-import { folderWith, hasWideVideo, WIDE_VIDEO, wideLeftPhoto } from '../lib/faces';
+import { folderWith, hasFacePhoto, hasWideVideo, NO_FACE_PHOTO, WIDE_VIDEO, wideLeftPhoto } from '../lib/faces';
 import { fractionNear, frameAt, probe } from '../lib/media-tools';
 
 /** With E2E_VERTICAL_SHOTS=<folder>, copies the screenshots there (review material). */
@@ -13,6 +13,8 @@ const keep = (file: string, name: string): void => {
     copyFileSync(file, path.join(dir, name));
   }
 };
+
+test.skip(!hasFacePhoto(), NO_FACE_PHOTO);
 
 const MAGENTA: [number, number, number] = [255, 0, 255];
 
