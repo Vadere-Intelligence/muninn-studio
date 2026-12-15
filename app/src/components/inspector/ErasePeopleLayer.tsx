@@ -1,21 +1,26 @@
 import * as React from 'react';
-import { useEffect, useState } from 'react';
+import type { EraseOp } from 'muninn-renderer';
+import { useEffect, useRef, useState } from 'react';
 import { friendlyError } from '@/lib/errors';
 import { rpc } from '@/lib/rpc';
-import { isChosen, type FoundPerson, type PeopleReply, type PersonPrompt } from './erasePeople';
+import { isChosen, markedByHand, type FoundPerson, type PeopleReply, type PersonPrompt } from './erasePeople';
 
 export type PeopleState = { status: 'idle' } | { status: 'finding' } | { status: 'ready'; people: FoundPerson[]; seconds: number } | { status: 'failed'; error: string };
 
 /** The people of the photo, asked once the "Personas" tool is opened (the server keeps them per photo, so going back is instant). */
-export function usePeople(source: string, enabled: boolean): PeopleState {
+export function usePeople(source: string, enabled: boolean, removals: readonly EraseOp[] = []): PeopleState {
   const [state, setState] = useState<PeopleState>({ status: 'idle' });
+  // people are found on the photo without the removals already made: someone removed is not offered again (R1-7)
+  const removalsKey = JSON.stringify(removals.map((r) => r.id));
+  const removalsRef = useRef(removals);
+  removalsRef.current = removals;
   useEffect(() => {
     if (!enabled) {
       return;
     }
     let alive = true;
     setState({ status: 'finding' });
-    const call = rpc<PeopleReply>('erase.people', { source });
+    const call = rpc<PeopleReply>('erase.people', { source, removals: removalsRef.current.length > 0 ? removalsRef.current : undefined });
     call.promise.then(
       (r) => alive && setState({ status: 'ready', people: r.people, seconds: r.seconds }),
       (e: unknown) => alive && setState({ status: 'failed', error: friendlyError(e) }),
@@ -23,7 +28,7 @@ export function usePeople(source: string, enabled: boolean): PeopleState {
     return () => {
       alive = false;
     };
-  }, [source, enabled]);
+  }, [source, enabled, removalsKey]);
   return state;
 }
 
@@ -50,6 +55,21 @@ export function PeopleLayer({ people, chosen, hover }: { people: readonly FoundP
           />
         );
       })}
+      {markedByHand(chosen, people).map((p) => (
+        // a person marked with a box by hand has no outline: their box is drawn, and a click on it takes them out (R1-23)
+        <rect
+          key={`hand-${p.box.x},${p.box.y}`}
+          x={p.box.x}
+          y={p.box.y}
+          width={p.box.w}
+          height={p.box.h}
+          fill="rgba(255,45,85,0.18)"
+          stroke="rgb(255,45,85)"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+          data-testid="erase-person-hand"
+        />
+      ))}
     </svg>
   );
 }

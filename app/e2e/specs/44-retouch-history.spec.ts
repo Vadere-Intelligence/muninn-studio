@@ -41,8 +41,12 @@ test.describe('retouch history', () => {
     await m.settle();
     await steps.last().getByTestId('retouch-compare').click();
     await expect(page.getByTestId('retouch-compare-panel')).toBeVisible();
+    // the step compares with the handle over the picture, the same one as «Antes / después» (R1-6), and that button is not on meanwhile
+    await expect(page.getByTestId('split-handle')).toBeVisible();
+    await expect(page.getByTestId('look-split')).toHaveAttribute('aria-pressed', 'false');
     await m.shot('step-compare', info);
     await page.getByTestId('retouch-compare-panel').getByRole('button').first().click();
+    await expect(page.getByTestId('split-handle')).toHaveCount(0);
 
     const count = await steps.count();
     await steps.first().getByTestId('retouch-remove').click();

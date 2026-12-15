@@ -621,7 +621,7 @@
   "inspector.history.comparePair": "Before / after of a step isn’t available for two photos side by side.",
   "inspector.history.comparing": "Before and after “{name}”",
   "inspector.history.compareStop": "Close before / after",
-  "inspector.history.divider": "Divider",
+  "inspector.history.dragLine": "Drag the line over the photo to compare.",
   "inspector.history.redoable": "Undone: you can redo it. Another retouch discards it.",
   "inspector.history.steps_one": "{count} retouch",
   "inspector.history.steps_other": "{count} retouches",

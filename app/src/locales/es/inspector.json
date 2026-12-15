@@ -621,7 +621,7 @@
   "inspector.history.comparePair": "El antes / después de un paso no está disponible en dos fotos juntas.",
   "inspector.history.comparing": "Antes y después de «{name}»",
   "inspector.history.compareStop": "Cerrar el antes / después",
-  "inspector.history.divider": "Divisor",
+  "inspector.history.dragLine": "Arrastra la línea sobre la foto para comparar.",
   "inspector.history.redoable": "Deshecho: puedes rehacerlo. Si haces otro retoque, se descarta.",
   "inspector.history.steps_one": "{count} retoque",
   "inspector.history.steps_other": "{count} retoques",
