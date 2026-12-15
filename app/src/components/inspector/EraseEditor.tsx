@@ -508,7 +508,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                   <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.erase.loading')}</p>
                 )}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
-                {mode === 'people' && people.length > 0 ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
+                {mode === 'people' && (people.length > 0 || (sel.people ?? []).length > 0) ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
                 {sel.points.map((p, i) => (
                   <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, scale: String(1 / zoom.view.scale) }} />
                 ))}
