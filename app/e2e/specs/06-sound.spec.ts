@@ -11,6 +11,13 @@ const audioTracks = (m: ReturnType<typeof j.m>): any[] => m.project().films[0].t
 let added = 0;
 const placed = (m: ReturnType<typeof j.m>): number => audioTracks(m).reduce((n, t) => n + (t.clips?.length ?? 0), 0);
 
+/** In the «Música» tab: whether it offers to download the library instead of showing it. Waits for one or the other. */
+async function libraryMissing(m: ReturnType<typeof j.m>): Promise<boolean> {
+  const missing = m.page.getByText('La biblioteca no está instalada');
+  await expect(missing.or(radio(m, 'Efectos de sonido')).first()).toBeVisible();
+  return missing.isVisible();
+}
+
 test.describe('sound', () => {
   test('open the sound panel with its tabs @smoke', async ({}, info) => {
     const m = j.m();
@@ -25,8 +32,7 @@ test.describe('sound', () => {
   test('without the library, the Music tab offers a download button and never a script', async ({}, info) => {
     const m = j.m();
     await radio(m, 'Música').first().click();
-    const missing = m.page.getByText('La biblioteca no está instalada');
-    test.skip(!(await missing.isVisible().catch(() => false)), 'the sound library is installed here');
+    test.skip(!(await libraryMissing(m)), 'the sound library is installed here');
     const box = m.page.getByTestId('library-download');
     await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeVisible();
     // The library-1 package is published and pinned: the button works (it is not pressed here: it downloads 121 MB).
@@ -60,7 +66,12 @@ test.describe('sound', () => {
     const m = j.m();
     const page = m.page;
     await m.seek(8);
-    await page.getByRole('textbox', { name: 'Texto para la voz' }).fill('Aquel verano empezó con una caminata hasta la playa. Nos reímos mucho, y fue un día perfecto.');
+    // without voices the panel says how to get them in place of the box
+    const words = page.getByRole('textbox', { name: 'Texto para la voz' });
+    const none = page.getByText('Las voces son un extra');
+    await expect(words.or(none).first()).toBeVisible();
+    test.skip(await none.isVisible(), 'no voice model installed');
+    await words.fill('Aquel verano empezó con una caminata hasta la playa. Nos reímos mucho, y fue un día perfecto.');
     const create = page.getByRole('button', { name: 'Crear la voz' });
     test.skip(await create.isDisabled(), 'no voice model installed');
     const before = placed(m);
@@ -79,10 +90,11 @@ test.describe('sound', () => {
     await m.seek(12);
     // the tab opens on the songs; the sound effects are its other half
     await radio(m, 'Música').first().click();
+    test.skip(await libraryMissing(m), 'sound library not installed');
     await radio(m, 'Efectos de sonido').click();
     await page.waitForTimeout(800);
     const search = page.getByRole('textbox', { name: 'Buscar' });
-    test.skip((await search.count()) === 0, 'sound library not installed');
+    await expect(search).toBeVisible();
     await search.fill('aplausos');
     await page.waitForTimeout(800);
     await m.shot('sound-library', info);
