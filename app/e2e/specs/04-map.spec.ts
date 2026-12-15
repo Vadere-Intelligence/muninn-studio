@@ -16,6 +16,11 @@ const mapClip = async (m: ReturnType<typeof j.m>) => {
 };
 
 test.describe('travel map', () => {
+  // where the scenes were taken comes from the analysis of the photos: without its models there is no trip to draw
+  test.beforeEach(async () => {
+    test.skip(!(await j.m().hasPhotoModels()), 'the photo models are not installed here: the scenes have no place');
+  });
+
   test('the app offers a map for a trip with GPS @smoke', async ({}, info) => {
     const m = j.m();
     // Under the preview for 25 s, then only behind the header's «Sugerencias»: after the slow set-up of this journey it may be there already.
