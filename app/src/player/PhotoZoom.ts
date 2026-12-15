@@ -82,8 +82,6 @@ export class PhotoZoom {
   constructor(
     /** Tells when the pixels of the part on screen are on their way and when they have come. */
     private readonly onWaiting: (waiting: boolean) => void,
-    /** Moves the picture by less than a pixel, so the pixels drawn fall on those of the screen. */
-    private readonly nudge: (dx: number, dy: number) => void,
   ) {}
 
   /** A new player draws (after every edit): it gets the part on screen and its pixels, which are still good when the photo is the same. */
@@ -199,7 +197,6 @@ export class PhotoZoom {
       return p ? [p[0] * info.width, p[1] * info.height] : null;
     });
     this.show(view);
-    this.align(z, view);
     const everywhere = !isNeutral(at.look) && readsEverywhere(at.look);
     const seen = (part: Rect): TileBlock | null => {
       if (everywhere) {
@@ -238,28 +235,6 @@ export class PhotoZoom {
       map.set(scene.clipId, { photoWidth: info.width, photoHeight: info.height, part: shown ? { tex: shown.tex.tex, width: shown.tex.width, height: shown.tex.height, region: blockPart(shown.block, info).region } : null });
     }
     return map;
-  }
-
-  /** At rest, the pixels drawn fall on those of the screen: otherwise the browser blends each one with its neighbour. */
-  private align(z: Zoomed, view: PhotoView): void {
-    if (Math.abs(z.fitted.w * z.view.scale * z.dpr - view.frameWidth) > 0.01) {
-      // enlarged past its own pixels: there is nothing to put one on one
-      return;
-    }
-    const off = (viewport: number, fitted: number, at: number, start: number): number => {
-      const px = (viewport / 2 + at - (fitted * z.view.scale) / 2 + start * fitted * z.view.scale) * z.dpr;
-      return (Math.round(px) - px) / z.dpr;
-    };
-    const dx = off(z.viewport.w, z.fitted.w, z.view.x, view.x);
-    const dy = off(z.viewport.h, z.fitted.h, z.view.y, view.y);
-    if (Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3) {
-      const zoom = this.zoom;
-      this.nudge(dx, dy);
-      // the move is not a gesture of the person: what was drawn is still right
-      if (zoom !== this.zoom) {
-        window.clearTimeout(this.rest);
-      }
-    }
   }
 
   /** Makes the sharp part with these tiles: first the ones on screen and then, with those in place, the margin. */

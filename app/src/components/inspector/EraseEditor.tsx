@@ -521,8 +521,8 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
             <div ref={zoom.viewportRef} className={'group/zoom relative h-[min(64vh,720px)] overflow-hidden rounded-xl bg-black ring-1 ring-border data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab'} data-testid="erase-viewport">
               <div
                 ref={setPicture}
-                className={cn('absolute left-1/2 top-1/2 touch-none select-none group-data-[pan=grabbing]/zoom:cursor-grabbing group-data-[pan=space]/zoom:cursor-grab', mode === 'people' && hover >= 0 ? 'cursor-pointer' : 'cursor-crosshair')}
-                style={{ width: zoom.fitted.w, height: zoom.fitted.h, marginLeft: -zoom.fitted.w / 2, marginTop: -zoom.fitted.h / 2, transformOrigin: 'center' }}
+                className={cn('touch-none select-none group-data-[pan=grabbing]/zoom:cursor-grabbing group-data-[pan=space]/zoom:cursor-grab', mode === 'people' && hover >= 0 ? 'cursor-pointer' : 'cursor-crosshair')}
+                style={zoom.boxStyle}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}

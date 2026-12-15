@@ -2,7 +2,7 @@ import { blockPart, containsBlock, missingTiles, tilesFor, visiblePart, MARGIN, 
 import { PhotoTiles } from '@/lib/photoTiles';
 import { fileUrl } from '@/lib/rpc';
 import type { ZoomState } from '@/components/photo/useZoomPan';
-import { placePart } from './placePart';
+import { placeInside } from './placeCanvas';
 
 // The photo of the dialogs where something is marked on it («Borrar objetos», red eyes, the healing brush), zoomed in: a plain picture of the whole photo
 // with, over it, the tiles of the part on screen. The canvas moves and scales with the picture, so moving and painting cost nothing; another one is
@@ -112,18 +112,19 @@ export class PictureTiles {
     this.align(zoom, dpr);
   }
 
-  private align({ view, viewport, fitted }: ZoomState, dpr: number): void {
+  /** At rest, the pixels of the photo fall on those of the screen: otherwise the browser blends each one with its neighbour. */
+  private align({ view, fitted }: ZoomState, dpr: number): void {
     // only when one pixel of the photo takes a whole number of pixels of the screen is there something to line up
     const per = this.info ? (fitted.w * view.scale * dpr) / this.info.width : 0;
     if (!this.nudge || per < 0.5 || Math.abs(per - Math.round(per)) > 1e-4) {
       return;
     }
-    const off = (v: number, f: number, at: number): number => {
-      const px = (v / 2 + at - (f * view.scale) / 2) * dpr;
-      return (Math.round(px) - px) / dpr;
-    };
-    const dx = off(viewport.w, fitted.w, view.x);
-    const dy = off(viewport.h, fitted.h, view.y);
+    const box = this.canvases[0].parentElement?.getBoundingClientRect();
+    if (!box) {
+      return;
+    }
+    const dx = Math.round(box.left * dpr) / dpr - box.left;
+    const dy = Math.round(box.top * dpr) / dpr - box.top;
     if (Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3) {
       this.nudge(dx, dy);
       window.clearTimeout(this.rest);
@@ -177,7 +178,7 @@ export class PictureTiles {
           ctx.drawImage(image, (patch.region.x * info.width) / k - part.x, (patch.region.y * info.height) / k - part.y, (patch.region.w * info.width) / k, (patch.region.h * info.height) / k);
         }
       }
-      placePart(canvas, part.region);
+      placeInside(canvas, part.region, this.zoom?.fitted ?? { w: 1, h: 1 });
       canvas.style.visibility = '';
       if (shown) {
         shown.canvas.style.visibility = 'hidden';

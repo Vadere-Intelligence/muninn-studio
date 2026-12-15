@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { ensureFontsFor, type PhotoView, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab, type SoundsRequest } from '@/components/audio/AudioPanel';
@@ -27,7 +27,7 @@ import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { CameraLayer } from '@/components/CameraLayer';
 import { PhotoEditorBar } from '@/components/photo/PhotoEditorBar';
 import { SplitHandle } from '@/components/photo/SplitHandle';
-import { useZoomPan } from '@/components/photo/useZoomPan';
+import { useZoomPan, type ZoomStore } from '@/components/photo/useZoomPan';
 import { SharpeningNote } from '@/components/photo/SharpeningNote';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
@@ -67,7 +67,7 @@ import { cn } from '@/lib/utils';
 import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
 import { drawnByParts, naturalWidthOf, PhotoZoom } from '@/player/PhotoZoom';
-import { placePart } from '@/player/placePart';
+import { placeCanvas } from '@/player/placeCanvas';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
@@ -348,10 +348,21 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // Zoomed into a photo, the canvas holds only the part on screen; the whole frame, as it was last drawn, stays behind it.
   const behindRef = useRef<HTMLCanvasElement>(null);
   const [sharpening, setSharpening] = useState(false);
-  const nudge = useRef<(dx: number, dy: number) => void>(() => undefined);
+  const photoStore = useRef<ZoomStore | null>(null);
+  /** The part of the frame that the canvas and the frame kept over it hold. */
+  const keptPart = useRef<PhotoView | null>(null);
+  /** Moves the canvases with the zoom of the big editor (they are not in the box that scales: see `placeCanvas`). */
+  const placeCanvases = useCallback(() => {
+    const zoom = photoEditing.current ? (photoStore.current?.get() ?? null) : null;
+    for (const [c, part] of [[behindRef.current, null], [canvasRef.current, drawnPart.current], [freezeRef.current, keptPart.current]] as const) {
+      if (c) {
+        placeCanvas(c, part, zoom);
+      }
+    }
+  }, []);
   const drawnPart = useRef<PhotoView | null>(null);
   const photoParts = useRef<PhotoZoom | null>(null);
-  photoParts.current ??= new PhotoZoom(setSharpening, (dx, dy) => nudge.current(dx, dy));
+  photoParts.current ??= new PhotoZoom(setSharpening);
   const freeze = useRef(new PreviewFreeze());
   const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
@@ -490,7 +501,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         },
         onPart: (part) => {
           drawnPart.current = part;
-          placePart(canvas, part);
+          placeCanvases();
         },
         onFrame: (frame) => {
           const glow = glowRef.current;
@@ -509,7 +520,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               still.width = canvas.width;
               still.height = canvas.height;
             }
-            placePart(still, drawnPart.current);
+            keptPart.current = drawnPart.current;
+            placeCanvases();
             still.getContext('2d')?.drawImage(canvas, 0, 0);
             freeze.current.markCaptured(now);
           }
@@ -545,6 +557,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           time: () => player.currentTime,
           duration: () => player.duration,
           debug: () => player.debugState(),
+          part: () => drawnPart.current,
           plan: () => plan,
         }
       : null;
@@ -1487,7 +1500,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     plainDrag: true,
     resetKey: photoEdit,
   });
-  nudge.current = photoZoom.nudge;
+  photoStore.current = photoZoom.store;
   // The whole photo at the size of the screen; zoomed in, only the part on screen is drawn again, with the pixels of the full photo (`PhotoZoom`).
   // What cannot be drawn by parts is asked for bigger when the zoom settles.
   const [detailTarget, setDetailTarget] = useState(0);
@@ -1509,8 +1522,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   useEffect(() => {
     const parts = photoParts.current;
     parts?.setZoom(zoomStore.get());
-    return zoomStore.subscribe(() => parts?.setZoom(zoomStore.get()));
-  }, [zoomStore]);
+    return zoomStore.subscribe(() => {
+      placeCanvases();
+      parts?.setZoom(zoomStore.get());
+    });
+  }, [zoomStore, placeCanvases]);
+  // opening and closing the big editor, and a canvas made again
+  useLayoutEffect(placeCanvases, [photoEdit, glEpoch, placeCanvases]);
   useEffect(() => {
     photoParts.current?.setScene(photoEdit && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
   }, [photoEdit, alone, shownPlan, photoFrame, held, detail]);
@@ -2054,7 +2072,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               ref={viewport}
               className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && 'data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab data-[pan=zoomed]:cursor-grab')}
             >
-              <div className="group relative" ref={photoZoom.contentRef} style={{ width: fit.width, height: fit.height, transformOrigin: 'center' }}>
+              <div className="group relative" style={photoEdit ? { ...photoZoom.boxStyle, width: fit.width, height: fit.height } : { width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
                 {/* React sets no place on the canvases: a part of a photo is put where it goes in the same task that draws it (`placePart`) */}
                 <canvas ref={behindRef} aria-hidden="true" data-testid="photo-behind" className={cn('pointer-events-none absolute inset-0 size-full bg-black', !photoEdit && 'hidden')} />
@@ -2084,7 +2102,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <Spinner className="size-3" /> {t('editor.preview.updating')}
                   </span>
                 ) : null}
-                {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} /> : null}
                 {emptyFilm ? (
                   <div data-testid="editor-empty" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-2xl bg-black/80 p-6 text-center text-white">
                     <p className="font-display text-2xl font-semibold">{t('editor.empty.title')}</p>
@@ -2114,9 +2131,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <Spinner className="size-3" /> {t('editor.saveBadge.processing')}
                   </span>
                 ) : null}
+                {/* what is marked on the photo scales with it; the pointer goes through to the canvas */}
+                <div ref={photoZoom.contentRef} data-testid="photo-zoomed" className="pointer-events-none absolute inset-0 z-10" style={{ transformOrigin: 'center' }}>
+                {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} className="pointer-events-auto" /> : null}
                 {cameraShown && cameraKb && cameraTarget ? (
                   <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} wheelOnFrame={!!photoEdit} />
                 ) : null}
+                </div>
                 <AtTime clock={playhead} follow={view === 'normal' && !photoEdit}>
                   {(time) => (
                     <>

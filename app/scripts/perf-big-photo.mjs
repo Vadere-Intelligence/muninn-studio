@@ -224,7 +224,7 @@ async function detail(viewport, box, size) {
         const y = (Math.floor(mid.y / CELL) + r) * CELL + at[1];
         const rect = { x: Math.round(box.x + (x + 32) * k), y: Math.round(box.y + (y + 32) * k), width: Math.round(128 * k), height: Math.round(128 * k) };
         const far = Math.hypot(x - mid.x, y - mid.y);
-        if (rect.x >= viewport.x && rect.y >= viewport.y && rect.x + rect.width <= viewport.x + viewport.width - 8 && rect.y + rect.height <= viewport.y + viewport.height - 60 && (!best || far < best.far)) {
+        if (rect.x >= viewport.x && rect.y >= viewport.y && rect.x + rect.width <= viewport.x + viewport.width - 8 && rect.y + rect.height <= viewport.y + viewport.height - 8 && !(rect.x + rect.width > viewport.x + viewport.width - 290 && rect.y + rect.height > viewport.y + viewport.height - 70) && (!best || far < best.far)) {
           best = { rect, far, name };
         }
       }
@@ -236,7 +236,9 @@ async function detail(viewport, box, size) {
   const png = await picture(best.rect);
   return page.evaluate(
     async ([data, upright]) => {
-      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
       const c = new OffscreenCanvas(img.width, img.height);
       const ctx = c.getContext('2d');
       ctx.drawImage(img, 0, 0);
@@ -253,10 +255,17 @@ async function detail(viewport, box, size) {
       return Math.round((sum / n / 255) * 100) / 100;
     },
     [png, best.name === 'upright'],
-  ).catch((e) => e.message.includes('fetch') ? null : Promise.reject(e));
+  );
 }
 
 /** Waits until the detail is there (or, in a build that never gets it, until it stops growing for five seconds). */
+/** A picture of the window (--shots). */
+const shot = async (name) => {
+  if (args.includes('--shots')) {
+    writeFileSync(path.join(outDir, `${tag}-${name}.png`), Buffer.from(await picture({ x: 0, y: 0, width: 1920, height: 1080 }), 'base64'));
+  }
+};
+
 async function untilSharp(measure) {
   const t0 = performance.now();
   let last = -1;
@@ -301,7 +310,8 @@ const viewportOf = (locator) => locator.evaluate((el) => {
 const photoViewport = () => viewportOf(page.getByTestId('zoom-bar').locator('xpath=..'));
 /** Where the whole photo is on the screen: inside the frame, which is the box of the canvas. */
 const photoBox = async () => {
-  const f = await viewportOf(canvas.locator('xpath=..'));
+  const zoomed = page.getByTestId('photo-zoomed');
+  const f = await viewportOf((await zoomed.count()) > 0 ? zoomed : canvas.locator('xpath=..'));
   const wide = info.fit === 'cover' ? info.photo < info.frame : info.photo > info.frame;
   const width = wide ? f.width : f.height * info.photo;
   const height = width / info.photo;
@@ -324,6 +334,7 @@ for (let i = 0; i < 12 && parseInt(await page.getByTestId('zoom-percent').textCo
   await page.waitForTimeout(60);
 }
 note('editorSharpAt100', { percent: (await page.getByTestId('zoom-percent').textContent()).trim(), ...(await untilSharp(async () => detail(await photoViewport(), await photoBox(), size))), canvas: await canvas.evaluate((c) => `${c.width}x${c.height}`) });
+await shot('editor-100');
 note('memoryEditorAt100', await memory());
 
 /** Drags the picture there and back, moving the pointer every few milliseconds as a hand does. */
@@ -351,8 +362,10 @@ note('editorPanLatency', await (async () => {
   await page.mouse.up();
   return r;
 })());
+await shot('editor-pan');
 await page.getByTestId('zoom-fit').click();
 await page.waitForTimeout(1500);
+await shot('editor-fit');
 const wheel = async (delta, times) => {
   const at = await middle();
   await page.mouse.move(at.x, at.y);
@@ -370,7 +383,7 @@ await page.keyboard.press('Escape');
 await page.getByTestId('photo-editor').waitFor({ state: 'hidden' });
 
 // ---- «Borrar objetos» ----
-await page.locator('aside').last().getByRole('tab', { name: 'Aspecto', exact: true }).click();
+await page.locator('aside').last().getByRole('tab', { name: 'Más', exact: true }).click();
 await page.waitForTimeout(1500);
 await page.evaluate(() => [...document.querySelectorAll('aside button[data-state="closed"]')].find((e) => e.textContent.trim() === 'Borrar objetos').click());
 await page.waitForFunction(() => document.querySelector('[data-testid="erase-open"]')?.disabled === false);
@@ -422,6 +435,7 @@ await page.waitForTimeout(300);
   await page.mouse.up();
 }
 await page.waitForTimeout(1500);
+await shot('erase');
 note('memoryErase', await memory());
 sampling = false;
 await watching;

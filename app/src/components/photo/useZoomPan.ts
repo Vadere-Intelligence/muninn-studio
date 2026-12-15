@@ -23,6 +23,8 @@ export interface ZoomPan {
   contentRef: React.RefObject<HTMLDivElement | null>;
   /** The picture's size at «Ajustar», in CSS pixels. */
   fitted: Size;
+  /** The place of the picture's box in the viewport: centred, on a whole pixel (the browser rounds it anyway, and the sharp pixels would miss theirs). */
+  boxStyle: React.CSSProperties;
   store: ZoomStore;
   fit: () => void;
   oneToOne: () => void;
@@ -311,5 +313,6 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
     setView((v) => zoomAt(v, factor, { x: 0, y: 0 }, s.viewport, s.fitted, s.maxScale));
   }, [setView]);
 
-  return { viewportRef, contentRef, fitted, store: live, fit, oneToOne, zoomBy, nudge, oneToOneAt, sharpestAt };
+  const boxStyle: React.CSSProperties = { position: 'absolute', left: Math.round((viewport.w - fitted.w) / 2), top: Math.round((viewport.h - fitted.h) / 2), width: fitted.w, height: fitted.h, transformOrigin: 'center' };
+  return { viewportRef, contentRef, fitted, boxStyle, store: live, fit, oneToOne, zoomBy, nudge, oneToOneAt, sharpestAt };
 }
