@@ -135,6 +135,11 @@ export function useShownWorking(): WorkingInfo | null {
   return useSyncExternalStore(subscribe, shownWorking);
 }
 
+/** True while the notice is still up only so that it can be read: the operation ended and what comes after it (a dialog, say) may be opening. */
+export function useWorkingOver(): boolean {
+  return useSyncExternalStore(subscribe, () => hiding !== null);
+}
+
 /** True from the first moment an operation of this kind starts until it ends, also while the notice is not shown yet. */
 export function useWorkingKind(kind: string): boolean {
   return useSyncExternalStore(subscribe, () => [...jobs].some((j) => j.kind === kind));

@@ -5,6 +5,7 @@ import { programsOf } from '../src/programs.js';
 function fakeGl({ parallel = true, broken = '' } = {}) {
   const state = { linked: 0, finished: false, waits: 0 };
   const gl = {
+    canvas: new EventTarget(),
     VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
     getExtension: () => (parallel ? { COMPLETION_STATUS_KHR: 5 } : null),
     isContextLost: () => false,
@@ -42,6 +43,20 @@ describe('the compiled shaders belong to the context', () => {
     const a = fakeGl();
     const b = fakeGl();
     expect(programsOf(a.gl).get('v', 'f', 'layer')).not.toBe(programsOf(b.gl).get('v', 'f', 'layer'));
+  });
+
+  it('a context that was lost compiles them again when the browser gives it back, also what was asked of it while it was lost', () => {
+    const { gl, state } = fakeGl();
+    const programs = programsOf(gl);
+    const first = programs.get('v', 'f', 'layer');
+    programs.targetFormats.add(true);
+    gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+    const meanwhile = programsOf(gl).get('v', 'f', 'layer');
+    expect(meanwhile).not.toBe(first);
+    gl.canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(programsOf(gl).get('v', 'f', 'layer')).not.toBe(meanwhile);
+    expect(programsOf(gl).targetFormats.size).toBe(0);
+    expect(state.linked).toBe(3);
   });
 
   it('warming up waits without asking the question that stops the page, and then there is nothing to wait for', async () => {

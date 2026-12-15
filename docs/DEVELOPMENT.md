@@ -105,7 +105,7 @@ Electron crashes when the compositor refuses it, so a small `sh` waits during th
 
 `WaylandWindowDecorations` is already on by default in Electron 41; Muninn also asks for it, unless it is in `--disable-features`. `use-angle=gl` is kept: in our container it picks the same backend as Chromium's own default, on X11 and on Wayland. It has not been compared on an NVIDIA card.
 
-Settings → General → *Graphics* says whether the card draws Muninn, which one and through what, and four seconds after the window opens the same goes to the log in one `[graphics]` line. The name comes from WebGL because `app.getGPUInfo('complete')` came back without it on Linux (Electron 41.10.7).
+Settings → General → *Graphics* says whether the card draws Muninn, which one and through what, and four seconds after the window opens the same goes to the log in one `[graphics]` line. The name comes from WebGL because `app.getGPUInfo('complete')` came back without it on Linux (Electron 41.10.7); a worker of the app asks for it (`app/public/gpuProbe.js`). When no name arrives although Electron says everything is accelerated, both say it is unknown (`UNKNOWN drawing`), not software.
 
 **To check on a real machine** (Arch, Hyprland, NVIDIA), from a terminal, closing Muninn between one and the next:
 

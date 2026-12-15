@@ -245,9 +245,9 @@ export type WindowSystem = 'wayland' | 'xwayland' | 'x11';
 
 /** How Muninn is drawing right now (Settings, General). */
 export interface GraphicsInfo {
-  /** The window and the preview are drawn by the graphics card; false = by software, which is slow. */
-  accelerated: boolean;
-  /** The card, or null when it is not known. With `accelerated` false: the card the computer has but Muninn is not using. */
+  /** The window and the preview are drawn by the graphics card; false = by software, which is slow; null = it could not be found out. */
+  accelerated: boolean | null;
+  /** The card, or null when it is not known. With `accelerated` false: the card the computer has but Muninn is not using; with null: the one it has. */
   card: string | null;
   /** Null outside Linux. */
   windowing: WindowSystem | null;

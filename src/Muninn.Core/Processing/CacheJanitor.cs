@@ -110,6 +110,12 @@ public static class CacheJanitor
     /// </summary>
     public static void PruneDerived(string cacheDir, long? maxBytes, TimeSpan recent)
     {
+        PruneDerived(cacheDir, maxBytes, recent, null);
+    }
+
+    /// <param name="listed">Called once the entries are listed and before any goes (tests: what is used meanwhile).</param>
+    internal static void PruneDerived(string cacheDir, long? maxBytes, TimeSpan recent, Action? listed)
+    {
         try
         {
             var entries = new List<(string Path, bool Folder, long Bytes, DateTime When)>();
@@ -128,15 +134,8 @@ public static class CacheJanitor
                         continue;
                     }
 
-                    if (info is DirectoryInfo d)
-                    {
-                        var files = d.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
-                        entries.Add((d.FullName, true, files.Sum(f => f.Length), files.Count == 0 ? d.LastWriteTimeUtc : files.Max(CacheFile.LastUsed)));
-                    }
-                    else if (info is FileInfo f)
-                    {
-                        entries.Add((f.FullName, false, f.Length, CacheFile.LastUsed(f)));
-                    }
+                    var (bytes, when) = Measure(info);
+                    entries.Add((info.FullName, info is DirectoryInfo, bytes, when));
                 }
             }
 
@@ -148,11 +147,18 @@ public static class CacheJanitor
             }
 
             var keepAfter = DateTime.UtcNow - recent;
+            listed?.Invoke();
             foreach (var e in entries.Where(e => e.When < keepAfter).OrderBy(e => e.When))
             {
                 if (total <= bound * 3 / 4)
                 {
                     break;
+                }
+
+                // a film being opened may have taken it since it was listed
+                if (UsedSince(e.Path, e.Folder, keepAfter))
+                {
+                    continue;
                 }
 
                 var gone = e.Folder ? Pipeline.OutputFiles.TryDeleteDirectory(e.Path) : TryDelete(e.Path);
@@ -165,6 +171,35 @@ public static class CacheJanitor
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // a cache that cannot be listed is left as it is
+        }
+    }
+
+    /// <summary>The size of an entry and when it was last used: for a folder, the newest use of the files inside it.</summary>
+    private static (long Bytes, DateTime When) Measure(FileSystemInfo entry)
+    {
+        if (entry is FileInfo file)
+        {
+            return (file.Length, CacheFile.LastUsed(file));
+        }
+
+        var files = ((DirectoryInfo)entry).EnumerateFiles("*", SearchOption.AllDirectories).ToList();
+        return (files.Sum(f => f.Length), files.Count == 0 ? entry.LastWriteTimeUtc : files.Max(CacheFile.LastUsed));
+    }
+
+    /// <summary>Asks the disk again. An entry that cannot be read now is left alone (true); one that is gone already is not in use.</summary>
+    private static bool UsedSince(string path, bool folder, DateTime limit)
+    {
+        try
+        {
+            return Measure(folder ? new DirectoryInfo(path) : new FileInfo(path)).When >= limit;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 

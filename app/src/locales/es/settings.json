@@ -65,6 +65,7 @@
   "settings.app.graphics": "Gráficos",
   "settings.app.graphicsGpu": "Dibuja la tarjeta gráfica: {card}",
   "settings.app.graphicsUnknownCard": "modelo desconocido",
+  "settings.app.graphicsUnknown": "No se ha podido saber si dibuja la tarjeta gráfica",
   "settings.app.graphicsSoftware": "Se dibuja por software, sin tarjeta gráfica",
   "settings.app.graphicsSoftwareCard": "Se dibuja por software: {card} no se está usando",
   "settings.app.graphicsAdvice": "Muninn irá lento. Actualiza el controlador de la tarjeta gráfica y reinicia el ordenador.",

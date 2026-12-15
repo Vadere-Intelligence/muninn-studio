@@ -67,6 +67,25 @@ public sealed class CacheJanitorTests : IDisposable
     }
 
     [Fact]
+    public void WhatIsUsedWhileTheCacheIsBeingCleanedStays()
+    {
+        var used = File("photos/a.png", 400, LongAgo - TimeSpan.FromDays(2));
+        var inStream = File("disc-streams/film1-abc/film1.264", 400, LongAgo - TimeSpan.FromDays(1));
+        var unused = File("videos/b.mp4", 400, LongAgo);
+
+        // a film is opened between the listing and the removal
+        CacheJanitor.PruneDerived(_cache, 500, TimeSpan.FromHours(24), () =>
+        {
+            CacheFile.Touch(used);
+            CacheFile.Touch(inStream);
+        });
+
+        Assert.True(System.IO.File.Exists(used));
+        Assert.True(System.IO.File.Exists(inStream));
+        Assert.False(System.IO.File.Exists(unused));
+    }
+
+    [Fact]
     public void TheDerivedFoldersAreBoundedOldestFirstAndNothingElseIsTouched()
     {
         var oldest = File("videos/a.mp4", 400, LongAgo - TimeSpan.FromDays(2));

@@ -1,4 +1,4 @@
-import { FrameRenderer, FX_BY_ID, warmUp, type FrameState, type Look, type MediaProvider, type PlanClip, type PlanLut, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, FX_BY_ID, RendererDisposedError, warmUp, type FrameState, type Look, type MediaProvider, type PlanClip, type PlanLut, type RenderPlan } from 'muninn-renderer';
 import { useEffect, useMemo, useRef } from 'react';
 import { fileUrl } from './rpc';
 
@@ -120,6 +120,10 @@ async function work(): Promise<void> {
   } finally {
     working = false;
   }
+  // asked for between the last look at the queues and here (whoever draws one after another): nobody else would draw it
+  if (queues.now.length + queues.later.length > 0) {
+    void work();
+  }
 }
 
 /** Runs a drawing on the shared context when its turn comes; resolves with whether it ended on its canvas. */
@@ -203,6 +207,8 @@ export class LookPreviewer {
   private readonly signature: string;
   private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
   private image: Promise<ImageBitmap> | null = null;
+  /** How many times it was disposed: what started before the last one must not go on. */
+  private disposals = 0;
 
   constructor(private readonly thumb: string, luts: Luts = null, private readonly W = TILE_W, private readonly H = TILE_H) {
     this.luts = luts;
@@ -233,7 +239,12 @@ export class LookPreviewer {
 
   private async ensure(room: Studio): Promise<FrameRenderer> {
     if (this.renderer?.gl !== room.gl) {
+      const before = this.disposals;
       await warmUp(room.gl);
+      if (before !== this.disposals) {
+        // nobody would free the renderer made now
+        throw new RendererDisposedError();
+      }
       const plan: RenderPlan = { version: 1, filmId: 'look-preview', width: this.W, height: this.H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.clip], transitions: [], titles: [], luts: this.luts };
       this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
     }
@@ -310,6 +321,7 @@ export class LookPreviewer {
 
   /** Frees what it holds on the graphics card. It can still be used afterwards (it starts over). */
   dispose(): void {
+    this.disposals++;
     const renderer = this.renderer;
     this.renderer = null;
     renderer?.draw.dispose();

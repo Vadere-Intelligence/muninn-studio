@@ -101,10 +101,25 @@ export class ContextPrograms {
 
 const contexts = new WeakMap<WebGL2RenderingContext, ContextPrograms>();
 
+const watched = new WeakSet<WebGL2RenderingContext>();
+
+/** A context that is lost takes its shaders with it, and the browser can give the same context back later: what was known of it is forgotten. */
+function forgetWhenLost(gl: WebGL2RenderingContext): void {
+  if (watched.has(gl)) {
+    return;
+  }
+  watched.add(gl);
+  const forget = (): void => void contexts.delete(gl);
+  // on the way back too: what was asked of it while it was lost is no good either
+  gl.canvas.addEventListener('webglcontextlost', forget);
+  gl.canvas.addEventListener('webglcontextrestored', forget);
+}
+
 /** The shaders compiled on a context so far. */
 export function programsOf(gl: WebGL2RenderingContext): ContextPrograms {
   let programs = contexts.get(gl);
   if (!programs) {
+    forgetWhenLost(gl);
     programs = new ContextPrograms(gl);
     contexts.set(gl, programs);
   }

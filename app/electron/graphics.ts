@@ -5,28 +5,15 @@ import type { GraphicsInfo, WindowSystem } from '../shared/api';
 const VENDORS: Record<number, string> = { 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel', 0x106b: 'Apple', 0x5143: 'Qualcomm' };
 
 /**
- * Runs in the page: the renderer WebGL really uses (the same the preview gets), or '' without WebGL. `getGPUInfo` of Electron 41 leaves it empty on
- * Linux. It asks from a worker: the answer waits for the card, and while it compiles the shaders of a film just opened that stopped the window for
- * seconds (9 s once, drawing by software).
+ * Runs in the page: the renderer WebGL really uses (the same the preview gets), or '' when it cannot be had. `getGPUInfo` of Electron 41 leaves it
+ * empty on Linux. It asks from a worker: the answer waits for the card, and while it compiles the shaders of a film just opened that stopped the window
+ * for seconds (9 s once, drawing by software). The worker is `public/gpuProbe.js`, next to the page both in a package (file://) and with Vite: the
+ * Content Security Policy lets the page run its own files only, not a `blob:`.
  */
 export const WEBGL_RENDERER_SCRIPT = `new Promise((resolve) => {
-  const ask = () => {
-    let name = '';
-    try {
-      const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
-      if (gl) {
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-      }
-    } catch {}
-    postMessage(name);
-  };
-  const url = URL.createObjectURL(new Blob(['(' + ask + ')()'], { type: 'text/javascript' }));
-  const worker = new Worker(url);
+  const worker = new Worker(new URL('gpuProbe.js', document.baseURI));
   const end = (name) => {
     worker.terminate();
-    URL.revokeObjectURL(url);
     resolve(name);
   };
   worker.onmessage = (e) => end(e.data);
@@ -93,12 +80,13 @@ function pciCard(info: unknown): string | null {
 
 export function readGraphics({ features, info, renderer, windowing }: GraphicsFacts): GraphicsInfo {
   const name = renderer || ((info as { auxAttributes?: { glRenderer?: string } } | null)?.auxAttributes?.glRenderer ?? '');
-  const software = !name || isSoftwareRenderer(name);
   const on = (state: string | undefined): boolean => (state ?? '').startsWith('enabled');
+  // the window and the preview must both be drawn by a real card
+  const drawn = on(features.gpu_compositing) && on(features.webgl) && !isSoftwareRenderer(name);
   return {
-    // the window and the preview must both be drawn by a real card
-    accelerated: !software && on(features.gpu_compositing) && on(features.webgl),
-    card: software ? pciCard(info) : cardName(name),
+    // Electron says «enabled» also for a program that pretends to be a card: without the name there is no telling
+    accelerated: drawn && !name ? null : drawn,
+    card: !name || isSoftwareRenderer(name) ? pciCard(info) : cardName(name),
     windowing,
   };
 }
@@ -106,5 +94,5 @@ export function readGraphics({ features, info, renderer, windowing }: GraphicsFa
 /** The line of the log, always in English (it is for whoever reads a report). */
 export function graphicsLogLine(g: GraphicsInfo, features: GraphicsFacts['features'], renderer: string): string {
   const where = g.windowing ? `, window system ${g.windowing}` : '';
-  return `[graphics] ${g.accelerated ? 'GPU' : 'SOFTWARE'} drawing, card ${g.card ?? 'unknown'}${where} (compositing ${features.gpu_compositing ?? '?'}, webgl ${features.webgl ?? '?'}, renderer ${renderer || 'none'})`;
+  return `[graphics] ${g.accelerated === null ? 'UNKNOWN' : g.accelerated ? 'GPU' : 'SOFTWARE'} drawing, card ${g.card ?? 'unknown'}${where} (compositing ${features.gpu_compositing ?? '?'}, webgl ${features.webgl ?? '?'}, renderer ${renderer || 'none'})`;
 }
