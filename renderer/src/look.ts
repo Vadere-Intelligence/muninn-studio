@@ -575,7 +575,7 @@ export function gradeColor(input: RGB, r: ResolvedLook): RGB {
 
 // ---- GLSL ----
 
-/** Declarations and functions the layer shader includes (WebGL2 / GLSL ES 3.00). Needs `uSrc` (sampler2D) and `uOutHeight` to exist. */
+/** Declarations and functions the layer shader includes (WebGL2 / GLSL ES 3.00). Needs `uSrc`, `uTexSize` and `photoSourceGlsl` before it, and `uOutHeight`. */
 export const LOOK_GLSL = `
 uniform highp sampler3D uLut;
 uniform float uLutMix;
@@ -589,7 +589,6 @@ uniform vec2 uRotDims;
 ${GEOMETRY_GLSL}
 uniform vec3 uRedEye[16];
 uniform int uRedEyeCount;
-uniform vec2 uTexSize;
 
 uniform float uExposure;
 uniform float uBrightness;

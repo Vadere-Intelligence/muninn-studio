@@ -121,15 +121,15 @@ vec3 faceColour(vec2 suv, vec4 f) {
     float reach = 0.3 + 0.7 * st;
     float lod = clamp(log2(rpx * reach * 0.5), 0.0, 10.0);
     vec2 r = f.zw * 0.62 * reach;
-    vec3 acc = textureLod(uSrc, c, lod).rgb * 0.2;
-    acc += textureLod(uSrc, c + vec2(r.x, 0.0), lod).rgb * 0.1;
-    acc += textureLod(uSrc, c - vec2(r.x, 0.0), lod).rgb * 0.1;
-    acc += textureLod(uSrc, c + vec2(0.0, r.y), lod).rgb * 0.1;
-    acc += textureLod(uSrc, c - vec2(0.0, r.y), lod).rgb * 0.1;
-    acc += textureLod(uSrc, c + r * 0.7071, lod).rgb * 0.1;
-    acc += textureLod(uSrc, c - r * 0.7071, lod).rgb * 0.1;
-    acc += textureLod(uSrc, c + vec2(r.x, -r.y) * 0.7071, lod).rgb * 0.1;
-    acc += textureLod(uSrc, c + vec2(-r.x, r.y) * 0.7071, lod).rgb * 0.1;
+    vec3 acc = srcLod(c, lod).rgb * 0.2;
+    acc += srcLod(c + vec2(r.x, 0.0), lod).rgb * 0.1;
+    acc += srcLod(c - vec2(r.x, 0.0), lod).rgb * 0.1;
+    acc += srcLod(c + vec2(0.0, r.y), lod).rgb * 0.1;
+    acc += srcLod(c - vec2(0.0, r.y), lod).rgb * 0.1;
+    acc += srcLod(c + r * 0.7071, lod).rgb * 0.1;
+    acc += srcLod(c - r * 0.7071, lod).rgb * 0.1;
+    acc += srcLod(c + vec2(r.x, -r.y) * 0.7071, lod).rgb * 0.1;
+    acc += srcLod(c + vec2(-r.x, r.y) * 0.7071, lod).rgb * 0.1;
     return acc;
   }
   if (uFaceFx.x < 1.5) {
@@ -137,15 +137,15 @@ vec3 faceColour(vec2 suv, vec4 f) {
     vec2 cell = vec2(2.0 * f.z / cells, 2.0 * f.z * aspect / cells);
     vec2 g = f.xy + floor((suv - f.xy) / cell + 0.5) * cell;
     float lod = clamp(log2(cell.x * uTexSize.x), 0.0, 10.0);
-    return textureLod(uSrc, vec2(g.x, 1.0 - g.y), lod).rgb;
+    return srcLod(vec2(g.x, 1.0 - g.y), lod).rgb;
   }
   float lod = clamp(log2(rpx * 1.4), 0.0, 10.0);
   vec2 cc = vec2(f.x, 1.0 - f.y);
-  vec3 mean = textureLod(uSrc, cc, lod).rgb * 0.4;
-  mean += textureLod(uSrc, cc + vec2(f.z * 0.5, 0.0), lod).rgb * 0.15;
-  mean += textureLod(uSrc, cc - vec2(f.z * 0.5, 0.0), lod).rgb * 0.15;
-  mean += textureLod(uSrc, cc + vec2(0.0, f.w * 0.5), lod).rgb * 0.15;
-  mean += textureLod(uSrc, cc - vec2(0.0, f.w * 0.5), lod).rgb * 0.15;
+  vec3 mean = srcLod(cc, lod).rgb * 0.4;
+  mean += srcLod(cc + vec2(f.z * 0.5, 0.0), lod).rgb * 0.15;
+  mean += srcLod(cc - vec2(f.z * 0.5, 0.0), lod).rgb * 0.15;
+  mean += srcLod(cc + vec2(0.0, f.w * 0.5), lod).rgb * 0.15;
+  mean += srcLod(cc - vec2(0.0, f.w * 0.5), lod).rgb * 0.15;
   return mean;
 }
 float faceWeight(vec2 suv, vec4 f) {
