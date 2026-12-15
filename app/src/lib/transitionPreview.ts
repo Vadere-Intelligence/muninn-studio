@@ -1,11 +1,9 @@
 import { FrameRenderer, warmUp, warmUpTransition, type FrameState, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
-import { canDrawTiles, develop, inTurn, keepTile, keptTile } from './lookPreview';
+import { canDrawTiles, develop, inTurn, keepTile, keptTile, TileStrip, type Studio } from './lookPreview';
 import { fileUrl } from './rpc';
 
 const W = 192;
 const H = 108;
-/** How many shaders are given to the driver before their turn. */
-const AHEAD = 3;
 /** Where a tile that is not moving rests: half way, so both photos are seen. */
 export const REST = 0.5;
 
@@ -26,8 +24,8 @@ const newest = new WeakMap<CanvasRenderingContext2D, number>();
 let drawing = 0;
 
 /**
- * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases. They are drawn one at
- * a time on the context of the small pictures (see `lookPreview.ts`), whose shaders stay compiled, and the tiles at rest are kept: opening the list
+ * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases. They are drawn a
+ * few at a time on the context of the small pictures (see `lookPreview.ts`), whose shaders stay compiled, and the tiles at rest are kept: opening the list
  * of another scene compiles nothing, and coming back to this one shows it at once.
  */
 export class TransitionPreviewer {
@@ -37,8 +35,17 @@ export class TransitionPreviewer {
   private readonly images = new Map<string, Promise<ImageBitmap>>();
   private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
   private disposed = false;
-  /** The tiles at rest that have not been drawn yet. */
-  private readonly waiting: string[] = [];
+  /** The tiles at rest, several at a time. */
+  private readonly strip = new TileStrip<string>(
+    W,
+    H,
+    async (room, names, next) => {
+      // the shaders of the next tiles compile while these are drawn
+      next.forEach((name) => void warmUpTransition(room.gl, name));
+      await Promise.all([warmUp(room.gl), ...names.map((name) => warmUpTransition(room.gl, name))]);
+    },
+    (room, name) => this.render(room, name, REST),
+  );
 
   constructor(fromThumb: string, toThumb: string) {
     this.from = clip('a', fromThumb);
@@ -82,7 +89,7 @@ export class TransitionPreviewer {
   /** Draws the transition at `progress` (0..1) into `target`; one that is `moving` gives way to the tiles that wait. Resolves when it is on the canvas. */
   async draw(name: string, progress: number, target: CanvasRenderingContext2D, moving = false): Promise<void> {
     const rest = !moving && progress === REST;
-    if (moving && this.waiting.length > 0) {
+    if (moving && this.strip.left > 0) {
       // the tiles that are still grey go first: the moving one took every other turn
       return;
     }
@@ -92,48 +99,47 @@ export class TransitionPreviewer {
     const mine = ++drawing;
     newest.set(target, mine);
     const wanted = (): boolean => !this.disposed && newest.get(target) === mine && target.canvas.isConnected;
+    const put = (from: HTMLCanvasElement, x = 0): void => target.drawImage(from, x, 0, W, H, 0, 0, target.canvas.width, target.canvas.height);
     if (rest) {
-      this.waiting.push(name);
-    }
-    await inTurn('now', wanted, async (room) => {
-      if (this.renderer?.gl !== room.gl) {
+      const key = this.key(name);
+      await this.strip.draw(name, wanted, (from, x) => (key === null ? put(from, x) : put(keepTile(key, from, x, W))));
+    } else {
+      await inTurn('now', wanted, async (room) => {
         await warmUp(room.gl);
-        const plan: RenderPlan = { version: 1, filmId: 'preview', width: W, height: H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.from, this.to], transitions: [], titles: [] };
-        this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
-      }
-      const draw = this.renderer.draw;
-      if (rest) {
-        // the shaders of the next tiles compile while this one is drawn
-        const at = this.waiting.indexOf(name);
-        this.waiting.slice(at + 1, at + 1 + AHEAD).forEach((next) => void warmUpTransition(room.gl, next));
-      }
-      await warmUpTransition(room.gl, name);
-      const state: FrameState = {
-        frame: 0,
-        layers: [
-          { clip: this.from, localFrame: 0 },
-          { clip: this.to, localFrame: 0 },
-        ],
-        transition: { fromClip: 'a', toClip: 'b', startFrame: 0, frames: 25, name, params: {} },
-        progress: Math.min(0.999, Math.max(0.001, progress)),
-        fade: 1,
-        title: null,
-        texts: [],
-      };
-      await draw.renderFrame(state, this.media);
-      const picture = await develop(room, draw, W, H);
-      const key = rest ? this.key(name) : null;
-      if (wanted()) {
-        target.drawImage(key === null ? picture : keepTile(key, picture), 0, 0, target.canvas.width, target.canvas.height);
-      }
-      return true;
-    });
-    if (rest) {
-      this.waiting.splice(this.waiting.indexOf(name), 1);
+        await warmUpTransition(room.gl, name);
+        const picture = await develop(room, await this.render(room, name, progress), W, H);
+        if (wanted()) {
+          put(picture);
+        }
+        return true;
+      });
     }
     if (this.disposed) {
       this.free();
     }
+  }
+
+  /** Draws the transition at `progress`, with its shaders already compiled. */
+  private async render(room: Studio, name: string, progress: number): Promise<FrameRenderer> {
+    if (this.renderer?.gl !== room.gl) {
+      const plan: RenderPlan = { version: 1, filmId: 'preview', width: W, height: H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.from, this.to], transitions: [], titles: [] };
+      this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
+    }
+    const { draw } = this.renderer;
+    const state: FrameState = {
+      frame: 0,
+      layers: [
+        { clip: this.from, localFrame: 0 },
+        { clip: this.to, localFrame: 0 },
+      ],
+      transition: { fromClip: 'a', toClip: 'b', startFrame: 0, frames: 25, name, params: {} },
+      progress: Math.min(0.999, Math.max(0.001, progress)),
+      fade: 1,
+      title: null,
+      texts: [],
+    };
+    await draw.renderFrame(state, this.media);
+    return draw;
   }
 
   private free(): void {
