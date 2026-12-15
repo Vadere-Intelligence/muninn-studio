@@ -26,7 +26,7 @@ const BASE = '#0A0C11';
  * The sizes between two of those take the simpler drawing. `width` is the part of the icon the drawing takes, as in the kit's own icons.
  */
 function variant(size) {
-  if (size <= 32) {
+  if (size < 48) {
     return { file: 'icono-micro-oscuro.svg', width: 0.82 };
   }
   return size < 128 ? { file: 'icono-medio-oscuro.svg', width: 0.82 } : { file: 'isotipo-oscuro.svg', width: 0.76 };

@@ -97,7 +97,8 @@ export function launcherTarget(content: string): string | null {
 export type LauncherState = 'missing' | 'current' | 'moved' | 'foreign';
 
 export function launcherState(existing: string | null, appImage: string): LauncherState {
-  if (existing === null) {
+  // an empty file is what a full disk left of ours up to 1.1.0, not someone else's launcher
+  if (existing === null || existing.trim() === '') {
     return 'missing';
   }
   const target = launcherTarget(existing);

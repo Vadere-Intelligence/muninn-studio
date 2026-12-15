@@ -271,10 +271,18 @@ const launcherFs: LauncherFs = {
     }
   },
   write: (file, data, mode) => {
+    // all or nothing: a launcher cut short would lose the line that says it is ours, and Muninn would never touch it again
+    const tmp = `${file}.tmp`;
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, data);
-    if (mode !== undefined) {
-      chmodSync(file, mode);
+    try {
+      writeFileSync(tmp, data);
+      if (mode !== undefined) {
+        chmodSync(tmp, mode);
+      }
+      renameSync(tmp, file);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
     }
   },
   remove: (file) => rmSync(file, { force: true }),
@@ -969,7 +977,8 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
-    icon: windowIcon(),
+    // Windows takes the one of Muninn.exe, which has its own drawing for 16 and 32 px: a PNG here would be shrunk instead
+    ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: windowIcon() }),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

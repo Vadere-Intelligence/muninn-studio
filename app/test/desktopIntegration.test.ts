@@ -93,6 +93,7 @@ describe('desktopEntry', () => {
 describe('launcherState and startAction', () => {
   it('tells our launcher (current or moved) from a missing or foreign one', () => {
     expect(launcherState(null, APP)).toBe('missing');
+    expect(launcherState('', APP)).toBe('missing');
     expect(launcherState(desktopEntry(APP), APP)).toBe('current');
     expect(launcherState(desktopEntry('/tmp/old.AppImage'), APP)).toBe('moved');
     expect(launcherState('[Desktop Entry]\nExec=/usr/bin/muninn\n', APP)).toBe('foreign');

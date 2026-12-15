@@ -37,6 +37,15 @@ describe('window icon', () => {
     }
   });
 
+  it('dev.mjs only imports what build.mjs exports', async () => {
+    const build = (await import(path.join(app, 'scripts', 'build.mjs'))) as Record<string, unknown>;
+    const names = readFileSync(path.join(app, 'scripts', 'dev.mjs'), 'utf8').match(/import \{([^}]+)\} from '\.\/build\.mjs'/)?.[1]?.split(',').map((n) => n.trim()) ?? [];
+    expect(names).toContain('copyIcons');
+    for (const name of names) {
+      expect(build[name], name).toBeTypeOf('function');
+    }
+  });
+
   it('package.json names the launcher, so the window matches it', () => {
     const pkg = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8')) as { desktopName?: string };
     expect(pkg.desktopName).toBe('muninn.desktop');

@@ -32,7 +32,7 @@ describe('app icons', () => {
     const { iconSvg } = await load();
     const paths = (svg: string): string[] => [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1] ?? '');
     const brand = (name: string): string[] => paths(read('docs', 'brand', 'svg', name));
-    for (const [size, file] of [[16, 'icono-micro-oscuro.svg'], [32, 'icono-micro-oscuro.svg'], [48, 'icono-medio-oscuro.svg'], [64, 'icono-medio-oscuro.svg'], [128, 'isotipo-oscuro.svg'], [1024, 'isotipo-oscuro.svg']] as const) {
+    for (const [size, file] of [[16, 'icono-micro-oscuro.svg'], [32, 'icono-micro-oscuro.svg'], [40, 'icono-micro-oscuro.svg'], [48, 'icono-medio-oscuro.svg'], [64, 'icono-medio-oscuro.svg'], [128, 'isotipo-oscuro.svg'], [1024, 'isotipo-oscuro.svg']] as const) {
       expect(brand(file).length).toBeGreaterThan(0);
       expect(paths(iconSvg(size))).toEqual(brand(file));
     }

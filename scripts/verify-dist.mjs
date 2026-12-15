@@ -128,6 +128,29 @@ function appImageIcons() {
   }
 }
 
+/** The icon of the DMG's volume, and of the app inside it. */
+function dmgIcons() {
+  const name = readdirSync(dist).find((f) => f.endsWith('.dmg'));
+  if (!name) {
+    fail('no DMG under out/dist');
+    return;
+  }
+  const mount = mkdtempSync(path.join(dist, 'dmg-icons-'));
+  if (out('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, path.join(dist, name)]) === null) {
+    rmSync(mount, { recursive: true, force: true });
+    return;
+  }
+  try {
+    sameIcon('the DMG volume', read(path.join(mount, '.VolumeIcon.icns')), 'icon.icns');
+    sameIcon('Muninn.app in the DMG', read(path.join(mount, 'Muninn.app', 'Contents', 'Resources', 'icon.icns')), 'icon.icns');
+  } finally {
+    // never delete the folder while the volume may still be on it
+    if (out('hdiutil', ['detach', '-force', mount]) !== null) {
+      rmSync(mount, { recursive: true, force: true });
+    }
+  }
+}
+
 /** Every picture of icon.ico is inside the .exe, byte by byte (that is how Windows resources keep them). */
 function exeIcon(file) {
   const exe = read(file);
@@ -250,6 +273,7 @@ function mac() {
   mustExist(resources, path.join('server', 'libonnxruntime.dylib'));
   const plistIcon = out('plutil', ['-extract', 'CFBundleIconFile', 'raw', path.join(app, 'Contents', 'Info.plist')]);
   sameIcon('Muninn.app', plistIcon && read(path.join(resources, plistIcon)), 'icon.icns');
+  dmgIcons();
   for (const f of ['ffmpeg', 'ffprobe', 'tsMuxeR', 'whisper-cli', path.join('python', 'bin', 'python3'), path.join('openbdauth', 'main.py')]) {
     mustExist(bin, f);
   }

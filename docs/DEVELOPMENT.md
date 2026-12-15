@@ -113,8 +113,8 @@ node scripts/make-icons.mjs           # writes app/build/icons: linux/<n>x<n>.pn
 node scripts/make-icons.mjs --check   # writes nothing; fails when a file does not match the SVG (app/test/icons.test.ts does the same in CI)
 ```
 
-* The drawing depends on the size, as the brandbook says (page 4): `icono-micro-oscuro.svg` up to 32 px, `icono-medio-oscuro.svg` below 128 px, `isotipo-oscuro.svg` from 128 px.
-* `linux/` goes to the AppImage (`usr/share/icons/hicolor` and `.DirIcon`) and to `dist/icons`, where the app takes the window icon (every OS) and the icons of the launcher it writes under `~/.local/share` (`app/electron/desktopIntegration.ts`).
+* The drawing depends on the size, as the brandbook says (page 4): `icono-micro-oscuro.svg` below 48 px, `icono-medio-oscuro.svg` below 128 px, `isotipo-oscuro.svg` from 128 px.
+* `linux/` goes to the AppImage (`usr/share/icons/hicolor` and `.DirIcon`) and to `dist/icons`, where the app takes the window icon (on Windows the window uses the one of `Muninn.exe`, which has a drawing per size) and the icons of the launcher it writes under `~/.local/share` (`app/electron/desktopIntegration.ts`).
 * On every start the launcher is written again when its AppImage, its text or any of its icons has changed. Then the date of `~/.local/share/icons/hicolor` is changed and `gtk-update-icon-cache` runs if that folder has a cache.
 * `scripts/verify-dist.mjs` checks the icon inside each packed app.
 
