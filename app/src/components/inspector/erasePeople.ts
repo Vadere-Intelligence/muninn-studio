@@ -100,6 +100,17 @@ export function togglePerson(chosen: readonly PersonPrompt[], person: PersonProm
   return isChosen(chosen, person) ? chosen.filter((c) => !sameBox(c.box, person.box)) : [...chosen, { box: person.box, points: person.points }];
 }
 
+/** The people of the selection that were marked with a box by hand (the detector did not find them): they have no outline. */
+export function markedByHand(chosen: readonly PersonPrompt[], found: readonly FoundPerson[]): PersonPrompt[] {
+  return chosen.filter((c) => !isChosen(found, c));
+}
+
+/** The person marked by hand whose box a click at (x, y) lands on (the smallest of several), or null. */
+export function handPersonAt(chosen: readonly PersonPrompt[], found: readonly FoundPerson[], x: number, y: number): PersonPrompt | null {
+  const hits = markedByHand(chosen, found).filter((p) => x >= p.box.x && x <= p.box.x + p.box.w && y >= p.box.y && y <= p.box.y + p.box.h);
+  return hits.reduce<PersonPrompt | null>((best, p) => (best === null || p.box.w * p.box.h < best.box.w * best.box.h ? p : best), null);
+}
+
 /** A person the detector missed, marked with a box drawn by hand: SAM 2 takes the box alone. Null for a box too small to be a person. */
 export function personFromBox(box: Box): PersonPrompt | null {
   return box.w * box.h < 0.0004 ? null : { box, points: [] };

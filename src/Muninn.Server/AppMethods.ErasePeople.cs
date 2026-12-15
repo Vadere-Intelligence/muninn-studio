@@ -6,7 +6,9 @@ using Muninn.Analysis.Runtime;
 
 namespace Muninn.Server;
 
-public sealed record ErasePeopleParams(string Source);
+/// <param name="Removals">Removals already made (the photo's own and the ones of «Seguir quitando»): people are found on the photo without them, so
+/// someone already removed is not offered again.</param>
+public sealed record ErasePeopleParams(string Source, List<Muninn.Core.Model.EraseOp>? Removals = null);
 
 /// <summary>
 /// "Personas" of "Borrar objetos": the people of a photo, found with Florence-2 (object detection) and outlined with SAM 2, so the editor can offer
@@ -44,7 +46,8 @@ public sealed partial class AppMethods
         }
 
         var watch = Stopwatch.StartNew();
-        var key = FileKey(p.Source);
+        var picture = await SelectionPictureAsync(p.Source, p.Removals, ctx.Cancellation).ConfigureAwait(false);
+        var key = FileKey(picture);
         await PeopleGate.WaitAsync(ctx.Cancellation).ConfigureAwait(false);
         List<FoundPerson> people;
         try
@@ -56,7 +59,7 @@ public sealed partial class AppMethods
             }
             else
             {
-                people = await Task.Run(() => FindPeople(p.Source, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+                people = await Task.Run(() => FindPeople(picture, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
                 PeopleCache.Add((key, people));
                 while (PeopleCache.Count > PeopleCacheSize)
                 {

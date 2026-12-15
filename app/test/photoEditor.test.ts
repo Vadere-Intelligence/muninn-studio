@@ -1,8 +1,8 @@
 import type { EraseOp } from 'muninn-renderer';
 import { describe, expect, it } from 'vitest';
-import { chainOps, chainResult, keepRemoving, opsToApply, patchNow, record, redo, startHistory, undo, withSelection } from '../src/lib/eraseChain';
+import { chainOps, chainResult, keepRemoving, opsToApply, patchNow, record, redo, startHistory, undo, withSelection, pendingSelection } from '../src/lib/eraseChain';
 import { canEditPhoto, neighbourPhoto, sceneIdFromTarget } from '../src/lib/photoEditor';
-import { clampSplit, getSplit, setSplit, splitFromKey, splitFromPointer, SPLIT_MIN, subscribeSplit } from '../src/lib/splitView';
+import { clampSplit, getCompareStep, getSplit, setCompareStep, setSplit, splitFromKey, splitFromPointer, SPLIT_MIN, stopCompareStep, subscribeSplit } from '../src/lib/splitView';
 import { clampView, fittedSize, FIT_VIEW, maxScaleFor, oneToOneScale, panBy, viewTransform, wheelFactor, zoomAt, zoomPercent } from '../src/lib/zoomPan';
 
 describe('zoom and pan of a picture', () => {
@@ -92,6 +92,32 @@ describe('the before / after divider shared by the slider and the handle', () =>
   });
 });
 
+describe('one comparison at a time: the look and a step of the history share the divider (R1-6)', () => {
+  it('a step comparison turns the divider on, moving the line keeps it, and turning the divider off ends it', () => {
+    setSplit(null);
+    setCompareStep('s1');
+    expect(getSplit()).toBe(0.5);
+    expect(getCompareStep()).toBe('s1');
+    setSplit(0.3);
+    expect(getCompareStep()).toBe('s1');
+    setSplit(null);
+    expect(getCompareStep()).toBeNull();
+  });
+
+  it('«Antes / después» of the look ends the step comparison and keeps the line; stopping a step takes the line off', () => {
+    setSplit(0.7);
+    setCompareStep('s2');
+    expect(getSplit()).toBe(0.7);
+    setCompareStep(null);
+    expect(getSplit()).toBe(0.7);
+    expect(getCompareStep()).toBeNull();
+    setCompareStep('s3');
+    stopCompareStep();
+    expect(getSplit()).toBeNull();
+    expect(getCompareStep()).toBeNull();
+  });
+});
+
 describe('«Borrar objetos»: chained removals and their undo', () => {
   const op = (id: string): EraseOp => ({ id, maskWidth: 1, maskHeight: 1, mask: '0,1' }) as EraseOp;
   type Sel = string[];
@@ -102,27 +128,42 @@ describe('«Borrar objetos»: chained removals and their undo', () => {
     h = withSelection(h, ['car']);
     h = patchNow(h, { reply: 'mask-car' });
     // nothing to keep until it was tried
-    expect(keepRemoving(h, op('a'), empty)).toBe(h);
-    h = patchNow(h, { pair: { after: 'without-car.png' } });
-    h = keepRemoving(h, op('a'), empty);
+    expect(keepRemoving(h, empty)).toBe(h);
+    h = patchNow(h, { pair: { after: 'without-car.png' }, op: op('a') });
+    h = keepRemoving(h, empty);
     expect(h.now.sel).toEqual([]);
     expect(h.now.pair).toBeNull();
     expect(chainOps(h.now).map((o) => o.id)).toEqual(['a']);
     expect(chainResult(h.now)).toEqual({ after: 'without-car.png' });
 
     h = withSelection(h, ['bin']);
-    h = patchNow(h, { reply: 'mask-bin', pair: { after: 'without-both.png' } });
-    expect(opsToApply(h.now, op('b')).map((o) => o.id)).toEqual(['a', 'b']);
-    // a selection not tried yet is not applied
-    expect(opsToApply(withSelection(h, ['x']).now, op('c')).map((o) => o.id)).toEqual(['a']);
+    h = patchNow(h, { reply: 'mask-bin', pair: { after: 'without-both.png' }, op: op('b') });
+    expect(opsToApply(h.now).map((o) => o.id)).toEqual(['a', 'b']);
+    // a selection not tried yet is not applied, and the dialog says so (R1-9)
+    const untried = withSelection(h, ['x']);
+    expect(opsToApply(untried.now).map((o) => o.id)).toEqual(['a']);
+    expect(pendingSelection(untried.now, true)).toBe(true);
+    expect(pendingSelection(h.now, true)).toBe(false);
+  });
+
+  it('after an undo, «Aplicar» saves the removal exactly as it made the result on screen (R1-10)', () => {
+    const high = { ...op('a'), quality: 'high', seed: 7, grow: 16 } as EraseOp;
+    let h = startHistory<Sel, string, { after: string }>(empty);
+    h = patchNow(withSelection(h, ['car']), { reply: 'm', pair: { after: 'variant-2.png' }, op: high });
+    h = keepRemoving(h, empty);
+    h = patchNow(withSelection(h, ['bin']), { reply: 'm2', pair: { after: '2.png' }, op: op('b') });
+    h = undo(undo(h));
+    // back on the first result: what is applied is the high-quality variant that made it, whatever the controls say now
+    expect(h.now.pair).toEqual({ after: 'variant-2.png' });
+    expect(opsToApply(h.now)).toEqual([high]);
   });
 
   it('undo walks back through each removal, and redo forward again', () => {
     let h = startHistory<Sel, string, { after: string }>(empty);
-    h = patchNow(withSelection(h, ['car']), { reply: 'm', pair: { after: '1.png' } });
-    h = keepRemoving(h, op('a'), empty);
-    h = patchNow(withSelection(h, ['bin']), { reply: 'm2', pair: { after: '2.png' } });
-    h = keepRemoving(h, op('b'), empty);
+    h = patchNow(withSelection(h, ['car']), { reply: 'm', pair: { after: '1.png' }, op: op('a') });
+    h = keepRemoving(h, empty);
+    h = patchNow(withSelection(h, ['bin']), { reply: 'm2', pair: { after: '2.png' }, op: op('b') });
+    h = keepRemoving(h, empty);
     expect(chainOps(h.now)).toHaveLength(2);
 
     h = undo(h);

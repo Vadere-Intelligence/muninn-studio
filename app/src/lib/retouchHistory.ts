@@ -85,7 +85,29 @@ const GROUPS: [RetouchKind, (keyof Look)[]][] = [
 ];
 const KIND_OF_KEY = new Map<string, RetouchKind>(GROUPS.flatMap(([kind, keys]) => keys.map((k) => [k as string, kind] as [string, RetouchKind])));
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * A value in a form that does not depend on how it was built: object keys sorted and missing values (null, undefined) left out, at every depth.
+ * The look of a photo comes back from the server with the properties in the order of its C# record and without the nulls the app writes
+ * (`grow: null`); compared as text without this, the same erase or mask looked changed and went into the next step (R1-5).
+ */
+export function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(value).sort()) {
+      const v = (value as Record<string, unknown>)[k];
+      if (v !== null && v !== undefined) {
+        out[k] = canonical(v);
+      }
+    }
+    return out;
+  }
+  return value ?? null;
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 let counter = 0;
 function newId(): string {

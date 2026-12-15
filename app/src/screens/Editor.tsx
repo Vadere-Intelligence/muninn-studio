@@ -1640,11 +1640,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     await addFiles(dropped.media);
   };
 
+  const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const live = useMemo(
     () => ({
       set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
-      view: (v: Parameters<Player['setDevelopView']>[0]) => playerRef.current?.setDevelopView(v),
+      // The mask overlay, the divider and the step compared come from different panels: each one sends only its own keys (null takes one off),
+      // and the preview gets them all together (R1-6).
+      view: (v: Parameters<Player['setDevelopView']>[0]) => {
+        developView.current = { ...developView.current, ...v };
+        playerRef.current?.setDevelopView(developView.current);
+      },
     }),
     [],
   );

@@ -17,6 +17,11 @@ export interface EraseStep<S, R, P> {
   sel: S;
   reply: R | null;
   pair: P | null;
+  /**
+   * The removal exactly as it made `pair` (margin, quality, variant and id when it was tried). «Aplicar» and «Seguir quitando» keep this one,
+   * never one rebuilt from the controls as they are now: after an undo they may have moved (R1-10).
+   */
+  op?: EraseOp | null;
   chain: ChainLink<P>[];
 }
 
@@ -42,7 +47,7 @@ export function patchNow<S, R, P>(h: EraseHistory<S, R, P>, patch: Partial<Erase
 
 /** The selection changes: what was tried with the old one goes away (its result no longer matches). */
 export function withSelection<S, R, P>(h: EraseHistory<S, R, P>, sel: S): EraseHistory<S, R, P> {
-  return record(h, { ...h.now, sel, reply: null, pair: null });
+  return record(h, { ...h.now, sel, reply: null, pair: null, op: null });
 }
 
 export function undo<S, R, P>(h: EraseHistory<S, R, P>): EraseHistory<S, R, P> {
@@ -58,11 +63,12 @@ export function redo<S, R, P>(h: EraseHistory<S, R, P>): EraseHistory<S, R, P> {
 /**
  * «Seguir quitando»: the removal just tried is kept and the person selects the next object on the result. Nothing happens without a result.
  */
-export function keepRemoving<S, R, P>(h: EraseHistory<S, R, P>, op: EraseOp, empty: S): EraseHistory<S, R, P> {
-  if (!h.now.pair) {
+export function keepRemoving<S, R, P>(h: EraseHistory<S, R, P>, empty: S): EraseHistory<S, R, P> {
+  const { pair, op } = h.now;
+  if (!pair || !op) {
     return h;
   }
-  return record(h, { sel: empty, reply: null, pair: null, chain: [...h.now.chain, { op, pair: h.now.pair }] });
+  return record(h, { sel: empty, reply: null, pair: null, op: null, chain: [...h.now.chain, { op, pair }] });
 }
 
 /** The removals kept in this dialog, in order. */
@@ -75,8 +81,13 @@ export function chainResult<S, R, P>(step: EraseStep<S, R, P>): P | null {
   return step.chain[step.chain.length - 1]?.pair ?? null;
 }
 
-/** What «Aplicar» adds to the photo: the chained removals plus the one on screen when it has a result. */
-export function opsToApply<S, R, P>(step: EraseStep<S, R, P>, current: EraseOp | null): EraseOp[] {
+/** What «Aplicar» adds to the photo: the chained removals plus the one on screen when it has a result (as it was made). */
+export function opsToApply<S, R, P>(step: EraseStep<S, R, P>): EraseOp[] {
   const kept = chainOps(step);
-  return step.pair && current ? [...kept, current] : kept;
+  return step.pair && step.op ? [...kept, step.op] : kept;
+}
+
+/** A selection is on screen that has not been removed yet («Quitar» not pressed): «Aplicar» leaves it out, and says so (R1-9). */
+export function pendingSelection<S, R, P>(step: EraseStep<S, R, P>, hasSelection: boolean): boolean {
+  return !step.pair && hasSelection;
 }
