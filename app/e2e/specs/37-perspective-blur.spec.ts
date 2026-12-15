@@ -102,9 +102,10 @@ test.describe('perspective and background blur', () => {
     }
     const sw = page.getByTestId('backdrop-switch');
     await sw.scrollIntoViewIfNeeded();
-    if (await sw.isDisabled()) {
-      // No subject model on this machine: the panel says so and nothing is written.
-      await expect(page.getByTestId('backdrop-panel')).toContainText('modelo de selección del sujeto');
+    if (!(await m.hasPart('mask-subject'))) {
+      // No subject model on this machine: the panel offers it and nothing is written.
+      await expect(sw).toBeDisabled();
+      await expect(page.getByTestId('backdrop-panel')).toContainText('hace falta el extra «Sujeto y fondo»');
       info.annotations.push({ type: 'blur', description: 'skipped: the subject model is not installed' });
     } else {
       await sw.click();

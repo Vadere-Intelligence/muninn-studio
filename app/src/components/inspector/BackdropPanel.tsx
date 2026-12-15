@@ -93,7 +93,7 @@ export function BackdropPanel({ source, blur, masks, onLive, onCommit }: { sourc
         {busy ? (
           <Spinner className="text-muted-foreground" />
         ) : (
-          <Switch checked={on} disabled={available === false && !own} onCheckedChange={(next) => (next ? void turnOn() : onCommit(backdropPatch(blur, { enabled: false })))} aria-label={t('tools.backdrop.switch')} data-testid="backdrop-switch" />
+          <Switch checked={on} disabled={available !== true && !own} onCheckedChange={(next) => (next ? void turnOn() : onCommit(backdropPatch(blur, { enabled: false })))} aria-label={t('tools.backdrop.switch')} data-testid="backdrop-switch" />
         )}
       </label>
       {available === false && !own ? <ModelOffer pack="select" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
