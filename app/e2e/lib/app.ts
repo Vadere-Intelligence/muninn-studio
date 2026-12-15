@@ -243,20 +243,29 @@ export class Muninn {
     }
   }
 
+  /**
+   * Leaves the premiere of a film that was just made, if it is showing. While it plays the button is «Saltar»; its end screen has «Retocarla antes» instead, and
+   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone.
+   */
+  private async leavePremiere(skip: string): Promise<void> {
+    const leave = this.page.getByRole('button', { name: skip, exact: true }).or(this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ }));
+    if ((await leave.count()) === 0) {
+      return;
+    }
+    await expect(async () => {
+      if ((await leave.count()) > 0) {
+        await leave.first().click({ timeout: 2000 });
+      }
+      await expect(leave).toHaveCount(0, { timeout: 1000 });
+    }, 'the premiere closes').toPass({ timeout: 30000 });
+    await this.page.waitForTimeout(400);
+  }
+
   async waitEditor(timeout = 120000): Promise<void> {
     await this.page.getByLabel('Vista previa de la película').waitFor({ timeout });
     await this.page.waitForTimeout(1200);
     // a film that was just made opens with its premiere: skip it
-    const skip = this.page.getByRole('button', { name: 'Saltar', exact: true });
-    // once the premiere has ended its end screen has no «Saltar»: «Retocarla antes» goes to the editor
-    const touchUp = this.page.getByRole('button', { name: 'Retocarla antes', exact: true });
-    if ((await skip.count()) > 0) {
-      await skip.click();
-      await this.page.waitForTimeout(400);
-    } else if ((await touchUp.count()) > 0) {
-      await touchUp.click();
-      await this.page.waitForTimeout(400);
-    }
+    await this.leavePremiere('Saltar');
     // the window may have been resized by the app while it was loading: put it back
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
@@ -271,15 +280,7 @@ export class Muninn {
   async waitEditorLang(preview: string, skip: string, board: string): Promise<void> {
     await this.page.getByLabel(preview).waitFor({ timeout: 900000 });
     await this.page.waitForTimeout(1200);
-    const skipButton = this.page.getByRole('button', { name: skip, exact: true });
-    const touchUp = this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ });
-    if ((await skipButton.count()) > 0) {
-      await skipButton.click();
-      await this.page.waitForTimeout(400);
-    } else if ((await touchUp.count()) > 0) {
-      await touchUp.click();
-      await this.page.waitForTimeout(400);
-    }
+    await this.leavePremiere(skip);
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
     const tab = this.page.getByRole('tab', { name: board });
@@ -391,6 +392,31 @@ export class Muninn {
     if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
       await trigger.click();
     }
+  }
+
+  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
+  async hasPhotoModels(): Promise<boolean> {
+    return this.page.evaluate(async () => {
+      const check = (await window.muninn.call('system.check', {}, 9003)) as { items: { id: string; ok: boolean }[] };
+      const item = check.items.find((i) => i.id === 'models-photos');
+      if (!item) {
+        throw new Error('the system check no longer lists the photo models');
+      }
+      return item.ok;
+    });
+  }
+
+  /** Opens the panel of the opening slide: from its card, or from the settings («Portada › Editar el texto») when the film has none yet. */
+  async openCover(): Promise<void> {
+    const card = this.page.getByRole('button', { name: 'Portada con el título y la fecha' });
+    if ((await card.count()) > 0) {
+      await card.click();
+    } else {
+      await this.page.getByRole('button', { name: 'Ajustes' }).click();
+      await this.settingsFold('Portada');
+      await this.page.getByRole('button', { name: /Editar el texto$/ }).click();
+    }
+    await this.page.getByRole('textbox', { name: 'Título', exact: true }).waitFor();
   }
 
   async moreOptions(): Promise<void> {
