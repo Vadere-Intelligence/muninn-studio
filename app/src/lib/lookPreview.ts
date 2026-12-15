@@ -123,7 +123,7 @@ async function work(): Promise<void> {
 }
 
 /** Runs a drawing on the shared context when its turn comes; resolves with whether it ended on its canvas. */
-export function inTurn(queue: 'now' | 'next' | 'later', wanted: () => boolean, run: (room: Studio) => Promise<boolean>): Promise<boolean> {
+export function inTurn(queue: 'now' | 'later', wanted: () => boolean, run: (room: Studio) => Promise<boolean>): Promise<boolean> {
   return new Promise((resolve) => {
     let drawn = false;
     const task: Task = {
@@ -134,11 +134,7 @@ export function inTurn(queue: 'now' | 'next' | 'later', wanted: () => boolean, r
       },
       done: () => resolve(drawn && wanted()),
     };
-    if (queue === 'next') {
-      queues.now.unshift(task);
-    } else {
-      queues[queue].push(task);
-    }
+    queues[queue].push(task);
     void work();
   });
 }
@@ -146,8 +142,8 @@ export function inTurn(queue: 'now' | 'next' | 'later', wanted: () => boolean, r
 /** Puts on the canvas of the studio what a renderer has just drawn, at its size, without stopping the page while the card works. */
 export async function develop(room: Studio, renderer: FrameRenderer, width: number, height: number): Promise<HTMLCanvasElement> {
   // changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is
-  await cardIdle(room.gl);
   if (room.canvas.width !== width || room.canvas.height !== height) {
+    await cardIdle(room.gl);
     room.canvas.width = width;
     room.canvas.height = height;
   }

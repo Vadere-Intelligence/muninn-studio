@@ -4,6 +4,8 @@ import { fileUrl } from './rpc';
 
 const W = 192;
 const H = 108;
+/** How many shaders are given to the driver before their turn. */
+const AHEAD = 3;
 /** Where a tile that is not moving rests: half way, so both photos are seen. */
 export const REST = 0.5;
 
@@ -35,6 +37,8 @@ export class TransitionPreviewer {
   private readonly images = new Map<string, Promise<ImageBitmap>>();
   private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
   private disposed = false;
+  /** The tiles at rest that have not been drawn yet. */
+  private readonly waiting: string[] = [];
 
   constructor(fromThumb: string, toThumb: string) {
     this.from = clip('a', fromThumb);
@@ -75,22 +79,34 @@ export class TransitionPreviewer {
     return true;
   }
 
-  /** Draws the transition at `progress` (0..1) into `target`; one that is `moving` goes before the tiles that wait. Resolves when it is on the canvas. */
+  /** Draws the transition at `progress` (0..1) into `target`; one that is `moving` gives way to the tiles that wait. Resolves when it is on the canvas. */
   async draw(name: string, progress: number, target: CanvasRenderingContext2D, moving = false): Promise<void> {
     const rest = !moving && progress === REST;
+    if (moving && this.waiting.length > 0) {
+      // the tiles that are still grey go first: the moving one took every other turn
+      return;
+    }
     if (rest && this.paintKept(name, target)) {
       return;
     }
     const mine = ++drawing;
     newest.set(target, mine);
     const wanted = (): boolean => !this.disposed && newest.get(target) === mine && target.canvas.isConnected;
-    await inTurn(moving ? 'next' : 'now', wanted, async (room) => {
+    if (rest) {
+      this.waiting.push(name);
+    }
+    await inTurn('now', wanted, async (room) => {
       if (this.renderer?.gl !== room.gl) {
         await warmUp(room.gl);
         const plan: RenderPlan = { version: 1, filmId: 'preview', width: W, height: H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.from, this.to], transitions: [], titles: [] };
         this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
       }
       const draw = this.renderer.draw;
+      if (rest) {
+        // the shaders of the next tiles compile while this one is drawn
+        const at = this.waiting.indexOf(name);
+        this.waiting.slice(at + 1, at + 1 + AHEAD).forEach((next) => void warmUpTransition(room.gl, next));
+      }
       await warmUpTransition(room.gl, name);
       const state: FrameState = {
         frame: 0,
@@ -112,6 +128,9 @@ export class TransitionPreviewer {
       }
       return true;
     });
+    if (rest) {
+      this.waiting.splice(this.waiting.indexOf(name), 1);
+    }
     if (this.disposed) {
       this.free();
     }

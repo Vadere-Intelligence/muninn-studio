@@ -185,6 +185,20 @@ const drawn = (selector) =>
     return null;
   }, selector);
 
+/** Until none of the canvases is empty. */
+const allDrawn = (selector) =>
+  page.evaluate(async (q) => {
+    const t0 = performance.now();
+    for (;;) {
+      const list = [...document.querySelectorAll(q)];
+      const blank = list.filter((c) => c.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 0);
+      if (blank.length === 0 || performance.now() - t0 > 60000) {
+        return { tiles: list.length, blank: blank.length, ms: Math.round(performance.now() - t0) };
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }, selector);
+
 await phase('open', openProject);
 await page.waitForTimeout(6000);
 const tiles = page.locator('[aria-label^="Escena "][aria-pressed]');
@@ -254,20 +268,7 @@ await part('transition', async () => {
     const listMs = Math.round(performance.now() - t);
     const at = await signs();
     const firstTileMs = listMs + (await drawn('[data-transition] canvas'));
-    const all = await page.evaluate(async () => {
-      const t0 = performance.now();
-      for (;;) {
-        const list = [...document.querySelectorAll('[data-transition] canvas')];
-        const blank = list.filter((c) => {
-          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-          return d[3] === 0;
-        });
-        if (blank.length === 0 || performance.now() - t0 > 60000) {
-          return { tiles: list.length, blank: blank.length, ms: Math.round(performance.now() - t0) };
-        }
-        await new Promise((r) => setTimeout(r, 50));
-      }
-    });
+    const all = await allDrawn('[data-transition] canvas');
     return { listMs, firstTileMs, allMs: firstTileMs + all.ms, tiles: all.tiles, blank: all.blank, at };
   });
   await phase('transitionPanelAgain', async () => {
@@ -291,9 +292,10 @@ await part('bulk', async () => {
     await tiles.nth(Math.min(selectCount, await tiles.count()) - 1).click({ modifiers: ['Shift'] });
     await painted();
     const firstMs = Math.round(performance.now() - t);
-    return { firstMs, firstFilterMs: await drawn('[data-testid="look-editor"] canvas') };
+    return { firstMs, filters: await allDrawn('[data-testid="look-editor"] button canvas') };
   });
   await page.waitForTimeout(1500);
+  await shot('bulk');
   await fold('Ajustes finos');
   await phase('bulkSlider', async () => {
     const d = await drag(slider('Contraste'));
@@ -553,9 +555,7 @@ await part('look', async () => {
   await phase('imageEffectsOpen', async () => {
     const firstMs = await fold('Efectos de imagen');
     const say = await signs();
-    const t = performance.now();
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid="skeleton"]').length === 0, null, { polling: 16 });
-    return { firstMs, say, filledMs: Math.round(performance.now() - t) };
+    return { firstMs, say, filled: await allDrawn('[data-testid="look-editor"] button canvas') };
   });
   await unfold('Efectos de imagen');
   await phase('splitOn', async () => {
@@ -710,6 +710,7 @@ await part('tools', async () => {
     return { step: stat(steps), ...look };
   });
   await page.waitForTimeout(1500);
+  await shot('erase-brush');
   await phase('eraseRun', async () => watched(() => page.getByTestId('erase-run').click()));
   await page.waitForTimeout(2500);
   await shot('erase');
