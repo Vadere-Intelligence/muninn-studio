@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { beginWorking, runWorking, shownWorking, WORKING_DELAY_MS, WORKING_MIN_MS } from '../src/lib/working';
+import { beginWorking, runWorking, shownWorking, WORKING_DELAY_MS, WORKING_DELAY_SEEN_MS, WORKING_MIN_MS } from '../src/lib/working';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -57,6 +57,51 @@ describe('the notice of slow operations', () => {
     expect(shownWorking()).not.toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
     await seen;
+    expect(shownWorking()).toBeNull();
+  });
+});
+
+describe('one wait made of two operations', () => {
+  it('the notice of the first passes to the second without a blink', () => {
+    const seen: (string | null)[] = [];
+    const server = beginWorking({ title: 'server' });
+    vi.advanceTimersByTime(1000);
+    // the server has answered: the change goes to the preview, which is another operation
+    const preview = beginWorking({ title: 'preview' });
+    server.end();
+    seen.push(shownWorking()?.title ?? null);
+    vi.advanceTimersByTime(100);
+    seen.push(shownWorking()?.title ?? null);
+    preview.end();
+    vi.advanceTimersByTime(WORKING_MIN_MS);
+    seen.push(shownWorking()?.title ?? null);
+    expect(seen).toEqual(['preview', 'preview', null]);
+  });
+
+  it('a change the screen shows already waits longer, unless the notice was up', () => {
+    const slider = beginWorking({ title: 'slider' }, 'edit', WORKING_DELAY_SEEN_MS);
+    vi.advanceTimersByTime(WORKING_DELAY_SEEN_MS - 1);
+    expect(shownWorking()).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(shownWorking()?.title).toBe('slider');
+    slider.end();
+    vi.advanceTimersByTime(WORKING_MIN_MS);
+    const server = beginWorking({ title: 'server' });
+    vi.advanceTimersByTime(WORKING_DELAY_MS);
+    const preview = beginWorking({ title: 'preview' }, 'edit', WORKING_DELAY_SEEN_MS);
+    server.end();
+    expect(shownWorking()?.title).toBe('preview');
+    preview.end();
+  });
+
+  it('two quick ones show nothing', () => {
+    const server = beginWorking({ title: 'server' });
+    vi.advanceTimersByTime(100);
+    const preview = beginWorking({ title: 'preview' });
+    server.end();
+    vi.advanceTimersByTime(100);
+    preview.end();
+    vi.advanceTimersByTime(5000);
     expect(shownWorking()).toBeNull();
   });
 });

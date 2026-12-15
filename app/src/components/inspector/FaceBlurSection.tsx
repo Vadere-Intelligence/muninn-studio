@@ -1,5 +1,5 @@
 import { useModelFeature } from '@/lib/modelFeatures';
-import { Loader2, ScanFace, User, Wand2, X } from 'lucide-react';
+import { ScanFace, User, Wand2, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -7,12 +7,14 @@ import { FaceBlurDialog } from '@/components/inspector/FaceBlurDialog';
 import { choiceClass, Section } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { hiddenCount, SCOPE_LABELS, setFaceBlur, specOf, STYLE_LABELS, togglePerson, withScope } from '@/lib/faceBlur';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
+import { beginWorking } from '@/lib/working';
 import type { Session } from '@/lib/session';
 import type { Clip, FaceBlurScope, FaceBlurSpec, FaceBlurStyle, Progress } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -42,7 +44,8 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
   const video = clip.kind === 'video';
   const spec = clip.faceBlur ? specOf(clip) : null;
   const on = !!spec && spec.enabled;
-  const [busy, setBusy] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tilesKnown, setTilesKnown] = useState(false);
   const [tiles, setTiles] = useState<PersonTile[]>([]);
   const [fixing, setFixing] = useState(false);
   const call = useRef<CallHandle<unknown> | null>(null);
@@ -52,10 +55,11 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
 
   /** Looks for the faces (the server caches by file) and puts the result on the scene. */
   const search = async (seed: FaceBlurSpec, announce: boolean): Promise<void> => {
-    setBusy(0);
+    setBusy(true);
+    const notice = beginWorking({ title: t('tools.faceBlur.searching'), onCancel: () => call.current?.cancel() });
     const handle = rpc<{ spec: FaceBlurSpec; people: PersonTile[] }>('faceblur.analyze', { project: setFaceBlur(session.current(), clip.id, seed), clipId: clip.id }, (p: Progress) => {
       if (typeof p.done === 'number' && typeof p.total === 'number' && p.total > 0) {
-        setBusy(p.done / p.total);
+        notice.update({ done: p.done, total: p.total });
       }
     });
     call.current = handle;
@@ -76,8 +80,9 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
         toast.error(t('tools.faceBlur.searchFailed'), { description: friendlyError(e) });
       }
     } finally {
-      setBusy(null);
+      setBusy(false);
       call.current = null;
+      notice.end();
     }
   };
 
@@ -90,7 +95,8 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
     let alive = true;
     void rpc<{ people: PersonTile[] }>('faceblur.analyze', { project: session.current(), clipId: clip.id, search: false })
       .promise.then((r) => alive && setTiles(r.people))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => alive && setTilesKnown(true));
     return () => {
       alive = false;
     };
@@ -128,16 +134,12 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
           <ScanFace className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex flex-col">
             <span className="font-medium">{t('tools.faceBlur.action')}</span>
-            <span className="text-xs text-muted-foreground">{busy !== null ? t('tools.faceBlur.searching') : summary}</span>
+            <span className="text-xs text-muted-foreground">{summary}</span>
           </span>
         </span>
-        <span className="flex items-center gap-2">
-          {busy !== null ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
-          <Switch checked={on} disabled={busy !== null || (!on && !facesReady)} onCheckedChange={toggle} aria-label={t('tools.faceBlur.title')} data-testid="faceblur-toggle" />
-        </span>
+          <Switch checked={on} disabled={busy || (!on && !facesReady)} onCheckedChange={toggle} aria-label={t('tools.faceBlur.title')} data-testid="faceblur-toggle" />
       </label>
       {!facesReady ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" testId="faceblur-no-model" /> : null}
-      {busy !== null && video && busy > 0 ? <p className="text-xs text-muted-foreground">{t('tools.faceBlur.progress', { percent: f.percent(busy, 0) })}</p> : null}
 
       {on && spec ? (
         <div className="space-y-4" data-testid="faceblur-panel">
@@ -175,7 +177,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
                       onClick={() => edit(togglePerson(spec, p.id))}
                       className={cn('relative aspect-square w-full overflow-hidden rounded-lg', picking ? choiceClass(listed) : 'border-2 border-transparent bg-raised/60')}
                     >
-                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
+                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : tilesKnown ? <User className="mx-auto size-6 text-muted-foreground" /> : <Skeleton className="size-full" />}
                       <span className={cn('absolute inset-x-0 bottom-0 truncate px-1 py-0.5 text-[10px] font-medium', hiding ? 'bg-accent/80 text-accent-foreground' : 'bg-black/60 text-white')}>{hiding ? t('tools.faceBlur.tagBlurred') : t('tools.faceBlur.tagVisible')}</span>
                     </button>
                   </li>
@@ -187,7 +189,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
                 return (
                   <li key={m.id} className="relative">
                     <div className={cn('relative aspect-square w-full overflow-hidden rounded-lg border-2 border-transparent bg-raised/60', removed && 'opacity-50')} data-testid={`faceblur-manual-${m.id}`}>
-                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : <User className="mx-auto size-6 text-muted-foreground" />}
+                      {tile?.thumb ? <img src={tile.thumb} alt="" className="size-full object-cover" draggable={false} /> : tilesKnown ? <User className="mx-auto size-6 text-muted-foreground" /> : <Skeleton className="size-full" />}
                       <span className="absolute inset-x-0 bottom-0 truncate bg-accent/80 px-1 py-0.5 text-[10px] font-medium text-accent-foreground">{t('tools.faceBlur.zone', { n: i + 1 })}</span>
                     </div>
                     <button
@@ -220,7 +222,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
             <Button variant="secondary" onClick={() => setFixing(true)} data-testid="faceblur-fix">
               <Wand2 /> {t('tools.faceBlur.correct')}
             </Button>
-            <Button variant="ghost" disabled={busy !== null} onClick={() => void search(spec, true)} data-testid="faceblur-search">
+            <Button variant="ghost" disabled={busy} onClick={() => void search(spec, true)} data-testid="faceblur-search">
               {t('tools.faceBlur.searchAgain')}
             </Button>
           </div>

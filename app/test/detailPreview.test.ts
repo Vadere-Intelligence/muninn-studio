@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { currentDetail, type DetailPicture, detailRequestKey, seekFilm } from '../src/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '../src/lib/detailPreview';
+import type { PlanClip, RenderPlan } from 'muninn-renderer';
 import { DETAIL_MAX_WIDTH } from '../src/lib/photoEditor';
 import { oneToOneScale, sharpestScale, zoomPercent } from '../src/lib/zoomPan';
 
@@ -28,6 +29,26 @@ describe('the detail is drawn only with the preview it was made from (R2-2)', ()
     expect(detailRequestKey(null, true, 2048, 3)).toBeNull();
     expect(detailRequestKey('c1', false, 2048, 3)).toBeNull();
     expect(detailRequestKey('c1', true, 0, 3)).toBeNull();
+  });
+});
+
+describe('an edit of the look alone keeps the detail on screen', () => {
+  const clip = (asset: string, look: object | null, more: object = {}): PlanClip => ({ id: 'c1', kind: 'photo', asset, assetWidth: 10, assetHeight: 10, startFrame: 50, frames: 100, fit: 'cover', kenBurns: null, look, ...more }) as PlanClip;
+  const planOf = (width: number, c: PlanClip, more: object = {}): RenderPlan => ({ width, height: width / 2, clips: [c], luts: null, ...more }) as unknown as RenderPlan;
+  const detail = (film: RenderPlan): DetailPicture<RenderPlan> => ({ clipId: 'c1', width: 2048, version: 1, film, plan: planOf(2048, { ...clip('big.jpg', { contrast: 0 }), startFrame: 0 }) });
+
+  it('the big picture with the new look, the film look and its colour tables', () => {
+    const next = withNewLook(detail(planOf(960, clip('small.jpg', { contrast: 0 }))), 'c1', planOf(960, { ...clip('small.jpg', { contrast: 0.5 }), startFrame: 80 }, { look: { warmth: 1 }, luts: { a: 1 } }));
+    expect(next).toMatchObject({ width: 2048, look: { warmth: 1 }, luts: { a: 1 }, clips: [{ asset: 'big.jpg', startFrame: 0, look: { contrast: 0.5 } }] });
+  });
+
+  it('not when the picture, the camera or the length changed, nor for another photo', () => {
+    const before = detail(planOf(960, clip('small.jpg', null)));
+    expect(withNewLook(before, 'c1', planOf(960, clip('restored.jpg', null)))).toBeNull();
+    expect(withNewLook(before, 'c1', planOf(960, clip('small.jpg', null, { kenBurns: { from: 1 } })))).toBeNull();
+    expect(withNewLook(before, 'c1', planOf(960, clip('small.jpg', null, { frames: 120 })))).toBeNull();
+    expect(withNewLook(before, 'c2', planOf(960, clip('small.jpg', null)))).toBeNull();
+    expect(withNewLook(null, 'c1', planOf(960, clip('small.jpg', null)))).toBeNull();
   });
 });
 

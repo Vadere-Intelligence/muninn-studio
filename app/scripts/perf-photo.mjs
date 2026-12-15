@@ -378,6 +378,48 @@ await part('big', async () => {
   });
 });
 
+/** Photos nobody has opened at this size: the server has to make each one (--fresh: the scene to start from, another one in each run). */
+await part('fresh', async () => {
+  const from = Number(opt('fresh', '20'));
+  const strip = page.getByRole('list', { name: 'Escenas' });
+  await page.keyboard.press('Escape');
+  await strip.evaluate((el, x) => el.scrollTo({ left: x }), from * 144 - 400);
+  await page.waitForTimeout(1500);
+  await page.locator(`[aria-label^="Escena ${from},"][aria-pressed], [aria-label^="Escena ${from} "][aria-pressed], [aria-label^="Escena ${from}:"][aria-pressed]`).first().click();
+  await page.waitForTimeout(1000);
+  await page.getByTestId('photo-editor-open').click();
+  await page.getByTestId('photo-editor').waitFor();
+  await sharp();
+  await page.waitForTimeout(3000);
+  await phase('freshNext', async () => {
+    const list = [];
+    for (let i = 0; i < 5; i++) {
+      const clicked = page.evaluate(
+        async (q) => {
+          const t0 = performance.now();
+          window.__muninn && (window.__muninn.__old = true);
+          document.querySelector('[data-testid="photo-editor-next"]').click();
+          while (performance.now() - t0 < 20000) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const m = window.__muninn;
+            if (m && !m.__old && m.stats().framesDrawn > 0 && document.querySelector(q).width > 1000) {
+              return Math.round(performance.now() - t0);
+            }
+          }
+          return null;
+        },
+        canvas,
+      );
+      list.push((await clicked) ?? 20000);
+      await page.waitForTimeout(2500);
+    }
+    return { sharp: stat(list), each: list };
+  });
+  await page.getByTestId('photo-editor-close').click();
+  await strip.evaluate((el) => el.scrollTo({ left: 0 }));
+  await page.waitForTimeout(1000);
+});
+
 await part('look', async () => {
   await openBig();
   await page.waitForTimeout(3000);
@@ -550,6 +592,10 @@ await part('crop', async () => {
   await saved();
 });
 
+const leave = async (dialog) => {
+  await page.getByTestId(dialog).getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await page.getByTestId(dialog).waitFor({ state: 'detached' });
+};
 await part('tools', async () => {
   await fake('look.faces', 2500, { available: true, faces: 0, eyes: [], spots: [] });
   await fake('erase.info', 600, { fill: true, select: true, high: false, people: true });
@@ -585,8 +631,7 @@ await part('tools', async () => {
     await page.waitForFunction(() => document.querySelector('[data-testid="redeye-stage"] img')?.naturalWidth > 0, null, { polling: 16 });
     return { firstMs, look, pictureMs: Math.round(performance.now() - t) };
   });
-  await page.keyboard.press('Escape');
-  await page.getByTestId('redeye-editor').waitFor({ state: 'detached' });
+  await leave('redeye-editor');
   await unfold('Ojos rojos');
   await phase('eraseFold', async () => ({ firstMs: await fold('Borrar objetos'), look: await signs() }));
   await page.waitForFunction(() => document.querySelector('[data-testid="erase-open"]')?.disabled === false);
@@ -621,8 +666,7 @@ await part('tools', async () => {
   await phase('eraseRun', async () => watched(() => page.getByTestId('erase-run').click()));
   await page.waitForTimeout(2500);
   await shot('erase');
-  await page.keyboard.press('Escape');
-  await page.getByTestId('erase-editor').waitFor({ state: 'detached' });
+  await leave('erase-editor');
   await unfold('Borrar objetos');
   await phase('retouchFold', async () => ({ firstMs: await fold('Retoque'), look: await signs() }));
   await honest('retouch.preview');
@@ -653,8 +697,7 @@ await part('tools', async () => {
     await page.waitForFunction((src) => document.querySelector('[data-testid="spot-image"]')?.getAttribute('src') !== src, before, { polling: 16 });
     return { step: stat(steps), ...look, doneMs: Math.round(performance.now() - t) + 700 };
   });
-  await page.keyboard.press('Escape');
-  await page.getByTestId('spot-editor').waitFor({ state: 'detached' });
+  await leave('spot-editor');
   await unfold('Retoque');
   await phase('backdropFold', async () => ({ firstMs: await fold('Desenfoque de fondo') }));
   await page.waitForTimeout(800);

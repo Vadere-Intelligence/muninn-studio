@@ -1,8 +1,10 @@
-import { Eye, EyeOff, Loader2, Plus } from 'lucide-react';
+import { Eye, EyeOff, Plus } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { facesAtSecond, pickFace, toggleRemoved, type ShownFace } from '@/lib/faceBlur';
 import { seconds1 } from '@/lib/edit';
@@ -44,6 +46,7 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
   const video = clip.kind === 'video';
   const [local, setLocal] = useState(0);
   const [frame, setFrame] = useState<string | null>(null);
+  const [frameFailed, setFrameFailed] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +74,12 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
     const timer = window.setTimeout(() => {
       void thumbnail(clip.source, 960, Math.round(at * 20) / 20)
         .then((p) => alive && setFrame(p))
-        .catch(() => alive && setFrame(null));
+        .catch(() => {
+          if (alive) {
+            setFrame(null);
+            setFrameFailed(true);
+          }
+        });
     }, 120);
     return () => {
       alive = false;
@@ -169,7 +177,7 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
         <div className="space-y-4" data-testid="faceblur-dialog">
           <div className="mx-auto overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: aspect, width: `min(100%, calc(52vh * ${aspect}))` }}>
             <div ref={area} className="relative size-full touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ cursor: 'crosshair' }} data-testid="faceblur-area">
-              {frame ? <img src={fileUrl(frame)} alt={t('tools.faceBlur.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-fill" /> : <div className="absolute inset-0 animate-pulse bg-raised" />}
+              {frame ? <img src={fileUrl(frame)} alt={t('tools.faceBlur.frameAlt')} draggable={false} className="pointer-events-none absolute inset-0 size-full object-fill" /> : frameFailed ? null : <Skeleton className="absolute inset-0 rounded-none" />}
               {shown.map((s) => (
                 <div
                   key={s.track.id}
@@ -181,7 +189,7 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
                   {s.hidden ? <EyeOff className="size-4 text-white drop-shadow" /> : <Eye className="size-4 text-white drop-shadow" />}
                 </div>
               ))}
-              {box ? <div className={cn('pointer-events-none absolute rounded-md border-2 border-accent bg-accent/15', busy && 'animate-pulse')} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }} /> : null}
+              {box ? <div className={cn('pointer-events-none absolute rounded-md border-2 border-accent bg-accent/15', busy && 'animate-pulse motion-reduce:animate-none')} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }} /> : null}
             </div>
           </div>
           {video ? (
@@ -205,7 +213,7 @@ export function FaceBlurDialog({ open, onOpenChange, project, clip, spec, visibl
               {t('tools.redEye.done')}
             </Button>
             <Button variant="primary" disabled={!box || busy} onClick={() => void add()} data-testid="faceblur-add">
-              {busy ? <Loader2 className="animate-spin" /> : <Plus />} {busy ? t('tools.faceBlur.following') : t('tools.faceBlur.addZone')}
+              {busy ? <Spinner /> : <Plus />} {busy ? t('tools.faceBlur.following') : t('tools.faceBlur.addZone')}
             </Button>
           </div>
         </div>

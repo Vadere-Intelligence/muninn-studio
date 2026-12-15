@@ -5,22 +5,22 @@ import { toast } from 'sonner';
 import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { friendlyError } from '@/lib/errors';
-import { rpc } from '@/lib/rpc';
+import { cancellable, changeProject } from '@/lib/projectWork';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { ProjectReply } from '@/lib/types';
 import { t, useT } from '@/lib/i18n';
 
 /** Joins photos that overlap (several shots of one view, left to right) into one wide panorama that pans across the screen. */
 export async function joinPanorama(session: Session, clipIds: string[]): Promise<boolean> {
-  const tid = toast.loading(t('inspector.join.joining'), { description: t('inspector.join.joiningHint') });
   try {
-    const base = session.current();
-    const reply = await rpc<ProjectReply>('pano.stitch', { project: base, clipIds }).promise;
-    session.adopt(reply.project, base);
-    toast.success(t('inspector.join.ready'), { id: tid, description: t('inspector.join.readyHint'), action: { label: t('common.undo'), onClick: session.undoAction() } });
+    await changeProject(session, { title: t('inspector.join.joining'), detail: t('inspector.join.joiningHint') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('pano.stitch', { project: base, clipIds }))).project);
+    toast.success(t('inspector.join.ready'), { description: t('inspector.join.readyHint'), action: { label: t('common.undo'), onClick: session.undoAction() } });
     return true;
   } catch (e) {
-    toast.error(t('inspector.join.failed'), { id: tid, description: friendlyError(e) });
+    if (!isCancelled(e)) {
+      toast.error(t('inspector.join.failed'), { description: friendlyError(e) });
+    }
     return false;
   }
 }

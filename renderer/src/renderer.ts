@@ -426,6 +426,15 @@ export function warmUp(gl: WebGL2RenderingContext): Promise<void> | null {
   return programsOf(gl).warm([LAYER_FS, COVER_FS, BLUR_FS, POST_FS, OVERLAY_FS].map((fs) => [VERTEX_SHADER, fs] as const));
 }
 
+/** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */
+export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Promise<void> | null {
+  try {
+    return programsOf(gl).warm([[VERTEX_SHADER, buildFragmentShader(getTransition(name))]]);
+  } catch {
+    return null;
+  }
+}
+
 const NEUTRAL_LOOK: ResolvedLook = resolveLook(null, null);
 const lutSizes = new WeakMap<WebGLTexture, number>();
 

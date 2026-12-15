@@ -2,13 +2,14 @@ import { Ban, ChevronDown, Dices, FileUp, Heart, Search, X } from 'lucide-react'
 import { registerTransitionMasks } from 'muninn-renderer';
 import { toast } from 'sonner';
 import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { TRANSITION_FAMILIES, transitionFamily, transitionLabel } from '@/lib/edit';
 import { rpc } from '@/lib/rpc';
 import { importShader, loadUserShaders } from '@/lib/shaders';
 import type { Style, TransitionInfo } from '@/lib/types';
-import { TransitionPreviewer } from '@/lib/transitionPreview';
+import { REST, TransitionPreviewer } from '@/lib/transitionPreview';
 import { pickTransition } from '@/lib/bulk';
 import { getTransitionPrefs, prefState, togglePref, useTransitionPrefs, type PrefState, type TransitionPrefs } from '@/lib/transitionPrefs';
 import { cn } from '@/lib/utils';
@@ -91,19 +92,28 @@ export function PrefButtons({ state, label, onFavourite, onBan, className, compa
   );
 }
 
-function Tile({ info, selected, state, onPref, register, onHover, onPick, previewer, visible }: { info: TransitionInfo; selected: boolean; state: PrefState; onPref: (kind: 'favourite' | 'banned') => void; register: (name: string, ctx: CanvasRenderingContext2D | null) => void; onHover: (name: string | null) => void; onPick: () => void; previewer: TransitionPreviewer; visible: boolean }): React.JSX.Element {
+function Tile({ info, selected, state, onPref, register, onHover, onPick, previewer }: { info: TransitionInfo; selected: boolean; state: PrefState; onPref: (kind: 'favourite' | 'banned') => void; register: (name: string, ctx: CanvasRenderingContext2D | null) => void; onHover: (name: string | null) => void; onPick: () => void; previewer: TransitionPreviewer }): React.JSX.Element {
   useT();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const done = useRef(false);
-  useEffect(() => {
+  const [drawn, setDrawn] = useState(false);
+  useLayoutEffect(() => {
     const ctx = canvas.current?.getContext('2d') ?? null;
     register(info.name, ctx);
-    if (ctx && visible && !done.current) {
-      done.current = true;
-      void previewer.draw(info.name, 0.5, ctx);
+    let alive = true;
+    if (ctx) {
+      if (previewer.paintKept(info.name, ctx)) {
+        setDrawn(true);
+      } else {
+        // a tile that cannot be drawn stops breathing too: its name is what is left
+        setDrawn(false);
+        void previewer.draw(info.name, REST, ctx).then(() => alive && setDrawn(true));
+      }
     }
-    return () => register(info.name, null);
-  }, [info.name, previewer, register, visible]);
+    return () => {
+      alive = false;
+      register(info.name, null);
+    };
+  }, [info.name, previewer, register]);
   const label = labelOf(info.name);
   return (
     <div className="group relative" onPointerEnter={() => onHover(info.name)} onPointerLeave={() => onHover(null)}>
@@ -114,10 +124,12 @@ function Tile({ info, selected, state, onPref, register, onHover, onPick, previe
         onBlur={() => onHover(null)}
         aria-pressed={selected}
         aria-label={label}
+        aria-busy={!drawn}
         data-transition={info.name}
         className={cn('relative block w-full overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
       >
         <canvas ref={canvas} width={192} height={108} className={cn('block aspect-video w-full', state === 'banned' && 'opacity-40 grayscale')} />
+        {drawn ? null : <Skeleton className="absolute inset-0" />}
         <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-1.5 pb-1 pt-5 text-left text-[11px] leading-tight text-white">{label}</span>
       </button>
       <PrefButtons state={state} label={label} onFavourite={() => onPref('favourite')} onBan={() => onPref('banned')} className="absolute right-1 top-1 flex-col gap-0.5" compact />
@@ -196,7 +208,7 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
       void Promise.all(
         names.map((n) => {
           const ctx = ctxs.current.get(n);
-          return ctx ? previewer.draw(n, ease(p), ctx) : Promise.resolve();
+          return ctx ? previewer.draw(n, ease(p), ctx, true) : Promise.resolve();
         }),
       ).finally(() => {
         busy = false;
@@ -209,7 +221,7 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
       for (const n of [current, hover]) {
         const ctx = n ? ctxs.current.get(n) : undefined;
         if (n && ctx) {
-          void previewer.draw(n, 0.5, ctx);
+          void previewer.draw(n, REST, ctx);
         }
       }
     };
@@ -218,7 +230,7 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
   const tiles = (items: TransitionInfo[]): React.JSX.Element => (
     <div className="grid grid-cols-3 gap-2" role="group">
       {items.map((t) => (
-        <Tile key={t.name} info={t} selected={t.name === current} state={prefState(prefs, t.name, t.family)} onPref={(kind) => setPrefs(togglePref(prefs, t.name, kind))} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} visible />
+        <Tile key={t.name} info={t} selected={t.name === current} state={prefState(prefs, t.name, t.family)} onPref={(kind) => setPrefs(togglePref(prefs, t.name, kind))} register={register} onHover={setHover} onPick={() => onPick(t.name)} previewer={previewer} />
       ))}
     </div>
   );
@@ -249,7 +261,13 @@ export function TransitionPicker({ current, style, fromThumb, toThumb, onPick }:
       >
         <Heart className={cn('size-4', onlyFavourites && 'fill-[var(--accent)] text-[var(--accent)]')} aria-hidden /> {t('inspector.picker.favourites')}
       </button>
-      {matches ? (
+      {list.length === 0 ? (
+        <div className="grid grid-cols-3 gap-2" aria-busy="true">
+          {Array.from({ length: RECOMMENDED }, (_, i) => (
+            <Skeleton key={i} className="aspect-video" />
+          ))}
+        </div>
+      ) : matches ? (
         matches.length > 0 ? (
           tiles(matches)
         ) : (

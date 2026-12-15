@@ -6,6 +6,7 @@ import { choiceClass, Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
+import { changeProject } from '@/lib/projectWork';
 import { canJoinNext, companionId, joinWithNext, splitPair, swapPair } from '@/lib/pair';
 import { fileUrl } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -60,10 +61,11 @@ export function PairSection({ session, clip, index, side, onSide, actions = true
     }
     setBusy(true);
     try {
-      const base = session.current();
-      const next = await work(base);
-      onSide('left');
-      session.adopt(next, base);
+      await changeProject(session, { title: t('common.applyingChange') }, async (base) => {
+        const next = await work(base);
+        onSide('left');
+        return next;
+      });
       toast.success(done, { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
       toast.error(t('inspector.pair.failed'), { description: friendlyError(e) });

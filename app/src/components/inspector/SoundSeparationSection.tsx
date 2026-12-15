@@ -1,8 +1,9 @@
-import { AudioLines, Loader2 } from 'lucide-react';
+import { AudioLines } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { choiceClass, Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Slider } from '@/components/ui/slider';
 import { useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
@@ -138,7 +139,7 @@ export function SoundSeparationSection({ session, clip }: { session: Session; cl
       {unavailable ? <ModelOffer pack="sound-separation" className="space-y-2 rounded-lg bg-raised p-2.5" testId="separate-missing" /> : null}
       {work.state === 'working' ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status" data-testid="separate-progress">
-          <Loader2 className="size-3.5 shrink-0 animate-spin" />
+          <Spinner className="size-3.5" />
           <span className="min-w-0 flex-1">{t('inspector.separate.working', { percent: f.percent(work.fraction, 0) })}</span>
           <Button type="button" variant="ghost" className="h-7 px-2" onClick={() => session.cancelStems(clip.id)}>
             {t('inspector.separate.cancel')}

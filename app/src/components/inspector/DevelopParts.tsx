@@ -1,6 +1,7 @@
 import type { Look, PlanLut } from 'muninn-renderer';
 import * as React from 'react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { maskPictureLook } from '@/lib/develop';
 import { useLookPreviewer } from '@/lib/lookPreview';
@@ -41,6 +42,7 @@ const PW = 312;
  */
 export function DevelopPicture({ thumb, luts, look, aspect, overlayId, onPointer, className, children, testId }: { thumb: string; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number; overlayId?: string | null; onPointer?: (phase: PicturePhase, p: PicturePoint) => void; className?: string; children?: React.ReactNode; testId?: string }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState(false);
   const height = Math.max(40, Math.round(PW / aspect));
   const previewer = useLookPreviewer(thumb, luts, PW, height);
   // The whole picture, as the masks see it: no crop, turn, straightening or perspective.
@@ -48,7 +50,7 @@ export function DevelopPicture({ thumb, luts, look, aspect, overlayId, onPointer
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d', { willReadFrequently: true });
     if (ctx) {
-      void previewer?.draw(shown, ctx, { maskOverlay: overlayId ?? null });
+      void previewer?.draw(shown, ctx, { maskOverlay: overlayId ?? null }).then((done) => done && setDrawn(true));
     }
   }, [previewer, shown, overlayId]);
 
@@ -99,6 +101,7 @@ export function DevelopPicture({ thumb, luts, look, aspect, overlayId, onPointer
       }}
     >
       <canvas ref={canvas} width={PW} height={height} className="absolute inset-0 size-full" />
+      {drawn ? null : <Skeleton className="absolute inset-0 rounded-none" />}
       {children}
     </div>
   );

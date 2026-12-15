@@ -9,7 +9,7 @@ import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
 import { createStemRunner, type StemRunner, type StemWork } from './stemRuns';
-import { beginWorking } from './working';
+import { beginWorking, WORKING_DELAY_SEEN_MS } from './working';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
 export type SaveState = 'saved' | 'working' | 'saving' | 'error';
@@ -427,7 +427,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     running.current = null;
     setSaveState('working');
     // ends when the film with the change is on screen (saving it goes on quietly), and when a newer edit takes over
-    const notice = beginWorking({ title: t('common.applyingChange') }, 'edit');
+    const notice = beginWorking({ title: t('common.applyingChange') }, 'edit', (pending.current?.kind ?? 'none') === 'none' ? WORKING_DELAY_SEEN_MS : undefined);
     const t0 = performance.now();
     const next = historyRef.current.present;
     const step = pending.current ?? { kind: 'none' };

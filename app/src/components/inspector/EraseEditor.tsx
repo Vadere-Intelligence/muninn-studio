@@ -1,9 +1,10 @@
-import { Eraser, ListPlus, Loader2, MousePointerClick, Paintbrush, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Eraser, ListPlus, MousePointerClick, Paintbrush, Redo2, Trash2, Undo2 } from 'lucide-react';
 import type { EraseOp, ErasePoint, EraseStroke } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BeforeAfter, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
@@ -17,7 +18,9 @@ import { useZoomPan } from '@/components/photo/useZoomPan';
 import { Tip } from '@/components/ui/tooltip';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
 import { cn } from '@/lib/utils';
+import { useLasting } from '@/lib/lasting';
 import { useModelsRevision } from '@/lib/modelFeatures';
+import { PictureWait } from './PictureWait';
 import { PeopleLayer, usePeople } from './ErasePeopleLayer';
 import { handPersonAt, PEOPLE_GROW, personAt, personFromBox, togglePerson, type PersonPrompt } from './erasePeople';
 
@@ -102,7 +105,7 @@ export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'heig
 }
 
 /** "Borrar objetos": the list of removals of the photo and the editor that makes a new one (click, box or brush, then fill). */
-export function EraseEditor({ source, ops, onChange }: { source: string; ops: EraseOp[]; onChange: (ops: EraseOp[] | null) => void }): React.JSX.Element {
+export function EraseEditor({ source, aspect, ops, onChange }: { source: string; /** Width over height of the photo, so its place is kept while it loads. */ aspect?: number; ops: EraseOp[]; onChange: (ops: EraseOp[] | null) => void }): React.JSX.Element {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<EraseInfo | null>(null);
@@ -114,6 +117,7 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
       alive = false;
     };
   }, [models]);
+  const looking = useLasting(info === null);
   const set = (next: EraseOp[]): void => onChange(next.length > 0 ? next : null);
   return (
     <div className="space-y-3" data-testid="erase-panel">
@@ -134,10 +138,10 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
           ))}
         </ul>
       ) : null}
-      <Button variant="secondary" className="h-9 w-full" disabled={!info?.fill} onClick={() => setOpen(true)} data-testid="erase-open">
-        <Eraser /> {ops.length > 0 ? t('tools.erase.eraseAnother') : t('tools.erase.eraseObjects')}
+      <Button variant="secondary" className="h-9 w-full" disabled={!info?.fill} aria-busy={info === null} onClick={() => setOpen(true)} data-testid="erase-open">
+        {looking ? <Spinner /> : <Eraser />} {ops.length > 0 ? t('tools.erase.eraseAnother') : t('tools.erase.eraseObjects')}
       </Button>
-      {open ? <EraseDialog source={source} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(added) => set([...ops, ...added])} /> : null}
+      {open ? <EraseDialog source={source} photoAspect={aspect} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(added) => set([...ops, ...added])} /> : null}
     </div>
   );
 }
@@ -146,11 +150,11 @@ type History = EraseHistory<Selection, SelectReply, RestorePair>;
 
 const isEmptySelection = (s: Selection): boolean => s.points.length === 0 && !s.box && s.strokes.length === 0 && (s.people ?? []).length === 0;
 
-function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (added: EraseOp[]) => void }): React.JSX.Element {
+function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: { source: string; photoAspect?: number; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (added: EraseOp[]) => void }): React.JSX.Element {
   const { t } = useT();
   const canPick = info?.select ?? false;
   const [url, setUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(1.5);
+  const [aspect, setAspect] = useState(photoAspect);
   const [natural, setNatural] = useState(0);
   const [mode, setMode] = useState<Mode>(canPick ? 'pick' : 'brush');
   // what the dialog shows (selection, its answer, the before / after of trying it, the removals kept with «Seguir quitando»), as an undo history
@@ -183,6 +187,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
   const ticket = useRef(0);
+  const telling = useLasting(busy !== null);
   const warning = reply ? coverageWarning(reply.coverage) : null;
   // the picture the next object is chosen on: the photo, or the result of the removals kept so far
   const base = chainResult(hist.now);
@@ -504,6 +509,8 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 onContextMenu={(e) => e.preventDefault()}
                 data-testid="erase-stage"
               >
+                {/* the size of the picture tells that it has arrived */}
+                {shownUrl && natural > 0 ? null : <PictureWait testId="erase-loading" text={opened.status === 'loading' ? t('tools.erase.loadingResult', { seconds: secondsText(loadingFor) }) : t('tools.erase.loading')} />}
                 {shownUrl ? (
                   <img
                     src={shownUrl}
@@ -515,14 +522,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                       setNatural(e.currentTarget.naturalWidth);
                     }}
                   />
-                ) : (
-                  <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground" data-testid="erase-loading">
-                    <span className="flex items-center gap-2">
-                      <Loader2 className="size-4 animate-spin" />
-                      {opened.status === 'loading' ? t('tools.erase.loadingResult', { seconds: secondsText(loadingFor) }) : t('tools.erase.loading')}
-                    </span>
-                  </p>
-                )}
+                ) : null}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
                 {mode === 'people' && (people.length > 0 || (sel.people ?? []).length > 0) ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
                 {sel.points.map((p, i) => (
@@ -535,14 +535,14 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                   </svg>
                 ) : null}
               </div>
-              {busy ? (
-                <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-progress">
-                  <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? t('tools.erase.removingHigh', { percent: percentText(fraction) }) : t('tools.erase.removing')) : t('tools.erase.finding')} {secondsText(elapsed)}
+              {telling && busy ? (
+                <span role="status" className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-progress">
+                  <Spinner className="size-3.5" /> {busy === 'fill' ? (quality === 'high' ? t('tools.erase.removingHigh', { percent: percentText(fraction) }) : t('tools.erase.removing')) : t('tools.erase.finding')} {secondsText(elapsed)}
                 </span>
               ) : null}
-              {mode === 'people' && found.status === 'finding' && !busy ? (
-                <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-people-finding">
-                  <Loader2 className="size-3.5 animate-spin" /> {t('tools.erase.findingPeople')}
+              {mode === 'people' && found.status === 'finding' && !busy && shownUrl ? (
+                <span role="status" className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-people-finding">
+                  <Spinner className="size-3.5" /> {t('tools.erase.findingPeople')}
                 </span>
               ) : null}
               <ZoomBar zoom={zoom} className="absolute bottom-3 right-3" />
@@ -668,7 +668,7 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
             </Button>
             {!pair ? (
               <Button className="h-9" onClick={() => void fill()} disabled={!hasSelection || busy !== null} data-testid="erase-run">
-                {busy === 'fill' ? <Loader2 className="animate-spin" /> : <Paintbrush />} {t('tools.erase.remove')}
+                {busy === 'fill' ? <Spinner /> : <Paintbrush />} {t('tools.erase.remove')}
               </Button>
             ) : null}
             {canApply ? (
