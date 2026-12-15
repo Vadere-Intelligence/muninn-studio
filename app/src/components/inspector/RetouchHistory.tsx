@@ -33,7 +33,9 @@ function timeOf(iso: string): string {
  * redone until another retouch is made), a step can be taken out on its own, and the before / after of a step shows, with the divider over the preview,
  * the photo just before that step against the photo with it. Self-contained: the inspector mounts it, and so can the full-screen photo editor.
  */
-export function RetouchHistory({ session, sceneId, live, className }: RetouchHistoryProps): React.JSX.Element | null {
+export const RetouchHistory = React.memo(RetouchHistoryView);
+
+function RetouchHistoryView({ session, sceneId, live, className }: RetouchHistoryProps): React.JSX.Element | null {
   const { t } = useT();
   const film = session.project.films[0];
   const clip = film ? sceneClips(film).find((c) => c.id === sceneId) : undefined;

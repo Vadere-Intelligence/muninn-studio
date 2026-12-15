@@ -216,6 +216,34 @@ await part('select', async () => {
   });
 });
 
+// ---- the film plays with the panel of a photo open: the panel must not cost anything ----
+await part('play', async () => {
+  await page.keyboard.press('Escape');
+  await tiles.nth(1).click();
+  await page.waitForTimeout(600);
+  await openTab('aside', 'Aspecto');
+  await page.waitForTimeout(3000);
+  await fold('Ajustes finos');
+  await fold('Color');
+  await phase('playWithPanel', async () =>
+    page.evaluate(async () => {
+      const before = window.__muninn.stats().framesDrawn;
+      window.__muninn.play();
+      const steps = [];
+      const t0 = performance.now();
+      let last = t0;
+      while (performance.now() - t0 < 5000) {
+        await new Promise((r) => requestAnimationFrame(r));
+        steps.push(performance.now() - last);
+        last = performance.now();
+      }
+      window.__muninn.pause();
+      return { filmFps: Math.round((window.__muninn.stats().framesDrawn - before) / 5), windowFps: Math.round(steps.length / 5), longestFrameMs: Math.round(Math.max(...steps)) };
+    }),
+  );
+  await openTab('aside', 'Básico');
+});
+
 // ---- the transition of a scene ----
 await part('transition', async () => {
   const join = page.locator('[data-stop^="chip:c"]').first();

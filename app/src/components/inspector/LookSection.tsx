@@ -58,8 +58,20 @@ function photoColor(source: string): Promise<ColorInfo> {
   return p;
 }
 
-/** "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. */
-export function LookSection({ session, ids, live, part = 'all' }: { session: Session; ids: string[] | null; live: LiveLook; part?: 'all' | 'aspect' | 'crop' | 'more' }): React.JSX.Element | null {
+interface LookSectionProps {
+  session: Session;
+  ids: string[] | null;
+  live: LiveLook;
+  part?: 'all' | 'aspect' | 'crop' | 'more';
+}
+
+/**
+ * "Aspecto" of one photo, several photos (`ids`) or the whole film (`ids` null): reads and writes the project through the session. While the film
+ * plays the panel is drawn again with each tick of the clock: this part, with dozens of tiles and sliders, has nothing to do with the clock.
+ */
+export const LookSection = React.memo(LookSectionView, (a, b) => a.session === b.session && a.live === b.live && a.part === b.part && a.ids?.join() === b.ids?.join());
+
+function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0];
