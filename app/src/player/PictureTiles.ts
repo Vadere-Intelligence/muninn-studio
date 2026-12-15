@@ -115,6 +115,10 @@ export class PictureTiles {
     if (!info || !zoom || !part) {
       return;
     }
+    if (this.shown) {
+      // the window, and with it the box of the picture, may have another size
+      placeInside(this.shown.canvas, blockPart(this.shown.block, info).region, zoom.fitted);
+    }
     const density = info.width / (zoom.fitted.w * zoom.view.scale * dpr);
     const x = Math.max(0, part.x - part.w * MARGIN);
     const y = Math.max(0, part.y - part.h * MARGIN);
