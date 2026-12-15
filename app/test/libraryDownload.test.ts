@@ -121,6 +121,22 @@ describe('extractZip', () => {
     await expect(extractZip(path.join(d, 'a.zip'), path.join(d, 'o3'), { limits: { maxEntries: 100, maxBytes: 1000 } })).rejects.toThrow(/too big/);
   });
 
+  it('refuses an entry whose sizes do not fit the file before reading it (R1-21)', async () => {
+    const d = tmp();
+    const zip = makeZip([{ name: 'a.bin', data: Buffer.alloc(100, 1), stored: true }]);
+    // the central directory claims 3 GB packed for an entry of 100 bytes
+    const dir = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    zip.writeUInt32LE(3_000_000_000, dir + 20);
+    writeFileSync(path.join(d, 'a.zip'), zip);
+    await expect(extractZip(path.join(d, 'a.zip'), path.join(d, 'out'))).rejects.toThrow(/too big|bad entry sizes/);
+    zip.writeUInt32LE(5000, dir + 20);
+    zip.writeUInt32LE(5000, dir + 24);
+    writeFileSync(path.join(d, 'b.zip'), zip);
+    await expect(extractZip(path.join(d, 'b.zip'), path.join(d, 'out2'))).rejects.toThrow(/bad entry sizes/);
+    writeFileSync(path.join(d, 'c.zip'), LIBRARY_ZIP());
+    await expect(extractZip(path.join(d, 'c.zip'), path.join(d, 'out3'), { limits: { maxEntries: 100, maxBytes: 1e9, maxEntryBytes: 1000 } })).rejects.toThrow(/entry too big/);
+  });
+
   it('computes the zip CRC-32', () => {
     expect(crc32(Buffer.from('123456789'))).toBe(0xcbf43926);
   });

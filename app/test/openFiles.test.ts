@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isProjectArgument, PendingOpen, projectFromArgs } from '../electron/openFiles';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { argumentPath, isProjectArgument, PendingOpen, projectFromArgs } from '../electron/openFiles';
 
 describe('project files handed over by the system', () => {
   it('knows both kinds of project file', () => {
@@ -18,6 +20,25 @@ describe('project files handed over by the system', () => {
     expect(projectFromArgs(['/opt/Muninn/muninn'], exists)).toBeNull();
     // the program itself is never taken for a project
     expect(projectFromArgs(['/weird/path.muninn'], exists)).toBeNull();
+  });
+
+  it('takes file:// URLs as the desktop passes them (GNOME, Thunar, Nemo), spaces and accents included', () => {
+    const file = path.resolve('/home/pedro/Mi viaje à Óbidos.muninn');
+    const url = pathToFileURL(file).href;
+    expect(url).toContain('Mi%20viaje');
+    const exists = (f: string): boolean => f === file;
+    expect(projectFromArgs(['/opt/Muninn/muninn', url], exists)).toBe(file);
+    expect(projectFromArgs(['/opt/Muninn/muninn', '--no-sandbox', url.toUpperCase().replace('FILE:', 'file:')], () => false)).toBeNull();
+    // other URLs and file URLs of other computers are not files here
+    expect(argumentPath('https://example.com/a.muninn')).toBeNull();
+    expect(argumentPath('file://otherhost/share/a.muninn')).toBe(process.platform === 'win32' ? '\\\\otherhost\\share\\a.muninn' : null);
+  });
+
+  it('resolves a relative path against the folder the second instance was started in', () => {
+    const cwd = path.resolve('/home/pedro/films');
+    const file = path.join(cwd, 'Trip.muninn');
+    expect(projectFromArgs(['/opt/Muninn/muninn', 'Trip.muninn'], (f) => f === file, cwd)).toBe(file);
+    expect(argumentPath('Trip.muninn')).toBe('Trip.muninn');
   });
 
   it('keeps a file asked for before the page listens, and hands later ones over at once', () => {

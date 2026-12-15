@@ -54,10 +54,10 @@
   "check.notInstalledShort": "Not installed",
   "check.panorama.hint": "Optional. Create the environment: python -m venv {dir} && {dir}/bin/pip install opencv-python-headless",
   "check.panorama.label": "Stitching photos into a panorama (OpenCV)",
-  "check.piper.hint": "Optional. This version of Muninn can’t download it by itself yet.",
+  "check.piper.hint": "Optional. Installed by hand for now: «How to install it».",
   "check.piper.label": "Computer voice-over (Piper)",
   "check.places.found": "Found",
-  "check.places.hint": "Optional. Without them town and city names are left out. This version of Muninn can’t download them by itself yet.",
+  "check.places.hint": "Optional. Without them town and city names are left out. Installed by hand for now: «How to install it».",
   "check.places.label": "Place names offline",
   "check.places.none": "Without them the cover doesn’t show the place name.",
   "check.raw.hint": "Optional. Install LibRaw: sudo pacman -S libraw (the dcraw_emu program).",
@@ -88,7 +88,7 @@
   "check.upscale.hint": "Optional. Download it with “Download AI models” on this screen or in Settings, under AI models (missing: {names}).",
   "check.upscale.label": "Enlarging small photos (Real-ESRGAN)",
   "check.upscale.none": "The model is missing: photos can’t be enlarged with AI.",
-  "check.videoErase.hint": "Optional and for non-commercial use only (S-Lab 1.0 licence), about 3 GB. This version of Muninn can’t download it by itself yet.",
+  "check.videoErase.hint": "Optional and for non-commercial use only (S-Lab 1.0 licence), about 3 GB. Installed by hand for now: «How to install it».",
   "check.videoErase.label": "Removing objects from a video (ProPainter, non-commercial use)",
   "check.whisper.label": "Automatic subtitles (Whisper)"
 }

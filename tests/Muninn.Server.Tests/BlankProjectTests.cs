@@ -128,6 +128,48 @@ public sealed class BlankProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task The_big_photo_editor_gets_one_photo_alone_at_the_size_it_is_looked_at()
+    {
+        var folder = Path.Combine(_dir, "big");
+        Ffmpeg("-f", "lavfi", "-i", "color=c=red:s=3000x2000:d=1", "-frames:v", "1", Path.Combine(Directory.CreateDirectory(folder).FullName, "a.jpg"));
+        Photo(folder, "b.jpg", "blue", new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        var project = FromReply(await Call("project.blank", new JsonObject { ["mediaFolder"] = folder, ["useAi"] = false }));
+        var clip = project.Films[0].Tracks.Visual.First(c => c.Source.EndsWith("a.jpg", StringComparison.Ordinal));
+        var reply = await Call("preview.detail", new JsonObject { ["project"] = ProjectNode(project), ["clipId"] = clip.Id, ["width"] = 2560 });
+        Assert.True(reply["error"] is null, reply.ToJsonString());
+        var plan = reply["result"]!["plan"]!;
+        Assert.Equal(2560, plan["width"]!.GetValue<int>());
+        var only = Assert.Single(plan["clips"]!.AsArray());
+        Assert.Equal(clip.Id, only!["id"]!.GetValue<string>());
+        // the photo is made at that size, not at the 1280 pixels of the film's preview
+        Assert.True(only["assetWidth"]!.GetValue<int>() > 1280, only.ToJsonString());
+
+        var none = await Call("preview.detail", new JsonObject { ["project"] = ProjectNode(project), ["clipId"] = "nope", ["width"] = 2560 });
+        Assert.NotNull(none["error"]);
+    }
+
+    [Fact]
+    public async Task A_folder_added_from_the_editor_leaves_out_what_it_cannot_read_like_starting_from_scratch()
+    {
+        var project = await Blank();
+        var folder = Path.Combine(_dir, "mixed");
+        var good = Photo(folder, "a.jpg", "red", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var broken = Path.Combine(folder, "broken.jpg");
+        File.WriteAllText(broken, "not a photo");
+
+        // picked one by one, a file that cannot be read fails the call, as before
+        var strict = await Call("project.addMedia", new JsonObject { ["project"] = ProjectNode(project), ["sources"] = new JsonArray(good, broken), ["useAi"] = false });
+        Assert.NotNull(strict["error"]);
+
+        var reply = await Call("project.addMedia", new JsonObject { ["project"] = ProjectNode(project), ["sources"] = new JsonArray(good, broken), ["useAi"] = false, ["skipUnusable"] = true });
+        var added = FromReply(reply);
+        Assert.Single(added.Films[0].Tracks.Visual);
+        Assert.Equal(1, reply["result"]!["added"]!.GetValue<int>());
+        var skipped = Assert.Single(reply["result"]!["skipped"]!.AsArray());
+        Assert.Equal(broken, skipped!["file"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task An_empty_automatic_film_is_still_refused()
     {
         var project = await Blank();

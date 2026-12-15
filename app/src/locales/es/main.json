@@ -79,5 +79,6 @@
   "main.launcher.no": "No, gracias",
   "main.launcher.failed": "No se ha podido añadir Muninn al menú de aplicaciones.",
   "main.launcher.genericName": "Creador de películas",
-  "main.launcher.comment": "Fotos, vídeos y música hechos película"
+  "main.launcher.comment": "Fotos, vídeos y música hechos película",
+  "main.launcher.keywords": "fotos;vídeos;película;pase de diapositivas;presentación;munnin;muninn;"
 }

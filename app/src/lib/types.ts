@@ -432,7 +432,7 @@ export interface Film {
   manual?: boolean;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
-  /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */
+  /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on (off in a film made by hand), 6 s, one piece. */
   highlights?: HighlightSettings;
 }
 
@@ -479,6 +479,12 @@ export interface Project {
   reframe?: ReframeMode | null;
   output: { width: number; height: number; fps: { num: number; den: number }; /** Canvas shape: 16:9, 9:16, 1:1, 4:5, 4:3, 21:9 or custom (read only: the server derives it from the size). */ aspect?: string };
   films: Film[];
+}
+
+/** `project.addMedia`: the project, how many scenes really went in and the files left out (a folder added with `skipUnusable`). */
+export interface AddMediaReply extends ProjectReply {
+  added?: number;
+  skipped?: { file: string; reason?: string; message: string }[];
 }
 
 export interface ProjectReply {
@@ -578,7 +584,7 @@ export interface BlankProjectRequest {
 }
 
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook' | 'save';
   stage: string;
   done: number;
   total: number;

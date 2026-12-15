@@ -30,9 +30,11 @@ export interface ZipEntry {
 export interface ZipLimits {
   maxEntries: number;
   maxBytes: number;
+  /** Largest single entry, packed or unpacked: each one is read whole into memory (the library holds songs and sounds, a few MB each). */
+  maxEntryBytes?: number;
 }
 
-export const DEFAULT_LIMITS: ZipLimits = { maxEntries: 20000, maxBytes: 4 * 1024 * 1024 * 1024 };
+export const DEFAULT_LIMITS: ZipLimits = { maxEntries: 20000, maxBytes: 4 * 1024 * 1024 * 1024, maxEntryBytes: 512 * 1024 * 1024 };
 
 let crcTable: Uint32Array | null = null;
 
@@ -132,6 +134,14 @@ export async function listZip(handle: fs.FileHandle, limits: ZipLimits = DEFAULT
     if (!directory && method !== 0 && method !== 8) {
       throw new ZipError(`unsupported compression in ${name}`);
     }
+    // The sizes come from the zip itself: an entry must lie before the central directory and fit the limits before anything is allocated.
+    const maxEntry = limits.maxEntryBytes ?? DEFAULT_LIMITS.maxEntryBytes!;
+    if (compressedSize > maxEntry || entrySize > maxEntry) {
+      throw new ZipError(`entry too big: ${name}`);
+    }
+    if (localOffset + 30 + compressedSize > dirOffset || (method === 0 && compressedSize !== entrySize)) {
+      throw new ZipError(`bad entry sizes: ${name}`);
+    }
     total += entrySize;
     if (total > limits.maxBytes) {
       throw new ZipError('too big once unpacked');
@@ -148,6 +158,9 @@ async function entryData(handle: fs.FileHandle, entry: ZipEntry): Promise<Buffer
     throw new ZipError(`bad entry header: ${entry.name}`);
   }
   const start = entry.localOffset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
+  if (start + entry.compressedSize > (await handle.stat()).size) {
+    throw new ZipError(`bad entry sizes: ${entry.name}`);
+  }
   const raw = entry.compressedSize === 0 ? Buffer.alloc(0) : await readAt(handle, start, entry.compressedSize);
   let data: Buffer;
   if (entry.method === 0) {

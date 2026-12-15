@@ -323,6 +323,8 @@
   "tools.erase.stop": "Stop",
   "tools.erase.remove": "Remove",
   "tools.erase.apply": "Apply",
+  "tools.erase.applyCount": "Apply {count} removals",
+  "tools.erase.pendingNotApplied": "The marked selection hasn’t been removed yet: «Apply» leaves it out. Press «Remove» if you want it gone too.",
   "tools.videoErase.largeWarning": "There is no background to recover; it may not look natural.",
   "tools.videoErase.licenceNote": "Non-commercial use",
   "tools.videoErase.fewSeconds": "a few seconds",

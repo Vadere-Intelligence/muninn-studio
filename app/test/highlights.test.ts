@@ -73,6 +73,10 @@ beforeEach(() => {
 describe('settings', () => {
   it('are on, six seconds, one piece when the project says nothing, and are kept inside their limits', () => {
     expect(highlightSettings(projectOf([photo('a')]).films[0])).toEqual({ auto: true, seconds: 6, pieces: 1 });
+    // a film made by hand trims nothing by itself unless the person turned it on (R1-15)
+    const manual = { ...projectOf([photo('a')]).films[0]!, manual: true };
+    expect(highlightSettings(manual).auto).toBe(false);
+    expect(highlightSettings({ ...manual, highlights: { auto: true } }).auto).toBe(true);
     expect(highlightSettings(projectOf([photo('a')], { auto: false, seconds: 99, pieces: 9 }).films[0])).toEqual({ auto: false, seconds: 20, pieces: 3 });
     const next = setHighlightSettings(projectOf([photo('a')]), { seconds: 10 });
     expect(next.films[0]!.highlights).toEqual({ auto: true, seconds: 10, pieces: 1 });

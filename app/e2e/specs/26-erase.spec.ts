@@ -35,6 +35,9 @@ test.describe('erase objects', () => {
     const stage = page.getByTestId('erase-stage');
     await expect(stage).toBeVisible();
     await expect(page.getByTestId('erase-hint')).toContainText('Haz clic en lo que quieras quitar');
+    const photo = stage.getByRole('img', { name: /.+/ }).first();
+    await expect(photo).toBeVisible();
+    const original = await photo.getAttribute('src');
     const b = (await stage.boundingBox())!;
     await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.5);
     await expect(page.getByTestId('erase-overlay')).toBeVisible({ timeout: 120000 });
@@ -57,6 +60,11 @@ test.describe('erase objects', () => {
       await m.theme(theme);
       keep(await m.shot(`erase-list-${theme}`, info), `erase-list-${theme}.png`);
     }
+    // «Borrar otro» opens on the photo without what was removed, not on the original (R1-7)
+    await page.getByTestId('erase-open').click();
+    await expect(stage).toBeVisible();
+    await expect.poll(async () => stage.getByRole('img', { name: /.+/ }).first().getAttribute('src'), { timeout: 120000 }).not.toBe(original);
+    await page.keyboard.press('Escape');
   });
 
   test('high quality: three variants to pick from, progress and apply', async ({}, info) => {

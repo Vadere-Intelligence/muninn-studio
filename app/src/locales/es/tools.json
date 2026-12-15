@@ -323,6 +323,8 @@
   "tools.erase.stop": "Parar",
   "tools.erase.remove": "Quitar",
   "tools.erase.apply": "Aplicar",
+  "tools.erase.applyCount": "Aplicar {count} borrados",
+  "tools.erase.pendingNotApplied": "La selección marcada todavía no se ha quitado: «Aplicar» no la incluye. Pulsa «Quitar» si también quieres borrarla.",
   "tools.videoErase.largeWarning": "No hay fondo que recuperar; puede no quedar natural.",
   "tools.videoErase.licenceNote": "Uso no comercial",
   "tools.videoErase.fewSeconds": "unos segundos",

@@ -176,5 +176,6 @@
   "start.drop.unknownHint": "Suelta canciones (MP3, FLAC, WAV, OGG, M4A, AAC, Opus o WMA) o la carpeta con tus fotos y vídeos.",
   "start.blank.button": "Empezar desde cero",
   "start.blank.hintEmpty": "Abre el editor con una película vacía: añades tú las fotos, los vídeos y la música, sin estilo ni montaje automático.",
-  "start.blank.hintFolder": "Abre el editor con las fotos y vídeos de la carpeta en orden de fecha, sin estilo ni montaje automático: cada foto dura lo mismo y tú decides el resto."
+  "start.blank.hintFolder": "Abre el editor con las fotos y vídeos de la carpeta en orden de fecha, sin estilo ni montaje automático: cada foto dura lo mismo y tú decides el resto.",
+  "start.check.howTo": "Cómo instalarlo"
 }

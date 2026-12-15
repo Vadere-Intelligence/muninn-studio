@@ -422,4 +422,306 @@ public sealed class ProjectPackageTests : IDisposable
         var opened = ProjectPackage.Open(Path.Combine(moved, "Trip.muninn"), _cache);
         Assert.Contains(System.Text.Json.JsonSerializer.Serialize(Path.Combine(moved, "fotos", Path.GetFileName(source))), opened.HistoryJson);
     }
+
+    // ---- hostile or damaged packages (R1-1, R1-14) ----
+
+    /// <summary>A package made by hand: a manifest that cites <paramref name="entries"/> (name → bytes) as files that are not on this computer.</summary>
+    private string HandMadePackage(string name, params (string Entry, byte[] Bytes, string Kind)[] entries)
+    {
+        var path = Path.Combine(_dir, name);
+        var project = TestData.Project(1);
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var files = new JsonArray();
+            var results = new JsonArray();
+            foreach (var (entry, bytes, kind) in entries)
+            {
+                using (var stream = zip.CreateEntry(entry).Open())
+                {
+                    stream.Write(bytes);
+                }
+
+                if (kind == "result")
+                {
+                    results.Add(new JsonObject { ["kind"] = "video-erase", ["clipId"] = "c1", ["entry"] = entry });
+                }
+                else
+                {
+                    files.Add(new JsonObject
+                    {
+                        ["path"] = Path.Combine(_root, "nowhere", Guid.NewGuid().ToString("N")),
+                        ["size"] = bytes.Length,
+                        ["modified"] = DateTime.UtcNow,
+                        ["fingerprint"] = "0",
+                        ["entry"] = entry,
+                    });
+                }
+            }
+
+            using (var writer = new StreamWriter(zip.CreateEntry(ProjectPackage.ProjectEntry).Open()))
+            {
+                writer.Write(ProjectStore.Serialize(project, _dir));
+            }
+
+            var manifest = new JsonObject { ["format"] = ProjectPackage.FormatName, ["version"] = 1, ["files"] = files, ["results"] = results };
+            using var manifestWriter = new StreamWriter(zip.CreateEntry(ProjectPackage.ManifestEntry).Open());
+            manifestWriter.Write(manifest.ToJsonString());
+        }
+
+        return path;
+    }
+
+    [Theory]
+    [InlineData("assets/../../../escaped-asset.txt", "asset")]
+    [InlineData("assets/..", "asset")]
+    [InlineData("assets/sub/../../x.txt", "asset")]
+    [InlineData("assets/..\\..\\x.txt", "asset")]
+    [InlineData("media/../../escaped-media.txt", "media")]
+    [InlineData("other/x.txt", "media")]
+    [InlineData("results/video-erase/../../../x.mp4", "result")]
+    public void APackageThatNamesAPlaceOutsideItsFoldersIsRefusedAndWritesNothing(string entry, string kind)
+    {
+        var before = Directory.GetFileSystemEntries(_root, "*", SearchOption.AllDirectories).ToHashSet();
+        var path = HandMadePackage("Hostile.muninn", (entry, "owned"u8.ToArray(), kind));
+        Assert.Throws<InvalidDataException>(() => ProjectPackage.Open(path, _cache));
+        var written = Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Where(f => !before.Contains(f) && f != path).ToList();
+        Assert.Empty(written);
+    }
+
+    [Fact]
+    public void AMediaEntryWithAnAbsolutePathIsRefused()
+    {
+        // what the review reproduced: `media/` followed by an absolute path, which Path.Combine returned as it was
+        var outside = Path.Combine(_root, "outside", "escaped-media.txt");
+        var path = HandMadePackage("Hostile.muninn", ("media/" + outside, "owned"u8.ToArray(), "media"));
+        Assert.Throws<InvalidDataException>(() => ProjectPackage.Open(path, _cache));
+        Assert.False(File.Exists(outside));
+        var asset = Path.Combine(_root, "outside", "escaped-asset.txt");
+        path = HandMadePackage("Hostile2.muninn", ("assets/" + asset, "owned"u8.ToArray(), "asset"));
+        Assert.Throws<InvalidDataException>(() => ProjectPackage.Open(path, _cache));
+        Assert.False(File.Exists(asset));
+    }
+
+    [Theory]
+    [InlineData("assets/voz.wav", "voz.wav")]
+    [InlineData("assets/foto (2).jpg", "foto (2).jpg")]
+    public void PlainEntryNamesAreAccepted(string entry, string name)
+    {
+        Assert.Equal(name, ProjectPackage.SafeEntryName(entry, "assets/"));
+        Assert.Equal(Path.Combine(_cache, name), ProjectPackage.Inside(_cache, name));
+    }
+
+    [Fact]
+    public void AnEntryBiggerThanTheManifestSaysIsNotUnpacked()
+    {
+        var path = HandMadePackage("Liar.muninn", ("media/a.jpg", new byte[5000], "media"));
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry(ProjectPackage.ManifestEntry)!;
+            string text;
+            using (var reader = new StreamReader(entry.Open()))
+            {
+                text = reader.ReadToEnd();
+            }
+
+            entry.Delete();
+            var node = JsonNode.Parse(text)!;
+            node["files"]![0]!["size"] = 10;
+            using var writer = new StreamWriter(zip.CreateEntry(ProjectPackage.ManifestEntry).Open());
+            writer.Write(node.ToJsonString());
+        }
+
+        var opened = ProjectPackage.Open(path, _cache);
+        Assert.Empty(opened.Unpacked);
+        Assert.Null(opened.MediaFolder);
+    }
+
+    [Fact]
+    public void APackageWithTooManyEntriesIsRefused()
+    {
+        var path = Path.Combine(_dir, "Many.muninn");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            for (var i = 0; i <= ProjectPackage.MaxEntries; i++)
+            {
+                zip.CreateEntry("x" + i, CompressionLevel.NoCompression);
+            }
+        }
+
+        Assert.Throws<InvalidDataException>(() => ProjectPackage.Open(path, _cache));
+    }
+
+    [Fact]
+    public void FilesThatMovedAreFoundWithOneWalkOfTheFolder()
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var moved = Path.Combine(_dir, "deep", "er", "renamed");
+        Directory.CreateDirectory(moved);
+        foreach (var file in Directory.GetFiles(Path.Combine(_dir, "fotos")))
+        {
+            File.Move(file, Path.Combine(moved, "x-" + Path.GetFileName(file)));
+        }
+
+        Directory.Delete(Path.Combine(_dir, "fotos"));
+        var opened = ProjectPackage.Open(path, _cache);
+        Assert.All(ProjectStore.Paths(opened.Project), p => Assert.StartsWith(moved, p, StringComparison.Ordinal));
+    }
+
+    // ---- copies, autosaves and the history (R1-8, R1-13, R1-19) ----
+
+    [Fact]
+    public void ACopyTakesTheCoverDesignOfTheFilmItCopies()
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        File.WriteAllText(ProjectPackage.CoverPathFor(path), "{\"title\":\"Verano\"}");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+
+        var copy = Path.Combine(_root, "usb", "Trip (copia).muninn");
+        ProjectPackage.Save(project, copy, new PackageSaveOptions { CacheDir = _cache, CopyOf = path });
+        using var zip = ZipFile.OpenRead(copy);
+        using var reader = new StreamReader(zip.GetEntry(ProjectPackage.CoverEntry)!.Open());
+        Assert.Equal("{\"title\":\"Verano\"}", reader.ReadToEnd());
+    }
+
+    [Fact]
+    public void AutomaticSavesLeaveTheSlowResultsInTheCache()
+    {
+        var project = ProjectWithFiles();
+        var film = project.Films[0];
+        var clips = film.Tracks.Visual.ToList();
+        var index = clips.FindIndex(c => c.Kind == ClipKind.Video);
+        var op = new VideoEraseOp { Id = "e1", Start = 0, End = 2, Keys = [new VideoEraseKey(0.5, 4, 4, "0,16")] };
+        clips[index] = clips[index] with { Video = (clips[index].Video ?? new VideoEdit()) with { Erase = [op] } };
+        project = project with { Films = [film with { Tracks = film.Tracks with { Visual = clips } }] };
+        var result = VideoEraseResult.FilePath(_cache, VideoEraseResult.Key(clips[index].Source, VideoEraseResult.Active(clips[index])));
+        Directory.CreateDirectory(Path.GetDirectoryName(result)!);
+        File.WriteAllBytes(result, new byte[] { 9, 9, 9 });
+
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, IncludeResults = false });
+        using (var zip = ZipFile.OpenRead(path))
+        {
+            Assert.DoesNotContain(zip.Entries, e => e.FullName.StartsWith("results/", StringComparison.Ordinal));
+        }
+
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        using (var zip = ZipFile.OpenRead(path))
+        {
+            Assert.Contains(zip.Entries, e => e.FullName.StartsWith("results/", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void BackupsOfAPackageLeaveOutTheSlowResults()
+    {
+        var path = HandMadePackage("Trip.muninn", ("results/video-erase/x.mp4", new byte[] { 1, 2, 3 }, "result"));
+        ProjectPackage.Save(TestData.Project(1), path, new PackageSaveOptions { CacheDir = _cache });
+        var backup = Assert.Single(ProjectStore.Backups(path));
+        using var zip = ZipFile.OpenRead(backup);
+        Assert.NotNull(zip.GetEntry(ProjectPackage.ManifestEntry));
+        Assert.DoesNotContain(zip.Entries, e => e.FullName.StartsWith("results/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FingerprintsOfFilesThatDidNotChangeAreNotReadAgain()
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        var source = FirstSource(project);
+        var stamp = File.GetLastWriteTimeUtc(source);
+
+        // same size and date, other content: the fingerprint saved before is kept (it was not read again)
+        var bytes = File.ReadAllBytes(source);
+        bytes[0] ^= 0xFF;
+        File.WriteAllBytes(source, bytes);
+        File.SetLastWriteTimeUtc(source, stamp);
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        Assert.NotEqual(ProjectPackage.Fingerprint(source), ManifestFile(path, source)["fingerprint"]!.GetValue<string>());
+
+        // a new date: read again
+        File.SetLastWriteTimeUtc(source, stamp.AddMinutes(1));
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache });
+        Assert.Equal(ProjectPackage.Fingerprint(source), ManifestFile(path, source)["fingerprint"]!.GetValue<string>());
+    }
+
+    private static JsonNode ManifestFile(string package, string file)
+    {
+        using var zip = ZipFile.OpenRead(package);
+        using var reader = new StreamReader(zip.GetEntry(ProjectPackage.ManifestEntry)!.Open());
+        return JsonNode.Parse(reader.ReadToEnd())!["files"]!.AsArray().First(f => f!["path"]!.GetValue<string>() == file)!;
+    }
+
+    [Fact]
+    public void AHistoryOlderThanTheProjectOpensWithoutItsRedoSteps()
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        const string withFuture = "{\"version\":1,\"past\":[{\"name\":\"a\"}],\"future\":[{\"name\":\"c\"}]}";
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, HistoryJson = withFuture });
+        Assert.Contains("\"c\"", ProjectPackage.Open(path, _cache).HistoryJson!, StringComparison.Ordinal);
+
+        // a later automatic save without the history (then the app is closed by a power cut)
+        ProjectPackage.Save(project with { Name = "Changed" }, path, new PackageSaveOptions { CacheDir = _cache });
+        var opened = ProjectPackage.Open(path, _cache);
+        var history = JsonNode.Parse(opened.HistoryJson!)!;
+        Assert.Empty(history["future"]!.AsArray());
+        Assert.Single(history["past"]!.AsArray());
+    }
+
+    [Fact]
+    public void ACopyWithThePhotosReportsItsProgressAndCanBeCancelled()
+    {
+        var project = ProjectWithFiles();
+        var copy = Path.Combine(_root, "usb", "Trip.muninn");
+        var seen = new List<(long Done, long Total)>();
+        ProjectPackage.Save(project, copy, new PackageSaveOptions { CacheDir = _cache, IncludeMedia = true, Progress = (d, t) => seen.Add((d, t)) });
+        Assert.NotEmpty(seen);
+        Assert.Equal(ProjectPackage.MediaBytes(project, _cache), seen[^1].Total);
+        Assert.Equal(seen[^1].Total, seen[^1].Done);
+
+        var other = Path.Combine(_root, "usb", "Other.muninn");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => ProjectPackage.Save(project, other, new PackageSaveOptions { CacheDir = _cache, IncludeMedia = true, Cancellation = cts.Token }));
+        Assert.False(File.Exists(other));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "usb"), "*.tmp"));
+    }
+
+    // ---- the cache of unpacked assets (R1-25) ----
+
+    [Fact]
+    public void AssetsOfAPackageThatIsGoneAreRemovedAfterAMonth()
+    {
+        var voiceDir = Path.Combine(_cache, "voice");
+        Directory.CreateDirectory(voiceDir);
+        var voice = Path.Combine(voiceDir, "take-1.wav");
+        File.WriteAllBytes(voice, new byte[] { 1, 2, 3 });
+        var project = ProjectWithFiles();
+        var film = project.Films[0];
+        var clips = film.Tracks.Visual.ToList();
+        clips[0] = clips[0] with { Source = voice };
+        project = project with { Films = [film with { Tracks = film.Tracks with { Visual = clips } }] };
+
+        var old = Path.Combine(_dir, "Old.muninn");
+        ProjectPackage.Save(project, old, new PackageSaveOptions { CacheDir = _cache });
+        File.Delete(voice);
+        ProjectPackage.Open(old, _cache);
+        var packages = Path.Combine(_cache, ProjectPackage.CacheFolder);
+        var oldAssets = Assert.Single(Directory.GetDirectories(packages));
+        Assert.True(File.Exists(Path.Combine(oldAssets, ProjectPackage.PackageMarker)));
+
+        // renamed: opening it under its new name unpacks again; the old folder goes once it has been unused for a month
+        var renamed = Path.Combine(_dir, "New.muninn");
+        File.Move(old, renamed);
+        ProjectPackage.Open(renamed, _cache);
+        Assert.Equal(2, Directory.GetDirectories(packages).Length);
+        File.SetLastWriteTimeUtc(Path.Combine(oldAssets, ProjectPackage.PackageMarker), DateTime.UtcNow - ProjectPackage.OrphanAssetsAfter - TimeSpan.FromDays(1));
+        ProjectPackage.Open(renamed, _cache);
+        Assert.False(Directory.Exists(oldAssets));
+        Assert.Single(Directory.GetDirectories(packages));
+    }
 }

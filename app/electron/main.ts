@@ -15,7 +15,7 @@ import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
-import { desktopPaths, launcherState, removeLauncher, runningAppImage, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
+import { desktopPaths, launcherState, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
@@ -89,9 +89,9 @@ app.on('open-file', (event, file) => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
     // a project double-clicked while Muninn is open opens in this window
-    const file = projectFromArgs(argv, existsSync);
+    const file = projectFromArgs(argv, existsSync, workingDirectory);
     if (file) {
       pendingOpen.request(file);
     }
@@ -295,7 +295,8 @@ function launcherStatus(): DesktopIntegrationStatus {
   if (!appImage) {
     return { available: false, installed: false };
   }
-  return { available: true, installed: launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage) === 'current' };
+  const state = launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage);
+  return { available: true, installed: state === 'current', foreign: state === 'foreign' };
 }
 
 /**
@@ -428,8 +429,13 @@ function registerIpc(): void {
   ipcMain.handle('launcher:set', (_event, on: unknown): DesktopIntegrationStatus => {
     const appImage = runningAppImage(process.platform, process.env);
     if (appImage) {
+      // a muninn.desktop that Muninn did not write (made by hand, or by a package) is never replaced nor removed: Settings says so
+      const action = settingsAction(on === true, launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage));
+      if (action === 'nothing') {
+        return launcherStatus();
+      }
       writeConfig({ desktopIntegration: on === true ? 'yes' : 'no' });
-      if (on === true) {
+      if (action === 'write') {
         installLauncher(appImage);
       } else {
         try {

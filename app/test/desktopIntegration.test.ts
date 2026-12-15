@@ -1,6 +1,6 @@
 // The AppImage launcher (.desktop + icon under ~/.local/share): its content, where it goes and when Muninn writes it.
 import { describe, expect, it } from 'vitest';
-import { desktopEntry, desktopPaths, projectMimeXml, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
+import { desktopEntry, desktopPaths, projectMimeXml, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
 
 const APP = '/home/pedro/Applications/Muninn-1.1.0-x86_64.AppImage';
 
@@ -37,7 +37,10 @@ describe('desktopEntry', () => {
   it('opens the AppImage with the icon and window class of the app', () => {
     const e = desktopEntry(APP);
     expect(e.startsWith('[Desktop Entry]\n')).toBe(true);
-    expect(e).toContain(`Exec="${APP}" %U`);
+    // %F: local paths, never file:// URLs (R1-2)
+    expect(e).toContain(`Exec="${APP}" %F`);
+    expect(e).toContain('Keywords[es]=fotos;');
+    expect(e).toMatch(/\nKeywords=.*munnin;/);
     expect(e).toContain('Icon=muninn\n');
     expect(e).toContain('StartupWMClass=muninn\n');
     expect(e).toContain('Categories=AudioVideo;\n');
@@ -52,6 +55,22 @@ describe('desktopEntry', () => {
     // `$` is escaped inside the quotes (\$) and the backslash doubled for the string value (\\$).
     expect(execArg('/home/$x/M')).toBe('"/home/\\\\$x/M"');
     expect(execArg('/a"b')).toBe('"/a\\\\"b"');
+    // a lone % starts a field code: it is doubled
+    expect(execArg('/home/p/Muninn%20(1).AppImage')).toBe('"/home/p/Muninn%%20(1).AppImage"');
+    expect(desktopEntry('/home/p/Muninn%20(1).AppImage')).toContain('Exec="/home/p/Muninn%%20(1).AppImage" %F');
+  });
+
+  it('the switch of Settings never writes over nor removes a launcher Muninn did not write', () => {
+    expect(settingsAction(true, 'foreign')).toBe('nothing');
+    expect(settingsAction(false, 'foreign')).toBe('nothing');
+    expect(settingsAction(true, 'missing')).toBe('write');
+    expect(settingsAction(true, 'moved')).toBe('write');
+    expect(settingsAction(false, 'current')).toBe('remove');
+  });
+
+  it('refuses a path with a line break (it would add a line to the launcher)', () => {
+    expect(() => execArg('/home/p/a\nX-Evil=1/M.AppImage')).toThrow();
+    expect(launcherState('[Desktop Entry]\nX-Muninn-AppImage=/a\nb\n', '/a\nb')).toBe('moved');
   });
 
   it('records the AppImage it opens, even with odd characters', () => {
@@ -97,6 +116,7 @@ describe('writeLauncher and removeLauncher', () => {
     expect(fs.files[paths.iconFile]).toEqual(new Uint8Array([1, 2, 3]));
     expect(fs.files[paths.mimeFile]).toBe(projectMimeXml());
     expect(projectMimeXml()).toContain('<glob pattern="*.muninn"/>');
+    expect(projectMimeXml()).toContain('<sub-class-of type="application/zip"/>');
     expect(removeLauncher(fs, paths)).toBe(true);
     expect(Object.keys(fs.files)).toHaveLength(0);
   });

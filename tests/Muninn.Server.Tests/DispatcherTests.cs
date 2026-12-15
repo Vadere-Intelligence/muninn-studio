@@ -192,6 +192,35 @@ public sealed class DispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_of_a_muninn_takes_its_cover_design_and_the_media_size_is_known()
+    {
+        var photo = Path.Combine(_dir, "a.jpg");
+        File.WriteAllBytes(photo, new byte[1234]);
+        var clip = new Clip { Id = "c001", Kind = ClipKind.Photo, Source = photo, SourceWidth = 4000, SourceHeight = 3000, Duration = 4, Fit = FitMode.Cover };
+        var film = new Film { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = new List<Clip> { clip } } };
+        var project = JsonNode.Parse(JsonSerializer.Serialize(new Project { Name = "Prueba", Films = new List<Film> { film } }, RpcJson.Options));
+        var original = Path.Combine(_dir, "Viaje.muninn");
+        File.WriteAllText(ProjectPackage.CoverPathFor(original), "{\"title\":\"Verano\"}");
+        var copy = Path.Combine(_dir, "usb", "Viaje (copia).muninn");
+        var save = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "project.save",
+            ["params"] = new JsonObject { ["path"] = copy, ["project"] = project!.DeepClone(), ["copy"] = true, ["source"] = original },
+        };
+        await _rpc.HandleLineAsync(save.ToJsonString());
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(copy))
+        {
+            Assert.NotNull(zip.GetEntry(ProjectPackage.CoverEntry));
+        }
+
+        var size = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 2, ["method"] = "project.mediaSize", ["params"] = new JsonObject { ["project"] = project.DeepClone() } };
+        await _rpc.HandleLineAsync(size.ToJsonString());
+        Assert.Equal(1234, Sent()[1]["result"]!["bytes"]!.GetValue<long>());
+    }
+
+    [Fact]
     public async Task New_project_rejects_a_missing_folder_and_a_folder_without_media()
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.new","params":{"mediaFolder":"/no/such/folder","songs":["/a.mp3"]}}""");

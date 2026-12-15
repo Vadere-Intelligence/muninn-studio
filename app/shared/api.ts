@@ -6,8 +6,10 @@ export const RPC_METHODS = [
   'project.new',
   'project.open',
   'project.save',
+  'project.mediaSize',
   'project.retime',
   'preview.prepare',
+  'preview.detail',
   'preview.audio',
   'media.list',
   'media.thumbnail',
@@ -220,6 +222,8 @@ export interface DesktopIntegrationStatus {
   available: boolean;
   /** The launcher of this AppImage is in ~/.local/share/applications. */
   installed: boolean;
+  /** There is a `muninn.desktop` there that Muninn did not write: it is left alone, and the switch cannot be used. */
+  foreign?: boolean;
 }
 
 export interface AppInfo {
@@ -367,6 +371,8 @@ export interface MuninnApi {
     download(): Promise<LibraryDownloadResult>;
     cancel(): void;
     onProgress(listener: (progress: LibraryDownloadProgress) => void): () => void;
+    /** The download ended (done, failed or cancelled), also one started by a panel that has been closed since. */
+    onFinished(listener: (result: LibraryDownloadResult) => void): () => void;
   };
   /** Opens an https page in the default browser. */
   openExternal(url: string): void;

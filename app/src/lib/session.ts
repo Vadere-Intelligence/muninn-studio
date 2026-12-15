@@ -115,7 +115,7 @@ export interface Session {
    * Saves a copy of the film as a `.muninn` somewhere else, with its undo history and, if asked, its photos, videos and songs inside (to take it to
    * another computer). The editor goes on working on its own file.
    */
-  saveCopy: (target: string, includeMedia: boolean) => Promise<void>;
+  saveCopy: (target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void) => CallHandle<unknown>;
   /**
    * Takes a project that came from the server (e.g. after adding photos). `base` is the project the server worked on: edits made while
    * it was busy are kept (the server's changes are merged on top of them) instead of being overwritten.
@@ -298,7 +298,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         const now = Date.now();
         const sendHistory = historyDue(target, historySentAt.current, now, withHistory) && (withHistory || historyStale.current || historySentAt.current === null);
         const history = sendHistory ? historyRef.current : null;
-        await rpc('project.save', history ? { path: target, project, history: savedHistory(history) } : { path: target, project }).promise;
+        // `autosave`: the objects removed from videos (hundreds of MB) stay in the cache and go into the file when the film closes
+        const autosave = !withHistory;
+        await rpc('project.save', history ? { path: target, project, history: savedHistory(history), autosave } : { path: target, project, autosave }).promise;
         if (project === historyRef.current.present) {
           dirty.current = false;
         }
@@ -619,8 +621,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     return flushPresent(dirty, () => persist(historyRef.current.present, 0, true), saveFailed);
   }, [persist, saveFailed]);
 
-  const saveCopy = useCallback(async (target: string, includeMedia: boolean): Promise<void> => {
-    await rpc('project.save', { path: target, project: historyRef.current.present, history: savedHistory(historyRef.current), includeMedia, copy: true }).promise;
+  const saveCopy = useCallback((target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void): CallHandle<unknown> => {
+    // `source`: the copy takes the cover design of this film
+    return rpc(
+      'project.save',
+      { path: target, project: historyRef.current.present, history: savedHistory(historyRef.current), includeMedia, copy: true, source: pathRef.current },
+      onProgress ? (p) => onProgress(p.done, p.total) : undefined,
+    );
   }, []);
 
   useEffect(() => {

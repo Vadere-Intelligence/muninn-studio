@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insideOutline, isChosen, parseOutline, PEOPLE_GROW, personAt, personFromBox, togglePerson, type FoundPerson } from '../src/components/inspector/erasePeople';
+import { handPersonAt, insideOutline, isChosen, markedByHand, parseOutline, PEOPLE_GROW, personAt, personFromBox, togglePerson, type FoundPerson } from '../src/components/inspector/erasePeople';
 import { DEFAULT_GROW } from '../src/components/inspector/EraseEditor';
 
 const square = (x0: number, y0: number, x1: number, y1: number): string => `M${x0},${y0}L${x1},${y0}L${x1},${y1}L${x0},${y1}Z`;
@@ -72,5 +72,19 @@ describe('"Personas" in "Borrar objetos"', () => {
   it('gives whole people a wider margin than the usual one', () => {
     expect(PEOPLE_GROW).toBeGreaterThan(DEFAULT_GROW);
     expect(PEOPLE_GROW).toBeLessThanOrEqual(24);
+  });
+});
+
+describe('a person marked with a box by hand (R1-23)', () => {
+  const found: FoundPerson[] = [{ box: { x: 0, y: 0, w: 0.2, h: 0.5 }, points: [], outline: 'M 0,0 L 0.2,0 L 0.2,0.5 Z', coverage: 0.05 }];
+  const hand = personFromBox({ x: 0.5, y: 0.2, w: 0.3, h: 0.6 })!;
+
+  it('is told apart from the people found, and a click on its box finds it again', () => {
+    const chosen = togglePerson(togglePerson([], found[0]!), hand);
+    expect(markedByHand(chosen, found)).toEqual([hand]);
+    expect(handPersonAt(chosen, found, 0.6, 0.5)).toEqual(hand);
+    expect(handPersonAt(chosen, found, 0.1, 0.1)).toBeNull();
+    // the click takes them out of the selection
+    expect(togglePerson(chosen, handPersonAt(chosen, found, 0.6, 0.5)!)).toHaveLength(1);
   });
 });

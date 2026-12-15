@@ -8,9 +8,9 @@ import { zoomPercent } from '@/lib/zoomPan';
 const ZOOM_STEP = 1.25;
 
 /** «− 250 % + · Ajustar · 100 %»: the zoom buttons over a picture that zooms and pans (big photo editor, «Borrar objetos»). */
-export function ZoomBar({ zoom, className }: { zoom: Pick<ZoomPan, 'view' | 'fit' | 'oneToOne' | 'zoomBy'>; className?: string }): React.JSX.Element {
+export function ZoomBar({ zoom, className }: { zoom: Pick<ZoomPan, 'view' | 'fit' | 'oneToOne' | 'oneToOneAt' | 'zoomBy'>; className?: string }): React.JSX.Element {
   const { t } = useT();
-  const percent = zoomPercent(zoom.view.scale);
+  const percent = zoomPercent(zoom.view.scale, zoom.oneToOneAt);
   const btn = 'grid h-8 min-w-8 place-items-center rounded-md px-2 text-xs font-medium text-white hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
   return (
     <div className={cn('z-20 flex items-center gap-0.5 rounded-lg bg-black/65 p-1 text-white shadow-lg backdrop-blur-md', className)} data-testid="zoom-bar" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>

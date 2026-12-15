@@ -1,6 +1,6 @@
 import { Download, Loader2 } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '@shared/format';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -36,9 +36,23 @@ export function LibraryDownload(): React.JSX.Element {
       })
       .catch(() => undefined);
     const off = window.muninn.library.onProgress((p) => live && setProgress(p));
+    // a panel opened again during a download learns here how it ended (the one that started it also gets the reply of `download()`)
+    const offFinished = window.muninn.library.onFinished((r) => {
+      if (!live) {
+        return;
+      }
+      setBusy(false);
+      setProgress(null);
+      if (r.ok) {
+        refreshAudioTools();
+      } else {
+        setMessage(explainRef.current(r));
+      }
+    });
     return () => {
       live = false;
       off();
+      offFinished();
     };
   }, []);
 
@@ -57,6 +71,8 @@ export function LibraryDownload(): React.JSX.Element {
     }
     return t('audio.sounds.download.failed');
   };
+  const explainRef = useRef(explain);
+  explainRef.current = explain;
 
   const start = async (): Promise<void> => {
     setBusy(true);

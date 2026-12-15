@@ -51,6 +51,17 @@ export class PreviewFreeze {
     return this.frozenAt !== null;
   }
 
+  /**
+   * A new player is ready with `clips` scenes. An empty film never draws a frame, so the picture kept of the scene just removed would stay under
+   * «Tu película está vacía» until it expired: it goes now (R1-22). True when a kept frame is still shown.
+   */
+  planReady(clips: number): boolean {
+    if (clips === 0) {
+      this.reset();
+    }
+    return this.frozen;
+  }
+
   /** Nothing to keep any more (the graphics context was lost: what was drawn may be stale). */
   reset(): void {
     this.captured = false;

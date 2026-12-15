@@ -31,6 +31,12 @@ public sealed record PackageManifest
 
     public List<PackageFile> Files { get; init; } = new();
     public List<PackageResult> Results { get; init; } = new();
+
+    /// <summary>
+    /// Hash of the project text <c>history.json</c> was written with. The history goes to disk once a minute, so after a crash in between the
+    /// project can be newer than its history: its redo steps then lead to a branch the person had left, and are dropped on opening.
+    /// </summary>
+    public string? HistoryOf { get; init; }
 }
 
 /// <summary>How a package is written.</summary>
@@ -44,6 +50,21 @@ public sealed record PackageSaveOptions
 
     /// <summary>The app's cache: files of the project that live there (voice recordings, panoramas) and slow results are packed. Default: the platform's.</summary>
     public string? CacheDir { get; init; }
+
+    /// <summary>
+    /// Pack the slow results (objects removed from videos, hundreds of MB each). The automatic saves leave them out (they stay in the cache);
+    /// closing the film, «Guardar una copia» and the command line pack them.
+    /// </summary>
+    public bool IncludeResults { get; init; } = true;
+
+    /// <summary>The project file this one is a copy of: its cover design goes into the copy («Guardar una copia»).</summary>
+    public string? CopyOf { get; init; }
+
+    /// <summary>Told how many bytes of photos and videos have been copied, of how many (a copy with the media can be many GB).</summary>
+    public Action<long, long>? Progress { get; init; }
+
+    /// <summary>Stops a long save; the file being written is removed and the old one stays as it was.</summary>
+    public CancellationToken Cancellation { get; init; }
 }
 
 /// <summary>What <see cref="ProjectPackage.Open"/> read.</summary>
@@ -88,11 +109,20 @@ public static class ProjectPackage
 
     private const int FingerprintChunk = 64 * 1024;
 
-    /// <summary>How deep the folder of the package is searched for files that moved.</summary>
-    private const int SearchDepth = 4;
+    /// <summary>Most entries a package may have (a zip with millions of tiny entries is not a film).</summary>
+    internal const int MaxEntries = 100_000;
 
-    /// <summary>At most this many files are looked at while searching (a package saved in a huge folder must still open quickly).</summary>
-    private const int SearchBudget = 20000;
+    /// <summary>Largest text entry read (project, history, manifest, cover): a «zip bomb» never fills the memory.</summary>
+    internal const long MaxTextBytes = 256L * 1024 * 1024;
+
+    /// <summary>Disk space left free when unpacking photos and videos; what does not fit stays in the package and shows as missing.</summary>
+    private const long KeepFree = 512L * 1024 * 1024;
+
+    /// <summary>Unpacked assets of a package that is no longer where it was are removed after this long.</summary>
+    internal static readonly TimeSpan OrphanAssetsAfter = TimeSpan.FromDays(30);
+
+    /// <summary>File in each folder of unpacked assets that says which package it belongs to.</summary>
+    internal const string PackageMarker = ".package";
 
     private static readonly JsonSerializerOptions ManifestOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -160,6 +190,30 @@ public static class ProjectPackage
 
     // ---- saving ----
 
+    /// <summary>Bytes of the photos, videos and songs a copy with «Incluir las fotos y vídeos» packs (the files of the cache travel in every package).</summary>
+    public static long MediaBytes(Project project, string? cacheDir = null)
+    {
+        var cacheRoot = Path.GetFullPath(cacheDir ?? Platforms.PlatformPaths.CacheRoot()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        long total = 0;
+        foreach (var file in ProjectStore.Paths(project).Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                var info = new FileInfo(file);
+                if (info.Exists && !info.FullName.StartsWith(cacheRoot, StringComparison.Ordinal))
+                {
+                    total += info.Length;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // a path that cannot be read is not packed either
+            }
+        }
+
+        return total;
+    }
+
     /// <summary>Writes the project (and its history, assets, slow results and, if asked, media) to <paramref name="path"/> atomically.</summary>
     public static void Save(Project project, string path, PackageSaveOptions options)
     {
@@ -169,6 +223,7 @@ public static class ProjectPackage
         var cacheDir = Path.GetFullPath(options.CacheDir ?? Platforms.PlatformPaths.CacheRoot());
         var cacheRoot = cacheDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
+        var previous = ReadPreviousManifest(full);
         var history = options.HistoryJson ?? ReadEntryText(full, HistoryEntry);
         var paths = new List<string>(ProjectStore.Paths(project));
         if (history is not null)
@@ -186,29 +241,38 @@ public static class ProjectPackage
                 {
                     var files = new List<PackageFile>();
                     var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var file in paths.Distinct(StringComparer.Ordinal))
+                    var known = previous?.Files.GroupBy(f => f.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                    var infos = paths.Distinct(StringComparer.Ordinal).Where(File.Exists).Select(f => new FileInfo(f)).ToList();
+                    var mediaTotal = options.IncludeMedia ? infos.Where(i => !i.FullName.StartsWith(cacheRoot, StringComparison.Ordinal)).Sum(i => i.Length) : 0;
+                    long mediaDone = 0;
+                    foreach (var info in infos)
                     {
-                        if (!File.Exists(file))
-                        {
-                            continue;
-                        }
-
-                        var info = new FileInfo(file);
+                        options.Cancellation.ThrowIfCancellationRequested();
                         var inCache = info.FullName.StartsWith(cacheRoot, StringComparison.Ordinal);
                         string? entry = null;
                         if (inCache || options.IncludeMedia)
                         {
                             entry = UniqueEntry(inCache ? AssetsFolder : MediaFolderEntry, info.Name, used);
-                            AddFile(zip, entry, info.FullName);
+                            var start = mediaDone;
+                            AddFile(zip, entry, info.FullName, options.Cancellation, inCache || options.Progress is null ? null : copied => options.Progress(start + copied, mediaTotal));
+                            if (!inCache)
+                            {
+                                mediaDone += info.Length;
+                            }
                         }
 
+                        // the fingerprint of a file that did not change since the last save is not read again (a save comes after every edit)
+                        var fingerprint = known is not null && known.TryGetValue(info.FullName, out var before) && before.Size == info.Length && before.Modified == info.LastWriteTimeUtc
+                            ? before.Fingerprint
+                            : Fingerprint(info.FullName);
                         var relative = info.FullName.StartsWith(dirRoot, StringComparison.Ordinal) ? "./" + info.FullName[dirRoot.Length..].Replace(Path.DirectorySeparatorChar, '/') : null;
-                        files.Add(new PackageFile(info.FullName, relative, info.Length, info.LastWriteTimeUtc, Fingerprint(info.FullName), entry));
+                        files.Add(new PackageFile(info.FullName, relative, info.Length, info.LastWriteTimeUtc, fingerprint, entry));
                     }
 
                     var results = new List<PackageResult>();
-                    foreach (var clip in project.Films.SelectMany(f => f.Tracks.Visual))
+                    foreach (var clip in project.Films.SelectMany(f => f.Tracks.Visual).Where(_ => options.IncludeResults))
                     {
+                        options.Cancellation.ThrowIfCancellationRequested();
                         var ops = VideoEraseResult.Active(clip);
                         if (ops.Count == 0 || !File.Exists(clip.Source))
                         {
@@ -219,26 +283,32 @@ public static class ProjectPackage
                         if (File.Exists(result))
                         {
                             var entry = UniqueEntry(ResultsFolder + VideoEraseKind + "/", Path.GetFileName(result), used);
-                            AddFile(zip, entry, result);
+                            AddFile(zip, entry, result, options.Cancellation, null);
                             results.Add(new PackageResult(VideoEraseKind, clip.Id, entry));
                         }
                     }
 
-                    AddText(zip, ProjectEntry, ProjectStore.Serialize(project, dir));
+                    var projectText = ProjectStore.Serialize(project, dir);
+                    AddText(zip, ProjectEntry, projectText);
                     if (history is not null)
                     {
                         AddText(zip, HistoryEntry, history);
                     }
 
-                    var cover = CoverPathFor(full);
-                    var coverText = File.Exists(cover) ? File.ReadAllText(cover) : ReadEntryText(full, CoverEntry);
+                    // the history is written for this project, or kept from the last save (then it belongs to the project that save had)
+                    var historyOf = history is null ? null : options.HistoryJson is not null ? ShortHash(projectText) : previous?.HistoryOf;
+
+                    // a copy takes the cover design of the film it copies; a save keeps the one next to it (or the one it already had)
+                    var source = options.CopyOf is { } copyOf ? Path.GetFullPath(copyOf) : full;
+                    var cover = CoverPathFor(source);
+                    var coverText = File.Exists(cover) ? File.ReadAllText(cover) : ReadEntryText(source, CoverEntry);
                     if (coverText is not null)
                     {
                         AddText(zip, CoverEntry, coverText);
                     }
 
                     // The manifest goes last: a package cut short before it is plainly damaged and opens from a backup.
-                    var manifest = new PackageManifest { SavedAt = DateTimeOffset.Now, IncludesMedia = options.IncludeMedia, Files = files, Results = results };
+                    var manifest = new PackageManifest { SavedAt = DateTimeOffset.Now, IncludesMedia = options.IncludeMedia, Files = files, Results = results, HistoryOf = historyOf };
                     AddText(zip, ManifestEntry, JsonSerializer.Serialize(manifest, ManifestOptions));
                 }
 
@@ -247,8 +317,9 @@ public static class ProjectPackage
 
             if (!options.IncludeMedia)
             {
-                // a copy with the photos and videos is as big as they are: ten backups of it would fill the disk
-                ProjectStore.KeepBackup(full);
+                // a copy with the photos and videos is as big as they are: ten backups of it would fill the disk. The backups of a package leave
+                // out the slow results (hundreds of MB each, and still in the cache): only the project, its history and its small assets.
+                ProjectStore.KeepBackup(full, CopyWithoutResults);
             }
 
             File.Move(temp, full, overwrite: true);
@@ -316,6 +387,11 @@ public static class ProjectPackage
         var text = EntryText(zip, ProjectEntry) ?? throw new InvalidDataException("The package has no project.");
         var project = ProjectStore.FromText(text, dir);
         var history = EntryText(zip, HistoryEntry);
+        if (history is not null && manifest.HistoryOf is { } historyOf && historyOf != ShortHash(text))
+        {
+            // the film was saved after its history (a crash before the minute was up): its redo steps are gone
+            history = WithoutFuture(history);
+        }
 
         var assets = Path.Combine(cacheDir, CacheFolder, ShortHash(packagePath));
         var mediaFolder = Path.Combine(dir, MediaFolderName(packagePath));
@@ -324,6 +400,8 @@ public static class ProjectPackage
         var moves = new List<(string From, string To)>();
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         var usedMediaFolder = false;
+        var search = new FolderIndex(dir);
+        var unpackedAssets = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var file in manifest.Files)
         {
@@ -331,14 +409,18 @@ public static class ProjectPackage
             if (file.Entry is { } entry && entry.StartsWith(AssetsFolder, StringComparison.Ordinal))
             {
                 // the cache copy, if it is still there and the same, is used as it is
-                found = File.Exists(file.Path) && Matches(file.Path, file) ? file.Path : Unpack(zip, entry, Path.Combine(assets, entry[AssetsFolder.Length..]), file);
+                var target = Inside(assets, SafeEntryName(entry, AssetsFolder));
+                found = File.Exists(file.Path) && Matches(file.Path, file) ? file.Path : Unpack(zip, entry, target, file);
+                unpackedAssets.Add(target);
             }
             else
             {
-                found = Locate(file, dir, moves);
-                if (found is null && file.Entry is { } media)
+                // checked before anything is looked for: a package that names a place outside its folder is refused whole
+                var target = file.Entry is { } media ? Inside(mediaFolder, SafeEntryName(media, MediaFolderEntry)) : null;
+                found = Locate(file, dir, moves, search);
+                if (found is null && target is not null)
                 {
-                    found = Unpack(zip, media, Path.Combine(mediaFolder, media[MediaFolderEntry.Length..]), file);
+                    found = Unpack(zip, file.Entry!, target, file);
                     usedMediaFolder |= found is not null;
                     if (found is not null)
                     {
@@ -370,6 +452,7 @@ public static class ProjectPackage
 
         RestoreResults(zip, manifest, project, cacheDir);
         RestoreCover(zip, packagePath);
+        TidyAssets(cacheDir, assets, packagePath, unpackedAssets);
         return new LoadedPackage(project, history, recoveredFrom, relocated, unpacked, usedMediaFolder ? mediaFolder : null);
     }
 
@@ -377,7 +460,7 @@ public static class ProjectPackage
     /// Where a file the package refers to is now: where it was, next to the package (its relative path), beside another file that moved the same way, or
     /// anywhere in the package's folder with the same name (or size) and fingerprint. Null when it is nowhere to be found.
     /// </summary>
-    internal static string? Locate(PackageFile file, string packageDir, List<(string From, string To)> moves)
+    internal static string? Locate(PackageFile file, string packageDir, List<(string From, string To)> moves, FolderIndex? index = null)
     {
         if (File.Exists(file.Path))
         {
@@ -407,68 +490,13 @@ public static class ProjectPackage
             }
         }
 
-        var found = Search(packageDir, file);
+        var found = (index ?? new FolderIndex(packageDir)).Find(file);
         if (found is not null)
         {
             moves.Add((oldDir, Path.GetDirectoryName(found)!));
         }
 
         return found;
-    }
-
-    private static string? Search(string root, PackageFile file)
-    {
-        var name = Path.GetFileName(file.Path);
-        var budget = SearchBudget;
-        string? bySize = null;
-        var queue = new Queue<(string Dir, int Depth)>();
-        queue.Enqueue((root, 0));
-        while (queue.Count > 0 && budget > 0)
-        {
-            var (current, depth) = queue.Dequeue();
-            IEnumerable<string> entries;
-            try
-            {
-                entries = Directory.EnumerateFileSystemEntries(current).ToList();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                if (--budget <= 0)
-                {
-                    break;
-                }
-
-                if (Directory.Exists(entry))
-                {
-                    var folder = Path.GetFileName(entry);
-                    if (depth < SearchDepth && !folder.StartsWith('.'))
-                    {
-                        queue.Enqueue((entry, depth + 1));
-                    }
-
-                    continue;
-                }
-
-                var sameName = string.Equals(Path.GetFileName(entry), name, StringComparison.OrdinalIgnoreCase);
-                if ((sameName || bySize is null) && Matches(entry, file))
-                {
-                    if (sameName)
-                    {
-                        return entry;
-                    }
-
-                    // a renamed copy: kept in case no file with the old name turns up
-                    bySize = entry;
-                }
-            }
-        }
-
-        return bySize;
     }
 
     /// <summary>Whether a file is the one the package remembers: same size and fingerprint.</summary>
@@ -514,14 +542,23 @@ public static class ProjectPackage
 
     private static ZipArchive OpenZip(string path)
     {
+        ZipArchive zip;
         try
         {
-            return ZipFile.OpenRead(path);
+            zip = ZipFile.OpenRead(path);
         }
         catch (InvalidDataException ex)
         {
             throw new InvalidDataException("The file is not a Muninn project (damaged package).", ex);
         }
+
+        if (zip.Entries.Count > MaxEntries)
+        {
+            zip.Dispose();
+            throw new InvalidDataException("The file is not a Muninn project (too many entries).");
+        }
+
+        return zip;
     }
 
     private static PackageManifest CheckManifest(ZipArchive zip)
@@ -531,6 +568,16 @@ public static class ProjectPackage
         if (manifest.Format != FormatName)
         {
             throw new InvalidDataException("The file is not a Muninn project.");
+        }
+
+        if (manifest.Files.Count > MaxEntries || manifest.Results.Count > MaxEntries)
+        {
+            throw new InvalidDataException("The file is not a Muninn project (too many files).");
+        }
+
+        foreach (var result in manifest.Results)
+        {
+            SafeEntryName(result.Entry, ResultsFolder + VideoEraseKind + "/");
         }
 
         if (manifest.Version > CurrentVersion)
@@ -551,8 +598,28 @@ public static class ProjectPackage
             return null;
         }
 
-        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+        if (entry.Length > MaxTextBytes)
+        {
+            throw new InvalidDataException($"The entry {name} of the package is too big.");
+        }
+
+        // the size in the zip is what it says it is; the reader stops at it whatever the data inflates to
+        using var bounded = new BoundedStream(entry.Open(), entry.Length);
+        using var reader = new StreamReader(bounded, Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+
+    /// <summary>The manifest of the package that is about to be replaced (to reuse the fingerprints of files that did not change), or null.</summary>
+    private static PackageManifest? ReadPreviousManifest(string packagePath)
+    {
+        try
+        {
+            return ReadEntryText(packagePath, ManifestEntry) is { } text ? JsonSerializer.Deserialize<PackageManifest>(text, ManifestOptions) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The text of one entry of an existing package, or null when there is no package, no such entry or it cannot be read.</summary>
@@ -574,6 +641,39 @@ public static class ProjectPackage
         }
     }
 
+    /// <summary>
+    /// The name of a file inside one folder of the package (<c>assets/voz.wav</c> gives <c>voz.wav</c>). The names come from the package itself, which may
+    /// have been made by anyone: only one plain name right inside the folder is accepted, never <c>..</c>, a separator, a drive or an absolute path.
+    /// </summary>
+    internal static string SafeEntryName(string entry, string folder)
+    {
+        if (!entry.StartsWith(folder, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"The package names a file outside {folder}: {entry}");
+        }
+
+        var name = entry[folder.Length..];
+        if (name.Length is 0 or > 255 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
+        {
+            throw new InvalidDataException($"The package has an entry with a name that is not allowed: {entry}");
+        }
+
+        return name;
+    }
+
+    /// <summary>Path of <paramref name="name"/> inside <paramref name="folder"/>; throws if it would land anywhere else.</summary>
+    internal static string Inside(string folder, string name)
+    {
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, name));
+        if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || full.Length == root.Length)
+        {
+            throw new InvalidDataException($"The package names a file outside its folder: {name}");
+        }
+
+        return full;
+    }
+
     private static void AddText(ZipArchive zip, string name, string text)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
@@ -581,14 +681,39 @@ public static class ProjectPackage
         writer.Write(text);
     }
 
-    private static void AddFile(ZipArchive zip, string name, string file)
+    private static void AddFile(ZipArchive zip, string name, string file, CancellationToken cancellation, Action<long>? progress)
     {
         // photos, videos and sound are compressed already: stored as they are, saving is a plain copy
         var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
         entry.LastWriteTime = File.GetLastWriteTime(file);
         using var target = entry.Open();
         using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        source.CopyTo(target);
+        var buffer = new byte[1024 * 1024];
+        long copied = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            target.Write(buffer, 0, read);
+            copied += read;
+            progress?.Invoke(copied);
+        }
+    }
+
+    /// <summary>A backup of a package: the same zip without the slow results (they are big and stay in the cache).</summary>
+    private static void CopyWithoutResults(string from, string to)
+    {
+        using var source = ZipFile.OpenRead(from);
+        using var stream = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var target = new ZipArchive(stream, ZipArchiveMode.Create);
+        foreach (var entry in source.Entries.Where(e => !e.FullName.StartsWith(ResultsFolder, StringComparison.Ordinal) && !e.FullName.StartsWith(MediaFolderEntry, StringComparison.Ordinal)))
+        {
+            var copy = target.CreateEntry(entry.FullName, entry.FullName.StartsWith(AssetsFolder, StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+            copy.LastWriteTime = entry.LastWriteTime;
+            using var input = entry.Open();
+            using var output = copy.Open();
+            input.CopyTo(output);
+        }
     }
 
     private static string UniqueEntry(string folder, string name, HashSet<string> used)
@@ -603,11 +728,14 @@ public static class ProjectPackage
         return entry;
     }
 
-    /// <summary>Copies an entry to <paramref name="target"/> (unless the same file is there already); null when the entry is missing or does not fit.</summary>
+    /// <summary>
+    /// Copies an entry to <paramref name="target"/> (unless the same file is there already); null when the entry is missing, is not the size the manifest
+    /// says, or does not fit on the disk. <paramref name="target"/> must come from <see cref="Inside"/>.
+    /// </summary>
     private static string? Unpack(ZipArchive zip, string entryName, string target, PackageFile? file)
     {
         var entry = zip.GetEntry(entryName);
-        if (entry is null)
+        if (entry is null || (file is not null && entry.Length != file.Size))
         {
             return null;
         }
@@ -619,14 +747,31 @@ public static class ProjectPackage
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        var temp = full + ".part";
-        using (var source = entry.Open())
-        using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        if (FreeSpace(Path.GetDirectoryName(full)!) is { } free && free - entry.Length < KeepFree)
         {
-            source.CopyTo(output);
+            // what does not fit stays in the package: the file shows as missing, and the film opens
+            return null;
         }
 
-        File.Move(temp, full, overwrite: true);
+        var temp = full + ".part";
+        try
+        {
+            using (var source = new BoundedStream(entry.Open(), entry.Length))
+            using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                source.CopyTo(output);
+            }
+
+            File.Move(temp, full, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
+
         if (file is not null)
         {
             // the date travels too: caches keyed on it (removed objects, analysis) still fit
@@ -658,7 +803,7 @@ public static class ProjectPackage
             {
                 try
                 {
-                    Unpack(zip, result.Entry, target, null);
+                    Unpack(zip, result.Entry, Inside(Path.GetDirectoryName(target)!, Path.GetFileName(target)), null);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -684,6 +829,92 @@ public static class ProjectPackage
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // a read-only folder: the film opens without its cover design
+        }
+    }
+
+    /// <summary>
+    /// Keeps the cache of unpacked assets tidy: files of this package's folder the project no longer cites are removed, and so are the folders of packages
+    /// that are no longer where they were (moved, renamed or deleted) and have not been opened for a month. They come back from the package if it opens again.
+    /// </summary>
+    private static void TidyAssets(string cacheDir, string assets, string packagePath, HashSet<string> cited)
+    {
+        try
+        {
+            if (Directory.Exists(assets))
+            {
+                foreach (var file in Directory.EnumerateFiles(assets))
+                {
+                    if (!cited.Contains(Path.GetFullPath(file)) && Path.GetFileName(file) != PackageMarker)
+                    {
+                        File.Delete(file);
+                    }
+                }
+
+                if (cited.Count > 0 || Directory.EnumerateFileSystemEntries(assets).Any())
+                {
+                    File.WriteAllText(Path.Combine(assets, PackageMarker), packagePath, new UTF8Encoding(false));
+                }
+                else
+                {
+                    Directory.Delete(assets);
+                }
+            }
+
+            var all = Path.Combine(cacheDir, CacheFolder);
+            if (!Directory.Exists(all))
+            {
+                return;
+            }
+
+            foreach (var folder in Directory.EnumerateDirectories(all))
+            {
+                var marker = Path.Combine(folder, PackageMarker);
+                if (SamePath(folder, assets) || !File.Exists(marker) || DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) < OrphanAssetsAfter)
+                {
+                    continue;
+                }
+
+                var owner = File.ReadAllText(marker).Trim();
+                if (owner.Length > 0 && !File.Exists(owner))
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // tidying never stops a film from opening
+        }
+    }
+
+    /// <summary>The history with its redo steps dropped.</summary>
+    private static string WithoutFuture(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is JsonObject node && node.ContainsKey("future"))
+            {
+                node["future"] = new JsonArray();
+                return node.ToJsonString();
+            }
+        }
+        catch (JsonException)
+        {
+            // a history that cannot be read is dealt with by the app
+        }
+
+        return json;
+    }
+
+    private static long? FreeSpace(string folder)
+    {
+        try
+        {
+            return new DriveInfo(folder).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -732,5 +963,154 @@ public static class ProjectPackage
     private static string ShortHash(string text)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..16];
+    }
+}
+
+/// <summary>
+/// The files of a package's folder, walked once per opening and grouped by size: every file that moved is then found with a lookup, not a new walk
+/// (300 missing photos in a big home folder would otherwise be millions of disk reads).
+/// </summary>
+internal sealed class FolderIndex
+{
+    /// <summary>How deep the folder of the package is searched for files that moved.</summary>
+    private const int Depth = 4;
+
+    /// <summary>At most this many files are looked at (a package saved in a huge folder must still open quickly).</summary>
+    private const int Budget = 20000;
+    private readonly string _root;
+    private Dictionary<long, List<string>>? _bySize;
+
+    public FolderIndex(string root)
+    {
+        _root = root;
+    }
+
+    /// <summary>A file with the same size and fingerprint, one with the same name first; null when there is none.</summary>
+    public string? Find(PackageFile file)
+    {
+        _bySize ??= Walk();
+        if (!_bySize.TryGetValue(file.Size, out var candidates))
+        {
+            return null;
+        }
+
+        var name = Path.GetFileName(file.Path);
+        foreach (var candidate in candidates.OrderByDescending(c => string.Equals(Path.GetFileName(c), name, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (ProjectPackage.Matches(candidate, file))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private Dictionary<long, List<string>> Walk()
+    {
+        var bySize = new Dictionary<long, List<string>>();
+        var budget = Budget;
+        var queue = new Queue<(DirectoryInfo Dir, int Depth)>();
+        queue.Enqueue((new DirectoryInfo(_root), 0));
+        while (queue.Count > 0 && budget > 0)
+        {
+            var (current, depth) = queue.Dequeue();
+            List<FileSystemInfo> entries;
+            try
+            {
+                entries = current.EnumerateFileSystemInfos().ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (--budget <= 0)
+                {
+                    break;
+                }
+
+                if (entry is DirectoryInfo folder)
+                {
+                    if (depth < Depth && !folder.Name.StartsWith('.') && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        queue.Enqueue((folder, depth + 1));
+                    }
+                }
+                else if (entry is FileInfo info)
+                {
+                    if (!bySize.TryGetValue(info.Length, out var list))
+                    {
+                        bySize[info.Length] = list = new List<string>();
+                    }
+
+                    list.Add(info.FullName);
+                }
+            }
+        }
+
+        return bySize;
+    }
+}
+
+/// <summary>Reads at most <c>limit</c> bytes and fails if the stream has more: an entry never inflates past the size its zip header gives.</summary>
+internal sealed class BoundedStream : Stream
+{
+    private readonly Stream _inner;
+    private readonly long _limit;
+    private long _read;
+
+    public BoundedStream(Stream inner, long limit)
+    {
+        _inner = inner;
+        _limit = limit;
+    }
+
+    public override bool CanRead => true;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => false;
+
+    public override long Length => _limit;
+
+    public override long Position
+    {
+        get => _read;
+        set => throw new NotSupportedException();
+    }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var n = _inner.Read(buffer, offset, count);
+        _read += n;
+        if (_read > _limit)
+        {
+            throw new InvalidDataException("An entry of the package is bigger than its header says.");
+        }
+
+        return n;
+    }
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _inner.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

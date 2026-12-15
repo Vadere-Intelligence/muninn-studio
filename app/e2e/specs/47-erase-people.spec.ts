@@ -5,7 +5,7 @@ import { journey } from '../lib/app';
  * "Borrar objetos" → "Personas": the people of the photo get an outline, a click picks one whole person (or a box drawn by hand, when the detector
  * missed them), and the fill removes them. Skips without the models (LaMa and SAM 2; Florence-2 for the outlines).
  */
-const j = journey({ name: '44-erase-people' }, async (m) => {
+const j = journey({ name: '47-erase-people' }, async (m) => {
   await m.createProject(m.media.bw, [m.media.songs[1]]);
 });
 
@@ -35,15 +35,28 @@ test.describe('erase people', () => {
     const first = page.getByTestId('erase-person-0');
     const none = page.getByTestId('erase-people-none').or(page.getByTestId('erase-people-error'));
     await expect(first.or(none).or(page.getByText('hace falta otro modelo'))).toBeVisible({ timeout: 180000 });
+    // E2E_EXPECT_PEOPLE=1 (a library whose photo has people, with the models installed): finding nobody is a failure, not a reason to draw a box (R1-12)
+    if (process.env.E2E_EXPECT_PEOPLE === '1') {
+      await expect(first, 'the detector must find the people of the photo').toBeVisible();
+    }
+    // a box drawn by hand is drawn on the photo and a click on it takes it out again (R1-23)
+    const drawBox = async (): Promise<void> => {
+      await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width * 0.55, b.y + b.height * 0.9, { steps: 8 });
+      await page.mouse.up();
+    };
     if (await first.isVisible()) {
       const p = (await first.boundingBox())!;
       await page.mouse.click(p.x + p.width / 2, p.y + p.height * 0.35);
       await expect(first).toHaveAttribute('data-chosen', 'true');
     } else {
-      await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.2);
-      await page.mouse.down();
-      await page.mouse.move(b.x + b.width * 0.55, b.y + b.height * 0.9, { steps: 8 });
-      await page.mouse.up();
+      await drawBox();
+      const hand = page.getByTestId('erase-person-hand');
+      await expect(hand).toBeVisible();
+      await page.mouse.click(b.x + b.width * 0.45, b.y + b.height * 0.5);
+      await expect(hand).toHaveCount(0);
+      await drawBox();
     }
     await expect(page.getByTestId('erase-overlay')).toBeVisible({ timeout: 120000 });
     await expect(page.getByTestId('erase-people-note').or(page.getByTestId('erase-warning'))).toBeVisible();

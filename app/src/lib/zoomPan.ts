@@ -77,9 +77,13 @@ export function maxScaleFor(natural: number, fittedWidth: number, dpr = 1): numb
   return Math.max(MAX_SCALE, oneToOneScale(natural, fittedWidth, dpr) * 4);
 }
 
-/** «250 %»-style number of the zoom relative to «Ajustar» (what the toolbar shows). */
-export function zoomPercent(scale: number): number {
-  return Math.round(scale * 100);
+/**
+ * «250 %»-style number the toolbar shows: pixels of the picture per pixel of the screen, so «100 %» in the toolbar and the «100 %» button mean the
+ * same (one pixel of the photo on one pixel of the screen) and «Ajustar» shows how much the photo is reduced to fit (R1-3). `oneToOne` is the
+ * zoom (relative to «Ajustar») at which that happens; 1 when unknown.
+ */
+export function zoomPercent(scale: number, oneToOne = 1): number {
+  return Math.round((scale / (oneToOne > 0 ? oneToOne : 1)) * 100);
 }
 
 /** The CSS transform of the picture's box for a view. */

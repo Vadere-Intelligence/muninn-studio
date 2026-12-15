@@ -1,3 +1,4 @@
+import { ExtrasLink } from './ExtrasLink';
 import { Captions, Download, Loader2, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
@@ -132,7 +133,11 @@ export function SubtitlesTab({ session, transport, time }: { session: Session; t
           <Button variant="primary" className="w-full" disabled={busy || (tools !== null && !tools.subtitles.available)} onClick={() => void generate()}>
             {busy ? <Loader2 className="animate-spin" /> : <Captions />} {busy ? t('audio.subtitles.listening') : t('audio.subtitles.create')}
           </Button>
-          {tools && !tools.subtitles.available ? <p className="text-xs text-muted-foreground">{t('audio.subtitles.whisperMissing')}</p> : null}
+          {tools && !tools.subtitles.available ? (
+            <p className="text-xs text-muted-foreground">
+              {t('audio.subtitles.whisperMissing')} <ExtrasLink />
+            </p>
+          ) : null}
         </div>
         <Button variant="outline" className="w-full" onClick={() => session.edit((p) => addCue(p, transport.time()), { kind: 'none' })}>
           <Plus /> {t('audio.subtitles.writeByHand')}

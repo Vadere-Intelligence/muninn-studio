@@ -22,7 +22,9 @@ public sealed record UpdateParams(Project Project, Dictionary<string, double?>? 
 
 public sealed record ProjectOnlyParams(Project Project);
 
-public sealed record AddMediaParams(Project Project, List<string> Sources, bool UseAi = true);
+/// <param name="SkipUnusable">A whole folder (from the editor, as «Empezar desde cero» does): unreadable files and the short videos of Live Photos are left
+/// out and listed, and the progress is sent; without it the first file that cannot be used fails the call (files picked one by one).</param>
+public sealed record AddMediaParams(Project Project, List<string> Sources, bool UseAi = true, bool SkipUnusable = false);
 
 /// <summary>Editing and media-inspection methods of the app server (songs, waveform, transitions, project.update, excluded photos).</summary>
 public sealed partial class AppMethods
@@ -432,9 +434,29 @@ public sealed partial class AppMethods
     private async Task<object?> AddMedia(RpcContext ctx)
     {
         var p = ctx.Get<AddMediaParams>();
-        var (project, _) = await InsertMediaAsync(p.Project, p.Sources, p.UseAi, skipUnusable: false, null, ctx.Cancellation).ConfigureAwait(false);
+        var before = FirstFilm(p.Project).Tracks.Visual.Count;
+        var (project, skipped) = await InsertMediaAsync(
+            p.Project,
+            p.Sources,
+            p.UseAi,
+            p.SkipUnusable,
+            p.SkipUnusable ? (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }) : null,
+            ctx.Cancellation).ConfigureAwait(false);
+        foreach (var s in skipped)
+        {
+            ServerLog.Write($"project.addMedia skipped [{s.Reason}] {s.File}", s.Detail);
+        }
+
+        var leftOut = skipped.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
+        if (leftOut.Count > 0)
+        {
+            project = project with { Films = project.Films.Select((f, i) => i == 0 ? f with { Excluded = f.Excluded.Concat(leftOut).ToList() } : f).ToList() };
+        }
+
         project = await NormalizeAndRetime(project, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
-        return Reply(project);
+        // how many scenes really went in (files already in the film, unreadable ones and Live Photo videos are not)
+        var added = FirstFilm(project).Tracks.Visual.Count - before;
+        return new { project, plan = Muninn.Core.Pipeline.PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), added, skipped = SkippedReply(skipped) };
     }
 
     /// <summary>

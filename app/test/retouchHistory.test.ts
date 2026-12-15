@@ -130,6 +130,33 @@ describe('retouch stack', () => {
   });
 });
 
+describe('after a round trip through the server (R1-5)', () => {
+  // the look as the app builds it (nulls, its own key order) and as the server sends it back (no nulls, the order of the C# record)
+  const appErase = { erase: [{ id: 'e1', mask: { kind: 'brush', grow: null, points: [[0.1, 0.2]], radius: 0.05 }, quality: 'standard', seed: null }] };
+  const serverErase = { erase: [{ quality: 'standard', id: 'e1', mask: { radius: 0.05, kind: 'brush', points: [[0.1, 0.2]] } }] };
+  const appMask = { masks: [{ id: 'm1', kind: 'radial', cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2, feather: 0.3, exposure: 0.4, invert: false, grow: null }] };
+  const serverMask = { masks: [{ kind: 'radial', id: 'm1', invert: false, cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2, exposure: 0.4, feather: 0.3 }] };
+  const appSpots = { spots: [{ x: 0.1, y: 0.1, r: 0.01, source: null }] };
+  const serverSpots = { spots: [{ r: 0.01, y: 0.1, x: 0.1 }] };
+  const appFrame = { frame: { kind: 'polaroid', caption: null, color: '#fff' } };
+  const serverFrame = { frame: { color: '#fff', kind: 'polaroid' } };
+
+  it.each([
+    ['erase', appErase, serverErase],
+    ['masks', appMask, serverMask],
+    ['spots', appSpots, serverSpots],
+    ['frame', appFrame, serverFrame],
+  ])('a filter after reopening is «Filtro», not «Varios retoques», with %s already there', (_label, app, server) => {
+    const h = recordLook(empty, app as never, T0);
+    const next = recordLook(h, { ...(server as object), preset: 'sepia' } as never, T0 + 60_000);
+    expect(next.steps).toHaveLength(2);
+    expect(next.steps[1]!.kind).toBe('filter');
+    expect(next.steps[1]!.params).toEqual({ preset: 'sepia' });
+    // and the same look in the other shape is no step at all
+    expect(recordLook(h, server as never, T0 + 60_000)).toBe(h);
+  });
+});
+
 describe('projects made before the history', () => {
   it('a photo with a look and no stack starts from one step «Retoques anteriores»', () => {
     const h = historyOf({ contrast: 0.2, preset: 'warm' }, undefined);

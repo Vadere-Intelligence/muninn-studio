@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { journey } from '../lib/app';
 
 /** «Historial de retoques» (punto 7): every retouch of a photo is a step; a step can be undone, gone back to, taken out and compared; the preview never goes black. */
-const j = journey({ name: '44-retouch-history' }, (m) => m.openBaseProject().then(() => undefined));
+const j = journey({ name: '49-retouch-history' }, (m) => m.openBaseProject().then(() => undefined));
 
 const retouches = (m: ReturnType<typeof j.m>, i: number): { steps: { kind: string }[]; position: number } | null =>
   (m.visualTrack()[i] as { retouches?: { steps: { kind: string }[]; position: number } | null }).retouches ?? null;
@@ -41,8 +41,12 @@ test.describe('retouch history', () => {
     await m.settle();
     await steps.last().getByTestId('retouch-compare').click();
     await expect(page.getByTestId('retouch-compare-panel')).toBeVisible();
+    // the step compares with the handle over the picture, the same one as «Antes / después» (R1-6), and that button is not on meanwhile
+    await expect(page.getByTestId('split-handle')).toBeVisible();
+    await expect(page.getByTestId('look-split')).toHaveAttribute('aria-pressed', 'false');
     await m.shot('step-compare', info);
     await page.getByTestId('retouch-compare-panel').getByRole('button').first().click();
+    await expect(page.getByTestId('split-handle')).toHaveCount(0);
 
     const count = await steps.count();
     await steps.first().getByTestId('retouch-remove').click();

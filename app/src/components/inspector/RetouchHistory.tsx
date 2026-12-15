@@ -1,16 +1,16 @@
 import { Columns2, Redo2, Undo2, X } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import type { LiveLook } from '@/components/inspector/LookSection';
 import { Section } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
 import { isCompanionId, sceneClips } from '@/lib/pair';
 import { beforeAfter, historyOf, jumpTo, redoStep, removeStep, setRetouches, stepLabel, SERVER_KINDS, undoStep, type RetouchHistory as History } from '@/lib/retouchHistory';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { getSplit, setCompareStep, stopCompareStep, useCompareStep, useSplitView } from '@/lib/splitView';
 import { getLocale, useT } from '@/lib/i18n';
 import type { Look } from 'muninn-renderer';
 
@@ -37,10 +37,14 @@ export function RetouchHistory({ session, sceneId, live, className }: RetouchHis
   const { t } = useT();
   const film = session.project.films[0];
   const clip = film ? sceneClips(film).find((c) => c.id === sceneId) : undefined;
-  const [compare, setCompare] = useState<{ id: string; split: number } | null>(null);
   const look = clip?.look;
   const retouches = clip?.retouches;
   const history: History | null = useMemo(() => (clip ? historyOf(look, retouches) : null), [clip ? 1 : 0, look, retouches]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The comparison of a step uses the one divider of the editor (the handle over the picture moves it): there is one comparison at a time,
+  // and «Antes / después» of the look editor ends this one (R1-6).
+  const [split] = useSplitView();
+  const stepId = useCompareStep();
+  const compare = stepId !== null && split !== null && history?.steps.some((s) => s.id === stepId) ? { id: stepId, split } : null;
   const pair = isCompanionId(sceneId) || !!clip?.pair;
   const compareId = compare?.id ?? null;
   const pairs = useMemo(() => (compareId && history ? beforeAfter(history, compareId) : null), [compareId, history]);
@@ -58,24 +62,25 @@ export function RetouchHistory({ session, sceneId, live, className }: RetouchHis
       view({ split: compare.split, step: { clip: sceneId, before: pairs.before, after: pairs.after } });
       showing.current = true;
     } else if (showing.current) {
-      view({});
+      view({ step: null, split: getSplit() });
       showing.current = false;
     }
-  }, [compare, sceneId, pairs]);
+  }, [compare?.id, compare?.split, sceneId, pairs]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(
     () => () => {
       if (showing.current) {
-        liveRef.current?.view?.({});
+        liveRef.current?.view?.({ step: null });
+        stopCompareStep();
       }
     },
     [],
   );
-  // A step that is gone (removed, or undone by the editor's own undo) closes its comparison.
+  // A step that is gone (removed, or undone by the editor's own undo), or of another photo, closes its comparison.
   useEffect(() => {
-    if (compare && history && !history.steps.some((s) => s.id === compare.id)) {
-      setCompare(null);
+    if (stepId !== null && history && !history.steps.some((s) => s.id === stepId)) {
+      stopCompareStep();
     }
-  }, [compare, history]);
+  }, [stepId, history]);
 
   if (!clip || !history || (clip.kind !== 'photo' && clip.kind !== 'video')) {
     return null;
@@ -155,7 +160,7 @@ export function RetouchHistory({ session, sceneId, live, className }: RetouchHis
                         aria-label={t('inspector.history.compare')}
                         aria-pressed={compare?.id === step.id}
                         disabled={server || pair}
-                        onClick={() => setCompare((c) => (c?.id === step.id ? null : { id: step.id, split: c?.split ?? 0.5 }))}
+                        onClick={() => (compare?.id === step.id ? stopCompareStep() : setCompareStep(step.id))}
                         data-testid="retouch-compare"
                       >
                         <Columns2 />
@@ -178,12 +183,12 @@ export function RetouchHistory({ session, sceneId, live, className }: RetouchHis
           <div className="flex items-center gap-2">
             <p className="min-w-0 flex-1 truncate text-xs font-medium">{t('inspector.history.comparing', { name: stepLabel(comparing) })}</p>
             <Tip label={t('inspector.history.compareStop')}>
-              <Button variant="ghost" size="icon" className="size-7" aria-label={t('inspector.history.compareStop')} onClick={() => setCompare(null)}>
+              <Button variant="ghost" size="icon" className="size-7" aria-label={t('inspector.history.compareStop')} onClick={() => stopCompareStep()}>
                 <X />
               </Button>
             </Tip>
           </div>
-          <Slider aria-label={t('inspector.history.divider')} min={0.02} max={1} step={0.01} value={[compare.split]} onValueChange={(v) => setCompare((c) => (c ? { ...c, split: v[0] ?? c.split } : c))} />
+          <p className="text-xs text-muted-foreground">{t('inspector.history.dragLine')}</p>
         </div>
       ) : null}
     </Section>

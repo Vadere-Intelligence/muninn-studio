@@ -49,3 +49,21 @@ export function neighbourPhoto(clips: readonly EditableClip[], id: string, dir: 
   }
   return null;
 }
+
+/** Largest frame the big photo editor asks for (the server's `MaxDetailWidth`). */
+export const DETAIL_MAX_WIDTH = 5120;
+/** The film's own preview width: below it there is no point in a picture of its own. */
+export const PREVIEW_WIDTH = 960;
+const DETAIL_STEP = 512;
+
+/**
+ * Width of the frame the big photo editor draws its photo at (`preview.detail`): sharp on this screen at this zoom, never more than the photo
+ * itself has to give (`natural`: the frame width at which the photo shows one pixel per pixel), at least the screen when the photo is smaller.
+ * Rounded up to steps of 512 so a little zoom does not ask for a new picture (R1-3).
+ */
+export function detailWidth(fitWidth: number, dpr: number, scale: number, natural: number): number {
+  const screen = Math.max(1, fitWidth) * Math.max(1, dpr);
+  const need = screen * Math.max(1, scale);
+  const target = Math.min(need, Math.max(natural > 0 ? natural : screen, screen));
+  return Math.min(DETAIL_MAX_WIDTH, Math.max(PREVIEW_WIDTH, Math.ceil(target / DETAIL_STEP) * DETAIL_STEP));
+}

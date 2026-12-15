@@ -6,7 +6,7 @@ import { journey } from '../lib/app';
  * goes back, the camera points are on the photo, the before / after divider is dragged on the picture, and Esc closes it.
  * «Borrar objetos» chains removals with «Seguir quitando» (skipped without the models).
  */
-const j = journey({ name: '44-photo-editor' }, (m) => m.openBaseProject().then(() => undefined));
+const j = journey({ name: '48-photo-editor' }, (m) => m.openBaseProject().then(() => undefined));
 
 test.describe('big photo editor', () => {
   test('opens with a double click, zooms, drags the divider and closes with Esc', async ({}, info) => {
@@ -24,10 +24,13 @@ test.describe('big photo editor', () => {
 
     // the wheel zooms where the pointer is; «Ajustar» and a double click go back
     const canvas = page.locator('canvas[aria-label="Vista previa de la película"]');
+    // the photo is drawn at the size it is looked at, not the film's 960 px preview stretched (R1-3)
+    await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.width), { timeout: 30000 }).toBeGreaterThan(960);
+    const fitted = (await page.getByTestId('zoom-percent').textContent()) ?? '';
     const box = (await canvas.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
     await page.mouse.wheel(0, -400);
-    await expect(page.getByTestId('zoom-percent')).not.toHaveText('100 %');
+    await expect(page.getByTestId('zoom-percent')).not.toHaveText(fitted);
     // dragging moves the picture
     const before = (await canvas.boundingBox())!;
     await page.mouse.down();
@@ -35,7 +38,11 @@ test.describe('big photo editor', () => {
     await page.mouse.up();
     await expect.poll(async () => (await canvas.boundingBox())!.x).not.toBe(before.x);
     await page.getByTestId('zoom-fit').click();
+    await expect(page.getByTestId('zoom-percent')).toHaveText(fitted);
+    // «100 %»: one pixel of the photo per pixel of the screen, and the number says 100 %
+    await page.getByTestId('zoom-100').click();
     await expect(page.getByTestId('zoom-percent')).toHaveText('100 %');
+    await page.getByTestId('zoom-fit').click();
 
     // before / after: the divider has a handle on the picture that drags it
     await m.inspectorTab('Aspecto');
