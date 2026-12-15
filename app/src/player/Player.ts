@@ -319,7 +319,7 @@ export class Player {
   }
 
   /** Editor helpers of the manual editing: red overlay over one local mask (by id) and the before / after divider (0..1 of the width, null = off). */
-  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+  setDevelopView(view: Parameters<FrameRenderer['setDevelopView']>[0]): void {
     this.renderer.setDevelopView(view);
     this.forced = true;
   }
@@ -502,6 +502,11 @@ export class Player {
   };
 
   private async draw(frame: number): Promise<void> {
+    if (this.plan.clips.length === 0) {
+      // a film made by hand with no scenes yet: nothing to draw (the editor shows how to add them over the preview)
+      this.lastFrame = frame;
+      return;
+    }
     this.rendering = true;
     try {
       await this.renderer.renderFrame(describeFrame(this.plan, frame), this.media);

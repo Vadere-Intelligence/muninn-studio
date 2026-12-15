@@ -106,6 +106,14 @@ vec2 containUv(vec2 q) {
 vec3 tone(vec3 c) {
   return lookLut(lookGrade(c));
 }
+// How much of this output pixel the contained photo covers (0..1), from the photo coordinate e and its change per pixel.
+// A hard inside/outside test made the photo's edge jump a whole pixel at a time while the Ken Burns moved it (a vertical photo's
+// sides crawled «a tirones»); with sub-pixel coverage the edge glides. Call it in uniform control flow (fwidth).
+float photoCoverage(vec2 e) {
+  vec2 w = max(fwidth(e), vec2(1e-6));
+  vec2 c = clamp(min(e, 1.0 - e) / w + 0.5, 0.0, 1.0);
+  return c.x * c.y;
+}
 ${fxGlsl(custom)}
 ${PLANET_GLSL}
 ${FACE_GLSL}
@@ -231,6 +239,8 @@ void main() {
   gLod = max(0.0, log2(max(max(length(dFdx(suv0 * uTexSize)), length(dFdy(suv0 * uTexSize))), 1e-6)));
   gE = e;
   vec2 suvW = uFx == 0 ? suv0 : lookGeo(fxWarp(e));
+  // Out here, not in the branches below, so the derivatives are taken by every pixel of the quad.
+  float photoCover = photoCoverage(e);
 
   vec3 pic;
   if (uMode == 3) {
@@ -247,8 +257,7 @@ void main() {
     if (uLookOn != 0) {
       bg = tone(bg);
     }
-    bool inside = e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0;
-    pic = inside ? photo(suvW) : bg;
+    pic = photoCover >= 1.0 ? photo(suvW) : photoCover <= 0.0 ? bg : mix(bg, photo(suvW), photoCover);
   }
   if (uLookOn != 0) {
     pic = lookFinish(pic, ptIn, uOutAspect);
@@ -257,8 +266,8 @@ void main() {
     // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
     if (pt.x < uSplit) {
       pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
-      if (uMode != 0 && !(e.x >= 0.0 && e.x <= 1.0 && e.y >= 0.0 && e.y <= 1.0)) {
-        pic = texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain;
+      if (uMode != 0) {
+        pic = mix(texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, pic, photoCover);
       }
     }
     pic = mix(pic, vec3(1.0), 0.9 * (1.0 - smoothstep(0.0, 1.6, abs(pt.x - uSplit) * uOutHeight * uOutAspectReal)));
@@ -276,7 +285,9 @@ void main() {
     float rad = uFrameRadius;
     vec2 dd = abs(p) - hs + rad;
     float sd = length(max(dd, 0.0)) + min(max(dd.x, dd.y), 0.0) - rad;
-    float mask = 1.0 - smoothstep(-0.0012, 0.0012, sd);
+    // At least a pixel of soft edge at any output size (the fixed width was under half a pixel in a small preview).
+    float aa = max(0.0012, 0.75 * fwidth(sd));
+    float mask = 1.0 - smoothstep(-aa, aa, sd);
     vec3 back = uFrameColor;
     if (uFrameBlur > 0.5) {
       back = texture(uBlur, vec2(pt.x, 1.0 - pt.y)).rgb * 0.62;
@@ -470,6 +481,10 @@ export class FrameRenderer {
   private looksOn = true;
   private maskOverlayId: string | null = null;
   private splitAt = 0;
+  /** «Historial de retoques»: the before / after of one step of one scene (the divider shows `before` on its left and `after` on its right). */
+  private stepCompare: { clip: string; before: Look | null; after: Look | null } | null = null;
+  /** Scratch target of the «before» half of a step's comparison (made the first time it is needed). */
+  private stepTarget: Target | null = null;
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
   private readonly backdropTextures = new Map<string, WebGLTexture>();
@@ -529,9 +544,10 @@ export class FrameRenderer {
   }
 
   /** Editor view helpers (not part of the film): red overlay over one local mask (by id) and the before / after divider (0 = off, else 0..1 of the width). */
-  setDevelopView(view: { maskOverlay?: string | null; split?: number | null }): void {
+  setDevelopView(view: { maskOverlay?: string | null; split?: number | null; step?: { clip: string; before: Look | null; after: Look | null } | null }): void {
     this.maskOverlayId = view.maskOverlay ?? null;
     this.splitAt = view.split && view.split > 0 ? Math.min(1, view.split) : 0;
+    this.stepCompare = view.step ?? null;
   }
 
   /** Live preview: false draws every photo without any look (hold to compare with the original). */
@@ -681,6 +697,11 @@ export class FrameRenderer {
       await this.drawPairScene(clip, localFrame, target, media);
       return;
     }
+    const step = this.stepCompare;
+    if (step && this.splitAt > 0 && !region && target.width === this.width && target.height === this.height && sceneIdOf(clip.id) === step.clip) {
+      await this.drawStepCompare(clip, localFrame, target, media, step);
+      return;
+    }
     const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const frameW = region?.w ?? this.width;
@@ -744,6 +765,43 @@ export class FrameRenderer {
     if (clip.miniMap && !region) {
       await this.drawMiniMap(clip, localFrame, target);
     }
+  }
+
+  /**
+   * Before / after of one retouch step: the scene is drawn twice, with the look before the step (into a scratch target) and with the look after it,
+   * and the left of the divider is copied from the first. A thin white line marks the divider, as the plain before / after does.
+   */
+  private async drawStepCompare(clip: PlanClip, localFrame: number, target: Target, media: MediaProvider, step: { clip: string; before: Look | null; after: Look | null }): Promise<void> {
+    const gl = this.gl;
+    const split = this.splitAt;
+    const overrides = this.lookOverrides;
+    this.stepTarget ??= this.target(this.width, this.height);
+    const scratch = this.stepTarget;
+    this.stepCompare = null;
+    this.splitAt = 0;
+    try {
+      this.lookOverrides = { ...(overrides ?? {}), clips: { ...(overrides?.clips ?? {}), [step.clip]: step.before } };
+      await this.drawLayer(clip, localFrame, scratch, media);
+      this.lookOverrides = { ...(overrides ?? {}), clips: { ...(overrides?.clips ?? {}), [step.clip]: step.after } };
+      await this.drawLayer(clip, localFrame, target, media);
+    } finally {
+      this.lookOverrides = overrides;
+      this.stepCompare = step;
+      this.splitAt = split;
+    }
+    const x = Math.round(split * this.width);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scratch.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
+    if (x > 0) {
+      gl.blitFramebuffer(0, 0, x, this.height, 0, 0, x, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.max(0, x - 1), 0, 2, this.height);
+    gl.clearColor(1, 1, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+    this.bindTarget(target);
   }
 
   /**

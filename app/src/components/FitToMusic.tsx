@@ -2,7 +2,7 @@ import { Loader2, Scaling, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { clock } from '@/lib/format';
@@ -109,7 +109,8 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
         </Button>
       </PopoverTrigger>
       <PopoverContent className="max-h-[var(--radix-popover-content-available-height)] w-[min(500px,calc(100vw-32px))] space-y-4 overflow-y-auto p-5" data-testid="fit-music-panel">
-        <div>
+        <div className="relative pr-8">
+          <PopoverCloseButton className="absolute -right-2 -top-2" />
           <h3 className="text-sm font-semibold">{t('editor.fit.title')}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{t('editor.fit.intro')}</p>
         </div>

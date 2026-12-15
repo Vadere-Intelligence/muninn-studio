@@ -29,14 +29,29 @@ module.exports = {
     // Binaries of each OS (ffmpeg, ffprobe, tsMuxeR...), found by the server through MUNINN_BIN. app/bin/<os>-<arch>/ is filled by the port of each system.
     { from: 'bin/${os}-${arch}', to: 'bin/${os}-${arch}', filter: ['**/*'] },
   ],
+  // Double-clicking a project opens it in Muninn (Windows registry, macOS Info.plist, the MimeType of the Linux .desktop entry).
+  fileAssociations: [{ ext: 'muninn', name: 'Muninn project', description: 'Muninn project', role: 'Editor', mimeType: 'application/x-muninn-project' }],
   linux: { artifactName: 'Muninn-${version}-x86_64.AppImage', target: [{ target: 'AppImage', arch: ['x64'] }], category: 'AudioVideo',
     // Lower-case program name on Linux only (the convention there); Windows and macOS use the product name (Muninn.exe, Muninn.app).
     executableName: 'muninn',
+    // The launcher inside the AppImage is muninn.desktop, the same name as `desktopName` in package.json: the window's app id (Wayland)
+    // and the StartupWMClass then match, so the dock shows Muninn's icon. The launcher Muninn writes on first start uses the same name.
+    syncDesktopName: true,
+    icon: path.join(__dirname, 'build', 'icon.png'),
     maintainer: 'Pedro Manso',
     synopsis: 'Photos, videos and music turned into a film',
     description: 'Photos, videos and music turned into a film',
     // The system menu shows the comment in the language of the session; English is the default.
-    desktop: { entry: { 'Comment[es]': 'Fotos, vídeos y música hechos película', GenericName: 'Film maker', 'GenericName[es]': 'Creador de películas' } },
+    desktop: {
+      entry: {
+        'Comment[es]': 'Fotos, vídeos y música hechos película',
+        GenericName: 'Film maker',
+        'GenericName[es]': 'Creador de películas',
+        // the same words as the launcher Muninn writes itself (desktopIntegration.ts, main.launcher.keywords)
+        Keywords: 'photos;videos;film;movie;slideshow;munnin;muninn;',
+        'Keywords[es]': 'fotos;vídeos;película;pase de diapositivas;presentación;munnin;muninn;',
+      },
+    },
   },
   win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Muninn-${version}-win-${arch}.${ext}', icon: path.join(__dirname, 'build', 'icons', 'icon.ico') },
   // Per-user install (no administrator rights), shortcuts on the desktop and in the start menu. The installer is built in English and Spanish:

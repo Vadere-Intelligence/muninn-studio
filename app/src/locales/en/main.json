@@ -9,6 +9,7 @@
   "main.dialog.isoSave": "Where shall I keep the copy of the disc?",
   "main.dialog.projectOpen": "Open project",
   "main.dialog.projectSave": "Save project",
+  "main.dialog.projectCopy": "Save a copy of the film",
   "main.dialog.exportSave": "Save the film",
   "main.dialog.saveAs": "Save",
   "main.dialog.outFolder": "Choose where to save",
@@ -49,7 +50,7 @@
   "main.error.cannotOpen": "Muninn only opens files it has made or that you have chosen.",
   "main.guard.notThere": "Muninn can’t save to {path}. Choose where to save it first.",
   "main.guard.noPlace": "Muninn doesn’t know where to save it. Choose where to save it first.",
-  "main.guard.projectOnly": "Projects can only be saved as project files (.json).",
+  "main.guard.projectOnly": "Projects can only be saved as project files (.muninn or .json).",
   "main.crash.message": "Muninn’s window stopped unexpectedly.",
   "main.crash.detail": "Reload it to carry on. Your project is saved as you work, so at most the last change may be missing.",
   "main.crash.reload": "Reload",
@@ -71,5 +72,13 @@
   "main.menu.window": "Window",
   "main.menu.minimise": "Minimise",
   "main.menu.zoom": "Zoom",
-  "main.menu.front": "Bring All to Front"
+  "main.menu.front": "Bring All to Front",
+  "main.launcher.question": "Add Muninn to the applications menu?",
+  "main.launcher.detail": "It then shows, with its icon, in the desktop’s menu and search. You can change this at any time in Muninn preferences.",
+  "main.launcher.add": "Add",
+  "main.launcher.no": "No, thanks",
+  "main.launcher.failed": "Muninn couldn’t be added to the applications menu.",
+  "main.launcher.genericName": "Film maker",
+  "main.launcher.comment": "Photos, videos and music turned into a film",
+  "main.launcher.keywords": "photos;videos;film;movie;slideshow;munnin;muninn;"
 }

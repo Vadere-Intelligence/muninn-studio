@@ -22,7 +22,9 @@ public sealed record UpdateParams(Project Project, Dictionary<string, double?>? 
 
 public sealed record ProjectOnlyParams(Project Project);
 
-public sealed record AddMediaParams(Project Project, List<string> Sources, bool UseAi = true);
+/// <param name="SkipUnusable">A whole folder (from the editor, as «Empezar desde cero» does): unreadable files and the short videos of Live Photos are left
+/// out and listed, and the progress is sent; without it the first file that cannot be used fails the call (files picked one by one).</param>
+public sealed record AddMediaParams(Project Project, List<string> Sources, bool UseAi = true, bool SkipUnusable = false);
 
 /// <summary>Editing and media-inspection methods of the app server (songs, waveform, transitions, project.update, excluded photos).</summary>
 public sealed partial class AppMethods
@@ -432,31 +434,95 @@ public sealed partial class AppMethods
     private async Task<object?> AddMedia(RpcContext ctx)
     {
         var p = ctx.Get<AddMediaParams>();
-        var film = FirstFilm(p.Project);
+        var before = FirstFilm(p.Project).Tracks.Visual.Count;
+        var (project, skipped) = await InsertMediaAsync(
+            p.Project,
+            p.Sources,
+            p.UseAi,
+            p.SkipUnusable,
+            p.SkipUnusable ? (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }) : null,
+            ctx.Cancellation).ConfigureAwait(false);
+        foreach (var s in skipped)
+        {
+            ServerLog.Write($"project.addMedia skipped [{s.Reason}] {s.File}", s.Detail);
+        }
+
+        var leftOut = skipped.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
+        if (leftOut.Count > 0)
+        {
+            project = project with { Films = project.Films.Select((f, i) => i == 0 ? f with { Excluded = f.Excluded.Concat(leftOut).ToList() } : f).ToList() };
+        }
+
+        project = await NormalizeAndRetime(project, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
+        // how many scenes really went in (files already in the film, unreadable ones and Live Photo videos are not)
+        var added = FirstFilm(project).Tracks.Visual.Count - before;
+        return new { project, plan = Muninn.Core.Pipeline.PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), added, skipped = SkippedReply(skipped) };
+    }
+
+    /// <summary>
+    /// Puts photos and videos into the first film, each in its place by capture date (the ones already there stay). With <paramref name="skipUnusable"/> a file
+    /// that cannot be read is left out and listed (a whole folder, «Empezar desde cero»), and the short video of a Live Photo stays out as the director leaves it;
+    /// without it the first such file fails the call (files the person picked one by one).
+    /// </summary>
+    private async Task<(Project Project, List<SkippedMedia> Skipped)> InsertMediaAsync(Project start, IReadOnlyList<string> sources, bool useAi, bool skipUnusable, Action<int, int, string?>? progress, CancellationToken ct)
+    {
+        var film = FirstFilm(start);
         var present = film.Tracks.Visual.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
         var added = new List<(MediaItem Media, Clip Clip)>();
+        var skipped = new List<SkippedMedia>();
         var ids = film.Tracks.Visual.Select(c => c.Id).ToList();
-        var fresh = p.Sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)).ToList();
-        var deviceClocks = new DeviceClockSet(p.Project.Devices, p.Project.DeviceFiles);
-        foreach (var source in fresh)
+        var fresh = sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)).ToList();
+        var deviceClocks = new DeviceClockSet(start.Devices, start.DeviceFiles);
+        if (!skipUnusable)
         {
-            RequireFile(source);
+            foreach (var source in fresh)
+            {
+                RequireFile(source);
+            }
         }
 
         // Face / saliency framing for the photos the user adds (cached by file hash, so a photo seen before is free).
-        var insights = p.UseAi
-            ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false)
+        var insights = useAi
+            ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ct), ct).ConfigureAwait(false)
             : new Dictionary<string, PhotoInsight>();
-        foreach (var source in fresh)
+        var probed = new List<MediaItem>();
+        for (var i = 0; i < fresh.Count; i++)
         {
-            RequireFile(source);
+            var source = fresh[i];
+            progress?.Invoke(i, fresh.Count, source);
             if (!MediaProbe.IsPhoto(source) && !MediaProbe.IsVideo(source))
             {
+                if (skipUnusable)
+                {
+                    continue;
+                }
+
                 throw new RpcException(-32602, $"Not a photo or video: {source}");
             }
 
-            var media = MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ctx.Cancellation).ConfigureAwait(false));
-            if (p.Project.Devices.Count > 0)
+            try
+            {
+                RequireFile(source);
+                probed.Add(MediaProbe.ToMediaItem(await MediaProbe.ProbeAsync(source, _cacheDir, ct).ConfigureAwait(false)));
+            }
+            catch (Exception ex) when (skipUnusable && ex is not OperationCanceledException)
+            {
+                skipped.Add(SkippedMedia.From(source, ex));
+            }
+        }
+
+        progress?.Invoke(fresh.Count, fresh.Count, null);
+        if (skipUnusable)
+        {
+            var liveVideos = LivePhotos.CompanionVideos(probed);
+            probed = probed.Where(m => !liveVideos.Contains(m.Path)).ToList();
+        }
+
+        foreach (var probedMedia in probed)
+        {
+            var media = probedMedia;
+            var source = media.Path;
+            if (start.Devices.Count > 0)
             {
                 // a photo from one of the film's phones is dated by that phone's corrected clock, like the ones already in the film
                 media = media with { CapturedAt = deviceClocks.Correct(deviceClocks.KeyOf(source, f => Muninn.Analysis.Pipeline.MediaMetadata.ReadDevice(f).Key), media.CapturedAt) };
@@ -465,13 +531,13 @@ public sealed partial class AppMethods
             if (media.Motion is not null && MotionModes.Normalize(film.MotionPhotos) != MotionModes.Still)
             {
                 // the film plays motion photos: a clip that does not really move stays a photo, as the director would have left it
-                media = (await MotionAnalysis.AnalyseItemsAsync(new[] { media }, _cacheDir, ctx.Cancellation).ConfigureAwait(false))[0];
+                media = (await MotionAnalysis.AnalyseItemsAsync(new[] { media }, _cacheDir, ct).ConfigureAwait(false))[0];
                 media = media with { Motion = media.Motion! with { Mode = media.Motion.Moving == true ? null : MotionModes.Still } };
             }
 
             var id = ProjectEditor.NextClipId(ids);
             ids.Add(id);
-            added.Add((media, ProjectEditor.CreateClip(media, id, p.Project.Style, p.Project.Output, p.Project.Seed + added.Count, insights.GetValueOrDefault(source), p.Project.Films.FirstOrDefault()?.Theme)));
+            added.Add((media, ProjectEditor.CreateClip(media, id, start.Style, start.Output, start.Seed + added.Count, insights.GetValueOrDefault(source), start.Films.FirstOrDefault()?.Theme, film.Manual)));
         }
 
         var existing = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
@@ -479,12 +545,10 @@ public sealed partial class AppMethods
         {
             foreach (var clip in film.Tracks.Visual)
             {
-                existing[clip.Source] = await CapturedAsync(clip.Source, ctx.Cancellation, deviceClocks).ConfigureAwait(false);
+                existing[clip.Source] = await CapturedAsync(clip.Source, ct, deviceClocks).ConfigureAwait(false);
             }
         }
 
-        var project = ProjectEditor.InsertByDate(p.Project, added, s => existing.GetValueOrDefault(s));
-        project = await NormalizeAndRetime(project, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
-        return Reply(project);
+        return (ProjectEditor.InsertByDate(start, added, s => existing.GetValueOrDefault(s)), skipped);
     }
 }

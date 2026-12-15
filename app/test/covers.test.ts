@@ -29,6 +29,7 @@ const design = (over: Partial<CoverDesign> = {}): CoverDesign => ({
 describe('covers helpers', () => {
   it('saves the design beside the project file', () => {
     expect(sidecarPath('/home/p/Trip.muninn.json')).toBe('/home/p/Trip.cover.json');
+    expect(sidecarPath('/home/p/Trip.muninn')).toBe('/home/p/Trip.cover.json');
     expect(sidecarPath('C:\\films\\Trip.json')).toBe('C:\\films\\Trip.cover.json');
     expect(sidecarPath(null)).toBeNull();
   });

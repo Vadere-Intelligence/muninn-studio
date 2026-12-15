@@ -5,6 +5,8 @@
   "misc.app.openingProject": "Opening your project",
   "misc.app.unsavedTitle": "You have unsaved changes",
   "misc.app.unsavedBody": "If you leave now, they will be lost.",
+  "misc.app.closingTitle": "Saving the film before closing…",
+  "misc.app.closingBody": "Muninn will close by itself when it’s done. If you don’t want to wait, close the window again.",
   "misc.app.leaveWithoutSaving": "Leave without saving",
   "misc.app.defaultFilmName": "My film",
   "misc.app.filesReady_one": "{count} file ready",

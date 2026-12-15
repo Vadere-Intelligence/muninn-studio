@@ -1,6 +1,6 @@
 import { PARTICLE_STYLES } from 'muninn-renderer';
 import { speedOf } from '@/lib/clipSpeed';
-import { Aperture, Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight } from 'lucide-react';
+import { Aperture, Copy, Film as FilmIcon, Layers, Lock, Magnet, Maximize2, Mic, Music2, Scissors, Type, Volume2, VolumeX, ZoomIn, ZoomOut, Blend, AudioLines, Plus, ChevronsRight, Check } from 'lucide-react';
 import type { PlanOverlay, PlanText, RenderPlan } from 'muninn-renderer';
 import * as React from 'react';
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -261,7 +261,7 @@ const SceneBlock = memo(function SceneBlock({
         onPointerDown={(e) => onDown(e, span)}
         className={cn(
           'group absolute inset-y-0 touch-none select-none overflow-hidden rounded-lg bg-raised outline-offset-2 transition-[box-shadow,opacity] duration-150',
-          selected ? 'z-[3] shadow-[0_0_0_2px_var(--accent),0_8px_18px_-8px_var(--accent)]' : 'z-[1] shadow-[0_0_0_1px_var(--border)] hover:shadow-[0_0_0_1px_var(--muted-foreground)]',
+          selected ? 'z-[3] shadow-[0_0_0_3px_var(--accent),0_0_0_5px_color-mix(in_srgb,var(--accent)_35%,transparent),0_8px_18px_-6px_var(--accent)]' : 'z-[1] shadow-[0_0_0_1px_var(--border)] hover:shadow-[0_0_0_1px_var(--muted-foreground)]',
           dragging && 'opacity-45',
           !span.clip && 'cursor-default',
         )}
@@ -274,6 +274,7 @@ const SceneBlock = memo(function SceneBlock({
           </span>
         ) : null}
         <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/10" />
+        {selected ? <SelectedMark rounded="rounded-lg" check={width > 26} /> : null}
         {wide ? (
           <span className={cn('pointer-events-none absolute bottom-1 flex ', span.index > 0 || !clip ? 'left-4' : 'left-1.5')} data-label="scene"><span className="flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10.5px] leading-[18px] tabular text-white">
             {clip?.kind === 'video' ? <FilmIcon className="size-3" /> : null}
@@ -331,22 +332,41 @@ const SceneBlock = memo(function SceneBlock({
   );
 });
 
+/**
+ * What marks a selected block on the timeline, so it shows over any thumbnail in light and dark (Pedro, 2026-12-14: «tienen muy poco resalte»):
+ * a white line just inside the accent ring, an accent veil over the picture and a ✓ in the top corner.
+ */
+function SelectedMark({ rounded, check }: { rounded: string; check: boolean }): React.JSX.Element {
+  return (
+    <>
+      <span className={cn('pointer-events-none absolute inset-0 bg-accent/30 shadow-[inset_0_0_0_2px_#fff]', rounded)} data-selected-mark="" />
+      {check ? (
+        <span className="pointer-events-none absolute right-2 top-1 grid size-4 place-items-center rounded-full bg-accent text-accent-foreground shadow-[0_0_0_1.5px_#fff,0_1px_3px_rgba(0,0,0,0.5)]" aria-hidden="true">
+          <Check className="size-3" strokeWidth={3.5} />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function BarBlock({ bar, pps, row, selected, multi, color, onDown, onResize, ghost }: { bar: Bar; pps: number; row: number; selected: boolean; multi: boolean; color: string; onDown: (e: React.PointerEvent, bar: Bar) => void; onResize: (e: React.PointerEvent, bar: Bar) => void; ghost: { start: number; end: number } | null }): React.JSX.Element {
   const start = ghost?.start ?? bar.start;
   const end = ghost?.end ?? bar.end;
   const width = Math.max(6, (end - start) * pps);
+  const picked = selected || multi;
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-pressed={selected}
+      aria-pressed={picked}
       aria-label={bar.label}
       data-bar={bar.id}
       onPointerDown={(e) => onDown(e, bar)}
-      className={cn('absolute cursor-grab touch-none overflow-hidden rounded-md border px-1.5 text-left text-[10.5px] leading-[16px] text-foreground transition-[box-shadow,filter] active:cursor-grabbing', selected || multi ? 'z-[3] border-accent shadow-[0_0_0_1.5px_var(--accent)]' : 'z-[1] border-transparent hover:brightness-125', ghost && 'opacity-80')}
-      style={{ left: start * pps, width, top: row * ROW + 2, height: ROW - 3, background: `color-mix(in srgb, ${color} ${selected ? 70 : 42}%, var(--raised))` }}
+      className={cn('absolute cursor-grab touch-none overflow-hidden rounded-md border px-1.5 text-left text-[10.5px] leading-[16px] text-foreground transition-[box-shadow,filter] active:cursor-grabbing', picked ? 'z-[3] border-white shadow-[0_0_0_2px_var(--accent),0_0_0_4px_color-mix(in_srgb,var(--accent)_35%,transparent)]' : 'z-[1] border-transparent hover:brightness-125', ghost && 'opacity-80')}
+      style={{ left: start * pps, width, top: row * ROW + 2, height: ROW - 3, background: picked ? `color-mix(in srgb, var(--accent) 45%, color-mix(in srgb, ${color} 70%, var(--raised)))` : `color-mix(in srgb, ${color} 42%, var(--raised))` }}
     >
       <span className="pointer-events-none flex items-center gap-1 truncate">
+        {picked && width > 22 ? <Check className="size-2.5 shrink-0" strokeWidth={3.5} aria-hidden="true" data-selected-mark="" /> : null}
         {bar.sound ? <Volume2 className="size-2.5 shrink-0" /> : null}
         <span className="truncate">{width > 34 ? bar.label : ''}</span>
       </span>

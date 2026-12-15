@@ -1,3 +1,4 @@
+import { isProjectFileName, readProjectFile } from './projectFile';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page, TestInfo } from '@playwright/test';
 import { createRequire } from 'node:module';
@@ -308,7 +309,7 @@ export class Muninn {
     if (!existsSync(src)) {
       throw new Error('the base project is missing: run the "create" spec first (npm run e2e runs it before the others)');
     }
-    const dest = path.join(this.projectsDir, 'journey.muninn.json');
+    const dest = path.join(this.projectsDir, 'journey.muninn');
     copyFileSync(src, dest);
     await this.openProject(dest);
     return dest;
@@ -401,16 +402,16 @@ export class Muninn {
 
   /** Newest project file of this run's projects folder, parsed. */
   project(): any {
-    const files = readdirSync(this.projectsDir).filter((f) => f.endsWith('.json')).map((f) => path.join(this.projectsDir, f));
+    const files = readdirSync(this.projectsDir).filter(isProjectFileName).map((f) => path.join(this.projectsDir, f));
     files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
     if (files.length === 0) {
       throw new Error('no project file yet');
     }
-    return JSON.parse(readFileSync(files[0], 'utf8'));
+    return readProjectFile(files[0]);
   }
 
   projectFile(): string {
-    const files = readdirSync(this.projectsDir).filter((f) => f.endsWith('.json')).map((f) => path.join(this.projectsDir, f));
+    const files = readdirSync(this.projectsDir).filter(isProjectFileName).map((f) => path.join(this.projectsDir, f));
     files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
     return files[0];
   }

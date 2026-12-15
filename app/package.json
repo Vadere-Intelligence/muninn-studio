@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
+  "desktopName": "muninn.desktop",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && node scripts/build.mjs",
@@ -37,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron-builder": "^26.18.0",
+    "happy-dom": "^20.14.6",
     "playwright-core": "^1.65.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",

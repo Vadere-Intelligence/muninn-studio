@@ -1,0 +1,247 @@
+// @vitest-environment happy-dom
+import * as React from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '../src/components/ui/tooltip';
+import { t } from '../src/lib/i18n';
+import { JobsProvider } from '../src/lib/jobs';
+import type { Session } from '../src/lib/session';
+import type { Clip, Loaded, Project } from '../src/lib/types';
+
+// The real editor (`Editor.tsx`), mounted: the server and the WebGL player are the only stand-ins. The player remembers where it was sent; like the
+// real one, the film's reports its place with ticks and the detail's goes nowhere near the film's time (the editor does not listen to it).
+const players = vi.hoisted(() => [] as { plan: { filmId: string }; at: number; disposed: boolean }[]);
+vi.mock('@/player/Player', () => ({
+  Player: class {
+    at = 0;
+    disposed = false;
+    duration: number;
+    stats = { fps: 0, dropped: 0, framesDrawn: 0 };
+    isPlaying = false;
+    constructor(
+      _canvas: unknown,
+      readonly plan: { filmId: string; duration: number },
+      _audio: unknown,
+      private readonly on: { onTick: (t: number, playing: boolean) => void },
+    ) {
+      this.duration = plan.duration;
+      players.push(this);
+    }
+    get currentTime(): number {
+      return this.at;
+    }
+    seek(t: number): void {
+      this.at = t;
+      this.on.onTick(t, false);
+    }
+    dispose(): void {
+      this.disposed = true;
+    }
+    pause(): void {}
+    play(): void {}
+    toggle(): void {}
+    setMuted(): void {}
+    setAudio(): void {}
+    setDevelopView(): void {}
+    setCameraHold(): void {}
+    setLookOverrides(): void {}
+    setLooksEnabled(): void {}
+    refreshTexts(): void {}
+    refreshOverlays(): void {}
+    debugState(): null {
+      return null;
+    }
+  },
+}));
+// The side panel is not what is tested here, and asks the server for dozens of things: the test edits the film through the session it is given.
+const panel = vi.hoisted(() => ({ session: null as unknown }));
+vi.mock('@/components/Inspector', () => ({
+  Inspector: ({ session }: { session: unknown }) => {
+    panel.session = session;
+    return null;
+  },
+}));
+
+import { Editor } from '../src/screens/Editor';
+import { fakeBridge } from './fakeBridge';
+
+const whole = { x: 0, y: 0, w: 1, h: 1 };
+const photo = (id: string): Clip => ({
+  id,
+  kind: 'photo',
+  source: `/p/${id}.jpg`,
+  sourceWidth: 4000,
+  sourceHeight: 2250,
+  duration: 4,
+  fit: 'cover',
+  kenBurns: { from: whole, to: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }, easing: 'ease-in-out' },
+  transition: null,
+});
+
+const project = (): Project => ({
+  version: 1,
+  name: 'Viaje',
+  seed: 1,
+  style: 'soft',
+  output: { width: 1920, height: 1080, fps: { num: 25, den: 1 } },
+  films: [
+    {
+      id: 'f',
+      name: 'Viaje',
+      tracks: { visual: [photo('a'), photo('b')], audio: [] },
+      chapters: [],
+      timing: { photoSeconds: 'auto', snapToBeat: true, transitionSeconds: 'auto' },
+      excluded: [],
+    },
+  ],
+});
+
+/** Photo A from 0 to 4 s and photo B from 4 to 8 s. */
+const filmPlan = (filmId = 'film') => ({
+  version: 1,
+  filmId,
+  width: 960,
+  height: 540,
+  fps: { num: 25, den: 1 },
+  totalFrames: 200,
+  duration: 8,
+  fadeInFrames: 0,
+  fadeOutFrames: 0,
+  clips: ['a', 'b'].map((id, i) => ({ id, kind: 'photo' as const, asset: `/p/${id}.jpg`, assetWidth: 960, assetHeight: 540, startFrame: i * 100, frames: 100, fit: 'cover' as const })),
+  transitions: [],
+  titles: [],
+});
+
+const loaded = (more: Partial<Loaded> = {}): Loaded => ({ project: project(), preview: { plan: filmPlan(), audio: null, thumbnails: {} }, path: '/films/Viaje.muninn', request: null, ...more });
+
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  players.length = 0;
+  // the window has a size, so the preview has one too
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+  const call = async (method: string, params: { project?: Project; clipId?: string }): Promise<unknown> => {
+    switch (method) {
+      case 'preview.detail':
+        return { plan: { ...filmPlan(`detail ${params.clipId}`), totalFrames: 100, duration: 4 } };
+      case 'project.update':
+      case 'project.retime':
+        return { project: params.project };
+      case 'preview.prepare':
+        return { plan: filmPlan(), audio: null, thumbnails: {} };
+      case 'pano.detect':
+        return { available: false, groups: [] };
+      case 'map.suggest':
+        return { suggestion: null, spreadKm: 0 };
+      case 'media.songs':
+        return { songs: [] };
+      default:
+        return {};
+    }
+  };
+  fakeBridge({ call });
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function open(film: Loaded): Promise<void> {
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <JobsProvider>
+          <Editor loaded={film} theme="dark" toggleTheme={() => undefined} onHome={() => undefined} onVary={() => undefined} canVary={false} onSaved={() => undefined} openExport={false} onExportOpenChange={() => undefined} />
+        </JobsProvider>
+      </TooltipProvider>,
+    );
+  });
+}
+
+const byTestId = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const onScreen = () => players.filter((p) => !p.disposed).at(-1)!;
+
+async function press(el: Element | null): Promise<void> {
+  expect(el).not.toBeNull();
+  await act(async () => (el as HTMLElement).click());
+}
+
+/** Waits for something that comes after a timer (250 ms before the detail is asked for); what it changes is drawn between one look and the next. */
+const until = (check: () => void): Promise<void> =>
+  vi.waitFor(
+    async () => {
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+      check();
+    },
+    { timeout: 5000, interval: 20 },
+  );
+
+describe('the real editor: «Foto siguiente / anterior» moves the film’s playhead (R3-1, R4-3)', () => {
+  it('with the detail of the photo before on screen, the film’s preview and the camera points go to the new photo, also after a retouch', async () => {
+    await open(loaded());
+    const preview = document.querySelector(`canvas[aria-label="${t('editor.preview.label')}"]`)!;
+    await act(async () => {
+      preview.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(byTestId('photo-editor')).not.toBeNull();
+    await until(() => expect(onScreen().plan.filmId).toBe('detail a'));
+
+    // «Foto siguiente»: until its detail comes, the film's preview shows, and it is on the new photo
+    await press(byTestId('photo-editor-next'));
+    const film = players.filter((p) => p.plan.filmId === 'film').at(-1)!;
+    expect(film.at).toBeGreaterThanOrEqual(4);
+    expect(byTestId('camera-layer')).not.toBeNull();
+    await until(() => expect(onScreen().plan.filmId).toBe('detail b'));
+    expect(byTestId('camera-layer')).not.toBeNull();
+
+    // a retouch: the film's preview (with the change) shows until the new detail comes, on this photo too
+    const before = players.length;
+    await act(async () => {
+      (panel.session as Session).edit((p) => ({ ...p, films: p.films.map((f) => ({ ...f, tracks: { ...f.tracks, visual: f.tracks.visual.map((c) => (c.id === 'b' ? { ...c, look: { exposure: 0.3 } } : c)) } })) }));
+    });
+    await until(() => expect(players.slice(before).map((p) => p.plan.filmId)).toEqual(['film', 'detail b']));
+    expect(players[before]!.at).toBeGreaterThanOrEqual(4);
+    expect(byTestId('camera-layer')).not.toBeNull();
+
+    // «Foto anterior», with the detail of B on screen
+    await press(byTestId('photo-editor-prev'));
+    expect(players.filter((p) => p.plan.filmId === 'film').at(-1)!.at).toBeLessThan(4);
+    expect(byTestId('camera-layer')).not.toBeNull();
+    await until(() => expect(onScreen().plan.filmId).toBe('detail a'));
+
+    // closing leaves the film on the photo that was open
+    await press(byTestId('photo-editor-next'));
+    await until(() => expect(onScreen().plan.filmId).toBe('detail b'));
+    await press(byTestId('photo-editor-close'));
+    expect(onScreen().plan.filmId).toBe('film');
+    expect(onScreen().at).toBeGreaterThanOrEqual(4);
+  }, 20_000);
+});
+
+describe('the real editor: what opening a `.muninn` with photos inside says (R3-5, R4-3)', () => {
+  const notice = 'Esta película llevaba las fotos dentro.';
+
+  it('a dialog that waits for «Entendido», and a line in «Fichero del proyecto» that stays', async () => {
+    await open(loaded({ notice, package: { keptInside: 0, includedMedia: true, mediaFolders: [] } }));
+    expect(byTestId('package-notice')?.textContent).toContain(notice);
+    await press([...byTestId('package-notice')!.querySelectorAll('button')].find((b) => b.textContent === t('editor.toast.understood')) ?? null);
+    await until(() => expect(byTestId('package-notice')).toBeNull());
+
+    await press(document.querySelector(`button[aria-label="${t('editor.projectFile.button')}"]`));
+    expect(byTestId('project-file-status')).not.toBeNull();
+  }, 20_000);
+
+  it('no dialog for a film that had nothing inside', async () => {
+    await open(loaded({ notice, package: { keptInside: 0, includedMedia: false, mediaFolders: [] } }));
+    expect(byTestId('package-notice')).toBeNull();
+  });
+});

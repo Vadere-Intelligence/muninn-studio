@@ -68,7 +68,7 @@ public sealed partial class AppMethods
             subtitles = new { available = (AudioTools.WhisperExecutable() is not null || AudioTools.WhisperGpu() is not null) && AudioTools.WhisperModels().Count > 0, models = AudioTools.WhisperModels(), gpu = AudioTools.WhisperGpu() is not null },
             denoise = new { neural = AudioFx.RnnoiseModel() is not null },
             presets = AudioFx.Presets.Select(p => new { id = p.Id, label = p.Label, eq = AudioFx.EqPreset(p.Id) }),
-            library = new { installed = library.Installed, count = library.Items().Count },
+            library = new { installed = library.Installed, count = library.Items().Count, folder = library.Folder },
             formats = AudioExport.Formats,
         };
     }

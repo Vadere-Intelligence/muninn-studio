@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tooltip';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { ModelsSection } from '@/components/ModelsPanel';
@@ -13,6 +14,7 @@ import { closeAppSettings, openAppSettings, setAppSettingsSection, useAppSetting
 import { useT } from '@/lib/i18n';
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import type { DesktopIntegrationStatus } from '../../shared/api';
 
 /** The gear of every screen's header: opens «Ajustes de Muninn». */
 export function AppSettingsButton(): React.JSX.Element {
@@ -71,6 +73,45 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+/** Linux AppImage only: Muninn in the applications menu and the search (the launcher under ~/.local/share). Hidden everywhere else. */
+function LauncherField(): React.JSX.Element | null {
+  const { t } = useT();
+  const [status, setStatus] = useState<DesktopIntegrationStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void window.muninn.launcher
+      .status()
+      .then((s) => live && setStatus(s))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!status?.available) {
+    return null;
+  }
+  const change = async (on: boolean): Promise<void> => {
+    setBusy(true);
+    try {
+      setStatus(await window.muninn.launcher.set(on));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className="flex items-center justify-between gap-4" data-testid="launcher-field">
+      <span>
+        <span className="block text-sm font-medium">{t('settings.app.launcher')}</span>
+        <span className="block text-xs text-muted-foreground" data-testid="launcher-hint">
+          {status.foreign ? t('settings.app.launcherForeign') : t('settings.app.launcherHint')}
+        </span>
+      </span>
+      <Switch checked={status.installed} disabled={busy || status.foreign === true} onCheckedChange={(on) => void change(on)} aria-label={t('settings.app.launcher')} />
+    </label>
+  );
+}
+
 const SECTIONS: { id: SettingsSection; icon: React.ReactNode }[] = [
   { id: 'general', icon: <Languages /> },
   { id: 'extras', icon: <Sparkles /> },
@@ -125,6 +166,7 @@ export function AppSettings(): React.JSX.Element {
                   ]}
                 />
               </Field>
+              <LauncherField />
             </Tabs.Content>
             <Tabs.Content value="extras" className="outline-none">
               <ModelsSection />

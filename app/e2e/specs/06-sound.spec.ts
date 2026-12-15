@@ -20,6 +20,21 @@ test.describe('sound', () => {
     }
   });
 
+  test('without the library, the Music tab offers a download button and never a script', async ({}, info) => {
+    const m = j.m();
+    await radio(m, 'Música').first().click();
+    const missing = m.page.getByText('La biblioteca no está instalada');
+    test.skip(!(await missing.isVisible().catch(() => false)), 'the sound library is installed here');
+    const box = m.page.getByTestId('library-download');
+    await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeVisible();
+    // Until library-1 is published the button is there but disabled, and says why.
+    await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeDisabled();
+    await expect(box.getByText(/todavía no puede descargarla/)).toBeVisible();
+    await expect(m.page.getByText(/tools\/|setup-audio/)).toHaveCount(0);
+    await m.shot('library-download', info);
+    await radio(m, 'Voz').first().click();
+  });
+
   test('record a voice with the fake microphone while the preview plays @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;

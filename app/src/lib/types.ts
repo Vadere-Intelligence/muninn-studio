@@ -1,4 +1,6 @@
+import type { PackageState } from './projectFile';
 import type { CollageSpec, Look, MapSpec, MapTransport, MiniMapCorner, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
+import type { RetouchHistory } from './retouchHistory';
 
 export type { CollageSpec, Look, MapSpec, OverlayItem, TextItem };
 
@@ -165,6 +167,8 @@ export interface PairSpec {
   sourceHeight: number;
   kenBurns?: KenBurns | null;
   look?: Look | null;
+  /** «Historial de retoques» of this photo (see retouchHistory.ts). */
+  retouches?: RetouchHistory | null;
   fit: 'cover' | 'contain-blur';
   faceBlur?: FaceBlurSpec | null;
   reframe?: { keys: { t: number; x: number; y: number }[]; source: string } | null;
@@ -184,6 +188,8 @@ export interface Clip {
   fit: 'cover' | 'contain-blur';
   kenBurns?: KenBurns | null;
   look?: Look | null;
+  /** «Historial de retoques»: the steps that made `look`, in order (see retouchHistory.ts). Absent in projects made before it. */
+  retouches?: RetouchHistory | null;
   transition?: Transition | null;
   hasAudio?: boolean;
   volume?: number;
@@ -423,9 +429,11 @@ export interface Film {
   depth3dAuto?: boolean | null;
   /** «Seguir la estructura de la canción»: the cuts follow the sections of the music (shorter shots in the loud parts, cuts on the section changes). Absent = off. */
   followSongStructure?: boolean;
+  /** «Empezar desde cero»: a film the person makes by hand. It may have no scenes, and new scenes join with a plain fade. Absent = an automatic film. */
+  manual?: boolean;
   /** The default mode of every motion photo of the film; null or absent = still. */
   motionPhotos?: MotionMode | null;
-  /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on, 6 s, one piece. */
+  /** «Mejores momentos»: whether long videos are trimmed when they are added, and how much is kept. Absent = on (off in a film made by hand), 6 s, one piece. */
   highlights?: HighlightSettings;
 }
 
@@ -474,6 +482,12 @@ export interface Project {
   films: Film[];
 }
 
+/** `project.addMedia`: the project, how many scenes really went in and the files left out (a folder added with `skipUnusable`). */
+export interface AddMediaReply extends ProjectReply {
+  added?: number;
+  skipped?: { file: string; reason?: string; message: string }[];
+}
+
 export interface ProjectReply {
   project: Project;
   plan: RenderPlan;
@@ -482,6 +496,14 @@ export interface ProjectReply {
   relinked?: number;
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** project.open of a `.muninn`: what the person must know about the photos and videos of the file (see `PackageState`). */
+  package?: PackageState | null;
+  /** A `.muninn` project: the undo history it was saved with (see `projectFile.ts`), or null. */
+  history?: unknown;
+  /** A `.muninn` project: files that had moved and were found again. */
+  relocated?: number;
+  /** A `.muninn` copy with its photos: the folder they were unpacked to. */
+  mediaFolder?: string | null;
 }
 
 /** Reply of project.update / project.retime, which the editor calls with `includePlan: false`: the plan comes from preview.prepare. */
@@ -555,8 +577,17 @@ export interface NewProjectRequest {
   libraryIds?: Record<string, string>;
 }
 
+/** «Empezar desde cero» (`project.blank`): an empty film, or the photos of a folder in date order, made by hand. */
+export interface BlankProjectRequest {
+  /** Its photos and videos go in by capture date, with no automatic editing; null = an empty film. */
+  mediaFolder: string | null;
+  /** Songs for the music track, in this order; nothing is fitted to them. */
+  songs: string[];
+  name?: string;
+}
+
 export interface Progress {
-  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook';
+  task: 'analysis' | 'preview' | 'render' | 'disc' | 'subtitles' | 'audio' | 'library' | 'import' | 'clean' | 'erase' | 'videoErase' | 'separate' | 'photobook' | 'save';
   stage: string;
   done: number;
   total: number;
@@ -578,4 +609,8 @@ export interface Loaded {
   /** Set when the project was rebuilt from the last saved copy: a calm one-time notice for the editor. */
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** A `.muninn`: what happened to the photos and videos inside it (a dialog when it opens, and a line in «Fichero del proyecto»). */
+  package?: PackageState | null;
+  /** The undo history saved in a `.muninn` (restored by the editor's session). */
+  history?: unknown;
 }

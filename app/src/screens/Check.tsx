@@ -1,4 +1,4 @@
-import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, ClipboardCopy, Download, Loader2, RefreshCw } from 'lucide-react';
+import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, ClipboardCopy, Download, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import * as React from 'react';
 import { Collapsible } from 'radix-ui';
@@ -11,6 +11,7 @@ import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
+import { canInstallHere, extrasDocUrl, MANUAL_EXTRAS } from '@shared/extras';
 
 const SEEN_KEY = 'muninn.checked';
 
@@ -180,7 +181,7 @@ function ItemList({ reply, onChanged }: { reply: CheckReply; onChanged: () => vo
  * its «Descargar» button; program names, files and paths are only in the technical report.
  */
 function Row({ item, models }: { item: CheckItem; models: ModelsController }): React.JSX.Element {
-  const { t, f } = useT();
+  const { t, f, locale } = useT();
   const pack = item.ok ? null : packOf(item.id);
   const view = pack ? models.views.find((v) => v.pack.id === pack && v.pack.download !== 'none') : undefined;
   const offer = view && view.status !== 'installed' ? view : null;
@@ -198,6 +199,15 @@ function Row({ item, models }: { item: CheckItem; models: ModelsController }): R
         </span>
         {detail ? <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span> : null}
       </span>
+      {!item.ok && MANUAL_EXTRAS.includes(item.id) && !canInstallHere(item.id) ? (
+        <span className="shrink-0 text-xs text-muted-foreground" data-testid="extras-not-here">
+          {t('audio.extras.notHere')}
+        </span>
+      ) : !item.ok && MANUAL_EXTRAS.includes(item.id) ? (
+        <Button variant="ghost" className="shrink-0" onClick={() => window.muninn.openExternal(extrasDocUrl(locale))}>
+          <ExternalLink /> {t('start.check.howTo')}
+        </Button>
+      ) : null}
       {offer ? (
         <Button variant="secondary" className="shrink-0" disabled={busy} onClick={() => void models.start([offer.pack.id])}>
           <Download /> {models.active.includes(offer.pack.id) ? t('models.state.downloading', { percent: f.percent(models.progress && models.progress.overallTotal > 0 ? models.progress.overallDone / models.progress.overallTotal : 0) }) : t('models.download', { size: f.bytes(bytesToDownload([offer.pack.id], models.views)) })}

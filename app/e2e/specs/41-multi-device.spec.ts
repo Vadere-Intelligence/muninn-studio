@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { isProjectFileName, readProjectFile } from '../lib/projectFile';
 import { journey, type Muninn } from '../lib/app';
 import { ensureMultiDeviceMedia, PHONES, type MultiDeviceMedia } from '../lib/multi-device-media';
 
@@ -199,7 +200,7 @@ test.describe('several phones', () => {
     await m.page.getByRole('button', { name: 'Crear película', exact: true }).click();
     await m.waitEditor(900000);
     await m.settle();
-    const project = JSON.parse(readFileSync(path.join(m.projectsDir, readdirSync(m.projectsDir).find((f) => f.endsWith('.muninn.json'))!), 'utf8')) as {
+    const project = readProjectFile(path.join(m.projectsDir, readdirSync(m.projectsDir).find(isProjectFileName)!)) as {
       devices: { key: string; offsetSeconds: number }[];
       films: { tracks: { visual: { source: string }[] }; excluded: { source: string; reasons: string[] }[] }[];
     };

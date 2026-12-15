@@ -1,17 +1,21 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { RPC_METHODS, type AppInfo, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
-import { closeQuestion } from './closing';
+import { RPC_METHODS, type AppInfo, type CloseReply, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
+import { closeQuestion, FlushWait } from './closing';
+import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
+import { LibraryDownloadManager } from './libraryInstaller';
+import { LIBRARY_PACKAGE, libraryDownloadable } from '../shared/library';
 import { registerModelRemoval } from './modelRemoval';
 import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
+import { desktopPaths, launcherState, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
@@ -34,6 +38,9 @@ if (process.env.MUNINN_USER_DATA) {
 
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  // The window's WM_CLASS (X11) as the launcher's StartupWMClass, so the dock and the search group the window with «Muninn»
+  // (Wayland's app id comes from `desktopName` in package.json).
+  app.commandLine.appendSwitch('class', 'muninn');
 }
 // ANGLE's OpenGL backend only on Linux (MUNINN_ANGLE overrides it everywhere): Windows keeps D3D11 and macOS Metal, which also work without a vendor OpenGL driver.
 const angle = process.env.MUNINN_ANGLE ?? (process.platform === 'linux' ? 'gl' : 'default');
@@ -63,11 +70,32 @@ const MAX_RECORDING_BYTES = 500 * 1024 * 1024;
 /** Hooks for the e2e battery and the review scripts (window.__muninn): never in the packaged app unless asked for. */
 const debugHooks = !app.isPackaged || process.env.MUNINN_DEBUG_HOOKS === '1';
 
+/** A project file the system asked to open (a double click on a `.muninn`), waiting for the page to take it. */
+const pendingOpen = new PendingOpen();
+// macOS hands the file over with an event (it can come before the app is ready); the other systems start the program with it as an argument.
+app.on('open-file', (event, file) => {
+  event.preventDefault();
+  pendingOpen.request(file);
+  mainWindow?.focus();
+});
+{
+  // a relative path (`muninn Viaje.muninn` from a terminal) is taken from the folder Muninn was started in (R2-12)
+  const fromArgs = projectFromArgs(process.argv, existsSync, process.cwd());
+  if (fromArgs) {
+    pendingOpen.request(fromArgs);
+  }
+}
+
 // One Muninn at a time per profile: two would share the cache and the recent list, and could save over each other's project.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
+    // a project double-clicked while Muninn is open opens in this window
+    const file = projectFromArgs(argv, existsSync, workingDirectory);
+    if (file) {
+      pendingOpen.request(file);
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) {
         mainWindow.restore();
@@ -180,6 +208,8 @@ interface AppConfig {
   modelsDir?: string;
   /** The language chosen in Settings: `auto` (the system's), `en` or `es`. */
   language?: LanguagePref;
+  /** Linux AppImage: the answer to «add Muninn to the applications menu?» (asked once; Settings can change it). */
+  desktopIntegration?: IntegrationChoice;
 }
 
 /** The language to use now: the saved choice (or MUNINN_LANG) resolved against the system's language. */
@@ -207,6 +237,101 @@ function writeConfig(patch: Partial<AppConfig>): void {
     writeFileSync(configFile(), JSON.stringify({ ...readConfig(), ...patch }, null, 2));
   } catch {
     // not saved: the app just starts with its defaults next time
+  }
+}
+
+/** The window and dialog icon: build/icon.png, copied to dist/ by scripts/build.mjs (which fails if it is not there). */
+function windowIcon(): string {
+  return path.join(__dirname, '..', 'dist', 'icon.png');
+}
+
+const launcherFs: LauncherFs = {
+  readText: (file) => {
+    try {
+      return readFileSync(file, 'utf8');
+    } catch {
+      return null;
+    }
+  },
+  write: (file, data, mode) => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, data);
+    if (mode !== undefined) {
+      chmodSync(file, mode);
+    }
+  },
+  remove: (file) => rmSync(file, { force: true }),
+};
+
+function launcherPaths(): ReturnType<typeof desktopPaths> {
+  return desktopPaths(process.env, os.homedir());
+}
+
+/** The desktop reads the new type of the project file (`*.muninn`) and the launcher's MimeType again; nothing happens when the tools are missing. */
+function refreshDesktopDatabases(): void {
+  const paths = launcherPaths();
+  for (const [tool, dir] of [['update-mime-database', paths.mimeDir], ['update-desktop-database', path.dirname(paths.desktopFile)]] as const) {
+    try {
+      spawn(tool, [dir], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
+    } catch {
+      // not installed: the double click works after the next login
+    }
+  }
+}
+
+/** Writes the launcher and icon for the running AppImage. False (and nothing said) when it cannot. */
+function installLauncher(appImage: string): boolean {
+  try {
+    writeLauncher(launcherFs, launcherPaths(), appImage, readFileSync(windowIcon()));
+    refreshDesktopDatabases();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What Settings shows: whether this is an AppImage at all, and whether the launcher of this AppImage is in the menu. */
+function launcherStatus(): DesktopIntegrationStatus {
+  const appImage = runningAppImage(process.platform, process.env);
+  if (!appImage) {
+    return { available: false, installed: false };
+  }
+  const state = launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage);
+  return { available: true, installed: state === 'current', foreign: state === 'foreign' };
+}
+
+/**
+ * First start of an AppImage: offer to add Muninn to the applications menu and the search (an AppImage does not do it by itself).
+ * The answer is kept; with «yes» a moved AppImage gets its launcher updated without asking again.
+ */
+async function offerDesktopIntegration(win: BrowserWindow): Promise<void> {
+  const appImage = runningAppImage(process.platform, process.env);
+  if (!appImage) {
+    return;
+  }
+  const choice = readConfig().desktopIntegration;
+  const action = startAction(choice, launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage));
+  if (action === 'write') {
+    installLauncher(appImage);
+    return;
+  }
+  if (action !== 'ask' || win.isDestroyed()) {
+    return;
+  }
+  const r = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Muninn',
+    icon: windowIcon(),
+    buttons: [tm('main.launcher.add'), tm('main.launcher.no')],
+    defaultId: 0,
+    cancelId: 1,
+    message: tm('main.launcher.question'),
+    detail: tm('main.launcher.detail'),
+  });
+  const yes = r.response === 0;
+  writeConfig({ desktopIntegration: yes ? 'yes' : 'no' });
+  if (yes && !installLauncher(appImage) && !win.isDestroyed()) {
+    await dialog.showMessageBox(win, { type: 'warning', title: 'Muninn', icon: windowIcon(), message: tm('main.launcher.failed') });
   }
 }
 
@@ -244,6 +369,14 @@ function fileNameFor(title: string): string {
 }
 
 /** Remembers a path the user chose to save to, and returns it. */
+/** A project saved where the person typed a name without `.muninn` (Linux dialogs do not add it) gets it. */
+function withProjectExtension(file: string | null | undefined): string | null {
+  if (!file) {
+    return null;
+  }
+  return /\.muninn(\.json)?$/i.test(file) ? file : `${file}.muninn`;
+}
+
 function chosenFile(file: string | null | undefined): string | null {
   if (file) {
     outputs.allowFile(file);
@@ -293,6 +426,30 @@ function registerIpc(): void {
   });
   ipcMain.handle('app:info', (): AppInfo => ({ language: currentLanguage(), version: app.getVersion(), hw: detectHardwareEncoder(), home: os.homedir(), cache: cacheDir, firstRun: process.env.MUNINN_FIRST_RUN === '1', debugHooks }));
 
+  ipcMain.handle('launcher:status', (): DesktopIntegrationStatus => launcherStatus());
+  ipcMain.handle('launcher:set', (_event, on: unknown): DesktopIntegrationStatus => {
+    const appImage = runningAppImage(process.platform, process.env);
+    if (appImage) {
+      // a muninn.desktop that Muninn did not write (made by hand, or by a package) is never replaced nor removed: Settings says so
+      const action = settingsAction(on === true, launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage));
+      if (action === 'nothing') {
+        return launcherStatus();
+      }
+      writeConfig({ desktopIntegration: on === true ? 'yes' : 'no' });
+      if (action === 'write') {
+        installLauncher(appImage);
+      } else {
+        try {
+          if (removeLauncher(launcherFs, launcherPaths())) {
+            refreshDesktopDatabases();
+          }
+        } catch {
+          // left as it was: the status below says so
+        }
+      }
+    }
+    return launcherStatus();
+  });
   ipcMain.handle('language:set', (_event, pref: unknown): LanguageState => {
     writeConfig({ language: pref === 'en' || pref === 'es' ? pref : 'auto' });
     const state = currentLanguage();
@@ -358,27 +515,38 @@ function registerIpc(): void {
     mkdirSync(dir, { recursive: true });
     outputs.allowFolder(dir);
     const base = fileNameFor(name);
-    let candidate = path.join(dir, `${base}.muninn.json`);
-    for (let n = 2; existsSync(candidate); n++) {
-      candidate = path.join(dir, `${base} ${n}.muninn.json`);
+    // a new film is a `.muninn`; the name of an old `.muninn.json` (or its cover design) is never reused
+    const taken = (stem: string): boolean => ['.muninn', '.muninn.json', '.cover.json'].some((ext) => existsSync(path.join(dir, stem + ext)));
+    let stem = base;
+    for (let n = 2; taken(stem); n++) {
+      stem = `${base} ${n}`;
     }
-    return candidate;
+    return path.join(dir, `${stem}.muninn`);
   });
   ipcMain.handle('dialog:project', async () => {
     const r = await dialog.showOpenDialog(mainWindow!, {
       title: tm('main.dialog.projectOpen'),
       properties: ['openFile'],
-      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
+      filters: [{ name: tm('main.filter.project'), extensions: ['muninn', 'json'] }],
     });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
-  ipcMain.handle('dialog:save-project', async (_event, defaultName: string) => {
+  ipcMain.handle('dialog:save-project', async (_event, defaultName: string, copy?: boolean) => {
     const r = await dialog.showSaveDialog(mainWindow!, {
-      title: tm('main.dialog.projectSave'),
-      defaultPath: path.join(os.homedir(), `${fileNameFor(defaultName)}.muninn.json`),
-      filters: [{ name: tm('main.filter.project'), extensions: ['json'] }],
+      title: tm(copy ? 'main.dialog.projectCopy' : 'main.dialog.projectSave'),
+      defaultPath: path.join(copy ? app.getPath('documents') : os.homedir(), `${fileNameFor(defaultName)}.muninn`),
+      filters: [{ name: tm('main.filter.project'), extensions: ['muninn'] }],
     });
-    return r.canceled ? null : chosenFile(r.filePath);
+    return r.canceled ? null : chosenFile(withProjectExtension(r.filePath));
+  });
+  // The page says it is listening: a project double-clicked before (or while) Muninn started opens now.
+  ipcMain.on('app:open-ready', (event) => {
+    const target = event.sender;
+    pendingOpen.attach((file) => {
+      if (!target.isDestroyed()) {
+        target.send('app:open-project', file);
+      }
+    });
   });
   ipcMain.handle('dialog:save-export', async (_event, defaultName: string, extension?: string) => {
     const ext = (extension ?? 'mp4').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'mp4';
@@ -425,7 +593,7 @@ function registerIpc(): void {
         if (VIDEO_EXTENSIONS.has(ext)) {
           return { path: p, kind: 'video' as const };
         }
-        if (p.toLowerCase().endsWith('.json')) {
+        if (p.toLowerCase().endsWith('.json') || ext === '.muninn') {
           return { path: p, kind: 'project' as const };
         }
       } catch {
@@ -543,6 +711,9 @@ function registerIpc(): void {
     modelsManager.cancel();
   });
   registerModelRemoval(ipcMain, { getDir: () => modelsDirectory(), busy: () => modelsManager.current() !== null });
+  ipcMain.handle('library:state', (): LibraryDownloadState => ({ downloadable: libraryDownloadable(LIBRARY_PACKAGE), size: LIBRARY_PACKAGE.size, running: libraryManager.current() }));
+  ipcMain.handle('library:download', (): Promise<LibraryDownloadResult> => libraryManager.start());
+  ipcMain.on('library:cancel', () => libraryManager.cancel());
   ipcMain.handle('recent:remove', (_event, p: string) => {
     writeRecent(readRecent().filter((r) => r.path !== p));
   });
@@ -550,6 +721,19 @@ function registerIpc(): void {
 
 /** The AI-model download (one at a time); it remembers what is running for a page that opens meanwhile. */
 const modelsManager = new ModelDownloadManager({ getDir: () => modelsDirectory(), send: (channel, payload) => mainWindow?.webContents.send(channel, payload) });
+
+/** The sound library download (one at a time). */
+const libraryManager = new LibraryDownloadManager({ getDir: () => libraryDirectory(), send: (channel, payload) => mainWindow?.webContents.send(channel, payload) });
+
+/** The sound library folder the engine reads (`<tools>/library`), asked of the engine like the models folder. */
+async function libraryDirectory(): Promise<string> {
+  const reply = (await rpc?.call('audio.tools', {})) as { library?: { folder?: unknown } } | undefined;
+  const dir = reply?.library?.folder;
+  if (typeof dir !== 'string' || dir.length === 0 || !path.isAbsolute(dir)) {
+    throw new Error('the engine did not say where the sound library goes');
+  }
+  return dir;
+}
 
 /** The models folder the engine reads: asked of the engine so the downloader and the analysis always agree. */
 async function modelsDirectory(): Promise<string> {
@@ -614,53 +798,60 @@ function registerFileProtocol(): void {
   });
 }
 
-/** What the UI answers when the window is about to close: changes it could not save, or an export or a disc in progress. */
-interface CloseReply {
-  unsaved: boolean;
-  busy: string | null;
-}
-
-/** Asks the UI to finish saving before the window closes: its answer, `crashed` when the page is gone, `late` when it did not answer in time. */
-function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply | 'crashed' | 'late'> {
-  return new Promise((resolve) => {
-    if (win.webContents.isCrashed()) {
-      resolve('crashed');
-      return;
+/** Asks the UI to finish saving before the window closes, and waits for its answer (see `FlushWait`). */
+function askUiToFlush(win: BrowserWindow): FlushWait {
+  const token = Math.random().toString(36).slice(2);
+  const mine = (event: Electron.IpcMainEvent, answer: string): boolean => answer === token && event.sender === win.webContents;
+  const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
+    if (mine(event, answer)) {
+      wait.replied(reply);
     }
-    const token = Math.random().toString(36).slice(2);
-    const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
-      if (answer !== token || event.sender !== win.webContents) {
-        return;
-      }
-      clearTimeout(timer);
+  };
+  const onAlive = (event: Electron.IpcMainEvent, answer: string): void => {
+    if (mine(event, answer)) {
+      wait.alive();
+    }
+  };
+  const wait = new FlushWait(
+    () => win.isDestroyed() || win.webContents.isCrashed(),
+    () => {
       ipcMain.removeListener('app:flushed', onReply);
-      resolve(reply);
-    };
-    const timer = setTimeout(() => {
-      ipcMain.removeListener('app:flushed', onReply);
-      resolve(win.webContents.isCrashed() ? 'crashed' : 'late');
-    }, timeoutMs);
-    ipcMain.on('app:flushed', onReply);
+      ipcMain.removeListener('app:flushing', onAlive);
+    },
+  );
+  ipcMain.on('app:flushed', onReply);
+  ipcMain.on('app:flushing', onAlive);
+  if (!win.webContents.isCrashed()) {
     win.webContents.send('app:flush', token);
-  });
+  }
+  return wait;
 }
 
 let closeAllowed = false;
 let closeAsked = false;
+/** The wait for the page's last save, while it lasts. */
+let flushWait: FlushWait | null = null;
 
-/** Closing the window: the last edits are saved first, and a running export (or unsaved work, or a save that takes long) asks before it is thrown away. */
+/**
+ * Closing the window: the last edits are saved first, and a running export (or unsaved work, or a save that takes long) asks before it is thrown away.
+ * While the save goes on the page says so; closing again asks at once instead of waiting for it (R4-2).
+ */
 async function closeWhenSafe(win: BrowserWindow): Promise<void> {
   if (closeAsked) {
+    flushWait?.closeAgain();
     return;
   }
   closeAsked = true;
   try {
-    const question = closeQuestion(await askUiToFlush(win, 10000));
+    flushWait = askUiToFlush(win);
+    const reply = await flushWait.result;
+    flushWait = null;
+    const question = closeQuestion(reply);
     if (question && !win.isDestroyed()) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
-        icon: path.join(__dirname, '..', 'dist', 'icon.png'),
+        icon: windowIcon(),
         buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
@@ -668,6 +859,10 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
         detail: question.detail,
       });
       if (r.response !== 1) {
+        if (!win.isDestroyed()) {
+          // the window stays: the page takes its «saving before closing» away, even if that save is still going
+          win.webContents.send('app:close-kept');
+        }
         return;
       }
     }
@@ -676,6 +871,7 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       win.close();
     }
   } finally {
+    flushWait = null;
     closeAsked = false;
   }
 }
@@ -749,7 +945,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
-    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
+    icon: windowIcon(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -764,7 +960,15 @@ function createWindow(): void {
   if (saved?.maximized) {
     mainWindow.maximize();
   }
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    // A moment later, so the question comes over a drawn window.
+    setTimeout(() => {
+      if (mainWindow) {
+        void offerDesktopIntegration(mainWindow).catch(() => undefined);
+      }
+    }, 1500);
+  });
   // Remember where the window is and how big (not while it is maximised or full screen: then the normal bounds are kept).
   let saveTimer: NodeJS.Timeout | null = null;
   const remember = (): void => {
@@ -786,6 +990,8 @@ function createWindow(): void {
   mainWindow.on('maximize', remember);
   mainWindow.on('unmaximize', remember);
   const win = mainWindow;
+  // a reload: files asked for meanwhile wait until the new page listens
+  win.webContents.on('did-start-loading', () => pendingOpen.detach());
   win.on('close', (event) => {
     if (closeAllowed) {
       return;
@@ -870,6 +1076,7 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   modelsManager.cancel();
+  libraryManager.cancel();
   rpc?.stop();
   app.quit();
 });

@@ -7,11 +7,13 @@ import { toast } from 'sonner';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { CleanDialog } from '@/components/CleanDialog';
+import { ClosingCard } from '@/components/ClosingCard';
 import { QueuePanel } from '@/components/QueuePanel';
 import { AppSettings } from '@/components/AppSettings';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { busyLabel } from '@/lib/busy';
+import { ClosingNotice } from '@/lib/closingNotice';
 import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
@@ -20,7 +22,7 @@ import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
-import type { EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
+import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
 import { Editor } from '@/screens/Editor';
 import { Import } from '@/screens/Import';
@@ -90,14 +92,23 @@ export function App(): React.JSX.Element {
   }, []);
 
   // Closing the window: the editor saves what is pending first, and work in progress is reported so the main process can ask.
-  useEffect(
-    () =>
-      window.muninn.onCloseRequest(async () => {
+  // A save that takes a while says so on screen until it ends, or until the person chooses to stay (R4-2).
+  const [closingShown, setClosingShown] = useState(false);
+  useEffect(() => {
+    const notice = new ClosingNotice(setClosingShown);
+    const offRequest = window.muninn.onCloseRequest(() =>
+      notice.during(async () => {
         const saved = await flushEditor();
         return { unsaved: !saved, busy: busyLabel() };
       }),
-    [],
-  );
+    );
+    const offKept = window.muninn.onCloseKept(() => notice.hide());
+    return () => {
+      offRequest();
+      offKept();
+      notice.hide();
+    };
+  }, []);
 
   // The engine stopped on its own (a crash): the next call starts it again, but what was running has been lost.
   useEffect(
@@ -141,6 +152,25 @@ export function App(): React.JSX.Element {
     },
   }), []);
 
+  /** «Empezar desde cero»: an empty film (or the folder's photos in date order) that the person puts together in the editor. */
+  const blankJob = useCallback((request: BlankProjectRequest): Job => ({
+    id: crypto.randomUUID(),
+    title: t('misc.app.creatingFilm'),
+    mosaicFolder: request.mediaFolder,
+    run: (onProgress) => {
+      let current: { cancel: () => void } = { cancel: () => undefined };
+      const promise = (async (): Promise<Loaded> => {
+        const created = rpc<ProjectReply>('project.blank', request, onProgress);
+        current = created;
+        const reply = (await created.promise) as ProjectReply & { skipped?: Loaded['skipped'] };
+        const prep = preparePreview(reply.project, onProgress);
+        current = prep;
+        return { project: reply.project, preview: await prep.promise, path: null, request: null, skipped: reply.skipped };
+      })();
+      return { promise, cancel: () => current.cancel() };
+    },
+  }), []);
+
   const openJob = useCallback((path: string): Job => ({
     id: crypto.randomUUID(),
     path,
@@ -155,7 +185,7 @@ export function App(): React.JSX.Element {
         const { project } = reply;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom, package: reply.package ?? null, history: reply.history ?? null };
       })();
       return { promise, cancel: () => current.cancel() };
     },
@@ -184,6 +214,14 @@ export function App(): React.JSX.Element {
       }
     });
   }, [createJob, leaveEditor]);
+
+  const startBlank = useCallback((request: BlankProjectRequest) => {
+    void leaveEditor().then((ok) => {
+      if (ok) {
+        setScreen({ name: 'loading', job: blankJob(request), back: null, fromName: '' });
+      }
+    });
+  }, [blankJob, leaveEditor]);
 
   const editorPath = useRef<string | null>(null);
   const editorLoaded = useRef<Loaded | null>(null);
@@ -214,6 +252,16 @@ export function App(): React.JSX.Element {
       }
     });
   }, [leaveEditor]);
+
+  // A `.muninn` double-clicked in the file manager (before Muninn started, or while it is open) opens once the check screen is passed.
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => window.muninn.onOpenProject(setAsked), []);
+  useEffect(() => {
+    if (asked && screen.name !== 'check') {
+      setAsked(null);
+      open(asked);
+    }
+  }, [asked, screen.name, open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -270,6 +318,7 @@ export function App(): React.JSX.Element {
             toggleTheme={toggle}
             recent={recent}
             onCreate={startCreate}
+            onCreateBlank={startBlank}
             onOpen={open}
             onForgetRecent={(p) => void window.muninn.recent.remove(p).then(refreshRecent)}
           />
@@ -335,6 +384,7 @@ export function App(): React.JSX.Element {
             onVary={() => loaded.request && startCreate({ ...loaded.request, seed: Math.floor(Math.random() * 1_000_000) })}
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}
+            onOpenProject={open}
             onReopen={() => {
               const path = editorPath.current;
               if (path) {
@@ -386,6 +436,7 @@ export function App(): React.JSX.Element {
       <AppSettings />
       </JobsProvider>
       <Toaster theme={theme} />
+      {closingShown ? <ClosingCard /> : null}
     </TooltipProvider>
   );
 }

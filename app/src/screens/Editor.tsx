@@ -1,5 +1,5 @@
-import { AlertCircle, ArrowLeft, AudioLines, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
+import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { ensureFontsFor, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -24,23 +24,32 @@ import { Storyboard, type SceneAction, type Selection } from '@/components/Story
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { CameraLayer } from '@/components/CameraLayer';
+import { PhotoEditorBar } from '@/components/photo/PhotoEditorBar';
+import { SplitHandle } from '@/components/photo/SplitHandle';
+import { useZoomPan } from '@/components/photo/useZoomPan';
+import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ProjectFileButton } from '@/components/project/ProjectFileButton';
 import { Tip } from '@/components/ui/tooltip';
 import { cueAt, trackOf } from '@/lib/audio';
 import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
+import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
+import { listFolder } from '@/lib/media';
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
+import { PreviewFreeze } from '@/lib/previewFreeze';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
-import { rpc } from '@/lib/rpc';
+import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobs } from '@/lib/jobs';
@@ -48,8 +57,12 @@ import { activeCount } from '@/lib/queue';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
-import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
+import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { noticeMustStay } from '@/lib/projectFile';
+import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '@/lib/detailPreview';
+import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
+import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
 import { Player, type PlayerStats } from '@/player/Player';
 
@@ -67,6 +80,8 @@ interface Props {
   onExportOpenChange: (open: boolean) => void;
   /** Closes the film and opens it again (the way out when the preview cannot come back); null while it has never been saved. */
   onReopen?: (() => void) | null;
+  /** Opens another project file (a `.muninn` dropped on the editor); this one is saved first. */
+  onOpenProject?: ((path: string) => void) | null;
 }
 
 declare global {
@@ -230,7 +245,7 @@ function HeaderButton({ label, ariaLabel, tip, shortcut, icon, narrow, tight = f
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null }: Props): React.JSX.Element {
+export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null, onOpenProject = null }: Props): React.JSX.Element {
   const { locale } = useT();
   const session = useSession(loaded, onSaved);
   // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
@@ -243,6 +258,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const { project, preview } = session;
   const film = project.films[0]!;
   const plan = preview.plan;
+  // The big photo editor draws its photo alone at the size it is looked at (`preview.detail`), not the film's 960 px preview stretched (R1-3).
+  // Only with the preview it was made from: right after an edit the film's preview (with the change) shows until the new detail comes (R2-2).
+  const [detail, setDetail] = useState<DetailPicture<RenderPlan> | null>(null);
+  const [photoEdit, setPhotoEdit] = useState<string | null>(null);
+  const shownPlan = currentDetail(detail, photoEdit, session.version) ?? plan;
+  // every plan drawn gets a canvas of its own: a player let go of lets go of its canvas's graphics context too (R2-1)
+  const planKeys = useRef(new PlanKeys()).current;
+  /** The mask overlay, divider and step compared shown over the preview (kept here so a new player gets them too). */
+  const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<Player | null>(null);
@@ -268,6 +292,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [panoOffer, setPanoOffer] = useState<string[] | null>(null);
   const [panoSkipped, setPanoSkipped] = useState<string[]>([]);
   // A film that was just made opens with its premiere (full window); one that was opened from disk goes straight to the editor.
+  const emptyFilm = isEmptyFilm(project);
   const [isNewFilm] = useState(() => loaded.path === null && loaded.request !== null);
   const [view, setView] = useState<'normal' | 'full' | 'premiere'>(isNewFilm ? 'premiere' : 'normal');
   const [muted, setMuted] = useState(false);
@@ -307,6 +332,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     writePref('muninn.ripple', on ? 'on' : 'off');
   }, []);
   const lastGlow = useRef(0);
+  // The last good frame stays over the preview while a new one is built after an edit (no black flash; see previewFreeze.ts).
+  const freezeRef = useRef<HTMLCanvasElement>(null);
+  const freeze = useRef(new PreviewFreeze());
+  const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
   const autoKenBurns = useRef(new Map<string, KenBurns | null | undefined>());
   const pairedBefore = useRef(new Map<string, boolean>());
@@ -336,7 +365,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     setCameraPlayed(false);
     setCameraTarget({ clipId, index, nonce: cameraNonce.current });
   }, []);
-  const cameraEdit = useMemo<CameraEdit>(() => ({ target: cameraTarget, setTarget: setCamera }), [cameraTarget, setCamera]);
+  // In the big photo editor the photo stays whole with its camera points: a panel letting go of the camera (another tab) keeps it on the photo.
+  const photoEditing = useRef<string | null>(null);
+  const keepCameraOnPhoto = useCallback((clipId: string | null, index?: number) => setCamera(clipId ?? photoEditing.current, index), [setCamera]);
+  const cameraEdit = useMemo<CameraEdit>(() => ({ target: cameraTarget, setTarget: keepCameraOnPhoto }), [cameraTarget, keepCameraOnPhoto]);
   const duration = plan.totalFrames / fps;
   const fit = useFit(plan.width / plan.height);
   const panelOpen = settingsOpen || selection !== null || audioOpen;
@@ -381,9 +413,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     let player: Player;
+    let isPlaying = false;
+    // the photo alone of the big editor: no sound, and the playhead of the film stays where it was
+    const alone = shownPlan !== plan;
     try {
-      player = new Player(canvas, plan, audioRef.current, {
+      player = new Player(canvas, shownPlan, alone ? null : audioRef.current, {
         onContextLost: () => {
+          freeze.current.reset();
+          setFrozen(false);
           const now = performance.now();
           const twice = lostAt.current > 0 && now - lostAt.current < 15000;
           lostAt.current = now;
@@ -396,6 +433,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           window.setTimeout(() => setGlEpoch((n) => n + 1), 300);
         },
         onTick: (t, p) => {
+          if (alone) {
+            return;
+          }
           const now = performance.now();
           timeRef.current = t;
           if (rangeEnd.current !== null && t >= rangeEnd.current) {
@@ -406,6 +446,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             lastTick.current = now;
             setTime(t);
           }
+          isPlaying = p;
           setPlaying((prev) => (prev === p ? prev : p));
           if (p) {
             setHasPlayed(true);
@@ -418,6 +459,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             lastGlow.current = now;
             glow.getContext('2d')?.drawImage(canvas, 0, 0, glow.width, glow.height);
           }
+          // a new preview's first frame takes the kept one away; then this frame is kept for the next edit
+          if (freeze.current.drawn()) {
+            setFrozen(false);
+          }
+          const still = freezeRef.current;
+          if (still && freeze.current.shouldCapture(now, isPlaying)) {
+            if (still.width !== canvas.width || still.height !== canvas.height) {
+              still.width = canvas.width;
+              still.height = canvas.height;
+            }
+            still.getContext('2d')?.drawImage(canvas, 0, 0);
+            freeze.current.markCaptured(now);
+          }
         },
       });
     } catch (e) {
@@ -428,11 +482,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     playerRef.current = player;
     player.setMuted(mutedRef.current);
+    player.setDevelopView(developView.current);
+    if (!freeze.current.planReady(shownPlan.clips.length)) {
+      setFrozen(false);
+    }
     setError(null);
     // a preview that came back (also after the panel gave up on it) hides the panel
     setGlLost(null);
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
-    player.seek(firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
+    player.seek(alone ? player.duration / 2 : firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     firstPlayer.current = false;
     // Hooks for the e2e battery and the review scripts only (see `debugHooks` in the preload).
     const hooks = window.muninn.debugHooks
@@ -451,13 +509,31 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       window.__muninn = hooks;
     }
     return () => {
+      // the next preview starts empty: the last frame stays on screen until it draws
+      if (freeze.current.replace(performance.now())) {
+        setFrozen(true);
+      }
       player.dispose();
       playerRef.current = null;
       if (hooks && window.__muninn === hooks) {
         delete window.__muninn;
       }
     };
-  }, [plan, version, glEpoch]);
+  }, [plan, shownPlan, version, glEpoch]);
+
+  // A new preview that never draws does not keep the old frame on screen for ever.
+  useEffect(() => {
+    if (!frozen) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (freeze.current.expired(performance.now())) {
+        freeze.current.reset();
+        setFrozen(false);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [frozen]);
 
   // While a camera path is edited the photo is shown whole; pressing play shows the path itself.
   useEffect(() => {
@@ -470,7 +546,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const cameraHold = cameraEditing ? cameraTarget!.clipId : null;
   useEffect(() => {
     playerRef.current?.setCameraHold(cameraHold);
-  }, [cameraHold, plan, version, glEpoch]);
+  }, [cameraHold, plan, shownPlan, version, glEpoch]);
   const cameraKb = cameraTarget ? film.tracks.visual.find((c) => c.id === cameraTarget.clipId)?.kenBurns : null;
   const cameraShown = cameraEditing && !!cameraKb && !!cameraClip && time >= cameraClip.startFrame / fps - 0.001 && time < (cameraClip.startFrame + cameraClip.frames) / fps;
   const commitCamera = useCallback(
@@ -835,8 +911,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const at = shownAt(seek.clipId);
         if (at !== null) {
           rangeEnd.current = null;
-          playerRef.current?.pause();
-          playerRef.current?.seek(at);
+          // the editor's playhead too: the big editor's detail player does not report where the film is (R3-1)
+          seekFilm(
+            at,
+            {
+              set: (t) => {
+                timeRef.current = t;
+                setTime(t);
+              },
+            },
+            playerRef.current,
+          );
         }
       }
       if (sel?.type === 'transition') {
@@ -928,7 +1013,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const remove = useCallback(
     (ids: string[]) => {
-      if (ids.length >= film.tracks.visual.length) {
+      if (ids.length >= film.tracks.visual.length && !film.manual) {
         toast(t('editor.toast.needScene'));
         return;
       }
@@ -1076,25 +1161,81 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     undoableToast(t('editor.toast.sceneDuplicated', { count: ids.length }));
   }, [targetScenes, session, undoableToast]);
 
+  /**
+   * Adds photos and videos. A whole folder (`folder`) goes the tolerant way of «Empezar desde cero» (R1-15): files that cannot be read and the
+   * short videos of Live Photos stay out and are listed, the progress is shown and the person can stop it; files picked one by one still fail
+   * on the first unreadable one.
+   */
   const addFiles = useCallback(
-    async (sources: string[]) => {
+    async (sources: string[], folder = false) => {
       if (sources.length === 0) {
         return;
       }
-      const toastId = toast.loading(t('editor.toast.adding'));
+      let call: CallHandle<AddMediaReply> | null = null;
+      const cancel = { label: t('common.cancel'), onClick: () => call?.cancel() };
+      const toastId = toast.loading(t('editor.toast.adding'), folder ? { action: cancel } : undefined);
       try {
         const base = session.current();
-        const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
+        call = rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, (p) => {
+          if (p.total > 0) {
+            toast.loading(t('editor.toast.addingProgress', { done: p.done, total: p.total }), { id: toastId, action: cancel });
+          }
+        });
+        const reply = await call.promise;
         session.adopt(reply.project, base);
-        toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
+        // what really went in: files already in the film and the ones left out are not counted
+        const added = reply.added ?? sources.length;
+        const skipped = reply.skipped ?? [];
+        toast.success(t('editor.toast.added', { count: added }), {
+          id: toastId,
+          action: undefined,
+          description: skipped.length > 0 ? t('editor.toast.addedSkipped', { count: skipped.length }) : undefined,
+        });
         void autoTrimAdded(session, base, reply.project, { signal: closing.current?.signal, toastId });
       } catch (e) {
-        toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
+        if (isCancelled(e)) {
+          toast(t('editor.toast.addCancelled'), { id: toastId, action: undefined });
+        } else {
+          toast.error(t('editor.toast.addFailed'), { id: toastId, action: undefined, description: friendlyError(e) });
+        }
       }
     },
     [session],
   );
   const pickAndAdd = useCallback(async () => addFiles(await window.muninn.pickPhotos()), [addFiles]);
+  /** A whole folder into a film made by hand: its photos and videos in date order, with no automatic editing. */
+  const addFolder = useCallback(async (folder: string | null) => {
+    if (folder === null) {
+      return;
+    }
+    try {
+      const sources = folderSources(await listFolder(folder));
+      if (sources.length === 0) {
+        toast(t('editor.empty.folderEmpty'));
+        return;
+      }
+      await addFiles(sources, true);
+    } catch (e) {
+      toast.error(t('editor.toast.addFailed'), { description: friendlyError(e) });
+    }
+  }, [addFiles]);
+  const pickFolderAndAdd = useCallback(async () => addFolder(await window.muninn.pickFolder()), [addFolder]);
+
+  /** «Exportar» with nothing in the film says so instead of opening the export window. */
+  const requestExport = useCallback(() => {
+    if (!canExport(session.current())) {
+      toast(t('editor.empty.nothingToExport'), { description: t('editor.empty.nothingToExportHint') });
+      return;
+    }
+    onExportOpenChange(true);
+  }, [session, onExportOpenChange]);
+  // the export window asked from outside the editor (the app menu) with an empty film
+  useEffect(() => {
+    if (openExport && !canExport(project)) {
+      onExportOpenChange(false);
+      toast(t('editor.empty.nothingToExport'), { description: t('editor.empty.nothingToExportHint') });
+    }
+  }, [openExport, project, onExportOpenChange]);
 
   /** Puts songs at the end of the music track (chosen with the dialog or dropped on the window). */
   const addSongFiles = useCallback(async (files: string[]) => {
@@ -1160,9 +1301,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
   }, [session]);
 
-  // The project was put back from its last saved copy: say so once, calmly.
+  // The project was put back from its last saved copy: say so once, calmly. When the file stops carrying the photos the person put in it, or some
+  // are only inside it, the notice waits for «Entendido» (it is the one time this is told; «Fichero del proyecto» keeps a line of it: R3-5).
+  const [packageNotice, setPackageNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (loaded.notice || loaded.recoveredFrom) {
+    if (loaded.notice && noticeMustStay(loaded.package)) {
+      setPackageNotice(loaded.notice);
+    } else if (loaded.notice || loaded.recoveredFrom) {
       toast(loaded.notice || t('editor.toast.recovered'), { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1254,6 +1399,101 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  // The big photo editor: the preview and the scene's inspector take the whole window (same player, same panels), with zoom and pan,
+  // the camera points over the photo and the before / after divider on it. It opens with a double click on a photo scene.
+  const photoEditRef = useRef(photoEdit);
+  photoEditRef.current = photoEdit;
+  photoEditing.current = photoEdit;
+  const photoClip = photoEdit ? film.tracks.visual.find((c) => c.id === photoEdit) : undefined;
+  const openPhotoEditor = useCallback(
+    (id: string) => {
+      const clip = projectRef.current.films[0]?.tracks.visual.find((c) => c.id === id);
+      if (!canEditPhoto(clip)) {
+        return;
+      }
+      if (viewRef.current !== 'normal') {
+        exitView();
+      }
+      playerRef.current?.pause();
+      select({ type: 'clips', ids: [id] }, { clipId: id });
+      // the photo is shown whole, with the frames of the camera points over it when it has a move
+      setCamera(id, 0);
+      setPhotoEdit(id);
+    },
+    [exitView, select, setCamera],
+  );
+  const closePhotoEditor = useCallback(() => {
+    setPhotoEdit(null);
+    setDetail(null);
+    setCamera(null);
+  }, [setCamera]);
+  useEffect(() => {
+    // the scene went away (removed, undone): back to the editor
+    if (photoEdit && !photoClip) {
+      closePhotoEditor();
+    }
+  }, [photoEdit, photoClip, closePhotoEditor]);
+  // the frame width at which the photo shows one pixel per pixel (the photo being shown whole inside the frame)
+  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
+  const photoZoom = useZoomPan({
+    aspect: plan.width / Math.max(1, plan.height),
+    // «100 %»: one pixel of the photo on one pixel of the screen
+    naturalWidth: detailNatural > 0 ? detailNatural : plan.width,
+    // the detail is at most 5K wide (the whole frame of the film): a portrait or a very big photo cannot show all its pixels (R2-7)
+    sharpWidth: DETAIL_MAX_WIDTH,
+    enabled: !!photoEdit,
+    plainDrag: true,
+    resetKey: photoEdit,
+  });
+  // The photo at the size it is looked at: the screen when fitted, more when zoomed in, up to the photo's own pixels. Asked again when the zoom
+  // settles, when the photo changes (an edit, another photo) and dropped when the editor closes.
+  const wantedDetail = photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, photoZoom.view.scale, detailNatural) : 0;
+  const [detailTarget, setDetailTarget] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDetailTarget(wantedDetail), 250);
+    return () => window.clearTimeout(timer);
+  }, [wantedDetail]);
+  // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
+  const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
+  useEffect(() => {
+    if (!detailKey || !photoEdit) {
+      setDetail(null);
+      return;
+    }
+    let alive = true;
+    const asked = { clipId: photoEdit, width: detailTarget, version };
+    const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
+    call.promise
+      .then((r) => alive && setDetail({ ...asked, plan: r.plan }))
+      .catch(() => {
+        // the film's preview stays on screen: softer, but the editor works
+      });
+    return () => {
+      alive = false;
+      call.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailKey]);
+  const viewport = useCallback(
+    (el: HTMLDivElement | null) => {
+      fit.ref.current = el;
+      photoZoom.viewportRef.current = el;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [split, setSplitAt] = useSplitView();
+  /** Double click on «Escenas» or on the timeline: a photo scene opens in the big editor. */
+  const onStripDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      const id = sceneIdFromTarget(e.target);
+      if (id) {
+        openPhotoEditor(id);
+      }
+    },
+    [openPhotoEditor],
+  );
   const toggleMuted = useCallback(() => {
     const next = !mutedRef.current;
     mutedRef.current = next;
@@ -1292,7 +1532,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        onExportOpenChange(true);
+        requestExport();
         return;
       }
       // Single keys belong to the focused control when it uses them (a select, a slider, a tab, a button pressed with Space...).
@@ -1300,6 +1540,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         return;
       }
       if (typing) {
+        return;
+      }
+      if (photoEditRef.current) {
+        // The big photo editor: Esc goes back; Space and the arrows belong to the picture (Space + drag moves it), not to playback.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closePhotoEditor();
+        } else if (e.key === '?') {
+          e.preventDefault();
+          setShortcutsOpen(true);
+        } else if (e.key === ' ') {
+          e.preventDefault();
+        }
         return;
       }
       if (viewRef.current !== 'normal') {
@@ -1411,7 +1664,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, removeSong, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, removeSong, move, onExportOpenChange, requestExport, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select, closePhotoEditor]);
 
   // The premiere: a film that was just made plays from the start, full window.
   useEffect(() => {
@@ -1505,6 +1758,16 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     const dropped = sortDrop(await window.muninn.classify(paths), mimes);
+    if (dropped.media.length === 0 && dropped.audio.length === 0 && dropped.folder !== null && takesFolders(session.current())) {
+      // a film made by hand takes a whole folder, as «Añadir una carpeta» does
+      await addFolder(dropped.folder);
+      return;
+    }
+    if (dropped.project && dropped.media.length === 0 && dropped.audio.length === 0 && onOpenProject) {
+      // a project file dropped on the editor opens it, as on the start screen
+      onOpenProject(dropped.project);
+      return;
+    }
     if (dropped.media.length === 0 && dropped.audio.length === 0) {
       toast(t('editor.toast.dropOnly'), { description: dropped.folder ? t('editor.toast.dropFolder') : t('editor.toast.dropUnknown') });
       return;
@@ -1518,7 +1781,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     () => ({
       set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
-      view: (v: { maskOverlay?: string | null; split?: number | null }) => playerRef.current?.setDevelopView(v),
+      // The mask overlay, the divider and the step compared come from different panels: each one sends only its own keys (null takes one off),
+      // and the preview gets them all together (R1-6).
+      view: (v: Parameters<Player['setDevelopView']>[0]) => {
+        developView.current = { ...developView.current, ...v };
+        playerRef.current?.setDevelopView(developView.current);
+      },
     }),
     [],
   );
@@ -1590,6 +1858,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
+          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} project={session.project} saveCopy={session.saveCopy} packageState={loaded.package} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
@@ -1671,7 +1940,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             tight={narrow}
             variant="primary"
             badge={queued > 0 ? <span aria-hidden="true" data-testid="export-queue-count" className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1 text-[11px] font-semibold leading-none text-background tabular">{queued}</span> : null}
-            onClick={() => onExportOpenChange(true)}
+            onClick={requestExport}
           />
           <ThemeToggle theme={theme} toggle={toggleTheme} />
         </div>
@@ -1679,14 +1948,78 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
       <MissingBanner missing={missing} busy={relinkBusy} canRelink={canRelink} onRelink={() => void relink()} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className={cn('flex min-h-0 flex-1', photoEdit && 'fixed inset-0 z-40 bg-background')} role={photoEdit ? 'region' : undefined} aria-label={photoEdit ? t('editor.photo.title') : undefined} data-testid={photoEdit ? 'photo-editor' : undefined}>
         <div className="flex min-w-0 flex-1 flex-col">
-          <main className="relative flex min-h-0 flex-1 flex-col items-center px-8">
-            <div ref={fit.ref} className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black')}>
-              <div className="group relative" style={{ width: fit.width, height: fit.height }}>
-                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', view !== 'normal' && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
-                <canvas key={`${version}-${glEpoch}`} ref={canvasRef} onClick={toggle} onDoubleClick={toggleFull} aria-label={t('editor.preview.label')} className={cn('size-full cursor-pointer bg-black', view === 'normal' ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
-                {view === 'normal' ? (
+          {photoEdit && photoClip ? (
+            <PhotoEditorBar
+              subtitle={t('inspector.clip.sceneOf', { index: film.tracks.visual.indexOf(photoClip) + 1, total: film.tracks.visual.length })}
+              canUndo={session.canUndo}
+              canRedo={session.canRedo}
+              onUndo={() => {
+                dismissUndoToast();
+                session.undo();
+              }}
+              onRedo={() => {
+                dismissUndoToast();
+                session.redo();
+              }}
+              onPrev={((id) => (id ? () => openPhotoEditor(id) : null))(neighbourPhoto(film.tracks.visual, photoClip.id, -1))}
+              onNext={((id) => (id ? () => openPhotoEditor(id) : null))(neighbourPhoto(film.tracks.visual, photoClip.id, 1))}
+              onClose={closePhotoEditor}
+            />
+          ) : null}
+          <main className={cn('relative flex min-h-0 flex-1 flex-col items-center', photoEdit ? 'px-4 pb-4' : 'px-8')}>
+            <div
+              ref={viewport}
+              className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && (photoZoom.grabbing ? 'cursor-grabbing' : photoZoom.view.scale > 1 || photoZoom.spaceHeld ? 'cursor-grab' : ''))}
+            >
+              <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
+                <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
+                <canvas
+                  key={previewCanvasKey(version, glEpoch, planKeys, plan, shownPlan)}
+                  ref={canvasRef}
+                  onClick={photoEdit ? undefined : toggle}
+                  onDoubleClick={() => {
+                    // In the big editor a double click fits the photo again; on a photo scene it opens the big editor, elsewhere full screen
+                    if (photoEditRef.current) {
+                      photoZoom.fit();
+                    } else if (currentId && canEditPhoto(film.tracks.visual.find((c) => c.id === currentId))) {
+                      openPhotoEditor(currentId);
+                    } else {
+                      toggleFull();
+                    }
+                  }}
+                  aria-label={t('editor.preview.label')} className={cn('size-full bg-black', !photoEdit && 'cursor-pointer', view === 'normal' && !photoEdit ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                <canvas
+                  ref={freezeRef}
+                  aria-hidden="true"
+                  data-testid="preview-freeze"
+                  className={cn('pointer-events-none absolute inset-0 size-full', !frozen && 'invisible', view === 'normal' && !photoEdit ? 'rounded-2xl' : 'rounded-none')}
+                />
+                {frozen && session.photosProcessing === 0 ? (
+                  <span role="status" data-testid="preview-updating" className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] text-white">
+                    <Loader2 className="size-3 animate-spin" /> {t('editor.preview.updating')}
+                  </span>
+                ) : null}
+                {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} /> : null}
+                {emptyFilm ? (
+                  <div data-testid="editor-empty" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-2xl bg-black/80 p-6 text-center text-white">
+                    <p className="font-display text-2xl font-semibold">{t('editor.empty.title')}</p>
+                    <p className="max-w-md text-sm text-white/75">{t('editor.empty.hint')}</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button variant="primary" data-testid="editor-empty-photos" onClick={() => void pickAndAdd()}>
+                        <ImagePlus /> {t('editor.empty.addPhotos')}
+                      </Button>
+                      <Button variant="outline" data-testid="editor-empty-folder" onClick={() => void pickFolderAndAdd()}>
+                        <FolderOpen /> {t('editor.empty.addFolder')}
+                      </Button>
+                      <Button variant="outline" data-testid="editor-empty-music" onClick={() => void addSongs()}>
+                        <Music /> {t('editor.empty.addMusic')}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                {view === 'normal' && !photoEdit && !emptyFilm ? (
                   <Tip label={t('editor.preview.fullscreen')} shortcut="F">
                     <button type="button" onClick={toggleFull} aria-label={t('editor.preview.fullscreen')} className="absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur-md transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100">
                       <Maximize2 className="size-4" />
@@ -1699,10 +2032,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </span>
                 ) : null}
                 {cameraShown && cameraKb && cameraTarget ? (
-                  <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} />
+                  <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} wheelOnFrame={!!photoEdit} />
                 ) : null}
                 <OverlayLayer
-                  overlays={view === 'normal' ? (plan.overlays ?? []) : []}
+                  overlays={view === 'normal' && !photoEdit ? (plan.overlays ?? []) : []}
                   frame={{ width: plan.width, height: plan.height }}
                   fps={fps}
                   time={time}
@@ -1717,7 +2050,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onCommit={commitOverlay}
                 />
                 <TextOverlay
-                  texts={view === 'normal' ? (plan.texts ?? []) : []}
+                  texts={view === 'normal' && !photoEdit ? (plan.texts ?? []) : []}
                   frame={{ width: plan.width, height: plan.height }}
                   fps={fps}
                   time={time}
@@ -1731,12 +2064,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onLive={liveText}
                   onCommit={commitText}
                 />
-                {subtitle ? (
+                {subtitle && !photoEdit ? (
                   <p className="pointer-events-none absolute inset-x-[6%] bottom-[7%] z-10 text-center font-medium leading-snug text-white" style={{ fontSize: `${Math.max(11, fit.height * ((film.subtitles?.style?.size ?? 5.2) / 100))}px`, [film.subtitles?.style?.position === 'top' ? 'top' : 'bottom']: '7%', ...(film.subtitles?.style?.position === 'top' ? { bottom: 'auto' } : {}) }}>
                     <span className={cn('whitespace-pre-line rounded-md px-2.5 py-0.5 [box-decoration-break:clone]', film.subtitles?.style?.background === false ? '[text-shadow:0_1px_6px_rgba(0,0,0,.9)]' : 'bg-black/55')}>{subtitle.text}</span>
                   </p>
                 ) : null}
-                {!playing && !error && !glLost ? (
+                {!playing && !error && !glLost && !photoEdit && !emptyFilm ? (
                   <button
                     type="button"
                     onClick={toggle}
@@ -1779,6 +2112,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   </div>
                 ) : null}
               </div>
+              {photoEdit ? <ZoomBar zoom={photoZoom} className="absolute bottom-3 right-3" /> : null}
               {view !== 'normal' ? (
                 <FullOverlay
                   mode={view === 'premiere' ? 'premiere' : 'full'}
@@ -1795,14 +2129,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onExit={exitView}
                   onSave={() => {
                     exitView();
-                    onExportOpenChange(true);
+                    requestExport();
                   }}
                 />
               ) : null}
             </div>
 
-            {mode === 'timeline' ? (
-              <div className="mt-2 flex max-h-[clamp(250px,54vh,460px)] w-full shrink-0 flex-col">
+            {photoEdit ? null : mode === 'timeline' ? (
+              <div className="mt-2 flex max-h-[clamp(250px,54vh,460px)] w-full shrink-0 flex-col" onDoubleClick={onStripDoubleClick}>
                 <div className="flex h-10 shrink-0 items-center gap-2">
                   <Tip label={playing ? t('common.pause') : t('common.play')} shortcut={t('editor.shortcuts.playKeys')}>
                     <Button variant="secondary" size="icon" className="size-8" onClick={toggle} aria-label={playing ? t('common.pause') : t('common.play')}>
@@ -1917,8 +2251,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             )}
           </main>
 
-          {mode === 'board' ? (
-          <footer className="mt-2 h-[112px] shrink-0 px-6">
+          {mode === 'board' && !photoEdit ? (
+          <footer className="mt-2 h-[112px] shrink-0 px-6" onDoubleClick={onStripDoubleClick}>
             <Storyboard
               film={film}
               visible={visible}
@@ -1946,9 +2280,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               settingsOpen={settingsOpen}
               autoKenBurns={autoKenBurns.current}
               onClose={() => {
+                if (photoEditRef.current) {
+                  closePhotoEditor();
+                  return;
+                }
                 setSelection(null);
                 setSettingsOpen(false);
               }}
+              onOpenPhotoEditor={openPhotoEditor}
+              photoMode={!!photoEdit}
               onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
               onRemove={remove}
               onVary={onVary}
@@ -2016,10 +2356,28 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setSelection({ type: 'clips', ids: [id] });
           const at = shownAt(id);
           if (at !== null) {
-            playerRef.current?.seek(at);
+            seekFilm(
+              at,
+              {
+                set: (t) => {
+                  timeRef.current = t;
+                  setTime(t);
+                },
+              },
+              playerRef.current,
+            );
           }
         }}
       />
+      <Dialog open={packageNotice !== null} onOpenChange={(open) => (open ? undefined : setPackageNotice(null))}>
+        <DialogContent role="alertdialog" title={t('editor.toast.packageTitle')} description={packageNotice ?? ''} closable className="w-[min(520px,calc(100vw-48px))]" data-testid="package-notice">
+          <div className="flex justify-end">
+            <Button variant="primary" autoFocus onClick={() => setPackageNotice(null)}>
+              {t('editor.toast.understood')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
     </CameraEditContext.Provider>
   );

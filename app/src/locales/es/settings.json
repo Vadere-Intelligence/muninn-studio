@@ -58,5 +58,8 @@
   "settings.app.themeSystem": "Como el sistema",
   "settings.app.more": "Más preferencias de Muninn…",
   "settings.app.moreHint": "Idioma, aspecto y extras.",
-  "settings.film.title": "Cómo quieres la película"
+  "settings.film.title": "Cómo quieres la película",
+  "settings.app.launcher": "Muninn en el menú de aplicaciones",
+  "settings.app.launcherHint": "Añade Muninn, con su icono, al menú y al buscador del escritorio. Si mueves el archivo AppImage, Muninn actualiza el acceso al abrirse.",
+  "settings.app.launcherForeign": "Ya hay un acceso de Muninn en el menú que no ha creado la app (hecho a mano o por un paquete): Muninn no lo toca. Bórralo de ~/.local/share/applications si quieres que Muninn ponga el suyo."
 }

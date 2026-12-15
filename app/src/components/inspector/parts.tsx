@@ -95,14 +95,15 @@ export function SecondsLock({
   );
 }
 
-function ShellHeader({ title, subtitle, onClose }: { title: string; subtitle?: string; onClose: () => void }): React.JSX.Element {
+function ShellHeader({ title, subtitle, onClose, action }: { title: string; subtitle?: string; onClose: () => void; action?: React.ReactNode }): React.JSX.Element {
   const { t } = useT();
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-5">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <h2 className="truncate font-display text-lg font-semibold tracking-tight">{title}</h2>
         {subtitle ? <p className="-mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p> : null}
       </div>
+      {action}
       <Button variant="ghost" size="icon" className="size-9" onClick={onClose} aria-label={t('inspector.parts.closePanel')}>
         <X />
       </Button>
@@ -155,12 +156,12 @@ export function useRememberedTab(key: string, fallback: string): [string, (v: st
 }
 
 /** A panel with tabs under the header (Radix Tabs: role tab / tabpanel, arrow keys) and an action bar fixed at the bottom. */
-export function TabbedShell({ title, subtitle, onClose, tabs, tab, onTab, footer }: { title: string; subtitle?: string; onClose: () => void; tabs: InspectorTab[]; tab: string; onTab: (id: string) => void; footer?: React.ReactNode }): React.JSX.Element {
+export function TabbedShell({ title, subtitle, onClose, tabs, tab, onTab, footer, action, wide = false }: { title: string; subtitle?: string; onClose: () => void; tabs: InspectorTab[]; tab: string; onTab: (id: string) => void; footer?: React.ReactNode; /** A button next to «Cerrar» (the big photo editor). */ action?: React.ReactNode; /** The wider panel of the big photo editor. */ wide?: boolean }): React.JSX.Element {
   const { t } = useT();
   const value = tabs.some((tb) => tb.id === tab) ? tab : (tabs[0]?.id ?? '');
   return (
-    <aside className="flex h-full w-[348px] shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm" aria-label={title}>
-      <ShellHeader title={title} subtitle={subtitle} onClose={onClose} />
+    <aside className={cn('flex h-full shrink-0 flex-col border-l border-border bg-surface/80 backdrop-blur-sm', wide ? 'w-[400px]' : 'w-[348px]')} aria-label={title}>
+      <ShellHeader title={title} subtitle={subtitle} onClose={onClose} action={action} />
       <Tabs.Root value={value} onValueChange={onTab} className="flex min-h-0 flex-1 flex-col">
         <Tabs.List aria-label={t('inspector.parts.sectionsOf', { title: title.toLowerCase() })} className="mx-5 mb-3 flex h-10 shrink-0 items-center gap-1 rounded-lg bg-raised p-1">
           {tabs.map((tb) => (

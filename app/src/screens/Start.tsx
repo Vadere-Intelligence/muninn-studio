@@ -1,4 +1,4 @@
-import { ArrowRight, Camera, FolderOpen, Images, Library, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, Camera, FolderOpen, Images, Library, PenLine, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +13,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { QueueButton } from '@/components/QueuePanel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
@@ -25,7 +25,8 @@ import { errorMessage, fileUrl, rpc } from '@/lib/rpc';
 import type { Theme } from '@/lib/theme';
 import { estimateFilmSeconds, moodForTheme, musicCut, proposeSongs, type LibrarySong } from '@/lib/startMusic';
 import { useThemes } from '@/lib/themes';
-import type { NewProjectRequest, SongInfo } from '@/lib/types';
+import type { BlankProjectRequest, NewProjectRequest, SongInfo } from '@/lib/types';
+import { blankHintKey, blankRequest } from '@/lib/blank';
 import { droppedPaths, overSongsZone, sortDrop, startDropTarget } from '@/lib/drop';
 import { cn } from '@/lib/utils';
 import type { RecentProject } from '@shared/api';
@@ -35,6 +36,8 @@ interface Props {
   toggleTheme: () => void;
   recent: RecentProject[];
   onCreate: (request: NewProjectRequest) => void;
+  /** «Empezar desde cero»: a film made by hand, with no style and no automatic editing (the folder and songs chosen, if any, go in as they are). */
+  onCreateBlank: (request: BlankProjectRequest) => void;
   onOpen: (path: string) => void;
   onForgetRecent: (path: string) => void;
   /** A folder chosen elsewhere (the library's «Nueva película»): it starts as if it had been dropped here. */
@@ -88,7 +91,7 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
+export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
@@ -98,6 +101,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
   const memories = useMemories(0);
   const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
   const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryItems, setLibraryItems] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
@@ -400,6 +404,10 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
                 </PopoverTrigger>
               </Tip>
               <PopoverContent align="end" aria-label={t('memories.list.label')} className="max-h-[var(--radix-popover-content-available-height)] w-[min(680px,calc(100vw-64px))] overflow-y-auto p-3">
+                <div className="mb-2 flex items-center justify-between gap-3 pl-1">
+                  <h2 className="text-sm font-semibold">{t('memories.list.label')}</h2>
+                  <PopoverCloseButton />
+                </div>
                 <div className="grid grid-cols-2 gap-3" data-testid="memories-popover">
                   {memories.items.map((m) => (
                     <MemoryCardInPopover
@@ -502,7 +510,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
         ) : null}
 
         <div className="flex items-center justify-between gap-4">
-          <Popover>
+          <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
             <Tip label={t('start.settings.tip')}>
               <PopoverTrigger asChild>
                 <Button variant="outline">
@@ -511,7 +519,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               </PopoverTrigger>
             </Tip>
             <PopoverContent side="top" collisionPadding={16} aria-label={t('settings.film.title')} className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto">
-              <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((th) => th.id === settings.theme)?.name ?? null} />
+              <SettingsPanel value={settings} onChange={setSettings} themeName={themes.find((th) => th.id === settings.theme)?.name ?? null} closeButton={<PopoverCloseButton />} />
             </PopoverContent>
           </Popover>
           <div className="flex items-center gap-5">
@@ -519,6 +527,17 @@ export function Start({ theme, toggleTheme, recent, onCreate, onOpen, onForgetRe
               {estimate !== null ? <p className="text-muted-foreground">{t('start.estimate', { length: approximateLength(estimate) })}</p> : null}
               {!ready ? <p className={estimate !== null ? 'text-foreground' : 'text-muted-foreground'}>{missing}</p> : null}
             </div>
+            <Tip label={t(blankHintKey({ folder, emptyFolder }))}>
+              <Button
+                variant="outline"
+                size="lg"
+                data-testid="start-blank"
+                disabled={creating}
+                onClick={() => onCreateBlank(blankRequest({ folder, emptyFolder, songs, noMusic: mode === 'none', unusable }))}
+              >
+                <PenLine /> {t('start.blank.button')}
+              </Button>
+            </Tip>
             <Button variant="primary" size="lg" disabled={!ready || creating} onClick={() => void create()}>
               {t('start.create')} <ArrowRight />
             </Button>

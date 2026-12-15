@@ -5,7 +5,7 @@
   "analysis.erase.fewFrames": "The video has fewer frames than expected here ({found} of {expected}). Try again with a slightly shorter stretch.",
   "analysis.erase.filling": "Filling the gap ({done}/{total})",
   "analysis.erase.licence": "Non-commercial use",
-  "analysis.erase.noDisk": "Not enough free disk space for this removal: it needs about {needed} GB and only {free} GB are free. Free some space, or empty the cache in Settings.",
+  "analysis.erase.noDisk": "Not enough free disk space for this removal: it needs about {needed} GB and only {free} GB are free. Free some space and try again.",
   "analysis.erase.noFrames": "ProPainter didn't leave any frames.",
   "analysis.erase.packMissing": "The video erase pack isn't installed.",
   "analysis.erase.pasting": "Pasting the result and encoding",

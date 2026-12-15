@@ -9,6 +9,7 @@
   "main.dialog.isoSave": "¿Dónde guardo la copia del disco?",
   "main.dialog.projectOpen": "Abrir proyecto",
   "main.dialog.projectSave": "Guardar proyecto",
+  "main.dialog.projectCopy": "Guardar una copia de la película",
   "main.dialog.exportSave": "Guardar la película",
   "main.dialog.saveAs": "Guardar",
   "main.dialog.outFolder": "Elige dónde guardar",
@@ -49,7 +50,7 @@
   "main.error.cannotOpen": "Muninn solo abre archivos que ha creado él o que has elegido tú.",
   "main.guard.notThere": "Muninn no puede guardar en {path}. Elige antes dónde guardarlo.",
   "main.guard.noPlace": "Muninn no sabe dónde guardarlo. Elige antes dónde guardarlo.",
-  "main.guard.projectOnly": "Los proyectos solo se pueden guardar como archivos de proyecto (.json).",
+  "main.guard.projectOnly": "Los proyectos solo se pueden guardar como archivos de proyecto (.muninn o .json).",
   "main.crash.message": "La ventana de Muninn se ha cerrado de forma inesperada.",
   "main.crash.detail": "Vuelve a cargarla para seguir. El proyecto se guarda mientras trabajas, así que como mucho faltará el último cambio.",
   "main.crash.reload": "Volver a cargar",
@@ -71,5 +72,13 @@
   "main.menu.window": "Ventana",
   "main.menu.minimise": "Minimizar",
   "main.menu.zoom": "Zoom",
-  "main.menu.front": "Traer todo al frente"
+  "main.menu.front": "Traer todo al frente",
+  "main.launcher.question": "¿Añadir Muninn al menú de aplicaciones?",
+  "main.launcher.detail": "Así aparece, con su icono, en el menú y en el buscador del escritorio. Puedes cambiarlo cuando quieras en Preferencias de Muninn.",
+  "main.launcher.add": "Añadir",
+  "main.launcher.no": "No, gracias",
+  "main.launcher.failed": "No se ha podido añadir Muninn al menú de aplicaciones.",
+  "main.launcher.genericName": "Creador de películas",
+  "main.launcher.comment": "Fotos, vídeos y música hechos película",
+  "main.launcher.keywords": "fotos;vídeos;película;pase de diapositivas;presentación;munnin;muninn;"
 }

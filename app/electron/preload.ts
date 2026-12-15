@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { CloseReply, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
+import { FLUSH_ALIVE_EVERY_MS } from '../shared/api';
+import type { CloseReply, LibraryDownloadProgress, LibraryDownloadResult, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
   call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
@@ -10,6 +11,10 @@ const api: MuninnApi = {
     return () => ipcRenderer.removeListener('rpc:event', handler);
   },
   appInfo: () => ipcRenderer.invoke('app:info'),
+  launcher: {
+    status: () => ipcRenderer.invoke('launcher:status'),
+    set: (on) => ipcRenderer.invoke('launcher:set', on),
+  },
   restart: () => ipcRenderer.invoke('app:restart'),
   setLanguage: (pref) => ipcRenderer.invoke('language:set', pref),
   tile: (z, x, y) => ipcRenderer.invoke('map:tile', z, x, y),
@@ -23,7 +28,7 @@ const api: MuninnApi = {
   pickIsoPath: (defaultName) => ipcRenderer.invoke('dialog:save-iso', defaultName),
   pickIsoFile: () => ipcRenderer.invoke('dialog:open-iso'),
   defaultProjectPath: (name) => ipcRenderer.invoke('project:default-path', name),
-  pickProjectSavePath: (defaultName) => ipcRenderer.invoke('dialog:save-project', defaultName),
+  pickProjectSavePath: (defaultName, copy) => ipcRenderer.invoke('dialog:save-project', defaultName, copy),
   pickExportPath: (defaultName, extension) => ipcRenderer.invoke('dialog:save-export', defaultName, extension),
   classify: (paths) => ipcRenderer.invoke('fs:classify', paths),
   pathForFile: (file) => webUtils.getPathForFile(file),
@@ -33,6 +38,21 @@ const api: MuninnApi = {
   pickOutputFolder: () => ipcRenderer.invoke('dialog:out-folder'),
   pickFile: (kind) => ipcRenderer.invoke('dialog:file', kind),
   pickModelsFolder: () => ipcRenderer.invoke('dialog:models-folder'),
+  library: {
+    state: () => ipcRenderer.invoke('library:state'),
+    download: () => ipcRenderer.invoke('library:download'),
+    cancel: () => ipcRenderer.send('library:cancel'),
+    onProgress: (listener) => {
+      const handler = (_event: unknown, payload: LibraryDownloadProgress): void => listener(payload);
+      ipcRenderer.on('library:progress', handler);
+      return () => ipcRenderer.removeListener('library:progress', handler);
+    },
+    onFinished: (listener) => {
+      const handler = (_event: unknown, payload: LibraryDownloadResult): void => listener(payload);
+      ipcRenderer.on('library:finished', handler);
+      return () => ipcRenderer.removeListener('library:finished', handler);
+    },
+  },
   models: {
     states: () => ipcRenderer.invoke('models:states'),
     download: (ids) => ipcRenderer.invoke('models:download', ids),
@@ -72,12 +92,28 @@ const api: MuninnApi = {
   debugHooks: process.argv.includes('--muninn-debug-hooks'),
   onCloseRequest: (handler) => {
     const listener = (_event: unknown, token: string): void => {
+      // while the last save runs, the window is told every couple of seconds that it is still at it (it may take long: R3-7)
+      const alive = setInterval(() => ipcRenderer.send('app:flushing', token), FLUSH_ALIVE_EVERY_MS);
       void handler()
         .catch((): CloseReply => ({ unsaved: true, busy: null }))
-        .then((reply) => ipcRenderer.send('app:flushed', token, reply));
+        .then((reply) => {
+          clearInterval(alive);
+          ipcRenderer.send('app:flushed', token, reply);
+        });
     };
     ipcRenderer.on('app:flush', listener);
     return () => ipcRenderer.removeListener('app:flush', listener);
+  },
+  onCloseKept: (handler) => {
+    const listener = (): void => handler();
+    ipcRenderer.on('app:close-kept', listener);
+    return () => ipcRenderer.removeListener('app:close-kept', listener);
+  },
+  onOpenProject: (handler) => {
+    const listener = (_event: unknown, file: string): void => handler(file);
+    ipcRenderer.on('app:open-project', listener);
+    ipcRenderer.send('app:open-ready');
+    return () => ipcRenderer.removeListener('app:open-project', listener);
   },
 };
 

@@ -16,6 +16,8 @@ interface Props {
   onLive?: (rect: Rect) => void;
   /** The gesture ended: save it. */
   onCommit: (rect: Rect) => void;
+  /** The wheel zooms the selected frame only with the pointer on it (the big photo editor zooms the view with the wheel elsewhere). */
+  wheelOnFrame?: boolean;
 }
 
 const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
@@ -24,9 +26,12 @@ const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${
  * Direct editing of a camera path over the preview, which shows the whole picture while this is on: the selected point is a frame you drag,
  * stretch from its corners or zoom with the wheel; the other points are dashed frames you can click, and a line joins them in order.
  */
-export function CameraLayer({ rects, selected, onSelect, onLive, onCommit }: Props): React.JSX.Element | null {
+export function CameraLayer({ rects, selected, onSelect, onLive, onCommit, wheelOnFrame = false }: Props): React.JSX.Element | null {
   const { t } = useT();
   const wrap = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const onFrameOnly = useRef(wheelOnFrame);
+  onFrameOnly.current = wheelOnFrame;
   const act = useRef<{ handle: Handle; x: number; y: number; start: Rect } | null>(null);
   const [draft, setDraft] = useState<Rect | null>(null);
   const draftRef = useRef<Rect | null>(null);
@@ -41,6 +46,9 @@ export function CameraLayer({ rects, selected, onSelect, onLive, onCommit }: Pro
       return;
     }
     const onWheel = (e: WheelEvent): void => {
+      if (onFrameOnly.current && !(e.target instanceof Node && frame.current?.contains(e.target))) {
+        return;
+      }
       e.preventDefault();
       const { rects: list, selected: index } = latest.current;
       const base = draftRef.current ?? list[index];
@@ -125,7 +133,7 @@ export function CameraLayer({ rects, selected, onSelect, onLive, onCommit }: Pro
           </button>
         ),
       )}
-      <div data-testid="camera-frame" className="pointer-events-auto absolute cursor-move rounded-sm border-2 border-accent" style={pct(active)} onPointerDown={begin('move')} role="presentation">
+      <div ref={frame} data-testid="camera-frame" className="pointer-events-auto absolute cursor-move rounded-sm border-2 border-accent" style={pct(active)} onPointerDown={begin('move')} role="presentation">
         <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">{selected + 1}</span>
         <span className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
         <span className={cn(corner, '-right-2 -top-2 cursor-nesw-resize')} onPointerDown={begin('ne')} />

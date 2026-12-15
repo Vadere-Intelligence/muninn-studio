@@ -27,6 +27,7 @@ import { developState } from '@/lib/develop';
 import { baseName } from '@/lib/format';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
 import { LookPreviewer } from '@/lib/lookPreview';
+import { setCompareStep, useCompareStep, useSplitView } from '@/lib/splitView';
 import type { Rect } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { dataLabel } from '@/lib/dataLabels';
@@ -273,7 +274,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const toggleFold = (k: string) => (o: boolean) => setFold((prev) => ({ ...prev, [k]: o }));
   const [marking, setMarking] = useState(false);
   const [allFilters, setAllFilters] = useState(false);
-  const [split, setSplit] = useState<number | null>(null);
+  // the divider is shared with the handle drawn over the picture (preview and big editor), so both move the same line
+  const [split, setSplit] = useSplitView();
+  // a step of the history compared with the divider: «Antes / después» (the whole look) is not on then
+  const comparingStep = useCompareStep() !== null;
+  const wholeSplit = comparingStep ? null : split;
+  const ownsSplit = part === 'aspect' || part === 'all';
   const viewRef = useRef<{ maskOverlay?: string | null; split?: number | null }>({});
   const setView = useCallback(
     (patch: { maskOverlay?: string | null; split?: number | null }) => {
@@ -284,14 +290,19 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   );
   const setOverlay = useCallback((id: string | null) => setView({ maskOverlay: id }), [setView]);
   useEffect(() => {
-    setView({ split });
-  }, [split, setView]);
+    if (ownsSplit) {
+      setView({ split });
+    }
+  }, [split, setView, ownsSplit]);
   useEffect(
     () => () => {
       viewRef.current = {};
-      onView?.({});
+      onView?.({ maskOverlay: null, split: null });
+      if (ownsSplit) {
+        setSplit(null);
+      }
     },
-    [onView],
+    [onView, ownsSplit, setSplit],
   );
   // Hold the backslash key to see the photo as it was (the same as holding "Antes").
   useEffect(() => {
@@ -377,13 +388,27 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
           </Button>
         </Tip>
         <Tip label={t('inspector.look.splitTip')}>
-          <Button variant={split === null ? 'secondary' : 'primary'} className="h-9 px-3" aria-pressed={split !== null} onClick={() => setSplit((s) => (s === null ? 0.5 : null))} data-testid="look-split">
+          <Button
+            variant={wholeSplit === null ? 'secondary' : 'primary'}
+            className="h-9 px-3"
+            aria-pressed={wholeSplit !== null}
+            onClick={() => {
+              if (wholeSplit === null) {
+                // from a step comparison to the whole look: the step comparison ends, the line stays where it was
+                setCompareStep(null);
+                setSplit((s) => s ?? 0.5);
+              } else {
+                setSplit(null);
+              }
+            }}
+            data-testid="look-split"
+          >
             <Columns2 /> {t('inspector.look.split')}
           </Button>
         </Tip>
       </div>
       ) : null}
-      {showAspect && split !== null ? <Tweak def={{ key: 'intensity', label: t('inspector.look.divider'), min: 0.02, max: 1, step: 0.01 }} value={split} onLive={setSplit} onCommit={setSplit} /> : null}
+      {showAspect && wholeSplit !== null && split !== null ? <Tweak def={{ key: 'intensity', label: t('inspector.look.divider'), min: 0.02, max: 1, step: 0.01 }} value={split} onLive={setSplit} onCommit={setSplit} /> : null}
 
       {showAspect && onMatch && !video ? (
         <div className="flex items-center gap-3 rounded-lg bg-raised/60 p-2.5" data-testid="look-match-row">

@@ -1,4 +1,4 @@
-import { Eraser, Loader2, MousePointerClick, Paintbrush, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Eraser, ListPlus, Loader2, MousePointerClick, Paintbrush, Redo2, Trash2, Undo2 } from 'lucide-react';
 import type { EraseOp, ErasePoint, EraseStroke } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,7 +12,14 @@ import { f, t, useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { ModelOffer } from '@/components/ModelOffer';
+import { ZoomBar } from '@/components/photo/ZoomBar';
+import { useZoomPan } from '@/components/photo/useZoomPan';
+import { Tip } from '@/components/ui/tooltip';
+import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
+import { cn } from '@/lib/utils';
 import { useModelsRevision } from '@/lib/modelFeatures';
+import { PeopleLayer, usePeople } from './ErasePeopleLayer';
+import { handPersonAt, PEOPLE_GROW, personAt, personFromBox, togglePerson, type PersonPrompt } from './erasePeople';
 
 /** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
 export const BIG_MASK = 0.35;
@@ -24,6 +31,8 @@ export interface EraseInfo {
   select: boolean;
   /** The diffusion model of "Calidad alta" is installed. */
   high?: boolean;
+  /** The "Personas" tool can find people (Florence-2 and SAM 2 are installed). */
+  people?: boolean;
 }
 
 export type Quality = 'standard' | 'high';
@@ -46,6 +55,8 @@ interface Selection {
   points: ErasePoint[];
   box: { x: number; y: number; w: number; h: number } | null;
   strokes: EraseStroke[];
+  /** Whole people chosen with the "Personas" tool. */
+  people?: PersonPrompt[];
 }
 
 interface SelectReply {
@@ -57,7 +68,7 @@ interface SelectReply {
   seconds: number;
 }
 
-type Mode = 'pick' | 'brush' | 'rub';
+type Mode = 'pick' | 'people' | 'brush' | 'rub';
 
 const EMPTY: Selection = { points: [], box: null, strokes: [] };
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
@@ -126,26 +137,30 @@ export function EraseEditor({ source, ops, onChange }: { source: string; ops: Er
       <Button variant="secondary" className="h-9 w-full" disabled={!info?.fill} onClick={() => setOpen(true)} data-testid="erase-open">
         <Eraser /> {ops.length > 0 ? t('tools.erase.eraseAnother') : t('tools.erase.eraseObjects')}
       </Button>
-      {open ? <EraseDialog source={source} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(op) => set([...ops, op])} /> : null}
+      {open ? <EraseDialog source={source} ops={ops} info={info} onClose={() => setOpen(false)} onDone={(added) => set([...ops, ...added])} /> : null}
     </div>
   );
 }
 
-function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (op: EraseOp) => void }): React.JSX.Element {
+type History = EraseHistory<Selection, SelectReply, RestorePair>;
+
+const isEmptySelection = (s: Selection): boolean => s.points.length === 0 && !s.box && s.strokes.length === 0 && (s.people ?? []).length === 0;
+
+function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; ops: EraseOp[]; info: EraseInfo | null; onClose: () => void; onDone: (added: EraseOp[]) => void }): React.JSX.Element {
   const { t } = useT();
   const canPick = info?.select ?? false;
   const [url, setUrl] = useState<string | null>(null);
   const [aspect, setAspect] = useState(1.5);
+  const [natural, setNatural] = useState(0);
   const [mode, setMode] = useState<Mode>(canPick ? 'pick' : 'brush');
-  const [sel, setSel] = useState<Selection>(EMPTY);
-  const [past, setPast] = useState<Selection[]>([]);
-  const [future, setFuture] = useState<Selection[]>([]);
-  const [reply, setReply] = useState<SelectReply | null>(null);
+  // what the dialog shows (selection, its answer, the before / after of trying it, the removals kept with «Seguir quitando»), as an undo history
+  const [hist, setHist] = useState<History>(() => startHistory<Selection, SelectReply, RestorePair>(EMPTY));
+  const { sel, reply, pair } = hist.now;
+  const chain = hist.now.chain;
   const [grow, setGrow] = useState(DEFAULT_GROW);
   const [radius, setRadius] = useState(0.012);
   const [draft, setDraft] = useState<{ x: number; y: number }[] | null>(null);
   const [drawing, setDrawing] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
-  const [pair, setPair] = useState<RestorePair | null>(null);
   const [busy, setBusy] = useState<'select' | 'fill' | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [quality, setQuality] = useState<Quality>('standard');
@@ -153,6 +168,14 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const [seed, setSeed] = useState(0);
   const [fraction, setFraction] = useState(0);
   const touchedQuality = useRef(false);
+  const touchedGrow = useRef(false);
+  const [hover, setHover] = useState(-1);
+  // the removals the photo already has: the dialog opens on their result, not on the original with the removed objects back (R1-7)
+  const active = ops.filter((o) => o.enabled !== false);
+  const [opened, setOpened] = useState<{ status: 'none' | 'loading' | 'ready' | 'failed'; after?: string }>({ status: active.length > 0 ? 'loading' : 'none' });
+  const kept = chainOps(hist.now);
+  const found = usePeople(source, mode === 'people' && info?.people === true, [...ops, ...kept]);
+  const people = found.status === 'ready' ? found.people : [];
   const running = useRef<CallHandle<unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   // the last error came from the fill itself (not the selection): the person can run it again from the message
@@ -161,6 +184,41 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
   const ticket = useRef(0);
   const warning = reply ? coverageWarning(reply.coverage) : null;
+  // the picture the next object is chosen on: the photo, or the result of the removals kept so far
+  const base = chainResult(hist.now);
+  const shownUrl = erasePicture(base ? fileUrl(base.after) : null, { ...opened, after: opened.after ? fileUrl(opened.after) : undefined }, url);
+  const zoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !pair, resetKey: source });
+  // the result can be looked at closely too (R1-24)
+  const resultZoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !!pair, resetKey: pair?.after ?? '' });
+
+  // how long the result of the photo's removals has been loading (a high quality one no longer in the cache is made again: minutes)
+  const [loadingFor, setLoadingFor] = useState(0);
+  useEffect(() => {
+    if (opened.status !== 'loading') {
+      return;
+    }
+    const start = Date.now();
+    const timer = setInterval(() => setLoadingFor((Date.now() - start) / 1000), 1000);
+    return () => clearInterval(timer);
+  }, [opened.status]);
+  useEffect(() => {
+    if (active.length === 0) {
+      return;
+    }
+    let alive = true;
+    rpc<{ before: string; after: string }>('erase.preview', { source, removals: ops })
+      .promise.then((r) => alive && setOpened({ status: 'ready', after: r.after }))
+      .catch((e: unknown) => {
+        if (alive) {
+          // the original is shown, and the person is told why
+          setOpened({ status: 'failed' });
+          setError(friendlyError(e));
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -185,22 +243,23 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     return () => clearInterval(timer);
   }, [busy]);
 
-  const select = useCallback(
-    async (next: Selection): Promise<void> => {
+  /** Asks the server for the mask of a selection, made on the picture the person sees (the photo without the removals kept). */
+  const ask = useCallback(
+    async (next: Selection, chained: EraseOp[]): Promise<void> => {
       const mine = ++ticket.current;
-      setSel(next);
-      setPair(null);
       setVariants([]);
       setError(null);
-      if (next.points.length === 0 && !next.box && next.strokes.length === 0) {
-        setReply(null);
+      if (isEmptySelection(next)) {
+        setBusy(null);
         return;
       }
       setBusy('select');
       try {
-        const r = await rpc<SelectReply>('erase.select', { source, points: next.points, box: next.box, strokes: next.strokes }).promise;
+        // always on the picture the person sees: the photo without its removals and the ones kept in this dialog
+        const removals = ops.length > 0 || chained.length > 0 ? [...ops, ...chained] : undefined;
+        const r = await rpc<SelectReply>('erase.select', { source, points: next.points, box: next.box, strokes: next.strokes, people: next.people ?? [], removals }).promise;
         if (mine === ticket.current) {
-          setReply(r);
+          setHist((h) => patchNow(h, { reply: r }));
         }
       } catch (e) {
         if (mine === ticket.current) {
@@ -212,56 +271,61 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
         }
       }
     },
-    [source],
+    [source, ops],
   );
   const change = (next: Selection): void => {
-    setPast((p) => [...p, sel]);
-    setFuture([]);
-    void select(next);
+    // whole people need a wider margin (hair, shoes, the soft edge): unless the margin was set by hand
+    if ((next.people ?? []).length > 0 && !touchedGrow.current) {
+      setGrow((g) => Math.max(g, PEOPLE_GROW));
+    }
+    setHist((h) => withSelection(h, next));
+    void ask(next, kept);
   };
-  const undo = (): void => {
-    const last = past[past.length - 1];
-    if (last) {
-      setFuture((f) => [sel, ...f]);
-      setPast((p) => p.slice(0, -1));
-      void select(last);
+  /** Undo and redo go back to a step as it was; a selection whose answer never came is asked again. */
+  const travel = (h: History): void => {
+    ticket.current += 1;
+    setBusy(null);
+    setVariants([]);
+    setError(null);
+    setHist(h);
+    if (!h.now.reply && !isEmptySelection(h.now.sel)) {
+      void ask(h.now.sel, chainOps(h.now));
     }
   };
-  const redo = (): void => {
-    const next = future[0];
-    if (next) {
-      setPast((p) => [...p, sel]);
-      setFuture((f) => f.slice(1));
-      void select(next);
-    }
-  };
+  const undoStep = (): void => travel(undo(hist));
+  const redoStep = (): void => travel(redo(hist));
 
   const at = (e: React.PointerEvent): { x: number; y: number } => {
     const box = picture.current?.getBoundingClientRect();
     return box ? { x: clamp01((e.clientX - box.left) / box.width), y: clamp01((e.clientY - box.top) / box.height) } : { x: 0, y: 0 };
   };
   const onDown = (e: React.PointerEvent): void => {
-    if (busy === 'fill') {
+    // nothing is chosen on a picture that is not there yet (the result of the photo's removals can take minutes in high quality: R2-10)
+    if (busy === 'fill' || e.button === 1 || !shownUrl) {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = at(e);
     const rub = mode === 'rub' || (mode === 'pick' && (e.button === 2 || e.altKey));
     gesture.current = { x: e.clientX, y: e.clientY, moved: false, rub, stroke: [[p.x, p.y]] };
-    if (mode !== 'pick') {
+    if (mode !== 'pick' && mode !== 'people') {
       setDraft([p]);
     }
   };
   const onMove = (e: React.PointerEvent): void => {
     const g = gesture.current;
     if (!g) {
+      if (mode === 'people') {
+        const p = at(e);
+        setHover(personAt(people, p.x, p.y));
+      }
       return;
     }
     const p = at(e);
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PIXELS) {
       g.moved = true;
     }
-    if (mode === 'pick') {
+    if (mode === 'pick' || mode === 'people') {
       if (g.moved && !g.rub) {
         const first = g.stroke[0] ?? [p.x, p.y];
         setDrawing({ x0: first[0] ?? 0, y0: first[1] ?? 0, x: p.x, y: p.y });
@@ -280,6 +344,19 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
       return;
     }
     const p = at(e);
+    if (mode === 'people') {
+      const first = g.stroke[0] ?? [p.x, p.y];
+      const x0 = first[0] ?? 0;
+      const y0 = first[1] ?? 0;
+      // a click picks (or drops) the person under it; a drag marks one the detector missed
+      const person = g.moved ? personFromBox({ x: Math.min(x0, p.x), y: Math.min(y0, p.y), w: Math.abs(p.x - x0), h: Math.abs(p.y - y0) }) : (people[personAt(people, p.x, p.y)] ?? null);
+      // a box marked by hand has no outline: a click on it takes it out too (R1-23)
+      const target = person ?? (g.moved ? null : handPersonAt(sel.people ?? [], people, p.x, p.y));
+      if (target) {
+        change({ ...sel, people: togglePerson(sel.people ?? [], target) });
+      }
+      return;
+    }
     if (mode === 'pick') {
       const first = g.stroke[0] ?? [p.x, p.y];
       const x0 = first[0] ?? 0;
@@ -298,54 +375,98 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     if (!reply) {
       return;
     }
+    const mine = ++ticket.current;
     setBusy('fill');
     setError(null);
     setFillFailed(false);
     setFraction(0);
     try {
+      let next: RestorePair | null = null;
+      // the removal as it makes this result: kept with it, so «Aplicar» saves what was seen (R1-10)
+      let made: EraseOp | null = null;
       if (quality === 'high' && info?.high) {
         const op = buildOp(sel, reply, grow, 'high', 0);
-        const call = rpc<{ before: string; variants: Variant[] }>('erase.variants', { source, removals: [...ops, op], opId: op.id, count: 3 }, (p) => setFraction(p.done / Math.max(1, p.total)));
+        const call = rpc<{ before: string; variants: Variant[] }>('erase.variants', { source, removals: [...ops, ...kept, op], opId: op.id, count: 3 }, (p) => setFraction(p.done / Math.max(1, p.total)));
         running.current = call;
         const r = await call.promise;
         const first = r.variants[0];
         if (first) {
           setVariants(r.variants);
           setSeed(first.seed);
-          setPair({ before: r.before, after: first.after, faces: 0, seconds: r.variants.reduce((s, v) => s + v.seconds, 0) });
+          next = { before: r.before, after: first.after, faces: 0, seconds: r.variants.reduce((s, v) => s + v.seconds, 0) };
+          made = { ...op, seed: first.seed };
         }
       } else {
         const op = buildOp(sel, reply, grow);
-        const r = await rpc<{ before: string; after: string; seconds: number }>('erase.preview', { source, removals: [...ops, op] }).promise;
-        setPair({ before: r.before, after: r.after, faces: 0, seconds: r.seconds });
+        const r = await rpc<{ before: string; after: string; seconds: number }>('erase.preview', { source, removals: [...ops, ...kept, op] }).promise;
+        next = { before: r.before, after: r.after, faces: 0, seconds: r.seconds };
+        made = op;
+      }
+      if (next && mine === ticket.current) {
+        const shown = next;
+        const op = made;
+        setHist((h) => patchNow(h, { pair: shown, op }));
       }
     } catch (e) {
-      if (!isCancelled(e)) {
+      if (!isCancelled(e) && mine === ticket.current) {
         setError(friendlyError(e));
         setFillFailed(true);
       }
     } finally {
       running.current = null;
-      setBusy(null);
+      if (mine === ticket.current) {
+        setBusy(null);
+      }
     }
   };
   const pickVariant = (v: Variant): void => {
     setSeed(v.seed);
-    setPair((p) => (p ? { ...p, after: v.after } : p));
+    setHist((h) => (h.now.pair ? patchNow(h, { pair: { ...h.now.pair, after: v.after }, op: h.now.op ? { ...h.now.op, seed: v.seed } : h.now.op }) : h));
+  };
+  const keepGoing = (): void => {
+    if (!hist.now.op || !pair) {
+      return;
+    }
+    ticket.current += 1;
+    setVariants([]);
+    setError(null);
+    setFillFailed(false);
+    touchedQuality.current = false;
+    setHist((h) => keepRemoving(h, EMPTY));
   };
 
   const hasSelection = (reply?.coverage ?? 0) > 0;
   const hasSelectionNow = hasSelection;
+  const canApply = !!pair || kept.length > 0;
+  const toApply = opsToApply(hist.now);
+  // a selection on screen that was not removed: «Aplicar» leaves it out and says so (R1-9)
+  const pending = canApply && pendingSelection(hist.now, hasSelection);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={t('tools.erase.eraseObjects')} description={t('tools.erase.description')} className="w-[min(980px,calc(100vw-48px))] p-6" data-testid="erase-editor">
+      <DialogContent title={t('tools.erase.eraseObjects')} description={t('tools.erase.description')} className="w-[min(1280px,calc(100vw-48px))] p-6" data-testid="erase-editor">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground" data-testid="erase-hint">
-            {mode === 'pick' ? t('tools.erase.hintPick') : mode === 'brush' ? t('tools.erase.hintBrush') : t('tools.erase.hintRub')}
+            {mode === 'pick' ? t('tools.erase.hintPick') : mode === 'people' ? t('tools.erase.hintPeople') : mode === 'brush' ? t('tools.erase.hintBrush') : t('tools.erase.hintRub')} {pair ? null : t('tools.erase.hintPan')}
           </p>
+          {mode === 'people' && info?.select && !info.people ? <ModelOffer pack="captions" note={t('tools.erase.peopleNeedsModel')} className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
+          {mode === 'people' && found.status === 'failed' ? (
+            <p className="text-sm text-destructive" data-testid="erase-people-error">
+              {found.error}
+            </p>
+          ) : null}
+          {mode === 'people' && found.status === 'ready' && found.people.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="erase-people-none">
+              {t('tools.erase.peopleNone')}
+            </p>
+          ) : null}
           {pair ? (
-            <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(52vh, 500px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
-              <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
+            <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(62vh, 680px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
+              <div ref={resultZoom.viewportRef} className={cn('relative overflow-hidden rounded-xl', resultZoom.grabbing ? 'cursor-grabbing' : resultZoom.spaceHeld && 'cursor-grab')} data-testid="erase-result-viewport">
+                <div style={{ transform: resultZoom.transform, transformOrigin: 'center' }}>
+                  <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
+                </div>
+                <ZoomBar zoom={resultZoom} className="absolute bottom-3 right-3" />
+              </div>
               <p className="text-xs text-muted-foreground" data-testid="erase-result">
                 {t('tools.erase.result', { time: pair.seconds > 0 ? t('tools.erase.resultTime', { time: secondsText(pair.seconds) }) : '' })}
               </p>
@@ -370,22 +491,42 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               ) : null}
             </div>
           ) : (
-            <div className="relative grid h-[min(56vh,540px)] place-items-center overflow-hidden rounded-xl bg-black ring-1 ring-border">
+            <div ref={zoom.viewportRef} className={cn('relative h-[min(64vh,720px)] overflow-hidden rounded-xl bg-black ring-1 ring-border', zoom.grabbing ? 'cursor-grabbing' : zoom.spaceHeld && 'cursor-grab')} data-testid="erase-viewport">
               <div
                 ref={picture}
-                className="relative touch-none select-none"
-                style={{ aspectRatio: String(aspect), maxHeight: '100%', maxWidth: '100%', height: aspect > 1.6 ? undefined : '100%', width: aspect > 1.6 ? '100%' : undefined, cursor: 'crosshair' }}
+                className="absolute left-1/2 top-1/2 touch-none select-none"
+                style={{ width: zoom.fitted.w, height: zoom.fitted.h, marginLeft: -zoom.fitted.w / 2, marginTop: -zoom.fitted.h / 2, transform: zoom.transform, transformOrigin: 'center', cursor: zoom.spaceHeld || zoom.grabbing ? undefined : mode === 'people' && hover >= 0 ? 'pointer' : 'crosshair' }}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
                 onPointerCancel={() => (gesture.current = null)}
+                onPointerLeave={() => setHover(-1)}
                 onContextMenu={(e) => e.preventDefault()}
                 data-testid="erase-stage"
               >
-                {url ? <img src={url} alt={t('tools.erase.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.erase.loading')}</p>}
+                {shownUrl ? (
+                  <img
+                    src={shownUrl}
+                    alt={t('tools.erase.photoAlt')}
+                    draggable={false}
+                    className="size-full"
+                    onLoad={(e) => {
+                      setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight));
+                      setNatural(e.currentTarget.naturalWidth);
+                    }}
+                  />
+                ) : (
+                  <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground" data-testid="erase-loading">
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin" />
+                      {opened.status === 'loading' ? t('tools.erase.loadingResult', { seconds: secondsText(loadingFor) }) : t('tools.erase.loading')}
+                    </span>
+                  </p>
+                )}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
+                {mode === 'people' && (people.length > 0 || (sel.people ?? []).length > 0) ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
                 {sel.points.map((p, i) => (
-                  <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
+                  <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, scale: String(1 / zoom.view.scale) }} />
                 ))}
                 {drawing ? <span className="pointer-events-none absolute border-2 border-dashed border-white" style={{ left: `${Math.min(drawing.x0, drawing.x) * 100}%`, top: `${Math.min(drawing.y0, drawing.y) * 100}%`, width: `${Math.abs(drawing.x - drawing.x0) * 100}%`, height: `${Math.abs(drawing.y - drawing.y0) * 100}%` }} /> : null}
                 {draft && draft.length > 0 ? (
@@ -399,9 +540,30 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                   <Loader2 className="size-3.5 animate-spin" /> {busy === 'fill' ? (quality === 'high' ? t('tools.erase.removingHigh', { percent: percentText(fraction) }) : t('tools.erase.removing')) : t('tools.erase.finding')} {secondsText(elapsed)}
                 </span>
               ) : null}
+              {mode === 'people' && found.status === 'finding' && !busy ? (
+                <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white" data-testid="erase-people-finding">
+                  <Loader2 className="size-3.5 animate-spin" /> {t('tools.erase.findingPeople')}
+                </span>
+              ) : null}
+              <ZoomBar zoom={zoom} className="absolute bottom-3 right-3" />
             </div>
           )}
 
+          {kept.length > 0 ? (
+            <p className="text-xs text-muted-foreground" data-testid="erase-chained">
+              {t('tools.erase.chained', { count: kept.length })}
+            </p>
+          ) : null}
+          {pending ? (
+            <p className="text-xs text-muted-foreground" data-testid="erase-pending">
+              {t('tools.erase.pendingNotApplied')}
+            </p>
+          ) : null}
+          {mode === 'people' && (sel.people ?? []).length > 0 && !warning ? (
+            <p className="text-sm text-muted-foreground" data-testid="erase-people-note">
+              {info?.high ? t('tools.erase.peopleNoteHigh') : t('tools.erase.peopleNote')}
+            </p>
+          ) : null}
           {warning ? (
             <p className="rounded-lg bg-destructive/10 p-2.5 text-sm text-destructive" role="alert" data-testid="erase-warning">
               {warning}
@@ -428,11 +590,12 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                 onChange={setMode}
                 options={[
                   ...(canPick ? [{ value: 'pick' as Mode, label: t('tools.erase.toolPick') }] : []),
+                  ...(canPick ? [{ value: 'people' as Mode, label: t('tools.erase.toolPeople') }] : []),
                   { value: 'brush', label: t('tools.erase.toolBrush') },
                   { value: 'rub', label: t('tools.erase.toolRub') },
                 ]}
               />
-              {mode !== 'pick' ? (
+              {mode === 'brush' || mode === 'rub' ? (
                 <div className="grid w-56 grid-cols-[3.5rem_1fr] items-center gap-2">
                   <span className="text-sm text-muted-foreground">{t('tools.erase.size')}</span>
                   <Slider aria-label={t('tools.erase.brushSize')} min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
@@ -440,7 +603,19 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               ) : null}
               <div className="ml-auto grid w-64 grid-cols-[4rem_1fr_2rem] items-center gap-2">
                 <span className="text-sm text-muted-foreground">{t('tools.erase.margin')}</span>
-                <Slider aria-label={t('tools.erase.marginLabel')} min={0} max={24} step={1} value={[grow]} onValueChange={([v]) => v !== undefined && setGrow(v)} />
+                <Slider
+                  aria-label={t('tools.erase.marginLabel')}
+                  min={0}
+                  max={24}
+                  step={1}
+                  value={[grow]}
+                  onValueChange={([v]) => {
+                    if (v !== undefined) {
+                      touchedGrow.current = true;
+                      setGrow(v);
+                    }
+                  }}
+                />
                 <span className="text-right text-xs tabular">{grow}</span>
               </div>
               {info?.high && hasSelectionNow ? (
@@ -461,19 +636,26 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" className="h-9 px-3" onClick={undo} disabled={past.length === 0 || busy === 'fill'} data-testid="erase-undo">
+            <Button variant="secondary" className="h-9 px-3" onClick={undoStep} disabled={hist.past.length === 0 || busy === 'fill'} data-testid="erase-undo">
               <Undo2 /> {t('common.undo')}
             </Button>
-            <Button variant="secondary" className="h-9 px-3" onClick={redo} disabled={future.length === 0 || busy === 'fill'}>
+            <Button variant="secondary" className="h-9 px-3" onClick={redoStep} disabled={hist.future.length === 0 || busy === 'fill'} data-testid="erase-redo">
               <Redo2 /> {t('common.redo')}
             </Button>
-            <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!hasSelection && sel.strokes.length === 0}>
+            <Button variant="ghost" className="h-9 px-3" onClick={() => change(EMPTY)} disabled={!!pair || (!hasSelection && sel.strokes.length === 0 && (sel.people ?? []).length === 0)}>
               {t('tools.erase.startAgain')}
             </Button>
             {pair ? (
-              <Button variant="ghost" className="h-9 px-3" onClick={() => setPair(null)}>
+              <Button variant="ghost" className="h-9 px-3" onClick={() => setHist((h) => record(h, { ...h.now, pair: null, op: null }))} data-testid="erase-back">
                 <MousePointerClick /> {t('tools.erase.backToSelection')}
               </Button>
+            ) : null}
+            {pair ? (
+              <Tip label={t('tools.erase.keepRemovingTip')}>
+                <Button variant="secondary" className="h-9 px-3" onClick={keepGoing} disabled={busy !== null} data-testid="erase-keep">
+                  <ListPlus /> {t('tools.erase.keepRemoving')}
+                </Button>
+              </Tip>
             ) : null}
             <span className="ml-auto" />
             {busy === 'fill' ? (
@@ -488,20 +670,21 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
               <Button className="h-9" onClick={() => void fill()} disabled={!hasSelection || busy !== null} data-testid="erase-run">
                 {busy === 'fill' ? <Loader2 className="animate-spin" /> : <Paintbrush />} {t('tools.erase.remove')}
               </Button>
-            ) : (
+            ) : null}
+            {canApply ? (
               <Button
                 className="h-9"
+                variant={pair ? 'primary' : 'secondary'}
+                disabled={busy === 'fill'}
                 onClick={() => {
-                  if (reply) {
-                    onDone(buildOp(sel, reply, grow, pair && variants.length > 0 ? 'high' : quality === 'high' && info?.high ? 'high' : 'standard', seed));
-                  }
+                  onDone(toApply);
                   onClose();
                 }}
                 data-testid="erase-apply"
               >
-                {t('tools.erase.apply')}
+                {toApply.length > 1 ? t('tools.erase.applyCount', { count: toApply.length }) : t('tools.erase.apply')}
               </Button>
-            )}
+            ) : null}
           </div>
         </div>
       </DialogContent>

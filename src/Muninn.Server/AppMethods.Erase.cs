@@ -16,7 +16,9 @@ namespace Muninn.Server;
 /// <param name="Points">Clicks on (or off) the object, 0..1 of the upright picture.</param>
 /// <param name="Box">Optional box around the object (0..1).</param>
 /// <param name="Strokes">Brush strokes applied after the selection, in order.</param>
-public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null);
+/// <param name="People">Whole people to add ("Personas" tool): the prompts <c>erase.people</c> returned for them.</param>
+/// <param name="Removals">Removals already made in the editor («Seguir quitando»): the selection is made on the photo without them.</param>
+public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null, List<PersonPrompt>? People = null, List<EraseOp>? Removals = null);
 
 /// <param name="Removals">The removals to apply (the clip's active ones plus the one being tried).</param>
 public sealed record ErasePreviewParams(string Source, List<EraseOp> Removals);
@@ -37,6 +39,7 @@ public sealed partial class AppMethods
         rpc.Register("erase.select", EraseSelect);
         rpc.Register("erase.preview", ErasePreview);
         rpc.Register("erase.variants", EraseVariants);
+        rpc.Register("erase.people", ErasePeople);
     }
 
     /// <summary><c>{ fill, select, device }</c>: whether the model that fills (LaMa) and the one that selects (SAM 2) are installed.</summary>
@@ -47,6 +50,7 @@ public sealed partial class AppMethods
             fill = LamaInpainter.ModelInstalled,
             high = LamaInpainter.ModelInstalled && SdInpainter.ModelsInstalled,
             select = Sam2Segmenter.ModelsInstalled,
+            people = Sam2Segmenter.ModelsInstalled && PeopleAvailable,
             files = new[] { LamaInpainter.ModelFile, Sam2Segmenter.EncoderFile, Sam2Segmenter.DecoderFile }.Concat(SdInpainter.Files.Where(f => f.StartsWith(SdInpainter.Folder, StringComparison.Ordinal))).ToArray(),
         });
     }
@@ -63,23 +67,24 @@ public sealed partial class AppMethods
             throw MissingFileError(p.Source);
         }
 
-        var usesModel = p.Points is { Count: > 0 } || p.Box is not null;
+        var usesModel = p.Points is { Count: > 0 } || p.Box is not null || p.People is { Count: > 0 };
         if (usesModel && !Sam2Segmenter.ModelsInstalled)
         {
             throw RpcException.Say(-32000, "server.erase.selectModelMissing");
         }
 
         var watch = Stopwatch.StartNew();
+        var picture = await SelectionPictureAsync(p.Source, p.Removals, ctx.Cancellation).ConfigureAwait(false);
         var (mask, width, height) = await Task.Run(
             () =>
             {
                 if (usesModel)
                 {
-                    return Segmenter.Select(p.Source, p.Points, p.Box, p.Strokes);
+                    return Segmenter.Select(picture, p.Points, p.Box, p.Strokes, p.People);
                 }
 
                 // Only the brush: the grid is the picture's own, at most 1024 px on the long side.
-                var size = ImageLoader.Load(p.Source, 1024);
+                var size = ImageLoader.Load(picture, 1024);
                 var plain = new byte[size.Width * size.Height];
                 Sam2Segmenter.ApplyStrokes(plain, size.Width, size.Height, p.Strokes);
                 return (plain, size.Width, size.Height);
@@ -95,6 +100,22 @@ public sealed partial class AppMethods
             overlay = OverlayDataUrl(mask, width, height),
             seconds = Math.Round(watch.Elapsed.TotalSeconds, 2),
         };
+    }
+
+    /// <summary>
+    /// The picture a selection is made on: the photo itself, or the result of the removals already made in the editor, so the next object
+    /// is chosen on what the person sees (the result is the one the before / after showed, from the same cache). Same size and orientation.
+    /// </summary>
+    private async Task<string> SelectionPictureAsync(string source, List<EraseOp>? removals, CancellationToken ct)
+    {
+        var usable = removals?.Where(ErasePolicy.IsUsable).ToList() ?? [];
+        if (usable.Count == 0 || PhotoErasers.Default is not { Available: true })
+        {
+            return source;
+        }
+
+        var rendered = await RenderEraseAsync(source, usable, ct, null).ConfigureAwait(false);
+        return rendered.After;
     }
 
     private static string OverlayDataUrl(byte[] mask, int width, int height)

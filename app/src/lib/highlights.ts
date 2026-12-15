@@ -39,7 +39,9 @@ export interface HighlightReply {
 export function highlightSettings(film: Film | undefined): Required<HighlightSettings> {
   const h = film?.highlights;
   return {
-    auto: h?.auto ?? true,
+    // a film made by hand («Empezar desde cero», no automatic editing) does not trim the videos added unless the person turns it on (R1-15)
+    // ⚠️ A confirmar por Pedro.
+    auto: h?.auto ?? !film?.manual,
     seconds: Math.min(MAX_TARGET_SECONDS, Math.max(MIN_TARGET_SECONDS, h?.seconds ?? DEFAULT_TARGET_SECONDS)),
     pieces: Math.min(3, Math.max(1, Math.round(h?.pieces ?? 1))),
   };

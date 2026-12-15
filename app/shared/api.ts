@@ -6,8 +6,10 @@ export const RPC_METHODS = [
   'project.new',
   'project.open',
   'project.save',
+  'project.mediaSize',
   'project.retime',
   'preview.prepare',
+  'preview.detail',
   'preview.audio',
   'media.list',
   'media.thumbnail',
@@ -25,6 +27,7 @@ export const RPC_METHODS = [
   'project.update',
   'project.excluded',
   'project.addMedia',
+  'project.blank',
   'disc.estimate',
   'disc.start',
   'disc.cancel',
@@ -89,6 +92,7 @@ export const RPC_METHODS = [
   'erase.select',
   'erase.preview',
   'erase.variants',
+  'erase.people',
   'retouch.info',
   'retouch.faces',
   'retouch.preview',
@@ -212,6 +216,16 @@ export interface LanguageInfo {
   system: 'en' | 'es';
 }
 
+/** Linux AppImage: the launcher in the applications menu (Settings, General). */
+export interface DesktopIntegrationStatus {
+  /** Only an AppImage needs it (the other installers add Muninn to the menu themselves). */
+  available: boolean;
+  /** The launcher of this AppImage is in ~/.local/share/applications. */
+  installed: boolean;
+  /** There is a `muninn.desktop` there that Muninn did not write: it is left alone, and the switch cannot be used. */
+  foreign?: boolean;
+}
+
 export interface AppInfo {
   language: LanguageInfo;
   version: string;
@@ -241,6 +255,25 @@ export interface ModelsSnapshot {
   /** The download running now (also one started from another screen), with its last progress; null when idle. */
   download: { ids: string[]; progress: ModelsProgress | null } | null;
 }
+
+export interface LibraryDownloadProgress {
+  phase: 'download' | 'unpack';
+  done: number;
+  total: number;
+}
+
+export interface LibraryDownloadState {
+  /** False until the package is published with its SHA-256 (the button stays disabled and says so). */
+  downloadable: boolean;
+  /** Bytes of the package, or null while unknown. */
+  size: number | null;
+  running: { progress: LibraryDownloadProgress | null } | null;
+}
+
+export type LibraryDownloadResult =
+  | { ok: true }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled: false; code: string; needBytes?: number; freeBytes?: number };
 
 export interface ModelsProgress {
   packId: string;
@@ -275,6 +308,11 @@ export interface MuninnApi {
    * It does not ask about unsaved work: save first. Meant for when the graphics stopped working and only a new process brings them back.
    */
   restart(): Promise<void>;
+  /** Linux AppImage launcher: its state, and adding or removing it (the choice is kept). */
+  launcher: {
+    status(): Promise<DesktopIntegrationStatus>;
+    set(on: boolean): Promise<DesktopIntegrationStatus>;
+  };
   /** Saves the language (`auto`, `en`, `es`), tells the engine and returns what is in use now. */
   setLanguage(pref: 'auto' | 'en' | 'es'): Promise<LanguageInfo>;
   /** One image tile of the optional online map (disk cache, polite rate); null when it cannot be had. */
@@ -294,7 +332,8 @@ export interface MuninnApi {
   pickIsoFile(): Promise<string | null>;
   /** A fresh path for the project file of a new film, in the user's Muninn folder. */
   defaultProjectPath(name: string): Promise<string>;
-  pickProjectSavePath(defaultName: string): Promise<string | null>;
+  /** Where to save the film as a `.muninn` (`copy`: a copy of it, offered in the documents folder). */
+  pickProjectSavePath(defaultName: string, copy?: boolean): Promise<string | null>;
   pickExportPath(defaultName: string, extension?: string): Promise<string | null>;
   /** Classifies dropped paths (folder, song, project). */
   classify(paths: string[]): Promise<PathInfo[]>;
@@ -324,6 +363,16 @@ export interface MuninnApi {
     onProgress(listener: (progress: ModelsProgress) => void): () => void;
     /** Called when a download ends, whichever screen started it. */
     onFinished(listener: (result: ModelsDownloadResult) => void): () => void;
+  };
+  /** The sound library package (shared/library.ts), downloaded with a button and unpacked into `<tools>/library`. The page sends no address or path. */
+  library: {
+    /** Whether the package can be downloaded yet (published, with its SHA-256), its size, and a download in progress. */
+    state(): Promise<LibraryDownloadState>;
+    download(): Promise<LibraryDownloadResult>;
+    cancel(): void;
+    onProgress(listener: (progress: LibraryDownloadProgress) => void): () => void;
+    /** The download ended (done, failed or cancelled), also one started by a panel that has been closed since. */
+    onFinished(listener: (result: LibraryDownloadResult) => void): () => void;
   };
   /** Opens an https page in the default browser. */
   openExternal(url: string): void;
@@ -358,6 +407,10 @@ export interface MuninnApi {
   debugHooks: boolean;
   /** Called when the window is about to close: save what is pending and say what would be lost. */
   onCloseRequest(handler: () => Promise<CloseReply>): () => void;
+  /** The person chose to stay when Muninn asked before closing: the window is not closing any more. */
+  onCloseKept(handler: () => void): () => void;
+  /** Project files the system asks Muninn to open (a double click on a `.muninn`, also one made before the window existed). */
+  onOpenProject(handler: (path: string) => void): () => void;
 }
 
 declare global {
@@ -365,3 +418,12 @@ declare global {
     muninn: MuninnApi;
   }
 }
+
+/**
+ * The page says it is saving before closing once that has lasted this long, and from then on closing again asks at once (R4-2). A save that is
+ * quicker shows nothing, and a double click on the X never asks.
+ */
+export const CLOSING_NOTICE_AFTER_MS = 600;
+
+/** How often the page tells the window it is still saving while the window waits to close (see `flushWaitLeft` in `electron/closing.ts`). */
+export const FLUSH_ALIVE_EVERY_MS = 2_000;

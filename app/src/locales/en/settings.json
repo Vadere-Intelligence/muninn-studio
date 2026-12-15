@@ -58,5 +58,8 @@
   "settings.app.themeSystem": "Like the system",
   "settings.app.more": "More Muninn preferences…",
   "settings.app.moreHint": "Language, look and extras.",
-  "settings.film.title": "How you want the film"
+  "settings.film.title": "How you want the film",
+  "settings.app.launcher": "Muninn in the applications menu",
+  "settings.app.launcherHint": "Adds Muninn, with its icon, to the desktop’s menu and search. If you move the AppImage file, Muninn updates the shortcut when it opens.",
+  "settings.app.launcherForeign": "There is already a Muninn launcher in the menu that the app did not make (by hand or by a package): Muninn leaves it alone. Remove it from ~/.local/share/applications if you want Muninn to add its own."
 }

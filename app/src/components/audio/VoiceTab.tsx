@@ -1,3 +1,4 @@
+import { ExtrasLink } from './ExtrasLink';
 import { FileAudio, Loader2, Mic, Square, Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -188,7 +189,9 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
               <p className="text-xs text-muted-foreground">{t('audio.voice.offline')}</p>
             </div>
             {tools && !tools.speech.available ? (
-              <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">{t('audio.voice.voicesMissing')}</p>
+              <p className="rounded-lg bg-raised px-3 py-2 text-xs text-muted-foreground">
+                {t('audio.voice.voicesMissing')} <ExtrasLink extra="piper" />
+              </p>
             ) : (
               <>
                 <textarea
