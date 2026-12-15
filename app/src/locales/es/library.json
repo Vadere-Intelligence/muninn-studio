@@ -179,5 +179,8 @@
   "library.detail.motion": "Foto en movimiento",
   "library.detail.motionValue": "Foto en movimiento, con un clip corto",
   "library.counts.motion_one": "{count} foto en movimiento",
-  "library.counts.motion_other": "{count} fotos en movimiento"
+  "library.counts.motion_other": "{count} fotos en movimiento",
+  "library.working.addFolder": "Añadiendo la carpeta…",
+  "library.working.saving": "Guardando los cambios…",
+  "library.loading": "Cargando la biblioteca…"
 }

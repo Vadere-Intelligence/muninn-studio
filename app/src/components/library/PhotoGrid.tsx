@@ -1,9 +1,10 @@
 import { Aperture, Check, Play } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { formatDay, gridLayout, scrollToRow, visibleRows, type LibRow } from '@/lib/library';
+import { formatDay, gridLayout, sameRows, scrollToRow, visibleRows, type GridLayout, type LibRow, type RowRange } from '@/lib/library';
 import { cn } from '@/lib/utils';
 import { Stars, useThumb } from './bits';
 
@@ -15,18 +16,27 @@ interface Props {
   onSelectAll: () => void;
   /** Bumps when the filter changes: the grid goes back to the top. */
   resetKey: string;
+  /** The photos are on their way (the library opens, a filter that takes long): grey cells in their place. */
+  loading?: boolean;
 }
 
 /**
  * The photo grid. Square cells that fill the width, and only the rows near the viewport exist in the page, so thousands of photos scroll
  * as smoothly as ten. Arrow keys move the selection, Shift extends it, Ctrl+A selects all, Esc clears.
  */
-export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, resetKey }: Props): React.JSX.Element {
+export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, resetKey, loading = false }: Props): React.JSX.Element {
   const { t } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 900, height: 600 });
-  const [scrollTop, setScrollTop] = useState(0);
   const layout = useMemo(() => gridLayout(size.width), [size.width]);
+  const count = items.length;
+  const rowsAt = useCallback((top: number): RowRange => visibleRows(top, size.height, layout.rowHeight, count, layout.columns), [size.height, layout, count]);
+  // only the rows on screen are state: scrolling within a row, which is what most wheel steps do, draws nothing
+  const [scrolled, setScrolled] = useState<RowRange>(() => rowsAt(0));
+  const onScrolled = useCallback((top: number): void => setScrolled((old) => {
+    const next = rowsAt(top);
+    return sameRows(old, next) ? old : next;
+  }), [rowsAt]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -42,10 +52,12 @@ export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, 
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
-    setScrollTop(0);
   }, [resetKey]);
+  // the window or the list changed under the same scroll position (and the first time, once the size is known)
+  useLayoutEffect(() => onScrolled(scroller.current?.scrollTop ?? 0), [onScrolled, resetKey]);
 
-  const range = visibleRows(scrollTop, size.height, layout.rowHeight, items.length, layout.columns);
+  // a list that has just got shorter can still have the rows of the long one
+  const range = scrolled.rows === Math.ceil(count / layout.columns) ? scrolled : rowsAt(scroller.current?.scrollTop ?? 0);
   const first = range.start * layout.columns;
   const last = Math.min(items.length, range.end * layout.columns);
   const slice = items.slice(first, last);
@@ -55,11 +67,14 @@ export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, 
       if (items.length === 0) {
         return;
       }
-      const ids = items.map((i) => i.id);
-      const current = [...selected].map((id) => ids.indexOf(id)).filter((i) => i >= 0);
-      const from = current.length > 0 ? current[current.length - 1]! : delta > 0 ? -1 : items.length;
+      // the last photo of the selection that is in the grid (with everything selected, looking each one up would be the list times itself)
+      const last = [...selected].at(-1);
+      let from = last === undefined ? -1 : items.findIndex((i) => i.id === last);
+      if (from < 0) {
+        from = delta > 0 ? -1 : items.length;
+      }
       const to = Math.min(items.length - 1, Math.max(0, from + delta));
-      onClickItem(ids[to]!, { shift, toggle: false });
+      onClickItem(items[to]!.id, { shift, toggle: false });
       const el = scroller.current;
       if (el) {
         const target = scrollToRow(Math.floor(to / layout.columns), el.scrollTop, el.clientHeight, layout.rowHeight);
@@ -103,30 +118,43 @@ export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, 
       role="listbox"
       aria-multiselectable="true"
       aria-label={t('library.grid.label')}
+      aria-busy={loading}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      onScroll={(e) => onScrolled(e.currentTarget.scrollTop)}
       className="relative h-full min-h-0 overflow-y-auto rounded-xl pr-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       data-testid="library-grid"
     >
-      <div style={{ height: range.rows * layout.rowHeight, position: 'relative' }}>
-        {slice.map((item, k) => {
-          const index = first + k;
-          const row = Math.floor(index / layout.columns);
-          const col = index % layout.columns;
-          return (
-            <Cell
-              key={item.id}
-              item={item}
-              selected={selected.has(item.id)}
-              style={{ position: 'absolute', top: row * layout.rowHeight, left: col * (layout.cell + layout.gap), width: layout.cell, height: layout.cell }}
-              onClick={onClickItem}
-            />
-          );
-        })}
-      </div>
+      {loading ? (
+        <GreyCells layout={layout} height={size.height} />
+      ) : (
+        <div style={{ height: range.rows * layout.rowHeight, position: 'relative' }}>
+          {slice.map((item, k) => (
+            <Cell key={item.id} item={item} selected={selected.has(item.id)} index={first + k} layout={layout} onClick={onClickItem} />
+          ))}
+        </div>
+      )}
     </div>
-      <DateBadge items={items} first={first} />
+      {loading ? null : <DateBadge items={items} first={first} />}
+    </div>
+  );
+}
+
+/** Where the cell number `index` goes. */
+function placeOf(index: number, layout: GridLayout): React.CSSProperties {
+  return { position: 'absolute', top: Math.floor(index / layout.columns) * layout.rowHeight, left: (index % layout.columns) * (layout.cell + layout.gap), width: layout.cell, height: layout.cell };
+}
+
+/** A screen of grey cells, each the size and in the place of the photo that will take it. */
+function GreyCells({ layout, height }: { layout: GridLayout; height: number }): React.JSX.Element {
+  const { t } = useT();
+  const count = Math.max(1, Math.ceil(height / layout.rowHeight)) * layout.columns;
+  return (
+    <div className="relative h-full overflow-hidden" role="status">
+      <span className="sr-only">{t('library.loading')}</span>
+      {Array.from({ length: count }, (_, i) => (
+        <Skeleton key={i} style={placeOf(i, layout)} />
+      ))}
     </div>
   );
 }
@@ -144,7 +172,7 @@ function DateBadge({ items, first }: { items: LibRow[]; first: number }): React.
   );
 }
 
-const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item: LibRow; selected: boolean; style: React.CSSProperties; onClick: Props['onClickItem'] }): React.JSX.Element {
+const Cell = React.memo(function Cell({ item, selected, index, layout, onClick }: { item: LibRow; selected: boolean; index: number; layout: GridLayout; onClick: Props['onClickItem'] }): React.JSX.Element {
   const { t } = useT();
   const url = useThumb(item.path, 360);
   return (
@@ -155,10 +183,10 @@ const Cell = React.memo(function Cell({ item, selected, style, onClick }: { item
       aria-label={baseName(item.path)}
       data-testid="library-cell"
       onClick={(e) => onClick(item.id, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })}
-      style={style}
+      style={placeOf(index, layout)}
       className={cn('group overflow-hidden rounded-lg bg-raised outline-none transition-[box-shadow,transform] focus-visible:ring-2 focus-visible:ring-ring', selected && 'ring-[3px] ring-accent')}
     >
-      {url ? <img src={url} alt="" loading="lazy" draggable={false} className={cn('pop-in size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]', selected && 'scale-[0.94] rounded-md')} /> : <span className="breathe block size-full bg-raised" />}
+      {url ? <img src={url} alt="" loading="lazy" decoding="async" draggable={false} className={cn('pop-in size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]', selected && 'scale-[0.94] rounded-md')} /> : <Skeleton className="size-full" />}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-6 text-white opacity-0 transition-opacity group-hover:opacity-100">
         {item.rating > 0 ? <Stars value={item.rating} size="sm" label={t('library.stars.n', { count: item.rating })} /> : <span />}
         {item.kind === 'video' ? <span className="text-[11px] tabular">{clock(item.duration)}</span> : null}

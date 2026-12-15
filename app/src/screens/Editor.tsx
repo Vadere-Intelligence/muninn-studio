@@ -46,14 +46,14 @@ import { companionId } from '@/lib/pair';
 import { PreviewFreeze } from '@/lib/previewFreeze';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
-import { clock, songTitle } from '@/lib/format';
+import { baseName, clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
-import { useJobs } from '@/lib/jobs';
-import { activeCount } from '@/lib/queue';
+import { useJobsGlance } from '@/lib/jobs';
+import { runWorking } from '@/lib/working';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
@@ -307,8 +307,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // Under 1400 px the less used buttons of the header keep only their icon; the ones used while editing keep their names down to 1100 px.
   const narrow = useNarrow(1400);
   const cramped = useNarrow(1180);
-  const { queue } = useJobs();
-  const queued = activeCount(queue);
+  // not `useJobs`: that draws the whole editor again with every step of the job that runs
+  const { active: queued } = useJobsGlance();
   const planRef = useRef(plan);
   planRef.current = plan;
   const projectRef = useRef(project);
@@ -1194,17 +1194,23 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (sources.length === 0) {
         return;
       }
-      let call: CallHandle<AddMediaReply> | null = null;
-      const cancel = { label: t('common.cancel'), onClick: () => call?.cancel() };
-      const toastId = toast.loading(t('editor.toast.adding'), folder ? { action: cancel } : undefined);
+      const toastId = `add-${crypto.randomUUID()}`;
       try {
         const base = session.current();
-        call = rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, (p) => {
-          if (p.total > 0) {
-            toast.loading(t('editor.toast.addingProgress', { done: p.done, total: p.total }), { id: toastId, action: cancel });
-          }
+        const reply = await runWorking({ title: t('editor.toast.adding') }, (notice) => {
+          const call: CallHandle<AddMediaReply> = rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, (p) => {
+            if (p.total > 0) {
+              notice.update({ done: p.done, total: p.total, detail: t('editor.toast.addingProgress', { done: p.done, total: p.total }) });
+            }
+          });
+          notice.update({
+            onCancel: () => {
+              notice.update({ title: t('misc.working.cancelling'), onCancel: null });
+              call.cancel();
+            },
+          });
+          return call.promise;
         });
-        const reply = await call.promise;
         session.adopt(reply.project, base);
         // what really went in: files already in the film and the ones left out are not counted
         const added = reply.added ?? sources.length;
@@ -1309,7 +1315,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     setRelinkBusy(true);
     try {
       const base = session.project;
-      const reply = await rpc<ProjectReply>('project.relink', { project: base, folder }).promise;
+      const reply = await runWorking({ title: t('editor.toast.relinking'), detail: baseName(folder) }, () => rpc<ProjectReply>('project.relink', { project: base, folder }).promise);
       session.adopt(reply.project, base);
       setMissing(reply.missing ?? []);
       const found = reply.relinked ?? 0;

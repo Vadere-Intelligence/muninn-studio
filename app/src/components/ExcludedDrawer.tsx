@@ -5,13 +5,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { baseName } from '@/lib/format';
-import { thumbnail } from '@/lib/media';
+import { thumbnail, thumbnailNow } from '@/lib/media';
 import { cityOf, formatPlace } from '@/lib/places';
 import { friendlyError } from '@/lib/errors';
 import { getLocale, useT } from '@/lib/i18n';
 import { fileUrl, rpc } from '@/lib/rpc';
+import { useSlow } from '@/lib/slow';
 import type { ExcludedItem, Project } from '@/lib/types';
+import { runWorking } from '@/lib/working';
 import type { TKey } from '@/locales';
 import { ModelOffer } from '@/components/ModelOffer';
 
@@ -110,8 +114,31 @@ function suggestionsFrom(hits: SearchHit[]): string[] {
   return [...top(places, 3), ...top(months, 2)];
 }
 
+/** The list while it is on its way: rows with the size of the real ones. Nothing at all until it takes long. */
+function GreyRows({ label }: { label: string }): React.JSX.Element | null {
+  const slow = useSlow(true);
+  if (!slow) {
+    return null;
+  }
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 p-1.5">
+          <Skeleton className="h-[54px] w-24 shrink-0 rounded-md" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-3.5 w-2/3" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Row({ source, title, detail, children }: { source: string; title: string; detail: string; children: React.ReactNode }): React.JSX.Element {
-  const [src, setSrc] = useState<string | null>(null);
+  const [src, setSrc] = useState<string | null>(() => thumbnailNow(source, 160));
+  const [failed, setFailed] = useState(false);
   const rowRef = React.useRef<HTMLLIElement>(null);
   const seen = useSeen(rowRef);
   useEffect(() => {
@@ -121,14 +148,14 @@ function Row({ source, title, detail, children }: { source: string; title: strin
     let alive = true;
     void thumbnail(source, 160)
       .then((p) => alive && setSrc(p))
-      .catch(() => undefined);
+      .catch(() => alive && setFailed(true));
     return () => {
       alive = false;
     };
   }, [source, seen]);
   return (
     <li ref={rowRef} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 66px' }} className="flex items-center gap-3 rounded-lg p-1.5 hover:bg-raised/60">
-      <div className="h-[54px] w-24 shrink-0 overflow-hidden rounded-md bg-raised">{src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}</div>
+      <div className="h-[54px] w-24 shrink-0 overflow-hidden rounded-md bg-raised">{src ? <img src={fileUrl(src)} alt="" decoding="async" className="size-full object-cover" draggable={false} /> : failed ? null : <Skeleton className="size-full rounded-none" />}</div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium" title={source}>
           {title}
@@ -189,13 +216,14 @@ function SearchResults({ found, searching, busy, error, onAdd, onShow }: { found
     return <p className="text-sm text-destructive select-text">{error}</p>;
   }
   if (!found) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.searching')}</p>;
+    return <GreyRows label={t('editor.drawer.searching')} />;
   }
   const noTextModel = found.contentSearch && !found.textModel && found.english;
   const note = !noTextModel && found.filters.length > 0 ? t('editor.drawer.withFilters', { filters: found.filters.join(', ') }) : null;
   return (
     <div className={searching ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
       <p className="mb-2 text-xs text-muted-foreground" aria-live="polite">
+        {searching ? <Spinner className="mr-1.5 inline size-3" /> : null}
         {found.hits.length === 0 ? t('editor.drawer.noMatch') : t('common.photos', { count: found.hits.length })} {note ? `· ${note}` : ''}
       </p>
       {noTextModel ? <ModelOffer pack="search" note={t('editor.drawer.noTextModel')} className="mb-3 space-y-2 rounded-lg bg-raised p-2.5" /> : null}
@@ -319,7 +347,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
     setBusy(true);
     try {
       const base = project;
-      const reply = await rpc<{ project: Project }>('project.addMedia', { project: base, sources }).promise;
+      const reply = await runWorking({ title: t('editor.toast.adding') }, () => rpc<{ project: Project }>('project.addMedia', { project: base, sources }).promise);
       onAdded(reply.project, sources.length, base);
       setItems((prev) => (prev ?? []).filter((i) => !sources.includes(i.source)));
     } catch (e) {
@@ -399,7 +427,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
             {text !== '' ? <SearchResults found={found} searching={searching} busy={busy} error={error} onAdd={(s) => void add([s])} onShow={show} /> : null}
             {text === '' && scope !== 'excluded' ? (
               library === null ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.moment')}</p>
+                <GreyRows label={t('editor.drawer.moment')} />
               ) : listed.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.noPhotos')}</p>
               ) : (
@@ -409,7 +437,7 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
                 </div>
               )
             ) : null}
-            {text === '' && scope === 'excluded' && items === null && !error ? <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.moment')}</p> : null}
+            {text === '' && scope === 'excluded' && items === null && !error ? <GreyRows label={t('editor.drawer.moment')} /> : null}
             {text === '' && scope === 'excluded' && error ? <p className="text-sm text-destructive select-text">{error}</p> : null}
             {text === '' && scope === 'excluded' && items?.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{t('editor.drawer.usedAll')}</p> : null}
             {(text === '' && scope === 'excluded' ? groups : []).map((g) => (

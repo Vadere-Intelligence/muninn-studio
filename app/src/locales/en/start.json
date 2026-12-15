@@ -177,5 +177,7 @@
   "start.blank.button": "Start from scratch",
   "start.blank.hintEmpty": "Opens the editor with an empty film: you add the photos, videos and music yourself, with no style and no automatic editing.",
   "start.blank.hintFolder": "Opens the editor with the folder's photos and videos in date order, with no style and no automatic editing: every photo lasts the same and you decide the rest.",
-  "start.check.howTo": "How to install it"
+  "start.check.howTo": "How to install it",
+  "start.working.photos": "Getting the photos of the film ready…",
+  "start.working.music": "Getting the music ready…"
 }

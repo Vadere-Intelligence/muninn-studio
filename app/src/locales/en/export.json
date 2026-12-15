@@ -395,5 +395,7 @@
   "export.dest.frames.hint": "A folder with one picture for each moment, to edit in another program.",
   "export.dest.custom.title": "Custom format",
   "export.dest.custom.hint": "You choose the size, the frames per second, the quality and the type of file.",
-  "export.suffix.small": "small"
+  "export.suffix.small": "small",
+  "export.disc.openingOther": "Opening the film…",
+  "export.mp4.checkingLimits": "Checking whether this computer can handle that format…"
 }

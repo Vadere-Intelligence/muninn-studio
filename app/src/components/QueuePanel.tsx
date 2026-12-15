@@ -1,8 +1,10 @@
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronRight, CircleAlert, FolderOpen, ListTodo, Pause, Play, RotateCcw, X } from 'lucide-react';
 import * as React from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { PowerOption } from '@/components/PowerOption';
 import { durationText, totalEstimate, type TimeEstimate } from '@/lib/estimate';
@@ -39,6 +41,8 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
   const { t } = useT();
   const { move, remove, retry, cancelRunning } = useJobs();
   const pending = job.state === 'pending';
+  /** «Cancelar» was pressed; the job says so until it has let go of its files (the rest of the window goes on working). */
+  const [stopping, setStopping] = useState(false);
   const left = job.state === 'running' ? Math.max(0, eta.seconds * (1 - job.progress)) : eta.seconds;
   return (
     <li className="rounded-lg bg-raised px-3 py-2.5" data-testid="queue-job" data-state={job.state}>
@@ -66,12 +70,24 @@ function JobRow({ job, index, last, eta }: { job: QueueJob; index: number; last:
           </>
         ) : null}
         {job.state === 'running' ? (
-          <Button variant="ghost" className="h-8 px-3" onClick={cancelRunning}>
-            {t('common.cancel')}
+          <Button
+            variant="ghost"
+            className="h-8 px-3"
+            disabled={stopping}
+            onClick={() => {
+              setStopping(true);
+              cancelRunning();
+            }}
+          >
+            {stopping ? <Spinner /> : null}
+            {stopping ? t('misc.working.cancelling') : t('common.cancel')}
           </Button>
         ) : null}
         {job.state === 'failed' || job.state === 'cancelled' || job.state === 'interrupted' ? (
-          <button type="button" aria-label={t('export.queue.retry', { title: job.title })} onClick={() => retry(job.id)} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
+          <button type="button" aria-label={t('export.queue.retry', { title: job.title })} onClick={() => {
+              setStopping(false);
+              retry(job.id);
+            }} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-foreground">
             <RotateCcw className="size-3.5" />
           </button>
         ) : null}

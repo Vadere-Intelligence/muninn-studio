@@ -395,5 +395,7 @@
   "export.dest.frames.hint": "Una carpeta con una imagen por cada momento, para editar en otro programa.",
   "export.dest.custom.title": "Formato a medida",
   "export.dest.custom.hint": "Tú eliges el tamaño, las imágenes por segundo, la calidad y el tipo de archivo.",
-  "export.suffix.small": "pequeño"
+  "export.suffix.small": "pequeño",
+  "export.disc.openingOther": "Abriendo la película…",
+  "export.mp4.checkingLimits": "Comprobando si este ordenador puede con ese formato…"
 }

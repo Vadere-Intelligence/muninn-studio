@@ -22,7 +22,8 @@ export function ModelOffer({ pack, note, onInstalled, className, testId }: { pac
       onInstalled?.();
     }
   }, [installed, onInstalled]);
-  if (!view || installed) {
+  // until the folder has been looked at nothing is offered: an extra that is already there would flash as missing
+  if (!view || installed || (!models.snapshot && !models.message)) {
     return null;
   }
   const name = t(`models.pack.${pack}.name` as 'models.pack.faces.name');

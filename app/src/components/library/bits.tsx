@@ -3,26 +3,27 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { faceCrop } from '@/lib/library';
-import { thumbnail } from '@/lib/media';
+import { thumbnail, thumbnailNow } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 
 /** The cached thumbnail of a photo or video as a loadable URL (null while it is being made). */
 export function useThumb(path: string | null, size = 360): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ path: string; size: number; file: string } | null>(null);
+  const known = path ? (loaded?.path === path && loaded.size === size ? loaded.file : thumbnailNow(path, size)) : null;
   useEffect(() => {
-    let alive = true;
-    setUrl(null);
-    if (path) {
-      thumbnail(path, size)
-        .then((p) => alive && setUrl(fileUrl(p)))
-        .catch(() => undefined);
+    if (!path || known) {
+      return;
     }
+    let alive = true;
+    thumbnail(path, size)
+      .then((file) => alive && setLoaded({ path, size, file }))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [path, size]);
-  return url;
+  }, [path, size, known]);
+  return known ? fileUrl(known) : null;
 }
 
 /** Five stars. Pressing the star that is already lit takes the rating off. */

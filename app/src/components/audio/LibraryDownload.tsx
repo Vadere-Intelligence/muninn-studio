@@ -1,9 +1,10 @@
-import { Download, Loader2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '@shared/format';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 import { refreshAudioTools } from '@/components/audio/useVoices';
 import { useT } from '@/lib/i18n';
 import type { LibraryDownloadProgress, LibraryDownloadResult, LibraryDownloadState } from '../../../shared/api';
@@ -19,6 +20,7 @@ export function LibraryDownload(): React.JSX.Element {
   const [progress, setProgress] = useState<LibraryDownloadProgress | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -76,6 +78,7 @@ export function LibraryDownload(): React.JSX.Element {
 
   const start = async (): Promise<void> => {
     setBusy(true);
+    setCancelling(false);
     setMessage(null);
     setProgress(null);
     try {
@@ -101,12 +104,15 @@ export function LibraryDownload(): React.JSX.Element {
         <div className="space-y-1.5">
           <Progress value={fraction} label={t('audio.sounds.download.progress')} />
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <Loader2 className="size-3 animate-spin" />
+            <span role="status" className="flex items-center gap-1.5">
+              <Spinner className="size-3" />
               {progress?.phase === 'unpack' ? t('audio.sounds.download.unpacking') : t('audio.sounds.download.downloading', { percent: Math.round(fraction * 100) })}
             </span>
-            <Button variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.muninn.library.cancel()}>
-              {t('common.cancel')}
+            <Button variant="ghost" className="h-7 px-2 text-xs" disabled={cancelling} onClick={() => {
+              setCancelling(true);
+              window.muninn.library.cancel();
+            }}>
+              {cancelling ? t('misc.working.cancelling') : t('common.cancel')}
             </Button>
           </div>
         </div>

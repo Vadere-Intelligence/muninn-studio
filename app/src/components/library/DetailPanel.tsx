@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { formatBytes, formatDay, parseTags, shortPlace, type LibAlbum, type LibDetail, type LibFacets, type LibRow } from '@/lib/library';
@@ -64,7 +65,7 @@ export function DetailPanel({ rows, detail, facets, album, onRate, onAddTags, on
       </div>
 
       <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-raised">
-        {preview ? <img src={preview} alt="" draggable={false} className="size-full object-contain" /> : <span className="breathe block size-full" />}
+        {preview ? <img src={preview} alt="" draggable={false} className="size-full object-contain" /> : <Skeleton className="size-full rounded-none" />}
         {rows.length > 1 ? <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white">+{rows.length - 1}</span> : null}
       </div>
 

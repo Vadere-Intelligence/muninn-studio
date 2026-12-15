@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { tm } from './language';
+import { LineReader } from './lines';
 import { bundledBinDir, serverExecutable } from './platformPaths';
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
@@ -20,7 +21,7 @@ export class RpcError extends Error {
 /** Talks JSON-RPC 2.0 (one JSON message per line) to the .NET server over stdio. */
 export class RpcClient {
   private child: ChildProcessWithoutNullStreams | null = null;
-  private buffer = '';
+  private readonly reader = new LineReader((line) => this.onLine(line));
   private readonly pending = new Map<number, Pending>();
   private nextId = 1_000_000;
   /** Servers stopped on purpose: their exit is not a crash. */
@@ -95,7 +96,7 @@ export class RpcClient {
     // windowsHide: the server is a console program; without it Windows opens a console window next to the app for the whole session.
     const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...this.extraEnv(), ...process.env, DOTNET_NOLOGO: '1', ...this.packagedEnvironment(), ...this.languageEnv() } });
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => this.onData(chunk));
+    child.stdout.on('data', (chunk: string) => this.reader.push(chunk));
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (text: string) => {
       process.stderr.write(`[server] ${text}`);
@@ -116,7 +117,7 @@ export class RpcClient {
         return;
       }
       this.child = null;
-      this.buffer = '';
+      this.reader.clear();
       this.failAll(new Error(tm('main.error.engineStopped', { code: String(code ?? signal) })));
       if (!this.stopped.has(child)) {
         this.onNotification('engine.stopped', { code: code ?? null, signal: signal ?? null });
@@ -124,18 +125,6 @@ export class RpcClient {
     });
     this.child = child;
     return child;
-  }
-
-  private onData(chunk: string): void {
-    this.buffer += chunk;
-    let index: number;
-    while ((index = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, index).trim();
-      this.buffer = this.buffer.slice(index + 1);
-      if (line) {
-        this.onLine(line);
-      }
-    }
   }
 
   private onLine(line: string): void {

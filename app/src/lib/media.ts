@@ -5,6 +5,13 @@ import { rpc } from './rpc';
 const limit = createLimiter(6);
 
 const cache = new Map<string, Promise<string>>();
+/** The ones already made: a cell that comes back to the screen shows its picture at once, not a frame later. */
+const made = new Map<string, string>();
+
+/** The thumbnail when it is already known (null: ask `thumbnail` for it). */
+export function thumbnailNow(path: string, size = 240, at = 0): string | null {
+  return made.get(`${path}|${size}|${at}`) ?? null;
+}
 
 /** Cached JPEG thumbnail of a photo or video (path in the app cache). */
 export function thumbnail(path: string, size = 240, at = 0): Promise<string> {
@@ -13,7 +20,7 @@ export function thumbnail(path: string, size = 240, at = 0): Promise<string> {
   if (!p) {
     p = limit(() => rpc<{ path: string }>('media.thumbnail', { path, size, at }).promise).then((r) => r.path);
     cache.set(key, p);
-    p.catch(() => cache.delete(key));
+    p.then((file) => made.set(key, file), () => cache.delete(key));
   }
   return p;
 }

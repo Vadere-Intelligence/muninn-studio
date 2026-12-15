@@ -38,20 +38,29 @@ export function sizeRangeText(range: { low: number; high: number }): string {
   return lowUnit === highUnit ? t('inspector.size.range', { from, to, unit: highUnit }) : t('inspector.size.rangeMixed', { from, fromUnit: lowUnit, to, toUnit: highUnit });
 }
 
+/** What the size estimates are doing: the ones that arrived and the ones still being worked out (a failed one is in neither). */
+export interface SizeRanges {
+  ranges: Record<string, SizeRange>;
+  pending: ReadonlySet<string>;
+}
+
 /**
  * Estimated size of the file for each set of settings (`render.estimate`), debounced: it follows the choices as they change.
  * The keys are the caller's (profile ids); a failed call leaves that key out and the screen shows nothing for it.
  */
-export function useSizeRanges(project: Project, settings: Record<string, ExportSettings>): Record<string, SizeRange> {
+export function useSizeRanges(project: Project, settings: Record<string, ExportSettings>): SizeRanges {
   const [ranges, setRanges] = useState<Record<string, SizeRange>>({});
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set(Object.keys(settings)));
   const signature = JSON.stringify(settings);
   useEffect(() => {
     let alive = true;
+    setPending(new Set(Object.keys(settings)));
     const timer = window.setTimeout(() => {
       for (const [key, s] of Object.entries(settings)) {
         rpc<SizeRange>('render.estimate', { project, resolution: s.resolution, codec: s.codec, crf: s.crf, fps: s.fps, format: s.format })
           .promise.then((r) => alive && setRanges((old) => ({ ...old, [key]: r })))
-          .catch(() => alive && setRanges((old) => Object.fromEntries(Object.entries(old).filter(([k]) => k !== key))));
+          .catch(() => alive && setRanges((old) => Object.fromEntries(Object.entries(old).filter(([k]) => k !== key))))
+          .finally(() => alive && setPending((old) => new Set([...old].filter((k) => k !== key))));
       }
     }, 300);
     return () => {
@@ -61,5 +70,5 @@ export function useSizeRanges(project: Project, settings: Record<string, ExportS
     // The calls depend on the project and on what was chosen (the signature), not on the identity of the object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, signature]);
-  return ranges;
+  return { ranges, pending };
 }

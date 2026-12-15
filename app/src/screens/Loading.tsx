@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { f, tDynamic, useT } from '@/lib/i18n';
 import { listFolder, runPool, spread, thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled } from '@/lib/rpc';
@@ -49,6 +51,8 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
   const { t } = useT();
   const [progress, setProgress] = useState({ stage: 'probing', fraction: 0, done: 0, total: 0 });
   const [thumbs, setThumbs] = useState<(string | undefined)[]>([]);
+  /** «Cancelar» was pressed: the engine lets go of what it is doing (a video half read) a moment later. */
+  const [cancelling, setCancelling] = useState(false);
   const best = useRef(0);
   const handle = useRef<{ cancel: () => void } | null>(null);
 
@@ -156,7 +160,7 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
           <div className="grid w-full grid-cols-9 gap-1.5" aria-hidden="true">
             {thumbs.map((thumb, i) => (
               <div key={i} className={cn('aspect-square overflow-hidden rounded-lg bg-raised', i >= revealed && 'opacity-40')}>
-                {thumb && i < revealed ? <img src={fileUrl(thumb)} alt="" className="pop-in size-full object-cover" /> : null}
+                {thumb && i < revealed ? <img src={fileUrl(thumb)} alt="" className="pop-in size-full object-cover" /> : i < revealed ? <Skeleton className="size-full" /> : null}
               </div>
             ))}
           </div>
@@ -174,8 +178,16 @@ export function Loading({ job, onDone, onCancel, onError }: Props): React.JSX.El
             </div>
           </div>
         </div>
-        <Button variant="ghost" onClick={() => handle.current?.cancel()}>
-          {t('start.loading.cancel')}
+        <Button
+          variant="ghost"
+          disabled={cancelling}
+          onClick={() => {
+            setCancelling(true);
+            handle.current?.cancel();
+          }}
+        >
+          {cancelling ? <Spinner /> : null}
+          {cancelling ? t('misc.working.cancelling') : t('start.loading.cancel')}
         </Button>
       </div>
     </div>

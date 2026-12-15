@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { bytesToDownload, missingFreeIds, useModels, type ModelsController, type PackView } from '@/lib/models';
 import { useT } from '@/lib/i18n';
 import { MODELS_DOC_URL, packBytes } from '@shared/models';
+import { useSlow } from '@/lib/slow';
 import { cn } from '@/lib/utils';
 
 /** The extras in three groups, by what they are for. A pack the list does not name goes to the last group. */
@@ -60,10 +63,11 @@ function CancelButton({ models }: { models: ModelsController }): React.JSX.Eleme
   );
 }
 
-function PackRow({ view, models, onRemove }: { view: PackView; models: ModelsController & { doneText: string }; onRemove: (id: string, name: string) => void }): React.JSX.Element {
+function PackRow({ view, models, removing, onRemove }: { view: PackView; models: ModelsController & { doneText: string }; /** The pack being deleted now. */ removing: string | null; onRemove: (id: string, name: string) => void }): React.JSX.Element {
   const { t, f } = useT();
   const { pack } = view;
-  const busy = models.active.length > 0;
+  const busy = models.active.length > 0 || removing !== null;
+  const going = useSlow(removing === pack.id);
   const own = models.active.includes(pack.id);
   const left = Math.max(0, packBytes(pack) - view.bytesOnDisk);
   const needs = (pack.requires ?? []).filter((id) => models.views.find((v) => v.pack.id === id)?.status !== 'installed').map((id) => t(`models.pack.${id}.name` as 'models.pack.faces.name'));
@@ -85,7 +89,7 @@ function PackRow({ view, models, onRemove }: { view: PackView; models: ModelsCon
         </div>
         {installed ? (
           <Button variant="ghost" className="shrink-0" disabled={busy} aria-label={t('models.removeLabel', { name })} onClick={() => onRemove(pack.id, name)}>
-            <Trash2 /> {t('models.remove')}
+            {going ? <Spinner /> : <Trash2 />} {going ? t('models.removing') : t('models.remove')}
           </Button>
         ) : downloadable && !own ? (
           <Button variant="secondary" className="shrink-0" disabled={busy} aria-label={`${name}: ${view.status === 'partial' ? t('models.resume', { size: f.bytes(left) }) : t('models.download', { size: f.bytes(left) })}`} onClick={() => void models.start([pack.id])}>
@@ -105,6 +109,9 @@ export function ModelsSection(): React.JSX.Element {
   const free = missingFreeIds(models.views);
   const busy = models.active.length > 0;
   const [freeBytes, setFreeBytes] = useState<number | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const reading = !models.snapshot && !models.message;
+  const slowRead = useSlow(reading);
   const readFree = useCallback(() => {
     void window.muninn.models
       .freeSpace()
@@ -123,8 +130,11 @@ export function ModelsSection(): React.JSX.Element {
     }
   };
   const remove = async (id: string, name: string): Promise<void> => {
+    // a pack can be GB in many files: the disk takes its time
+    setRemoving(id);
     const r = await window.muninn.models.remove(id).catch(() => ({ ok: false, freed: 0, code: 'write' as const }));
     await models.refresh();
+    setRemoving(null);
     readFree();
     if (r.ok) {
       toast.success(t('models.removed', { name }), { description: t('models.removedFreed', { size: f.bytes(r.freed) }) });
@@ -132,6 +142,26 @@ export function ModelsSection(): React.JSX.Element {
       toast.error(t('models.removeFailed', { name }), { description: r.code === 'busy' ? t('models.error.busy') : undefined });
     }
   };
+  if (reading) {
+    // what is installed is not known yet: buttons to download what may be there already would be a lie
+    return (
+      <div className="space-y-4" data-testid="models-section" role="status" aria-busy="true">
+        <p className="text-sm">{t('models.intro')}</p>
+        <span className="sr-only">{t('models.loading')}</span>
+        {slowRead
+          ? Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="flex items-start justify-between gap-3 py-3">
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-3/4" />
+                </div>
+                <Skeleton className="h-10 w-32" />
+              </div>
+            ))
+          : null}
+      </div>
+    );
+  }
   const dir = models.snapshot?.dir ?? '';
   const folderName = dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
   const withDone = { ...models, doneText: t('models.done') };
@@ -164,7 +194,7 @@ export function ModelsSection(): React.JSX.Element {
           </h3>
           <ul className="divide-y divide-border">
             {g.views.map((view) => (
-              <PackRow key={view.pack.id} view={view} models={withDone} onRemove={(id, name) => void remove(id, name)} />
+              <PackRow key={view.pack.id} view={view} models={withDone} removing={removing} onRemove={(id, name) => void remove(id, name)} />
             ))}
           </ul>
         </section>

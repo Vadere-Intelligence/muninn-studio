@@ -1,9 +1,10 @@
-import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, ClipboardCopy, Download, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import { Check as CheckIcon, ChevronDown, CircleAlert, CircleDashed, ClipboardCopy, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import * as React from 'react';
 import { Collapsible } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { ModelsPrompt } from '@/components/ModelsPanel';
 import { missingSentence, packOf, plainDetail, plainLabel, readyLine, shouldShow, sortItems, summary, technicalReport, type CheckItem, type CheckReply } from '@/lib/check';
 import { bytesToDownload, useModels, type ModelsController } from '@/lib/models';
@@ -107,7 +108,7 @@ export function Check({ onContinue }: { onContinue: () => void }): React.JSX.Ele
           </p>
         </div>
 
-        {!reply && !failed ? <Loader2 className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('start.check.checkingLabel')} /> : null}
+        {!reply && !failed ? <span role="status" aria-label={t('start.check.checkingLabel')}><Spinner className="size-5 text-muted-foreground" /></span> : null}
         {failed ? <p className="text-sm text-destructive select-text">{failed}</p> : null}
 
         {reply && !allGood ? (
