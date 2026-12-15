@@ -31,9 +31,10 @@ export function argumentPath(arg: string, cwd?: string): string | null {
 
 /**
  * The project file among the arguments of the program (the last one wins), or null; switches and files that are not there are skipped. `cwd` is
- * the folder the arguments are relative to (the one `second-instance` gives).
+ * the folder the arguments are relative to: the one `second-instance` gives, or this process's own on the first start (`muninn Viaje.muninn` from a
+ * terminal: R2-12).
  */
-export function projectFromArgs(argv: readonly string[], exists: (file: string) => boolean, cwd?: string): string | null {
+export function projectFromArgs(argv: readonly string[], exists: (file: string) => boolean, cwd: string = process.cwd()): string | null {
   for (let i = argv.length - 1; i >= 1; i--) {
     const arg = argv[i]!;
     if (arg.startsWith('-')) {

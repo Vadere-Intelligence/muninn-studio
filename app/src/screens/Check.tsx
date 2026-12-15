@@ -11,7 +11,7 @@ import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
-import { extrasDocUrl, MANUAL_EXTRAS } from '@shared/extras';
+import { canInstallHere, extrasDocUrl, MANUAL_EXTRAS } from '@shared/extras';
 
 const SEEN_KEY = 'muninn.checked';
 
@@ -199,7 +199,11 @@ function Row({ item, models }: { item: CheckItem; models: ModelsController }): R
         </span>
         {detail ? <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span> : null}
       </span>
-      {!item.ok && MANUAL_EXTRAS.includes(item.id) ? (
+      {!item.ok && MANUAL_EXTRAS.includes(item.id) && !canInstallHere(item.id) ? (
+        <span className="shrink-0 text-xs text-muted-foreground" data-testid="extras-not-here">
+          {t('audio.extras.notHere')}
+        </span>
+      ) : !item.ok && MANUAL_EXTRAS.includes(item.id) ? (
         <Button variant="ghost" className="shrink-0" onClick={() => window.muninn.openExternal(extrasDocUrl(locale))}>
           <ExternalLink /> {t('start.check.howTo')}
         </Button>

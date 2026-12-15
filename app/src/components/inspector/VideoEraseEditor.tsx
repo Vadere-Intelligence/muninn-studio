@@ -2,6 +2,7 @@ import { Eraser, Loader2, MousePointerClick, Trash2, Undo2 } from 'lucide-react'
 import type { ErasePoint } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { ExtrasLink } from '@/components/audio/ExtrasLink';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
@@ -129,7 +130,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
       <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-licence">
         <strong className="font-medium text-foreground">{t('tools.videoErase.licenceNote')}.</strong> {t('tools.videoErase.licenceBody')}
       </p>
-      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-nopack">{t('tools.videoErase.noPack')}</p> : null}
+      {info && !info.pack ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground" data-testid="video-erase-nopack">{t('tools.videoErase.noPack')} <ExtrasLink extra="video-erase" /></p> : null}
       {info?.pack && info.device === 'cpu' ? <p className="rounded-lg bg-raised p-2.5 text-xs text-muted-foreground">{t('tools.videoErase.noGpu')}</p> : null}
       {info && !info.select ? <ModelOffer pack="erase-select" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
       {ops.length > 0 ? (

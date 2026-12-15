@@ -16,12 +16,12 @@ git clone --depth 1 https://github.com/Vadere-Intelligence/muninn-studio.git
 cd muninn-studio
 ```
 
-Cada script descarga versiones fijas, comprueba cada fichero con su SHA-256 y se puede repetir sin problema. Después, reinicia Muninn (o vuelve a
+Cada script descarga versiones fijas, comprueba cada fichero con su SHA-256 (salvo GeoNames, que no tiene un fichero fijo: ver más abajo) y se puede repetir sin problema. Después, reinicia Muninn (o vuelve a
 abrir «Comprobar el equipo»): encuentra los extras solo.
 
 ## Voz en off (Piper) y subtítulos automáticos (Whisper)
 
-Linux x86_64. Hace falta `curl`, `tar`, `cmake` y un compilador de C++ (`sudo pacman -S base-devel cmake` en Arch, `sudo apt install build-essential cmake` en Debian o Ubuntu).
+Solo Linux x86_64 por ahora: en Windows y macOS la app dice que aún no están disponibles. Hace falta `curl`, `tar`, `cmake` y un compilador de C++ (`sudo pacman -S base-devel cmake` en Arch, `sudo apt install build-essential cmake` en Debian o Ubuntu).
 
 ```sh
 bash tools/setup-audio.sh                     # Piper con dos voces en español, whisper.cpp con el modelo «small» y RNNoise

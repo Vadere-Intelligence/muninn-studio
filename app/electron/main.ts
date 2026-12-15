@@ -79,7 +79,8 @@ app.on('open-file', (event, file) => {
   mainWindow?.focus();
 });
 {
-  const fromArgs = projectFromArgs(process.argv, existsSync);
+  // a relative path (`muninn Viaje.muninn` from a terminal) is taken from the folder Muninn was started in (R2-12)
+  const fromArgs = projectFromArgs(process.argv, existsSync, process.cwd());
   if (fromArgs) {
     pendingOpen.request(fromArgs);
   }

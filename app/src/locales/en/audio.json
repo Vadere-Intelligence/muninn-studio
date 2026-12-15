@@ -215,5 +215,6 @@
   "audio.sounds.download.unpacking": "Getting the sounds ready…",
   "audio.sounds.download.network": "The download failed: check the internet connection and try again. What was already downloaded is kept.",
   "audio.sounds.download.failed": "The library couldn’t be installed. Try again.",
-  "audio.extras.howTo": "How to install it"
+  "audio.extras.howTo": "How to install it",
+  "audio.extras.notHere": "Cannot be installed on this system yet (only on Linux for now)."
 }

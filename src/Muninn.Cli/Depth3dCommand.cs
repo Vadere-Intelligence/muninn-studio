@@ -28,7 +28,7 @@ public static class Depth3dCommand
             var baker = new Depth3dBaker();
             if (!baker.Available)
             {
-                Console.Error.WriteLine("The depth model is not installed (pack 'depth'): download it in Settings, under AI models.");
+                Console.Error.WriteLine("The depth model is not installed (pack 'depth'): download it in Muninn preferences, under Extras.");
                 return 1;
             }
 

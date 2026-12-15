@@ -215,5 +215,6 @@
   "audio.sounds.download.unpacking": "Preparando los sonidos…",
   "audio.sounds.download.network": "No se ha podido descargar: revisa la conexión a internet y vuelve a probar. Lo ya descargado no se pierde.",
   "audio.sounds.download.failed": "No se ha podido instalar la biblioteca. Vuelve a probar.",
-  "audio.extras.howTo": "Cómo instalarlo"
+  "audio.extras.howTo": "Cómo instalarlo",
+  "audio.extras.notHere": "Aún no se puede instalar en este sistema (de momento, solo en Linux)."
 }

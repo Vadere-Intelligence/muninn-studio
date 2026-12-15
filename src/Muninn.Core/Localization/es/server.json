@@ -79,7 +79,7 @@
   "server.skipped.songUnreadable": "la canción está dañada o no se puede leer",
   "server.skipped.tooShort": "dura demasiado poco",
   "server.skipped.unreadable": "está dañado o no es una foto ni un vídeo",
-  "server.sound.modelMissing": "Falta el modelo para separar el sonido. Descárgalo en Ajustes, en Modelos de IA.",
+  "server.sound.modelMissing": "Falta el modelo para separar el sonido. Descárgalo en Preferencias de Muninn, en Extras.",
   "server.sound.noSound": "Esta escena no tiene sonido propio que separar.",
   "server.structure.fitted": "Solo funciona con el tiempo automático: una película ajustada a la música conserva sus duraciones.",
   "server.structure.fixedTime": "Solo funciona con el tiempo automático: con un tiempo fijo, cada foto dura lo que has elegido.",
