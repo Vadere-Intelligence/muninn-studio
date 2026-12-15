@@ -81,7 +81,10 @@ export class PictureTiles {
   setZoom(zoom: ZoomState): void {
     this.zoom = zoom;
     window.clearTimeout(this.rest);
-    this.rest = window.setTimeout(() => this.update(), REST_MS);
+    this.rest = window.setTimeout(() => {
+      this.rest = 0;
+      this.update();
+    }, REST_MS);
   }
 
   dispose(): void {
@@ -135,6 +138,13 @@ export class PictureTiles {
     this.align(zoom, dpr);
   }
 
+  /** The dialog may have moved without any gesture on the picture (it opens with an animation, and is centred again when its height changes). */
+  readonly settle = (): void => {
+    if (this.zoom && this.info && !this.rest) {
+      this.align(this.zoom, window.devicePixelRatio || 1);
+    }
+  };
+
   /** At rest, the pixels of the photo fall on those of the screen: otherwise the browser blends each one with its neighbour. */
   private align({ view, fitted }: ZoomState, dpr: number): void {
     // only when one pixel of the photo takes a whole number of pixels of the screen is there something to line up
@@ -150,7 +160,9 @@ export class PictureTiles {
     const dy = Math.round(box.top * dpr) / dpr - box.top;
     if (Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3) {
       this.nudge(dx, dy);
+      // not a gesture: there is nothing to bring
       window.clearTimeout(this.rest);
+      this.rest = 0;
     }
   }
 
@@ -211,6 +223,7 @@ export class PictureTiles {
       this.shown = { block: step, canvas, version };
       this.making = null;
       this.bring(steps.slice(1));
+      this.settle();
     };
     const load = tiles.load(step.level, wanted, false, (image, c, r) =>
       this.enqueue(() => {

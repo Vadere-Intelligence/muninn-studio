@@ -43,10 +43,32 @@ interface Match {
 async function compare(m: Muninn, area: Box, photo: Box, skip: (x: number, y: number) => boolean = () => false): Promise<Match> {
   const r = { x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) };
   const s = await pixels(m, r);
-  const ox = Math.round(photo.x);
-  const oy = Math.round(photo.y);
+  // the sharp pixels go on whole pixels of the screen and the box of the photo may end between two: the nearest place, at most one pixel away
   let lines = 0;
   let right = 0;
+  let ox = 0;
+  let oy = 0;
+  for (const dx of [0, -1, 1]) {
+    for (const dy of [0, -1, 1]) {
+      const [tx, ty] = [Math.round(photo.x) + dx, Math.round(photo.y) + dy];
+      let n = 0;
+      let ok = 0;
+      for (let y = 0; y < s.h; y++) {
+        for (let x = 0; x < s.w; x++) {
+          const px = r.x + x - tx;
+          const py = r.y + y - ty;
+          const mark = px < 2 || py < 2 || px >= W - 2 || py >= H - 2 || skip(px, py) ? -1 : markAt(px, py);
+          if (mark >= 0) {
+            n++;
+            ok += Math.abs(s.at(x, y)[1] - mark * 255) < 90 ? 1 : 0;
+          }
+        }
+      }
+      if (n > 0 && ok / n > right / Math.max(1, lines)) {
+        [lines, right, ox, oy] = [n, ok, tx, ty];
+      }
+    }
+  }
   let worst = 0;
   for (let by = 0; by + 16 <= s.h; by += 16) {
     for (let bx = 0; bx + 16 <= s.w; bx += 16) {
@@ -64,8 +86,6 @@ async function compare(m: Muninn, area: Box, photo: Box, skip: (x: number, y: nu
           const got = s.at(x, y);
           if (mark >= 0) {
             plain = false;
-            lines++;
-            right += Math.abs(got[1] - mark * 255) < 90 ? 1 : 0;
           } else {
             // the halo of a JPEG next to a line is not a seam
             plain &&= [[-8, 0], [8, 0], [0, -8], [0, 8], [-8, -8], [8, 8]].every(([dx, dy]) => markAt(Math.max(0, px + dx!), Math.max(0, py + dy!)) < 0);
@@ -79,7 +99,7 @@ async function compare(m: Muninn, area: Box, photo: Box, skip: (x: number, y: nu
       }
     }
   }
-  return { lines: lines > 0 ? right / lines : 1, worst, counted: lines };
+  return { lines: lines > 0 ? right / lines : 0, worst, counted: lines };
 }
 
 async function boxOf(l: Locator): Promise<Box> {
@@ -97,6 +117,14 @@ async function photoInEditor(page: Page): Promise<Box> {
   const f = await boxOf(page.getByTestId('photo-zoomed'));
   const width = (f.height * W) / H;
   return { x: f.x + (f.width - width) / 2, y: f.y, width, height: f.height };
+}
+
+/** The big editor on the photo, whether the test before left it open or not. */
+async function openEditor(page: Page): Promise<void> {
+  if (!(await page.getByTestId('photo-editor').isVisible())) {
+    await page.getByTestId('photo-editor-open').click();
+  }
+  await expect(page.getByTestId('photo-editor')).toBeVisible();
 }
 
 const editorViewport = (page: Page): Promise<Box> => boxOf(page.getByTestId('photo-editor').getByTestId('zoom-bar').locator('xpath=..'));
@@ -140,8 +168,7 @@ test.describe('a very big photo', () => {
   test('100 % in the big editor is every pixel of the photo, and moving it leaves no gap', async ({}, info) => {
     const m = j.m();
     const page = m.page;
-    await page.getByTestId('photo-editor-open').click();
-    await expect(page.getByTestId('photo-editor')).toBeVisible();
+    await openEditor(page);
     await expect(page.getByTestId('zoom-100')).toHaveText('100 %');
     await openAt100(page);
     const look = async (): Promise<Match> => compare(m, clear(await editorViewport(page)), await photoInEditor(page));
@@ -172,6 +199,8 @@ test.describe('a very big photo', () => {
   test('the look of the part is the look of the whole photo', async () => {
     const m = j.m();
     const page = m.page;
+    await openEditor(page);
+    await openAt100(page);
     await m.inspectorTab('Aspecto');
     // a filter with a vignette and grain: both depend on the place in the frame
     await page.getByRole('button', { name: 'Película antigua', exact: true }).click();
@@ -261,7 +290,7 @@ test.describe('a very big photo', () => {
     test.setTimeout(400000);
     const m = j.m();
     const page = m.page;
-    await page.getByTestId('spot-open').scrollIntoViewIfNeeded().catch(() => undefined);
+    await m.inspectorTab('Más');
     if (!(await page.getByTestId('spot-open').isVisible())) {
       await page.locator('aside').last().getByRole('button', { name: /^Retoque/ }).first().click();
     }
