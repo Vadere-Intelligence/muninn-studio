@@ -8,6 +8,8 @@ const at = process.argv.indexOf('--library');
 if (at > 0) {
   process.env.MUNINN_AUDIO_LIBRARY = path.resolve(process.argv[at + 1]);
 }
+// the pictures of «Exportar» and the disc menu are drawn by the renderer, with the same Electron as the app
+process.env.MUNINN_ELECTRON ??= process.env.MUNINN_PERF_ELECTRON;
 // launches the app, with the environment above
 const { finish, openProject, opt, page, phase: plainPhase, saved, shot, stat } = await import('./perf-lib.mjs');
 
@@ -461,6 +463,7 @@ if (wants('extras')) {
   await place('covers', ['Imprimirla', 'Carátula'], { proposalsMs: () => page.getByTestId('cover-proposal').first().waitFor({ timeout: 120000 }), firstPictureMs: pictures('[data-testid="cover-proposal"] img', 1), picturesMs: pictures('[data-testid="cover-proposal"] img', 3) });
   await place('photobook', ['Imprimirla', 'Fotolibro', 'Ver las páginas'], { plannedMs: () => page.getByTestId('photobook-spread').first().waitFor({ timeout: 120000 }), firstSpreadMs: pictures('[data-testid="photobook-spread"] img', 1) });
   await place('discMenu', ['En la tele', 'En un Blu-ray', 'Siguiente: el menú'], { pictureMs: pictures('[role="application"] img', 1) });
+  await place('discMenuAgain', ['En la tele', 'En un Blu-ray', 'Siguiente: el menú'], { pictureMs: pictures('[role="application"] img', 1) });
 }
 
 await finish('film');

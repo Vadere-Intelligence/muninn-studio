@@ -87,6 +87,15 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
   );
 }
 
+let frameTurn: Promise<unknown> = Promise.resolve();
+
+/** One moment at a time: the server draws the film for one caller only, and the GIF asks for its first and last pictures together (the second was refused and never came). */
+export function inFrameTurn<T>(draw: () => Promise<T>): Promise<T> {
+  const mine = frameTurn.then(draw, draw);
+  frameTurn = mine.catch(() => undefined);
+  return mine;
+}
+
 /** A picture of the film at a moment (the renderer draws it into the cache), redrawn a little after the moment stops changing. */
 function useFrameAt(project: Project, at: number, enabled: boolean): { url: string | null; loading: boolean } {
   const [url, setUrl] = useState<string | null>(null);
@@ -102,11 +111,12 @@ function useFrameAt(project: Project, at: number, enabled: boolean): { url: stri
         try {
           const info = await window.muninn.appInfo();
           const out = `${info.cache}/moments/at-${Math.round(at * 10)}-${Date.now()}.jpg`;
-          if (!alive) {
-            return;
-          }
-          call = rpc('export.frame', { project, at, out });
-          await call.promise;
+          await inFrameTurn(async () => {
+            if (alive) {
+              call = rpc('export.frame', { project, at, out });
+              await call.promise;
+            }
+          });
           if (alive) {
             setFailed(false);
             setUrl(fileUrl(out));

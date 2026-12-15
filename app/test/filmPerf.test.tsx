@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AtTime, PlayheadLine, PlayTime } from '../src/components/AtTime';
+import { inFrameTurn } from '../src/components/ExtrasPanel';
 import { CommitSlider } from '../src/components/audio/shared';
 import { Storyboard } from '../src/components/Storyboard';
 import { SliderRow } from '../src/components/text/TextPanel';
@@ -184,6 +185,22 @@ describe('work that takes a while', () => {
     expect(await done).toBe(7);
     await vi.advanceTimersByTimeAsync(500);
     expect(shownWorking()).toBeNull();
+  });
+
+  it('the moments of the film are drawn one after the other, also after one that fails', async () => {
+    let now = 0;
+    let most = 0;
+    const draw = (fails: boolean) => async (): Promise<void> => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 5));
+      now--;
+      if (fails) {
+        throw new Error('no');
+      }
+    };
+    const all = await Promise.allSettled([inFrameTurn(draw(true)), inFrameTurn(draw(false)), inFrameTurn(draw(false))]);
+    expect(all.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+    expect(most).toBe(1);
   });
 
   it('a small spinner waits its turn, and the rows of a list keep its room', async () => {
