@@ -63,4 +63,34 @@ test.describe('the .muninn project file', () => {
     // the editor goes on with its own file
     expect(m.projectFile()).not.toBe(copy);
   });
+
+  test('opening that copy says what happens with the photos inside, in a dialog that waits for «Entendido» (R3-5, R4-3)', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    const copy = path.join(m.dir, 'copies', 'viaje-completo.muninn');
+    // Ctrl+O does nothing over a dialog, and the popover of «Fichero del proyecto» is one
+    await m.closeDialogs();
+    await expect(page.getByRole('button', { name: 'Guardar una copia…' })).toBeHidden();
+    // not `openProject`: it looks for buttons and «Guardado» behind the dialog, which hides them from assistive technology (and so from `getByRole`)
+    await m.setDialogs({ project: copy });
+    const notice = page.getByTestId('package-notice');
+    await expect(async () => {
+      await page.keyboard.press('Control+o');
+      await expect(notice).toBeVisible({ timeout: 25000 });
+    }).toPass({ timeout: 120000 });
+    await expect(notice).toHaveAttribute('role', 'alertdialog');
+    await m.shot('package-notice', info);
+    // it does not go away by itself
+    await page.waitForTimeout(13000);
+    await expect(notice).toBeVisible();
+    await notice.getByRole('button', { name: 'Entendido' }).click();
+    await expect(notice).toBeHidden();
+    await m.waitEditor();
+
+    // and «Fichero del proyecto» keeps a line of it
+    await page.getByRole('button', { name: 'Fichero del proyecto' }).click();
+    await expect(page.getByText(copy)).toBeVisible();
+    await expect(page.getByTestId('project-file-status').first()).toBeVisible();
+    await m.shot('project-file-status', info);
+  });
 });
