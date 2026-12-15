@@ -150,7 +150,7 @@ test.describe('start screen: music, empty folder, recents', () => {
         const proposal = m.page.getByText(/Para «Navidad», estas 2/);
         const pick = m.page.getByRole('button', { name: 'Elegir por mí' });
         // which of the two comes depends on how long the photos take to be looked at
-        await expect(proposal.or(pick).first()).toBeVisible({ timeout: 240000 });
+        await expect(proposal.or(pick).first()).toBeVisible({ timeout: 600000 }); // the first time every song of the library is listened to: 207 s on 4 cores without a card
         await m.shot('music-proposal', info);
         if (await proposal.isVisible()) {
           await m.page.getByRole('button', { name: 'Usarlas' }).click();

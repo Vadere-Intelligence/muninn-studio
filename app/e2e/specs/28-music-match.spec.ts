@@ -24,7 +24,7 @@ test.describe('music match', () => {
     await m.setDialogs({ folder: m.media.trip });
     await page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
     const list = suggested(m).getByRole('list', { name: 'Canciones sugeridas' });
-    await expect(list).toBeVisible({ timeout: 240000 });
+    await expect(list).toBeVisible({ timeout: 600000 });
     const rows = list.getByRole('listitem');
     await expect(rows).toHaveCount(5);
     // the reason is said once, in full, in the heading; each row keeps it as its tooltip
