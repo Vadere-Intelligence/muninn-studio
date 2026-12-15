@@ -1,0 +1,85 @@
+// Compares versions of the app with perf-first-use.mjs: the versions take turns (first, second, first, second…), every run opens the app anew, and the
+// result is the median and the range of each number.
+// Usage: node app/scripts/perf-compare.mjs --open project.json --app 1.1.0=/path/v110/app --app main=/path/main/app
+//          [--runs 5] [--host electron|chromium] [--out dir] [--parts drag,transitions]
+// Every version keeps its own cache (<out>/cache-<name>): one run of each, not counted, fills it.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
+const apps = args.flatMap((a, i) => (a === '--app' ? [args[i + 1].split('=')] : []));
+const runs = Number(opt('runs', '5'));
+const parts = opt('parts', 'drag,transitions').split(',');
+const out = path.resolve(opt('out', 'out/review/perf'));
+mkdirSync(out, { recursive: true });
+if (apps.length === 0 || !opt('open')) {
+  console.error('usage: perf-compare.mjs --open project.json --app name=folder [--app name=folder] [--runs 5] [--host electron|chromium] [--out dir]');
+  process.exit(2);
+}
+
+/** One run in a process of its own; null when it fails (it is said, and tried once more). */
+function run(name, folder, part, tag) {
+  const file = path.join(out, `${tag}-${name}-first-use-${part}-result.json`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    rmSync(file, { force: true });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'perf-first-use.mjs'), '--open', opt('open'), '--host', opt('host', 'electron'), '--out', out, '--cache', path.join(out, `cache-${name}`), '--tag', `${tag}-${name}`, '--part', part], {
+      env: { ...process.env, MUNINN_PERF_APP: path.resolve(folder), MUNINN_PERF_HOME: process.env.MUNINN_PERF_HOME ?? path.join(out, 'home') },
+      encoding: 'utf8',
+      timeout: 600000,
+    });
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      console.error(`FAILED ${tag} ${name} ${part}: ${(r.stderr || r.stdout || String(r.error)).trim().split('\n').slice(0, 6).join(' | ')}`);
+    }
+  }
+  return null;
+}
+
+const results = Object.fromEntries(apps.map(([name]) => [name, {}]));
+const flat = (value, prefix = '') => Object.entries(value).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${prefix}${k}.`) : typeof v === 'number' ? [[prefix + k, v]] : []));
+let gpu = '';
+for (let i = 0; i <= runs; i++) {
+  for (const part of parts) {
+    for (const [name, folder] of apps) {
+      const r = run(name, folder, part, i === 0 ? 'warm' : `r${i}`);
+      gpu = r?.gpu ?? gpu;
+      console.error(i === 0 ? 'warm-up' : `run ${i}/${runs}`, name, part, JSON.stringify(r?.firstDrag ?? r?.transitions ?? null));
+      for (const [key, value] of i > 0 && r ? flat(r) : []) {
+        (results[name][key] ??= []).push(value);
+      }
+    }
+  }
+}
+const median = (list) => {
+  const s = [...list].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : Math.round((s[s.length / 2 - 1] + s[s.length / 2]) / 2);
+};
+const cell = (list) => (list ? `${median(list)} (${Math.min(...list)}–${Math.max(...list)}${list.length < runs ? `, n=${list.length}` : ''})` : '–');
+const ROWS = [
+  ['firstDrag.p95', 'Primer arrastre, p95 de los pasos'],
+  ['firstDrag.median', 'Primer arrastre, mediana de los pasos'],
+  ['firstDrag.max', 'Primer arrastre, el paso más largo'],
+  ['selectAndDragMs', 'Elegir 20 fotos y terminar el primer arrastre'],
+  ['firstDrag.blockedMs', 'Página parada mientras tanto'],
+  ['filters.ms', 'Todos los filtros del panel dibujados'],
+  ['secondDrag.p95', 'Segundo arrastre, p95'],
+  ['lengthAppliedMs', 'Aplicar la duración a 20 fotos'],
+  ['lookTabMs', 'Abrir la pestaña Aspecto'],
+  ['transitions.listMs', 'Transiciones: aparece la lista'],
+  ['transitions.firstMs', 'Transiciones: primera miniatura'],
+  ['transitions.allMs', 'Transiciones: las 27 miniaturas'],
+  ['transitions.longestFrameMs', 'Transiciones: la parada más larga'],
+];
+const table = [
+  `Medianas (mínimo–máximo) de ${runs} repeticiones alternadas, en ms. ${opt('host', 'electron')}, ${gpu}`,
+  '',
+  `| Medida | ${apps.map(([n]) => n).join(' | ')} |`,
+  `| --- |${apps.map(() => ' --- |').join('')}`,
+  ...ROWS.filter(([key]) => apps.some(([n]) => results[n][key])).map(([key, label]) => `| ${label} | ${apps.map(([n]) => cell(results[n][key])).join(' | ')} |`),
+].join('\n');
+writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ gpu, runs, results }, null, 2));
+writeFileSync(path.join(out, 'compare.md'), `${table}\n`);
+console.log(table);
