@@ -27,8 +27,8 @@ cambio puesto. «Bloqueo» es la suma de las paradas de la página.
 | Ir a las caras, 20 fotos | bloqueo 907-1183 | 0 | modal con progreso | respuesta simulada de 250 ms |
 | Sin movimiento / transiciones al azar, 20 fotos | bloqueo 759-908 | 0 | modal si pasa de 300 ms | ídem |
 | Pegar ajustes en 20 escenas | bloqueo 791-2439 | 0 | modal si pasa de 1 s | ídem |
-| Auto, toda la película (200 fotos) | 4760 | 1763 | modal, progreso y «Cancelar» | clic → vista con el cambio |
-| Igualar tonos, toda la película | 11181 | 2334 | modal, progreso y «Cancelar» | ídem |
+| Auto, toda la película (200 fotos) | 4760 (4773 en la medida final) | 1763 (1642) | modal, progreso y «Cancelar» | clic → vista con el cambio |
+| Igualar tonos, toda la película | 11181 (5349 en la medida final) | 2334 (2239) | modal, progreso y «Cancelar» | ídem |
 | Abrir el editor grande: primer fotograma | 216 | 57 | vista de la película mientras llega la nítida | clic → 2.º fotograma |
 | Abrir el editor grande: nítida (después del anterior) | 375 | 273 | ídem | ídem |
 | Foto siguiente | 583 | 164 | vista de la película | 4 cambios, mediana |
