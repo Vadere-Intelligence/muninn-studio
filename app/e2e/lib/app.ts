@@ -395,16 +395,26 @@ export class Muninn {
     }
   }
 
-  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
-  async hasPhotoModels(): Promise<boolean> {
-    return this.page.evaluate(async () => {
+  /** Whether an optional part is installed, as the check screen says it. */
+  private async hasPart(id: string): Promise<boolean> {
+    return this.page.evaluate(async (part) => {
       const check = (await window.muninn.call('system.check', {}, 9003)) as { items: { id: string; ok: boolean }[] };
-      const item = check.items.find((i) => i.id === 'models-photos');
+      const item = check.items.find((i) => i.id === part);
       if (!item) {
-        throw new Error('the system check no longer lists the photo models');
+        throw new Error(`the system check no longer lists ${part}`);
       }
       return item.ok;
-    });
+    }, id);
+  }
+
+  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
+  hasPhotoModels(): Promise<boolean> {
+    return this.hasPart('models-photos');
+  }
+
+  /** Whether the library of music and effects is installed. Without it the start screen does not offer «Música de Muninn». */
+  hasSoundLibrary(): Promise<boolean> {
+    return this.hasPart('audio-library');
   }
 
   /** Opens the panel of the opening slide: from its card, or from the settings («Portada › Editar el texto») when the film has none yet. */
