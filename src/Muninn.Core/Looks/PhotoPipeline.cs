@@ -89,6 +89,15 @@ public static class PhotoPipeline
         return asset;
     }
 
+    /// <summary>
+    /// Any part of the finished photo at the resolution asked for, up to the photo's own (see <see cref="FullPhoto"/>): what the editor shows when it is enlarged and what
+    /// the export draws. <paramref name="region"/> is 0..1 of the whole upright photo.
+    /// </summary>
+    public static Task<FullRegion> FullRegionAsync(Clip clip, OutputSettings output, Rect region, int width, int height, string cacheDir, Action<string>? log, CancellationToken ct)
+    {
+        return FullPhoto.RegionAsync(clip, output, region, width, height, cacheDir, log, ct);
+    }
+
     /// <summary>True when the clip asks for a step the editor preview shows (restoration or colour) and the model for it is installed.</summary>
     public static bool NeedsPreviewProcessing(Clip clip, IPhotoRestorer? restorer, IPhotoColorizer? colorizer)
     {
