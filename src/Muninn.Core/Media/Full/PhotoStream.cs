@@ -291,7 +291,9 @@ public static class PhotoStream
                 fixed (byte* p = pixels.Rgba)
                 {
                     using var map = new SKPixmap(info, (nint)p, info.RowBytes);
-                    using var file = new SKFileWStream(partial);
+                    // not a file opened by Skia: on Windows it cannot write in a folder whose name has accents
+                    using var disk = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+                    using var file = new SKManagedWStream(disk);
                     if (!map.Encode(file, packed ? new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1) : new SKPngEncoderOptions(SKPngEncoderFilterFlags.NoFilters, 0)))
                     {
                         throw new IOException($"The picture could not be written: {path}");
