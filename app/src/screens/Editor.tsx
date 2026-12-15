@@ -69,6 +69,7 @@ import { noticeMustStay } from '@/lib/projectFile';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
+import { prepareTiles } from '@/lib/lookPreview';
 import { stepFrameTime } from '@/player/frames';
 import { Player, PreviewSurface, type PlayerStats } from '@/player/Player';
 
@@ -437,7 +438,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         surfaceRef.current = new PreviewSurface(canvas);
         lastPlayer.current = null;
       }
-      player = new Player(surfaceRef.current, shownPlan, alone ? null : audioRef.current, {
+      const surface = surfaceRef.current;
+      player = new Player(surface, shownPlan, alone ? null : audioRef.current, {
         onError: (e) => {
           setError(e instanceof Error ? e.message : String(e));
           setGlLost((g) => (g === 'recovering' ? 'failed' : g));
@@ -477,6 +479,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           }
         },
         onFrame: (frame) => {
+          prepareTiles(surface.gl);
           const glow = glowRef.current;
           const now = performance.now();
           if (glow && (now - lastGlow.current > 220 || frame === 0)) {
