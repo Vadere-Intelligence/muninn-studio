@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A graphics card without a card: everything works at once, except the shaders and the work given to it, which end when the test says. */
 function fakeCard() {
-  const state = { compiled: true, idle: true, vertexArrays: 0, presents: 0 };
+  const state = { name: 'a card', compiled: true, idle: true, vertexArrays: 0, presents: 0 };
   const known: Record<string, unknown> = {
     LINK_STATUS: 'link',
     FRAMEBUFFER_COMPLETE: 'complete',
@@ -11,7 +11,7 @@ function fakeCard() {
     isContextLost: () => false,
     getExtension: (name: string) => (name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 'compiled' } : null),
     getProgramParameter: (_p: unknown, what: unknown) => (what === 'compiled' ? state.compiled : true),
-    getParameter: () => 'a card',
+    getParameter: () => state.name,
     checkFramebufferStatus: () => 'complete',
     clientWaitSync: () => (state.idle ? 'done' : 'waiting'),
     createVertexArray: () => {
@@ -145,6 +145,16 @@ describe('a panel of small pictures', () => {
     window.dispatchEvent(new Event('pointerup'));
     expect(await drawn).toBe(true);
     expect(card.state.presents).toBe(2);
+  });
+
+  it('tells the window when there is no graphics card, so its grey blocks stay still', async () => {
+    await new tiles.LookPreviewer('/a.jpg').draw({ fx: 'none' }, target());
+    expect(document.documentElement.hasAttribute('data-software-drawing')).toBe(false);
+    vi.resetModules();
+    card.state.name = 'ANGLE (Mesa, llvmpipe (LLVM 20.1.2, 128 bits), OpenGL 4.5)';
+    const others = await import('../src/lib/lookPreview');
+    await new others.LookPreviewer('/a.jpg').draw({ fx: 'none' }, target());
+    expect(document.documentElement.hasAttribute('data-software-drawing')).toBe(true);
   });
 
   it('one that cannot be drawn does not take the others with it', async () => {

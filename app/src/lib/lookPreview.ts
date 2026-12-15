@@ -39,6 +39,8 @@ function openStudio(): Studio | null {
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const card = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
   studio = gl ? { canvas, gl, software: /llvmpipe|softpipe|swiftshader|software|basic render/i.test(card) } : null;
+  // with no graphics card, grey blocks that breathe make the processor draw the window over and over: they stay still (index.css)
+  document.documentElement.toggleAttribute('data-software-drawing', studio?.software ?? false);
   return studio;
 }
 
