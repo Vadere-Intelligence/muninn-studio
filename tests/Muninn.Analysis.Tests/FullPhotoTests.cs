@@ -291,6 +291,47 @@ public sealed class FullPhotoTests : IDisposable
         Assert.True((red - blue) / (300 * 300) is > 60 and < 80, $"{red / 90000} {blue / 90000} {Measure(plain, at)}");
     }
 
+    /// <summary>The most managed memory alive while something runs.</summary>
+    private static async Task<long> MostAlive(Func<Task> work)
+    {
+        var start = GC.GetTotalMemory(true);
+        long most = 0;
+        var task = Task.Run(work);
+        while (!task.IsCompleted)
+        {
+            most = Math.Max(most, GC.GetTotalMemory(true) - start);
+            await Task.WhenAny(task, Task.Delay(15));
+        }
+
+        await task;
+        return most;
+    }
+
+    [Fact]
+    public async Task TheMemoryDoesNotGrowWithEachStepNorHoldTheWholePhoto()
+    {
+        var photo = Photo();
+        var erase = Removal();
+        SpotOp Heal(int x, int y) => new() { Kind = "heal", Points = [new CurvePoint((double)x / W, (double)y / H)], Radius = 60.0 / W };
+        var area = new PixelRect(4900, 1100, 200, 200);
+        var one = With(photo, new Look { Erase = [erase] });
+        PhotoColorizers.Default = new Tint();
+        var many = With(photo, new Look { Erase = [erase], Colorize = true, Spots = [Heal(5400, 1300), Heal(5450, 1500), Heal(5600, 1400), Heal(5700, 1600)] });
+
+        // the steps on the reduced photo first: what is measured is the photo at its own size
+        foreach (var clip in new[] { one, many })
+        {
+            await PhotoPipeline.BuildPreviewAsync(clip, Output, _dir, _ => { }, default);
+        }
+
+        var first = await MostAlive(() => Part(one, area));
+        var all = await MostAlive(() => Part(many, area));
+        const long whole = (long)W * H * 4;
+        Assert.True(first < whole && all < whole, $"{first / 1e6:F0} and {all / 1e6:F0} MB of {whole / 1e6:F0}");
+        // the colour holds the reduced photo before and after it; each spot, nothing that stays
+        Assert.True(all < first + (60 << 20), $"{first / 1e6:F0} MB with one step, {all / 1e6:F0} with six");
+    }
+
     [Fact]
     public async Task APhotoWithoutChangesIsTheFileItself()
     {
