@@ -1687,8 +1687,8 @@ export class FrameRenderer {
     const b = look.backdrop;
     const tex = b.on && b.raster ? this.backdropTexture(b.raster, b.softness) : null;
     gl.uniform1i(this.loc(program, 'uBgOn'), tex ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE0 + 5);
-    gl.bindTexture(gl.TEXTURE_2D, tex ?? (this.emptyBackdrop ??= this.uploadBackdrop(3, 3, new Uint8Array(27))));
+    this.emptyBackdrop ??= this.uploadBackdrop(3, 3, new Uint8Array(27));
+    this.bindTexture(5, tex ?? this.emptyBackdrop);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(this.loc(program, 'uBgTex'), 5);
     if (!tex) {
@@ -1757,7 +1757,8 @@ export class FrameRenderer {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         if (!gl.isContextLost()) {
-          gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 3, 3, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(9));
+          // like the mask of a landscape photo: its long side is a power of two, the other is not
+          gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 4, 3, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(12));
         }
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);

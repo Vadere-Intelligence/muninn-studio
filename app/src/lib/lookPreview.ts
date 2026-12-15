@@ -175,8 +175,12 @@ export async function develop(room: Studio, renderer: FrameRenderer, width: numb
 
 /** The most tiles drawn before waiting for the card, side by side on the canvas of the studio. */
 const STRIP = 9;
-/** How long one turn of tiles should keep the card: the window is drawn by the same card, between one turn and the next. */
-const TURN_MS = 100;
+/**
+ * How long one turn of tiles should keep the card, since the window is drawn by the same card between one turn and the next. Drawing with the processor,
+ * each of those frames of the window costs as much as two or three tiles: fewer and longer turns.
+ */
+const TURN_MS = 50;
+const SOFTWARE_TURN_MS = 200;
 
 interface Cell<T> {
   item: T;
@@ -268,7 +272,8 @@ export class TileStrip<T> {
       }
     }
     await cardIdle(room.gl);
-    this.many = Math.max(1, Math.min(STRIP, Math.floor((TURN_MS * cells.length) / Math.max(1, performance.now() - began))));
+    const budget = room.software ? SOFTWARE_TURN_MS : TURN_MS;
+    this.many = Math.max(1, Math.min(STRIP, Math.floor((budget * cells.length) / Math.max(1, performance.now() - began))));
     for (const [cell, x] of good) {
       if (cell.wanted()) {
         cell.put(room.canvas, x);
