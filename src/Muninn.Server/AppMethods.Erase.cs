@@ -75,6 +75,7 @@ public sealed partial class AppMethods
 
         var watch = Stopwatch.StartNew();
         var picture = await SelectionPictureAsync(p.Source, p.Removals, ctx.Cancellation).ConfigureAwait(false);
+        var photo = usesModel ? null : await Pyramid.InfoAsync(p.Source, ctx.Cancellation).ConfigureAwait(false);
         var (mask, width, height) = await Task.Run(
             () =>
             {
@@ -83,11 +84,13 @@ public sealed partial class AppMethods
                     return Segmenter.Select(picture, p.Points, p.Box, p.Strokes, p.People);
                 }
 
-                // Only the brush: the grid is the picture's own, at most 1024 px on the long side.
+                // Only the brush: the grid is the picture's own, at most 1024 px on the long side; finer for a very big photo, where one of those would be a block of 16 pixels.
                 var size = ImageLoader.Load(picture, 1024);
-                var plain = new byte[size.Width * size.Height];
-                Sam2Segmenter.ApplyStrokes(plain, size.Width, size.Height, p.Strokes);
-                return (plain, size.Width, size.Height);
+                var finer = photo is null ? 1 : Math.Clamp(Math.Max(photo.Width, photo.Height) / 4096, 1, ErasePolicy.MaxMaskSide / Math.Max(size.Width, size.Height));
+                var (w, h) = (size.Width * finer, size.Height * finer);
+                var plain = new byte[w * h];
+                Sam2Segmenter.ApplyStrokes(plain, w, h, p.Strokes);
+                return (plain, w, h);
             },
             ctx.Cancellation).ConfigureAwait(false);
         var inside = MaskOps.Count(mask);
@@ -120,10 +123,14 @@ public sealed partial class AppMethods
 
     private static string OverlayDataUrl(byte[] mask, int width, int height)
     {
+        // a fine grid is drawn smaller: it is only looked at
+        var step = (Math.Max(width, height) + 2047) / 2048;
+        var full = width;
+        (width, height) = (width / step, height / step);
         var rgba = new byte[width * height * 4];
-        for (var i = 0; i < mask.Length; i++)
+        for (var i = 0; i < width * height; i++)
         {
-            if (mask[i] == 0)
+            if (mask[(i / width * step * full) + (i % width * step)] == 0)
             {
                 continue;
             }

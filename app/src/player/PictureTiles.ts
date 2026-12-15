@@ -15,15 +15,20 @@ const TILES_PER_FRAME = 2;
 export interface PhotoPatch {
   path: string;
   region: Box;
+  /** The part of the picture that goes there (0..1 of it); all of it when absent. */
+  source?: Box;
 }
 
 export class PictureTiles {
   private info: PhotoInfo | null = null;
   private tiles: PhotoTiles | null = null;
-  private patches: { region: Box; image: Promise<ImageBitmap> }[] = [];
+  private patches: readonly PhotoPatch[] = [];
+  private readonly images = new Map<string, Promise<ImageBitmap | null>>();
+  /** Grows with the patches: what was painted with the ones before is not up to date, but stays until it is painted again. */
+  private version = 0;
   private zoom: ZoomState | null = null;
-  private shown: { block: TileBlock; canvas: HTMLCanvasElement } | null = null;
-  private making: { block: TileBlock; stop: () => void } | null = null;
+  private shown: { block: TileBlock; canvas: HTMLCanvasElement; version: number } | null = null;
+  private making: { block: TileBlock; version: number; stop: () => void } | null = null;
   private rest = 0;
   private raf = 0;
   private readonly queue: (() => void)[] = [];
@@ -34,17 +39,34 @@ export class PictureTiles {
     private readonly nudge?: (dx: number, dy: number) => void,
   ) {}
 
-  /** Another photo, or the same one with other parts made again. `whole` is the width of the picture underneath. */
+  /** Another photo, or the same one with other parts made again (what is on screen stays until the new one is painted). */
   setPhoto(path: string | null, patches: readonly PhotoPatch[]): void {
+    for (const [file, image] of this.images) {
+      if (!patches.some((p) => p.path === file)) {
+        this.images.delete(file);
+        void image.then((i) => i?.close());
+      }
+    }
+    for (const { path: file } of patches) {
+      if (!this.images.has(file)) {
+        this.images.set(
+          file,
+          fetch(fileUrl(file))
+            .then(async (r) => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+            .catch(() => null),
+        );
+      }
+    }
+    this.patches = patches;
+    this.version++;
+    if (path !== null && path === this.tiles?.path) {
+      this.update();
+      return;
+    }
     this.clear();
-    this.tiles = path ? new PhotoTiles(path) : null;
+    const tiles = path ? new PhotoTiles(path) : null;
+    this.tiles = tiles;
     this.info = null;
-    const { tiles } = this;
-    this.patches = patches.map((p) => {
-      const image = fetch(fileUrl(p.path)).then(async (r) => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-      image.catch(() => undefined);
-      return { region: p.region, image };
-    });
     tiles?.info().then(
       (info) => {
         if (this.tiles === tiles) {
@@ -66,8 +88,7 @@ export class PictureTiles {
     window.clearTimeout(this.rest);
     cancelAnimationFrame(this.raf);
     this.queue.length = 0;
-    this.clear();
-    this.tiles = null;
+    this.setPhoto(null, []);
   }
 
   private clear(): void {
@@ -78,8 +99,6 @@ export class PictureTiles {
       // gives its memory back
       c.width = c.height = 1;
     }
-    this.patches.forEach((p) => void p.image.then((i) => i.close()).catch(() => undefined));
-    this.patches = [];
     this.onWaiting(false);
   }
 
@@ -138,7 +157,7 @@ export class PictureTiles {
       this.onWaiting(false);
       return;
     }
-    if (shown && containsBlock(shown.block, step)) {
+    if (shown && shown.version === this.version && containsBlock(shown.block, step)) {
       if (steps.length === 1) {
         this.stop();
       }
@@ -146,10 +165,11 @@ export class PictureTiles {
       return;
     }
     const last = steps[steps.length - 1] as TileBlock;
-    if (this.making && (containsBlock(this.making.block, last) || (steps.length > 1 && containsBlock(this.making.block, step) && containsBlock(last, this.making.block)))) {
+    if (this.making && this.making.version === this.version && (containsBlock(this.making.block, last) || (steps.length > 1 && containsBlock(this.making.block, step) && containsBlock(last, this.making.block)))) {
       return;
     }
     this.stop();
+    const { version, patches } = this;
     const part = blockPart(step, info);
     const canvas = shown?.canvas === this.canvases[0] ? this.canvases[1] : this.canvases[0];
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -159,7 +179,7 @@ export class PictureTiles {
     canvas.style.visibility = 'hidden';
     canvas.width = part.width;
     canvas.height = part.height;
-    const had = shown && shown.block.level === step.level ? shown : null;
+    const had = shown && shown.version === this.version && shown.block.level === step.level ? shown : null;
     if (had) {
       const from = blockPart(had.block, info);
       ctx.drawImage(had.canvas, from.x - part.x, from.y - part.y);
@@ -169,13 +189,14 @@ export class PictureTiles {
     let stopped = false;
     const finish = async (): Promise<void> => {
       const k = 2 ** step.level;
-      for (const patch of this.patches) {
-        const image = await patch.image.catch(() => null);
+      for (const patch of patches) {
+        const image = (await this.images.get(patch.path)) ?? null;
         if (stopped) {
           return;
         }
         if (image) {
-          ctx.drawImage(image, (patch.region.x * info.width) / k - part.x, (patch.region.y * info.height) / k - part.y, (patch.region.w * info.width) / k, (patch.region.h * info.height) / k);
+          const from = patch.source ?? { x: 0, y: 0, w: 1, h: 1 };
+          ctx.drawImage(image, from.x * image.width, from.y * image.height, from.w * image.width, from.h * image.height, (patch.region.x * info.width) / k - part.x, (patch.region.y * info.height) / k - part.y, (patch.region.w * info.width) / k, (patch.region.h * info.height) / k);
         }
       }
       placeInside(canvas, part.region, this.zoom?.fitted ?? { w: 1, h: 1 });
@@ -183,7 +204,7 @@ export class PictureTiles {
       if (shown) {
         shown.canvas.style.visibility = 'hidden';
       }
-      this.shown = { block: step, canvas };
+      this.shown = { block: step, canvas, version };
       this.making = null;
       this.bring(steps.slice(1));
     };
@@ -200,6 +221,7 @@ export class PictureTiles {
     );
     this.making = {
       block: step,
+      version,
       stop: () => {
         stopped = true;
         load.stop();

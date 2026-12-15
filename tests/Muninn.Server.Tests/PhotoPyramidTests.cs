@@ -1,4 +1,7 @@
 using System.Text.Json.Nodes;
+using Muninn.Core.Looks;
+using Muninn.Core.Media.Full;
+using Muninn.Core.Model;
 using Muninn.Core.Processing;
 using Muninn.Server;
 using SkiaSharp;
@@ -178,6 +181,63 @@ public sealed class PhotoPyramidTests : IDisposable
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await first);
         Assert.All((await second).Files, f => Assert.True(File.Exists(f)));
+    }
+
+    [Fact]
+    public async Task An_edited_photo_is_made_only_where_it_is_asked_for_and_its_parts_meet()
+    {
+        const int W = 5001;
+        const int H = 1203;
+        var asked = new List<PixelRect>();
+        // the photo with its changes: any part, at any size, from the colours of its pixels
+        Task<FullRegion> Read(Rect region, int width, int height, CancellationToken ct)
+        {
+            var area = FullPhoto.AreaOf(region, W, H);
+            (width, height) = (Math.Min(width, area.W), Math.Min(height, area.H));
+            lock (asked)
+            {
+                asked.Add(area);
+            }
+
+            var rgba = new byte[width * height * 4];
+            for (var i = 0; i < width * height; i++)
+            {
+                var c = At(area.X + (int)((i % width + 0.5) * area.W / width), area.Y + (int)((i / width + 0.5) * area.H / height));
+                (rgba[i * 4], rgba[(i * 4) + 1], rgba[(i * 4) + 2], rgba[(i * 4) + 3]) = (c.Red, c.Green, c.Blue, 255);
+            }
+
+            return Task.FromResult(new FullRegion(new PhotoPixels(width, height, rgba), area, W, H));
+        }
+
+        var pyramid = new PhotoPyramid(Path.Combine(_dir, "cache"));
+        for (var level = 0; level < 2; level++)
+        {
+            var (w, h) = PhotoPyramid.LevelSize(W, H, level);
+            var all = All(w, h);
+            var (info, _) = await pyramid.EditedAsync("k", Read, level, all.Take(2).ToList(), CancellationToken.None);
+            Assert.Equal(new PhotoPyramidInfo(W, H, PhotoPyramid.Tile, 2), info);
+            var (_, files) = await pyramid.EditedAsync("k", Read, level, all, CancellationToken.None);
+            for (var i = 0; i < all.Count; i++)
+            {
+                using var tile = SKBitmap.Decode(files[i]);
+                var (left, top) = (all[i].Col * PhotoPyramid.Tile, all[i].Row * PhotoPyramid.Tile);
+                Assert.Equal((Math.Min(PhotoPyramid.Tile, w - left), Math.Min(PhotoPyramid.Tile, h - top)), (tile.Width, tile.Height));
+                var b = 16 >> level;
+                for (var y = b / 2; y < tile.Height; y += b * 3)
+                {
+                    for (var x = b / 2; x < tile.Width; x += b * 3)
+                    {
+                        AssertNear(At((left + x) << level, (top + y) << level), tile.GetPixel(x, y), $"level {level}, {left + x},{top + y}");
+                    }
+                }
+            }
+        }
+
+        // what is there is not made again
+        var before = asked.Count;
+        await pyramid.EditedAsync("k", Read, 0, All(W, H), CancellationToken.None);
+        Assert.Equal(before, asked.Count);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => pyramid.EditedAsync("k", Read, 2, [(0, 0)], CancellationToken.None));
     }
 
     [Fact]

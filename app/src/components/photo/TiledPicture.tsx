@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PhotoInfo } from '@/lib/photoView';
 import { PhotoTiles } from '@/lib/photoTiles';
 import { PictureTiles, type PhotoPatch } from '@/player/PictureTiles';
@@ -18,6 +18,11 @@ export function usePhotoInfo(path: string | null): PhotoInfo | null {
     };
   }, [path]);
   return info && info.path === path ? info.info : null;
+}
+
+/** Whether the picture is zoomed in (the component is only drawn again when that changes). */
+export function useZoomedIn(store: ZoomStore): boolean {
+  return useSyncExternalStore(store.subscribe, () => store.get().view.scale > 1.01);
 }
 
 /** A store of the zoom for a dialog that keeps it in its own state. */

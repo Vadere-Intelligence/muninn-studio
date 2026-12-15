@@ -9,6 +9,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
+import { useFullPatches } from '@/lib/fullPatches';
 import { f, t, useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
@@ -16,7 +17,7 @@ import { ModelOffer } from '@/components/ModelOffer';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { useZoomPan } from '@/components/photo/useZoomPan';
 import { SharpeningNote } from '@/components/photo/SharpeningNote';
-import { TiledPicture, usePhotoInfo } from '@/components/photo/TiledPicture';
+import { TiledPicture, usePhotoInfo, useZoomedIn } from '@/components/photo/TiledPicture';
 import type { PhotoPatch } from '@/player/PictureTiles';
 import { Tip } from '@/components/ui/tooltip';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
@@ -77,6 +78,8 @@ interface SelectReply {
 type Mode = 'pick' | 'people' | 'brush' | 'rub';
 
 const NO_PATCHES: PhotoPatch[] = [];
+/** Names a list of removals as the server makes it. */
+const removalsKey = (ops: EraseOp[]): string => ops.filter((o) => o.enabled !== false).map((o) => `${o.id}:${o.grow ?? ''}:${o.quality ?? ''}:${o.seed ?? ''}`).join('|');
 const EMPTY: Selection = { points: [], box: null, strokes: [] };
 /** A stroke for an SVG polyline; a single point is drawn as a dot. */
 const strokePoints = (stroke: number[][]): string => (stroke.length === 1 ? [...stroke, ...stroke] : stroke).map((p) => p.join(',')).join(' ');
@@ -213,10 +216,15 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   const full = usePhotoInfo(source);
   const zoom = useZoomPan({ aspect, naturalWidth: full?.width ?? natural, enabled: !pair, resetKey: source });
   const plain = active.length === 0 && kept.length === 0;
-  const sharpPath = plain ? source : null;
-  const sharpPatches = NO_PATCHES;
+  const closer = useZoomedIn(zoom.store);
+  const removed = useFullPatches('erase.preview', { source, removals: [...ops, ...kept] }, plain ? null : removalsKey([...ops, ...kept]), closer && !pair && shownUrl !== null);
+  const sharpPath = plain || removed.patches ? source : null;
+  const sharpPatches = plain ? NO_PATCHES : (removed.patches ?? NO_PATCHES);
   // the result can be looked at closely too (R1-24)
   const resultZoom = useZoomPan({ aspect, naturalWidth: full?.width ?? natural, enabled: !!pair, resetKey: pair?.after ?? '' });
+  const resultCloser = useZoomedIn(resultZoom.store);
+  const tried = [...ops, ...kept, ...(hist.now.op ? [hist.now.op] : [])];
+  const result = useFullPatches('erase.preview', { source, removals: tried }, pair && hist.now.op ? removalsKey(tried) : null, resultCloser);
 
   // how long the result of the photo's removals has been loading (a high quality one no longer in the cache is made again: minutes)
   const [loadingFor, setLoadingFor] = useState(0);
@@ -490,8 +498,9 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
             <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(62vh, 680px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
               <div ref={resultZoom.viewportRef} className={'group/zoom relative overflow-hidden rounded-xl data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab'} data-testid="erase-result-viewport">
                 <div ref={resultZoom.contentRef} style={{ transformOrigin: 'center' }}>
-                  <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
+                  <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} beforeLayer={<TiledPicture path={source} zoom={resultZoom.store} />} afterLayer={<TiledPicture path={result.patches ? source : null} patches={result.patches ?? NO_PATCHES} zoom={resultZoom.store} nudge={resultZoom.nudge} onWaiting={setSharpening} />} />
                 </div>
+                <SharpeningNote active={sharpening || result.waiting} className="absolute bottom-3 left-3" />
                 <ZoomBar zoom={resultZoom} className="absolute bottom-3 right-3" />
               </div>
               <p className="text-xs text-muted-foreground" data-testid="erase-result">
@@ -569,7 +578,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
                   <Spinner className="size-3.5" /> {t('tools.erase.findingPeople')}
                 </span>
               ) : null}
-              <SharpeningNote active={sharpening && !busy} className="absolute bottom-3 left-3" />
+              <SharpeningNote active={(sharpening || removed.waiting) && !busy} className="absolute bottom-3 left-3" />
               <ZoomBar zoom={zoom} className="absolute bottom-3 right-3" />
             </div>
           )}
@@ -623,7 +632,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
               {mode === 'brush' || mode === 'rub' ? (
                 <div className="grid w-56 grid-cols-[3.5rem_1fr] items-center gap-2">
                   <span className="text-sm text-muted-foreground">{t('tools.erase.size')}</span>
-                  <Slider aria-label={t('tools.erase.brushSize')} min={0.003} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
+                  <Slider aria-label={t('tools.erase.brushSize')} min={0.0005} max={0.05} step={0.0005} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
                 </div>
               ) : null}
               <div className="ml-auto grid w-64 grid-cols-[4rem_1fr_2rem] items-center gap-2">
