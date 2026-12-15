@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { ensureFontsFor, type PhotoView, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
+import { ensureFontsFor, readsEverywhere, resolveLook, type PhotoView, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -66,6 +66,7 @@ import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect
 import { cn } from '@/lib/utils';
 import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
+import { wholeShare } from '@/lib/photoView';
 import { drawnByParts, naturalWidthOf, PhotoZoom } from '@/player/PhotoZoom';
 import { placeCanvas } from '@/player/placeCanvas';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
@@ -1494,8 +1495,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const photoZoom = useZoomPan({
     aspect: plan.width / Math.max(1, plan.height),
     naturalWidth: detailNatural > 0 ? detailNatural : plan.width,
-    // what is made whole (a 3D photo, two photos side by side) is at most 5K wide: it cannot show all its pixels (R2-7)
-    sharpWidth: byParts ? undefined : DETAIL_MAX_WIDTH,
+    // what is made whole (a 3D photo, two photos side by side) is at most 5K wide, and some effects need the whole photo at once: those cannot show all its
+    // pixels, and the button says how far they go (R2-7)
+    sharpWidth: !byParts ? DETAIL_MAX_WIDTH : photoClip && readsEverywhere(resolveLook(planned.look, shownPlan.look)) ? detailNatural * wholeShare(photoClip.sourceWidth, photoClip.sourceHeight) : undefined,
     enabled: !!photoEdit,
     plainDrag: true,
     resetKey: photoEdit,

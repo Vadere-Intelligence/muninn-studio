@@ -32,7 +32,8 @@ export function SplitHandle({ value, onChange, line = false, className, testId =
       aria-orientation="horizontal"
       data-testid={testId}
       className={cn('group/split absolute inset-y-0 z-20 w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none focus-visible:outline-none', className)}
-      style={{ left: `${value * 100}%` }}
+      // in a box that scales with the photo, the grip keeps its size on the screen
+      style={{ left: `${value * 100}%`, scale: 'calc(1 / var(--zoom, 1)) 1' }}
       onPointerDown={(e) => {
         if (e.button !== 0) {
           return;
@@ -72,7 +73,7 @@ export function SplitKnob({ line = true, at }: { line?: boolean; at?: number }):
   return (
     <span className={cn('pointer-events-none', place ? 'absolute inset-y-0 w-6 -translate-x-1/2' : 'contents')} style={place} aria-hidden="true">
       {line ? <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" /> : null}
-      <span className="absolute left-1/2 top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-neutral-900 shadow-[0_2px_10px_rgba(0,0,0,0.45)] ring-1 ring-black/10 transition-transform group-hover/split:scale-110 group-focus-visible/split:ring-2 group-focus-visible/split:ring-accent">
+      <span style={at === undefined ? { transform: 'scaleY(calc(1 / var(--zoom, 1)))' } : { transform: 'scale(calc(1 / var(--zoom, 1)))' }} className="absolute left-1/2 top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-neutral-900 shadow-[0_2px_10px_rgba(0,0,0,0.45)] ring-1 ring-black/10 transition-transform group-hover/split:scale-110 group-focus-visible/split:ring-2 group-focus-visible/split:ring-accent">
         <ChevronsLeftRight className="size-5" />
       </span>
     </span>

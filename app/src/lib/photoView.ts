@@ -148,6 +148,12 @@ export function tilesFor(region: Box, density: number, info: PhotoInfo, maxTiles
   }
 }
 
+/** How much of its real size (1 = all of it) a photo is brought at when an effect needs the whole of it at once (mirrors, kaleidoscopes). */
+export function wholeShare(width: number, height: number, maxTiles = MAX_TILES): number {
+  const tile = 512;
+  return 1 / 2 ** tilesFor({ x: 0, y: 0, w: 1, h: 1 }, 1, { width, height, tile, levels: 8 }, maxTiles).level;
+}
+
 /** A block in pixels of its level, and where it sits in the photo (0..1; the last pixel of a halved odd side may reach a little past 1). */
 export function blockPart(block: TileBlock, info: PhotoInfo): { x: number; y: number; width: number; height: number; region: Box } {
   const { w, h } = levelSize(info, block.level);

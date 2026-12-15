@@ -326,7 +326,7 @@
   "editor.photo.fit": "Fit",
   "editor.photo.oneToOne": "100%",
   "editor.photo.sharpest": "Max {percent}%",
-  "editor.photo.sharpestHint": "The most detail the editor can show here: 3D photos, 360° photos and two photos side by side are drawn whole, up to 5K wide.",
+  "editor.photo.sharpestHint": "The most detail the editor can show here. 3D photos, 360° photos, two photos side by side and the effects that bend or repeat the photo (mirrors, kaleidoscopes, ripples…) need the whole photo at once.",
   "editor.photo.sharpening": "Sharpening the photo…",
   "editor.photo.zoomIn": "Zoom in",
   "editor.photo.zoomOut": "Zoom out",

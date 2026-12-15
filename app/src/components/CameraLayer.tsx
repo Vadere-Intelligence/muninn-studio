@@ -110,6 +110,9 @@ export function CameraLayer({ rects, selected, onSelect, onLive, onCommit, wheel
     setDraft(null);
   };
 
+  // the box this is in scales with the photo (up to its real 100 %): the marks keep their size on the screen
+  const steady: React.CSSProperties = { transform: 'scale(calc(1 / var(--zoom, 1)))' };
+  const badge: React.CSSProperties = { ...steady, transformOrigin: '0 0', left: 'calc(4px / var(--zoom, 1))', top: 'calc(4px / var(--zoom, 1))' };
   const corner = 'pointer-events-auto absolute size-4 rounded-sm border-2 border-accent bg-background';
   const centres = rects.map((r, i) => (i === selected ? active : r)).map((r) => ({ x: (r.x + r.w / 2) * 100, y: (r.y + r.h / 2) * 100 }));
 
@@ -127,18 +130,18 @@ export function CameraLayer({ rects, selected, onSelect, onLive, onCommit, wheel
             aria-label={t('editor.camera.goToPoint', { n: i + 1 })}
             onClick={() => onSelect(i)}
             className="pointer-events-auto absolute rounded-sm border border-dashed border-white/80 bg-transparent transition-colors hover:border-accent hover:bg-white/10"
-            style={pct(r)}
+            style={{ ...pct(r), borderWidth: 'calc(1px / var(--zoom, 1))' }}
           >
-            <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-black/70 text-[11px] font-semibold text-white">{i + 1}</span>
+            <span style={badge} className="absolute grid size-5 place-items-center rounded-full bg-black/70 text-[11px] font-semibold text-white">{i + 1}</span>
           </button>
         ),
       )}
-      <div ref={frame} data-testid="camera-frame" className="pointer-events-auto absolute cursor-move rounded-sm border-2 border-accent" style={pct(active)} onPointerDown={begin('move')} role="presentation">
-        <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">{selected + 1}</span>
-        <span className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
-        <span className={cn(corner, '-right-2 -top-2 cursor-nesw-resize')} onPointerDown={begin('ne')} />
-        <span className={cn(corner, '-bottom-2 -left-2 cursor-nesw-resize')} onPointerDown={begin('sw')} />
-        <span className={cn(corner, '-bottom-2 -right-2 cursor-nwse-resize')} onPointerDown={begin('se')} />
+      <div ref={frame} data-testid="camera-frame" className="pointer-events-auto absolute cursor-move rounded-sm border-2 border-accent" style={{ ...pct(active), borderWidth: 'calc(2px / var(--zoom, 1))' }} onPointerDown={begin('move')} role="presentation">
+        <span style={badge} className="absolute grid size-5 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">{selected + 1}</span>
+        <span style={steady} className={cn(corner, '-left-2 -top-2 cursor-nwse-resize')} onPointerDown={begin('nw')} />
+        <span style={steady} className={cn(corner, '-right-2 -top-2 cursor-nesw-resize')} onPointerDown={begin('ne')} />
+        <span style={steady} className={cn(corner, '-bottom-2 -left-2 cursor-nesw-resize')} onPointerDown={begin('sw')} />
+        <span style={steady} className={cn(corner, '-bottom-2 -right-2 cursor-nwse-resize')} onPointerDown={begin('se')} />
       </div>
     </div>
   );

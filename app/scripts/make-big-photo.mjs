@@ -45,6 +45,9 @@ export function markAt(x, y) {
   return -1;
 }
 
+/** The colour of the background there, without its noise (up to 7 levels). */
+export const backgroundAt = (x, y, width, height) => [70 + (110 * x) / width, 90 + (80 * y) / height, 130 - (60 * x) / width];
+
 function exif(orientation) {
   const tiff = Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
   const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
@@ -77,9 +80,10 @@ export async function makeBigPhoto(out, { width = 16320, height = 12240, orienta
       } else {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         const n = ((seed >> 16) & 15) - 7;
-        row[i] = 70 + (110 * ux) / width + n;
-        row[i + 1] = 90 + (80 * uy) / height + n;
-        row[i + 2] = 130 - (60 * ux) / width + n;
+        const [r, g, b] = backgroundAt(ux, uy, width, height);
+        row[i] = r + n;
+        row[i + 1] = g + n;
+        row[i + 2] = b + n;
       }
     }
     if (!child.stdin.write(row)) {

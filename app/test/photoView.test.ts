@@ -1,7 +1,7 @@
 import type { PhotoView, SpotOp } from 'muninn-renderer';
 import { describe, expect, it } from 'vitest';
 import { meanwhile, spotBox } from '../src/lib/fullPatches';
-import { alignToPhoto, blockPart, coversView, levelSize, missingTiles, tilesFor, visiblePart, wantedView, MAX_TILES, MAX_VIEW_PIXELS, type PhotoInfo, type Zoomed } from '../src/lib/photoView';
+import { alignToPhoto, blockPart, coversView, levelSize, missingTiles, tilesFor, visiblePart, wantedView, wholeShare, MAX_TILES, MAX_VIEW_PIXELS, type PhotoInfo, type Zoomed } from '../src/lib/photoView';
 import { clampView, oneToOneScale } from '../src/lib/zoomPan';
 
 /** The photo of a phone of 200 megapixels, contained in a 16:9 frame on a window of 1488 x 1008. */
@@ -132,6 +132,11 @@ describe('the tiles of a part', () => {
     const block = tilesFor({ x: 0, y: 0, w: 1, h: 0.2 }, 1, info);
     expect(block.level).toBe(1);
     expect((block.c1 - block.c0) * (block.r1 - block.r0)).toBeLessThanOrEqual(MAX_TILES);
+  });
+
+  it('the effects that need the whole photo get it at the size that fits', () => {
+    expect(wholeShare(16320, 12240)).toBe(0.25);
+    expect(wholeShare(4000, 3000)).toBe(1);
   });
 
   it('odd sizes: the last tile holds the pixel left over', () => {
