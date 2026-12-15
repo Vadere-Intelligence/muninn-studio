@@ -7,11 +7,13 @@ import { toast } from 'sonner';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { CleanDialog } from '@/components/CleanDialog';
+import { ClosingCard } from '@/components/ClosingCard';
 import { QueuePanel } from '@/components/QueuePanel';
 import { AppSettings } from '@/components/AppSettings';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { busyLabel } from '@/lib/busy';
+import { ClosingNotice } from '@/lib/closingNotice';
 import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
@@ -90,14 +92,23 @@ export function App(): React.JSX.Element {
   }, []);
 
   // Closing the window: the editor saves what is pending first, and work in progress is reported so the main process can ask.
-  useEffect(
-    () =>
-      window.muninn.onCloseRequest(async () => {
+  // A save that takes a while says so on screen until it ends, or until the person chooses to stay (R4-2).
+  const [closingShown, setClosingShown] = useState(false);
+  useEffect(() => {
+    const notice = new ClosingNotice(setClosingShown);
+    const offRequest = window.muninn.onCloseRequest(() =>
+      notice.during(async () => {
         const saved = await flushEditor();
         return { unsaved: !saved, busy: busyLabel() };
       }),
-    [],
-  );
+    );
+    const offKept = window.muninn.onCloseKept(() => notice.hide());
+    return () => {
+      offRequest();
+      offKept();
+      notice.hide();
+    };
+  }, []);
 
   // The engine stopped on its own (a crash): the next call starts it again, but what was running has been lost.
   useEffect(
@@ -425,6 +436,7 @@ export function App(): React.JSX.Element {
       <AppSettings />
       </JobsProvider>
       <Toaster theme={theme} />
+      {closingShown ? <ClosingCard /> : null}
     </TooltipProvider>
   );
 }
