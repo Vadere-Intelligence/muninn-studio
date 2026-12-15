@@ -165,7 +165,7 @@
   "audio.subtitles.modelBase": "Fastest",
   "audio.subtitles.listening": "Listening…",
   "audio.subtitles.create": "Create the subtitles",
-  "audio.subtitles.whisperMissing": "Automatic subtitles need Whisper, an extra this version of Muninn can’t download by itself yet.",
+  "audio.subtitles.whisperMissing": "Automatic subtitles need Whisper, an extra that is installed by hand for now.",
   "audio.subtitles.writeByHand": "Write them by hand",
   "audio.subtitles.show": "Show the subtitles",
   "audio.subtitles.how": "How they appear in the video",
@@ -200,7 +200,7 @@
   "audio.voice.keepOld": "Keep the original recording",
   "audio.voice.typeIt": "Or type it and let a voice say it",
   "audio.voice.offline": "Works offline, with no text limit.",
-  "audio.voice.voicesMissing": "Voices are an extra this version of Muninn can’t download by itself yet.",
+  "audio.voice.voicesMissing": "The voices are an extra that is installed by hand for now.",
   "audio.voice.textAria": "Text for the voice",
   "audio.voice.placeholder": "That summer began with a walk to the beach…",
   "audio.voice.speedNormal": "normal",
@@ -214,5 +214,6 @@
   "audio.sounds.download.downloading": "Downloading… {percent} %",
   "audio.sounds.download.unpacking": "Getting the sounds ready…",
   "audio.sounds.download.network": "The download failed: check the internet connection and try again. What was already downloaded is kept.",
-  "audio.sounds.download.failed": "The library couldn’t be installed. Try again."
+  "audio.sounds.download.failed": "The library couldn’t be installed. Try again.",
+  "audio.extras.howTo": "How to install it"
 }

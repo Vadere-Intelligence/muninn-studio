@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { CloseReply, LibraryDownloadProgress, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
+import type { CloseReply, LibraryDownloadProgress, LibraryDownloadResult, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
   call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
@@ -45,6 +45,11 @@ const api: MuninnApi = {
       const handler = (_event: unknown, payload: LibraryDownloadProgress): void => listener(payload);
       ipcRenderer.on('library:progress', handler);
       return () => ipcRenderer.removeListener('library:progress', handler);
+    },
+    onFinished: (listener) => {
+      const handler = (_event: unknown, payload: LibraryDownloadResult): void => listener(payload);
+      ipcRenderer.on('library:finished', handler);
+      return () => ipcRenderer.removeListener('library:finished', handler);
     },
   },
   models: {

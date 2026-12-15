@@ -37,11 +37,15 @@ export function desktopPaths(env: Record<string, string | undefined>, home: stri
 
 /**
  * One argument of an `Exec=` line: quoted, with `"`, `` ` ``, `$` and `\` escaped inside the quotes (Desktop Entry spec, «The Exec key»),
- * then every `\` doubled again because the value is a string of the .desktop file.
+ * then every `\` doubled again because the value is a string of the .desktop file, and every `%` doubled (a lone `%` starts a field code).
+ * A path with a line break cannot be written (it would add a line to the file): it throws.
  */
 export function execArg(arg: string): string {
+  if (/[\r\n]/.test(arg)) {
+    throw new Error('A path with a line break cannot go in a launcher');
+  }
   const quoted = `"${arg.replace(/(["`$\\])/g, '\\$1')}"`;
-  return quoted.replace(/\\/g, '\\\\');
+  return quoted.replace(/\\/g, '\\\\').replace(/%/g, '%%');
 }
 
 /** A string value of the .desktop file: no line breaks (they would end the entry). */
@@ -59,7 +63,11 @@ export function desktopEntry(appImage: string): string {
     `GenericName[es]=${value(es['main.launcher.genericName'])}`,
     `Comment=${value(en['main.launcher.comment'])}`,
     `Comment[es]=${value(es['main.launcher.comment'])}`,
-    `Exec=${execArg(appImage)} %U`,
+    // what people type in the search of the desktop (Pedro typed «munnin»)
+    `Keywords=${value(en['main.launcher.keywords'])}`,
+    `Keywords[es]=${value(es['main.launcher.keywords'])}`,
+    // %F: the desktop passes local paths (with %U, GNOME, Thunar and Nemo pass file:// URLs)
+    `Exec=${execArg(appImage)} %F`,
     `Icon=${DESKTOP_ID}`,
     'Terminal=false',
     'Categories=AudioVideo;',
@@ -91,7 +99,15 @@ export function launcherState(existing: string | null, appImage: string): Launch
   if (target === null) {
     return 'foreign';
   }
-  return target === appImage && existing === desktopEntry(appImage) ? 'current' : 'moved';
+  if (target !== appImage) {
+    return 'moved';
+  }
+  try {
+    return existing === desktopEntry(appImage) ? 'current' : 'moved';
+  } catch {
+    // a path that cannot go in a launcher: writing it fails and says so
+    return 'moved';
+  }
 }
 
 /** The answer saved in the config: yes (keep the launcher), no (never ask again), or not asked yet. */
@@ -115,6 +131,14 @@ export function startAction(choice: IntegrationChoice, state: LauncherState): 'a
   return state === 'moved' ? 'write' : 'ask';
 }
 
+/** What the switch of Settings does: write or remove our launcher; never anything to a launcher Muninn did not write (R1-17). */
+export function settingsAction(on: boolean, state: LauncherState): 'write' | 'remove' | 'nothing' {
+  if (state === 'foreign') {
+    return 'nothing';
+  }
+  return on ? 'write' : 'remove';
+}
+
 /** The AppImage this process runs from, when it is one on Linux (the AppImage runtime sets APPIMAGE to its absolute path). */
 export function runningAppImage(platform: NodeJS.Platform, env: Record<string, string | undefined>): string | null {
   const p = env.APPIMAGE;
@@ -136,6 +160,7 @@ export function projectMimeXml(): string {
     `  <mime-type type="${PROJECT_MIME}">`,
     `    <comment>${en['main.filter.project']}</comment>`,
     `    <comment xml:lang="es">${es['main.filter.project']}</comment>`,
+    '    <sub-class-of type="application/zip"/>',
     '    <glob pattern="*.muninn"/>',
     '  </mime-type>',
     '</mime-info>',

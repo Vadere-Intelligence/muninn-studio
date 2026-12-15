@@ -103,9 +103,11 @@ function LauncherField(): React.JSX.Element | null {
     <label className="flex items-center justify-between gap-4" data-testid="launcher-field">
       <span>
         <span className="block text-sm font-medium">{t('settings.app.launcher')}</span>
-        <span className="block text-xs text-muted-foreground">{t('settings.app.launcherHint')}</span>
+        <span className="block text-xs text-muted-foreground" data-testid="launcher-hint">
+          {status.foreign ? t('settings.app.launcherForeign') : t('settings.app.launcherHint')}
+        </span>
       </span>
-      <Switch checked={status.installed} disabled={busy} onCheckedChange={(on) => void change(on)} aria-label={t('settings.app.launcher')} />
+      <Switch checked={status.installed} disabled={busy || status.foreign === true} onCheckedChange={(on) => void change(on)} aria-label={t('settings.app.launcher')} />
     </label>
   );
 }
