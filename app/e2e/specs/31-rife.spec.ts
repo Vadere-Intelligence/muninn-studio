@@ -8,10 +8,13 @@ const j = journey({ name: '31-rife' }, async (m) => {
   await m.openBaseProject();
 });
 
+const RIFE_MS = 20 * 60 * 1000;
+
 const video = (m: Muninn): any => m.visualTrack().filter((c: any) => c.kind === 'video').at(-1);
 
 test.describe('AI slow motion', () => {
   test('the quality picker offers IA for a slowed scene and the export uses it', async ({}, info) => {
+    test.setTimeout(60 * 60 * 1000);
     const m = j.m();
     await m.closeDialogs();
     await m.page.locator('[aria-label$=", vídeo"]').last().click();
@@ -23,15 +26,16 @@ test.describe('AI slow motion', () => {
       await tool.click();
     }
     await expect(m.page.getByTestId('slow-quality')).toHaveCount(0);
+    // one step down (0,75x): as little as the model has to make, because without a graphics card every picture takes seconds
     const slider = m.page.getByRole('slider', { name: 'Velocidad' });
     await slider.focus();
-    await slider.press('Home');
-    await m.settle();
+    await slider.press('ArrowLeft');
+    await m.settle(RIFE_MS);
     await expect.poll(() => video(m).video?.speed ?? video(m).speed, { timeout: 15000 }).toBeLessThan(1);
     const picker = m.page.getByRole('radiogroup', { name: 'Calidad de la cámara lenta' });
     await expect(picker).toBeVisible();
     await picker.getByRole('radio', { name: 'IA' }).click();
-    await m.settle();
+    await m.settle(RIFE_MS);
     await expect.poll(() => video(m).video?.slowQuality ?? video(m).slowQuality, { timeout: 15000 }).toBe('rife');
     const missing = await m.page.getByTestId('model-offer-slow-motion').count();
     test.skip(missing > 0, 'the RIFE model is not installed here');

@@ -148,15 +148,17 @@ test.describe('start screen: music, empty folder, recents', () => {
         await m.page.getByRole('radio', { name: 'Navidad' }).click();
         await expect(m.page.getByRole('button', { name: 'Alegre', pressed: true })).toBeVisible();
         const proposal = m.page.getByText(/Para «Navidad», estas 2/);
-        await m.page.waitForTimeout(1500);
+        const pick = m.page.getByRole('button', { name: 'Elegir por mí' });
+        // which of the two comes depends on how long the photos take to be looked at
+        await expect(proposal.or(pick).first()).toBeVisible({ timeout: 240000 });
         await m.shot('music-proposal', info);
         if (await proposal.isVisible()) {
           await m.page.getByRole('button', { name: 'Usarlas' }).click();
           await expect(create).toBeEnabled({ timeout: 20000 });
           await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / })).toHaveCount(2);
         } else {
-          // the suggestions replaced the fixed proposal: wait for them and let Muninn choose
-          await m.page.getByRole('button', { name: 'Elegir por mí' }).click({ timeout: 240000 });
+          // the suggestions replaced the fixed proposal: let Muninn choose
+          await pick.click();
           await expect(create).toBeEnabled({ timeout: 20000 });
           await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / }).first()).toBeVisible({ timeout: 20000 });
         }
