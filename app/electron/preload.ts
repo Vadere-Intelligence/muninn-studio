@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { FLUSH_ALIVE_EVERY_MS } from '../shared/api';
+import { throwIfCancelled } from '../shared/rpcError';
 import type { CloseReply, LibraryDownloadProgress, LibraryDownloadResult, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
-  call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId),
+  call: (method, params, callId) => ipcRenderer.invoke('rpc:call', method, params, callId).then(throwIfCancelled),
   cancel: (callId) => ipcRenderer.send('rpc:cancel', callId),
   onEvent: (listener) => {
     const handler = (_event: unknown, payload: RpcEvent): void => listener(payload);
@@ -11,6 +12,7 @@ const api: MuninnApi = {
     return () => ipcRenderer.removeListener('rpc:event', handler);
   },
   appInfo: () => ipcRenderer.invoke('app:info'),
+  graphics: () => ipcRenderer.invoke('app:graphics'),
   launcher: {
     status: () => ipcRenderer.invoke('launcher:status'),
     set: (on) => ipcRenderer.invoke('launcher:set', on),

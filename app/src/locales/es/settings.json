@@ -61,5 +61,12 @@
   "settings.film.title": "Cómo quieres la película",
   "settings.app.launcher": "Muninn en el menú de aplicaciones",
   "settings.app.launcherHint": "Añade Muninn, con su icono, al menú y al buscador del escritorio. Si mueves el archivo AppImage, Muninn actualiza el acceso al abrirse.",
-  "settings.app.launcherForeign": "Ya hay un acceso de Muninn en el menú que no ha creado la app (hecho a mano o por un paquete): Muninn no lo toca. Bórralo de ~/.local/share/applications si quieres que Muninn ponga el suyo."
+  "settings.app.launcherForeign": "Ya hay un acceso de Muninn en el menú que no ha creado la app (hecho a mano o por un paquete): Muninn no lo toca. Bórralo de ~/.local/share/applications si quieres que Muninn ponga el suyo.",
+  "settings.app.graphics": "Gráficos",
+  "settings.app.graphicsGpu": "Dibuja la tarjeta gráfica: {card}",
+  "settings.app.graphicsUnknownCard": "modelo desconocido",
+  "settings.app.graphicsSoftware": "Se dibuja por software, sin tarjeta gráfica",
+  "settings.app.graphicsSoftwareCard": "Se dibuja por software: {card} no se está usando",
+  "settings.app.graphicsAdvice": "Muninn irá lento. Actualiza el controlador de la tarjeta gráfica y reinicia el ordenador.",
+  "settings.app.graphicsAdviceLinux": "Muninn irá lento. Revisa el controlador de la tarjeta gráfica y reinicia el ordenador; si sigue igual, abre Muninn con MUNINN_OZONE=x11."
 }

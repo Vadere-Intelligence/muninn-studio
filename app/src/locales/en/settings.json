@@ -61,5 +61,12 @@
   "settings.film.title": "How you want the film",
   "settings.app.launcher": "Muninn in the applications menu",
   "settings.app.launcherHint": "Adds Muninn, with its icon, to the desktop’s menu and search. If you move the AppImage file, Muninn updates the shortcut when it opens.",
-  "settings.app.launcherForeign": "There is already a Muninn launcher in the menu that the app did not make (by hand or by a package): Muninn leaves it alone. Remove it from ~/.local/share/applications if you want Muninn to add its own."
+  "settings.app.launcherForeign": "There is already a Muninn launcher in the menu that the app did not make (by hand or by a package): Muninn leaves it alone. Remove it from ~/.local/share/applications if you want Muninn to add its own.",
+  "settings.app.graphics": "Graphics",
+  "settings.app.graphicsGpu": "Drawn by the graphics card: {card}",
+  "settings.app.graphicsUnknownCard": "unknown model",
+  "settings.app.graphicsSoftware": "Drawn by software, without a graphics card",
+  "settings.app.graphicsSoftwareCard": "Drawn by software: {card} is not being used",
+  "settings.app.graphicsAdvice": "Muninn will be slow. Update the graphics card driver and restart the computer.",
+  "settings.app.graphicsAdviceLinux": "Muninn will be slow. Check the graphics card driver and restart the computer; if it stays the same, open Muninn with MUNINN_OZONE=x11."
 }
