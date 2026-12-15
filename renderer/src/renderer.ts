@@ -20,6 +20,7 @@ import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
+import { DETAIL_SUFFIX, detailClip, detailClips, photoSize, photoSourceGlsl } from './photoSource.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 import { type ContextPrograms, programsOf } from './programs.js';
@@ -68,11 +69,12 @@ interface ClipTexture {
   video: boolean;
 }
 
-export const layerFs = (custom?: string | null): string => `#version 300 es
+export const layerFs = (custom?: string | null, detail = false): string => `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D uSrc;
-uniform sampler2D uBlur;
+uniform vec2 uTexSize;
+${photoSourceGlsl(detail)}uniform sampler2D uBlur;
 uniform vec4 uWindow;
 uniform float uSrcAspect;
 uniform float uOutAspect;
@@ -139,13 +141,13 @@ float faceCover(vec2 suv) {
 // A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
 vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
-  vec3 c0 = texture(uSrc, tc).rgb;
+  vec3 c0 = srcTex(tc).rgb;
   float fw = uFaceCount > 0 ? faceCover(suv) : 0.0;
   if (uBlurFx > 0.0) {
     // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
     float l = gLod + uBlurFx * 5.5;
     vec2 px = exp2(l) / uTexSize * 0.7;
-    c0 = 0.2 * (textureLod(uSrc, tc, l).rgb + textureLod(uSrc, tc + vec2(px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(px.x, -px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, -px.y), l).rgb);
+    c0 = 0.2 * (srcLod(tc, l).rgb + srcLod(tc + vec2(px.x, px.y), l).rgb + srcLod(tc + vec2(-px.x, px.y), l).rgb + srcLod(tc + vec2(px.x, -px.y), l).rgb + srcLod(tc + vec2(-px.x, -px.y), l).rgb);
   }
   float bd = 0.0;
   if (uLookOn != 0 && uBgOn != 0) {
@@ -163,21 +165,21 @@ vec3 photo(vec2 suv) {
   float scale = log2(uOutHeight / 1080.0);
   vec3 c = c0;
   if (uDenoise > 0.0) {
-    vec3 b = textureLod(uSrc, tc, gLod + 1.3).rgb;
+    vec3 b = srcLod(tc, gLod + 1.3).rgb;
     c = mix(c, b, uDenoise * (1.0 - fw) * (1.0 - bd) * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
   }
   if (uSharpen > 0.0) {
-    vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
+    vec3 b = srcLod(tc, gLod + 1.0 + scale).rgb;
     c = clamp(c + uSharpen * 1.5 * (1.0 - fw) * (1.0 - bd) * (c - b), 0.0, 1.0);
   }
   if (uClarity != 0.0 || uTexture != 0.0) {
     float l0 = lkLuma(c);
     float dl = 0.0;
     if (uClarity != 0.0) {
-      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 4.2 + scale)), uClarity * 1.5, 1.0);
+      dl += devLocalContrast(l0, lkLuma(devBlur(tc, gLod + 4.2 + scale)), uClarity * 1.5, 1.0);
     }
     if (uTexture != 0.0) {
-      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 1.5 + scale)), uTexture * 1.2, 0.8);
+      dl += devLocalContrast(l0, lkLuma(devBlur(tc, gLod + 1.5 + scale)), uTexture * 1.2, 0.8);
     }
     c = clamp(c + dl, 0.0, 1.0);
   }
@@ -193,14 +195,14 @@ vec3 photo(vec2 suv) {
     }
   }
   if (uDehaze > 0.0) {
-    vec3 coarse = textureLod(uSrc, tc, gLod + 5.0 + scale).rgb;
+    vec3 coarse = srcLod(tc, gLod + 5.0 + scale).rgb;
     float dark = min(coarse.r, min(coarse.g, coarse.b));
     float t = clamp(1.0 - uDehaze * 0.85 * dark / 0.95, 0.25, 1.0);
     c = clamp((c - 0.95) / t + 0.95, 0.0, 1.0);
   }
   vec3 g = tone(c);
   if (uGlow > 0.0) {
-    vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6 + scale).rgb);
+    vec3 wide = tone(srcLod(tc, gLod + 4.6 + scale).rgb);
     g = mix(g, 1.0 - (1.0 - g) * (1.0 - wide), uGlow * 0.75);
   }
   if (uMaskCount > 0) {
@@ -266,7 +268,7 @@ void main() {
   if (uSplit > 0.0 && uMode != 3) {
     // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
     if (pt.x < uSplit) {
-      pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
+      pic = srcTex(vec2(suv0.x, 1.0 - suv0.y)).rgb;
       if (uMode != 0) {
         pic = mix(texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, pic, photoCover);
       }
@@ -304,6 +306,9 @@ void main() {
 }
 `;
 const LAYER_FS = layerFs();
+const LAYER_DETAIL_FS = layerFs(null, true);
+/** Texture unit of the sharp part of a photo (0 to 4 are the photo, the blurred backdrop, the LUT, the curve and the masks). */
+const DETAIL_UNIT = 7;
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
 export interface IntroStyle {
@@ -339,7 +344,8 @@ const COVER_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D uSrc;
-uniform float uSrcAspect;
+uniform vec2 uTexSize;
+${photoSourceGlsl()}uniform float uSrcAspect;
 uniform float uOutAspect;
 ${LOOK_GLSL}
 in vec2 _uv;
@@ -502,6 +508,7 @@ export class FrameRenderer {
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
   private cameraHold: string | null = null;
+  private detailProgram: WebGLProgram | null = null;
   /** Scratch targets of the blend from the clip of a motion photo to its still (made when the first one is drawn). */
   private motionFrom: Target | null = null;
   private motionTo: Target | null = null;
@@ -737,13 +744,16 @@ export class FrameRenderer {
       return;
     }
     const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
+    const detail = await this.detailTexture(clip, localFrame, media);
+    // With a sharp part the picture is computed for the whole photo at its own size; the texture is that photo reduced.
+    const photo = detail ? photoSize(clip, tex) : tex;
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
     const frameW = region?.w ?? this.width;
     const frameH = region?.h ?? this.height;
     const look = this.lookFor(clip, frameW, frameH);
     const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
     const outAspect = frameW / frameH;
-    const srcAspect = lookOn ? effectiveAspect(tex.width, tex.height, look) : tex.width / tex.height;
+    const srcAspect = lookOn ? effectiveAspect(photo.width, photo.height, look) : photo.width / photo.height;
     const rect = look.frame.rect;
     const innerAspect = look.frame.index >= 2 ? outAspect * ((rect[2] - rect[0]) / (rect[3] - rect[1])) : outAspect;
     const blur = clip.fit === 'contain-blur';
@@ -757,13 +767,19 @@ export class FrameRenderer {
     if (region) {
       gl.viewport(region.x, region.y, region.w, region.h);
     }
-    const layerProgram = this.layerProgramFor(look);
+    const layerProgram = this.layerProgramFor(look, detail !== null);
     gl.useProgram(layerProgram);
     this.bindTexture(0, tex.tex);
     this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyTexture);
     const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
     this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
+    if (detail && clip.detail) {
+      const at = clip.detail.region;
+      this.bindTexture(DETAIL_UNIT, detail.tex);
+      gl.uniform1i(this.loc(layerProgram, 'uDetail'), DETAIL_UNIT);
+      gl.uniform4f(this.loc(layerProgram, 'uRegion'), at.x, at.y, at.w, at.h);
+    }
     gl.uniform1i(this.loc(layerProgram, 'uBlur'), 1);
     gl.uniform1i(this.loc(layerProgram, 'uLut'), 2);
     gl.uniform4f(this.loc(layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
@@ -794,7 +810,7 @@ export class FrameRenderer {
     gl.uniform3f(this.loc(layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
     gl.uniform1f(this.loc(layerProgram, 'uFrameRadius'), look.frame.radius);
     gl.uniform1f(this.loc(layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
-    this.setLookUniforms(layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
+    this.setLookUniforms(layerProgram, look, photo, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (clip.miniMap && !region) {
       await this.drawMiniMap(clip, localFrame, target);
@@ -2121,7 +2137,7 @@ export class FrameRenderer {
       }
     }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c)]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips(c)]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -2132,7 +2148,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
             kept.add(owned.id);
           }
         }
@@ -2143,7 +2159,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           this.dropTexture(cell.tex);
@@ -2181,7 +2197,7 @@ export class FrameRenderer {
           this.dropTexture(mapTex);
           this.mapTextures.delete(clip.id);
         }
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             this.dropTexture(entry.tex);
@@ -2324,25 +2340,43 @@ export class FrameRenderer {
   }
 
   /** The layer shader; an imported image effect gets a variant of it with the user's code inside (compiled once). */
-  private layerProgramFor(look: ResolvedLook): WebGLProgram {
+  private layerProgramFor(look: ResolvedLook, detail: boolean): WebGLProgram {
+    // The variant that reads two textures is only compiled for a film that has a scene with a sharp part.
+    const plain = (): WebGLProgram => (detail ? (this.detailProgram ??= this.program(VERTEX_SHADER, LAYER_DETAIL_FS, 'layer with detail')) : this.layerProgram);
     if (!look.fxCustom) {
-      return this.layerProgram;
+      return plain();
     }
-    let program = this.customLayerPrograms.get(look.fxCustom);
+    const key = detail ? look.fxCustom + DETAIL_SUFFIX : look.fxCustom;
+    let program = this.customLayerPrograms.get(key);
     if (!program) {
       const custom = customEffectFor(look.fxCustom);
       if (!custom) {
-        return this.layerProgram;
+        return plain();
       }
       try {
-        program = this.program(VERTEX_SHADER, layerFs(custom), `effect ${look.fxCustom}`);
+        program = this.program(VERTEX_SHADER, layerFs(custom, detail), `effect ${look.fxCustom}`);
       } catch (e) {
         console.warn(`The effect ${look.fxCustom} does not compile and is ignored:`, e);
-        program = this.layerProgram;
+        program = plain();
       }
-      this.customLayerPrograms.set(look.fxCustom, program);
+      this.customLayerPrograms.set(key, program);
     }
     return program;
+  }
+
+  /** The sharp part of a scene's photo, or null when it has none (or it cannot be read: the scene is then drawn from the reduced photo alone). */
+  private async detailTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture | null> {
+    if (!clip.detail || clip.kind !== 'photo' || clip.planet || clip.depth3d) {
+      return null;
+    }
+    const pseudo = detailClip(clip);
+    try {
+      return await this.textureFor(pseudo, localFrame, media);
+    } catch (e) {
+      this.alive();
+      this.warnOnce(pseudo.id, e);
+      return null;
+    }
   }
 
   private transitionProgram(name: string): WebGLProgram {

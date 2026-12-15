@@ -101,6 +101,27 @@ public sealed record PlanClip
 
     /// <summary>A photo shown in 3D: the camera moves a little and the foreground moves against the background (null = flat).</summary>
     public PlanDepth3d? Depth3d { get; init; }
+
+    /// <summary>The part of a very big photo that the scene enlarges, sharper than <see cref="Asset"/> (null: <see cref="Asset"/> has all the pixels the frame needs).</summary>
+    public PhotoDetail? Detail { get; init; }
+}
+
+/// <summary>
+/// A part of the photo of a scene with more pixels than the scene's asset, which is the same photo, whole and reduced. The renderer reads the sharp part where
+/// the reduced photo falls short and the whole one everywhere else, so whatever looks far from the pixel it paints (blurred backdrop, clarity, glow) does not change.
+/// </summary>
+public sealed record PhotoDetail
+{
+    public required string Asset { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+
+    /// <summary>Where the part sits: 0..1 of the whole upright photo, from its top-left corner.</summary>
+    public required Rect Region { get; init; }
+
+    /// <summary>Size of the whole photo the picture is computed for, in pixels.</summary>
+    public required int PhotoWidth { get; init; }
+    public required int PhotoHeight { get; init; }
 }
 
 /// <summary>
@@ -181,6 +202,9 @@ public sealed record PlanPair
     public Look? Look { get; init; }
     public PlanFaceBlur? FaceBlur { get; init; }
     public PlanReframe? Reframe { get; init; }
+
+    /// <summary>The part of the photo the scene enlarges, sharper than <see cref="Asset"/>.</summary>
+    public PhotoDetail? Detail { get; init; }
 
     /// <summary>Pixels: the left half, the space between the halves and the right half (they add up to the frame's width).</summary>
     public required int LeftWidth { get; init; }

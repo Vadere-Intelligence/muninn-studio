@@ -4,7 +4,11 @@ using Muninn.Core.Model;
 
 namespace Muninn.Core.Timeline;
 
-public sealed record ResolvedAsset(string Path, int Width, int Height);
+public sealed record ResolvedAsset(string Path, int Width, int Height)
+{
+    /// <summary>The part of the photo the scene enlarges, when <see cref="Path"/> does not have the pixels the frame needs there.</summary>
+    public PhotoDetail? Detail { get; init; }
+}
 
 /// <summary>Turns a film into a frame-accurate render plan and answers "what is visible at frame N".</summary>
 public static class TimelineResolver
@@ -206,6 +210,7 @@ public static class TimelineResolver
                 Planet = clip.Kind == ClipKind.Photo && Directing.PanoramaModes.IsProjected(clip.Panorama) ? clip.Panorama : null,
                 Motion = MotionOf(film, clip, Math.Max(1, endFrames[i] - startFrames[i]), fps, extraAssetFor),
                 Depth3d = Depth3dOf(film, clip, extraAssetFor),
+                Detail = asset.Detail,
             };
 
             // The hold on the still after a clip always has a gentle camera move, even when the director gave the photo none.
@@ -392,6 +397,7 @@ public static class TimelineResolver
             Look = pair.Look,
             FaceBlur = Faces.FaceMaskBaker.Bake(companion, half, frames, fps),
             Reframe = Faces.FaceMaskBaker.BakeReframe(companion, frames, fps),
+            Detail = asset.Detail,
             LeftWidth = left,
             RightWidth = right,
             Gutter = output.Width - left - right,

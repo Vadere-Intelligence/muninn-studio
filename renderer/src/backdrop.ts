@@ -267,7 +267,7 @@ vec3 backdropBlur(vec3 c0, vec2 suv, vec2 tc) {
     float a = fi * 2.399963 + turn;
     vec2 sp = suv + vec2(cos(a) / texAspect, sin(a)) * rr * radius;
     float behind = 1.0 - smoothstep(0.0, 0.3, textureLod(uBgTex, sp, 0.0).b);
-    vec3 s = textureLod(uSrc, vec2(sp.x, 1.0 - sp.y), lod).rgb;
+    vec3 s = srcLod(vec2(sp.x, 1.0 - sp.y), lod).rgb;
     float w = behind * (1.0 + uBg.y * 8.0 * smoothstep(0.78, 1.0, max(s.r, max(s.g, s.b))));
     acc += s * w;
     wsum += w;
