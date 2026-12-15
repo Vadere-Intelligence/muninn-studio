@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, shell, session, type MenuItemConstructorOptions } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,7 @@ import { restartApp } from './restart';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
-import { desktopPaths, launcherState, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs } from './desktopIntegration';
+import { desktopPaths, ICON_SIZES, installedState, launcherState, refreshCommands, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type IntegrationChoice, type LauncherFs, type LauncherIcon } from './desktopIntegration';
 import type { LanguagePref } from '../shared/i18n';
 import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from './platformPaths';
 import { packRpcError, type RpcErrorData } from '../shared/rpcError';
@@ -240,9 +240,19 @@ function writeConfig(patch: Partial<AppConfig>): void {
   }
 }
 
-/** The window and dialog icon: build/icon.png, copied to dist/ by scripts/build.mjs (which fails if it is not there). */
+/** The app's icon in one size: build/icons/linux, copied to dist/icons by scripts/build.mjs (which fails if it is not there). */
+function iconPng(size: (typeof ICON_SIZES)[number]): string {
+  return path.join(__dirname, '..', 'dist', 'icons', `${size}x${size}.png`);
+}
+
+/** The window and dialog icon. */
 function windowIcon(): string {
-  return path.join(__dirname, '..', 'dist', 'icon.png');
+  return iconPng(512);
+}
+
+/** The icons the launcher installs. */
+function launcherIcons(): LauncherIcon[] {
+  return ICON_SIZES.map((size) => ({ size, png: readFileSync(iconPng(size)) }));
 }
 
 const launcherFs: LauncherFs = {
@@ -253,11 +263,26 @@ const launcherFs: LauncherFs = {
       return null;
     }
   },
+  readBytes: (file) => {
+    try {
+      return readFileSync(file);
+    } catch {
+      return null;
+    }
+  },
   write: (file, data, mode) => {
+    // all or nothing: a launcher cut short would lose the line that says it is ours, and Muninn would never touch it again
+    const tmp = `${file}.tmp`;
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, data);
-    if (mode !== undefined) {
-      chmodSync(file, mode);
+    try {
+      writeFileSync(tmp, data);
+      if (mode !== undefined) {
+        chmodSync(tmp, mode);
+      }
+      renameSync(tmp, file);
+    } catch (e) {
+      rmSync(tmp, { force: true });
+      throw e;
     }
   },
   remove: (file) => rmSync(file, { force: true }),
@@ -267,12 +292,19 @@ function launcherPaths(): ReturnType<typeof desktopPaths> {
   return desktopPaths(process.env, os.homedir());
 }
 
-/** The desktop reads the new type of the project file (`*.muninn`) and the launcher's MimeType again; nothing happens when the tools are missing. */
+/** The desktop reads the type of the project file (`*.muninn`), the launcher and its icons again; nothing happens when the tools are missing. */
 function refreshDesktopDatabases(): void {
   const paths = launcherPaths();
-  for (const [tool, dir] of [['update-mime-database', paths.mimeDir], ['update-desktop-database', path.dirname(paths.desktopFile)]] as const) {
+  try {
+    // the icon theme spec: programs look again when the date of the theme's folder changes
+    const now = new Date();
+    utimesSync(paths.iconTheme, now, now);
+  } catch {
+    // no such folder: no icon to refresh
+  }
+  for (const [tool, args] of refreshCommands(paths, existsSync(path.join(paths.iconTheme, 'icon-theme.cache')))) {
     try {
-      spawn(tool, [dir], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
+      spawn(tool, args, { stdio: 'ignore', detached: true }).on('error', () => undefined).unref();
     } catch {
       // not installed: the double click works after the next login
     }
@@ -282,7 +314,7 @@ function refreshDesktopDatabases(): void {
 /** Writes the launcher and icon for the running AppImage. False (and nothing said) when it cannot. */
 function installLauncher(appImage: string): boolean {
   try {
-    writeLauncher(launcherFs, launcherPaths(), appImage, readFileSync(windowIcon()));
+    writeLauncher(launcherFs, launcherPaths(), appImage, launcherIcons());
     refreshDesktopDatabases();
     return true;
   } catch {
@@ -310,7 +342,7 @@ async function offerDesktopIntegration(win: BrowserWindow): Promise<void> {
     return;
   }
   const choice = readConfig().desktopIntegration;
-  const action = startAction(choice, launcherState(launcherFs.readText(launcherPaths().desktopFile), appImage));
+  const action = startAction(choice, installedState(launcherFs, launcherPaths(), appImage, launcherIcons()));
   if (action === 'write') {
     installLauncher(appImage);
     return;
@@ -851,7 +883,8 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
-        icon: windowIcon(),
+        // the drawing for that size on Windows, which shows it at 32 px
+        icon: process.platform === 'win32' ? iconPng(32) : windowIcon(),
         buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
@@ -945,7 +978,8 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0a0c11',
     title: 'Muninn',
-    icon: windowIcon(),
+    // Windows takes the one of Muninn.exe, which has its own drawing for 16 and 32 px: a PNG here would be shrunk instead
+    ...(process.platform === 'win32' && app.isPackaged ? {} : { icon: windowIcon() }),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

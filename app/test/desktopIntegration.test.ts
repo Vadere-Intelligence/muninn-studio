@@ -1,13 +1,15 @@
 // The AppImage launcher (.desktop + icon under ~/.local/share): its content, where it goes and when Muninn writes it.
 import { describe, expect, it } from 'vitest';
-import { desktopEntry, desktopPaths, projectMimeXml, execArg, launcherState, launcherTarget, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type LauncherFs } from '../electron/desktopIntegration';
+import { desktopEntry, desktopPaths, ICON_SIZES, iconFile, installedState, projectMimeXml, execArg, launcherState, refreshCommands, launcherTarget, removeLauncher, runningAppImage, settingsAction, startAction, writeLauncher, type LauncherFs, type LauncherIcon } from '../electron/desktopIntegration';
 
 const APP = '/home/pedro/Applications/Muninn-1.1.0-x86_64.AppImage';
+const ICONS: LauncherIcon[] = ICON_SIZES.map((size) => ({ size, png: new Uint8Array([size % 256, 2, 3]) }));
 
 function memFs(files: Record<string, string | Uint8Array> = {}): LauncherFs & { files: Record<string, string | Uint8Array> } {
   return {
     files,
     readText: (f) => (typeof files[f] === 'string' ? (files[f] as string) : null),
+    readBytes: (f) => (files[f] instanceof Uint8Array ? (files[f] as Uint8Array) : null),
     write: (f, d) => {
       files[f] = d;
     },
@@ -21,10 +23,17 @@ describe('desktopPaths', () => {
   it('puts the launcher and the icon under ~/.local/share by default', () => {
     expect(desktopPaths({}, '/home/pedro')).toEqual({
       desktopFile: '/home/pedro/.local/share/applications/muninn.desktop',
-      iconFile: '/home/pedro/.local/share/icons/hicolor/512x512/apps/muninn.png',
+      iconTheme: '/home/pedro/.local/share/icons/hicolor',
       mimeFile: '/home/pedro/.local/share/mime/packages/muninn.xml',
       mimeDir: '/home/pedro/.local/share/mime',
     });
+  });
+
+  it('puts each size of the icon in its folder of the hicolor theme', () => {
+    const paths = desktopPaths({}, '/home/pedro');
+    expect(iconFile(paths, 48)).toBe('/home/pedro/.local/share/icons/hicolor/48x48/apps/muninn.png');
+    // where 1.1.0 left the old «M»: this one has to be overwritten
+    expect(ICON_SIZES.map((s) => iconFile(paths, s))).toContain('/home/pedro/.local/share/icons/hicolor/512x512/apps/muninn.png');
   });
 
   it('respects XDG_DATA_HOME, and ignores a relative one as the spec says', () => {
@@ -84,6 +93,7 @@ describe('desktopEntry', () => {
 describe('launcherState and startAction', () => {
   it('tells our launcher (current or moved) from a missing or foreign one', () => {
     expect(launcherState(null, APP)).toBe('missing');
+    expect(launcherState('', APP)).toBe('missing');
     expect(launcherState(desktopEntry(APP), APP)).toBe('current');
     expect(launcherState(desktopEntry('/tmp/old.AppImage'), APP)).toBe('moved');
     expect(launcherState('[Desktop Entry]\nExec=/usr/bin/muninn\n', APP)).toBe('foreign');
@@ -109,11 +119,14 @@ describe('launcherState and startAction', () => {
 describe('writeLauncher and removeLauncher', () => {
   const paths = desktopPaths({}, '/home/pedro');
 
-  it('writes both files and removes them again', () => {
+  it('writes every file, the launcher last, and removes them again', () => {
     const fs = memFs();
-    writeLauncher(fs, paths, APP, new Uint8Array([1, 2, 3]));
+    writeLauncher(fs, paths, APP, ICONS);
+    expect(Object.keys(fs.files).at(-1)).toBe(paths.desktopFile);
     expect(fs.files[paths.desktopFile]).toBe(desktopEntry(APP));
-    expect(fs.files[paths.iconFile]).toEqual(new Uint8Array([1, 2, 3]));
+    for (const { size, png } of ICONS) {
+      expect(fs.files[iconFile(paths, size)]).toEqual(png);
+    }
     expect(fs.files[paths.mimeFile]).toBe(projectMimeXml());
     expect(projectMimeXml()).toContain('<glob pattern="*.muninn"/>');
     expect(projectMimeXml()).toContain('<sub-class-of type="application/zip"/>');
@@ -125,6 +138,46 @@ describe('writeLauncher and removeLauncher', () => {
     const fs = memFs({ [paths.desktopFile]: '[Desktop Entry]\nName=Mine\n' });
     expect(removeLauncher(fs, paths)).toBe(false);
     expect(fs.files[paths.desktopFile]).toBeDefined();
+  });
+});
+
+describe('the icon of an earlier version', () => {
+  const paths = desktopPaths({}, '/home/pedro');
+  const old = new Uint8Array([77]);
+  /** What 1.1.0 left: the launcher and only the 512 px icon, the «M». */
+  const installedBy110 = (): ReturnType<typeof memFs> => memFs({ [paths.desktopFile]: desktopEntry(APP), [iconFile(paths, 512)]: old });
+
+  it('is replaced on start when the new AppImage has another name', () => {
+    const fs = installedBy110();
+    const next = APP.replace('1.1.0', '1.1.1');
+    expect(startAction('yes', installedState(fs, paths, next, ICONS))).toBe('write');
+    writeLauncher(fs, paths, next, ICONS);
+    expect(fs.files[iconFile(paths, 512)]).toEqual(ICONS.at(-1)?.png);
+    expect(installedState(fs, paths, next, ICONS)).toBe('current');
+  });
+
+  it('is replaced on start when the new AppImage took the place of the old one', () => {
+    const fs = installedBy110();
+    expect(launcherState(fs.readText(paths.desktopFile), APP)).toBe('current');
+    expect(startAction('yes', installedState(fs, paths, APP, ICONS))).toBe('write');
+    writeLauncher(fs, paths, APP, ICONS);
+    expect(startAction('yes', installedState(fs, paths, APP, ICONS))).toBe('nothing');
+    // one size gone is enough to write them again
+    fs.remove(iconFile(paths, 16));
+    expect(installedState(fs, paths, APP, ICONS)).toBe('moved');
+  });
+
+  it('stays when the launcher is not ours or the answer was no', () => {
+    const foreign = memFs({ [paths.desktopFile]: '[Desktop Entry]\nName=Mine\n', [iconFile(paths, 512)]: old });
+    expect(startAction('yes', installedState(foreign, paths, APP, ICONS))).toBe('nothing');
+    expect(startAction('no', installedState(installedBy110(), paths, APP, ICONS))).toBe('nothing');
+    expect(installedState(memFs(), paths, APP, ICONS)).toBe('missing');
+  });
+
+  it('refreshes the icon cache only where there is one', () => {
+    const tools = (cache: boolean): string[] => refreshCommands(paths, cache).map(([tool]) => tool);
+    expect(tools(false)).toEqual(['update-mime-database', 'update-desktop-database']);
+    expect(refreshCommands(paths, true).at(-1)).toEqual(['gtk-update-icon-cache', ['-q', '-t', '-f', paths.iconTheme]]);
   });
 });
 
