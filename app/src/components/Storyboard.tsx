@@ -15,7 +15,7 @@ import type { Clip, Film, MotionMode } from '@/lib/types';
 import type { TKey } from '@/locales';
 import { cn } from '@/lib/utils';
 
-export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'overlay'; id: string | null; mode?: 'sticker' | 'collage'; clipIds?: string[] } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | null;
+export type Selection = { type: 'text'; id: string | null; clipId?: string | null } | { type: 'overlay'; id: string | null; mode?: 'sticker' | 'collage'; clipIds?: string[] } | { type: 'clips'; ids: string[] } | { type: 'transition'; clipId: string } | { type: 'intro' } | { type: 'introTransition' } | { type: 'song'; index: number } | null;
 
 interface Props {
   film: Film;

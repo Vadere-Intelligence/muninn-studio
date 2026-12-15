@@ -103,6 +103,21 @@ public static class Retimer
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..24];
     }
 
+    /// <summary>
+    /// The crossfade between songs as the director sets it when it makes the film: the track's own (the style's when the track has none, as after adding songs
+    /// to a film made with a single one), at most a quarter of the shortest song so a short song is not mostly fades; none with a single song.
+    /// </summary>
+    internal static double SongCrossfade(IReadOnlyList<double> lengths, double stored, StyleProfile style)
+    {
+        if (lengths.Count < 2)
+        {
+            return 0;
+        }
+
+        var wanted = stored > 0.01 ? stored : style.Crossfade;
+        return Math.Max(0, Math.Min(wanted, lengths.Min() * 0.25));
+    }
+
     private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, bool fitNow, Func<string, double>? videoLength)
     {
         var clips = film.Tracks.Visual;
@@ -176,7 +191,7 @@ public static class Retimer
         if (fit)
         {
             // Fit to the music: the playlist is exactly as the person left it (nothing is trimmed or added) and the pictures follow it.
-            crossfade = music.Songs.Count > 1 ? music.Crossfade : 0;
+            crossfade = SongCrossfade(music.Songs.Select(s => s.Duration > 0.01 ? s.Duration : songs[Math.Max(0, files.IndexOf(s.File))].Song.Duration).ToList(), music.Crossfade, style);
             entries = new List<PlaylistEntry>();
             var at = 0.0;
             for (var k = 0; k < music.Songs.Count; k++)
@@ -220,7 +235,7 @@ public static class Retimer
                 var inputs = music.Songs.Select((s, k) => songs[sources[k]].Song with { Duration = s.Duration }).ToList();
                 var analyses = sources.Select(i => songs[i].Analysis).ToList();
                 var used = music.Songs.Select(s => s.Duration).ToArray();
-                crossfade = inputs.Count > 1 ? music.Crossfade : 0;
+                crossfade = SongCrossfade(used, music.Crossfade, style);
                 // The pictures at the style's pace, scene by scene as the director counts them (a diptych is worth PairLayout.TimeFactor photos, a panorama its factor).
                 var flexibleWeight = Enumerable.Range(0, clips.Count).Where(i => items[i].Kind == CutKind.Flexible).Sum(i => SceneWeight.Of(clips[i]));
                 var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (flexibleWeight * style.PaceSeconds);

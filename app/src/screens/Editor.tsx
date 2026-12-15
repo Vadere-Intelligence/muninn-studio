@@ -32,7 +32,7 @@ import { pointsOf, withPoints } from '@/lib/camera';
 import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cameraEdit';
 import { droppedPaths, sortDrop } from '@/lib/drop';
 import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
-import { neighbourCut, ripple as rippleProject } from '@/lib/timeline';
+import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
@@ -955,8 +955,52 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [session, film, plan.clips, fps, rippleOn, undoableToast],
   );
 
+  const songs = useMemo(() => film.tracks.audio.find((a) => a.kind === 'music')?.songs ?? [], [film.tracks.audio]);
+
+  /** A song of the music track selected on the timeline: it shows the mix (where each song's volume and start are) and Supr, Alt+arrows and its menu act on it. */
+  const selectSong = useCallback((index: number) => {
+    setSelection({ type: 'song', index });
+    setSettingsOpen(false);
+    setAudioTab('mix');
+    setAudioClip(null);
+    setAudioOpen(true);
+  }, []);
+
+  // A song stays selected only while its mix shows and while it is still there (an undo, the panel closed from the header).
+  useEffect(() => {
+    if (selection?.type === 'song' && (!audioOpen || selection.index >= songs.length)) {
+      setSelection(null);
+    }
+  }, [selection, audioOpen, songs.length]);
+
+  const removeSong = useCallback(
+    (index: number) => {
+      const song = songs[index];
+      if (!song) {
+        return;
+      }
+      if (songs.length <= 1) {
+        toast(t('editor.toast.needSong'));
+        return;
+      }
+      session.edit((p) => setSongs(p, songs.filter((_, k) => k !== index)));
+      setSelection(null);
+      undoableToast(t('editor.toast.songRemoved', { name: song.title?.trim() || songTitle(song.file) }));
+    },
+    [songs, session, undoableToast, t],
+  );
+
   const move = useCallback(
     (dir: -1 | 1) => {
+      if (selection?.type === 'song') {
+        const to = selection.index + dir;
+        const next = moveSong(songs, selection.index, to);
+        if (next !== songs) {
+          session.edit((p) => setSongs(p, next));
+          setSelection({ type: 'song', index: to });
+        }
+        return;
+      }
       if (selection?.type !== 'clips' || selection.ids.length !== 1) {
         return;
       }
@@ -969,7 +1013,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       [ids[from], ids[to]] = [ids[to]!, ids[from]!];
       session.edit((p) => orderClips(p, ids));
     },
-    [selection, film.tracks.visual, session],
+    [selection, film.tracks.visual, session, songs],
   );
 
   /** Scenes the scene commands act on: the selected ones, or the one under the playhead. */
@@ -1347,6 +1391,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'clips') {
         e.preventDefault();
         remove(selection.ids);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'song') {
+        e.preventDefault();
+        removeSong(selection.index);
       } else if (e.key === 'Escape' && (selection || settingsOpen)) {
         setSelection(null);
         setSettingsOpen(false);
@@ -1364,7 +1411,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, seekClip, session, selection, settingsOpen, remove, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select]);
+  }, [toggle, seekClip, session, selection, settingsOpen, remove, removeSong, move, onExportOpenChange, mode, plan.clips, fps, copyScenes, pasteScenes, duplicateScenes, splitHere, exitView, toggleFull, dismissUndoToast, film, select]);
 
   // The premiere: a film that was just made plays from the start, full window.
   useEffect(() => {
@@ -1791,6 +1838,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   }}
                   onReveal={(kind, id) => (kind === 'text' ? revealText(id) : revealOverlay(id))}
                   onAudio={(tab, id) => openAudio(tab, id)}
+                  onSong={selectSong}
+                  onRemoveSong={removeSong}
                   onSplit={splitHere}
                   onDuplicate={duplicateScenes}
                   canSplit={currentId !== null && currentId !== 'intro' && canSplit(film.tracks.visual.find((c) => c.id === currentId))}

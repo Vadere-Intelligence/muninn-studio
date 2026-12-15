@@ -31,18 +31,21 @@ import {
   insertionBefore,
   itemKey,
   moveBlock,
+  moveSong,
   packRows,
   parseKey,
   ripple,
   sceneWindow,
   snap,
   snapBlock,
+  songLayout,
   zoomAround,
   type Guide,
   type ItemKind,
 } from '@/lib/timeline';
 import type { AudioClip, AudioTrackKind, Clip, Film, Song } from '@/lib/types';
 import { setSongs } from '@/lib/edit';
+import { ContextMenu as C } from 'radix-ui';
 import { cn } from '@/lib/utils';
 
 export interface TimelineHandle {
@@ -96,6 +99,10 @@ export interface TimelineProps {
   onSeek: (t: number) => void;
   onReveal: (kind: 'text' | 'overlay', id: string) => void;
   onAudio: (tab: 'voice' | 'sounds' | 'mix', clipId: string | null) => void;
+  /** Selects the song at this place of the music track (and shows its mix). */
+  onSong: (index: number) => void;
+  /** Takes the song at this place out of the music track (with an undo). */
+  onRemoveSong: (index: number) => void;
   onSplit: () => void;
   onDuplicate: () => void;
   canSplit: boolean;
@@ -367,6 +374,8 @@ function Label({ icon, children, height, muted, onMute, color }: { icon: React.R
   );
 }
 
+const MENU_ITEM = 'flex cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised data-[disabled]:opacity-40';
+
 const songLabel = (s: Song): string => (s.title && s.title.trim() ? s.title : baseName(s.file).replace(/\.[^.]+$/, ''));
 
 const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref) {
@@ -537,15 +546,11 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const music = trackOf(film, 'music');
   const songs = music?.songs ?? [];
   const crossfade = music?.crossfade ?? 0;
-  const songSpans = useMemo(() => {
-    let at = 0;
-    return songs.map((s, i) => {
-      const start = at;
-      const end = at + s.duration;
-      at = end - crossfade;
-      return { s, i, start, end };
-    });
-  }, [songs, crossfade]);
+  // Each song is drawn up to the middle of its crossfade (as scenes are with their transition), with the fade marked on the seam.
+  const songSpans = useMemo(() => songLayout(songs, crossfade).map((l) => ({ ...l, s: songs[l.index]!, i: l.index })), [songs, crossfade]);
+  const selectedSong = selection?.type === 'song' ? selection.index : null;
+  const [songDrag, setSongDrag] = useState<{ index: number; dx: number } | null>(null);
+  const [songDrop, setSongDrop] = useState<{ before: string | null; t: number } | null>(null);
 
   const originalSpans = useMemo(
     () =>
@@ -893,37 +898,60 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
     [multi, startOf, guidesFor, pps, snapOn, film, commitItems, props],
   );
 
+  /** Moves a song to another place of the playlist; it stays selected. */
+  const moveSongTo = useCallback(
+    (from: number, to: number) => {
+      const next = moveSong(songs, from, to);
+      if (next !== songs) {
+        edit((p) => setSongs(p, next));
+        props.onSong(to);
+      }
+    },
+    [songs, edit, props],
+  );
+
+  // Songs play one after the other: dragging one reorders the playlist (the block follows the pointer, a line shows where it lands). A click selects it.
   const songDown = useCallback(
     (e: React.PointerEvent, index: number) => {
       const order = songSpans.map((s) => String(s.i));
+      const shown = songSpans.map((s) => ({ id: String(s.i), start: s.shownStart, end: s.shownEnd }));
+      const landing = (before: string | null): number => (before ? songSpans[Number(before)]!.shownStart : (songSpans[songSpans.length - 1]?.shownEnd ?? 0));
       drag(
         e,
-        (_dx, ev) => {
-          const t = timeAtEvent(ev.clientX);
-          const before = insertionBefore(songSpans.map((s) => ({ id: String(s.i), start: s.start, end: s.end })), [String(index)], t);
-          setDrop({ before, t: before ? songSpans[Number(before)]!.start : (songSpans[songSpans.length - 1]?.end ?? t), moving: [String(index)] });
+        (dx, ev) => {
+          const before = insertionBefore(shown, [String(index)], timeAtEvent(ev.clientX));
+          setSongDrag({ index, dx });
+          setSongDrop({ before, t: landing(before) });
         },
         (moved, _dx, ev) => {
-          setDrop(null);
+          setSongDrag(null);
+          setSongDrop(null);
           if (!moved) {
-            props.onAudio('mix', null);
+            props.onSong(index);
             return;
           }
-          const t = timeAtEvent(ev.clientX);
-          const before = insertionBefore(songSpans.map((s) => ({ id: String(s.i), start: s.start, end: s.end })), [String(index)], t);
+          const before = insertionBefore(shown, [String(index)], timeAtEvent(ev.clientX));
           const next = moveBlock(order, [String(index)], before);
           if (next.join() !== order.join()) {
-            edit((p) => setSongs(p, next.map((k) => songs[Number(k)]!)));
+            moveSongTo(index, next.indexOf(String(index)));
+          } else {
+            props.onSong(index);
           }
         },
-        () => setDrop(null),
+        () => {
+          setSongDrag(null);
+          setSongDrop(null);
+        },
       );
     },
-    [songSpans, songs, edit, timeAtEvent, props],
+    [songSpans, timeAtEvent, props, moveSongTo],
   );
 
   // ---- wave items ----
-  const musicWaves = useMemo<WaveItem[]>(() => songSpans.map(({ s, i, start, end }) => ({ key: `m${i}`, start, end, file: s.file, from: s.in ?? 0, span: s.duration, color: TRACK_COLOR.music! })), [songSpans]);
+  const musicWaves = useMemo<WaveItem[]>(
+    () => songSpans.map(({ s, i, start, shownStart, shownEnd }) => ({ key: `m${i}`, start: shownStart, end: shownEnd, file: s.file, from: (s.in ?? 0) + (shownStart - start), span: Math.max(0.01, shownEnd - shownStart), color: TRACK_COLOR.music! })),
+    [songSpans],
+  );
   const originalWaves = useMemo<WaveItem[]>(
     () => originalSpans.map(({ clip, start, end }) => ({ key: clip.id, start, end, file: clip.source, from: clip.in ?? 0, span: (end - start) * speedOf(clip), color: TRACK_COLOR.original!, muted: (clip.volume ?? 1) <= 0 })),
     [originalSpans],
@@ -1053,19 +1081,82 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
               <WaveCanvas items={musicWaves} pps={pps} scroller={scroller} height={38} viewWidth={width} />
               {songSpans
                 .filter((s) => s.end >= t0 && s.start <= t1)
-                .map(({ s, i, start, end }) => (
-                  <div
-                    key={`${i}|${s.file}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={t('timeline.song', { title: shownTitle(titles, s.libraryId, songLabel(s)) })}
-                    onPointerDown={(e) => songDown(e, i)}
-                    className={cn('absolute inset-y-[2px] z-[1] cursor-grab touch-none overflow-hidden rounded-md border border-border px-1.5 text-[10.5px] leading-4 transition-colors hover:border-muted-foreground active:cursor-grabbing', music?.muted && 'opacity-50')}
-                    style={{ left: start * pps, width: Math.max(8, (end - start) * pps), background: 'color-mix(in srgb, var(--accent) 10%, transparent)' }}
+                .map(({ s, i, shownStart, shownEnd }) => {
+                  const title = shownTitle(titles, s.libraryId, songLabel(s));
+                  const selected = selectedSong === i;
+                  const dragged = songDrag?.index === i;
+                  return (
+                    <C.Root
+                      key={`${i}|${s.file}`}
+                      onOpenChange={(open) => {
+                        if (open && !selected) {
+                          props.onSong(i);
+                        }
+                      }}
+                    >
+                      <C.Trigger asChild>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={selected}
+                          aria-label={t('timeline.song', { title })}
+                          data-song={i}
+                          onPointerDown={(e) => songDown(e, i)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              props.onSong(i);
+                            }
+                          }}
+                          className={cn(
+                            'absolute inset-y-[2px] cursor-grab touch-none select-none overflow-hidden rounded-md border px-1.5 text-[10.5px] leading-4 transition-[border-color,box-shadow,opacity] active:cursor-grabbing',
+                            selected ? 'z-[3] border-accent shadow-[0_0_0_1.5px_var(--accent)]' : 'z-[1] border-border hover:border-muted-foreground',
+                            dragged && 'z-[6] opacity-80 shadow-lg',
+                            music?.muted && 'opacity-50',
+                          )}
+                          style={{
+                            left: shownStart * pps,
+                            width: Math.max(8, (shownEnd - shownStart) * pps),
+                            transform: dragged ? `translateX(${songDrag.dx}px)` : undefined,
+                            background: `color-mix(in srgb, var(--accent) ${selected ? 24 : 10}%, transparent)`,
+                          }}
+                        >
+                          <span className="pointer-events-none relative truncate">{title}</span>
+                        </div>
+                      </C.Trigger>
+                      <C.Portal>
+                        <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
+                          <C.Item disabled={i === 0} onSelect={() => moveSongTo(i, i - 1)} className={MENU_ITEM}>
+                            {t('timeline.songMenu.before')}
+                          </C.Item>
+                          <C.Item disabled={i === songs.length - 1} onSelect={() => moveSongTo(i, i + 1)} className={MENU_ITEM}>
+                            {t('timeline.songMenu.after')}
+                          </C.Item>
+                          <C.Item onSelect={() => props.onRemoveSong(i)} className={cn(MENU_ITEM, 'text-destructive')}>
+                            {t('timeline.songMenu.remove')}
+                          </C.Item>
+                        </C.Content>
+                      </C.Portal>
+                    </C.Root>
+                  );
+                })}
+              {/* the crossfades: where one song fades into the next */}
+              {songSpans
+                .filter((s) => s.fadeOut > 0.05 && s.end >= t0 && s.end - s.fadeOut <= t1)
+                .map(({ i, end, fadeOut }) => (
+                  <svg
+                    key={`fade${i}`}
+                    aria-hidden="true"
+                    data-crossfade={i}
+                    className="pointer-events-none absolute inset-y-[2px] z-[4] overflow-visible text-accent"
+                    style={{ left: (end - fadeOut) * pps, width: Math.max(2, fadeOut * pps), height: 34 }}
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
                   >
-                    <span className="pointer-events-none relative truncate">{shownTitle(titles, s.libraryId, songLabel(s))}</span>
-                  </div>
+                    <path d="M0 4 L100 96 M0 96 L100 4" stroke="currentColor" strokeOpacity="0.7" strokeWidth="1.5" vectorEffect="non-scaling-stroke" fill="none" />
+                  </svg>
                 ))}
+              {songDrop ? <div className="pointer-events-none absolute inset-y-[-3px] z-[8] w-[3px] -translate-x-1/2 rounded-full bg-accent shadow-[0_0_10px_var(--accent)]" style={{ left: songDrop.t * pps }} /> : null}
             </div>
           </div>
 
