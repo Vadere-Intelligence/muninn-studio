@@ -84,5 +84,6 @@
   "disc.theme.verano.description": "A beach sunset in warm tones.",
   "disc.theme.verano.name": "Summer",
   "disc.theme.viaje.description": "A collage of your photos with a passport feel.",
-  "disc.theme.viaje.name": "Travel"
+  "disc.theme.viaje.name": "Travel",
+  "disc.verify.cannotOpen": "The disc is made, but this computer does not let Muninn open the image to check its menus (on Linux it needs udisks2). Try it in a player before making copies."
 }
