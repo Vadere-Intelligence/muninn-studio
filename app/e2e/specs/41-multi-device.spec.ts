@@ -58,6 +58,11 @@ async function selectAll(m: Muninn): Promise<void> {
 }
 
 test.describe('several phones', () => {
+  // the library looks at every photo before it answers: without the photo models that work stays waiting for them
+  test.beforeEach(async () => {
+    test.skip(!(await j.m().hasPhotoModels()), 'the photo models are not installed here: the library never finishes looking at the photos');
+  });
+
   test('the library reads the camera of every photo and the first selection of three phones shows the notice', async ({}, info) => {
     const m = j.m();
     await m.passCheck();
