@@ -352,6 +352,25 @@ await part('bulk', async () => {
   await saved();
 });
 
+// ---- the whole film at once ----
+await part('film', async () => {
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).first().click();
+  await page.getByTestId('fold-look').getByRole('button').first().click();
+  await page.waitForTimeout(1000);
+  for (const [name, id] of [['filmAuto', 'look-auto'], ['filmMatch', 'look-match']]) {
+    await phase(name, async () => {
+      await mark();
+      const look = await watched(() => page.getByTestId(id).click());
+      if (name === 'filmAuto') {
+        await shot('auto');
+      }
+      return { ...look, doneMs: (await applied()) + 700 };
+    });
+    await saved();
+  }
+});
+
 // ---- the big photo editor ----
 const openBig = async (n = 2) => {
   await page.keyboard.press('Escape');

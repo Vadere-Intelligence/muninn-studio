@@ -9,7 +9,7 @@ import { sceneClips } from '@/lib/pair';
 import { applyLookChange, patchLook, setClipLooks, setFilmLook } from '@/lib/look';
 import type { RestoreMode } from 'muninn-renderer';
 import { friendlyError } from '@/lib/errors';
-import { cancellable, changeProject } from '@/lib/projectWork';
+import { cancellable, changeProject, progressOf } from '@/lib/projectWork';
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { ProjectReply } from '@/lib/types';
 import type { Session } from '@/lib/session';
@@ -149,7 +149,7 @@ function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps)
   };
   const auto = async (): Promise<void> => {
     try {
-      await changeProject(session, { title: t('inspector.lookSection.looking') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }))).project);
+      await changeProject(session, { title: t('inspector.lookSection.looking') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.autoAll', { project: base, clipIds: ids ? targetIds : null }, progressOf(notice)))).project);
       toast.success(ids ? t('inspector.lookSection.autoDoneClips') : t('inspector.lookSection.autoDoneAll'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
       if (!isCancelled(e)) {
@@ -159,7 +159,7 @@ function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps)
   };
   const matchTones = async (): Promise<void> => {
     try {
-      await changeProject(session, { title: t('inspector.lookSection.matching') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }))).project);
+      await changeProject(session, { title: t('inspector.lookSection.matching') }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('look.match', { project: base, clipIds: ids ? targetIds : null, mode: ids ? 'group' : 'neighbours' }, progressOf(notice)))).project);
       toast.success(t('inspector.lookSection.matchDone'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
       if (!isCancelled(e)) {

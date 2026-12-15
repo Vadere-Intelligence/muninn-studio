@@ -1,7 +1,12 @@
 import type { CallHandle } from './rpc';
 import type { Session } from './session';
-import type { Project } from './types';
+import type { Progress, Project } from './types';
 import { runWorking, type WorkingHandle, type WorkingInfo } from './working';
+
+/** Shows in the notice what the server says it has done. */
+export function progressOf(notice: WorkingHandle): (p: Progress) => void {
+  return (p) => notice.update({ done: p.done, total: p.total });
+}
 
 /** Waits for a call of the server; meanwhile the notice offers to cancel it. */
 export async function cancellable<T>(notice: WorkingHandle, call: CallHandle<T>): Promise<T> {
