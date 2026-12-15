@@ -1,5 +1,5 @@
 // How long Muninn takes from its launch until the first screen has the engine's answer. Starts each build several times, in turns.
-// Usage: node app/scripts/perf-start.mjs --apps <app folder>[,<another build>] [--times 5] [--out file.json]
+// Usage: node app/scripts/perf-start.mjs --apps <app folder>[,<another build>] [--times 5] [--out folder] [--tag name]
 import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,5 +33,5 @@ const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length 
 const result = Object.entries(runs).map(([dir, list]) => ({ app: dir, readyMs: median(list.map((r) => r.readyMs)), windowMs: median(list.map((r) => r.windowMs)), firstPaintMs: median(list.map((r) => r.firstPaintMs)), runs: list }));
 console.log(JSON.stringify(result, null, 1));
 if (opt('out', null)) {
-  writeFileSync(opt('out'), JSON.stringify(result, null, 2));
+  writeFileSync(path.join(opt('out'), `${opt('tag', 'run')}-start.json`), JSON.stringify(result, null, 2));
 }

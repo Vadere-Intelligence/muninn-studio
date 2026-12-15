@@ -122,6 +122,8 @@ export function PhotoGrid({ items, selected, onClickItem, onClear, onSelectAll, 
       tabIndex={0}
       onKeyDown={onKeyDown}
       onScroll={(e) => onScrolled(e.currentTarget.scrollTop)}
+      // the scroll bar keeps its place: the cells are the same size with a screen of photos, with thousands and while they load
+      style={{ scrollbarGutter: 'stable' }}
       className="relative h-full min-h-0 overflow-y-auto rounded-xl pr-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       data-testid="library-grid"
     >

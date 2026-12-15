@@ -88,15 +88,6 @@ export class RpcClient {
     }
   }
 
-  /** Starts the engine before anybody asks it for something: it takes about as long to start as the window to load, so the two go at once. */
-  warmUp(): void {
-    try {
-      this.ensureStarted();
-    } catch {
-      // not there: the first call says why
-    }
-  }
-
   private ensureStarted(): ChildProcessWithoutNullStreams {
     if (this.child) {
       return this.child;

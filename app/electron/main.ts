@@ -1100,7 +1100,6 @@ void app.whenReady().then(() => {
   currentLanguage();
   setApplicationMenu();
   createWindow();
-  rpc.warmUp();
 });
 
 

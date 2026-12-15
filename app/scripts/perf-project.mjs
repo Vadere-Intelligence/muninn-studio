@@ -305,6 +305,12 @@ if (wants('library') && existsSync(libraryFolder)) {
   await filter('library:filterKindBack', () => kind('Todo'));
   await filter('library:filterSlow', () => kind('Vídeos'), 1500);
   await filter('library:filterSlowBack', () => kind('Todo'), 1500);
+  await filter('library:filterSlowPicture', async () => {
+    await kind('Vídeos');
+    await page.waitForTimeout(900);
+    await shot('library-waiting');
+  }, 2500);
+  await filter('library:filterSlowPictureBack', () => kind('Todo'));
   await filter('library:search', () => page.getByLabel('Buscar en la biblioteca').pressSequentially('2021', { delay: 60 }));
   await page.getByLabel('Buscar en la biblioteca').fill('');
   await page.waitForTimeout(1200);
@@ -321,7 +327,7 @@ if (wants('library') && existsSync(libraryFolder)) {
   }
   // a film out of a selection
   await page.waitForTimeout(500);
-  await act('library:newFilm', () => page.getByTestId('library-detail').getByRole('button', { name: /Nueva película/ }).click(), button('Crear película'));
+  await act('library:newFilm', () => page.getByTestId('library-detail').getByRole('button', { name: /Nueva película/ }).click(), page.getByTestId('start-blank'));
   await page.waitForTimeout(1000);
 }
 
@@ -364,11 +370,17 @@ if (project) {
       await page.keyboard.type(name);
       await page.keyboard.press('Enter');
     };
-    await rename('Viaje lento');
-    await saved();
-    await page.waitForTimeout(500);
     await slow('project.save', 2500);
-    await act('fake:closeSlowSave', () => button('Volver al inicio').click(), button('Crear película'));
+    await act('fake:closeSlowSave', async () => {
+      await rename('Viaje lento');
+      // at once, before the film has been saved by itself
+      await page.evaluate(() => {
+        window.__input = performance.now();
+        document.querySelector('button[aria-label="Volver al inicio"]').click();
+      });
+      await page.waitForTimeout(1000);
+      await shot('close-slow');
+    }, button('Crear película'));
     await slow('project.save', 0);
     await page.waitForTimeout(1500);
     await act('reopen', openProject, page.getByLabel('Vista previa de la película'));
