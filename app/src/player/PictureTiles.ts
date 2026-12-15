@@ -1,0 +1,229 @@
+import { blockPart, containsBlock, missingTiles, tilesFor, visiblePart, MARGIN, type Box, type PhotoInfo, type TileBlock } from '@/lib/photoView';
+import { PhotoTiles } from '@/lib/photoTiles';
+import { fileUrl } from '@/lib/rpc';
+import type { ZoomState } from '@/components/photo/useZoomPan';
+import { placePart } from './placePart';
+
+// The photo of the dialogs where something is marked on it («Borrar objetos», red eyes, the healing brush), zoomed in: a plain picture of the whole photo
+// with, over it, the tiles of the part on screen. The canvas moves and scales with the picture, so moving and painting cost nothing; another one is
+// painted when the gesture rests or leaves the part, and takes its place once it is complete.
+
+const REST_MS = 90;
+const TILES_PER_FRAME = 2;
+
+/** A part of the photo that the server made again (an object removed, a retouch), at full size. */
+export interface PhotoPatch {
+  path: string;
+  region: Box;
+}
+
+export class PictureTiles {
+  private info: PhotoInfo | null = null;
+  private tiles: PhotoTiles | null = null;
+  private patches: { region: Box; image: Promise<ImageBitmap> }[] = [];
+  private zoom: ZoomState | null = null;
+  private shown: { block: TileBlock; canvas: HTMLCanvasElement } | null = null;
+  private making: { block: TileBlock; stop: () => void } | null = null;
+  private rest = 0;
+  private raf = 0;
+  private readonly queue: (() => void)[] = [];
+
+  constructor(
+    private readonly canvases: [HTMLCanvasElement, HTMLCanvasElement],
+    private readonly onWaiting: (waiting: boolean) => void,
+    private readonly nudge?: (dx: number, dy: number) => void,
+  ) {}
+
+  /** Another photo, or the same one with other parts made again. `whole` is the width of the picture underneath. */
+  setPhoto(path: string | null, patches: readonly PhotoPatch[]): void {
+    this.clear();
+    this.tiles = path ? new PhotoTiles(path) : null;
+    this.info = null;
+    const { tiles } = this;
+    this.patches = patches.map((p) => {
+      const image = fetch(fileUrl(p.path)).then(async (r) => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+      image.catch(() => undefined);
+      return { region: p.region, image };
+    });
+    tiles?.info().then(
+      (info) => {
+        if (this.tiles === tiles) {
+          this.info = info;
+          this.update();
+        }
+      },
+      () => undefined,
+    );
+  }
+
+  setZoom(zoom: ZoomState): void {
+    this.zoom = zoom;
+    window.clearTimeout(this.rest);
+    this.rest = window.setTimeout(() => this.update(), REST_MS);
+  }
+
+  dispose(): void {
+    window.clearTimeout(this.rest);
+    cancelAnimationFrame(this.raf);
+    this.queue.length = 0;
+    this.clear();
+    this.tiles = null;
+  }
+
+  private clear(): void {
+    this.stop();
+    this.shown = null;
+    for (const c of this.canvases) {
+      c.style.visibility = 'hidden';
+      // gives its memory back
+      c.width = c.height = 1;
+    }
+    this.patches.forEach((p) => void p.image.then((i) => i.close()).catch(() => undefined));
+    this.patches = [];
+    this.onWaiting(false);
+  }
+
+  private stop(): void {
+    const { making } = this;
+    this.making = null;
+    making?.stop();
+  }
+
+  private update(): void {
+    const { info, zoom } = this;
+    const dpr = window.devicePixelRatio || 1;
+    const part = zoom ? visiblePart({ ...zoom, dpr }) : null;
+    if (!info || !zoom || !part) {
+      return;
+    }
+    const density = info.width / (zoom.fitted.w * zoom.view.scale * dpr);
+    const x = Math.max(0, part.x - part.w * MARGIN);
+    const y = Math.max(0, part.y - part.h * MARGIN);
+    const wide = { x, y, w: Math.min(1, part.x + part.w * (1 + MARGIN)) - x, h: Math.min(1, part.y + part.h * (1 + MARGIN)) - y };
+    const first = tilesFor(part, density, info);
+    const all = tilesFor(wide, density, info);
+    if (zoom.view.scale > 1) {
+      this.bring(first.level === all.level ? [first, all] : [all]);
+    } else {
+      // the whole photo is on screen: the picture underneath is enough, and what was brought stays over it
+      this.stop();
+      this.onWaiting(false);
+    }
+    this.align(zoom, dpr);
+  }
+
+  private align({ view, viewport, fitted }: ZoomState, dpr: number): void {
+    // only when one pixel of the photo takes a whole number of pixels of the screen is there something to line up
+    const per = this.info ? (fitted.w * view.scale * dpr) / this.info.width : 0;
+    if (!this.nudge || per < 0.5 || Math.abs(per - Math.round(per)) > 1e-4) {
+      return;
+    }
+    const off = (v: number, f: number, at: number): number => {
+      const px = (v / 2 + at - (f * view.scale) / 2) * dpr;
+      return (Math.round(px) - px) / dpr;
+    };
+    const dx = off(viewport.w, fitted.w, view.x);
+    const dy = off(viewport.h, fitted.h, view.y);
+    if (Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3) {
+      this.nudge(dx, dy);
+      window.clearTimeout(this.rest);
+    }
+  }
+
+  private bring(steps: TileBlock[]): void {
+    const { info, tiles, shown } = this;
+    const step = steps[0];
+    if (!info || !tiles || !step) {
+      this.onWaiting(false);
+      return;
+    }
+    if (shown && containsBlock(shown.block, step)) {
+      if (steps.length === 1) {
+        this.stop();
+      }
+      this.bring(steps.slice(1));
+      return;
+    }
+    const last = steps[steps.length - 1] as TileBlock;
+    if (this.making && (containsBlock(this.making.block, last) || (steps.length > 1 && containsBlock(this.making.block, step) && containsBlock(last, this.making.block)))) {
+      return;
+    }
+    this.stop();
+    const part = blockPart(step, info);
+    const canvas = shown?.canvas === this.canvases[0] ? this.canvases[1] : this.canvases[0];
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) {
+      return;
+    }
+    canvas.style.visibility = 'hidden';
+    canvas.width = part.width;
+    canvas.height = part.height;
+    const had = shown && shown.block.level === step.level ? shown : null;
+    if (had) {
+      const from = blockPart(had.block, info);
+      ctx.drawImage(had.canvas, from.x - part.x, from.y - part.y);
+    }
+    const wanted = missingTiles(step, had?.block ?? null);
+    let left = wanted.length;
+    let stopped = false;
+    const finish = async (): Promise<void> => {
+      const k = 2 ** step.level;
+      for (const patch of this.patches) {
+        const image = await patch.image.catch(() => null);
+        if (stopped) {
+          return;
+        }
+        if (image) {
+          ctx.drawImage(image, (patch.region.x * info.width) / k - part.x, (patch.region.y * info.height) / k - part.y, (patch.region.w * info.width) / k, (patch.region.h * info.height) / k);
+        }
+      }
+      placePart(canvas, part.region);
+      canvas.style.visibility = '';
+      if (shown) {
+        shown.canvas.style.visibility = 'hidden';
+      }
+      this.shown = { block: step, canvas };
+      this.making = null;
+      this.bring(steps.slice(1));
+    };
+    const load = tiles.load(step.level, wanted, false, (image, c, r) =>
+      this.enqueue(() => {
+        if (!stopped) {
+          ctx.drawImage(image, c * info.tile - part.x, r * info.tile - part.y);
+          if (--left === 0) {
+            void finish();
+          }
+        }
+        image.close();
+      }),
+    );
+    this.making = {
+      block: step,
+      stop: () => {
+        stopped = true;
+        load.stop();
+      },
+    };
+    if (steps.length > 1 || !had) {
+      this.onWaiting(true);
+    }
+    load.done.catch(() => {
+      if (!stopped) {
+        // the reduced photo stays on screen
+        this.stop();
+        this.onWaiting(false);
+      }
+    });
+  }
+
+  private enqueue(work: () => void): void {
+    this.queue.push(work);
+    if (!this.raf) {
+      const turn = (): void => {
+        this.queue.splice(0, TILES_PER_FRAME).forEach((w) => w());
+        this.raf = this.queue.length > 0 ? requestAnimationFrame(turn) : 0;
+      };
+      this.raf = requestAnimationFrame(turn);
+    }
+  }
+}

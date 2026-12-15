@@ -10,6 +10,7 @@ export const RPC_METHODS = [
   'project.retime',
   'preview.prepare',
   'preview.detail',
+  'photo.tiles',
   'preview.audio',
   'media.list',
   'media.thumbnail',

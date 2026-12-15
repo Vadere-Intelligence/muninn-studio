@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { ensureFontsFor, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
+import { ensureFontsFor, type PhotoView, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -28,6 +28,7 @@ import { CameraLayer } from '@/components/CameraLayer';
 import { PhotoEditorBar } from '@/components/photo/PhotoEditorBar';
 import { SplitHandle } from '@/components/photo/SplitHandle';
 import { useZoomPan } from '@/components/photo/useZoomPan';
+import { SharpeningNote } from '@/components/photo/SharpeningNote';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -65,6 +66,8 @@ import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect
 import { cn } from '@/lib/utils';
 import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
+import { drawnByParts, naturalWidthOf, PhotoZoom } from '@/player/PhotoZoom';
+import { placePart } from '@/player/placePart';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
@@ -342,6 +345,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const lastGlow = useRef(0);
   // The last good frame stays over the preview while a new one is built after an edit (no black flash; see previewFreeze.ts).
   const freezeRef = useRef<HTMLCanvasElement>(null);
+  // Zoomed into a photo, the canvas holds only the part on screen; the whole frame, as it was last drawn, stays behind it.
+  const behindRef = useRef<HTMLCanvasElement>(null);
+  const [sharpening, setSharpening] = useState(false);
+  const nudge = useRef<(dx: number, dy: number) => void>(() => undefined);
+  const drawnPart = useRef<PhotoView | null>(null);
+  const photoParts = useRef<PhotoZoom | null>(null);
+  photoParts.current ??= new PhotoZoom(setSharpening, (dx, dy) => nudge.current(dx, dy));
   const freeze = useRef(new PreviewFreeze());
   const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
@@ -468,6 +478,20 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             setHasPlayed(true);
           }
         },
+        onWhole: () => {
+          const behind = behindRef.current;
+          if (behind && photoEditing.current) {
+            if (behind.width !== canvas.width || behind.height !== canvas.height) {
+              behind.width = canvas.width;
+              behind.height = canvas.height;
+            }
+            behind.getContext('2d')?.drawImage(canvas, 0, 0);
+          }
+        },
+        onPart: (part) => {
+          drawnPart.current = part;
+          placePart(canvas, part);
+        },
         onFrame: (frame) => {
           const glow = glowRef.current;
           const now = performance.now();
@@ -485,6 +509,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               still.width = canvas.width;
               still.height = canvas.height;
             }
+            placePart(still, drawnPart.current);
             still.getContext('2d')?.drawImage(canvas, 0, 0);
             freeze.current.markCaptured(now);
           }
@@ -500,6 +525,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     lastPlayer.current = player;
     player.setMuted(mutedRef.current);
     player.setDevelopView(developView.current);
+    photoParts.current?.attach(player, surfaceRef.current?.gl ?? null);
     if (!freeze.current.planReady(shownPlan.clips.length)) {
       setFrozen(false);
     }
@@ -532,6 +558,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       player.dispose();
       playerRef.current = null;
+      photoParts.current?.attach(null, surfaceRef.current?.gl ?? null);
       if (hooks && window.__muninn === hooks) {
         delete window.__muninn;
       }
@@ -1437,26 +1464,63 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       closePhotoEditor();
     }
   }, [photoEdit, photoClip, closePhotoEditor]);
-  // the frame width at which the photo shows one pixel per pixel (the photo being shown whole inside the frame)
-  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
+  // «100 %»: the frame width at which the photo shows one of its pixels on one pixel of the screen, with its crop and its place in the frame
+  const planned = photoEdit ? shownPlan.clips.find((c) => c.id === photoEdit) : undefined;
+  const byParts = drawnByParts(planned);
+  const photoFrame = Math.floor(shownPlan.totalFrames / 2);
+  const held = photoEdit !== null && cameraHold === photoEdit;
+  const alone = shownPlan !== plan;
+  const detailNatural = useMemo(() => {
+    if (!photoClip || !planned || !(photoClip.sourceWidth > 0) || !(photoClip.sourceHeight > 0)) {
+      return 0;
+    }
+    const photo = { width: photoClip.sourceWidth, height: photoClip.sourceHeight };
+    // the film's plan is on another moment of its camera: there the photo counts as shown whole
+    return byParts ? naturalWidthOf({ plan: shownPlan, frame: photoFrame, hold: held || !alone }, planned, photo) : plan.width / Math.min(plan.width / photo.width, plan.height / photo.height);
+  }, [photoClip, planned, byParts, shownPlan, photoFrame, held, alone, plan]);
   const photoZoom = useZoomPan({
     aspect: plan.width / Math.max(1, plan.height),
-    // «100 %»: one pixel of the photo on one pixel of the screen
     naturalWidth: detailNatural > 0 ? detailNatural : plan.width,
-    // the detail is at most 5K wide (the whole frame of the film): a portrait or a very big photo cannot show all its pixels (R2-7)
-    sharpWidth: DETAIL_MAX_WIDTH,
+    // what is made whole (a 3D photo, two photos side by side) is at most 5K wide: it cannot show all its pixels (R2-7)
+    sharpWidth: byParts ? undefined : DETAIL_MAX_WIDTH,
     enabled: !!photoEdit,
     plainDrag: true,
     resetKey: photoEdit,
   });
-  // The photo at the size it is looked at: the screen when fitted, more when zoomed in, up to the photo's own pixels. Asked again when the zoom
-  // settles, when the photo changes (an edit, another photo) and dropped when the editor closes.
-  const wantedDetail = photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, photoZoom.view.scale, detailNatural) : 0;
+  nudge.current = photoZoom.nudge;
+  // The whole photo at the size of the screen; zoomed in, only the part on screen is drawn again, with the pixels of the full photo (`PhotoZoom`).
+  // What cannot be drawn by parts is asked for bigger when the zoom settles.
   const [detailTarget, setDetailTarget] = useState(0);
+  const { store: zoomStore } = photoZoom;
   useEffect(() => {
-    const timer = window.setTimeout(() => setDetailTarget(wantedDetail), 250);
-    return () => window.clearTimeout(timer);
-  }, [wantedDetail]);
+    const ask = (): void => setDetailTarget(photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, byParts ? 1 : zoomStore.get().view.scale, detailNatural) : 0);
+    let timer = window.setTimeout(ask, 250);
+    const stop = byParts
+      ? undefined
+      : zoomStore.subscribe(() => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(ask, 250);
+        });
+    return () => {
+      window.clearTimeout(timer);
+      stop?.();
+    };
+  }, [photoEdit, fit.width, byParts, detailNatural, zoomStore]);
+  useEffect(() => {
+    const parts = photoParts.current;
+    parts?.setZoom(zoomStore.get());
+    return zoomStore.subscribe(() => parts?.setZoom(zoomStore.get()));
+  }, [zoomStore]);
+  useEffect(() => {
+    photoParts.current?.setScene(photoEdit && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
+  }, [photoEdit, alone, shownPlan, photoFrame, held, detail]);
+  useEffect(() => {
+    const parts = photoParts.current;
+    return () => {
+      parts?.dispose();
+      photoParts.current = null;
+    };
+  }, []);
   // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
   const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
   useEffect(() => {
@@ -1466,9 +1530,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     let alive = true;
     const asked = { clipId: photoEdit, width: detailTarget, version, film: plan };
-    const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
+    const call = rpc<{ plan: RenderPlan; photos?: Record<string, { path: string }> }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
     call.promise
-      .then((r) => alive && setDetail({ ...asked, plan: r.plan }))
+      .then((r) => alive && setDetail({ ...asked, plan: r.plan, files: r.photos }))
       .catch(() => {
         // the film's preview stays on screen: softer, but the editor works
       });
@@ -1782,7 +1846,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const live = useMemo(
     () => ({
-      set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
+      set: (o: Parameters<Player['setLookOverrides']>[0]) => {
+        playerRef.current?.setLookOverrides(o);
+        const id = photoEditing.current;
+        photoParts.current?.setLook(id && o?.clips && id in o.clips ? o.clips[id] : undefined);
+      },
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
       // The mask overlay, the divider and the step compared come from different panels: each one sends only its own keys (null takes one off),
       // and the preview gets them all together (R1-6).
@@ -1984,10 +2052,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <main className={cn('relative flex min-h-0 flex-1 flex-col items-center', photoEdit ? 'px-4 pb-4' : 'px-8')}>
             <div
               ref={viewport}
-              className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && (photoZoom.grabbing ? 'cursor-grabbing' : photoZoom.view.scale > 1 || photoZoom.spaceHeld ? 'cursor-grab' : ''))}
+              className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && 'data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab data-[pan=zoomed]:cursor-grab')}
             >
-              <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
+              <div className="group relative" ref={photoZoom.contentRef} style={{ width: fit.width, height: fit.height, transformOrigin: 'center' }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
+                {/* React sets no place on the canvases: a part of a photo is put where it goes in the same task that draws it (`placePart`) */}
+                <canvas ref={behindRef} aria-hidden="true" data-testid="photo-behind" className={cn('pointer-events-none absolute inset-0 size-full bg-black', !photoEdit && 'hidden')} />
                 <canvas
                   key={glEpoch}
                   ref={canvasRef}
@@ -2002,7 +2072,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       toggleFull();
                     }
                   }}
-                  aria-label={t('editor.preview.label')} className={cn('size-full bg-black', !photoEdit && 'cursor-pointer', view === 'normal' && !photoEdit ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                  aria-label={t('editor.preview.label')} className={cn('absolute inset-0 size-full bg-black', !photoEdit && 'cursor-pointer', view === 'normal' && !photoEdit ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
                 <canvas
                   ref={freezeRef}
                   aria-hidden="true"
@@ -2132,6 +2202,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 ) : null}
               </div>
               {photoEdit ? <ZoomBar zoom={photoZoom} className="absolute bottom-3 right-3" /> : null}
+              {photoEdit ? <SharpeningNote active={sharpening && session.photosProcessing === 0} className="absolute bottom-3 left-3" /> : null}
               {view !== 'normal' ? (
                 <AtTime clock={playhead}>
                   {(time) => (

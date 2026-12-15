@@ -1,22 +1,34 @@
 import * as React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTyping } from '@/lib/keys';
-import { clampView, FIT_VIEW, fittedSize, maxScaleFor, oneToOneScale, panBy, sharpestScale, wheelFactor, zoomAt, type Size, type ZoomView } from '@/lib/zoomPan';
+import { clampView, FIT_VIEW, fittedSize, maxScaleFor, oneToOneScale, panBy, sharpestScale, viewTransform, wheelFactor, zoomAt, type Size, type ZoomView } from '@/lib/zoomPan';
 
-export interface ZoomPan {
-  /** Put on the viewport (the box the picture moves inside). */
-  viewportRef: React.RefObject<HTMLDivElement | null>;
+/** Where the picture is now. It changes with every step of the wheel and of a drag, so it lives outside React: only who draws it listens. */
+export interface ZoomState {
   view: ZoomView;
+  viewport: Size;
   /** The picture's size at «Ajustar», in CSS pixels. */
   fitted: Size;
-  /** `translate(...) scale(...)` for the picture's box, centred in the viewport. */
-  transform: string;
-  /** A drag is moving the picture, or Space is held over it: the cursor shows a hand. */
-  grabbing: boolean;
-  spaceHeld: boolean;
+}
+
+export interface ZoomStore {
+  get(): ZoomState;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface ZoomPan {
+  /** Put on the viewport (the box the picture moves inside). Its `data-pan` says what the pointer does there: `grabbing`, `space` (held), `zoomed` or nothing. */
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+  /** Put on the picture's box, centred in the viewport: it is moved and scaled without drawing the component again. `--zoom` in it is the scale. */
+  contentRef: React.RefObject<HTMLDivElement | null>;
+  /** The picture's size at «Ajustar», in CSS pixels. */
+  fitted: Size;
+  store: ZoomStore;
   fit: () => void;
   oneToOne: () => void;
   zoomBy: (factor: number) => void;
+  /** Moves the picture by less than a pixel (to put its pixels on those of the screen). */
+  nudge: (dx: number, dy: number) => void;
   /** The scale «100 %» stands for (one pixel of the picture on one pixel of the screen). */
   oneToOneAt: number;
   /** The scale the «100 %» button goes to: `oneToOneAt`, or less when the picture drawn cannot show every pixel (`sharpWidth`). */
@@ -37,6 +49,79 @@ interface Options {
   resetKey?: unknown;
 }
 
+/** The state of one viewport and the two boxes that show it. */
+class LiveZoom implements ZoomStore {
+  spaceHeld = false;
+  private grabbing = false;
+  private enabled = true;
+  private viewportEl: HTMLElement | null = null;
+  private contentEl: HTMLElement | null = null;
+  private state: ZoomState = { view: FIT_VIEW, viewport: { w: 0, h: 0 }, fitted: { w: 0, h: 0 } };
+  private readonly listeners = new Set<() => void>();
+
+  readonly get = (): ZoomState => this.state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  readonly setView = (next: ZoomView | ((v: ZoomView) => ZoomView)): void => {
+    const view = typeof next === 'function' ? next(this.state.view) : next;
+    const old = this.state.view;
+    if (view.scale !== old.scale || view.x !== old.x || view.y !== old.y) {
+      this.state = { ...this.state, view };
+      this.show();
+      this.listeners.forEach((l) => l());
+    }
+  };
+
+  readonly setGrabbing = (on: boolean): void => {
+    this.grabbing = on;
+    this.show();
+  };
+
+  readonly setSpaceHeld = (on: boolean): void => {
+    this.spaceHeld = on;
+    this.show();
+  };
+
+  place(viewportEl: HTMLElement | null, contentEl: HTMLElement | null, enabled: boolean, viewport: Size, fitted: Size): void {
+    if (this.contentEl && this.contentEl !== contentEl) {
+      this.contentEl.style.transform = '';
+    }
+    this.viewportEl = viewportEl;
+    this.contentEl = contentEl;
+    this.enabled = enabled;
+    const s = this.state;
+    const changed = s.viewport.w !== viewport.w || s.viewport.h !== viewport.h || s.fitted.w !== fitted.w || s.fitted.h !== fitted.h;
+    if (changed) {
+      this.state = { ...s, viewport, fitted };
+    }
+    this.show();
+    if (changed) {
+      this.listeners.forEach((l) => l());
+    }
+  }
+
+  private show(): void {
+    const { view } = this.state;
+    if (this.contentEl) {
+      const transform = this.enabled ? viewTransform(view) : '';
+      if (this.contentEl.style.transform !== transform) {
+        this.contentEl.style.transform = transform;
+      }
+      this.contentEl.style.setProperty('--zoom', String(this.enabled ? view.scale : 1));
+    }
+    if (this.viewportEl) {
+      const pan = !this.enabled ? '' : this.grabbing ? 'grabbing' : this.spaceHeld ? 'space' : view.scale > 1 ? 'zoomed' : '';
+      if (this.viewportEl.dataset.pan !== pan) {
+        this.viewportEl.dataset.pan = pan;
+      }
+    }
+  }
+}
+
 /** A plain drag starting here moves the picture: the viewport, the picture (canvas or img) or anything marked `data-pan-surface`. */
 function isPanSurface(target: EventTarget | null, viewport: HTMLElement): boolean {
   if (!(target instanceof Element)) {
@@ -52,16 +137,18 @@ function isPanSurface(target: EventTarget | null, viewport: HTMLElement): boolea
 export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, plainDrag = false, resetKey }: Options): ZoomPan {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
-  const [view, setView] = useState<ZoomView>(FIT_VIEW);
-  const [grabbing, setGrabbing] = useState(false);
-  const [spaceHeld, setSpaceHeld] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [live] = useState(() => new LiveZoom());
   const fitted = fittedSize(viewport, aspect);
   const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const maxScale = maxScaleFor(naturalWidth, fitted.w, dpr);
   const oneToOneAt = oneToOneScale(naturalWidth, fitted.w, dpr);
   const sharpestAt = sharpestScale(naturalWidth, sharpWidth, fitted.w, dpr);
-  const latest = useRef({ view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld });
-  latest.current = { view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld };
+  const latest = useRef({ viewport, fitted, maxScale, enabled, plainDrag });
+  latest.current = { viewport, fitted, maxScale, enabled, plainDrag };
+  const { setView, setGrabbing, setSpaceHeld } = live;
+  // after every draw: the boxes may be new, and their size may have changed
+  useLayoutEffect(() => live.place(viewportRef.current, contentRef.current, enabled, viewport, fitted));
   const hovering = useRef(false);
   // In a dialog the viewport appears a render after the component that asks for it: measured only once at the start, it was not there yet and the
   // picture had no size (the dialog stayed black) nor wheel.
@@ -71,7 +158,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
 
   useEffect(() => {
     setView(FIT_VIEW);
-  }, [resetKey, aspect]);
+  }, [resetKey, aspect, setView]);
 
   // the viewport's size (the window, the side panel)
   useEffect(() => {
@@ -110,7 +197,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
       }
       e.preventDefault();
       const s = latest.current;
-      setView(zoomAt(s.view, wheelFactor(e.deltaY, e.deltaMode), centreOf(e.clientX, e.clientY), s.viewport, s.fitted, s.maxScale));
+      setView((v) => zoomAt(v, wheelFactor(e.deltaY, e.deltaMode), centreOf(e.clientX, e.clientY), s.viewport, s.fitted, s.maxScale));
     };
     let drag: { id: number; x: number; y: number } | null = null;
     const start = (e: PointerEvent): void => {
@@ -119,7 +206,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
       setGrabbing(true);
     };
     const onDownCapture = (e: PointerEvent): void => {
-      if (e.button === 1 || (e.button === 0 && latest.current.spaceHeld)) {
+      if (e.button === 1 || (e.button === 0 && live.spaceHeld)) {
         e.preventDefault();
         e.stopPropagation();
         start(e);
@@ -213,28 +300,16 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
     };
   }, [enabled]);
 
-  const fit = useCallback(() => setView(FIT_VIEW), []);
+  const fit = useCallback(() => setView(FIT_VIEW), [setView]);
   const oneToOne = useCallback(() => {
     const s = latest.current;
-    setView(clampView({ scale: sharpestAt, x: s.view.x * (sharpestAt / s.view.scale), y: s.view.y * (sharpestAt / s.view.scale) }, s.viewport, s.fitted, s.maxScale));
-  }, [sharpestAt]);
+    setView((v) => clampView({ scale: sharpestAt, x: v.x * (sharpestAt / v.scale), y: v.y * (sharpestAt / v.scale) }, s.viewport, s.fitted, s.maxScale));
+  }, [sharpestAt, setView]);
+  const nudge = useCallback((dx: number, dy: number) => setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })), [setView]);
   const zoomBy = useCallback((factor: number) => {
     const s = latest.current;
-    setView(zoomAt(s.view, factor, { x: 0, y: 0 }, s.viewport, s.fitted, s.maxScale));
-  }, []);
+    setView((v) => zoomAt(v, factor, { x: 0, y: 0 }, s.viewport, s.fitted, s.maxScale));
+  }, [setView]);
 
-  const shown = enabled ? view : FIT_VIEW;
-  return {
-    viewportRef,
-    view: shown,
-    fitted,
-    transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.scale})`,
-    grabbing,
-    spaceHeld,
-    fit,
-    oneToOne,
-    zoomBy,
-    oneToOneAt,
-    sharpestAt,
-  };
+  return { viewportRef, contentRef, fitted, store: live, fit, oneToOne, zoomBy, nudge, oneToOneAt, sharpestAt };
 }

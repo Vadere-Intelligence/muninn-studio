@@ -16,7 +16,7 @@ function csp(): Plugin {
         "img-src 'self' muninn-file: data: blob:",
         "media-src 'self' muninn-file: blob:",
         "font-src 'self' data:",
-        dev ? "connect-src 'self' ws: http:" : "connect-src 'self'",
+        dev ? "connect-src 'self' muninn-file: ws: http:" : "connect-src 'self' muninn-file:",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",

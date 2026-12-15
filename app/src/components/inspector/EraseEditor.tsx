@@ -15,6 +15,9 @@ import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { ModelOffer } from '@/components/ModelOffer';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { useZoomPan } from '@/components/photo/useZoomPan';
+import { SharpeningNote } from '@/components/photo/SharpeningNote';
+import { TiledPicture, usePhotoInfo } from '@/components/photo/TiledPicture';
+import type { PhotoPatch } from '@/player/PictureTiles';
 import { Tip } from '@/components/ui/tooltip';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
 import { cn } from '@/lib/utils';
@@ -73,7 +76,10 @@ interface SelectReply {
 
 type Mode = 'pick' | 'people' | 'brush' | 'rub';
 
+const NO_PATCHES: PhotoPatch[] = [];
 const EMPTY: Selection = { points: [], box: null, strokes: [] };
+/** A stroke for an SVG polyline; a single point is drawn as a dot. */
+const strokePoints = (stroke: number[][]): string => (stroke.length === 1 ? [...stroke, ...stroke] : stroke).map((p) => p.join(',')).join(' ');
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** Warning text for a selection, or null when its size is fine. */
@@ -163,7 +169,9 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   const chain = hist.now.chain;
   const [grow, setGrow] = useState(DEFAULT_GROW);
   const [radius, setRadius] = useState(0.012);
-  const [draft, setDraft] = useState<{ x: number; y: number }[] | null>(null);
+  // the stroke being painted is drawn without React: the dialog does not change until it is let go
+  const [painting, setPainting] = useState(false);
+  const line = useRef<SVGPolylineElement>(null);
   const [drawing, setDrawing] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
   const [busy, setBusy] = useState<'select' | 'fill' | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -185,6 +193,15 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   // the last error came from the fill itself (not the selection): the person can run it again from the message
   const [fillFailed, setFillFailed] = useState(false);
   const picture = useRef<HTMLDivElement>(null);
+  const [sharpening, setSharpening] = useState(false);
+  const startLine = useCallback((el: SVGPolylineElement | null): void => {
+    line.current = el;
+    el?.setAttribute('points', strokePoints(gesture.current?.stroke ?? []));
+  }, []);
+  const setPicture = (el: HTMLDivElement | null): void => {
+    picture.current = el;
+    zoom.contentRef.current = el;
+  };
   const gesture = useRef<{ x: number; y: number; moved: boolean; rub: boolean; stroke: number[][] } | null>(null);
   const ticket = useRef(0);
   const telling = useSlow(busy !== null);
@@ -192,9 +209,14 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   // the picture the next object is chosen on: the photo, or the result of the removals kept so far
   const base = chainResult(hist.now);
   const shownUrl = erasePicture(base ? fileUrl(base.after) : null, { ...opened, after: opened.after ? fileUrl(opened.after) : undefined }, url);
-  const zoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !pair, resetKey: source });
+  // «100 %» is one pixel of the photo, not of the reduced picture underneath
+  const full = usePhotoInfo(source);
+  const zoom = useZoomPan({ aspect, naturalWidth: full?.width ?? natural, enabled: !pair, resetKey: source });
+  const plain = active.length === 0 && kept.length === 0;
+  const sharpPath = plain ? source : null;
+  const sharpPatches = NO_PATCHES;
   // the result can be looked at closely too (R1-24)
-  const resultZoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !!pair, resetKey: pair?.after ?? '' });
+  const resultZoom = useZoomPan({ aspect, naturalWidth: full?.width ?? natural, enabled: !!pair, resetKey: pair?.after ?? '' });
 
   // how long the result of the photo's removals has been loading (a high quality one no longer in the cache is made again: minutes)
   const [loadingFor, setLoadingFor] = useState(0);
@@ -314,7 +336,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
     const rub = mode === 'rub' || (mode === 'pick' && (e.button === 2 || e.altKey));
     gesture.current = { x: e.clientX, y: e.clientY, moved: false, rub, stroke: [[p.x, p.y]] };
     if (mode !== 'pick' && mode !== 'people') {
-      setDraft([p]);
+      setPainting(true);
     }
   };
   const onMove = (e: React.PointerEvent): void => {
@@ -337,13 +359,13 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
       }
     } else {
       g.stroke.push([p.x, p.y]);
-      setDraft((d) => (d ? [...d, p] : d));
+      line.current?.setAttribute('points', strokePoints(g.stroke));
     }
   };
   const onUp = (e: React.PointerEvent): void => {
     const g = gesture.current;
     gesture.current = null;
-    setDraft(null);
+    setPainting(false);
     setDrawing(null);
     if (!g) {
       return;
@@ -466,8 +488,8 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
           ) : null}
           {pair ? (
             <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(62vh, 680px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
-              <div ref={resultZoom.viewportRef} className={cn('relative overflow-hidden rounded-xl', resultZoom.grabbing ? 'cursor-grabbing' : resultZoom.spaceHeld && 'cursor-grab')} data-testid="erase-result-viewport">
-                <div style={{ transform: resultZoom.transform, transformOrigin: 'center' }}>
+              <div ref={resultZoom.viewportRef} className={'group/zoom relative overflow-hidden rounded-xl data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab'} data-testid="erase-result-viewport">
+                <div ref={resultZoom.contentRef} style={{ transformOrigin: 'center' }}>
                   <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} />
                 </div>
                 <ZoomBar zoom={resultZoom} className="absolute bottom-3 right-3" />
@@ -496,11 +518,11 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
               ) : null}
             </div>
           ) : (
-            <div ref={zoom.viewportRef} className={cn('relative h-[min(64vh,720px)] overflow-hidden rounded-xl bg-black ring-1 ring-border', zoom.grabbing ? 'cursor-grabbing' : zoom.spaceHeld && 'cursor-grab')} data-testid="erase-viewport">
+            <div ref={zoom.viewportRef} className={'group/zoom relative h-[min(64vh,720px)] overflow-hidden rounded-xl bg-black ring-1 ring-border data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab'} data-testid="erase-viewport">
               <div
-                ref={picture}
-                className="absolute left-1/2 top-1/2 touch-none select-none"
-                style={{ width: zoom.fitted.w, height: zoom.fitted.h, marginLeft: -zoom.fitted.w / 2, marginTop: -zoom.fitted.h / 2, transform: zoom.transform, transformOrigin: 'center', cursor: zoom.spaceHeld || zoom.grabbing ? undefined : mode === 'people' && hover >= 0 ? 'pointer' : 'crosshair' }}
+                ref={setPicture}
+                className={cn('absolute left-1/2 top-1/2 touch-none select-none group-data-[pan=grabbing]/zoom:cursor-grabbing group-data-[pan=space]/zoom:cursor-grab', mode === 'people' && hover >= 0 ? 'cursor-pointer' : 'cursor-crosshair')}
+                style={{ width: zoom.fitted.w, height: zoom.fitted.h, marginLeft: -zoom.fitted.w / 2, marginTop: -zoom.fitted.h / 2, transformOrigin: 'center' }}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
@@ -523,15 +545,17 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
                     }}
                   />
                 ) : null}
+                {/* the pixels of the photo itself, over the reduced picture (not while that picture has objects removed whose full pixels are not here) */}
+                <TiledPicture path={sharpPath} patches={sharpPatches} zoom={zoom.store} nudge={zoom.nudge} onWaiting={setSharpening} />
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
                 {mode === 'people' && (people.length > 0 || (sel.people ?? []).length > 0) ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
                 {sel.points.map((p, i) => (
-                  <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, scale: String(1 / zoom.view.scale) }} />
+                  <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, scale: 'calc(1 / var(--zoom, 1))' }} />
                 ))}
                 {drawing ? <span className="pointer-events-none absolute border-2 border-dashed border-white" style={{ left: `${Math.min(drawing.x0, drawing.x) * 100}%`, top: `${Math.min(drawing.y0, drawing.y) * 100}%`, width: `${Math.abs(drawing.x - drawing.x0) * 100}%`, height: `${Math.abs(drawing.y - drawing.y0) * 100}%` }} /> : null}
-                {draft && draft.length > 0 ? (
+                {painting ? (
                   <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 1 1" preserveAspectRatio="none">
-                    <polyline points={draft.map((d) => `${d.x},${d.y}`).join(' ')} fill="none" stroke={mode === 'brush' ? 'rgba(255,45,85,0.6)' : 'rgba(255,255,255,0.6)'} strokeWidth={radius * 2} strokeLinecap="round" strokeLinejoin="round" />
+                    <polyline ref={startLine} fill="none" stroke={mode === 'brush' ? 'rgba(255,45,85,0.6)' : 'rgba(255,255,255,0.6)'} strokeWidth={radius * 2} strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 ) : null}
               </div>
@@ -545,6 +569,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
                   <Spinner className="size-3.5" /> {t('tools.erase.findingPeople')}
                 </span>
               ) : null}
+              <SharpeningNote active={sharpening && !busy} className="absolute bottom-3 left-3" />
               <ZoomBar zoom={zoom} className="absolute bottom-3 right-3" />
             </div>
           )}

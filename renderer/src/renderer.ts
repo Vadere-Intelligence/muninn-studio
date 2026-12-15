@@ -21,6 +21,7 @@ import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './fac
 import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
 import { DETAIL_SUFFIX, detailClip, detailClips, photoSize, photoSourceGlsl } from './photoSource.js';
+import { VIEW_VERTEX_SHADER, type LiveDetail, type PhotoView } from './photoView.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 import { type ContextPrograms, programsOf } from './programs.js';
@@ -432,6 +433,11 @@ export function warmUp(gl: WebGL2RenderingContext): Promise<void> | null {
   return programsOf(gl).warm([LAYER_FS, COVER_FS, BLUR_FS, POST_FS, OVERLAY_FS].map((fs) => [VERTEX_SHADER, fs] as const));
 }
 
+/** The same for what `renderView` draws with (a part of one photo, enlarged): it is only compiled for who zooms into a photo. */
+export function warmUpView(gl: WebGL2RenderingContext): Promise<void> | null {
+  return programsOf(gl).warm([[VIEW_VERTEX_SHADER, LAYER_DETAIL_FS]]);
+}
+
 /** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */
 export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Promise<void> | null {
   try {
@@ -439,6 +445,29 @@ export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Prom
   } catch {
     return null;
   }
+}
+
+/** A part of the photo that no pixel falls in (there is no sharp part yet). */
+const NOWHERE = { x: 4, y: 4, w: 1, h: 1 };
+
+/**
+ * What of a box of the frame (0..1, from the bottom-left corner) falls in the view: the pixels of the picture it takes and which part of the box they
+ * are (both from the bottom-left corner). Null when none does.
+ */
+function viewOf(view: PhotoView, box: Region): { pixels: Region; uv: Region } | null {
+  const bottom = 1 - view.y - view.h;
+  const px = (v: number): number => Math.round(((v - view.x) / view.w) * view.width);
+  const py = (v: number): number => Math.round(((v - bottom) / view.h) * view.height);
+  const x0 = Math.max(0, px(box.x));
+  const y0 = Math.max(0, py(box.y));
+  const x1 = Math.min(view.width, px(box.x + box.w));
+  const y1 = Math.min(view.height, py(box.y + box.h));
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+  const u = (p: number): number => (view.x + (p / view.width) * view.w - box.x) / box.w;
+  const v = (p: number): number => (bottom + (p / view.height) * view.h - box.y) / box.h;
+  return { pixels: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, uv: { x: u(x0), y: v(y0), w: u(x1) - u(x0), h: v(y1) - v(y0) } };
 }
 
 const NEUTRAL_LOOK: ResolvedLook = resolveLook(null, null);
@@ -519,6 +548,11 @@ export class FrameRenderer {
   private stepCompare: { clip: string; before: Look | null; after: Look | null } | null = null;
   /** Scratch target of the «before» half of a step's comparison (made the first time it is needed). */
   private stepTarget: Target | null = null;
+  /** The part of the frame being drawn (`renderView`); null when the whole of it is. */
+  private view: PhotoView | null = null;
+  private viewTargets: (Target | null)[] = [null, null];
+  /** The sharp parts of the photos that the live preview made, by clip id. */
+  private photoDetails: ReadonlyMap<string, LiveDetail> = new Map();
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
   private readonly backdropTextures = new Map<string, WebGLTexture>();
@@ -640,6 +674,47 @@ export class FrameRenderer {
     this.releaseText(state);
   }
 
+  /** Live preview: the size of the full photos behind the pictures of the plan and the sharp part of each, by clip id (the textures are the caller's). */
+  setPhotoDetails(details: ReadonlyMap<string, LiveDetail>): void {
+    this.photoDetails = details;
+  }
+
+  /**
+   * Draws a part of the frame of one photo scene, as if the whole frame were drawn at `view.frameWidth` x `view.frameHeight` (see `photoView.ts`).
+   * Two pictures of different parts can be kept at once (`slot`); `presentView` shows one.
+   */
+  async renderView(state: FrameState, media: MediaProvider, view: PhotoView, slot: 0 | 1 = 0): Promise<void> {
+    const layer = state.layers[0];
+    if (!layer) {
+      throw new Error('Frame without layers');
+    }
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    this.frameTextures.clear();
+    let target = this.viewTargets[slot] ?? null;
+    if (!target || target.width !== view.width || target.height !== view.height) {
+      this.freeTarget(target);
+      target = this.viewTargets[slot] = this.target(view.width, view.height);
+    }
+    this.view = view;
+    try {
+      await this.drawLayer(layer.clip, layer.localFrame, target, media);
+    } finally {
+      this.view = null;
+    }
+  }
+
+  /** Copies what `renderView` drew to the canvas, which must have its size. */
+  presentView(slot: 0 | 1 = 0): void {
+    this.alive();
+    const target = this.viewTargets[slot];
+    if (target) {
+      this.blitToCanvas(target);
+    }
+  }
+
   /** How many textures each cache holds (diagnostics: the exporter logs it with `--frames`). */
   cacheSizes(): Record<string, number> {
     return {
@@ -654,10 +729,14 @@ export class FrameRenderer {
   /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
   present(): void {
     this.alive();
+    this.blitToCanvas(this.output);
+  }
+
+  private blitToCanvas({ fbo, width, height }: Target): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, this.width, this.height, 0, 0, this.width, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -739,17 +818,19 @@ export class FrameRenderer {
       return;
     }
     const step = this.stepCompare;
-    if (step && this.splitAt > 0 && !region && target.width === this.width && target.height === this.height && sceneIdOf(clip.id) === step.clip) {
+    if (step && this.splitAt > 0 && !region && (this.view !== null || (target.width === this.width && target.height === this.height)) && sceneIdOf(clip.id) === step.clip) {
       await this.drawStepCompare(clip, localFrame, target, media, step);
       return;
     }
     const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
     const detail = await this.detailTexture(clip, localFrame, media);
     // With a sharp part the picture is computed for the whole photo at its own size; the texture is that photo reduced.
-    const photo = detail ? photoSize(clip, tex) : tex;
+    const live = this.liveDetail(clip);
+    const photo = live ? { width: live.photoWidth, height: live.photoHeight } : detail ? photoSize(clip, tex) : tex;
+    const view = this.view;
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
-    const frameW = region?.w ?? this.width;
-    const frameH = region?.h ?? this.height;
+    const frameW = (region?.w ?? this.width) * (view ? view.frameWidth / this.width : 1);
+    const frameH = (region?.h ?? this.height) * (view ? view.frameHeight / this.height : 1);
     const look = this.lookFor(clip, frameW, frameH);
     const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
     const outAspect = frameW / frameH;
@@ -764,19 +845,31 @@ export class FrameRenderer {
     }
 
     this.bindTarget(target);
-    if (region) {
+    const part = view ? viewOf(view, region ? { x: region.x / this.width, y: region.y / this.height, w: region.w / this.width, h: region.h / this.height } : { x: 0, y: 0, w: 1, h: 1 }) : null;
+    if (view && !part) {
+      // this half of the diptych is off the screen
+      return;
+    }
+    if (part) {
+      gl.viewport(part.pixels.x, part.pixels.y, part.pixels.w, part.pixels.h);
+    } else if (region) {
       gl.viewport(region.x, region.y, region.w, region.h);
     }
-    const layerProgram = this.layerProgramFor(look, detail !== null);
+    // with the size of the full photo known but its sharp part still on its way, the same shader reads the reduced photo alone
+    const twoTextures = detail !== null || view !== null;
+    const layerProgram = this.layerProgramFor(look, twoTextures, view !== null);
     gl.useProgram(layerProgram);
+    if (part) {
+      gl.uniform4f(this.loc(layerProgram, 'uView'), part.uv.x, part.uv.y, part.uv.w, part.uv.h);
+    }
     this.bindTexture(0, tex.tex);
     this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyTexture);
     const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
     this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
-    if (detail && clip.detail) {
-      const at = clip.detail.region;
-      this.bindTexture(DETAIL_UNIT, detail.tex);
+    if (twoTextures) {
+      const at = live?.part?.region ?? (detail ? clip.detail?.region : null) ?? NOWHERE;
+      this.bindTexture(DETAIL_UNIT, detail?.tex ?? this.emptyTexture);
       gl.uniform1i(this.loc(layerProgram, 'uDetail'), DETAIL_UNIT);
       gl.uniform4f(this.loc(layerProgram, 'uRegion'), at.x, at.y, at.w, at.h);
     }
@@ -825,7 +918,11 @@ export class FrameRenderer {
     const gl = this.gl;
     const split = this.splitAt;
     const overrides = this.lookOverrides;
-    this.stepTarget ??= this.target(this.width, this.height);
+    if (this.stepTarget && (this.stepTarget.width !== target.width || this.stepTarget.height !== target.height)) {
+      this.freeTarget(this.stepTarget);
+      this.stepTarget = null;
+    }
+    this.stepTarget ??= this.target(target.width, target.height);
     const scratch = this.stepTarget;
     this.stepCompare = null;
     this.splitAt = 0;
@@ -839,18 +936,20 @@ export class FrameRenderer {
       this.stepCompare = step;
       this.splitAt = split;
     }
-    const x = Math.round(split * this.width);
+    const x = Math.min(target.width, Math.max(-2, Math.round((this.view ? (split - this.view.x) / this.view.w : split) * target.width)));
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scratch.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
     if (x > 0) {
-      gl.blitFramebuffer(0, 0, x, this.height, 0, 0, x, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(0, 0, x, target.height, 0, 0, x, target.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(Math.max(0, x - 1), 0, 2, this.height);
-    gl.clearColor(1, 1, 1, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.disable(gl.SCISSOR_TEST);
+    if (x > -2 && x - 1 < target.width) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(Math.max(0, x - 1), 0, 2, target.height);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
+    }
     this.bindTarget(target);
   }
 
@@ -1188,7 +1287,7 @@ export class FrameRenderer {
     this.bindTexture(1, hasBg ? this.blurA.tex : this.emptyTexture);
     gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
-    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
+    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), this.view?.x ?? 0, this.view?.y ?? 0, this.view?.w ?? 1, this.view?.h ?? 1);
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), outAspect);
     gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 2);
@@ -2314,6 +2413,13 @@ export class FrameRenderer {
     return { fbo, tex, width, height };
   }
 
+  private freeTarget(target: Target | null): void {
+    if (target) {
+      this.dropTexture(target.tex);
+      this.dropFramebuffer(target.fbo);
+    }
+  }
+
   private bindTarget(target: Target): void {
     this.alive();
     const gl = this.gl;
@@ -2340,13 +2446,14 @@ export class FrameRenderer {
   }
 
   /** The layer shader; an imported image effect gets a variant of it with the user's code inside (compiled once). */
-  private layerProgramFor(look: ResolvedLook, detail: boolean): WebGLProgram {
+  private layerProgramFor(look: ResolvedLook, detail: boolean, view = false): WebGLProgram {
+    const vs = view ? VIEW_VERTEX_SHADER : VERTEX_SHADER;
     // The variant that reads two textures is only compiled for a film that has a scene with a sharp part.
-    const plain = (): WebGLProgram => (detail ? (this.detailProgram ??= this.program(VERTEX_SHADER, LAYER_DETAIL_FS, 'layer with detail')) : this.layerProgram);
+    const plain = (): WebGLProgram => (view ? this.program(vs, LAYER_DETAIL_FS, 'part of a photo') : detail ? (this.detailProgram ??= this.program(VERTEX_SHADER, LAYER_DETAIL_FS, 'layer with detail')) : this.layerProgram);
     if (!look.fxCustom) {
       return plain();
     }
-    const key = detail ? look.fxCustom + DETAIL_SUFFIX : look.fxCustom;
+    const key = look.fxCustom + (detail ? DETAIL_SUFFIX : '') + (view ? '#view' : '');
     let program = this.customLayerPrograms.get(key);
     if (!program) {
       const custom = customEffectFor(look.fxCustom);
@@ -2354,7 +2461,7 @@ export class FrameRenderer {
         return plain();
       }
       try {
-        program = this.program(VERTEX_SHADER, layerFs(custom, detail), `effect ${look.fxCustom}`);
+        program = this.program(vs, layerFs(custom, detail), `effect ${look.fxCustom}`);
       } catch (e) {
         console.warn(`The effect ${look.fxCustom} does not compile and is ignored:`, e);
         program = plain();
@@ -2364,8 +2471,17 @@ export class FrameRenderer {
     return program;
   }
 
+  /** What the live preview gave for a photo; only for a part of the frame: the whole frame never has more pixels than the reduced photo. */
+  private liveDetail(clip: PlanClip): LiveDetail | undefined {
+    return this.view ? this.photoDetails.get(clip.id) : undefined;
+  }
+
   /** The sharp part of a scene's photo, or null when it has none (or it cannot be read: the scene is then drawn from the reduced photo alone). */
   private async detailTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture | null> {
+    const live = this.liveDetail(clip);
+    if (live) {
+      return live.part ? { tex: live.part.tex, width: live.part.width, height: live.part.height, video: false } : null;
+    }
     if (!clip.detail || clip.kind !== 'photo' || clip.planet || clip.depth3d) {
       return null;
     }
