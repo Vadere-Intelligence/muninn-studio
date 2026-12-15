@@ -6,7 +6,7 @@ import { journey } from '../lib/app';
  * goes back, the camera points are on the photo, the before / after divider is dragged on the picture, and Esc closes it.
  * «Borrar objetos» chains removals with «Seguir quitando» (skipped without the models).
  */
-const j = journey({ name: '44-photo-editor' }, (m) => m.openBaseProject().then(() => undefined));
+const j = journey({ name: '48-photo-editor' }, (m) => m.openBaseProject().then(() => undefined));
 
 test.describe('big photo editor', () => {
   test('opens with a double click, zooms, drags the divider and closes with Esc', async ({}, info) => {

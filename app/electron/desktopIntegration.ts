@@ -42,7 +42,7 @@ export function desktopPaths(env: Record<string, string | undefined>, home: stri
  */
 export function execArg(arg: string): string {
   if (/[\r\n]/.test(arg)) {
-    throw new Error('A path with a line break cannot go in a launcher');
+    throw new Error('exec-line-break');
   }
   const quoted = `"${arg.replace(/(["`$\\])/g, '\\$1')}"`;
   return quoted.replace(/\\/g, '\\\\').replace(/%/g, '%%');
