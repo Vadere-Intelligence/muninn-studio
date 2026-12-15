@@ -46,6 +46,7 @@ test.describe('sound', () => {
   test('record a voice with the fake microphone while the preview plays @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await radio(m, 'Voz').first().click();
     await m.seek(2);
     await page.getByRole('button', { name: 'Empezar a grabar' }).click();
     await page.getByRole('button', { name: 'Parar la grabación' }).waitFor({ timeout: 10000 });
@@ -65,6 +66,7 @@ test.describe('sound', () => {
   test('text to speech places a voice clip', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await radio(m, 'Voz').first().click();
     await m.seek(8);
     // without voices the panel says how to get them in place of the box
     const words = page.getByRole('textbox', { name: 'Texto para la voz' });
@@ -117,7 +119,7 @@ test.describe('sound', () => {
     const create = page.getByRole('button', { name: /Crear los subtítulos/ });
     test.skip((await create.count()) === 0 || (await create.isDisabled()), 'no speech model installed');
     await create.click();
-    await page.getByText(/subtítulos listos|No he oído/).first().waitFor({ timeout: 600000 });
+    await page.getByText(/subtítulos? listos?|No he oído/).first().waitFor({ timeout: 600000 });
     await m.settle();
     const cues = await page.getByLabel('Texto del subtítulo').count();
     info.annotations.push({ type: 'subtitle-cues', description: String(cues) });
