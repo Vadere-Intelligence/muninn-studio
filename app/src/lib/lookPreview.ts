@@ -45,6 +45,8 @@ function openStudio(): Studio | null {
 }
 
 interface Task {
+  /** Does not wait the moment after a press (see `AFTER_PRESS_MS`). */
+  atOnce: boolean;
   wanted: () => boolean;
   run: () => Promise<void>;
   done: () => void;
@@ -102,7 +104,7 @@ async function next(): Promise<{ task: Task; ahead: boolean } | null> {
       return { task, ahead: false };
     }
     if (queues.tiles.length > 0) {
-      if (!holding && !(studio?.software && performance.now() - pressedAt < AFTER_PRESS_MS)) {
+      if (!holding && (queues.tiles[0]!.atOnce || !studio?.software || performance.now() - pressedAt >= AFTER_PRESS_MS)) {
         return { task: queues.tiles.shift()!, ahead: false };
       }
       await new Promise((r) => setTimeout(r, 30));
@@ -151,10 +153,11 @@ async function work(): Promise<void> {
 }
 
 /** Runs a drawing on the shared context when its turn comes; resolves with whether it ended on its canvas. */
-export function inTurn(queue: keyof typeof queues, wanted: () => boolean, run: (room: Studio) => Promise<boolean>): Promise<boolean> {
+export function inTurn(queue: keyof typeof queues, wanted: () => boolean, run: (room: Studio) => Promise<boolean>, atOnce = false): Promise<boolean> {
   return new Promise((resolve) => {
     let drawn = false;
     const task: Task = {
+      atOnce,
       wanted,
       run: async () => {
         const room = openStudio();
@@ -206,7 +209,7 @@ export function prepareTiles(preview: WebGL2RenderingContext): void {
 const STRIP = 9;
 /**
  * How long one turn of tiles should keep the card, since the window is drawn by the same card between one turn and the next. Drawing with the processor,
- * each of those frames of the window costs as much as two or three tiles: fewer and longer turns.
+ * each of those frames of the window costs more than several tiles: fewer and longer turns.
  */
 const TURN_MS = 50;
 const SOFTWARE_TURN_MS = 200;
@@ -220,7 +223,8 @@ interface Cell<T> {
 
 /**
  * A panel full of tiles. Waiting for the card after each one costs a whole frame of the window per tile (without a graphics card that was most of the
- * time a panel took to fill), so as many as the card draws in a moment go together: one at first, and then what the time of the last turn allows.
+ * time a panel took to fill), so several go together: one at first, and twice as many each time while
+ * the turn stays short.
  */
 export class TileStrip<T> {
   private readonly waiting: Cell<T>[] = [];
@@ -233,6 +237,8 @@ export class TileStrip<T> {
     /** Waits for what the tiles need (their shaders); `next` are the ones that come later. */
     private readonly ready: (room: Studio, items: T[], next: T[]) => Promise<void>,
     private readonly render: (room: Studio, item: T) => Promise<FrameRenderer>,
+    /** For a panel opened to look at its tiles, not one that comes along with a selection (what is pressed next there may be a drag). */
+    private readonly atOnce = false,
   ) {}
 
   /** Tiles that have not been drawn yet. */
@@ -272,6 +278,7 @@ export class TileStrip<T> {
         }
         return true;
       },
+      this.atOnce,
     ).then(() => {
       if (cells.length === 0) {
         // no drawing context on this computer: nobody will ever draw them
@@ -302,7 +309,9 @@ export class TileStrip<T> {
     }
     await cardIdle(room.gl);
     const budget = room.software ? SOFTWARE_TURN_MS : TURN_MS;
-    this.many = Math.max(1, Math.min(STRIP, Math.floor((budget * cells.length) / Math.max(1, performance.now() - began))));
+    const took = performance.now() - began;
+    // the time of a turn is mostly the frame of the window that goes with it: what one tile costs cannot be told from it, only whether more fit
+    this.many = took < budget ? Math.min(STRIP, this.many * 2) : took > budget * 1.5 ? Math.max(1, this.many >> 1) : this.many;
     for (const [cell, x] of good) {
       if (cell.wanted()) {
         cell.put(room.canvas, x);

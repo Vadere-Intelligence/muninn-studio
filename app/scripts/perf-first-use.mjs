@@ -173,7 +173,9 @@ if (part === 'drag') {
   const chip = page.locator('[data-stop^="chip:c"]').first();
   await chip.scrollIntoViewIfNeeded();
   await blocked();
-  report.transitions = await chip.evaluate(async (el) => {
+  // the watch starts in the page, with the press itself (Playwright takes its time before it presses)
+  const watch = chip.evaluate(async (el) => {
+    await new Promise((r) => el.addEventListener('pointerup', r, { once: true, capture: true }));
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     window.__painted.clear();
     const t0 = performance.now();
@@ -184,7 +186,6 @@ if (part === 'drag') {
       longestFrameMs = Math.max(longestFrameMs, performance.now() - last);
       last = performance.now();
     };
-    el.click();
     while (!document.querySelector('[data-transition]')) {
       await tick();
     }
@@ -201,6 +202,9 @@ if (part === 'drag') {
     await tick();
     return { tiles: list.length, listMs: Math.round(listMs), firstMs: Math.round(Math.min(...times)), allMs: Math.round(allMs), longestFrameMs: Math.round(longestFrameMs), missing: times.filter((x) => x === Infinity).length };
   });
+  await page.waitForTimeout(200);
+  await chip.click();
+  report.transitions = await watch;
   Object.assign(report.transitions, await blocked());
 }
 const out = path.resolve(opt('out', 'out/review/perf'));

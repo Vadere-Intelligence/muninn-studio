@@ -45,6 +45,7 @@ export class TransitionPreviewer {
       next.forEach((name) => void warmUpTransition(room.gl, name));
     },
     (room, name) => this.render(room, name, REST),
+    true,
   );
 
   constructor(fromThumb: string, toThumb: string) {
