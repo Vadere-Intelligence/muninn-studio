@@ -416,3 +416,6 @@ declare global {
     muninn: MuninnApi;
   }
 }
+
+/** How often the page tells the window it is still saving while the window waits to close (see `flushWaitLeft` in `electron/closing.ts`). */
+export const FLUSH_ALIVE_EVERY_MS = 2_000;
