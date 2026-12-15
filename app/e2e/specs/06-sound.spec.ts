@@ -7,6 +7,8 @@ const j = journey({ name: '06-sound' }, (m) => m.openBaseProject().then(() => un
 
 const radio = (m: ReturnType<typeof j.m>, name: string) => m.page.getByRole('radio', { name, exact: true });
 const audioTracks = (m: ReturnType<typeof j.m>): any[] => m.project().films[0].tracks.audio;
+/** Sounds the journey has put in the film so far: the voice and the effect are left out (and their tests skipped) on a machine without those parts. */
+let added = 0;
 const placed = (m: ReturnType<typeof j.m>): number => audioTracks(m).reduce((n, t) => n + (t.clips?.length ?? 0), 0);
 
 test.describe('sound', () => {
@@ -49,6 +51,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 60000 });
     await m.settle();
     await expect.poll(() => placed(m), { message: 'the recording is a clip on the voice lane', timeout: 15000 }).toBeGreaterThanOrEqual(1);
+    added++;
     await m.shot('recording-placed', info);
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
@@ -65,6 +68,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 180000 });
     await m.settle();
     await expect.poll(() => placed(m), { timeout: 15000 }).toBe(before + 1);
+    added++;
     await m.shot('speech-placed', info);
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
@@ -89,6 +93,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 60000 });
     await m.settle();
     await expect.poll(() => placed(m), { timeout: 15000 }).toBe(before + 1);
+    added++;
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
 
@@ -123,7 +128,8 @@ test.describe('sound', () => {
   test('undo and redo of audio edits', async ({}) => {
     const m = j.m();
     const n0 = placed(m);
-    expect(n0).toBeGreaterThanOrEqual(3);
+    expect(added, 'at least the recording').toBeGreaterThanOrEqual(1);
+    expect(n0).toBeGreaterThanOrEqual(added);
     let undone = 0;
     while (placed(m) >= n0 && undone < 8) {
       await m.page.keyboard.press('Control+z');

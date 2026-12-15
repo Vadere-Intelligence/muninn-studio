@@ -159,7 +159,7 @@ test.describe('editor', () => {
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Portada con el título y la fecha' }).click();
+    await m.openCover();
     await page.waitForTimeout(500);
     await page.getByRole('textbox', { name: 'Título', exact: true }).fill('Port Louis');
     await page.getByRole('textbox', { name: 'Debajo del título' }).fill('Verano de 2026');

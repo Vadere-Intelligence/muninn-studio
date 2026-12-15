@@ -31,6 +31,13 @@ export function probe(file: string): Probe {
   };
 }
 
+/** What the app calls a song in its lists: the title tag, or the file name without its extension (with a space or not where it has a dash or a low line). */
+export function songName(file: string): RegExp {
+  const tags: Record<string, string> = probe(file).raw.format?.tags ?? {};
+  const name = (tags.title ?? tags.TITLE)?.trim() || path.basename(file).replace(/\.[^.]+$/, '');
+  return new RegExp(`^${name.split(/[\s_-]+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s_-]+')}$`);
+}
+
 /** Integrated loudness (LUFS) of a file with EBU R128, or null when it has no audio. */
 export function loudness(file: string): number | null {
   const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
