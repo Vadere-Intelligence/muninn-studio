@@ -61,6 +61,11 @@ public sealed record RetimeParams(Project Project, Timing? Timing = null, double
 
 public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
 
+/// <summary>Parameters of <c>preview.detail</c>.</summary>
+/// <param name="ClipId">The photo the big photo editor shows.</param>
+/// <param name="Width">Width of the frame to draw it at (the screen, or the photo's own pixels for «100 %»).</param>
+public sealed record PreviewDetailParams(Project Project, string ClipId, int Width);
+
 public sealed record AudioWaitParams(string Path);
 
 public sealed record PhotosWaitParams(string Token);
@@ -162,6 +167,7 @@ public sealed partial class AppMethods
         rpc.Register("project.mediaSize", MediaSize);
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
+        rpc.Register("preview.detail", PrepareDetail);
         rpc.Register("preview.audio", WaitPreviewAudio);
         rpc.Register("preview.photos", WaitPreviewPhotos);
         rpc.Register("media.list", ListMedia);
@@ -501,6 +507,43 @@ public sealed partial class AppMethods
 
         StartAudioJob(await MediaGuard.PlayableAsync(film, result.Missing, _cacheDir, ctx.Cancellation).ConfigureAwait(false), result.Plan, result.AudioPath!);
         return new { plan = result.Plan, audio = (string?)null, audioPending = result.AudioPath, thumbnails = result.Thumbnails, photosPending = photos.Token, photosCount = photos.Count, missing = result.Missing, unreadable = result.Unreadable };
+    }
+
+    /// <summary>Largest frame <c>preview.detail</c> draws: 5K, about 15 million pixels per buffer on the graphics card.</summary>
+    internal const int MaxDetailWidth = 5120;
+
+    /// <summary>
+    /// The big photo editor: one photo alone, at the size it is looked at (the preview of the whole film is 960 pixels wide, with photos reduced to
+    /// 1280). A film of just that scene (no titles, texts, stickers, intro or sound) with only its picture made at that size; the other scenes and the
+    /// videos keep their proxies. <c>{ plan }</c>.
+    /// </summary>
+    private async Task<object?> PrepareDetail(RpcContext ctx)
+    {
+        var p = ctx.Get<PreviewDetailParams>();
+        var checkedProject = await FaceBlurWorkflow.EnsureAsync(p.Project, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var film = FirstFilm(checkedProject);
+        var clip = film.Tracks.Visual.FirstOrDefault(c => c.Id == p.ClipId) ?? throw new RpcException(-32602, "No such scene: " + p.ClipId);
+        var alone = DetailFilm(film, clip);
+        var width = Math.Clamp(p.Width, 320, MaxDetailWidth);
+        var result = await PreviewBuilder.BuildAsync(alone, p.Project.Output, width, _cacheDir, null, ctx.Cancellation, deferAudio: true).ConfigureAwait(false);
+        return new { plan = result.Plan };
+    }
+
+    /// <summary>A film of one scene as the big photo editor shows it: the photo with its look, crop, camera and companion, and nothing around it.</summary>
+    internal static Film DetailFilm(Film film, Clip clip)
+    {
+        return film with
+        {
+            Tracks = new FilmTracks { Visual = [clip with { Transition = null }] },
+            Chapters = [],
+            Titles = [],
+            TextItems = [],
+            Overlays = [],
+            Subtitles = null,
+            Intro = null,
+            AutoText = new AutoTextSettings(),
+            Map = new MapSettings(),
+        };
     }
 
     private readonly Dictionary<string, (Task<int> Task, CancellationTokenSource Cts)> _photoJobs = new(StringComparer.Ordinal);

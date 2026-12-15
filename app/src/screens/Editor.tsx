@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Loader2, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { ensureFontsFor, type PlanText, type TextItem } from 'muninn-renderer';
+import { ensureFontsFor, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -48,7 +48,7 @@ import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { friendlyError } from '@/lib/errors';
-import { rpc } from '@/lib/rpc';
+import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobs } from '@/lib/jobs';
@@ -56,9 +56,9 @@ import { activeCount } from '@/lib/queue';
 import { useSession, type SaveState } from '@/lib/session';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
-import type { Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
+import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { canEditPhoto, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
+import { canEditPhoto, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
 import { Player, type PlayerStats } from '@/player/Player';
@@ -255,6 +255,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const { project, preview } = session;
   const film = project.films[0]!;
   const plan = preview.plan;
+  // The big photo editor draws its photo alone at the size it is looked at (`preview.detail`), not the film's 960 px preview stretched (R1-3).
+  const [detail, setDetail] = useState<{ clipId: string; width: number; plan: RenderPlan } | null>(null);
+  const shownPlan = detail?.plan ?? plan;
+  /** The mask overlay, divider and step compared shown over the preview (kept here so a new player gets them too). */
+  const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<Player | null>(null);
@@ -402,8 +407,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     let player: Player;
     let isPlaying = false;
+    // the photo alone of the big editor: no sound, and the playhead of the film stays where it was
+    const alone = shownPlan !== plan;
     try {
-      player = new Player(canvas, plan, audioRef.current, {
+      player = new Player(canvas, shownPlan, alone ? null : audioRef.current, {
         onContextLost: () => {
           freeze.current.reset();
           setFrozen(false);
@@ -419,6 +426,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           window.setTimeout(() => setGlEpoch((n) => n + 1), 300);
         },
         onTick: (t, p) => {
+          if (alone) {
+            return;
+          }
           const now = performance.now();
           timeRef.current = t;
           if (rangeEnd.current !== null && t >= rangeEnd.current) {
@@ -465,11 +475,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     playerRef.current = player;
     player.setMuted(mutedRef.current);
+    player.setDevelopView(developView.current);
+    if (!freeze.current.planReady(shownPlan.clips.length)) {
+      setFrozen(false);
+    }
     setError(null);
     // a preview that came back (also after the panel gave up on it) hides the panel
     setGlLost(null);
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
-    player.seek(firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
+    player.seek(alone ? player.duration / 2 : firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     firstPlayer.current = false;
     // Hooks for the e2e battery and the review scripts only (see `debugHooks` in the preload).
     const hooks = window.muninn.debugHooks
@@ -498,7 +512,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         delete window.__muninn;
       }
     };
-  }, [plan, version, glEpoch]);
+  }, [plan, shownPlan, version, glEpoch]);
 
   // A new preview that never draws does not keep the old frame on screen for ever.
   useEffect(() => {
@@ -525,7 +539,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const cameraHold = cameraEditing ? cameraTarget!.clipId : null;
   useEffect(() => {
     playerRef.current?.setCameraHold(cameraHold);
-  }, [cameraHold, plan, version, glEpoch]);
+  }, [cameraHold, plan, shownPlan, version, glEpoch]);
   const cameraKb = cameraTarget ? film.tracks.visual.find((c) => c.id === cameraTarget.clipId)?.kenBurns : null;
   const cameraShown = cameraEditing && !!cameraKb && !!cameraClip && time >= cameraClip.startFrame / fps - 0.001 && time < (cameraClip.startFrame + cameraClip.frames) / fps;
   const commitCamera = useCallback(
@@ -1087,20 +1101,43 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     undoableToast(t('editor.toast.sceneDuplicated', { count: ids.length }));
   }, [targetScenes, session, undoableToast]);
 
+  /**
+   * Adds photos and videos. A whole folder (`folder`) goes the tolerant way of «Empezar desde cero» (R1-15): files that cannot be read and the
+   * short videos of Live Photos stay out and are listed, the progress is shown and the person can stop it; files picked one by one still fail
+   * on the first unreadable one.
+   */
   const addFiles = useCallback(
-    async (sources: string[]) => {
+    async (sources: string[], folder = false) => {
       if (sources.length === 0) {
         return;
       }
-      const toastId = toast.loading(t('editor.toast.adding'));
+      let call: CallHandle<AddMediaReply> | null = null;
+      const cancel = { label: t('common.cancel'), onClick: () => call?.cancel() };
+      const toastId = toast.loading(t('editor.toast.adding'), folder ? { action: cancel } : undefined);
       try {
         const base = session.current();
-        const reply = await rpc<ProjectReply>('project.addMedia', { project: base, sources }).promise;
+        call = rpc<AddMediaReply>('project.addMedia', { project: base, sources, skipUnusable: folder }, (p) => {
+          if (p.total > 0) {
+            toast.loading(t('editor.toast.addingProgress', { done: p.done, total: p.total }), { id: toastId, action: cancel });
+          }
+        });
+        const reply = await call.promise;
         session.adopt(reply.project, base);
-        toast.success(t('editor.toast.added', { count: sources.length }), { id: toastId });
+        // what really went in: files already in the film and the ones left out are not counted
+        const added = reply.added ?? sources.length;
+        const skipped = reply.skipped ?? [];
+        toast.success(t('editor.toast.added', { count: added }), {
+          id: toastId,
+          action: undefined,
+          description: skipped.length > 0 ? t('editor.toast.addedSkipped', { count: skipped.length }) : undefined,
+        });
         void autoTrimAdded(session, base, reply.project, { signal: closing.current?.signal, toastId });
       } catch (e) {
-        toast.error(t('editor.toast.addFailed'), { id: toastId, description: friendlyError(e) });
+        if (isCancelled(e)) {
+          toast(t('editor.toast.addCancelled'), { id: toastId, action: undefined });
+        } else {
+          toast.error(t('editor.toast.addFailed'), { id: toastId, action: undefined, description: friendlyError(e) });
+        }
       }
     },
     [session],
@@ -1117,7 +1154,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         toast(t('editor.empty.folderEmpty'));
         return;
       }
-      await addFiles(sources);
+      await addFiles(sources, true);
     } catch (e) {
       toast.error(t('editor.toast.addFailed'), { description: friendlyError(e) });
     }
@@ -1325,6 +1362,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   );
   const closePhotoEditor = useCallback(() => {
     setPhotoEdit(null);
+    setDetail(null);
     setCamera(null);
   }, [setCamera]);
   useEffect(() => {
@@ -1341,6 +1379,32 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     plainDrag: true,
     resetKey: photoEdit,
   });
+  // The photo at the size it is looked at: the screen when fitted, more when zoomed in, up to the photo's own pixels. Asked again when the zoom
+  // settles, when the photo changes (an edit, another photo) and dropped when the editor closes.
+  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
+  const wantedDetail = photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, photoZoom.view.scale, detailNatural) : 0;
+  const [detailTarget, setDetailTarget] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDetailTarget(wantedDetail), 250);
+    return () => window.clearTimeout(timer);
+  }, [wantedDetail]);
+  useEffect(() => {
+    if (!photoEdit || !photoClip || detailTarget === 0) {
+      setDetail(null);
+      return;
+    }
+    let alive = true;
+    const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
+    call.promise
+      .then((r) => alive && setDetail({ clipId: photoEdit, width: detailTarget, plan: r.plan }))
+      .catch(() => {
+        // the film's preview stays on screen: softer, but the editor works
+      });
+    return () => {
+      alive = false;
+      call.cancel();
+    };
+  }, [photoEdit, photoClip, detailTarget]);
   const viewport = useCallback(
     (el: HTMLDivElement | null) => {
       fit.ref.current = el;
@@ -1640,7 +1704,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     await addFiles(dropped.media);
   };
 
-  const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const live = useMemo(
     () => ({
       set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
