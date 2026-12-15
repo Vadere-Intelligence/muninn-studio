@@ -138,6 +138,8 @@ describe('a panel of small pictures', () => {
     // what follows the drag itself is drawn meanwhile (a comparison, a histogram: they are not kept)
     expect(await previewer.draw({ fx: 'none' }, target(), { split: 0.5 })).toBe(true);
     expect(card.state.presents).toBe(1);
+    // a control that loses the focus is not the button being let go of
+    document.body.appendChild(document.createElement('input')).dispatchEvent(new Event('blur'));
     await settle(80);
     expect(card.state.presents).toBe(1);
     window.dispatchEvent(new Event('pointerup'));

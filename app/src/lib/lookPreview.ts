@@ -72,9 +72,11 @@ async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
 /** A button is held down: something is being dragged, and the window has to keep up with it before any tile is drawn. */
 let holding = false;
 globalThis.addEventListener?.('pointerdown', () => (holding = true), { capture: true, passive: true });
-for (const type of ['pointerup', 'pointercancel', 'dragend', 'blur'] as const) {
+for (const type of ['pointerup', 'pointercancel', 'dragend'] as const) {
   globalThis.addEventListener?.(type, () => (holding = false), { capture: true, passive: true });
 }
+// let go of outside the window. Only the window's own «blur»: the ones of its controls come through here too
+globalThis.addEventListener?.('blur', (e) => e.target === globalThis && (holding = false), { capture: true, passive: true });
 let lastInput = 0;
 for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const) {
   globalThis.addEventListener?.(type, () => (lastInput = performance.now()), { capture: true, passive: true });
@@ -171,6 +173,24 @@ export async function develop(room: Studio, renderer: FrameRenderer, width: numb
   renderer.present();
   await cardIdle(room.gl);
   return room.canvas;
+}
+
+let prepared = false;
+/**
+ * Compiles what the small pictures need while nobody is touching anything, so the first panel with tiles fills sooner and the compiler does not take
+ * the processor from the first thing dragged. Asked for when the preview has drawn: the same shaders are ready there, and the card is free after it.
+ */
+export function prepareTiles(preview: WebGL2RenderingContext): void {
+  if (prepared) {
+    return;
+  }
+  prepared = true;
+  void cardIdle(preview).then(() =>
+    inTurn('later', () => true, async (room) => {
+      await warmUp(room.gl);
+      return true;
+    }),
+  );
 }
 
 /** The most tiles drawn before waiting for the card, side by side on the canvas of the studio. */
