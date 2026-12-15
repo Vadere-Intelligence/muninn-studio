@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
 import { recordRetouches } from './retouchHistory';
-import { historyDue, isPackagePath, restoredHistory, savedHistory } from './projectFile';
+import { fullSaveDue, historyDue, isPackagePath, restoredHistory, savedHistory } from './projectFile';
 import { errorCode } from './errors';
 import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
@@ -201,6 +201,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   /** When the undo history last went to disk with a save (null: not yet), and whether it changed since. */
   const historySentAt = useRef<number | null>(null);
   const historyStale = useRef(false);
+  /** An automatic save left objects removed from videos out of the `.muninn` (they wait in the cache): closing and Ctrl+S pack them. */
+  const resultsLeftOut = useRef(false);
   /** Grows with every change of the project (edit, undo, redo, adopt). */
   const revision = useRef(0);
   const saveChain = useRef<Promise<void>>(Promise.resolve());
@@ -300,7 +302,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         const history = sendHistory ? historyRef.current : null;
         // `autosave`: the objects removed from videos (hundreds of MB) stay in the cache and go into the file when the film closes
         const autosave = !withHistory;
-        await rpc('project.save', history ? { path: target, project, history: savedHistory(history), autosave } : { path: target, project, autosave }).promise;
+        const reply = (await rpc('project.save', history ? { path: target, project, history: savedHistory(history), autosave } : { path: target, project, autosave }).promise) as { resultsLeftOut?: boolean } | null;
+        resultsLeftOut.current = reply?.resultsLeftOut === true;
         if (project === historyRef.current.present) {
           dirty.current = false;
         }
@@ -598,7 +601,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
 
   const saveNow = useCallback(async (): Promise<boolean> => {
     try {
-      await persist(historyRef.current.present);
+      // Ctrl+S writes everything: the undo history and the objects removed from videos too
+      await persist(historyRef.current.present, 0, true);
       return true;
     } catch (e) {
       saveFailed(e);
@@ -609,8 +613,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const flush = useCallback(async (): Promise<boolean> => {
     // The present goes to disk at once, as it is: a settle only saves after the server has fitted the edit and prepared the preview, which
     // can take long (new proxies for a long video, hundreds of photos), and closing the window must not wait for that or lose the edit.
-    if (!dirty.current && historyStale.current && isPackagePath(pathRef.current)) {
-      // Only the undo history is not on disk yet (it goes once a minute): it is written now, so closing keeps every step.
+    if (fullSaveDue(pathRef.current, dirty.current, historyStale.current, resultsLeftOut.current)) {
+      // Only the undo history (it goes once a minute) or the objects removed from videos (automatic saves leave them in the cache) are not
+      // in the file yet: they are written now, so closing keeps every step and every slow result.
       try {
         await persist(historyRef.current.present, 0, true);
       } catch (e) {
