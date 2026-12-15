@@ -1,5 +1,5 @@
 // Draws every icon of the app from the official SVG files of docs/brand/svg and writes them to app/build/icons:
-//   linux/<n>x<n>.png  AppImage, the launcher Muninn writes under ~/.local/share/icons, and the window icon on every OS
+//   linux/<n>x<n>.png  AppImage, the launcher Muninn writes under ~/.local/share/icons, and the window icon (not on Windows: Muninn.exe's)
 //   icon.ico           Windows: Muninn.exe, the NSIS installer and uninstaller, the shortcuts
 //   icon.icns          macOS: Muninn.app and the DMG volume
 // Run after changing the brand files: node scripts/make-icons.mjs (or with --check: writes nothing, fails when a file is out of date).

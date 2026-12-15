@@ -883,7 +883,8 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Muninn',
-        icon: windowIcon(),
+        // the drawing for that size on Windows, which shows it at 32 px
+        icon: process.platform === 'win32' ? iconPng(32) : windowIcon(),
         buttons: [tm('main.close.stay'), tm('main.close.anyway')],
         defaultId: 0,
         cancelId: 0,
