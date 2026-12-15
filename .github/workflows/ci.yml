@@ -147,6 +147,9 @@ jobs:
       MUNINN_PX_STRICT: '1'
       LIBGL_ALWAYS_SOFTWARE: '1'
       E2E_WORKERS: '2'
+      # llvmpipe compiles the shaders of a film on the processor: some 19 s the first time, with nothing in Mesa's cache. Chromium takes 15 s without an
+      # answer for a hung driver and kills its graphics process (exit code 512), so the preview loses its context halfway through the test.
+      E2E_ELECTRON_ARGS: '--disable-gpu-watchdog'
       E2E_OUT: ${{ github.workspace }}/out/e2e
     defaults:
       run:
