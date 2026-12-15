@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { t } from '../src/lib/i18n';
@@ -127,6 +128,11 @@ const drawn = (p: Project) => {
   return { ...plan, clips: plan.clips.map((c, i) => ({ ...c, look: clips[i]!.look ?? null, asset: clips[i]!.look?.restore ? `/p/${c.id}-restored.jpg` : c.asset })) };
 };
 
+/** What the server answers instead of the usual, by method. */
+let answers: Record<string, (params: Record<string, unknown>) => unknown> = {};
+const asked: { method: string; params: Record<string, unknown> }[] = [];
+let picked: string | null = null;
+
 const loaded = (more: Partial<Loaded> = {}): Loaded => ({ project: project(), preview: { plan: filmPlan(), audio: null, thumbnails: {} }, path: '/films/Viaje.muninn', request: null, ...more });
 
 let root: Root;
@@ -134,10 +140,18 @@ let host: HTMLDivElement;
 
 beforeEach(() => {
   players.length = 0;
+  answers = {};
+  asked.length = 0;
+  picked = null;
+  panel.session = null;
   // the window has a size, so the preview has one too
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
   const call = async (method: string, params: { project?: Project; clipId?: string }): Promise<unknown> => {
+    asked.push({ method, params });
+    if (answers[method]) {
+      return answers[method](params);
+    }
     switch (method) {
       case 'preview.detail':
         return { plan: { ...filmPlan(`detail ${params.clipId}`), totalFrames: 100, duration: 4 } };
@@ -156,7 +170,7 @@ beforeEach(() => {
         return {};
     }
   };
-  fakeBridge({ call });
+  fakeBridge({ call, pickFolder: async () => picked });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
@@ -267,4 +281,101 @@ describe('the real editor: what opening a `.muninn` with photos inside says (R3-
     await open(loaded({ notice, package: { keptInside: 0, includedMedia: false, mediaFolders: [] } }));
     expect(byTestId('package-notice')).toBeNull();
   });
+});
+
+describe('the real editor: a film that opens without some of its files (#46)', () => {
+  const missing = ['/p/a.jpg', '/p/b.jpg'];
+  const dialog = () => byTestId('missing-dialog');
+  const button = (name: string) => [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === name) ?? null;
+  const toastText = () => toast.getHistory().map((x) => String((x as { title?: unknown }).title ?? ''));
+  const search = () => press(button(t('misc.missingDialog.search')));
+  const sources = () => (panel.session as Session).current().films[0]!.tracks.visual.map((c) => c.source);
+  /** The server finds these and leaves the rest. */
+  const finds = (found: Record<string, string>, doubts = {}): void => {
+    answers['project.relink'] = (params) => {
+      const now = (params.project as Project).films[0]!.tracks.visual.map((c) => found[c.source] ?? c.source);
+      return { project: params.project, found, relinked: Object.keys(found).length, missing: now.filter((s) => missing.includes(s)), mediaTotal: 3, doubts };
+    };
+    answers['preview.prepare'] = (params) => {
+      const p = params.project as Project;
+      return { plan: drawn(p), audio: null, thumbnails: {}, missing: p.films[0]!.tracks.visual.map((c) => c.source).filter((s) => missing.includes(s)) };
+    };
+  };
+
+  it('says how many, which ones and where they were, and goes on without them leaving the bar', async () => {
+    await open(loaded({ missing, mediaTotal: 3, lastPlaces: { '/p/b.jpg': '/disk/trip/b.jpg' } }));
+    expect(dialog()?.getAttribute('role')).toBe('alertdialog');
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.title', { count: 2, total: 3 }));
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.wasIn', { folder: '/p' }));
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.wasIn', { folder: '/disk/trip' }));
+    await press(button(t('misc.missingDialog.goOn')));
+    expect(dialog()).toBeNull();
+    expect(byTestId('missing-banner')).not.toBeNull();
+  }, 20_000);
+
+  it('has its own words when none is there', async () => {
+    await open(loaded({ missing, mediaTotal: 2 }));
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.titleAll'));
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.bodyAll'));
+  });
+
+  it('waits for the dialog about the file of the film: never two at a time', async () => {
+    await open(loaded({ missing, mediaTotal: 3, notice: 'Llevaba las fotos dentro.', package: { keptInside: 2, includedMedia: true, mediaFolders: [] } }));
+    expect(document.querySelectorAll('[role="alertdialog"], [role="dialog"]')).toHaveLength(1);
+    expect(dialog()).toBeNull();
+    await press([...byTestId('package-notice')!.querySelectorAll('button')].find((b) => b.textContent === t('editor.toast.understood')) ?? null);
+    expect(dialog()).not.toBeNull();
+    expect(document.querySelectorAll('[role="alertdialog"], [role="dialog"]')).toHaveLength(1);
+  });
+
+  it('a notice that goes away by itself waits until the dialog is closed', async () => {
+    await open(loaded({ missing, mediaTotal: 3, recoveredFrom: '/films/backup.bak', notice: 'Recuperada' }));
+    expect(toastText()).not.toContain('Recuperada');
+    await press(button(t('misc.missingDialog.goOn')));
+    expect(toastText()).toContain('Recuperada');
+  });
+
+  it('a cancelled folder changes nothing', async () => {
+    await open(loaded({ missing, mediaTotal: 3 }));
+    await search();
+    expect(asked.some((a) => a.method === 'project.relink')).toBe(false);
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.title', { count: 2, total: 3 }));
+    expect(asked.some((a) => a.method === 'project.save')).toBe(false);
+  });
+
+  it('tells what was found and what is still missing, looks for the rest, and undo does not lose them again', async () => {
+    await open(loaded({ missing, mediaTotal: 3 }));
+    picked = '/new';
+    finds({ '/p/a.jpg': '/new/a.jpg' }, { '/p/b.jpg': 'different' });
+    await search();
+    await until(() => expect(byTestId('missing-result')?.textContent).toBe(t('misc.missingDialog.found', { count: 1 })));
+    expect(asked.find((a) => a.method === 'project.relink')?.params).toMatchObject({ folder: '/new', path: '/films/Viaje.muninn' });
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.title', { count: 1, total: 3 }));
+    expect(dialog()?.textContent).toContain(t('misc.missingDialog.different'));
+
+    finds({ '/p/b.jpg': '/other/b.jpg' });
+    await search();
+    await until(() => expect(dialog()).toBeNull());
+    expect(byTestId('missing-banner')).toBeNull();
+    await until(() => {
+      const saved = asked.filter((a) => a.method === 'project.save').at(-1)?.params.project as Project | undefined;
+      expect(saved?.films[0]!.tracks.visual.map((c) => c.source)).toEqual(['/new/a.jpg', '/other/b.jpg']);
+    });
+  }, 20_000);
+
+  it('the steps from before the search point at the files in their new place too', async () => {
+    const before = { ...project(), name: 'Antes' };
+    await open(loaded({ missing, mediaTotal: 3, history: { version: 1, past: [before], future: [] } }));
+    picked = '/new';
+    finds({ '/p/a.jpg': '/new/a.jpg', '/p/b.jpg': '/new/b.jpg' });
+    await search();
+    await until(() => expect(dialog()).toBeNull());
+    await act(async () => {
+      document.querySelector(`canvas[aria-label="${t('editor.preview.label')}"]`)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    await until(() => expect(panel.session).not.toBeNull());
+    await act(async () => (panel.session as Session).undo());
+    expect((panel.session as Session).current().name).toBe('Antes');
+    expect(sources()).toEqual(['/new/a.jpg', '/new/b.jpg']);
+  }, 20_000);
 });

@@ -252,26 +252,10 @@ public static class PortraitPairs
         return WithClips(project, Reanchor(film, new[] { (index, index + 1) }, ClipStartsOf(film)), result);
     }
 
-    /// <summary>
-    /// The texts and overlays anchored to a scene that was joined into the one before it hang on that one now, at the same moment of the film
-    /// (offset by where the absorbed scene started), so they neither disappear nor jump to whatever scene gets the freed id later.
-    /// </summary>
     private static Film Reanchor(Film film, IReadOnlyList<(int Host, int Absorbed)> joins, double[] starts)
     {
-        if (joins.Count == 0)
-        {
-            return film;
-        }
-
         var clips = film.Tracks.Visual;
-        var moved = joins.ToDictionary(j => clips[j.Absorbed].Id, j => (Host: clips[j.Host].Id, Offset: starts[j.Absorbed] - starts[j.Host]), StringComparer.Ordinal);
-        var texts = film.TextItems.Select(t => t.Anchor == TextAnchor.Clip && t.ClipId is { } id && moved.TryGetValue(id, out var to)
-            ? t with { ClipId = to.Host, Start = Director.Round(t.Start + to.Offset) }
-            : t).ToList();
-        var overlays = film.Overlays.Select(o => o.Anchor == TextAnchor.Clip && o.ClipId is { } id && moved.TryGetValue(id, out var to)
-            ? o with { ClipId = to.Host, Start = Director.Round(o.Start + to.Offset) }
-            : o).ToList();
-        return film with { TextItems = texts, Overlays = overlays };
+        return ProjectEditor.Reanchor(film, joins.ToDictionary(j => clips[j.Absorbed].Id, j => (clips[j.Host].Id, starts[j.Absorbed] - starts[j.Host]), StringComparer.Ordinal));
     }
 
     /// <summary>Whether two neighbouring scenes can be joined by hand: two plain portrait photos (a person joining them decides the moment and the chapter, so only the pictures count).</summary>

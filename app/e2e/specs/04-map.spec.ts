@@ -8,6 +8,13 @@ const j = journey({ name: '04-map' }, async (m) => {
   await m.createProject(m.media.trip, [m.media.songs[0]]);
 });
 
+/** The towns of the trip that the photos of the film were taken in, in order: which photos are in it is Muninn's choice. See app/scripts/make-trip-media.sh. */
+const TOWNS: [string, number[]][] = [['Gijón', [0, 1, 2]], ['Oviedo', [3, 4]], ['León', [5, 6]], ['Madrid', [7, 8, 9]], ['Valencia', [10, 11]], ['Barcelona', [12, 13, 14, 15]]];
+const townsOf = (m: ReturnType<typeof j.m>): string[] => {
+  const photos = new Set(m.visualTrack().flatMap((c: any) => [c.source, c.pair?.source]).map((f) => Number(/trip_(\d+)\.jpg$/.exec(String(f ?? ''))?.[1] ?? -1)));
+  return TOWNS.filter(([, taken]) => taken.some((i) => photos.has(i))).map(([town]) => town);
+};
+
 const mapClip = async (m: ReturnType<typeof j.m>) => {
   const plan = await m.plan();
   const c = plan.clips.find((x) => x.kind === 'map');
@@ -16,6 +23,11 @@ const mapClip = async (m: ReturnType<typeof j.m>) => {
 };
 
 test.describe('travel map', () => {
+  // where the scenes were taken comes from the analysis of the photos: without its models there is no trip to draw
+  test.beforeEach(async () => {
+    test.skip(!(await j.m().hasPhotoModels()), 'the photo models are not installed here: the scenes have no place');
+  });
+
   test('the app offers a map for a trip with GPS @smoke', async ({}, info) => {
     const m = j.m();
     // Under the preview for 25 s, then only behind the header's «Sugerencias»: after the slow set-up of this journey it may be there already.
@@ -52,7 +64,8 @@ test.describe('travel map', () => {
       await m.shot(`map-style-${label}`, info);
     }
     const spec = m.visualTrack().find((c: any) => c.kind === 'map').map;
-    expect(spec.stops.map((s: any) => s.label)).toEqual(['Gijón', 'Oviedo', 'León', 'Madrid', 'Valencia', 'Barcelona']);
+    expect(spec.stops.map((s: any) => s.label)).toEqual(townsOf(m));
+    expect(spec.stops.length, 'a trip, not a place').toBeGreaterThanOrEqual(4);
     expect(spec.style).toBe('classic');
   });
 
@@ -98,7 +111,7 @@ test.describe('travel map', () => {
   test('GPX track: the map follows the real route @smoke', async ({}, info) => {
     const m = j.m();
     const load = m.page.getByRole('button', { name: /Cargar un recorrido/ });
-    test.skip((await load.count()) === 0, 'no GPX import in this build');
+    await expect(load).toBeVisible();
     await m.setDialogs({ gpx: m.media.gpx });
     await load.click();
     await expect(m.page.getByText(/Recorrido cargado: /).first()).toBeVisible({ timeout: 30000 });

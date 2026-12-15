@@ -10,6 +10,11 @@ export const FACE_VIDEO = process.env.E2E_FACE_VIDEO ?? path.join(os.homedir(), 
 /** A wide video of two people walking (square, so it needs a crop in a vertical film); override with E2E_WIDE_VIDEO. */
 export const WIDE_VIDEO = process.env.E2E_WIDE_VIDEO ?? path.join(os.homedir(), 'projects', 'muninn-review', 'face-test', 'harris-biden-480.mp4');
 
+/** The photo of a person of the sample library (Wikimedia Commons, CC0). The library made with ffmpeg (ci-library.sh) has nobody in it. */
+export const FACE_PHOTO = path.join(libraryDir, 'photos', 'Smiling_woman_pink_shirt.jpg');
+export const NO_FACE_PHOTO = 'the sample library has no photo of a person here (Smiling_woman_pink_shirt.jpg)';
+
+export const hasFacePhoto = (): boolean => existsSync(FACE_PHOTO);
 export const hasFaceVideo = (): boolean => existsSync(FACE_VIDEO);
 export const hasWideVideo = (): boolean => existsSync(WIDE_VIDEO);
 
@@ -67,7 +72,7 @@ export function wideLeftPhoto(dir: string): string {
   mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'wide-left.jpg');
   if (!existsSync(out)) {
-    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(libraryDir, 'photos', 'Smiling_woman_pink_shirt.jpg'), '-vf', 'scale=-2:720,pad=1440:720:0:0:color=magenta', '-frames:v', '1', '-q:v', '3', out]);
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', FACE_PHOTO, '-vf', 'scale=-2:720,pad=1440:720:0:0:color=magenta', '-frames:v', '1', '-q:v', '3', out]);
     if (r.status !== 0) {
       throw new Error(`could not make the wide photo: ${String(r.stderr)}`);
     }

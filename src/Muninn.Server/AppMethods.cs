@@ -359,12 +359,16 @@ public sealed partial class AppMethods
             ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
         }
 
+        var missing = MediaGuard.Missing(project);
+
         // The reply is built first and the lock taken last: a project that cannot be opened neither stays locked nor frees the one the window still shows.
         var reply = new
         {
             project,
             plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output),
-            missing = MediaGuard.Missing(project),
+            missing,
+            lastPlaces = LastPlaces(p.Path, missing),
+            mediaTotal = MediaGuard.Count(project),
             recoveredFrom = loaded.RecoveredFrom,
             notice = PackageNotice(loaded.RecoveredFrom, package),
             history = package?.HistoryJson is { } h ? ParseHistory(h) : null,

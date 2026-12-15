@@ -168,7 +168,7 @@ export class Muninn {
   private async installDialogs(): Promise<void> {
     await this.app.evaluate(({ dialog }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1 };
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1, asked: 0 };
       // Questions (e.g. "close anyway?" with work in progress): answered with `answer` (1 = the second button) and remembered.
       dialog.showMessageBox = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
@@ -177,6 +177,7 @@ export class Muninn {
       }) as any;
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
+        d.asked++;
         const title: string = options?.title ?? '';
         if (options?.properties?.includes('openDirectory')) {
           return { canceled: !d.folder, filePaths: d.folder ? [d.folder] : [] };
@@ -213,6 +214,11 @@ export class Muninn {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
   }
 
+  /** How many times the app has asked for files or a folder: a change means it already has the answer of that moment. */
+  async timesAsked(): Promise<number> {
+    return this.app.evaluate(() => (globalThis as any).__dlg.asked);
+  }
+
   /** Folder where the save dialogs write. Pass `as` for an exact file name, `prefix` to tell exports apart. */
   async saveTo(dir: string, opts: { prefix?: string; as?: string } = {}): Promise<void> {
     mkdirSync(dir, { recursive: true });
@@ -246,7 +252,8 @@ export class Muninn {
 
   /**
    * Leaves the premiere of a film that was just made, if it is showing. While it plays the button is «Saltar»; its end screen has «Retocarla antes» instead, and
-   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone.
+   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone. Without a graphics card the first
+   * frames stop the page for half a minute, and a press waits for them.
    */
   private async leavePremiere(skip: string): Promise<void> {
     const leave = this.page.getByRole('button', { name: skip, exact: true }).or(this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ }));
@@ -255,10 +262,10 @@ export class Muninn {
     }
     await expect(async () => {
       if ((await leave.count()) > 0) {
-        await leave.first().click({ timeout: 2000 });
+        await leave.first().click({ timeout: 20000 });
       }
       await expect(leave).toHaveCount(0, { timeout: 1000 });
-    }, 'the premiere closes').toPass({ timeout: 30000 });
+    }, 'the premiere closes').toPass({ timeout: 180000 });
     await this.page.waitForTimeout(400);
   }
 
@@ -395,16 +402,26 @@ export class Muninn {
     }
   }
 
-  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
-  async hasPhotoModels(): Promise<boolean> {
-    return this.page.evaluate(async () => {
+  /** Whether an optional part is installed, as the check screen says it (the ids of `system.check`). */
+  async hasPart(id: string): Promise<boolean> {
+    return this.page.evaluate(async (part) => {
       const check = (await window.muninn.call('system.check', {}, 9003)) as { items: { id: string; ok: boolean }[] };
-      const item = check.items.find((i) => i.id === 'models-photos');
+      const item = check.items.find((i) => i.id === part);
       if (!item) {
-        throw new Error('the system check no longer lists the photo models');
+        throw new Error(`the system check no longer lists ${part}`);
       }
       return item.ok;
-    });
+    }, id);
+  }
+
+  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
+  hasPhotoModels(): Promise<boolean> {
+    return this.hasPart('models-photos');
+  }
+
+  /** Whether the library of music and effects is installed. Without it the start screen does not offer «Música de Muninn». */
+  hasSoundLibrary(): Promise<boolean> {
+    return this.hasPart('audio-library');
   }
 
   /** Opens the panel of the opening slide: from its card, or from the settings («Portada › Editar el texto») when the film has none yet. */
@@ -415,7 +432,7 @@ export class Muninn {
     } else {
       await this.page.getByRole('button', { name: 'Ajustes' }).click();
       await this.settingsFold('Portada');
-      await this.page.getByRole('button', { name: 'Editar el texto' }).click();
+      await this.page.getByRole('button', { name: /Editar el texto/ }).click();
     }
     await this.page.getByRole('textbox', { name: 'Título', exact: true }).waitFor();
   }
@@ -463,6 +480,15 @@ export class Muninn {
       texts: (plan.texts ?? []).map((x: any) => ({ id: x.id, at: x.startFrame / fps, len: x.frames / fps, text: String(x.item?.text ?? '') })),
       raw: plan,
     };
+  }
+
+  /** Scene `index` of the project in a plan: the plan has one clip more, first, when the film opens with its slide. */
+  sceneClip(plan: Awaited<ReturnType<Muninn['plan']>>, index: number): { kind: string; at: number; len: number; source?: string } {
+    const clip = plan.clips[index + plan.clips.length - this.visualTrack().length];
+    if (!clip) {
+      throw new Error(`scene ${index} is not in the render plan`);
+    }
+    return clip;
   }
 
   /** Exports with the MP4 dialog. `profile` is the name of the profile radio (e.g. /Alta calidad/). Returns the written file. */

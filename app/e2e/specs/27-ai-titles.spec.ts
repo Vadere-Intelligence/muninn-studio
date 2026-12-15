@@ -67,12 +67,15 @@ test.describe('suggested titles', () => {
     await page.waitForTimeout(900);
     await page.getByRole('button', { name: 'Estilo Tercio clásico' }).click();
     await m.settle();
-    await expect(page.getByRole('button', { name: /^Texto: / }).first()).toBeVisible({ timeout: 20000 });
+    // the text starts with the place and the date of the scene, or empty where the scene has none (and then nothing is drawn yet)
+    await expect(page.getByRole('textbox', { name: 'Texto', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Sugerir', exact: true }).click();
     const list = page.getByRole('list', { name: 'Sugerencias' });
-    await expect(list.getByRole('button').first().or(page.getByRole('status'))).toBeVisible({ timeout: 240000 });
-    test.skip(await page.getByText('Las ideas salen solo del lugar').isVisible(), 'the photo description model is not installed here');
-    await expect(list.getByRole('button').first()).toBeVisible();
+    if (!(await m.hasPart('captions'))) {
+      await expect(page.getByText('Las ideas salen solo del lugar'), 'the panel says what is missing').toBeVisible({ timeout: 60000 });
+      test.skip(true, 'the photo description model is not installed here');
+    }
+    await expect(list.getByRole('button').first()).toBeVisible({ timeout: 240000 });
     await m.shot('ai-photo-caption', info);
     const chosen = (await list.getByRole('button').first().innerText()).trim();
     await list.getByRole('button').first().click();

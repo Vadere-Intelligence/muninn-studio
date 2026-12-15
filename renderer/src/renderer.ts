@@ -516,6 +516,13 @@ export class FrameRenderer {
   /** Photo textures drawn in the current frame: the texture budget never drops them while the frame still needs them. */
   private readonly frameTextures = new Set<string>();
   private readonly emptyTexture: WebGLTexture;
+  /**
+   * What the layer shader gets where a scene has no blurred backdrop, table, brush or subject: black, but made like the real one (format, filter, no
+   * mip levels, a size that is not a power of two). A driver that draws with the processor compiles the shader again for every kind of texture it meets,
+   * and this one takes it ten seconds: with stand-ins of another kind the first filter, the first cover-fit photo and the first brush each paid them.
+   */
+  private readonly emptyBlur: WebGLTexture;
+  private emptyBackdrop: WebGLTexture | null = null;
   private readonly overlayScratch: Target;
   private readonly overlayPass: OverlayPass;
   private readonly stickerTextures = new Map<string, Promise<ClipTexture | null>>();
@@ -604,7 +611,8 @@ export class FrameRenderer {
     this.blurA = this.target(bw, bh, half);
     this.blurB = this.target(bw, bh, half);
     this.emptyTexture = this.createTexture(1, 1, new Uint8Array([0, 0, 0, 0]));
-    this.emptyLut = this.createLut({ size: 2, data: '' });
+    this.emptyBlur = this.target(3, 3, half).tex;
+    this.emptyLut = this.createLut({ size: 3, data: '' });
   }
 
   /** Live preview: looks that replace the plan's own (a slider being dragged). Null goes back to the plan. */
@@ -726,17 +734,20 @@ export class FrameRenderer {
     };
   }
 
-  /** Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip). Live preview only. */
-  present(): void {
+  /**
+   * Copies the last rendered frame to the canvas this context belongs to (both use GL row order, so no flip), `x` pixels from its left when the
+   * canvas holds several. Live preview only.
+   */
+  present(x = 0): void {
     this.alive();
-    this.blitToCanvas(this.output);
+    this.blitToCanvas(this.output, x);
   }
 
-  private blitToCanvas({ fbo, width, height }: Target): void {
+  private blitToCanvas({ fbo, width, height }: Target, x = 0): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.blitFramebuffer(0, 0, width, height, x, 0, x + width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -863,7 +874,7 @@ export class FrameRenderer {
       gl.uniform4f(this.loc(layerProgram, 'uView'), part.uv.x, part.uv.y, part.uv.w, part.uv.h);
     }
     this.bindTexture(0, tex.tex);
-    this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyTexture);
+    this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyBlur);
     const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
     this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
@@ -1169,7 +1180,7 @@ export class FrameRenderer {
     this.bindTarget(target);
     gl.useProgram(this.layerProgram);
     this.bindTexture(0, tex);
-    this.bindTexture(1, this.emptyTexture);
+    this.bindTexture(1, this.emptyBlur);
     gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
     gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
@@ -1284,7 +1295,7 @@ export class FrameRenderer {
     this.bindTarget(target);
     gl.useProgram(this.layerProgram);
     this.bindTexture(0, this.emptyTexture);
-    this.bindTexture(1, hasBg ? this.blurA.tex : this.emptyTexture);
+    this.bindTexture(1, hasBg ? this.blurA.tex : this.emptyBlur);
     gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
     gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), this.view?.x ?? 0, this.view?.y ?? 0, this.view?.w ?? 1, this.view?.h ?? 1);
@@ -1791,13 +1802,13 @@ export class FrameRenderer {
     const b = look.backdrop;
     const tex = b.on && b.raster ? this.backdropTexture(b.raster, b.softness) : null;
     gl.uniform1i(this.loc(program, 'uBgOn'), tex ? 1 : 0);
+    this.emptyBackdrop ??= this.uploadBackdrop(3, 3, new Uint8Array(27));
+    this.bindTexture(5, tex ?? this.emptyBackdrop);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(this.loc(program, 'uBgTex'), 5);
     if (!tex) {
       return;
     }
-    gl.activeTexture(gl.TEXTURE0 + 5);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(this.loc(program, 'uBgTex'), 5);
     gl.uniform3f(this.loc(program, 'uBg'), b.radius, b.bloom, 0);
   }
 
@@ -1813,6 +1824,18 @@ export class FrameRenderer {
     if (!map) {
       return null;
     }
+    const t = this.uploadBackdrop(map.width, map.height, map.data);
+    this.backdropTextures.set(key, t);
+    if (this.backdropTextures.size > 6) {
+      const oldest = this.backdropTextures.keys().next().value as string;
+      this.dropTexture(this.backdropTextures.get(oldest) ?? null);
+      this.backdropTextures.delete(oldest);
+    }
+    return t;
+  }
+
+  private uploadBackdrop(width: number, height: number, data: Uint8Array): WebGLTexture {
+    const gl = this.gl;
     const t = this.newTexture();
     if (!t) {
       throw new Error('Cannot create a texture');
@@ -1822,7 +1845,7 @@ export class FrameRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, map.width, map.height, 0, gl.RGB, gl.UNSIGNED_BYTE, map.data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, width, height, 0, gl.RGB, gl.UNSIGNED_BYTE, data);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -1830,12 +1853,6 @@ export class FrameRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0);
-    this.backdropTextures.set(key, t);
-    if (this.backdropTextures.size > 6) {
-      const oldest = this.backdropTextures.keys().next().value as string;
-      this.dropTexture(this.backdropTextures.get(oldest) ?? null);
-      this.backdropTextures.delete(oldest);
-    }
     return t;
   }
 
@@ -1855,12 +1872,15 @@ export class FrameRenderer {
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         if (!gl.isContextLost()) {
-          gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+          // like the mask of a landscape photo: its long side is a power of two, the other is not
+          gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, 4, 3, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(12));
         }
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         this.emptyMasks = t;
       }
       return this.emptyMasks;

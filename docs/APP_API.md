@@ -36,7 +36,8 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 |---|---|---|
 | `server.info` | none | `{ version, cacheDir, methods[], capabilities: { stabilize, hdr, voiceDenoise } }` (what the bundled ffmpeg can do: `false` means its filters are missing, e.g. no vid.stab in the macOS build; the app disables the control and says why) |
 | `project.new` | `{ mediaFolder, songs[], style?, seed?, timing?, intro?, name?, resolution?, useAi? }` | `{ project, plan }` |
-| `project.open` | `{ path }` | `{ project, plan }` |
+| `project.open` | `{ path }` | `{ project, plan, missing[], mediaTotal, lastPlaces, notice, package, history... }`: `missing` are the files that are not there (as the project names them), `mediaTotal` how many it uses, `lastPlaces` (`{ [missing]: path }`) where one was when a `.muninn` was saved, if the project names it by another path now |
+| `project.relink` | `{ project, folder, path?, includePlan? }` | `{ project, plan, found: { [old]: new }, relinked, missing[], mediaTotal, doubts: { [missing]: "different" \| "several" } }`: looks for the missing files in the folder and its subfolders. With `path` (the `.muninn` the film is open from) a file is known by its fingerprint, also when it was renamed, and another one with the same name is not taken for it (only with the same date: its tags were edited); without one, the picture size, the length and the parent folders decide. `doubts` says why a file with the same name was not taken. Cancellable |
 | `project.save` | `{ path, project }` | `{ path }` |
 | `project.retime` | `{ project, timing?, targetDuration?, useAi?, includePlan?, fitNow? }` | `{ project, plan? }` |
 | `preview.prepare` | `{ project, width?, deferAudio? }` (default 960) | `{ plan, audio, audioPending, thumbnails, photosPending, photosCount }` |

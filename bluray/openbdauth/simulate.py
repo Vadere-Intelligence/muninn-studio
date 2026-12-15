@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Pedro Manso. MIT licence, see bluray/LICENSE-MIT.txt (this script imports OpenBDAuth).
 """Runs OpenBDAuth's disc simulator (2D television) on an ISO or BDMV folder and prints one JSON line:
-{"states", "titles", "titles_reached", "errors", "warnings", "hints"}. Exit code: 0 = no errors, 1 = errors, 2 = disc unreadable.
+{"states", "titles", "titles_reached", "errors", "warnings", "hints"}. Exit code: 0 = no errors, 1 = errors, 2 = disc unreadable,
+3 = this computer does not let the program open an ISO (on Linux: no udisks, or a session that may not use it); then the line is {"cannot_open": reason}.
 
 Usage: simulate.py <OpenBDAuth dir> <iso | BDMV folder>
 """
 import json
 import os
+import shutil
 import sys
 
 obda_dir, disc_path = sys.argv[1:3]
@@ -35,6 +37,12 @@ def run(folder):
     }
 
 
+def cannot_open(reason):
+    """Whether an ISO could not be mounted because of the computer and not of the ISO. Any other failure counts as a fault of the disc."""
+    return sys.platform.startswith("linux") and (
+        not shutil.which("udisksctl") or any(sign in reason for sign in ("NotAuthorized", "connecting to the udisks daemon", "ServiceUnknown")))
+
+
 try:
     disc_path = os.path.abspath(disc_path)
     if os.path.isfile(disc_path):
@@ -43,6 +51,9 @@ try:
     else:
         result = run(disc_path)
 except DiscReadError as ex:
+    if os.path.isfile(disc_path) and cannot_open(str(ex)):
+        print(json.dumps({"cannot_open": str(ex)}))
+        sys.exit(3)
     print(json.dumps({"states": 0, "titles": 0, "titles_reached": [], "errors": [str(ex)], "warnings": [], "hints": []}))
     sys.exit(2)
 print(json.dumps(result, ensure_ascii=False))

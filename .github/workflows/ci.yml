@@ -195,7 +195,7 @@ jobs:
       - name: e2e of the usability round
         if: ${{ !cancelled() }}
         working-directory: app
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test -c e2e/playwright.config.ts e2e/specs/00-create.spec.ts e2e/specs/45-from-scratch.spec.ts e2e/specs/46-project-file.spec.ts e2e/specs/47-erase-people.spec.ts e2e/specs/48-photo-editor.spec.ts e2e/specs/49-retouch-history.spec.ts
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test -c e2e/playwright.config.ts e2e/specs/00-create.spec.ts e2e/specs/45-from-scratch.spec.ts e2e/specs/46-project-file.spec.ts e2e/specs/47-erase-people.spec.ts e2e/specs/48-photo-editor.spec.ts e2e/specs/49-retouch-history.spec.ts e2e/specs/50-big-photo.spec.ts e2e/specs/51-missing-media.spec.ts
 
       - name: Keep the report
         if: ${{ !cancelled() }}

@@ -16,6 +16,8 @@ test.describe('video erase', () => {
     const video = page.locator('[aria-label$=", vídeo"]').first();
     await expect(video).toBeVisible();
     await video.click();
+    // without a graphics card the first look at another scene stops the page while its shaders are compiled
+    await expect(page.getByRole('tab', { name: 'Básico', exact: true })).toBeVisible({ timeout: 120000 });
     await page.waitForTimeout(800);
     await m.inspectorTab('Básico');
     const tool = page.getByRole('button', { name: /^Borrar objetos del vídeo/ }).first();

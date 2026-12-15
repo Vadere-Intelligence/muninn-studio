@@ -134,13 +134,12 @@ test.describe('look', () => {
     const m = j.m();
     const file = await m.exportMp4(/Alta calidad/, 'look');
     const plan = await m.plan();
-    const photos = plan.clips.filter((c) => c.kind === 'photo');
     // scene 2 (index 1 of the tiles) has sepia + polaroid + effects: compare it with scene 4 (untouched by hand, only the film look)
-    // plan clip 0 is the opening slide, so visual scene i is plan clip i + 1; the middle of a clip is clear of its transitions
+    // the middle of a clip is clear of its transitions
     const t = (c: { at: number; len: number }) => c.at + c.len / 2;
     const framePng = (n: string) => path.join(m.dir, 'frames', `${n}.png`);
-    const f1 = frameAt(file, t(photos[2]), { png: framePng('look-scene-2') });
-    const f3 = frameAt(file, t(photos[4]), { png: framePng('look-scene-4') });
+    const f1 = frameAt(file, t(m.sceneClip(plan, 1)), { png: framePng('look-scene-2') });
+    const f3 = frameAt(file, t(m.sceneClip(plan, 3)), { png: framePng('look-scene-4') });
     info.annotations.push({ type: 'saturation', description: `scene2=${saturation(f1).toFixed(1)} scene4=${saturation(f3).toFixed(1)}` });
     expect(f1.meanLuma).toBeGreaterThan(8);
     expect(f3.meanLuma).toBeGreaterThan(8);
@@ -159,7 +158,7 @@ test.describe('look', () => {
     await m.inspectorTab('Más');
     for (const name of ['Ojos rojos', 'Restaurar foto', 'Colorear foto']) {
       const fold = page.getByRole('button', { name: new RegExp(`^${name}`) });
-      test.skip((await fold.count()) === 0, `${name} is not in this build`);
+      await expect(fold, name).toBeVisible();
       await fold.click();
       await page.waitForTimeout(500);
     }

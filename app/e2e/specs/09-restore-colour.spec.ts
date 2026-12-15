@@ -20,16 +20,13 @@ test.describe('restore and colourise', () => {
     expect(greyScene).toBeGreaterThanOrEqual(0);
     expect(colourScene).toBeGreaterThanOrEqual(0);
     await m.tiles().nth(colourScene).click();
+    await m.inspectorTab('Aspecto');
     await page.waitForTimeout(1500);
     await expect(page.getByTestId('colorize-suggestion')).toHaveCount(0);
     await m.shot('colour-photo-no-suggestion', info);
     await m.tiles().nth(greyScene).click();
-    const suggestion = page.getByTestId('colorize-suggestion');
-    try {
-      await expect(suggestion).toBeVisible({ timeout: 20000 });
-    } catch {
-      test.skip(true, 'the colourising model is not installed here');
-    }
+    test.skip(!(await m.hasPart('enhance-colorize')), 'the colourising model is not installed here');
+    await expect(page.getByTestId('colorize-suggestion')).toBeVisible({ timeout: 20000 });
     await m.shot('grey-photo-suggestion', info);
     await page.getByTestId('colorize-auto').click();
     await m.settle();
@@ -42,8 +39,8 @@ test.describe('restore and colourise', () => {
     await m.tiles().nth(greyScene).click();
     await m.inspectorTab('Más');
     await page.getByRole('button', { name: /^Colorear foto/ }).click();
+    test.skip(!(await m.hasPart('enhance-colorize')), 'the colourising model is not installed here');
     const preview = page.getByTestId('colorize-preview');
-    test.skip((await preview.count()) === 0, 'the colourising panel is not available');
     await preview.click();
     await expect(page.getByTestId('colorize-compare')).toBeVisible({ timeout: 180000 });
     await m.shot('colourise-compare', info);
@@ -62,7 +59,7 @@ test.describe('restore and colourise', () => {
     await m.inspectorTab('Más');
     await page.getByRole('button', { name: /^Ojos rojos/ }).click();
     const manual = page.getByTestId('redeye-manual');
-    test.skip((await manual.count()) === 0, 'no manual red-eye editor');
+    await expect(manual).toBeVisible();
     await manual.click();
     const stage = page.getByTestId('redeye-stage');
     await expect(stage).toBeVisible();
@@ -81,7 +78,7 @@ test.describe('restore and colourise', () => {
     const page = m.page;
     await m.inspectorTab('Más');
     const fold = page.getByRole('button', { name: /^Restaurar foto/ });
-    test.skip((await fold.count()) === 0, 'restoration is not in this build');
+    await expect(fold).toBeVisible();
     await fold.click();
     await expect(page.getByTestId('restore-panel')).toBeVisible();
     await m.shot('restore-panel', info);

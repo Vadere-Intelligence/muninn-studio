@@ -89,7 +89,6 @@ test.describe('create a project', () => {
       await m.page.waitForTimeout(1200);
       samples.push(await m.stats());
     }
-    await m.shot('playing', info);
     expect(samples[2].t, 'the playhead moves').toBeGreaterThan(samples[0].t);
     expect(samples[2].fps, `fps ${JSON.stringify(samples.map((s) => s.fps))}`).toBeGreaterThan(12);
     await m.page.getByRole('button', { name: 'Pausa' }).first().click();
@@ -99,6 +98,8 @@ test.describe('create a project', () => {
     await m.page.keyboard.press('Space');
     await m.page.waitForTimeout(900);
     expect(await m.time()).toBeGreaterThan(t1);
+    // last: the film is short, and without a card the picture takes seconds
+    await m.shot('playing', info);
     await m.page.keyboard.press('Space');
   });
 });

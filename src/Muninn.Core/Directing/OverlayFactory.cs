@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Timeline;
 
 namespace Muninn.Core.Directing;
 
@@ -218,7 +219,7 @@ public static class OverlayFactory
 
     /// <summary>
     /// Replaces the given photo scenes with one collage scene (at the place of the first). The scene lasts as long as the longest of them and
-    /// keeps the transition of the last one. Returns the project unchanged when the template does not exist or the scenes are not photos.
+    /// keeps the transition of the last one; the texts and layers of those scenes move to it. Returns the project unchanged when the template does not exist or the scenes are not photos.
     /// </summary>
     public static Project MakeCollage(Project project, IReadOnlyList<string> clipIds, string templateId, string collageId)
     {
@@ -286,6 +287,9 @@ public static class OverlayFactory
             }
         }
 
+        // what hung on those photos (texts, stickers, pictures on top) hangs on the collage, at the same moment as far as it lasts
+        var starts = TimelineResolver.ClipStarts(film);
+        film = ProjectEditor.Reanchor(film, photos.ToDictionary(c => c.Id, c => (collageId, starts[clips.IndexOf(c)] - starts[first]), StringComparer.Ordinal), duration);
         var edited = film with { Tracks = film.Tracks with { Visual = result } };
         return project with { Films = project.Films.Select((f, i) => i == 0 ? edited : f).ToList() };
     }

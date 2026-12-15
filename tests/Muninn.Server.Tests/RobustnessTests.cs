@@ -293,8 +293,9 @@ public sealed class RobustnessTests : IDisposable
             Id = $"c{i + 1:D3}",
             Kind = c.Kind,
             Source = c.Source,
-            SourceWidth = 640,
-            SourceHeight = 480,
+            // the sizes of `Photo` and `Video`
+            SourceWidth = c.Kind == ClipKind.Video ? 320 : 640,
+            SourceHeight = c.Kind == ClipKind.Video ? 240 : 480,
             Duration = 3,
             Fit = FitMode.Cover,
             Transition = i < clips.Length - 1 ? new Transition { Name = "fade", Duration = 0.5 } : null,
@@ -346,6 +347,74 @@ public sealed class RobustnessTests : IDisposable
         Assert.Equal(new[] { song }, still);
         var fixedProject = FromReply(relinked);
         Assert.Equal(Path.Combine(moved, "dia2", "b.jpg"), fixedProject.Films[0].Tracks.Visual[1].Source);
+    }
+
+    [Fact]
+    public async Task A_muninn_tells_where_its_missing_files_were_and_relinks_them_folder_by_folder()
+    {
+        var media = Path.Combine(_dir, "trip", "fotos");
+        var a = Photo(media, "IMG_0001.jpg", "red");
+        var b = Photo(media, "IMG_0002.jpg", "blue");
+        var v = Video(media, "clip.mp4", 2);
+        var song = Song("cancion.mp3", 12);
+        var saved = Path.Combine(_dir, "trip", "viaje.muninn");
+        WithSong(ProjectOf((a, ClipKind.Photo), (b, ClipKind.Photo), (v, ClipKind.Video)), song, 9).Save(saved);
+
+        // the project goes alone to another folder, and the photos to two others, next to different ones with the same names
+        var path = Path.Combine(_dir, "docs", "viaje.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.Move(saved, path);
+        var first = Path.Combine(_dir, "disk1");
+        var second = Path.Combine(_dir, "disk2");
+        File.SetLastWriteTimeUtc(Photo(first, "IMG_0002.jpg", "green"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Directory.CreateDirectory(second);
+        File.Move(a, Path.Combine(first, "IMG_0001.jpg"));
+        File.Move(b, Path.Combine(second, "IMG_0002.jpg"));
+        File.Move(v, Path.Combine(second, "renamed.mp4"));
+
+        var opened = (await Call("project.open", new JsonObject { ["path"] = path }))["result"]!;
+        var missing = opened["missing"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        Assert.Equal(3, missing.Count);
+        Assert.Equal(4, opened["mediaTotal"]!.GetValue<int>());
+        Assert.Equal(new[] { a, b, v }, missing.Select(m => opened["lastPlaces"]![m]?.GetValue<string>() ?? m));
+
+        JsonObject Ask(JsonNode project, string folder) => new() { ["project"] = project.DeepClone(), ["folder"] = folder, ["path"] = path, ["includePlan"] = false };
+        var one = (await Call("project.relink", Ask(opened["project"]!, first)))["result"]!;
+        Assert.Equal(Path.Combine(first, "IMG_0001.jpg"), Assert.Single(one["found"]!.AsObject()).Value!.GetValue<string>());
+        Assert.Equal(missing.Skip(1), one["missing"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal("different", one["doubts"]![missing[1]]!.GetValue<string>());
+
+        var two = (await Call("project.relink", Ask(one["project"]!, second)))["result"]!;
+        Assert.Empty(two["missing"]!.AsArray());
+        var clips = two["project"]!["films"]![0]!["tracks"]!["visual"]!.AsArray().Select(c => c!["source"]!.GetValue<string>());
+        Assert.Equal(new[] { Path.Combine(first, "IMG_0001.jpg"), Path.Combine(second, "IMG_0002.jpg"), Path.Combine(second, "renamed.mp4") }, clips);
+    }
+
+    [Fact]
+    public async Task In_an_old_project_a_picture_of_another_size_or_a_shorter_song_is_not_the_missing_one()
+    {
+        var media = Path.Combine(_dir, "fotos");
+        var a = Photo(media, "IMG_0001.jpg");
+        var song = Song("cancion.mp3", 12);
+        var path = Path.Combine(_dir, "viejo.muninn.json");
+        var project = WithSong(ProjectOf((a, ClipKind.Photo)), song, 9);
+        project.Save(path);
+        Directory.Delete(media, true);
+        File.Delete(song);
+
+        var other = Path.Combine(_dir, "otra");
+        Directory.CreateDirectory(other);
+        Ffmpeg("-f", "lavfi", "-i", "color=c=red:s=800x600:d=1", "-frames:v", "1", Path.Combine(other, "IMG_0001.jpg"));
+        Ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:duration=4", Path.Combine(other, "cancion.mp3"));
+        var opened = (await Call("project.open", new JsonObject { ["path"] = path }))["result"]!;
+        JsonObject Ask() => new() { ["project"] = opened["project"]!.DeepClone(), ["folder"] = other, ["path"] = path };
+        var wrong = (await Call("project.relink", Ask()))["result"]!;
+        Assert.Empty(wrong["found"]!.AsObject());
+        Assert.Equal(2, wrong["doubts"]!.AsObject().Count);
+
+        Photo(Path.Combine(other, "buenas"), "IMG_0001.jpg");
+        Ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:duration=12", Path.Combine(other, "buenas", "cancion.mp3"));
+        Assert.Empty((await Call("project.relink", Ask()))["result"]!["missing"]!.AsArray());
     }
 
     [Fact]

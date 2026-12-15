@@ -39,16 +39,20 @@ function openStudio(): Studio | null {
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const card = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
   studio = gl ? { canvas, gl, software: /llvmpipe|softpipe|swiftshader|software|basic render/i.test(card) } : null;
+  // with no graphics card, grey blocks that breathe make the processor draw the window over and over: they stay still (index.css)
+  document.documentElement.toggleAttribute('data-software-drawing', studio?.software ?? false);
   return studio;
 }
 
 interface Task {
+  /** Does not wait the moment after a press (see `AFTER_PRESS_MS`). */
+  atOnce: boolean;
   wanted: () => boolean;
   run: () => Promise<void>;
   done: () => void;
 }
-/** What is on screen goes first; what is only being prepared waits. */
-const queues: { now: Task[]; later: Task[] } = { now: [], later: [] };
+/** What is being moved goes first, then the tiles of the panel on screen; what is only being prepared waits. */
+const queues: { now: Task[]; tiles: Task[]; later: Task[] } = { now: [], tiles: [], later: [] };
 let working = false;
 
 /** Resolves when the card has finished what it was given. */
@@ -69,6 +73,21 @@ async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
   gl.deleteSync(fence);
 }
 
+/** A button is held down: something is being dragged, and the window has to keep up with it before any tile is drawn. */
+let holding = false;
+let pressedAt = -Infinity;
+/** Without a graphics card, how long tiles wait after a press: what is pressed next is often a drag, and a tile that has started cannot be stopped. */
+const AFTER_PRESS_MS = 250;
+const press = (held: boolean) => (): void => {
+  holding = held;
+  pressedAt = performance.now();
+};
+globalThis.addEventListener?.('pointerdown', press(true), { capture: true, passive: true });
+for (const type of ['pointerup', 'pointercancel', 'dragend'] as const) {
+  globalThis.addEventListener?.(type, press(false), { capture: true, passive: true });
+}
+// let go of outside the window. Only the window's own «blur»: the ones of its controls come through here too
+globalThis.addEventListener?.('blur', (e) => e.target === globalThis && (holding = false), { capture: true, passive: true });
 let lastInput = 0;
 for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const) {
   globalThis.addEventListener?.(type, () => (lastInput = performance.now()), { capture: true, passive: true });
@@ -83,6 +102,13 @@ async function next(): Promise<{ task: Task; ahead: boolean } | null> {
     const task = queues.now.shift();
     if (task) {
       return { task, ahead: false };
+    }
+    if (queues.tiles.length > 0) {
+      if (!holding && (queues.tiles[0]!.atOnce || !studio?.software || performance.now() - pressedAt >= AFTER_PRESS_MS)) {
+        return { task: queues.tiles.shift()!, ahead: false };
+      }
+      await new Promise((r) => setTimeout(r, 30));
+      continue;
     }
     if (queues.later.length === 0) {
       return null;
@@ -121,16 +147,17 @@ async function work(): Promise<void> {
     working = false;
   }
   // asked for between the last look at the queues and here (whoever draws one after another): nobody else would draw it
-  if (queues.now.length + queues.later.length > 0) {
+  if (queues.now.length + queues.tiles.length + queues.later.length > 0) {
     void work();
   }
 }
 
 /** Runs a drawing on the shared context when its turn comes; resolves with whether it ended on its canvas. */
-export function inTurn(queue: 'now' | 'later', wanted: () => boolean, run: (room: Studio) => Promise<boolean>): Promise<boolean> {
+export function inTurn(queue: keyof typeof queues, wanted: () => boolean, run: (room: Studio) => Promise<boolean>, atOnce = false): Promise<boolean> {
   return new Promise((resolve) => {
     let drawn = false;
     const task: Task = {
+      atOnce,
       wanted,
       run: async () => {
         const room = openStudio();
@@ -143,17 +170,160 @@ export function inTurn(queue: 'now' | 'later', wanted: () => boolean, run: (room
   });
 }
 
-/** Puts on the canvas of the studio what a renderer has just drawn, at its size, without stopping the page while the card works. */
-export async function develop(room: Studio, renderer: FrameRenderer, width: number, height: number): Promise<HTMLCanvasElement> {
-  // changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is
+/** Changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is. */
+async function resize(room: Studio, width: number, height: number): Promise<void> {
   if (room.canvas.width !== width || room.canvas.height !== height) {
     await cardIdle(room.gl);
     room.canvas.width = width;
     room.canvas.height = height;
   }
+}
+
+/** Puts on the canvas of the studio what a renderer has just drawn, at its size, without stopping the page while the card works. */
+export async function develop(room: Studio, renderer: FrameRenderer, width: number, height: number): Promise<HTMLCanvasElement> {
+  await resize(room, width, height);
   renderer.present();
   await cardIdle(room.gl);
   return room.canvas;
+}
+
+let prepared = false;
+/**
+ * Compiles what the small pictures need while nobody is touching anything, so the first panel with tiles fills sooner and the compiler does not take
+ * the processor from the first thing dragged. Asked for when the preview has drawn: the same shaders are ready there, and the card is free after it.
+ */
+export function prepareTiles(preview: WebGL2RenderingContext): void {
+  if (prepared) {
+    return;
+  }
+  prepared = true;
+  void cardIdle(preview).then(() =>
+    inTurn('later', () => true, async (room) => {
+      await warmUp(room.gl);
+      return true;
+    }),
+  );
+}
+
+/** The most tiles drawn before waiting for the card, side by side on the canvas of the studio. */
+const STRIP = 16;
+/** And in the first turn: without a graphics card a turn of one tile costs almost the same as one of four. */
+const FIRST = 1;
+const SOFTWARE_FIRST = 4;
+/**
+ * How long one turn of tiles should keep the card, since the window is drawn by the same card between one turn and the next. Drawing with the processor,
+ * each of those frames of the window costs more than several tiles: fewer and longer turns.
+ */
+const TURN_MS = 50;
+const SOFTWARE_TURN_MS = 200;
+
+interface Cell<T> {
+  item: T;
+  wanted: () => boolean;
+  put: (from: HTMLCanvasElement, x: number) => void;
+  done: (drawn: boolean) => void;
+}
+
+/**
+ * A panel full of tiles. Waiting for the card after each one costs a whole frame of the window per tile (without a graphics card that was most of the
+ * time a panel took to fill), so several go together: few at first, and twice as many each time while the turn stays short.
+ */
+export class TileStrip<T> {
+  private readonly waiting: Cell<T>[] = [];
+  private asked = false;
+  private many = 0;
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+    /** Waits for what the tiles need (their shaders); `next` are the ones that come later. */
+    private readonly ready: (room: Studio, items: T[], next: T[]) => Promise<void>,
+    private readonly render: (room: Studio, item: T) => Promise<FrameRenderer>,
+    /** For a panel opened to look at its tiles, not one that comes along with a selection (what is pressed next there may be a drag). */
+    private readonly atOnce = false,
+  ) {}
+
+  /** Tiles that have not been drawn yet. */
+  get left(): number {
+    return this.waiting.length;
+  }
+
+  /** Draws a tile when its turn comes: `put` gets the canvas it is on and where. Resolves with whether it was drawn and still wanted. */
+  draw(item: T, wanted: () => boolean, put: Cell<T>['put']): Promise<boolean> {
+    return new Promise((done) => {
+      this.waiting.push({ item, wanted, put, done });
+      this.ask();
+    });
+  }
+
+  private ask(): void {
+    if (this.asked || this.waiting.length === 0) {
+      return;
+    }
+    this.asked = true;
+    const cells: Cell<T>[] = [];
+    const drawn = new Set<Cell<T>>();
+    let possible = false;
+    void inTurn(
+      'tiles',
+      () => true,
+      async (room) => {
+        possible = true;
+        this.many ||= room.software ? SOFTWARE_FIRST : FIRST;
+        while (cells.length < this.many && this.waiting.length > 0) {
+          const cell = this.waiting.shift()!;
+          if (cell.wanted()) {
+            cells.push(cell);
+          } else {
+            cell.done(false);
+          }
+        }
+        if (cells.length > 0) {
+          await this.turn(room, cells, drawn);
+        }
+        return true;
+      },
+      this.atOnce,
+    ).then(() => {
+      if (!possible) {
+        // no drawing context on this computer: nobody will ever draw them
+        this.waiting.splice(0).forEach((cell) => cell.done(false));
+      }
+      cells.forEach((cell) => cell.done(drawn.has(cell)));
+      this.asked = false;
+      this.ask();
+    });
+  }
+
+  private async turn(room: Studio, cells: Cell<T>[], drawn: Set<Cell<T>>): Promise<void> {
+    await this.ready(room, cells.map((c) => c.item), this.waiting.slice(0, STRIP).map((c) => c.item));
+    await resize(room, this.width * STRIP, this.height);
+    const began = performance.now();
+    const good: [Cell<T>, number][] = [];
+    for (const [i, cell] of cells.entries()) {
+      if (!cell.wanted()) {
+        // the scene was left while the shaders or the card were waited for
+        continue;
+      }
+      try {
+        (await this.render(room, cell.item)).present(i * this.width);
+        good.push([cell, i * this.width]);
+      } catch {
+        // a tile that fails just stays blank
+      }
+    }
+    await cardIdle(room.gl);
+    const budget = room.software ? SOFTWARE_TURN_MS : TURN_MS;
+    const took = performance.now() - began;
+    // the time of a turn is mostly the frame of the window that goes with it: what one tile costs cannot be told from it, only whether more fit
+    this.many = took < budget ? Math.min(STRIP, this.many * 2) : took > budget * 1.5 ? Math.max(1, this.many >> 1) : this.many;
+    for (const [cell, x] of good) {
+      if (cell.wanted()) {
+        cell.put(room.canvas, x);
+        drawn.add(cell);
+      }
+    }
+  }
 }
 
 /** Whether small pictures can be drawn at all on this computer. */
@@ -173,11 +343,12 @@ export function keptTile(key: string): HTMLCanvasElement | undefined {
   return kept;
 }
 
-export function keepTile(key: string, from: HTMLCanvasElement): HTMLCanvasElement {
+/** Keeps a copy of a tile: the whole canvas, or the part of it `x` pixels from its left. */
+export function keepTile(key: string, from: HTMLCanvasElement, x = 0, width = from.width): HTMLCanvasElement {
   const copy = document.createElement('canvas');
-  copy.width = from.width;
+  copy.width = width;
   copy.height = from.height;
-  copy.getContext('2d')?.drawImage(from, 0, 0);
+  copy.getContext('2d')?.drawImage(from, x, 0, width, from.height, 0, 0, width, from.height);
   tiles.delete(key);
   tiles.set(key, copy);
   for (const oldest of tiles.keys()) {
@@ -207,12 +378,14 @@ export class LookPreviewer {
   private readonly signature: string;
   private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
   private image: Promise<ImageBitmap> | null = null;
+  private readonly strip: TileStrip<Look | null>;
   /** How many times it was disposed: what started before the last one must not go on. */
   private disposals = 0;
 
   constructor(private readonly thumb: string, luts: Luts = null, private readonly W = TILE_W, private readonly H = TILE_H) {
     this.luts = luts;
     this.signature = lutsSignature(luts);
+    this.strip = new TileStrip(W, H, async (room) => void (await this.ensure(room)), (room, look) => this.render(room, look));
     this.clip = { id: 'a', kind: 'photo', asset: thumb, assetWidth: 240, assetHeight: 160, startFrame: 0, frames: 100, fit: 'cover', kenBurns: null };
     this.media = {
       loadImage: () => {
@@ -280,6 +453,12 @@ export class LookPreviewer {
     const mine = ++drawing;
     newest.set(target, mine);
     const wanted = (): boolean => newest.get(target) === mine && target.canvas.isConnected;
+    const key = film ? null : this.key(look, view, null);
+    if (key !== null) {
+      // a tile of a panel: with the others of the panel
+      const before = this.disposals;
+      return this.strip.draw(look, () => wanted() && before === this.disposals, (from, x) => target.drawImage(keepTile(key, from, x, this.W), 0, 0, target.canvas.width, target.canvas.height));
+    }
     return this.enqueue('now', look, view, film, wanted, (from) => {
       if (wanted()) {
         target.drawImage(from, 0, 0, target.canvas.width, target.canvas.height);
@@ -300,7 +479,7 @@ export class LookPreviewer {
     }
   }
 
-  private enqueue(queue: 'now' | 'later', look: Look | null, view: View | undefined, film: Look | null, wanted: () => boolean, put: (from: HTMLCanvasElement) => void): Promise<boolean> {
+  private enqueue(queue: keyof typeof queues, look: Look | null, view: View | undefined, film: Look | null, wanted: () => boolean, put: (from: HTMLCanvasElement) => void): Promise<boolean> {
     return inTurn(queue, wanted, async (room) => {
       const key = this.key(look, view, film);
       const kept = key === null ? undefined : tiles.get(key);
@@ -308,15 +487,19 @@ export class LookPreviewer {
         put(kept);
         return true;
       }
-      const draw = await this.ensure(room);
-      draw.setLookOverrides({ film, clips: { a: look } });
-      draw.setDevelopView(view ?? {});
-      const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
-      await draw.renderFrame(state, this.media);
-      const picture = await develop(room, draw, this.W, this.H);
+      const picture = await develop(room, await this.render(room, look, view, film), this.W, this.H);
       put(key === null ? picture : keepTile(key, picture));
       return true;
     });
+  }
+
+  private async render(room: Studio, look: Look | null, view?: View, film: Look | null = null): Promise<FrameRenderer> {
+    const draw = await this.ensure(room);
+    draw.setLookOverrides({ film, clips: { a: look } });
+    draw.setDevelopView(view ?? {});
+    const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
+    await draw.renderFrame(state, this.media);
+    return draw;
   }
 
   /** Frees what it holds on the graphics card. It can still be used afterwards (it starts over). */
