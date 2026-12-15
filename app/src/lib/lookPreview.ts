@@ -206,7 +206,10 @@ export function prepareTiles(preview: WebGL2RenderingContext): void {
 }
 
 /** The most tiles drawn before waiting for the card, side by side on the canvas of the studio. */
-const STRIP = 9;
+const STRIP = 16;
+/** And in the first turn: without a graphics card a turn of one tile costs almost the same as one of four. */
+const FIRST = 1;
+const SOFTWARE_FIRST = 4;
 /**
  * How long one turn of tiles should keep the card, since the window is drawn by the same card between one turn and the next. Drawing with the processor,
  * each of those frames of the window costs more than several tiles: fewer and longer turns.
@@ -223,13 +226,13 @@ interface Cell<T> {
 
 /**
  * A panel full of tiles. Waiting for the card after each one costs a whole frame of the window per tile (without a graphics card that was most of the
- * time a panel took to fill), so several go together: one at first, and twice as many each time while
+ * time a panel took to fill), so several go together: few at first, and twice as many each time while
  * the turn stays short.
  */
 export class TileStrip<T> {
   private readonly waiting: Cell<T>[] = [];
   private asked = false;
-  private many = 1;
+  private many = 0;
 
   constructor(
     private readonly width: number,
@@ -265,6 +268,7 @@ export class TileStrip<T> {
       'tiles',
       () => true,
       async (room) => {
+        this.many ||= room.software ? SOFTWARE_FIRST : FIRST;
         while (cells.length < this.many && this.waiting.length > 0) {
           const cell = this.waiting.shift()!;
           if (cell.wanted()) {

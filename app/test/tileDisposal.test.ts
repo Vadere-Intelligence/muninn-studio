@@ -116,8 +116,8 @@ describe('a panel of small pictures', () => {
     const drawn = await Promise.all(looks(28).map((look) => previewer.draw(look, target())));
     expect(drawn).toEqual(Array(28).fill(true));
     expect(card.state.presents).toBe(28);
-    // 1, 2, 4, 8, 9 and the 4 left, and the change of size of the canvas
-    expect(waits.mock.calls.length).toBeLessThanOrEqual(7);
+    // 1, 2, 4, 8 and the 13 left, and the change of size of the canvas
+    expect(waits.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   it('a card that takes long draws them one by one, so the window keeps its turn', async () => {
