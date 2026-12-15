@@ -48,8 +48,8 @@ const camera = { from: { x: 0.15, y: 0.15, w: 0.4, h: 0.4 }, to: { x: 0.25, y: 0
 const CASES: Record<string, Record<string, unknown>> = {
   plain: {},
   far: { look: { clarity: 0.6, glow: 0.4, dehaze: 0.3, vignette: 0.4, sharpen: 0.4, denoise: 0.2 } },
-  backdrop: { fit: 'contain-blur' },
-  turned: { look: { rotate: 90, straighten: 3, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, kenBurns: { from: { x: 0.3, y: 0.3, w: 0.35, h: 0.35 }, to: { x: 0.35, y: 0.35, w: 0.3, h: 0.3 }, easing: 'linear' } },
+  backdrop: { fit: 'contain-blur', kenBurns: { from: { x: 0.25, y: 0.2, w: 0.3, h: 0.3 }, to: { x: 0.3, y: 0.25, w: 0.2, h: 0.2 }, easing: 'linear' } },
+  turned: { look: { rotate: 90, straighten: 3, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, kenBurns: { from: { x: 0.52, y: 0, w: 0.3, h: 0.3 }, to: { x: 0.57, y: 0.03, w: 0.2, h: 0.2 }, easing: 'linear' } },
 };
 const KINDS = ['whole', 'detail', 'reduced'] as const;
 const FRAMES = [0, 19, 39];
