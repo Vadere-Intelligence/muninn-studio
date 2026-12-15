@@ -21,12 +21,12 @@ namespace Muninn.Server;
 public sealed record EraseSelectParams(string Source, List<ErasePoint>? Points = null, Rect? Box = null, List<EraseStroke>? Strokes = null, List<PersonPrompt>? People = null, List<EraseOp>? Removals = null);
 
 /// <param name="Removals">The removals to apply (the clip's active ones plus the one being tried).</param>
-public sealed record ErasePreviewParams(string Source, List<EraseOp> Removals);
+public sealed record ErasePreviewParams(string Source, List<EraseOp> Removals, bool Full = false);
 
 /// <param name="Removals">All the removals of the clip plus the one being tried.</param>
 /// <param name="OpId">The removal to make variants of (the one being tried).</param>
 /// <param name="Count">How many variants (default 3).</param>
-public sealed record EraseVariantsParams(string Source, List<EraseOp> Removals, string OpId, int? Count = null);
+public sealed record EraseVariantsParams(string Source, List<EraseOp> Removals, string OpId, int? Count = null, bool Full = false);
 
 /// <summary>Methods of "Borrar objetos": which models are installed, the selection of an object (SAM 2) and a before / after of the removal (LaMa).</summary>
 public sealed partial class AppMethods
@@ -75,6 +75,7 @@ public sealed partial class AppMethods
 
         var watch = Stopwatch.StartNew();
         var picture = await SelectionPictureAsync(p.Source, p.Removals, ctx.Cancellation).ConfigureAwait(false);
+        var photo = usesModel ? null : await Pyramid.InfoAsync(p.Source, ctx.Cancellation).ConfigureAwait(false);
         var (mask, width, height) = await Task.Run(
             () =>
             {
@@ -83,11 +84,13 @@ public sealed partial class AppMethods
                     return Segmenter.Select(picture, p.Points, p.Box, p.Strokes, p.People);
                 }
 
-                // Only the brush: the grid is the picture's own, at most 1024 px on the long side.
+                // Only the brush: the grid is the picture's own, at most 1024 px on the long side; finer for a very big photo, where one of those would be a block of 16 pixels.
                 var size = ImageLoader.Load(picture, 1024);
-                var plain = new byte[size.Width * size.Height];
-                Sam2Segmenter.ApplyStrokes(plain, size.Width, size.Height, p.Strokes);
-                return (plain, size.Width, size.Height);
+                var finer = photo is null ? 1 : Math.Clamp(Math.Max(photo.Width, photo.Height) / 4096, 1, ErasePolicy.MaxMaskSide / Math.Max(size.Width, size.Height));
+                var (w, h) = (size.Width * finer, size.Height * finer);
+                var plain = new byte[w * h];
+                Sam2Segmenter.ApplyStrokes(plain, w, h, p.Strokes);
+                return (plain, w, h);
             },
             ctx.Cancellation).ConfigureAwait(false);
         var inside = MaskOps.Count(mask);
@@ -120,10 +123,14 @@ public sealed partial class AppMethods
 
     private static string OverlayDataUrl(byte[] mask, int width, int height)
     {
+        // a fine grid is drawn smaller: it is only looked at
+        var step = (Math.Max(width, height) + 2047) / 2048;
+        var full = width;
+        (width, height) = (width / step, height / step);
         var rgba = new byte[width * height * 4];
-        for (var i = 0; i < mask.Length; i++)
+        for (var i = 0; i < width * height; i++)
         {
-            if (mask[i] == 0)
+            if (mask[(i / width * step * full) + (i % width * step)] == 0)
             {
                 continue;
             }
@@ -150,7 +157,36 @@ public sealed partial class AppMethods
         var p = ctx.Get<ErasePreviewParams>();
         var removals = ValidateRemovals(p.Source, p.Removals);
         var rendered = await RenderEraseAsync(p.Source, removals, ctx.Cancellation, null).ConfigureAwait(false);
-        return new { before = rendered.Before, after = rendered.After, seconds = rendered.Seconds };
+        if (!p.Full)
+        {
+            return new { before = rendered.Before, after = rendered.After, seconds = rendered.Seconds };
+        }
+
+        var patches = await FullPatchesAsync(ctx, p.Source, new Look { Erase = removals }, "erase").ConfigureAwait(false);
+        return new { before = rendered.Before, after = rendered.After, seconds = rendered.Seconds, patches };
+    }
+
+    /// <summary>
+    /// The places a look changed in the photo itself, finished at its own resolution: <c>[{ path, region: { x, y, w, h }, width, height }]</c>, lossless pictures. Nothing is
+    /// looked at again: they are made from the reduced result the person saw. Apart from the reduced preview because on a photo of 200 MP it takes seconds; cancelling the call
+    /// stops it, and with <paramref name="task"/> it says how far it is.
+    /// </summary>
+    private async Task<object> FullPatchesAsync(RpcContext ctx, string source, Look look, string? task)
+    {
+        var clip = new Clip { Id = "edit", Kind = ClipKind.Photo, Source = source, SourceWidth = 0, SourceHeight = 0, Duration = 1, Look = look };
+        void Tell(double f) => ctx.Notify("progress", new { requestId = ctx.Id, task, stage = "full", done = (int)Math.Round(f * 1000), total = 1000 });
+        if (task is not null)
+        {
+            Tell(0);
+        }
+
+        var patches = await FullPhoto.PatchesAsync(clip, new OutputSettings(), _cacheDir, task is null ? null : Tell, ctx.Cancellation).ConfigureAwait(false);
+        if (task is not null)
+        {
+            Tell(1);
+        }
+
+        return patches.Select(x => new { path = x.Path, region = x.Region, width = x.Width, height = x.Height }).ToList();
     }
 
     /// <summary>
@@ -180,7 +216,9 @@ public sealed partial class AppMethods
                 ctx.Cancellation,
                 f => ctx.Notify("progress", new { requestId = ctx.Id, task = "erase", stage = $"variant {index + 1}/{count}", done = (int)Math.Round((index + f) / count * 1000), total = 1000 })).ConfigureAwait(false);
             before ??= rendered.Before;
-            variants.Add(new { seed, after = rendered.After, seconds = rendered.Seconds });
+            variants.Add(p.Full
+                ? new { seed, after = rendered.After, seconds = rendered.Seconds, patches = await FullPatchesAsync(ctx, p.Source, new Look { Erase = each }, null).ConfigureAwait(false) }
+                : new { seed, after = rendered.After, seconds = rendered.Seconds });
         }
 
         ctx.Notify("progress", new { requestId = ctx.Id, task = "erase", stage = "done", done = 1000, total = 1000 });
@@ -223,7 +261,7 @@ public sealed partial class AppMethods
         }
 
         var watch = Stopwatch.StartNew();
-        var asset = await PhotoNormalizer.NormalizeAsync(source, 3840, _cacheDir, ct).ConfigureAwait(false);
+        var asset = await PhotoPipeline.WorkPhotoAsync(source, _cacheDir, ct).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(source, 1600, _cacheDir, ct, jpeg: true).ConfigureAwait(false);
         // both pictures are written under a temporary name and renamed: a crash or a second request never leaves a cut-short file that the
         // File.Exists check above would then serve for good

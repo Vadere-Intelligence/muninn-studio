@@ -7,7 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
+import { SharpeningNote } from '@/components/photo/SharpeningNote';
+import { TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
 import { useT } from '@/lib/i18n';
+import { oneToOneScale, zoomPercent } from '@/lib/zoomPan';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
 
@@ -61,6 +64,8 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
   const [box, setBox] = useState({ w: 0, h: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
+  const [sharpening, setSharpening] = useState(false);
+  const full = usePhotoInfo(open ? source : null);
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -98,6 +103,11 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
   }, [open, url]);
   const fitW = Math.min(box.w, box.h * aspect);
   const fitH = fitW / aspect;
+  // «100 %» is one pixel of the photo on one of the screen, as everywhere else
+  const actual = full ? oneToOneScale(full.width, fitW, window.devicePixelRatio || 1) : 1;
+  const maxZoom = Math.max(MAX_ZOOM, actual * 4);
+  const store = useZoomStoreOf({ view: { scale: zoom, x: pan.x, y: pan.y }, viewport: box, fitted: { w: fitW, h: fitH } });
+  const nudge = useCallback((dx: number, dy: number) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })), []);
 
   const change = useCallback(
     (next: RedEyeSpot[]) => {
@@ -137,7 +147,7 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
     [],
   );
   const zoomTo = (z: number, at?: { x: number; y: number }): void => {
-    const next = clamp(z, MIN_ZOOM, MAX_ZOOM);
+    const next = clamp(z, MIN_ZOOM, maxZoom);
     const box = stage.current?.getBoundingClientRect();
     let target = pan;
     if (box && at) {
@@ -217,9 +227,10 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
             onPointerCancel={() => (drag.current = null)}
             data-testid="redeye-stage"
           >
-            <div className="absolute inset-0 grid place-items-center">
-              <div ref={picture} className="relative" style={{ width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
+            <div className="absolute inset-0">
+              <div ref={picture} className="absolute" style={{ left: Math.round((box.w - fitW) / 2), top: Math.round((box.h - fitH) / 2), width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
                 {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} /> : null}
+                <TiledPicture path={open ? source : null} zoom={store} nudge={nudge} onWaiting={setSharpening} />
                 {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {eyes.map((e, i) => (
                   <span
@@ -238,6 +249,7 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
                 ))}
               </div>
             </div>
+            <SharpeningNote active={sharpening} className="absolute bottom-3 left-3" />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -254,7 +266,7 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
             <Button variant="ghost" className="h-9 px-3" onClick={() => zoomTo(1)} disabled={zoom === 1}>
               {t('tools.redEye.fit')}
             </Button>
-            <span className="w-12 text-xs tabular text-muted-foreground">{Math.round(zoom * 100)} %</span>
+            <span className="w-12 text-xs tabular text-muted-foreground">{zoomPercent(zoom, actual)} %</span>
             <div className="ml-auto grid w-64 grid-cols-[3.5rem_1fr_2rem] items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('tools.redEye.size')}</span>
               <Slider aria-label={t('tools.redEye.sizeLabel')} min={0.004} max={0.05} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />

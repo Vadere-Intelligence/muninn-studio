@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft, AudioLines, FolderOpen, ImagePlus, Music, Check, ChevronDown, Download, GalleryHorizontal, Images, Layers, Maximize2, MapPin, Pause, Play, Redo2, SlidersHorizontal, Sparkles, Undo2, Volume2, VolumeX, X } from 'lucide-react';
-import { ensureFontsFor, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
+import { ensureFontsFor, readsEverywhere, resolveLook, type PhotoView, type PlanText, type RenderPlan, type TextItem } from 'muninn-renderer';
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AudioLanes } from '@/components/audio/AudioLanes';
 import { AudioPanel, type AudioTab, type SoundsRequest } from '@/components/audio/AudioPanel';
@@ -15,6 +15,7 @@ import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
 import { FullOverlay } from '@/components/FullOverlay';
 import { MissingBanner } from '@/components/MissingBanner';
+import { MissingDialog } from '@/components/MissingDialog';
 import { Inspector } from '@/components/Inspector';
 import { FitToMusic } from '@/components/FitToMusic';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
@@ -27,7 +28,8 @@ import { Timeline, type TimelineHandle } from '@/components/timeline/Timeline';
 import { CameraLayer } from '@/components/CameraLayer';
 import { PhotoEditorBar } from '@/components/photo/PhotoEditorBar';
 import { SplitHandle } from '@/components/photo/SplitHandle';
-import { useZoomPan } from '@/components/photo/useZoomPan';
+import { useZoomPan, type ZoomStore } from '@/components/photo/useZoomPan';
+import { SharpeningNote } from '@/components/photo/SharpeningNote';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -50,7 +52,7 @@ import { addOverlay, collageSources, overlays as overlayItems, overlayStartSecon
 import { createOverlay } from '@/lib/overlayActions';
 import { clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
-import { friendlyError } from '@/lib/errors';
+import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
@@ -61,13 +63,17 @@ import { callWorking } from '@/lib/workingCall';
 import { useStable } from '@/lib/stable';
 import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
-import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
+import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, RelinkDoubt, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { runWorking } from '@/lib/working';
 import { noticeMustStay } from '@/lib/projectFile';
+import { wholeShare } from '@/lib/photoView';
+import { drawnByParts, naturalWidthOf, PhotoZoom } from '@/player/PhotoZoom';
+import { placeCanvas } from '@/player/placeCanvas';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
+import { prepareTiles } from '@/lib/lookPreview';
 import { stepFrameTime } from '@/player/frames';
 import { Player, PreviewSurface, type PlayerStats } from '@/player/Player';
 
@@ -221,6 +227,9 @@ function ModeToggle({ mode, onChange }: { mode: EditMode; onChange: (m: EditMode
   );
 }
 
+const NO_PLACES: Record<string, string> = {};
+const NO_DOUBTS: Record<string, RelinkDoubt> = {};
+
 /** True while the window is narrower than the given width (CSS pixels). */
 function useNarrow(width: number): boolean {
   const query = `(max-width: ${width - 1}px)`;
@@ -307,6 +316,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const mutedRef = useRef(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [missing, setMissing] = useState<string[]>(() => loaded.missing ?? loaded.preview.missing ?? []);
+  const [mediaTotal, setMediaTotal] = useState(() => loaded.mediaTotal ?? 0);
+  // a film that opens without some of its files says so in a dialog (after the one about its file, if there is one); the bar stays for later
+  const [missingOpen, setMissingOpen] = useState(() => (loaded.missing ?? []).length > 0);
+  const [lastSearch, setLastSearch] = useState<{ found: number; doubts: Record<string, RelinkDoubt> } | null>(null);
   const [relinkBusy, setRelinkBusy] = useState(false);
   const [canRelink, setCanRelink] = useState(true);
   const [lanesOpen, setLanesOpen] = useState(false);
@@ -342,6 +355,31 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const lastGlow = useRef(0);
   // The last good frame stays over the preview while a new one is built after an edit (no black flash; see previewFreeze.ts).
   const freezeRef = useRef<HTMLCanvasElement>(null);
+  // Zoomed into a photo, the canvas holds only the part on screen; the whole frame, as it was last drawn, stays behind it.
+  const behindRef = useRef<HTMLCanvasElement>(null);
+  const [sharpening, setSharpening] = useState(false);
+  const photoStore = useRef<ZoomStore | null>(null);
+  /** The part of the frame that the canvas and the frame kept over it hold. */
+  const keptPart = useRef<PhotoView | null>(null);
+  /** Moves the canvases with the zoom of the big editor (they are not in the box that scales: see `placeCanvas`). */
+  const placeCanvases = useCallback(() => {
+    const zoom = photoEditing.current ? (photoStore.current?.get() ?? null) : null;
+    for (const [c, part] of [[behindRef.current, null], [canvasRef.current, drawnPart.current], [freezeRef.current, keptPart.current]] as const) {
+      if (c) {
+        placeCanvas(c, part, zoom);
+      }
+    }
+  }, []);
+  const drawnPart = useRef<PhotoView | null>(null);
+  const photoParts = useRef<PhotoZoom | null>(null);
+  useLayoutEffect(() => {
+    const parts = new PhotoZoom(setSharpening);
+    photoParts.current = parts;
+    return () => {
+      parts.dispose();
+      photoParts.current = null;
+    };
+  }, []);
   const freeze = useRef(new PreviewFreeze());
   const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
@@ -429,7 +467,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         surfaceRef.current = new PreviewSurface(canvas);
         lastPlayer.current = null;
       }
-      player = new Player(surfaceRef.current, shownPlan, alone ? null : audioRef.current, {
+      const surface = surfaceRef.current;
+      player = new Player(surface, shownPlan, alone ? null : audioRef.current, {
         onError: (e) => {
           setError(e instanceof Error ? e.message : String(e));
           setGlLost((g) => (g === 'recovering' ? 'failed' : g));
@@ -468,7 +507,22 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             setHasPlayed(true);
           }
         },
+        onWhole: () => {
+          const behind = behindRef.current;
+          if (behind && photoEditing.current) {
+            if (behind.width !== canvas.width || behind.height !== canvas.height) {
+              behind.width = canvas.width;
+              behind.height = canvas.height;
+            }
+            behind.getContext('2d')?.drawImage(canvas, 0, 0);
+          }
+        },
+        onPart: (part) => {
+          drawnPart.current = part;
+          placeCanvases();
+        },
         onFrame: (frame) => {
+          prepareTiles(surface.gl);
           const glow = glowRef.current;
           const now = performance.now();
           if (glow && (now - lastGlow.current > 220 || frame === 0)) {
@@ -485,6 +539,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               still.width = canvas.width;
               still.height = canvas.height;
             }
+            keptPart.current = drawnPart.current;
+            placeCanvases();
             still.getContext('2d')?.drawImage(canvas, 0, 0);
             freeze.current.markCaptured(now);
           }
@@ -500,6 +556,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     lastPlayer.current = player;
     player.setMuted(mutedRef.current);
     player.setDevelopView(developView.current);
+    photoParts.current?.attach(player, surfaceRef.current?.gl ?? null);
     if (!freeze.current.planReady(shownPlan.clips.length)) {
       setFrozen(false);
     }
@@ -519,6 +576,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           time: () => player.currentTime,
           duration: () => player.duration,
           debug: () => player.debugState(),
+          part: () => drawnPart.current,
           plan: () => plan,
         }
       : null;
@@ -532,6 +590,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
       player.dispose();
       playerRef.current = null;
+      photoParts.current?.attach(null, surfaceRef.current?.gl ?? null);
       if (hooks && window.__muninn === hooks) {
         delete window.__muninn;
       }
@@ -1280,7 +1339,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     [duplicateScenes, copyScenes, pasteScenes, move, remove, targetScenes],
   );
 
-  /** Looks for the missing files in a folder the person picks. */
+  // an edit, an undo or a disk that came back can change which files are missing: the last preview knows
+  useEffect(() => {
+    const now = preview.missing;
+    if (version > 0 && now) {
+      setMissing((old) => (old.length === now.length && old.every((m, i) => m === now[i]) ? old : now));
+    }
+  }, [preview, version]);
+
+  /** Looks for the missing files in a folder the person picks; what is still missing shows in the dialog, to look in another one. */
   const relink = useCallback(async () => {
     const folder = await window.muninn.pickFolder();
     if (!folder) {
@@ -1288,13 +1355,26 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     setRelinkBusy(true);
     try {
-      const base = session.project;
-      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: base, folder }));
-      session.adopt(reply.project, base);
-      setMissing(reply.missing ?? []);
-      const found = reply.relinked ?? 0;
-      toast(found > 0 ? t('editor.toast.filesFound', { count: found }) : t('editor.toast.noneFound'));
+      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: session.current(), folder, path: session.path, includePlan: false }), { cancel: true });
+      const still = reply.missing ?? [];
+      const found = missing.length - still.length;
+      // also when none was found but some are back where they were (their disk was plugged in), or only the moving part of a live photo was
+      if (found > 0 || Object.keys(reply.found ?? {}).length > 0) {
+        session.relocate(reply.found ?? {});
+      }
+      setMissing(still);
+      setMediaTotal((old) => reply.mediaTotal ?? old);
+      setLastSearch({ found: Math.max(0, found), doubts: reply.doubts ?? {} });
+      if (still.length > 0) {
+        setMissingOpen(true);
+      } else {
+        setMissingOpen(false);
+        toast.success(t('editor.toast.allFound'));
+      }
     } catch (e) {
+      if (isCancelledError(e)) {
+        return;
+      }
       if (/method not found|-32601/i.test(`${(e as { code?: unknown }).code ?? ''} ${e instanceof Error ? e.message : ''}`)) {
         setCanRelink(false);
       }
@@ -1302,19 +1382,25 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     } finally {
       setRelinkBusy(false);
     }
-  }, [session]);
+  }, [session, missing]);
 
   // The project was put back from its last saved copy: say so once, calmly. When the file stops carrying the photos the person put in it, or some
   // are only inside it, the notice waits for «Entendido» (it is the one time this is told; «Fichero del proyecto» keeps a line of it: R3-5).
-  const [packageNotice, setPackageNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (loaded.notice && noticeMustStay(loaded.package)) {
-      setPackageNotice(loaded.notice);
-    } else if (loaded.notice || loaded.recoveredFrom) {
-      toast(loaded.notice || t('editor.toast.recovered'), { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
+  // One thing at a time: the dialog of the missing files comes after this one, and a notice that goes away by itself waits until that one is closed.
+  const [packageNotice, setPackageNotice] = useState<string | null>(() => (loaded.notice && noticeMustStay(loaded.package) ? loaded.notice : null));
+  const passingNotice = useRef(packageNotice === null && (loaded.notice || loaded.recoveredFrom) ? loaded.notice || t('editor.toast.recovered') : null);
+  const tellPassingNotice = useCallback(() => {
+    const text = passingNotice.current;
+    passingNotice.current = null;
+    if (text) {
+      toast(text, { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!missingOpen || missing.length === 0) {
+      tellPassingNotice();
+    }
+  }, [missingOpen, missing, tellPassingNotice]);
 
   const goHome = useCallback(() => {
     // lets go of the project file (the server keeps it locked while it is open)
@@ -1437,26 +1523,62 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       closePhotoEditor();
     }
   }, [photoEdit, photoClip, closePhotoEditor]);
-  // the frame width at which the photo shows one pixel per pixel (the photo being shown whole inside the frame)
-  const detailNatural = photoClip && photoClip.sourceWidth > 0 && photoClip.sourceHeight > 0 ? plan.width / Math.min(plan.width / photoClip.sourceWidth, plan.height / photoClip.sourceHeight) : 0;
+  // «100 %»: the frame width at which the photo shows one of its pixels on one pixel of the screen, with its crop and its place in the frame
+  const planned = photoEdit ? shownPlan.clips.find((c) => c.id === photoEdit) : undefined;
+  const byParts = drawnByParts(planned);
+  const photoFrame = Math.floor(shownPlan.totalFrames / 2);
+  const held = photoEdit !== null && cameraHold === photoEdit;
+  const alone = shownPlan !== plan;
+  const detailNatural = useMemo(() => {
+    if (!photoClip || !planned || !(photoClip.sourceWidth > 0) || !(photoClip.sourceHeight > 0)) {
+      return 0;
+    }
+    const photo = { width: photoClip.sourceWidth, height: photoClip.sourceHeight };
+    // the film's plan is on another moment of its camera: there the photo counts as shown whole
+    return byParts ? naturalWidthOf({ plan: shownPlan, frame: photoFrame, hold: held || !alone }, planned, photo) : plan.width / Math.min(plan.width / photo.width, plan.height / photo.height);
+  }, [photoClip, planned, byParts, shownPlan, photoFrame, held, alone, plan]);
   const photoZoom = useZoomPan({
     aspect: plan.width / Math.max(1, plan.height),
-    // «100 %»: one pixel of the photo on one pixel of the screen
     naturalWidth: detailNatural > 0 ? detailNatural : plan.width,
-    // the detail is at most 5K wide (the whole frame of the film): a portrait or a very big photo cannot show all its pixels (R2-7)
-    sharpWidth: DETAIL_MAX_WIDTH,
+    // what is made whole (a 3D photo, two photos side by side) is at most 5K wide, and some effects need the whole photo at once: those cannot show all its
+    // pixels, and the button says how far they go (R2-7)
+    sharpWidth: !byParts ? DETAIL_MAX_WIDTH : photoClip && readsEverywhere(resolveLook(planned.look, shownPlan.look)) ? detailNatural * wholeShare(photoClip.sourceWidth, photoClip.sourceHeight) : undefined,
     enabled: !!photoEdit,
     plainDrag: true,
     resetKey: photoEdit,
   });
-  // The photo at the size it is looked at: the screen when fitted, more when zoomed in, up to the photo's own pixels. Asked again when the zoom
-  // settles, when the photo changes (an edit, another photo) and dropped when the editor closes.
-  const wantedDetail = photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, photoZoom.view.scale, detailNatural) : 0;
+  photoStore.current = photoZoom.store;
+  // The whole photo at the size of the screen; zoomed in, only the part on screen is drawn again, with the pixels of the full photo (`PhotoZoom`).
+  // What cannot be drawn by parts is asked for bigger when the zoom settles.
   const [detailTarget, setDetailTarget] = useState(0);
+  const { store: zoomStore } = photoZoom;
   useEffect(() => {
-    const timer = window.setTimeout(() => setDetailTarget(wantedDetail), 250);
-    return () => window.clearTimeout(timer);
-  }, [wantedDetail]);
+    const ask = (): void => setDetailTarget(photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, byParts ? 1 : zoomStore.get().view.scale, detailNatural) : 0);
+    let timer = window.setTimeout(ask, 250);
+    const stop = byParts
+      ? undefined
+      : zoomStore.subscribe(() => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(ask, 250);
+        });
+    return () => {
+      window.clearTimeout(timer);
+      stop?.();
+    };
+  }, [photoEdit, fit.width, byParts, detailNatural, zoomStore]);
+  useEffect(() => {
+    const parts = photoParts.current;
+    parts?.setZoom(zoomStore.get());
+    return zoomStore.subscribe(() => {
+      placeCanvases();
+      parts?.setZoom(zoomStore.get());
+    });
+  }, [zoomStore, placeCanvases]);
+  // opening and closing the big editor, and a canvas made again
+  useLayoutEffect(placeCanvases, [photoEdit, glEpoch, placeCanvases]);
+  useEffect(() => {
+    photoParts.current?.setScene(photoEdit && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
+  }, [photoEdit, alone, shownPlan, photoFrame, held, detail]);
   // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
   const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
   useEffect(() => {
@@ -1466,9 +1588,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     let alive = true;
     const asked = { clipId: photoEdit, width: detailTarget, version, film: plan };
-    const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
+    const call = rpc<{ plan: RenderPlan; photos?: DetailPicture<RenderPlan>['files'] }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
     call.promise
-      .then((r) => alive && setDetail({ ...asked, plan: r.plan }))
+      .then((r) => alive && setDetail({ ...asked, plan: r.plan, files: r.photos }))
       .catch(() => {
         // the film's preview stays on screen: softer, but the editor works
       });
@@ -1782,7 +1904,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const live = useMemo(
     () => ({
-      set: (o: Parameters<Player['setLookOverrides']>[0]) => playerRef.current?.setLookOverrides(o),
+      set: (o: Parameters<Player['setLookOverrides']>[0]) => {
+        playerRef.current?.setLookOverrides(o);
+        const id = photoEditing.current;
+        photoParts.current?.setLook(id && o?.clips && id in o.clips ? o.clips[id] : undefined);
+      },
       compare: (on: boolean) => playerRef.current?.setLooksEnabled(on),
       // The mask overlay, the divider and the step compared come from different panels: each one sends only its own keys (null takes one off),
       // and the preview gets them all together (R1-6).
@@ -1984,10 +2110,12 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           <main className={cn('relative flex min-h-0 flex-1 flex-col items-center', photoEdit ? 'px-4 pb-4' : 'px-8')}>
             <div
               ref={viewport}
-              className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && (photoZoom.grabbing ? 'cursor-grabbing' : photoZoom.view.scale > 1 || photoZoom.spaceHeld ? 'cursor-grab' : ''))}
+              className={cn('relative flex min-h-0 items-center justify-center', view === 'normal' ? 'w-full flex-1' : 'fixed inset-0 z-50 bg-black', photoEdit && 'overflow-hidden rounded-2xl bg-black/90', photoEdit && 'data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab data-[pan=zoomed]:cursor-grab')}
             >
-              <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
+              <div className="group relative" style={photoEdit ? { ...photoZoom.boxStyle, width: fit.width, height: fit.height } : { width: fit.width, height: fit.height }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
+                {/* React sets no place on the canvases: a part of a photo is put where it goes in the same task that draws it (`placePart`) */}
+                <canvas ref={behindRef} aria-hidden="true" data-testid="photo-behind" className={cn('pointer-events-none absolute inset-0 size-full bg-black', !photoEdit && 'hidden')} />
                 <canvas
                   key={glEpoch}
                   ref={canvasRef}
@@ -2002,7 +2130,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       toggleFull();
                     }
                   }}
-                  aria-label={t('editor.preview.label')} className={cn('size-full bg-black', !photoEdit && 'cursor-pointer', view === 'normal' && !photoEdit ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
+                  aria-label={t('editor.preview.label')} className={cn('absolute inset-0 size-full bg-black', !photoEdit && 'cursor-pointer', view === 'normal' && !photoEdit ? 'rounded-2xl shadow-2xl ring-1 ring-white/10' : 'rounded-none')} />
                 <canvas
                   ref={freezeRef}
                   aria-hidden="true"
@@ -2014,7 +2142,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <Spinner className="size-3" /> {t('editor.preview.updating')}
                   </span>
                 ) : null}
-                {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} /> : null}
                 {emptyFilm ? (
                   <div data-testid="editor-empty" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-2xl bg-black/80 p-6 text-center text-white">
                     <p className="font-display text-2xl font-semibold">{t('editor.empty.title')}</p>
@@ -2044,9 +2171,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     <Spinner className="size-3" /> {t('editor.saveBadge.processing')}
                   </span>
                 ) : null}
+                {/* what is marked on the photo scales with it; the pointer goes through to the canvas */}
+                <div ref={photoZoom.contentRef} data-testid="photo-zoomed" className="pointer-events-none absolute inset-0 z-10" style={{ transformOrigin: 'center' }}>
+                {split !== null && view === 'normal' ? <SplitHandle value={split} onChange={(v) => setSplitAt(v)} className="pointer-events-auto" /> : null}
                 {cameraShown && cameraKb && cameraTarget ? (
                   <CameraLayer rects={pointsOf(cameraKb).map((p) => p.rect)} selected={Math.min(cameraTarget.index, pointsOf(cameraKb).length - 1)} onSelect={(i) => setCamera(cameraTarget.clipId, i)} onCommit={commitCamera} wheelOnFrame={!!photoEdit} />
                 ) : null}
+                </div>
                 <AtTime clock={playhead} follow={view === 'normal' && !photoEdit}>
                   {(time) => (
                     <>
@@ -2132,6 +2263,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 ) : null}
               </div>
               {photoEdit ? <ZoomBar zoom={photoZoom} className="absolute bottom-3 right-3" /> : null}
+              {photoEdit ? <SharpeningNote active={sharpening && session.photosProcessing === 0} className="absolute bottom-3 left-3" /> : null}
               {view !== 'normal' ? (
                 <AtTime clock={playhead}>
                   {(time) => (
@@ -2391,6 +2523,18 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             );
           }
         }}
+      />
+      <MissingDialog
+        open={missingOpen && missing.length > 0 && packageNotice === null}
+        missing={missing}
+        total={Math.max(mediaTotal, missing.length)}
+        lastPlaces={loaded.lastPlaces ?? NO_PLACES}
+        doubts={lastSearch?.doubts ?? NO_DOUBTS}
+        found={lastSearch?.found ?? null}
+        busy={relinkBusy}
+        canRelink={canRelink}
+        onRelink={() => void relink()}
+        onClose={() => setMissingOpen(false)}
       />
       <Dialog open={packageNotice !== null} onOpenChange={(open) => (open ? undefined : setPackageNotice(null))}>
         <DialogContent role="alertdialog" title={t('editor.toast.packageTitle')} description={packageNotice ?? ''} closable className="w-[min(520px,calc(100vw-48px))]" data-testid="package-notice">

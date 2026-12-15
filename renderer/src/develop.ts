@@ -824,9 +824,9 @@ vec3 devCurve(vec3 c) {
 }
 
 // Five taps of the mip chain around a point: a smooth blur whose radius is 2^lod texels.
-vec3 devBlur(sampler2D src, vec2 tc, float lod) {
+vec3 devBlur(vec2 tc, float lod) {
   vec2 px = exp2(lod) / uTexSize * 0.7;
-  return 0.2 * (textureLod(src, tc, lod).rgb + textureLod(src, tc + vec2(px.x, px.y), lod).rgb + textureLod(src, tc + vec2(-px.x, px.y), lod).rgb + textureLod(src, tc + vec2(px.x, -px.y), lod).rgb + textureLod(src, tc + vec2(-px.x, -px.y), lod).rgb);
+  return 0.2 * (srcLod(tc, lod).rgb + srcLod(tc + vec2(px.x, px.y), lod).rgb + srcLod(tc + vec2(-px.x, px.y), lod).rgb + srcLod(tc + vec2(px.x, -px.y), lod).rgb + srcLod(tc + vec2(-px.x, -px.y), lod).rgb);
 }
 
 // Local contrast of the luminance against a blurred copy. The difference is squeezed (so a strong edge cannot overshoot) and weakened at big
@@ -892,7 +892,7 @@ vec3 devLocal(vec3 c, vec2 suv, vec2 tc, float scale, float lod) {
     }
     if (k.x != 0.0 || k.y > 0.0) {
       if (!haveBlur) {
-        blurWide = devBlur(uSrc, tc, lod + 4.2 + scale);
+        blurWide = devBlur(tc, lod + 4.2 + scale);
         haveBlur = true;
       }
       float lq = lkLuma(q);
@@ -900,7 +900,7 @@ vec3 devLocal(vec3 c, vec2 suv, vec2 tc, float scale, float lod) {
         q += devLocalContrast(lq, lkLuma(blurWide), k.x * 1.5, 1.0);
       }
       if (k.y > 0.0) {
-        q += (q - devBlur(uSrc, tc, lod + 1.0 + scale)) * k.y * 1.2;
+        q += (q - devBlur(tc, lod + 1.0 + scale)) * k.y * 1.2;
       }
     }
     c = mix(c, clamp(q, 0.0, 1.0), w);

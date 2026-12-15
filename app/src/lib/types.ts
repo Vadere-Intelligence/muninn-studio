@@ -488,12 +488,23 @@ export interface AddMediaReply extends ProjectReply {
   skipped?: { file: string; reason?: string; message: string }[];
 }
 
+/** Why a file with the same name was not taken for a missing one: it is another file, or several could be it. */
+export type RelinkDoubt = 'different' | 'several';
+
 export interface ProjectReply {
   project: Project;
   plan: RenderPlan;
   /** Files of the project that are not where they were (project.open, project.relink). */
   missing?: string[];
+  /** How many files the project uses, with the missing ones (project.open, project.relink). */
+  mediaTotal?: number;
+  /** project.open: where a missing file was when the film was saved, if the project names it by another path now. */
+  lastPlaces?: Record<string, string>;
   relinked?: number;
+  /** project.relink: old path → new path of each file found. */
+  found?: Record<string, string>;
+  /** project.relink: files with the name of a missing one that were not taken, and why. */
+  doubts?: Record<string, RelinkDoubt>;
   notice?: string | null;
   recoveredFrom?: string | null;
   /** project.open of a `.muninn`: what the person must know about the photos and videos of the file (see `PackageState`). */
@@ -606,6 +617,8 @@ export interface Loaded {
   /** Files the server could not use when creating the film (`project.new` reply `skipped`), with the reason in plain Spanish. */
   skipped?: { file: string; reason?: string; message: string }[];
   missing?: string[];
+  mediaTotal?: number;
+  lastPlaces?: Record<string, string>;
   /** Set when the project was rebuilt from the last saved copy: a calm one-time notice for the editor. */
   notice?: string | null;
   recoveredFrom?: string | null;

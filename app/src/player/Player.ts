@@ -1,4 +1,4 @@
-import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { frameAtTime } from './frames';
@@ -208,6 +208,13 @@ export interface PlayerEvents {
   onTick(time: number, playing: boolean): void;
   /** Called after a frame was drawn (use it to read the canvas, e.g. for the glow). */
   onFrame?(frame: number): void;
+  /**
+   * What the canvas shows has just changed: the whole frame (null) or a part of it. Called in the same task as the drawing, so the canvas can be put in
+   * its place before anything reaches the screen.
+   */
+  onPart?(view: PhotoView | null): void;
+  /** The canvas holds the whole frame right now, also when a part of it is what goes on screen next: the moment to copy it. */
+  onWhole?(): void;
   /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
   onContextLost?(): void;
   /** The preview could not be started (its shaders do not compile on this machine). */
@@ -271,6 +278,10 @@ export class Player {
   private forcedRetain = false;
   private lost = false;
   private audioInSync = false;
+  private photoView: PhotoView | null = null;
+  private partsReady = false;
+  /** The whole frame was drawn by this player: the copy kept behind a part of it shows the look of now. */
+  private wholeShown = false;
   /** Frame errors already written to the console (one line per problem, not one per frame). */
   private readonly reported = new Set<string>();
 
@@ -287,10 +298,9 @@ export class Player {
     this.fps = plan.fps.num / plan.fps.den;
     this.totalFrames = plan.totalFrames;
     this.duration = plan.totalFrames / this.fps;
-    // the same size is left alone: setting it clears the picture
-    if (canvas.width !== plan.width || canvas.height !== plan.height) {
-      canvas.width = plan.width;
-      canvas.height = plan.height;
+    // it takes its size when the first frame is drawn: setting it clears the picture (an empty film never draws, and must not keep the one before)
+    if (plan.clips.length === 0) {
+      this.size(plan.width, plan.height);
     }
     this.gl = surface.gl;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -398,6 +408,37 @@ export class Player {
   /** Shows a clip whole (no camera move) while its camera path is edited on the preview. Null goes back to the plan. */
   setCameraHold(clipId: string | null): void {
     this.tell('setCameraHold', (r) => r.setCameraHold(clipId));
+  }
+
+  /** Only a part of the frame is drawn, as if the whole were as big as the photo needs (the big editor, zoomed in). Null: the whole frame. */
+  setPhotoView(view: PhotoView | null): void {
+    this.photoView = view;
+    this.forced = true;
+    if (view && !this.partsReady) {
+      // until its shader is compiled the whole frame goes on being drawn
+      const compiling = warmUpView(this.gl);
+      const ready = (): void => {
+        this.partsReady = true;
+        this.forced = true;
+      };
+      if (compiling) {
+        void compiling.then(ready);
+      } else {
+        ready();
+      }
+    }
+  }
+
+  /** The pixels of the full photos that are on the graphics card, by clip id. */
+  setPhotoDetails(details: ReadonlyMap<string, LiveDetail>): void {
+    this.tell('setPhotoDetails', (r) => r.setPhotoDetails(details));
+  }
+
+  private size(width: number, height: number): void {
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
   }
 
   /** Hold to compare: false shows the photos without any look. */
@@ -595,11 +636,38 @@ export class Player {
     }
     this.rendering = true;
     try {
-      await renderer.renderFrame(describeFrame(this.plan, frame), this.media);
-      if (this.disposed || this.lost) {
-        return;
+      const state = describeFrame(this.plan, frame);
+      const part = this.partsReady && this.photoView && state.layers.length === 1 ? this.photoView : null;
+      if (part) {
+        // after an edit, the copy of the whole frame that shows around the part is made again with it
+        const { width, height } = this.plan;
+        const whole = this.wholeShown ? null : { x: 0, y: 0, w: 1, h: 1, frameWidth: width, frameHeight: height, width, height };
+        if (whole) {
+          await renderer.renderView(state, this.media, whole, 1);
+        }
+        await renderer.renderView(state, this.media, part, 0);
+        if (this.disposed || this.lost) {
+          return;
+        }
+        if (whole) {
+          this.size(whole.width, whole.height);
+          renderer.presentView(1);
+          this.wholeShown = true;
+          this.events.onWhole?.();
+        }
+        this.size(part.width, part.height);
+        renderer.presentView(0);
+      } else {
+        await renderer.renderFrame(state, this.media);
+        if (this.disposed || this.lost) {
+          return;
+        }
+        this.size(this.plan.width, this.plan.height);
+        renderer.present();
+        this.wholeShown = true;
+        this.events.onWhole?.();
       }
-      renderer.present();
+      this.events.onPart?.(part);
       this.lastFrame = frame;
       const now0 = performance.now();
       if (this.forcedRetain || now0 - this.lastRetain > 1500) {

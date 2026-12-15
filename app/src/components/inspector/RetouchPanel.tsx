@@ -1,7 +1,7 @@
 import { Bandage, Minus, Plus, Redo2, Trash2, Undo2 } from 'lucide-react';
 import type { PortraitRetouch, SpotOp } from 'muninn-renderer';
 import * as React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -9,7 +9,10 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tooltip';
+import { SharpeningNote } from '@/components/photo/SharpeningNote';
+import { TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
 import { friendlyError } from '@/lib/errors';
+import { meanwhile, useFullPatches } from '@/lib/fullPatches';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { alignedSource, addSpot, DEFAULT_FEATHER, DEFAULT_RADIUS, effectiveAmounts, isFaceSelected, makeSpot, MAX_RADIUS, MIN_RADIUS, offsetBetween, portraitPatch, toggleFaceChoice, type Point, type SpotKind } from '@/lib/retouch';
@@ -17,6 +20,8 @@ import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import { cn } from '@/lib/utils';
 import { ModelOffer } from '@/components/ModelOffer';
 import { useSlow } from '@/lib/slow';
+import { oneToOneScale, zoomPercent } from '@/lib/zoomPan';
+import type { PhotoPatch } from '@/player/PictureTiles';
 import { WorkingNote } from '@/components/WorkingNote';
 import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
@@ -193,6 +198,7 @@ export function RetouchPanel({
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 16;
+const NO_PATCHES: PhotoPatch[] = [];
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, erase, onClose, onDone }: { source: string; photoAspect?: number; output?: { width: number; height: number }; initial: SpotOp[]; portrait: PortraitRetouch | null; erase: unknown[]; onClose: () => void; onDone: (spots: SpotOp[]) => void }): React.JSX.Element {
@@ -213,6 +219,10 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const telling = useSlow(busy);
+  const [sharpening, setSharpening] = useState(false);
+  const full = usePhotoInfo(source);
+  /** The strokes that `afterUrl` shows. */
+  const [drawn, setDrawn] = useState<{ spots: SpotOp[]; after: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -268,6 +278,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
   useEffect(() => {
     if (spots.length === 0 && !portrait?.enabled) {
       setAfterUrl(null);
+      setDrawn(null);
       setBusy(false);
       return;
     }
@@ -282,6 +293,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
         .then((r) => {
           if (alive) {
             setAfterUrl(fileUrl(r.after));
+            setDrawn({ spots, after: r.after });
           }
         })
         .catch((e: unknown) => {
@@ -309,6 +321,22 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
 
   const fitW = Math.min(box.w, box.h * aspect);
   const fitH = fitW / aspect;
+  const dpr = window.devicePixelRatio || 1;
+  // «100 %»: one pixel of the photo on one of the screen; a few times more to place a point
+  const actual = full ? oneToOneScale(full.width, fitW, dpr) : 1;
+  const maxZoom = Math.max(MAX_ZOOM, actual * 4);
+  const store = useZoomStoreOf({ view: { scale: zoom, x: pan.x, y: pan.y }, viewport: box, fitted: { w: fitW, h: fitH } });
+  const nudge = useCallback((dx: number, dy: number) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })), []);
+  // the pixels of the photo with the strokes on them: the last ones that came and, while the next are made, the reduced result where a stroke changed
+  const result = useFullPatches('retouch.preview', { source, spots: drawn?.spots ?? [], portrait, erase, output }, drawn ? drawn.after : null, zoom > 1.01);
+  const lastFull = useRef<{ patches: readonly PhotoPatch[]; spots: SpotOp[] }>({ patches: NO_PATCHES, spots: [] });
+  const touched = portrait?.enabled || erase.length > 0;
+  if (drawn && result.patches) {
+    lastFull.current = { patches: result.patches, spots: drawn.spots };
+  } else if (!drawn) {
+    lastFull.current = { patches: NO_PATCHES, spots: [] };
+  }
+  const patches = useMemo(() => (!drawn ? NO_PATCHES : (result.patches ?? (touched && lastFull.current.patches.length === 0 ? null : meanwhile(lastFull.current, drawn.spots, drawn.after, aspect)))), [drawn, result.patches, touched, aspect]);
   const brush = { kind: (tool === 'move' ? 'heal' : tool) as SpotKind, radius, feather, opacity };
 
   const change = useCallback(
@@ -360,7 +388,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
     return { x: clamp(p.x, -slackX, slackX), y: clamp(p.y, -slackY, slackY) };
   }, []);
   const zoomTo = (z: number, at?: { x: number; y: number }): void => {
-    const next = clamp(z, MIN_ZOOM, MAX_ZOOM);
+    const next = clamp(z, MIN_ZOOM, maxZoom);
     const b = stage.current?.getBoundingClientRect();
     let target = pan;
     if (b && at) {
@@ -506,9 +534,10 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
             onPointerLeave={() => setHover(null)}
             data-testid="spot-stage"
           >
-            <div className="absolute inset-0 grid place-items-center">
-              <div ref={picture} className="relative" style={{ width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
+            <div className="absolute inset-0">
+              <div ref={picture} className="absolute" style={{ left: Math.round((box.w - fitW) / 2), top: Math.round((box.h - fitH) / 2), width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
                 {shown ? <img src={shown} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} data-testid="spot-image" /> : null}
+                <TiledPicture path={original || patches ? source : null} patches={original ? NO_PATCHES : (patches ?? NO_PATCHES)} zoom={store} nudge={nudge} onWaiting={setSharpening} />
                 {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {ring ? (
                   <span
@@ -546,6 +575,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
                 <Spinner className="size-3.5" /> {t('tools.retouch.processing')}
               </span>
             ) : null}
+            <SharpeningNote active={!busy && (sharpening || result.waiting)} className="absolute bottom-3 left-3" />
             {original ? <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs text-white">{t('tools.retouch.originalBadge')}</span> : null}
           </div>
           {error ? (
@@ -556,7 +586,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
 
           <div className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
             <Row label={t('tools.retouch.size')} shown={radiusPct}>
-              <Slider aria-label={t('tools.retouch.size')} min={MIN_RADIUS} max={MAX_RADIUS} step={0.001} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
+              <Slider aria-label={t('tools.retouch.size')} min={MIN_RADIUS} max={MAX_RADIUS} step={0.0005} value={[radius]} onValueChange={([v]) => v !== undefined && setRadius(v)} />
             </Row>
             <Row label={t('tools.retouch.softness')} shown={f.percent(Math.round(feather * 100) / 100, 0)}>
               <Slider aria-label={t('tools.retouch.softness')} min={0} max={1} step={0.05} value={[feather]} onValueChange={([v]) => v !== undefined && setFeather(v)} />
@@ -580,10 +610,10 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
             <Button variant="ghost" className="h-9 px-3" onClick={() => zoomTo(1)} disabled={zoom === 1}>
               {t('tools.redEye.fit')}
             </Button>
-            <Button variant="ghost" className="h-9 px-3" onClick={() => zoomTo(Math.max(1, 3840 / Math.max(1, fitW)))} data-testid="spot-actual">
+            <Button variant="ghost" className="h-9 px-3" onClick={() => zoomTo(actual)} data-testid="spot-actual">
               {t('tools.retouch.actualSize')}
             </Button>
-            <span className="w-12 text-xs tabular text-muted-foreground">{Math.round(zoom * 100)} %</span>
+            <span className="w-12 text-xs tabular text-muted-foreground">{zoomPercent(zoom, actual)} %</span>
             <Button
               variant="secondary"
               className="h-9 px-3"

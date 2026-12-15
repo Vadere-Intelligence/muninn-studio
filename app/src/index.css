@@ -252,3 +252,8 @@ input[type="search"]::-webkit-search-decoration {
   appearance: none;
   display: none;
 }
+
+/* Drawn by the processor, every breath of a skeleton is a whole window drawn again, taken from the tiles it waits for and from what is being dragged. */
+[data-software-drawing] .animate-pulse {
+  animation: none;
+}
