@@ -139,6 +139,13 @@ proceso principal de Electron ni pantalla de verdad. «Detalle» es lo que queda
 | Memoria máxima del motor, «Borrar objetos» | 234-242 MB | 512-523 MB |
 | Trozos de esta foto en disco | — | 61 MB |
 
+Lo que no podía empeorar, con 200 fotos corrientes y las dos versiones por turnos, 3 veces cada una en el mismo equipo (`perf-first-use.mjs`):
+
+| | 1.1.1 | Esta rama |
+| --- | --- | --- |
+| Cambiar la duración de 20 fotos: hasta ver la película con el cambio | 161, 163, 166 ms | 159, 161, 210 ms |
+| Abrir la pestaña Aspecto en el editor grande | 23, 26, 39 ms | 17, 26, 35 ms |
+
 Los 50 ms del pincel son el paso de la sonda (dos fotogramas más la llamada), iguales en las dos versiones: no miden lo que se siente por debajo de eso.
 La memoria del proceso de la tarjeta es la residente del proceso; en un Mac la memoria de la tarjeta es la misma del equipo. El motor guarda la memoria
 de cortar la foto hasta que el sistema la pide: por eso sigue alta al pasar a «Borrar objetos».

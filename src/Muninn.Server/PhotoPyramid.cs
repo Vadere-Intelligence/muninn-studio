@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -350,7 +351,7 @@ public sealed class PhotoPyramid
     {
         public readonly int Width = width;
         public readonly int Height = height;
-        public readonly uint[] Pixels = new uint[width * height];
+        public readonly uint[] Pixels = ArrayPool<uint>.Shared.Rent(width * height);
         public int Left = parts;
     }
 
@@ -417,9 +418,11 @@ public sealed class PhotoPyramid
                                 var (col, row) = Swaps(origin) ? (index, t) : (t, index);
                                 var w = Math.Min(Tile, info.Width - (col * Tile));
                                 var h = Math.Min(Tile, info.Height - (row * Tile));
-                                var tile = new uint[w * h];
+                                // a thousand tiles of a megabyte each would leave the engine holding a lot of memory afterwards
+                                var tile = ArrayPool<uint>.Shared.Rent(w * h);
                                 Copy(pixels, rowBytes, stripTop, turn, col * Tile, row * Tile, w, h, tile);
                                 Write(folder, info, growing, 0, col, row, w, h, tile);
+                                ArrayPool<uint>.Shared.Return(tile);
                             }
                             finally
                             {
@@ -503,6 +506,7 @@ public sealed class PhotoPyramid
         {
             growing.TryRemove((level + 1, uc, ur), out _);
             Write(folder, info, growing, level + 1, uc, ur, parent.Width, parent.Height, parent.Pixels);
+            ArrayPool<uint>.Shared.Return(parent.Pixels);
         }
     }
 
