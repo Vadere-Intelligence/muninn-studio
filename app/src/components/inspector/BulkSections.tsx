@@ -1,16 +1,17 @@
 import { CircleOff, Clapperboard, ScanFace, Scissors, Wand2 } from 'lucide-react';
 import * as React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { RandomButton, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
 import { Section, SecondsLock } from '@/components/inspector/parts';
 import { Button } from '@/components/ui/button';
 import { cutTransitions, randomizeTransitions, setCameraBulk, setTransitionSeconds, setTransitions, transitionSummary, unlockTransitions, type CameraChoice } from '@/lib/bulk';
 import { facesMove } from '@/lib/camera';
-import { rpc } from '@/lib/rpc';
+import { type CallHandle, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { KenBurns, Rect, Style } from '@/lib/types';
 import { useT } from '@/lib/i18n';
+import { beginWorking } from '@/lib/working';
 
 /** «Transición» and «Cámara» sections of the panel for several scenes: each change is one undo step. */
 export function BulkSections({ session, ids, autoKenBurns }: { session: Session; ids: string[]; autoKenBurns: Map<string, KenBurns | null | undefined> }): React.JSX.Element {
@@ -19,7 +20,6 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
   const film = project.films[0]!;
   const list = useTransitions();
   const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const style = (['soft', 'travel', 'energetic'].includes(project.style) ? project.style : 'soft') as Style;
   const sum = transitionSummary(film, ids);
   const clips = film.tracks.visual;
@@ -30,21 +30,42 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
   const fromThumb = preview.thumbnails[from?.id ?? ''] ?? null;
   const toThumb = preview.thumbnails[to?.id ?? ''] ?? fromThumb;
 
+  const searching = useRef(false);
   const camera = async (choice: CameraChoice): Promise<void> => {
+    if (searching.current) {
+      return;
+    }
     let faces = new Map<string, KenBurns | null>();
     if (choice === 'faces') {
-      setBusy(true);
+      searching.current = true;
+      let stopped = false;
+      const calls: CallHandle<{ faces: Rect[] }>[] = [];
+      const stop = (): void => {
+        stopped = true;
+        calls.forEach((c) => c.cancel());
+      };
+      const notice = beginWorking({ title: t('inspector.bulk.searching'), done: 0, total: photos.length, onCancel: stop });
+      let looked = 0;
       const found = await Promise.all(
         photos.map(async (c) => {
           try {
-            const r = await rpc<{ faces: Rect[] }>('photo.faces', { path: c.source, sourceWidth: c.sourceWidth, sourceHeight: c.sourceHeight, outputWidth: project.output.width, outputHeight: project.output.height, fit: c.fit }).promise;
-            return [c.id, facesMove(r.faces)] as const;
+            const call = rpc<{ faces: Rect[] }>('photo.faces', { path: c.source, sourceWidth: c.sourceWidth, sourceHeight: c.sourceHeight, outputWidth: project.output.width, outputHeight: project.output.height, fit: c.fit });
+            calls.push(call);
+            return [c.id, facesMove((await call.promise).faces)] as const;
           } catch {
             return [c.id, null] as const;
+          } finally {
+            notice.update({ done: ++looked });
           }
         }),
       );
-      setBusy(false);
+      searching.current = false;
+      if (stopped) {
+        notice.end();
+        return;
+      }
+      // the change that follows takes the notice over
+      window.setTimeout(() => notice.end(), 0);
       faces = new Map(found);
       const without = found.filter(([, move]) => !move).length;
       if (without > 0) {
@@ -85,14 +106,14 @@ export function BulkSections({ session, ids, autoKenBurns }: { session: Session;
       {photos.length > 0 ? (
         <Section title={t('inspector.bulk.camera')} hint={photos.length === 1 ? t('inspector.bulk.cameraForOne') : t('inspector.bulk.cameraForMany', { count: photos.length })}>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => void camera('auto')}>
+            <Button variant="outline" onClick={() => void camera('auto')}>
               <Wand2 /> {t('inspector.bulk.automatic')}
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void camera('off')}>
+            <Button variant="outline" onClick={() => void camera('off')}>
               <CircleOff /> {t('inspector.bulk.noMovement')}
             </Button>
-            <Button variant="outline" className="col-span-2" disabled={busy} onClick={() => void camera('faces')}>
-              <ScanFace /> {busy ? t('inspector.bulk.searching') : t('inspector.bulk.goToFaces')}
+            <Button variant="outline" className="col-span-2" onClick={() => void camera('faces')}>
+              <ScanFace /> {t('inspector.bulk.goToFaces')}
             </Button>
           </div>
         </Section>

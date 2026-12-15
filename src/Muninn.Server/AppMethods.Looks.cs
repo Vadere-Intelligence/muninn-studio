@@ -1,6 +1,7 @@
 using Muninn.Core.Localization;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Colorize;
@@ -236,34 +237,45 @@ public sealed partial class AppMethods
         return Task.FromResult<object?>(new { look = SuggestFor(p.Source) });
     }
 
+    /// <summary>
+    /// Looks at each photo once, a few at a time, and tells the client how many are done (a film of hundreds takes a while): the answer by file.
+    /// The first photo that fails ends it with its own error.
+    /// </summary>
+    private static ConcurrentDictionary<string, T> LookAtPhotos<T>(RpcContext ctx, IEnumerable<string> sources, Func<string, T> look)
+    {
+        var files = sources.Distinct(StringComparer.Ordinal).ToList();
+        var seen = new ConcurrentDictionary<string, T>(StringComparer.Ordinal);
+        var done = 0;
+        try
+        {
+            Parallel.ForEach(files, new ParallelOptions { CancellationToken = ctx.Cancellation, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4) }, file =>
+            {
+                seen[file] = look(file);
+                ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "photos", done = Interlocked.Increment(ref done), total = files.Count });
+            });
+        }
+        catch (AggregateException ex)
+        {
+            ExceptionDispatchInfo.Throw(ex.InnerExceptions[0]);
+        }
+
+        return seen;
+    }
+
     /// <summary>Auto for every photo (or the listed clips): fills in the adjustments Auto owns and keeps the rest of each look.</summary>
     private Task<object?> AutoLookAll(RpcContext ctx)
     {
         var p = ctx.Get<AutoLookAllParams>();
         var film = FirstFilm(p.Project);
         var wanted = p.ClipIds is null ? null : new HashSet<string>(p.ClipIds, StringComparer.Ordinal);
+        bool Own(Clip c) => c.Kind == ClipKind.Photo && (wanted is null || wanted.Contains(c.Id)) && File.Exists(c.Source);
+        // the right photo of a diptych is a photo of its own (its id is the scene's plus «#pair»)
+        bool Right(Clip c) => c.Kind == ClipKind.Photo && c.Pair is { } pair && (wanted is null || wanted.Contains(PairLayout.CompanionAsClip(c).Id)) && File.Exists(pair.Source);
+        var suggested = LookAtPhotos(ctx, film.Tracks.Visual.SelectMany(c => new[] { Own(c) ? c.Source : null, Right(c) ? c.Pair!.Source : null }).OfType<string>(), SuggestFor);
         var clips = film.Tracks.Visual.Select(c =>
         {
-            if (c.Kind != ClipKind.Photo)
-            {
-                return c;
-            }
-
-            var result = c;
-            if ((wanted is null || wanted.Contains(c.Id)) && File.Exists(c.Source))
-            {
-                ctx.Cancellation.ThrowIfCancellationRequested();
-                result = result with { Look = AutoEnhance.Apply(c.Look, SuggestFor(c.Source)) };
-            }
-
-            // the right photo of a diptych is a photo of its own (its id is the scene's plus «#pair»)
-            if (c.Pair is { } pair && (wanted is null || wanted.Contains(PairLayout.CompanionAsClip(c).Id)) && File.Exists(pair.Source))
-            {
-                ctx.Cancellation.ThrowIfCancellationRequested();
-                result = result with { Pair = pair with { Look = AutoEnhance.Apply(pair.Look, SuggestFor(pair.Source)) } };
-            }
-
-            return result;
+            var result = Own(c) && suggested.TryGetValue(c.Source, out var own) ? c with { Look = AutoEnhance.Apply(c.Look, own) } : c;
+            return Right(c) && suggested.TryGetValue(c.Pair!.Source, out var right) ? result with { Pair = c.Pair with { Look = AutoEnhance.Apply(c.Pair.Look, right) } } : result;
         }).ToList();
         var project = p.Project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = clips } } }.Concat(p.Project.Films.Skip(1)).ToList() };
         return Task.FromResult<object?>(Reply(project));
@@ -287,13 +299,12 @@ public sealed partial class AppMethods
             throw new RpcException(-32602, $"Unknown mode '{mode}': use group or neighbours.");
         }
 
-        var stats = new List<ToneStats>();
-        foreach (var clip in photos)
+        var measured = LookAtPhotos(ctx, photos.Select(c => c.Source), source =>
         {
-            ctx.Cancellation.ThrowIfCancellationRequested();
-            var image = ImageLoader.Load(clip.Source, 256);
-            stats.Add(ShotMatch.Measure(image.Data, image.Width, image.Height));
-        }
+            var image = ImageLoader.Load(source, 256);
+            return ShotMatch.Measure(image.Data, image.Width, image.Height);
+        });
+        var stats = photos.Select(c => measured[c.Source]).ToList();
 
         var targets = ShotMatch.Targets(stats, mode);
         var looks = photos.Select((c, i) => (c.Id, Look: ShotMatch.Apply(c.Look, ShotMatch.Adjustment(stats[i], targets[i], Math.Clamp(p.Strength, 0, 1))))).ToDictionary(x => x.Id, x => x.Look, StringComparer.Ordinal);

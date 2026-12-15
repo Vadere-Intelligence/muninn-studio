@@ -92,6 +92,30 @@ public sealed class Lot6fMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task AutoOfManyPhotosGivesEachItsOwnLookInOrderAndTellsHowManyAreDone()
+    {
+        var sources = Enumerable.Range(0, 6).Select(i => Photo($"p{i}.jpg", $"0x{(0x20 + (i * 0x22)):x2}{(0x30 + (i * 0x1e)):x2}40")).ToList();
+        var project = FilmOf(sources.Select((s, i) => PhotoClip("c" + i, s)).ToArray());
+        var alone = new List<string?>();
+        foreach (var s in sources)
+        {
+            alone.Add((await Call("look.auto", new JsonObject { ["source"] = s }))["result"]!["look"]!["exposure"]?.ToJsonString());
+        }
+
+        var reply = await Call("look.autoAll", new JsonObject { ["project"] = AsJson(project), ["clipIds"] = new JsonArray("c0", "c1", "c2", "c3", "c4") });
+        Assert.Null(reply["error"]);
+        var clips = reply["result"]!["project"]!["films"]![0]!["tracks"]!["visual"]!.AsArray();
+        Assert.Equal(alone.Take(5), clips.Take(5).Select(c => c!["look"]?["exposure"]?.ToJsonString()));
+        Assert.Null(clips[5]!["look"]);
+        lock (_lines)
+        {
+            var done = _lines.Where(l => l.Contains("\"progress\"", StringComparison.Ordinal)).Select(l => JsonNode.Parse(l)!["params"]!).ToList();
+            Assert.Equal([1, 2, 3, 4, 5], done.Select(d => d["done"]!.GetValue<int>()).Order());
+            Assert.All(done, d => Assert.Equal(5, d["total"]!.GetValue<int>()));
+        }
+    }
+
+    [Fact]
     public async Task TheCanvasChangesTheShapeOfTheFilmAndRefusesUnknownOnes()
     {
         var a = Photo("a.jpg", "0x808080", 1600, 900);

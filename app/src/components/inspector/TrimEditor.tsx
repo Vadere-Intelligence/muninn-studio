@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { clock } from '@/lib/format';
 import { thumbnail } from '@/lib/media';
 import { fileUrl } from '@/lib/rpc';
@@ -72,7 +73,7 @@ export function TrimEditor({ source, total, start, length, onCommit }: { source:
         <div className="absolute inset-0 flex">
           {frames.map((frame, i) => (
             <div key={i} className="h-full flex-1 bg-raised">
-              {frame ? <img src={fileUrl(frame)} alt="" className="size-full object-cover" draggable={false} /> : null}
+              {frame ? <img src={fileUrl(frame)} alt="" className="size-full object-cover" draggable={false} /> : <Skeleton className="size-full rounded-none" />}
             </div>
           ))}
         </div>

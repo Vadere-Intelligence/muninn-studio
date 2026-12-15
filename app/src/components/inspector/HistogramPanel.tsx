@@ -3,6 +3,7 @@ import type { Look, PlanLut } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { maskPictureLook } from '@/lib/develop';
 import { clippingView, computeHistogram, histogramSize, plotHeights, type Histogram } from '@/lib/histogram';
@@ -98,7 +99,8 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
   return (
     <div className="space-y-2.5" data-testid="histogram-panel">
       <canvas ref={source} width={W} height={H} className="hidden" />
-      <div className="rounded-lg bg-raised p-2">
+      <div className="relative overflow-hidden rounded-lg bg-raised p-2" aria-busy={!hist}>
+        {hist ? null : <Skeleton className="absolute inset-0" />}
         <canvas ref={plot} width={W} height={80} className="block h-20 w-full text-muted-foreground" role="img" aria-label={t('tools.histogram.plotLabel')} data-testid="histogram-plot" />
       </div>
       <Segmented<Channel>
@@ -128,12 +130,20 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
             </dd>
           </div>
         </dl>
-      ) : null}
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <Skeleton className="h-12" />
+          <Skeleton className="h-12" />
+        </div>
+      )}
       <label className="flex items-center justify-between gap-3 text-sm">
         <span>{t('tools.histogram.showClipping')}</span>
         <Switch checked={warn} onCheckedChange={setWarn} aria-label={t('tools.histogram.showClipping')} data-testid="histogram-warn" />
       </label>
-      <canvas ref={picture} width={W} height={H} style={{ aspectRatio: `${W} / ${H}` }} className="block w-full rounded-lg ring-1 ring-border" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
+      <div className="relative overflow-hidden rounded-lg ring-1 ring-border">
+        <canvas ref={picture} width={W} height={H} style={{ aspectRatio: `${W} / ${H}` }} className="block w-full" role="img" aria-label={t('tools.histogram.pictureLabel')} data-testid="histogram-picture" />
+        {hist ? null : <Skeleton className="absolute inset-0" />}
+      </div>
       {warn ? <p className="text-xs text-muted-foreground">{t('tools.histogram.legend')}</p> : null}
     </div>
   );

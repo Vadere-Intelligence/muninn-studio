@@ -1,9 +1,10 @@
-import { Eraser, Loader2, MousePointerClick, Trash2, Undo2 } from 'lucide-react';
+import { Eraser, MousePointerClick, Trash2, Undo2 } from 'lucide-react';
 import type { ErasePoint } from 'muninn-renderer';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { ExtrasLink } from '@/components/audio/ExtrasLink';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { friendlyError } from '@/lib/errors';
@@ -12,6 +13,8 @@ import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
 import { activeErases, clipWindow, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newVideoEraseId, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
 import { ModelOffer } from '@/components/ModelOffer';
+import { useLasting } from '@/lib/lasting';
+import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
 
 const DRAG_PIXELS = 8;
@@ -123,6 +126,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
     }
     onChange(next.length > 0 ? next : null);
   };
+  const looking = useLasting(info === null);
   const problem = needsRun(state, ops, clip);
 
   return (
@@ -172,7 +176,7 @@ export function VideoEraseTool({ clip, onChange }: { clip: Clip; onChange: (ops:
       ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <Button variant="secondary" className="h-9 w-full" disabled={!info?.select || job !== null} onClick={() => setOpen(true)} data-testid="video-erase-open">
-        <Eraser /> {ops.length > 0 ? t('tools.videoErase.eraseAnother') : t('tools.videoErase.eraseObjects')}
+        {looking ? <Spinner /> : <Eraser />} {ops.length > 0 ? t('tools.videoErase.eraseAnother') : t('tools.videoErase.eraseObjects')}
       </Button>
       {open ? (
         <VideoEraseDialog
@@ -212,6 +216,7 @@ function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; m
   const [busy, setBusy] = useState<'frame' | 'select' | 'track' | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const telling = useLasting(busy === 'frame' || busy === 'select');
   const [grow] = useState(DEFAULT_GROW);
   const picture = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; x0: number; y0: number; moved: boolean; rub: boolean } | null>(null);
@@ -366,16 +371,16 @@ function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; m
               onContextMenu={(e) => e.preventDefault()}
               data-testid="video-erase-stage"
             >
-              {frame ? <img src={frame} alt={t('tools.videoErase.frameAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.videoErase.loadingFrame')}</p>}
+              {frame ? <img src={frame} alt={t('tools.videoErase.frameAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : <PictureWait text={t('tools.videoErase.loadingFrame')} />}
               {overlay ? <img src={overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" data-testid="video-erase-overlay" /> : null}
               {sel.points.map((p, i) => (
                 <span key={i} className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white ${p.add === false ? 'bg-destructive' : 'bg-accent'}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} />
               ))}
               {drawing ? <span className="pointer-events-none absolute border-2 border-dashed border-white" style={{ left: `${Math.min(drawing.x0, drawing.x) * 100}%`, top: `${Math.min(drawing.y0, drawing.y) * 100}%`, width: `${Math.abs(drawing.x - drawing.x0) * 100}%`, height: `${Math.abs(drawing.y - drawing.y0) * 100}%` }} /> : null}
             </div>
-            {busy && busy !== 'track' ? (
-              <span className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
-                <Loader2 className="size-3.5 animate-spin" /> {busy === 'select' ? t('tools.videoErase.finding') : t('tools.videoErase.loadingFrame')}
+            {telling && frame ? (
+              <span role="status" className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
+                <Spinner className="size-3.5" /> {busy === 'select' ? t('tools.videoErase.finding') : t('tools.videoErase.loadingFrame')}
               </span>
             ) : null}
           </div>
@@ -460,7 +465,7 @@ function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; m
             )}
             {!track ? (
               <Button className="h-9" onClick={() => void follow()} disabled={keys.length === 0 || busy !== null || tooLong} data-testid="video-erase-follow">
-                {busy === 'track' ? <Loader2 className="animate-spin" /> : null} {t('tools.videoErase.follow')}
+                {busy === 'track' ? <Spinner /> : null} {t('tools.videoErase.follow')}
               </Button>
             ) : (
               <>

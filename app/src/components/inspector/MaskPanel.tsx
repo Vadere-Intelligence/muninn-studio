@@ -1,10 +1,12 @@
 import type { LocalMask, Look, MaskKind, PlanLut } from 'muninn-renderer';
-import { Brush, Circle, Cloud, Eye, EyeOff, Layers, Loader2, Minus, Undo2, User, X } from 'lucide-react';
+import { Brush, Circle, Cloud, Eye, EyeOff, Layers, Minus, Undo2, User, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { DevelopPicture, SliderRow, type PicturePhase, type PicturePoint } from '@/components/inspector/DevelopParts';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tip } from '@/components/ui/tooltip';
 import { canAddMask, extendStroke, MASK_KINDS, MASK_SLIDERS, maskLabel, newMask, removeMask, selectionFor, setMaskAdjust, smartMask, SMART_KINDS, startStroke, undoStroke, updateMask } from '@/lib/develop';
 import { friendlyError } from '@/lib/errors';
@@ -220,13 +222,23 @@ export function MaskPanel({ masks, onLive, onCommit, thumb, luts, look, aspect, 
         ))}
       </div>
 
+      {source && !smart ? (
+        <div className="space-y-1.5" aria-hidden="true">
+          <Skeleton className="h-4 w-full rounded" />
+          <div className="grid grid-cols-3 gap-1.5">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-14" />
+            ))}
+          </div>
+        </div>
+      ) : null}
       {source && smart ? (
         <div className="space-y-1.5" data-testid="mask-smart">
           <p className="text-xs text-muted-foreground">{t('tools.mask.smartHint')}</p>
           <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('tools.mask.smartGroup')}>
             {SMART_KINDS.filter((k) => (k.id === 'sky' ? smart.sky : smart.subject)).map((k) => (
               <Button key={k.id} variant="secondary" className="h-14 flex-col gap-1 px-1 text-xs" disabled={!canAddMask(list) || busy !== null} onClick={() => void addSmart(k.id)} data-testid={`mask-add-${k.id}`}>
-                {busy === k.id ? <Loader2 className="animate-spin" /> : ICONS[k.id]}
+                {busy === k.id ? <Spinner /> : ICONS[k.id]}
                 <span className="max-w-full truncate">{busy === k.id ? t('tools.mask.selecting') : k.label}</span>
               </Button>
             ))}

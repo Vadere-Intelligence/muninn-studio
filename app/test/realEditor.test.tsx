@@ -7,11 +7,12 @@ import { TooltipProvider } from '../src/components/ui/tooltip';
 import { t } from '../src/lib/i18n';
 import { JobsProvider } from '../src/lib/jobs';
 import type { Session } from '../src/lib/session';
+import type { Look } from 'muninn-renderer';
 import type { Clip, Loaded, Project } from '../src/lib/types';
 
 // The real editor (`Editor.tsx`), mounted: the server and the WebGL player are the only stand-ins. The player remembers where it was sent; like the
 // real one, the film's reports its place with ticks and the detail's goes nowhere near the film's time (the editor does not listen to it).
-const players = vi.hoisted(() => [] as { plan: { filmId: string }; at: number; disposed: boolean }[]);
+const players = vi.hoisted(() => [] as { plan: { filmId: string; clips: { id: string; look?: object | null }[] }; at: number; disposed: boolean }[]);
 vi.mock('@/player/Player', () => ({
   PreviewSurface: class {
     constructor(readonly canvas: unknown) {}
@@ -25,7 +26,7 @@ vi.mock('@/player/Player', () => ({
     isPlaying = false;
     constructor(
       _canvas: unknown,
-      readonly plan: { filmId: string; duration: number },
+      readonly plan: { filmId: string; duration: number; clips: { id: string }[] },
       _audio: unknown,
       private readonly on: { onTick: (t: number, playing: boolean) => void },
     ) {
@@ -117,6 +118,13 @@ const filmPlan = (filmId = 'film') => ({
   titles: [],
 });
 
+/** The film's preview as the server makes it: the look goes in the plan, and a restored photo is another file. */
+const drawn = (p: Project) => {
+  const plan = filmPlan();
+  const clips = p.films[0]!.tracks.visual;
+  return { ...plan, clips: plan.clips.map((c, i) => ({ ...c, look: clips[i]!.look ?? null, asset: clips[i]!.look?.restore ? `/p/${c.id}-restored.jpg` : c.asset })) };
+};
+
 const loaded = (more: Partial<Loaded> = {}): Loaded => ({ project: project(), preview: { plan: filmPlan(), audio: null, thumbnails: {} }, path: '/films/Viaje.muninn', request: null, ...more });
 
 let root: Root;
@@ -135,7 +143,7 @@ beforeEach(() => {
       case 'project.retime':
         return { project: params.project };
       case 'preview.prepare':
-        return { plan: filmPlan(), audio: null, thumbnails: {} };
+        return { plan: drawn(params.project!), audio: null, thumbnails: {} };
       case 'pano.detect':
         return { available: false, groups: [] };
       case 'map.suggest':
@@ -207,11 +215,20 @@ describe('the real editor: «Foto siguiente / anterior» moves the film’s play
     await until(() => expect(onScreen().plan.filmId).toBe('detail b'));
     expect(byTestId('camera-layer')).not.toBeNull();
 
-    // a retouch: the film's preview (with the change) shows until the new detail comes, on this photo too
-    const before = players.length;
-    await act(async () => {
-      (panel.session as Session).edit((p) => ({ ...p, films: p.films.map((f) => ({ ...f, tracks: { ...f.tracks, visual: f.tracks.visual.map((c) => (c.id === 'b' ? { ...c, look: { exposure: 0.3 } } : c)) } })) }));
-    });
+    const retouch = (look: Look): Promise<void> =>
+      act(async () => {
+        (panel.session as Session).edit((p) => ({ ...p, films: p.films.map((f) => ({ ...f, tracks: { ...f.tracks, visual: f.tracks.visual.map((c) => (c.id === 'b' ? { ...c, look } : c)) } })) }));
+      });
+    // a retouch of the look: the big picture stays on screen with the new look, and then its new detail comes
+    let before = players.length;
+    await retouch({ exposure: 0.3 });
+    await until(() => expect(players.slice(before).map((p) => p.plan.filmId)).toEqual(['detail b', 'detail b']));
+    expect(players[before]!.plan.clips.find((c) => c.id === 'b')?.look).toEqual({ exposure: 0.3 });
+    expect(byTestId('camera-layer')).not.toBeNull();
+
+    // a retouch that makes another picture: the film's preview (with the change) shows until the new detail comes, on this photo too
+    before = players.length;
+    await retouch({ exposure: 0.3, restore: 'old' });
     await until(() => expect(players.slice(before).map((p) => p.plan.filmId)).toEqual(['film', 'detail b']));
     expect(players[before]!.at).toBeGreaterThanOrEqual(4);
     expect(byTestId('camera-layer')).not.toBeNull();

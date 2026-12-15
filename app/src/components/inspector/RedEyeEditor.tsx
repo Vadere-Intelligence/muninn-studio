@@ -2,6 +2,7 @@ import { Minus, Plus, Redo2, Scan, Undo2 } from 'lucide-react';
 import type { RedEyeSpot } from 'muninn-renderer';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PictureWait } from '@/components/inspector/PictureWait';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
@@ -46,10 +47,11 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 12;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; source: string; spots: RedEyeSpot[]; eyes: EyeCandidate[]; onDone: (spots: RedEyeSpot[]) => void }): React.JSX.Element {
+export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect = 1.5, spots, eyes, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; source: string; /** Width over height of the photo, so its place is kept while it loads. */ aspect?: number; spots: RedEyeSpot[]; eyes: EyeCandidate[]; onDone: (spots: RedEyeSpot[]) => void }): React.JSX.Element {
   const { t, f: fmt } = useT();
   const [url, setUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(1.5);
+  const [aspect, setAspect] = useState(photoAspect);
+  const [loaded, setLoaded] = useState(false);
   const [past, setPast] = useState<RedEyeSpot[][]>([]);
   const [future, setFuture] = useState<RedEyeSpot[][]>([]);
   const [marks, setMarks] = useState<RedEyeSpot[]>(spots);
@@ -217,7 +219,8 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
           >
             <div className="absolute inset-0 grid place-items-center">
               <div ref={picture} className="relative" style={{ width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
-                {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} /> : null}
+                {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} /> : null}
+                {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {eyes.map((e, i) => (
                   <span
                     key={`eye${i}`}
@@ -235,7 +238,6 @@ export function RedEyeEditor({ open, onOpenChange, source, spots, eyes, onDone }
                 ))}
               </div>
             </div>
-            {!url ? <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.redEye.loading')}</p> : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

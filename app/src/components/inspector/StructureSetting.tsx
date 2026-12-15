@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { friendlyError } from '@/lib/errors';
+import { changeProject } from '@/lib/projectWork';
 import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import { applyStructure, structureApplies, structureOn } from '@/lib/structure';
@@ -20,14 +21,11 @@ export function StructureSetting({ session }: { session: Session }): React.JSX.E
       return;
     }
     setBusy(true);
-    const tid = toast.loading(t('inspector.settings.structureWorking'));
     try {
-      const base = session.current();
-      const next = await applyStructure(base, enabled);
-      session.adopt(next, base);
-      toast.success(enabled ? t('inspector.settings.structureOnDone') : t('inspector.settings.structureOffDone'), { id: tid, action: { label: t('common.undo'), onClick: session.undoAction() } });
+      await changeProject(session, { title: enabled ? t('inspector.settings.structureWorking') : t('common.applyingChange') }, (base) => applyStructure(base, enabled));
+      toast.success(enabled ? t('inspector.settings.structureOnDone') : t('inspector.settings.structureOffDone'), { action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
-      toast.error(t('inspector.settings.structureFailed'), { id: tid, description: friendlyError(e) });
+      toast.error(t('inspector.settings.structureFailed'), { description: friendlyError(e) });
     } finally {
       setBusy(false);
     }

@@ -5,6 +5,11 @@ import { useSyncExternalStore } from 'react';
 
 /** An operation shorter than this shows nothing (a notice that flashes is worse than none). */
 export const WORKING_DELAY_MS = 300;
+/**
+ * The wait of a change the screen shows already (a slider of the look is drawn while it moves): a notice over the window between one slider and the
+ * next would stop who is trying them, so only a wait that is really long is told.
+ */
+export const WORKING_DELAY_SEEN_MS = 1000;
 /** Once shown, the notice stays at least this long, so it can be read. */
 export const WORKING_MIN_MS = 400;
 
@@ -43,7 +48,14 @@ function emit(): void {
 
 function refresh(): void {
   // the newest of the operations that have lasted long enough
-  const job = [...jobs].filter((j) => j.due).at(-1);
+  let job = [...jobs].filter((j) => j.due).at(-1);
+  if (!job && shown && hiding === null) {
+    // one operation that starts another (the server changes the film, then the preview gets the change) is one wait: the notice does not blink
+    job = [...jobs].at(-1);
+    if (job) {
+      job.due = true;
+    }
+  }
   if (job) {
     if (hiding !== null) {
       clearTimeout(hiding);
@@ -69,7 +81,7 @@ function refresh(): void {
 }
 
 /** Says that a slow operation has started. `end` must always be called (use `runWorking` when there is one promise to wait for). */
-export function beginWorking(info: WorkingInfo, kind = 'work'): WorkingHandle {
+export function beginWorking(info: WorkingInfo, kind = 'work', delay = WORKING_DELAY_MS): WorkingHandle {
   const job: Job = {
     kind,
     info,
@@ -77,7 +89,7 @@ export function beginWorking(info: WorkingInfo, kind = 'work'): WorkingHandle {
     timer: setTimeout(() => {
       job.due = true;
       refresh();
-    }, WORKING_DELAY_MS),
+    }, delay),
   };
   jobs.add(job);
   emit();

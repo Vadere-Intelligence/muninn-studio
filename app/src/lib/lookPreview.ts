@@ -20,7 +20,7 @@ const QUIET_MS = 400;
 /** A card that takes longer than this per tile does not draw tiles in advance: what is on screen needs it. */
 const SLOW_TILE_MS = 60;
 
-interface Studio {
+export interface Studio {
   canvas: HTMLCanvasElement;
   gl: WebGL2RenderingContext;
   /** Drawn by the processor (no graphics card): nothing is drawn in advance. */
@@ -122,9 +122,54 @@ async function work(): Promise<void> {
   }
 }
 
+/** Runs a drawing on the shared context when its turn comes; resolves with whether it ended on its canvas. */
+export function inTurn(queue: 'now' | 'later', wanted: () => boolean, run: (room: Studio) => Promise<boolean>): Promise<boolean> {
+  return new Promise((resolve) => {
+    let drawn = false;
+    const task: Task = {
+      wanted,
+      run: async () => {
+        const room = openStudio();
+        drawn = room !== null && (await run(room));
+      },
+      done: () => resolve(drawn && wanted()),
+    };
+    queues[queue].push(task);
+    void work();
+  });
+}
+
+/** Puts on the canvas of the studio what a renderer has just drawn, at its size, without stopping the page while the card works. */
+export async function develop(room: Studio, renderer: FrameRenderer, width: number, height: number): Promise<HTMLCanvasElement> {
+  // changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is
+  if (room.canvas.width !== width || room.canvas.height !== height) {
+    await cardIdle(room.gl);
+    room.canvas.width = width;
+    room.canvas.height = height;
+  }
+  renderer.present();
+  await cardIdle(room.gl);
+  return room.canvas;
+}
+
+/** Whether small pictures can be drawn at all on this computer. */
+export function canDrawTiles(): boolean {
+  return openStudio() !== null;
+}
+
 const tiles = new Map<string, HTMLCanvasElement>();
 
-function keepTile(key: string, from: HTMLCanvasElement): HTMLCanvasElement {
+/** The picture kept under a key, as the newest of the ones kept. */
+export function keptTile(key: string): HTMLCanvasElement | undefined {
+  const kept = tiles.get(key);
+  if (kept) {
+    tiles.delete(key);
+    tiles.set(key, kept);
+  }
+  return kept;
+}
+
+export function keepTile(key: string, from: HTMLCanvasElement): HTMLCanvasElement {
   const copy = document.createElement('canvas');
   copy.width = from.width;
   copy.height = from.height;
@@ -186,17 +231,13 @@ export class LookPreviewer {
     return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   }
 
-  private async ensure(): Promise<{ studio: Studio; draw: FrameRenderer } | null> {
-    const room = openStudio();
-    if (!room) {
-      return null;
-    }
+  private async ensure(room: Studio): Promise<FrameRenderer> {
     if (this.renderer?.gl !== room.gl) {
       await warmUp(room.gl);
       const plan: RenderPlan = { version: 1, filmId: 'look-preview', width: this.W, height: this.H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.clip], transitions: [], titles: [], luts: this.luts };
       this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
     }
-    return { studio: room, draw: this.renderer.draw };
+    return this.renderer.draw;
   }
 
   /** The key a tile is kept under; null for what is not kept (big pictures, the divider, an imported effect whose code can change). */
@@ -210,12 +251,10 @@ export class LookPreviewer {
   /** Paints a tile that was drawn before; false when it has to be drawn. */
   paintKept(look: Look | null, target: CanvasRenderingContext2D): boolean {
     const key = this.key(look, undefined, null);
-    const kept = key === null ? undefined : tiles.get(key);
-    if (!key || !kept) {
+    const kept = key === null ? undefined : keptTile(key);
+    if (!kept) {
       return false;
     }
-    tiles.delete(key);
-    tiles.set(key, kept);
     // a drawing of another look still waiting for this canvas must not land on top
     newest.set(target, ++drawing);
     target.drawImage(kept, 0, 0, target.canvas.width, target.canvas.height);
@@ -251,41 +290,21 @@ export class LookPreviewer {
   }
 
   private enqueue(queue: 'now' | 'later', look: Look | null, view: View | undefined, film: Look | null, wanted: () => boolean, put: (from: HTMLCanvasElement) => void): Promise<boolean> {
-    return new Promise((resolve) => {
-      let drawn = false;
-      queues[queue].push({
-        wanted,
-        run: async () => {
-          const key = this.key(look, view, film);
-          const kept = key === null ? undefined : tiles.get(key);
-          if (kept) {
-            put(kept);
-            drawn = true;
-            return;
-          }
-          const ready = await this.ensure();
-          if (!ready) {
-            return;
-          }
-          const { draw, studio: room } = ready;
-          draw.setLookOverrides({ film, clips: { a: look } });
-          draw.setDevelopView(view ?? {});
-          const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
-          await draw.renderFrame(state, this.media);
-          // changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is
-          await cardIdle(room.gl);
-          if (room.canvas.width !== this.W || room.canvas.height !== this.H) {
-            room.canvas.width = this.W;
-            room.canvas.height = this.H;
-          }
-          draw.present();
-          await cardIdle(room.gl);
-          put(key === null ? room.canvas : keepTile(key, room.canvas));
-          drawn = true;
-        },
-        done: () => resolve(drawn && wanted()),
-      });
-      void work();
+    return inTurn(queue, wanted, async (room) => {
+      const key = this.key(look, view, film);
+      const kept = key === null ? undefined : tiles.get(key);
+      if (kept) {
+        put(kept);
+        return true;
+      }
+      const draw = await this.ensure(room);
+      draw.setLookOverrides({ film, clips: { a: look } });
+      draw.setDevelopView(view ?? {});
+      const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
+      await draw.renderFrame(state, this.media);
+      const picture = await develop(room, draw, this.W, this.H);
+      put(key === null ? picture : keepTile(key, picture));
+      return true;
     });
   }
 

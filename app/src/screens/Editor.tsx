@@ -60,7 +60,7 @@ import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { noticeMustStay } from '@/lib/projectFile';
-import { currentDetail, type DetailPicture, detailRequestKey, seekFilm } from '@/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
@@ -262,7 +262,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // Only with the preview it was made from: right after an edit the film's preview (with the change) shows until the new detail comes (R2-2).
   const [detail, setDetail] = useState<DetailPicture<RenderPlan> | null>(null);
   const [photoEdit, setPhotoEdit] = useState<string | null>(null);
-  const shownPlan = currentDetail(detail, photoEdit, session.version) ?? plan;
+  const shownPlan = useMemo(() => currentDetail(detail, photoEdit, session.version) ?? withNewLook(detail, photoEdit, plan) ?? plan, [detail, photoEdit, session.version, plan]);
   // the canvas and its graphics context outlive the players (one per plan drawn): only a lost context gets a new canvas (R2-1)
   const surfaceRef = useRef<PreviewSurface | null>(null);
   const lastPlayer = useRef<Player | null>(null);
@@ -1491,7 +1491,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     let alive = true;
-    const asked = { clipId: photoEdit, width: detailTarget, version };
+    const asked = { clipId: photoEdit, width: detailTarget, version, film: plan };
     const call = rpc<{ plan: RenderPlan }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
     call.promise
       .then((r) => alive && setDetail({ ...asked, plan: r.plan }))

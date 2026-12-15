@@ -457,6 +457,8 @@
   "inspector.look.redEyeDetected": "Se han detectado ojos rojos.",
   "inspector.look.noFaceModel": "Sin el extra de caras, marca los ojos a mano.",
   "inspector.look.noRedEyes": "No se ven ojos rojos.",
+  "inspector.look.lookingAtPhoto": "Mirando la foto…",
+  "inspector.look.workingOnPhoto": "Trabajando en la foto…",
   "inspector.look.noFaces": "No se ven caras en esta foto.",
   "inspector.look.markByHand": "Marcar a mano…",
   "inspector.look.removeMarks": "Quitar marcas",

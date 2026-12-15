@@ -457,6 +457,8 @@
   "inspector.look.redEyeDetected": "Red eyes were detected.",
   "inspector.look.noFaceModel": "Without the faces extra, mark the eyes by hand.",
   "inspector.look.noRedEyes": "No red eyes to be seen.",
+  "inspector.look.lookingAtPhoto": "Looking at the photo…",
+  "inspector.look.workingOnPhoto": "Working on the photo…",
   "inspector.look.noFaces": "No faces to be seen in this photo.",
   "inspector.look.markByHand": "Mark by hand…",
   "inspector.look.removeMarks": "Remove marks",
