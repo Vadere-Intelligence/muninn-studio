@@ -15,7 +15,7 @@ namespace Muninn.Server;
 /// <param name="Spots">The healing and clone strokes of the clip (the ones being tried included).</param>
 /// <param name="Portrait">The portrait settings, when the preview should show them too.</param>
 /// <param name="Erase">The removals of the clip: the chain applies them first, so the preview is drawn on the same picture the export retouches.</param>
-public sealed record RetouchPreviewParams(string Source, List<SpotOp>? Spots = null, PortraitRetouch? Portrait = null, List<EraseOp>? Erase = null, OutputSettings? Output = null);
+public sealed record RetouchPreviewParams(string Source, List<SpotOp>? Spots = null, PortraitRetouch? Portrait = null, List<EraseOp>? Erase = null, OutputSettings? Output = null, bool Full = false);
 
 public sealed record RetouchFacesParams(string Source);
 
@@ -91,20 +91,18 @@ public sealed partial class AppMethods
         var spots = (p.Spots ?? []).Where(RetouchPolicy.IsUsable).Take(RetouchPolicy.MaxSpots).ToList();
         var erase = (p.Erase ?? []).Where(ErasePolicy.IsUsable).ToList();
         var portrait = p.Portrait is { Enabled: true } pr && RetouchPolicy.PortraitKey(pr).Length > 0 && PhotoRetouchers.Default is { PortraitAvailable: true } ? pr : null;
-        // The photo is reduced to the size the export uses for this film's output, so the heals (and the automatic source) come out the same.
-        var side = p.Output is { } output ? RenderPipeline.ExportPhotoSide(output, p.Source) : 3840;
         var dir = Path.Combine(_cacheDir, "retouch-preview");
         Directory.CreateDirectory(dir);
-        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{FileKey(p.Source)}|{ErasePolicy.Key(erase)}|{RetouchPolicy.SpotKey(spots)}{(spots.Count > 0 ? PhotoRetouchers.Default?.SpotFlavour : "")}|{RetouchPolicy.PortraitKey(portrait)}|{side}|rv2"))).ToLowerInvariant()[..20];
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{FileKey(p.Source)}|{ErasePolicy.Key(erase)}|{RetouchPolicy.SpotKey(spots)}{(spots.Count > 0 ? PhotoRetouchers.Default?.SpotFlavour : "")}|{RetouchPolicy.PortraitKey(portrait)}|rv3"))).ToLowerInvariant()[..20];
         var before = Path.Combine(dir, key + ".before.jpg");
         var after = Path.Combine(dir, key + ".after.jpg");
         if (File.Exists(before) && File.Exists(after))
         {
-            return new { before, after, seconds = 0.0 };
+            return await ReplyAsync(0).ConfigureAwait(false);
         }
 
         var watch = Stopwatch.StartNew();
-        var asset = await PhotoNormalizer.NormalizeAsync(p.Source, side, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var asset = await PhotoPipeline.WorkPhotoAsync(p.Source, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         if (erase.Count > 0 && PhotoErasers.Default is { Available: true } eraser)
         {
             asset = await eraser.EraseAsync(asset, erase, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
@@ -125,6 +123,17 @@ public sealed partial class AppMethods
 
         var afterPicture = ImageLoader.Load(asset.Path, 2400);
         WriteCacheFile(after, partial => FaceRestorer.SaveJpeg(afterPicture, partial, 92));
-        return new { before, after, seconds = Math.Round(watch.Elapsed.TotalSeconds, 1) };
+        return await ReplyAsync(Math.Round(watch.Elapsed.TotalSeconds, 1)).ConfigureAwait(false);
+
+        async Task<object> ReplyAsync(double seconds)
+        {
+            if (!p.Full)
+            {
+                return new { before, after, seconds };
+            }
+
+            var patches = await FullPatchesAsync(ctx, p.Source, new Look { Erase = erase, Spots = spots, Portrait = portrait }, "retouch").ConfigureAwait(false);
+            return new { before, after, seconds, patches };
+        }
     }
 }

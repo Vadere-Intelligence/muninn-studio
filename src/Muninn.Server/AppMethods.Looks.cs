@@ -184,7 +184,7 @@ public sealed partial class AppMethods
         }
 
         var watch = Stopwatch.StartNew();
-        var asset = await PhotoNormalizer.NormalizeAsync(p.Source, 3840, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var asset = await PhotoPipeline.WorkPhotoAsync(p.Source, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
         var original = await PhotoNormalizer.NormalizeAsync(p.Source, 1600, _cacheDir, ctx.Cancellation, jpeg: true).ConfigureAwait(false);
         WriteCacheFile(before, partial => File.Copy(original.Path, partial, overwrite: true));
         var faces = 0;

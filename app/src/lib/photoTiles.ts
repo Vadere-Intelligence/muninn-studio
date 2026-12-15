@@ -13,10 +13,14 @@ export class PhotoTiles {
   private infoOnce: Promise<PhotoInfo> | null = null;
   private readonly files = new Map<string, string>();
 
-  constructor(readonly path: string) {}
+  constructor(
+    readonly path: string,
+    /** The photo with what Muninn changes in it (`preview.detail` gives its name); null: as it is in the file. */
+    readonly edit: string | null = null,
+  ) {}
 
   info(): Promise<PhotoInfo> {
-    this.infoOnce ??= rpc<TilesReply>('photo.tiles', { path: this.path }).promise;
+    this.infoOnce ??= rpc<TilesReply>('photo.tiles', { path: this.path, edit: this.edit }).promise;
     this.infoOnce.catch(() => (this.infoOnce = null));
     return this.infoOnce;
   }
@@ -33,7 +37,7 @@ export class PhotoTiles {
     const run = async (): Promise<boolean> => {
       const unknown = tiles.filter(([c, r]) => !this.files.has(key(c, r)));
       if (unknown.length > 0) {
-        call = rpc<TilesReply>('photo.tiles', { path: this.path, level, tiles: unknown });
+        call = rpc<TilesReply>('photo.tiles', { path: this.path, edit: this.edit, level, tiles: unknown });
         const { files } = await call.promise;
         call = null;
         unknown.forEach(([c, r], i) => this.files.set(key(c, r), files[i] as string));

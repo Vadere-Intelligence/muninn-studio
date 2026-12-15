@@ -149,7 +149,8 @@ public static class RenderPipeline
     }
 
     /// <summary>
-    /// Long side of the upright PNG every photo is reduced to for the export: room for a 1.6x Ken Burns zoom at the output size, never more than 4K.
+    /// Long side of the whole photo for the scenes that bend it (planet, 3D, image effects): room for a 1.6x zoom at the output size, never more than 4K.
+    /// The other scenes get what their own framing needs (<see cref="PhotoScenes"/>).
     /// (A 1080p film does not need 3840 px intermediates: at 1600 photos they were 24 GB of PNGs.)
     /// </summary>
     public static int ExportPhotoSide(OutputSettings output, string source)
@@ -225,6 +226,7 @@ public static class RenderPipeline
         log($"[{film.Id}] {draft.TotalFrames} frames, {draft.Duration:F1} s, {output.Width}x{output.Height}@{output.Fps}, {film.Tracks.Visual.Count} clips");
 
         var assets = new Dictionary<string, NormalizedAsset>();
+        var details = new Dictionary<string, PhotoDetail?>();
         var sync = new object();
         var introClip = TimelineResolver.IntroClip(film);
         var clipPairs = film.Tracks.Visual.Zip(draft.Clips.Skip(introClip is null ? 0 : 1)).Where(pair => pair.First.Kind is not (ClipKind.Map or ClipKind.Collage)).ToList();
@@ -238,17 +240,14 @@ public static class RenderPipeline
             async (pair, token) =>
             {
                 var (clip, planned) = pair;
-                var asset = clip.Kind == ClipKind.Photo
-                    ? await PhotoNormalizer.NormalizeAsync(clip.Source, ExportPhotoSide(output, clip.Source), cacheDir, token).ConfigureAwait(false)
-                    : await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false);
-                if (clip.Kind == ClipKind.Photo)
-                {
-                    asset = await PhotoPipeline.EnhanceAsync(clip, asset, output, options.PhotoEnhancer, options.PhotoRestorer, options.PhotoColorizer, film.Id, cacheDir, log, token).ConfigureAwait(false);
-                }
+                var (asset, detail) = clip.Kind == ClipKind.Photo
+                    ? await PhotoScenes.PrepareAsync(clip, output, planned.Frames, output.Fps.Value, options, film.Id, cacheDir, log, token).ConfigureAwait(false)
+                    : new PhotoScenes.Pictures(await VideoNormalizer.NormalizeAsync(clip, output, planned.Frames, cacheDir, token).ConfigureAwait(false), null);
 
                 lock (sync)
                 {
                     assets[clip.Id] = asset;
+                    details[clip.Id] = detail;
                     done++;
                     if (done % 10 == 0 || done == clipPairs.Count)
                     {
@@ -271,8 +270,8 @@ public static class RenderPipeline
 
         var overlayAssets = OverlayAssets.Lookup(await OverlayAssets.NormalizeAsync(film, draft, output, cacheDir, false, ct).ConfigureAwait(false));
         var depth3d = await Depth3dPolicy.BakeAsync(film, cacheDir, log, ct).ConfigureAwait(false);
-        ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) : overlayAssets(key);
-        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height), extra), film);
+        ResolvedAsset? extra(string key) => depth3d.TryGetValue(key, out var layer) ? new ResolvedAsset(layer.Path, layer.Width, layer.Height) : key.EndsWith("#pair", StringComparison.Ordinal) && assets.TryGetValue(key, out var companion) ? new ResolvedAsset(companion.Path, companion.Width, companion.Height) { Detail = details.GetValueOrDefault(key) } : overlayAssets(key);
+        var plan = LutLibrary.Attach(TimelineResolver.Resolve(film, output, c => new ResolvedAsset(assets[c.Id].Path, assets[c.Id].Width, assets[c.Id].Height) { Detail = details.GetValueOrDefault(c.Id) }, extra), film);
         var planPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.plan.json");
         File.WriteAllText(planPath, ProjectJson.Serialize(plan));
 

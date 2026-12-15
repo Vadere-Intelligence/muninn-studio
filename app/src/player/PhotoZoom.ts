@@ -29,7 +29,7 @@ export interface ZoomScene {
   /** The camera is held: the photo is shown whole. */
   hold: boolean;
   /** The full photo behind the picture of each clip, by clip id. */
-  files: Record<string, { path: string }>;
+  files: Record<string, { path: string; edit?: string | null }>;
 }
 
 /** Only a still photo can be drawn by parts: a 3D photo, a 360 one and the clip of a motion photo are made whole. */
@@ -99,11 +99,11 @@ export class PhotoZoom {
     this.scene = scene;
     this.live = false;
     const clip = this.clip();
-    const path = scene && clip ? scene.files[clip.id]?.path : undefined;
-    if (scene && path !== this.sharp?.tiles.path) {
+    const file = scene && clip ? scene.files[clip.id] : undefined;
+    if (scene && (file?.path !== this.sharp?.tiles.path || (file?.edit ?? null) !== (this.sharp?.tiles.edit ?? null))) {
       this.dropSharp();
-      if (path) {
-        const sharp: Sharp = { tiles: new PhotoTiles(path), info: null, shown: null, making: null };
+      if (file) {
+        const sharp: Sharp = { tiles: new PhotoTiles(file.path, file.edit ?? null), info: null, shown: null, making: null };
         this.sharp = sharp;
         sharp.tiles.info().then(
           (info) => {

@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Core.Looks;
 using Muninn.Core.Media;
+using Muninn.Core.Model;
 using Muninn.Core.Processing;
 using SkiaSharp;
 
@@ -178,6 +180,85 @@ public sealed class PhotoPyramid
                 job.Waiting--;
             }
         }
+    }
+
+    /// <summary>
+    /// The same for a photo that Muninn changes (objects removed, retouching, colour...): its pixels are not in any file, <paramref name="read"/> makes the part asked
+    /// for. Only that part is made, and kept like the rest; <paramref name="key"/> names the photo with its changes.
+    /// </summary>
+    public async Task<(PhotoPyramidInfo Info, IReadOnlyList<string> Files)> EditedAsync(string key, Func<Rect, int, int, CancellationToken, Task<FullRegion>> read, int level, IReadOnlyList<(int Col, int Row)> tiles, CancellationToken ct)
+    {
+        if (!_infos.TryGetValue(key, out var info))
+        {
+            var corner = await read(new Rect(0, 0, 1e-6, 1e-6), 1, 1, ct).ConfigureAwait(false);
+            info = _infos[key] = new PhotoPyramidInfo(corner.PhotoWidth, corner.PhotoHeight, Tile, LevelsFor(corner.PhotoWidth, corner.PhotoHeight));
+        }
+
+        if (tiles.Count == 0)
+        {
+            return (info, []);
+        }
+
+        var (w, h) = LevelSize(info.Width, info.Height, Math.Clamp(level, 0, info.Levels - 1));
+        if (level < 0 || level >= info.Levels || tiles.Any(t => t.Col < 0 || t.Row < 0 || t.Col * Tile >= w || t.Row * Tile >= h))
+        {
+            throw new ArgumentOutOfRangeException(nameof(tiles));
+        }
+
+        var folder = Path.Combine(_dir, "e-" + key);
+        var files = tiles.Select(t => TilePath(folder, level, t.Col, t.Row)).ToList();
+        if (files.All(File.Exists))
+        {
+            files.ForEach(CacheFile.Touch);
+            return (info, files);
+        }
+
+        await _reading.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var missing = tiles.Where((_, i) => !File.Exists(files[i])).ToList();
+            if (missing.Count > 0)
+            {
+                // one reading of the photo for all of them: the block they are in
+                var (c0, r0) = (missing.Min(t => t.Col), missing.Min(t => t.Row));
+                var (x, y) = (c0 * Tile, r0 * Tile);
+                var (bw, bh) = (Math.Min(w, (missing.Max(t => t.Col) + 1) * Tile) - x, Math.Min(h, (missing.Max(t => t.Row) + 1) * Tile) - y);
+                var k = 1 << level;
+                var region = new Rect((double)(x * k) / info.Width, (double)(y * k) / info.Height, (double)Math.Min(bw * k, info.Width - (x * k)) / info.Width, (double)Math.Min(bh * k, info.Height - (y * k)) / info.Height);
+                var part = (await read(region, bw, bh, ct).ConfigureAwait(false)).Pixels;
+                if (part.Width != bw || part.Height != bh)
+                {
+                    throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"The part is {part.Width}x{part.Height} and not {bw}x{bh}"));
+                }
+
+                Directory.CreateDirectory(folder);
+                await Task.Run(
+                    () => Parallel.ForEach(
+                        missing,
+                        new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2), CancellationToken = ct },
+                        t =>
+                        {
+                            var (left, top) = ((t.Col * Tile) - x, (t.Row * Tile) - y);
+                            var (tw, th) = (Math.Min(Tile, bw - left), Math.Min(Tile, bh - top));
+                            var tile = new uint[tw * th];
+                            var from = MemoryMarshal.Cast<byte, uint>(part.Rgba.AsSpan());
+                            for (var row = 0; row < th; row++)
+                            {
+                                from.Slice(((top + row) * bw) + left, tw).CopyTo(tile.AsSpan(row * tw));
+                            }
+
+                            Save(TilePath(folder, level, t.Col, t.Row), tw, th, tile);
+                        }),
+                    ct).ConfigureAwait(false);
+                CacheFile.Prune(_dir, MaxBytes, MaxPhotos);
+            }
+        }
+        finally
+        {
+            _reading.Release();
+        }
+
+        return (info, files);
     }
 
     private async Task RunAsync(Job job, string key, string source, string folder, PhotoPyramidInfo info)
@@ -395,23 +476,12 @@ public sealed class PhotoPyramid
     }
 
     /// <summary>Writes a tile and gives its half size to the tile above it, which is written in turn when its last quarter arrives.</summary>
-    private static unsafe void Write(string folder, PhotoPyramidInfo info, ConcurrentDictionary<(int Level, int Col, int Row), Growing> growing, int level, int col, int row, int w, int h, uint[] pixels)
+    private static void Write(string folder, PhotoPyramidInfo info, ConcurrentDictionary<(int Level, int Col, int Row), Growing> growing, int level, int col, int row, int w, int h, uint[] pixels)
     {
         var output = TilePath(folder, level, col, row);
         if (!File.Exists(output))
         {
-            fixed (uint* p = pixels)
-            {
-                using var map = new SKPixmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque, Srgb), (nint)p, w * 4);
-                using var data = map.Encode(new SKJpegEncoderOptions(Quality, SKJpegEncoderDownsample.Downsample444, SKJpegEncoderAlphaOption.Ignore)) ?? throw new IOException("Cannot encode a tile");
-                var partial = CacheFile.TempPath(output);
-                using (var fs = File.Create(partial))
-                {
-                    data.SaveTo(fs);
-                }
-
-                CacheFile.Commit(partial, output);
-            }
+            Save(output, w, h, pixels);
         }
 
         if (level + 1 >= info.Levels)
@@ -433,6 +503,22 @@ public sealed class PhotoPyramid
         {
             growing.TryRemove((level + 1, uc, ur), out _);
             Write(folder, info, growing, level + 1, uc, ur, parent.Width, parent.Height, parent.Pixels);
+        }
+    }
+
+    private static unsafe void Save(string output, int w, int h, uint[] pixels)
+    {
+        fixed (uint* p = pixels)
+        {
+            using var map = new SKPixmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque, Srgb), (nint)p, w * 4);
+            using var data = map.Encode(new SKJpegEncoderOptions(Quality, SKJpegEncoderDownsample.Downsample444, SKJpegEncoderAlphaOption.Ignore)) ?? throw new IOException("Cannot encode a tile");
+            var partial = CacheFile.TempPath(output);
+            using (var fs = File.Create(partial))
+            {
+                data.SaveTo(fs);
+            }
+
+            CacheFile.Commit(partial, output);
         }
     }
 

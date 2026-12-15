@@ -1548,7 +1548,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     let alive = true;
     const asked = { clipId: photoEdit, width: detailTarget, version, film: plan };
-    const call = rpc<{ plan: RenderPlan; photos?: Record<string, { path: string }> }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
+    const call = rpc<{ plan: RenderPlan; photos?: DetailPicture<RenderPlan>['files'] }>('preview.detail', { project: projectRef.current, clipId: photoEdit, width: detailTarget });
     call.promise
       .then((r) => alive && setDetail({ ...asked, plan: r.plan, files: r.photos }))
       .catch(() => {
