@@ -63,6 +63,11 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
   const latest = useRef({ view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld });
   latest.current = { view, viewport, fitted, maxScale, enabled, plainDrag, spaceHeld };
   const hovering = useRef(false);
+  // In a dialog the viewport appears a render after the component that asks for it: measured only once at the start, it was not there yet and the
+  // picture had no size (the dialog stayed black) nor wheel.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setBox(viewportRef.current));
 
   useEffect(() => {
     setView(FIT_VIEW);
@@ -70,7 +75,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
 
   // the viewport's size (the window, the side panel)
   useEffect(() => {
-    const el = viewportRef.current;
+    const el = box;
     if (!el || !enabled) {
       return;
     }
@@ -79,7 +84,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
     ro.observe(el);
     measure();
     return () => ro.disconnect();
-  }, [enabled]);
+  }, [enabled, box]);
 
   // a smaller window may leave the picture off to one side: keep it in
   useEffect(() => {
@@ -94,7 +99,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
 
   // Wheel and the gestures: native listeners, so the wheel can stop the page from scrolling and Space + drag can win over what is under the pointer.
   useEffect(() => {
-    const el = viewportRef.current;
+    const el = box;
     if (!el || !enabled) {
       return;
     }
@@ -175,7 +180,7 @@ export function useZoomPan({ aspect, naturalWidth, sharpWidth, enabled = true, p
       el.removeEventListener('pointerleave', onLeave);
       setGrabbing(false);
     };
-  }, [enabled]);
+  }, [enabled, box]);
 
   // Space held with the pointer over the picture turns drags into moving it (as in photo editors). Elsewhere Space keeps its own job.
   useEffect(() => {
