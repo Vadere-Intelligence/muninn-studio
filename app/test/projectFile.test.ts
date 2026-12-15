@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pushHistory, startHistory } from '../src/lib/edit';
-import { copyName, HISTORY_SAVE_EVERY_MS, historyDue, isPackagePath, isProjectFile, restoredHistory, SAVED_HISTORY_STEPS, savedHistory } from '../src/lib/projectFile';
+import { copyName, fullSaveDue, HISTORY_SAVE_EVERY_MS, historyDue, isPackagePath, isProjectFile, restoredHistory, SAVED_HISTORY_STEPS, savedHistory } from '../src/lib/projectFile';
 import type { Project } from '../src/lib/types';
 
 const project = (name: string): Project => ({ name, films: [] }) as unknown as Project;
@@ -74,5 +74,17 @@ describe('the .muninn project file', () => {
   it('names a copy after the film', () => {
     expect(copyName('Viaje a Roma', 'copia')).toBe('Viaje a Roma (copia)');
     expect(copyName('  ', 'copy')).toBe('Muninn (copy)');
+  });
+});
+
+describe('closing a film writes what automatic saves left out (R2-6)', () => {
+  it('a full save when the history or the objects removed from videos are not in the file yet', () => {
+    expect(fullSaveDue('/a/Viaje.muninn', false, false, true)).toBe(true);
+    expect(fullSaveDue('/a/Viaje.muninn', false, true, false)).toBe(true);
+    expect(fullSaveDue('/a/Viaje.muninn', false, false, false)).toBe(false);
+    // a dirty project is saved whole anyway; an old .muninn.json has neither
+    expect(fullSaveDue('/a/Viaje.muninn', true, true, true)).toBe(false);
+    expect(fullSaveDue('/a/Viaje.muninn.json', false, true, true)).toBe(false);
+    expect(fullSaveDue(null, false, true, true)).toBe(false);
   });
 });
