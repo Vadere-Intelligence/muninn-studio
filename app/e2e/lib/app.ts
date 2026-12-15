@@ -78,7 +78,8 @@ export class Muninn {
     };
     const app = await electron.launch({
       executablePath: require('electron') as string,
-      args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', appDir],
+      // E2E_ELECTRON_ARGS: switches only the machine of the run needs (the CI runner, see e2e-linux in ci.yml)
+      args: [...(process.env.E2E_ELECTRON_ARGS ?? '').split(' ').filter(Boolean), '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', appDir],
       env,
       timeout: 120000,
     });

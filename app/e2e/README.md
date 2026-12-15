@@ -19,7 +19,7 @@ npm run e2e:report                     # abre el informe HTML de la última pasa
 npm run e2e:clean                      # borra las pasadas antiguas y deja solo la última
 ```
 
-Variables útiles: `E2E_WORKERS` (por defecto 3 especificaciones en paralelo), `E2E_RUN` (nombre de la carpeta de la pasada), `E2E_OUT` (por defecto `~/projects/photostory/out/e2e`), `E2E_LIBRARY` (por defecto `~/projects/photostory-media`).
+Variables útiles: `E2E_WORKERS` (por defecto 3 especificaciones en paralelo), `E2E_RUN` (nombre de la carpeta de la pasada), `E2E_OUT` (por defecto `~/projects/photostory/out/e2e`), `E2E_LIBRARY` (por defecto `~/projects/photostory-media`), `E2E_ELECTRON_ARGS` (opciones de Chromium para esa máquina, separadas por espacios; la CI pasa `--disable-gpu-watchdog`).
 
 Necesita pantalla (usa la GPU real para WebGL2), `ffmpeg`/`ffprobe`, `exiv2` (mapa del viaje), `bd_info`/`bd_list_titles` e `isoinfo` (discos). Si falta alguna, el test que la usa falla con un mensaje claro.
 
