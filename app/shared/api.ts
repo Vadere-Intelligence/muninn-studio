@@ -240,6 +240,19 @@ export interface AppInfo {
   debugHooks: boolean;
 }
 
+/** Linux: native Wayland, X11 inside a Wayland session, or an X11 session. */
+export type WindowSystem = 'wayland' | 'xwayland' | 'x11';
+
+/** How Muninn is drawing right now (Settings, General). */
+export interface GraphicsInfo {
+  /** The window and the preview are drawn by the graphics card; false = by software, which is slow. */
+  accelerated: boolean;
+  /** The card, or null when it is not known. With `accelerated` false: the card the computer has but Muninn is not using. */
+  card: string | null;
+  /** Null outside Linux. */
+  windowing: WindowSystem | null;
+}
+
 /** One pack of AI models as it is on disk (the list of packs itself is shared/models.ts). */
 export interface ModelPackState {
   id: string;
@@ -303,6 +316,7 @@ export interface MuninnApi {
   cancel(callId: number): void;
   onEvent(listener: (event: RpcEvent) => void): () => void;
   appInfo(): Promise<AppInfo>;
+  graphics(): Promise<GraphicsInfo>;
   /**
    * Closes Muninn and opens it again at once (main process `app:restart`: the engine is stopped, the download cancelled, then relaunch and exit).
    * It does not ask about unsaved work: save first. Meant for when the graphics stopped working and only a new process brings them back.

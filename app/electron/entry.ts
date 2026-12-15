@@ -2,6 +2,7 @@
 // first script argument, and then it must behave exactly like `electron renderer/dist/main.cjs` (a packaged app would otherwise ignore that argument).
 import { app } from 'electron';
 import path from 'node:path';
+import { startOnRightPlatform } from './ozoneStart';
 
 /** The packaged app only runs the exporter it ships (inside its resources), never a script an environment variable points to elsewhere. */
 function trusted(script: string): boolean {
@@ -16,5 +17,6 @@ const exporter = process.env.MUNINN_RENDERER_MAIN;
 if (exporter && process.argv.includes(exporter) && trusted(exporter)) {
   require(exporter);
 } else {
+  startOnRightPlatform();
   require(path.join(__dirname, 'app.cjs'));
 }
