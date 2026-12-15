@@ -8,7 +8,9 @@ import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { LibraryDownload } from '@/components/audio/LibraryDownload';
 import { Input } from '@/components/ui/input';
+import { SkeletonRows, useSlow } from '@/components/ui/loading';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { addClip, nextClipId, trackOf } from '@/lib/audio';
 import { setSongs } from '@/lib/edit';
@@ -21,6 +23,7 @@ import { fileUrl, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 
 interface Item {
   id: string;
@@ -62,17 +65,25 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       setCategory(null);
     }
   }, [request]);
-  const [data, setData] = useState<ListReply | null>(null);
+  // the answer and the list it belongs to: the songs never stay on screen under «Efectos de sonido» while the sounds come
+  const [answer, setAnswer] = useState<{ kind: 'sound' | 'music'; reply: ListReply } | null>(null);
+  const data = answer?.kind === kind ? answer.reply : null;
+  const typed = useRef(query);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const startingSlow = useSlow(starting !== null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let alive = true;
+    // only typing waits a little for the next key
+    const wait = typed.current === query ? 0 : 120;
+    typed.current = query;
     const timer = setTimeout(() => {
       void rpc<ListReply>('library.list', { query, kind, category: category ?? undefined })
-        .promise.then((r) => alive && setData(r))
+        .promise.then((r) => alive && setAnswer({ kind, reply: r }))
         .catch(() => undefined);
-    }, 120);
+    }, wait);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -93,6 +104,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       return;
     }
     audio.current?.pause();
+    setStarting(item.id);
     try {
       transport.pause();
       const { path } = await rpc<{ path: string }>('library.preview', { id: item.id }).promise;
@@ -104,6 +116,8 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
     } catch (e) {
       setPlaying(null);
       toastError(t('audio.sounds.previewFailed'), e);
+    } finally {
+      setStarting(null);
     }
   };
 
@@ -129,7 +143,7 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
 
   const add = async (item: { id: string }): Promise<void> => {
     try {
-      const used = await rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }).promise;
+      const used = await callWorking(t('editor.toast.adding'), () => rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }));
       if (used.song) {
         const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
         // the server names library songs in Spanish: the film keeps the original title
@@ -198,11 +212,12 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
           ))}
         </div>
       ) : null}
+      {data ? null : <SkeletonRows rows={8} rowClassName="h-[52px] rounded-xl" label={t('common.loading')} className="space-y-1.5" />}
       <ul className="space-y-1.5">
         {items.map((item) => (
           <li key={item.id} className="group flex items-center gap-2 rounded-xl bg-raised/60 p-1.5 pr-2 hover:bg-raised">
             <button type="button" onClick={() => void preview(item)} aria-label={playing === item.id ? t('audio.sounds.stop', { title: titleOf(item, locale) }) : t('audio.sounds.play', { title: titleOf(item, locale) })} className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-foreground hover:text-accent-text">
-              {playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
+              {starting === item.id && startingSlow ? <Spinner /> : playing === item.id ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
             </button>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{titleOf(item, locale)}</div>

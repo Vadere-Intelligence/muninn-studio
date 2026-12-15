@@ -1,11 +1,13 @@
 import { Headphones, Volume2, VolumeX } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { PlayheadLine } from '@/components/AtTime';
 import { TRACK_COLOR } from '@/components/audio/shared';
 import { waveform, type Wave } from '@/components/MusicLane';
 import { Tip } from '@/components/ui/tooltip';
 import { LANE_KINDS, moveClip, setTrack, trackAudible, trackOf, trackLabel, updateClip } from '@/lib/audio';
 import { useT } from '@/lib/i18n';
+import type { ClockStore } from '@/lib/playhead';
 import type { Session } from '@/lib/session';
 import type { AudioClip, AudioTrackKind, Film } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -220,7 +222,7 @@ function TrackLabel({ film, kind, session }: { film: Film; kind: AudioTrackKind;
 export function AudioLanes({
   film,
   duration,
-  time,
+  clock,
   session,
   videoSpans,
   selectedClip,
@@ -228,7 +230,7 @@ export function AudioLanes({
 }: {
   film: Film;
   duration: number;
-  time: number;
+  clock: ClockStore;
   session: Session;
   videoSpans: VideoSpan[];
   selectedClip: string | null;
@@ -281,7 +283,7 @@ export function AudioLanes({
                             label={c.label?.trim() || (c.origin === 'speech' ? t('audio.lanes.voiceOver') : kind === 'voice' ? t('audio.lanes.myVoice') : t('audio.lanes.sound'))}
                           />
                         ))}
-                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent" style={{ left: `${Math.min(1, time / Math.max(1, duration)) * 100}%` }} />
+                    <PlayheadLine clock={clock} duration={duration} className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent" />
                   </div>
                 </div>
               </React.Fragment>

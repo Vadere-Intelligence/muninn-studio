@@ -16,6 +16,7 @@ import { createCollage } from '@/lib/overlayActions';
 import type { Session } from '@/lib/session';
 import type { Clip } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { runWorking } from '@/lib/working';
 
 /** The part of the frame a collage cell keeps when it is cut by a diagonal: a polygon in percent. */
 function halfPlane(cut: [number, number], aspect: number): string {
@@ -104,7 +105,7 @@ export function CollagePicker({ session, clipIds, onCreated, onClose }: { sessio
     setBusy(templateId);
     try {
       const base = session.current();
-      const reply = await createCollage(base, clipIds, templateId);
+      const reply = await runWorking({ title: tr('overlay.collage.working') }, () => createCollage(base, clipIds, templateId));
       session.adopt(reply.project, base);
       onCreated(reply.clipId);
     } catch (e) {

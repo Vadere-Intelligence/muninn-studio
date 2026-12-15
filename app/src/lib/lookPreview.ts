@@ -309,3 +309,52 @@ export function useLookPreviewer(thumb: string | null, luts: Luts, W = TILE_W, H
   useEffect(() => () => previewer?.dispose(), [previewer]);
   return previewer;
 }
+
+/** A small drawing of something else (the transitions between two scenes), made on the same context and in the same queue as the looks. */
+export interface StudioDrawing {
+  width: number;
+  height: number;
+  /** Kept under this name once drawn; null for a drawing that is not kept (a moment of an animation). */
+  key: string | null;
+  wanted: () => boolean;
+  /** Draws it; the renderer that did is presented when the card is done. */
+  render: (gl: WebGL2RenderingContext) => Promise<FrameRenderer>;
+  put: (from: HTMLCanvasElement) => void;
+}
+
+/** Puts a drawing on its canvas (at once when it is kept). Resolves when it is there: false when nobody wanted it any more or it could not be drawn. */
+export function drawInStudio({ width, height, key, wanted, render, put }: StudioDrawing): Promise<boolean> {
+  const kept = key === null ? undefined : tiles.get(key);
+  if (kept) {
+    put(kept);
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    let drawn = false;
+    queues.now.push({
+      wanted,
+      run: async () => {
+        const room = openStudio();
+        if (!room) {
+          return;
+        }
+        await warmUp(room.gl);
+        const draw = await render(room.gl);
+        await cardIdle(room.gl);
+        if (room.canvas.width !== width || room.canvas.height !== height) {
+          room.canvas.width = width;
+          room.canvas.height = height;
+        }
+        draw.present();
+        await cardIdle(room.gl);
+        const picture = key === null ? room.canvas : keepTile(key, room.canvas);
+        if (wanted()) {
+          put(picture);
+          drawn = true;
+        }
+      },
+      done: () => resolve(drawn),
+    });
+    void work();
+  });
+}

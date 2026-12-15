@@ -214,7 +214,8 @@ public static class AudioMixer
 
     /// <param name="loudness">Target of the final <c>loudnorm</c> (default: -16 LUFS, one dynamic pass, as used by the preview).</param>
     /// <param name="measureOnly">Builds the first pass of the two-pass normalisation: measures the mix and writes nothing (read the JSON from stderr).</param>
-    public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath, AudioMix kind = AudioMix.Full, LoudnessSpec? loudness = null, bool measureOnly = false)
+    /// <param name="fastMeasure">With <paramref name="measureOnly"/>: measures with <c>ebur128</c> (read it with <see cref="ParseSummary"/>), several times faster.</param>
+    public static List<string> BuildArgs(Film film, RenderPlan plan, string outputPath, AudioMix kind = AudioMix.Full, LoudnessSpec? loudness = null, bool measureOnly = false, bool fastMeasure = false)
     {
         loudness ??= new LoudnessSpec(TargetLufs);
 
@@ -432,7 +433,7 @@ public static class AudioMixer
         var master = $"asetpts=N/SR/TB,atrim=end={F(total)},{loudness.Filter()},aresample=48000,afade=t=out:st={F(total - fadeOut)}:d={F(fadeOut)}:curve=qsin,apad=whole_dur={F(total)},atrim=end={F(total)}";
         if (measureOnly)
         {
-            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]asetpts=N/SR/TB,atrim=end={F(total)},{loudness.Filter()}:print_format=json[out]");
+            filters.Add($"[{mix ?? throw new InvalidOperationException("The film has no sound to measure.")}]asetpts=N/SR/TB,atrim=end={F(total)},{(fastMeasure ? "ebur128=peak=true:framelog=verbose" : loudness.Filter() + ":print_format=json")}[out]");
         }
         else if (mix is null)
         {
@@ -590,6 +591,49 @@ public static class AudioMixer
         var reached = CapMakeUp(target, measured);
         log?.Invoke($"loudness: measured {measured.InputI:F1} LUFS (true peak {measured.InputTp:F1} dBTP), target {target.IntegratedLufs:F0} LUFS{(reached.IntegratedLufs < target.IntegratedLufs ? $", raised by {MaxMakeUpDb:F0} dB at most" : string.Empty)}");
         await MixAsync(film, plan, outputPath, cancellationToken, kind, reached with { Measured = measured }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The mix of the editor's preview: the same two-pass normalisation as the export (a fixed gain when the mix allows it), so it sounds like the file.
+    /// The first pass measures with <c>ebur128</c>, which reads a 15 minute film in under 2 s; a single dynamic <c>loudnorm</c> pass resamples everything
+    /// to 192 kHz and took 10 of the 11 s of every new mix.
+    /// </summary>
+    public static async Task MixPreviewAsync(Film film, RenderPlan plan, string outputPath, CancellationToken cancellationToken = default)
+    {
+        LoudnessMeasurement? measured = null;
+        try
+        {
+            var pass = await ProcessRunner.RunCheckedAsync("ffmpeg", BuildArgs(film, plan, "-", loudness: LoudnessSpec.File, measureOnly: true, fastMeasure: true), cancellationToken: cancellationToken).ConfigureAwait(false);
+            measured = ParseSummary(pass.StdErr);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("no sound", StringComparison.Ordinal))
+        {
+            // nothing to measure: the plain mix is a silent track
+        }
+
+        var target = measured is null ? LoudnessSpec.File : CapMakeUp(LoudnessSpec.File, measured) with { Measured = measured };
+        await MixAsync(film, plan, outputPath, cancellationToken, AudioMix.Full, target).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the summary that <c>ebur128=peak=true</c> writes to stderr. Null when it is missing or the audio is silent.</summary>
+    public static LoudnessMeasurement? ParseSummary(string stderr)
+    {
+        var start = stderr.LastIndexOf("Summary:", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return null;
+        }
+
+        var text = stderr[start..];
+        double? Read(string name)
+        {
+            // the first «Threshold:» is the one of the integrated loudness
+            var match = System.Text.RegularExpressions.Regex.Match(text, $@"^\s*{name}:\s+(-?[0-9.]+)\s", System.Text.RegularExpressions.RegexOptions.Multiline);
+            return match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+        }
+
+        // -70 LUFS is the floor of the scale: there was nothing above it
+        return Read("I") is { } i and > -69.9 && Read("LRA") is { } lra && Read("Threshold") is { } threshold && Read("Peak") is { } peak ? new LoudnessMeasurement(i, peak, lra, threshold, 0) : null;
     }
 
     /// <summary>Most a quiet mix is raised by the loudness normalisation: a film of faint ambience is not pushed up to programme level, with its hiss.</summary>

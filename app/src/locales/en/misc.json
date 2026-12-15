@@ -25,6 +25,7 @@
   "misc.missingBanner.many": "{count} files are missing. They may have been moved.",
   "misc.missingBanner.show": "Show which",
   "misc.missingBanner.relink": "Find files",
+  "misc.missingBanner.searching": "Looking for the files…",
   "misc.themePicker.label": "Film style",
   "misc.themePicker.autoHint": "Muninn chooses the pace and the titles",
   "misc.themeToggle.light": "Light theme",

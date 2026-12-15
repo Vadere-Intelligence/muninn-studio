@@ -1,122 +1,103 @@
 import { FrameRenderer, type FrameState, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { drawInStudio } from './lookPreview';
 import { fileUrl } from './rpc';
 
 const W = 192;
 const H = 108;
+/** The moment of the transition a tile shows while nobody points at it. */
+export const REST = 0.5;
 
 function clip(id: string, asset: string): PlanClip {
   return { id, kind: 'photo', asset, assetWidth: 240, assetHeight: 160, startFrame: 0, frames: 100, fit: 'cover', kenBurns: null };
 }
 
+async function picture(asset: string): Promise<ImageBitmap> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = fileUrl(asset);
+  await img.decode();
+  return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
 /**
- * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases.
- * One WebGL context is shared by every tile; draws are queued so they never overlap.
+ * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases. It shares the context, the
+ * compiled shaders and the queue of the looks (`lookPreview.ts`), and the tiles at rest are kept: choosing another cut opened a context of its own,
+ * compiled everything again and drew every tile without waiting for the card, which stopped the whole window.
  */
 export class TransitionPreviewer {
-  private readonly canvas: HTMLCanvasElement;
-  private readonly renderer: FrameRenderer | null = null;
   private readonly from: PlanClip;
   private readonly to: PlanClip;
   private readonly media: MediaProvider;
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly images = new Map<string, Promise<ImageBitmap>>();
+  private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
   private disposed = false;
-  private gl: WebGL2RenderingContext | null = null;
-  readonly ok: boolean;
 
-  constructor(fromThumb: string, toThumb: string) {
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = W;
-    this.canvas.height = H;
+  constructor(
+    private readonly fromThumb: string,
+    private readonly toThumb: string,
+  ) {
     this.from = clip('a', fromThumb);
     this.to = clip('b', toThumb);
-    const images = new Map<string, Promise<ImageBitmap>>();
     this.media = {
       loadImage: (c: PlanClip) => {
-        let p = images.get(c.id);
+        let p = this.images.get(c.id);
         if (!p) {
-          p = (async () => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.src = fileUrl(c.asset);
-            await img.decode();
-            return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-          })();
-          images.set(c.id, p);
+          p = picture(c.asset);
+          this.images.set(c.id, p);
+          p.catch(() => this.images.delete(c.id));
         }
         return p;
       },
-      loadMask: async (file: string) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.src = fileUrl(file);
-        await img.decode();
-        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      },
+      loadMask: picture,
       getVideoFrame: () => Promise.reject(new Error('no video')),
       release: () => undefined,
     };
-    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
-    if (!gl) {
-      this.ok = false;
-      return;
-    }
-    this.gl = gl;
-    const plan: RenderPlan = {
-      version: 1,
-      filmId: 'preview',
-      width: W,
-      height: H,
-      fps: { num: 25, den: 1 },
-      totalFrames: 100,
-      duration: 4,
-      fadeInFrames: 0,
-      fadeOutFrames: 0,
-      clips: [this.from, this.to],
-      transitions: [],
-      titles: [],
-    };
-    this.renderer = new FrameRenderer(gl, plan);
-    this.ok = true;
   }
 
-  /** Draws the transition at `progress` (0..1) into `target`. Resolves when it is on the canvas. */
-  draw(name: string, progress: number, target: CanvasRenderingContext2D): Promise<void> {
-    const job = this.queue.then(async () => {
-      if (this.disposed || !this.renderer) {
-        return;
-      }
-      const state: FrameState = {
-        frame: 0,
-        layers: [
-          { clip: this.from, localFrame: 0 },
-          { clip: this.to, localFrame: 0 },
-        ],
-        transition: { fromClip: 'a', toClip: 'b', startFrame: 0, frames: 25, name, params: {} },
-        progress: Math.min(0.999, Math.max(0.001, progress)),
-        fade: 1,
-        title: null,
-        texts: [],
-      };
-      try {
-        await this.renderer.renderFrame(state, this.media);
-        this.renderer.present();
-        target.drawImage(this.canvas, 0, 0, target.canvas.width, target.canvas.height);
-      } catch {
-        // a transition that fails to compile just stays blank
-      }
+  private renderWith(gl: WebGL2RenderingContext): FrameRenderer {
+    if (this.renderer?.gl !== gl) {
+      const plan: RenderPlan = { version: 1, filmId: 'preview', width: W, height: H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.from, this.to], transitions: [], titles: [] };
+      this.renderer = { gl, draw: new FrameRenderer(gl, plan) };
+    }
+    return this.renderer.draw;
+  }
+
+  /** Draws the transition at `progress` (0..1) into `target`. Resolves with whether it is on the canvas. */
+  draw(name: string, progress: number, target: CanvasRenderingContext2D): Promise<boolean> {
+    const state: FrameState = {
+      frame: 0,
+      layers: [
+        { clip: this.from, localFrame: 0 },
+        { clip: this.to, localFrame: 0 },
+      ],
+      transition: { fromClip: 'a', toClip: 'b', startFrame: 0, frames: 25, name, params: {} },
+      progress: Math.min(0.999, Math.max(0.001, progress)),
+      fade: 1,
+      title: null,
+      texts: [],
+    };
+    return drawInStudio({
+      width: W,
+      height: H,
+      // an imported transition can change under the same name: it is not kept
+      key: progress === REST && !name.startsWith('user:') ? JSON.stringify(['transition', this.fromThumb, this.toThumb, name]) : null,
+      wanted: () => !this.disposed && target.canvas.isConnected,
+      render: async (gl) => {
+        const draw = this.renderWith(gl);
+        await draw.renderFrame(state, this.media);
+        return draw;
+      },
+      put: (from) => target.drawImage(from, 0, 0, target.canvas.width, target.canvas.height),
     });
-    this.queue = job.catch(() => undefined);
-    return job;
   }
 
   dispose(): void {
     this.disposed = true;
-    // Give the drawing context back at once (after the tile being drawn): the browser keeps only 16, and drops the oldest, maybe the preview's.
-    void this.queue.finally(() => {
-      if (this.gl && !this.gl.isContextLost()) {
-        this.gl.getExtension('WEBGL_lose_context')?.loseContext();
-      }
-      this.gl = null;
-    });
+    this.renderer?.draw.dispose();
+    this.renderer = null;
+    for (const image of this.images.values()) {
+      void image.then((b) => b.close()).catch(() => undefined);
+    }
+    this.images.clear();
   }
 }

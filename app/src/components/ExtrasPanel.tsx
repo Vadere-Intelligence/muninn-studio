@@ -7,7 +7,9 @@ import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, RunningP
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { clock } from '@/lib/format';
 import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
@@ -86,8 +88,9 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
 }
 
 /** A picture of the film at a moment (the renderer draws it into the cache), redrawn a little after the moment stops changing. */
-function useFrameAt(project: Project, at: number, enabled: boolean): string | null {
+function useFrameAt(project: Project, at: number, enabled: boolean): { url: string | null; loading: boolean } {
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!enabled) {
       return;
@@ -104,6 +107,9 @@ function useFrameAt(project: Project, at: number, enabled: boolean): string | nu
           }
         } catch {
           // No picture: the slider still works.
+          if (alive) {
+            setFailed(true);
+          }
         }
       })();
     }, 400);
@@ -114,13 +120,13 @@ function useFrameAt(project: Project, at: number, enabled: boolean): string | nu
     // The film is read when the moment changes: it does not follow every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, enabled]);
-  return url;
+  return { url, loading: !failed };
 }
 
-function MomentPicture({ url, label }: { url: string | null; label: string }): React.JSX.Element {
+function MomentPicture({ url, loading, label }: { url: string | null; loading: boolean; label: string }): React.JSX.Element {
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-raised" data-testid="moment-picture">
-      {url ? <img src={url} alt={label} className="size-full object-contain" /> : null}
+      {url ? <img src={url} alt={label} className="size-full object-contain" /> : loading ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
     </div>
   );
 }
@@ -390,7 +396,9 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
           ) : share?.error ? (
             <p className="text-destructive">{t('music.extras.share.failed', { message: share.error })}</p>
           ) : (
-            <p className="text-muted-foreground">{t('music.extras.share.working')}</p>
+            <p className="flex items-center gap-2 text-muted-foreground" role="status">
+              <Spinner /> {t('music.extras.share.working')}
+            </p>
           )}
         </div>
       ) : null}
@@ -398,8 +406,8 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
       {view === 'gif' ? (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <MomentPicture url={gifFirst} label={t('music.extras.gifFirstAlt')} />
-            <MomentPicture url={gifLast} label={t('music.extras.gifLastAlt')} />
+            <MomentPicture {...gifFirst} label={t('music.extras.gifFirstAlt')} />
+            <MomentPicture {...gifLast} label={t('music.extras.gifLastAlt')} />
           </div>
           <Row label={t('music.extras.gifPiece')} hint={t('music.extras.gifPieceHint')}>
             <RangeStrip total={total} start={gifStart} length={gifLength} maxLength={20} onChange={(a, len) => { setGifStart(a); setGifLength(len); }} />
@@ -429,7 +437,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
 
       {view === 'frame' ? (
         <>
-          <MomentPicture url={momentPicture} label={t('music.extras.momentAlt')} />
+          <MomentPicture {...momentPicture} label={t('music.extras.momentAlt')} />
           <Row label={t('music.extras.pickMoment')}>
             <Slider value={[at]} min={0} max={Math.max(1, total)} step={0.1} onValueChange={(v) => setAt(v[0] ?? 0)} aria-label={t('music.extras.momentAria')} />
             <p className="text-xs text-muted-foreground tabular">{t('music.extras.atMinute', { time: clock(at) })}</p>

@@ -203,7 +203,7 @@ public static class PreviewBuilder
         var partial = CacheFile.TempPath(audioPath);
         try
         {
-            await AudioMixer.MixAsync(film, plan, partial, ct).ConfigureAwait(false);
+            await AudioMixer.MixPreviewAsync(film, plan, partial, ct).ConfigureAwait(false);
             CacheFile.Commit(partial, audioPath);
         }
         finally
@@ -222,7 +222,7 @@ public static class PreviewBuilder
     public static string AudioKeyText(Film film, RenderPlan plan)
     {
         var args = AudioMixer.BuildArgs(film, plan, "mix.wav");
-        var sb = new StringBuilder(string.Join('\n', args));
+        var sb = new StringBuilder("two-pass\n").Append(string.Join('\n', args));
         foreach (var arg in args)
         {
             if (File.Exists(arg))
@@ -288,12 +288,30 @@ public static class PreviewBuilder
             }, ct).ConfigureAwait(false);
         }
 
+        var (width, height) = await ProxySizeAsync(file, ct).ConfigureAwait(false);
+        return new NormalizedAsset(file, width, height);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Width, int Height)> ProxySizes = new(StringComparer.Ordinal);
+
+    /// <summary>The size of a finished proxy, asked of ffprobe once: the file never changes, and every edit of a film with videos builds the plan again.</summary>
+    private static async Task<(int Width, int Height)> ProxySizeAsync(string file, CancellationToken ct)
+    {
+        var info = new FileInfo(file);
+        var key = $"{file}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        if (ProxySizes.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
         var probe = await ProcessRunner.RunCheckedAsync(
             "ffprobe",
             new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file },
             cancellationToken: ct).ConfigureAwait(false);
         var parts = probe.StdOut.Trim().Split(',');
-        return new NormalizedAsset(file, int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+        var size = (int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+        ProxySizes[key] = size;
+        return size;
     }
 
     /// <summary>A finished proxy of this clip with at least <paramref name="frames"/> frames, if one exists (the frame count is in the file name).</summary>

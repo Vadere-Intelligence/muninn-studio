@@ -1,13 +1,16 @@
-import { AlertTriangle, ArrowLeft, FolderOpen, Loader2, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, FolderOpen, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { Dialog as D } from 'radix-ui';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useSlow } from '@/components/ui/loading';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { friendlyError } from '@/lib/errors';
 import {
@@ -223,10 +226,18 @@ function Workspace({ project, projectPath, menuTemplate, disc, status }: { proje
 
   if (phase.name === 'loading') {
     return (
-      <div className="grid min-h-0 flex-1 place-items-center" role="status" data-testid="covers-loading">
-        <p className="flex items-center gap-3 text-muted-foreground">
-          <Loader2 className="size-5 animate-spin motion-reduce:animate-none" /> {t('covers.loading')}
+      <div className="flex min-h-0 flex-1 flex-col" role="status" aria-busy="true" data-testid="covers-loading">
+        <p className="mb-4 flex h-12 shrink-0 items-center gap-3 text-muted-foreground">
+          <Spinner className="size-5" /> {t('covers.loading')}
         </p>
+        <div className="grid min-h-0 flex-1 auto-rows-min gap-4 overflow-hidden pr-2 sm:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="flex flex-col gap-2 rounded-xl border border-border bg-raised p-3">
+              <Skeleton className="aspect-[269/148] w-full rounded-md" />
+              <Skeleton className="mx-1 h-5 w-28" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -291,7 +302,7 @@ function ProposalCard({ design, label, alt, testId = 'cover-proposal', onPick }:
         className="group flex w-full flex-col gap-2 rounded-xl border border-border bg-raised p-3 text-left transition-colors hover:border-accent focus-visible:border-accent focus-visible:outline-none"
       >
         <div className="relative aspect-[269/148] w-full overflow-hidden rounded-md bg-background">
-          {preview.png ? <img src={fileUrl(preview.png)} alt={alt ?? label} className="size-full object-contain" draggable={false} /> : preview.failed ? null : <div className="breathe size-full bg-raised" />}
+          {preview.png ? <img src={fileUrl(preview.png)} alt={alt ?? label} className="size-full object-contain" draggable={false} /> : preview.failed ? null : <Skeleton className="size-full rounded-none" />}
         </div>
         <div className="flex items-center justify-between gap-2 px-1">
           <span className="font-medium">{label}</span>
@@ -595,7 +606,7 @@ function Editor({ data, design, setDesign, onBack, hasSidecar, saveState, status
             {planHint}
           </p>
           <Button variant="primary" disabled={busy || plan === 'noFormat' || plan === 'noOutput'} onClick={() => void exportAll()} data-testid="covers-export">
-            {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <FolderOpen />} {busy ? t('covers.export.working') : t('covers.export.button')}
+            {busy ? <Spinner /> : <FolderOpen />} {busy ? t('covers.export.working') : t('covers.export.button')}
           </Button>
         </div>
       </div>
@@ -617,7 +628,7 @@ function CandidateThumb({ image, n, active, onPick }: { image: CoverImage; n: nu
   }, [image.path]);
   return (
     <button type="button" onClick={onPick} aria-pressed={active} aria-label={t(active ? 'covers.picture.optionActive' : 'covers.picture.option', { n })} className={cn('relative aspect-square overflow-hidden rounded-md border-2 bg-raised transition-colors', active ? 'border-accent' : 'border-transparent hover:border-muted-foreground')}>
-      {src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}
+      {src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : <Skeleton className="size-full rounded-none" />}
     </button>
   );
 }
@@ -627,6 +638,7 @@ function FormatTile({ info, design, measures, guides, included, onToggle, onWarn
   const wide = info.trimW / info.trimH;
   const compact = info.screen || info.trimW * info.trimH < 30000;
   const preview = useCoverPreview(design, info.id, measures, wide > 1.6 ? 900 : 640, guides);
+  const redrawing = useSlow(preview.loading && preview.png !== null);
   useEffect(() => {
     onWarnings(info.id, included ? preview.warnings : []);
   }, [info.id, included, preview.warnings, onWarnings]);
@@ -646,9 +658,15 @@ function FormatTile({ info, design, measures, guides, included, onToggle, onWarn
         ) : !design.hero ? (
           <span className="text-sm text-muted-foreground">{t('covers.preview.noPicture')}</span>
         ) : preview.failed ? null : (
-          <span className="text-sm text-muted-foreground">{t('covers.preview.loading')}</span>
+          <div className="w-full" role="status" aria-label={t('covers.preview.loading')}>
+            <Skeleton className={cn('mx-auto max-w-full rounded-none', compact ? 'h-[110px]' : 'h-[180px]')} style={{ aspectRatio: wide }} />
+          </div>
         )}
-        {preview.loading && preview.png ? <Loader2 className="absolute right-2 top-2 size-4 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label={t('covers.preview.loading')} /> : null}
+        {redrawing ? (
+          <span role="status" aria-label={t('covers.preview.loading')} className="absolute right-2 top-2 text-muted-foreground">
+            <Spinner />
+          </span>
+        ) : null}
       </div>
       {preview.failed ? <PreviewFailed onRetry={preview.retry} className="flex-row justify-center" /> : null}
       {info.id === 'disc-label' || info.id === 'disc-print' ? <p className="text-xs text-muted-foreground">{t(info.id === 'disc-label' ? 'covers.preview.testLabel' : 'covers.preview.testDisc')}</p> : null}

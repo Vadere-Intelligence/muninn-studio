@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { fileName } from '@/lib/disc';
@@ -94,7 +95,7 @@ function SpreadCard({ layout, spread, image, busy, selected, onSelect, onRemove,
         ) : null}
       </div>
       <div className={cn('relative overflow-hidden rounded-lg bg-raised shadow-sm ring-1 ring-border', spread.length === 1 && 'w-1/2')} style={{ aspectRatio: `${layout.widthMm * spread.length} / ${layout.heightMm}` }}>
-        {image ? <img src={fileUrl(image)} alt="" className="absolute inset-0 size-full object-contain" draggable={false} /> : <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">{t('photobook.loading')}</div>}
+        {image ? <img src={fileUrl(image)} alt="" className="absolute inset-0 size-full object-contain" draggable={false} /> : <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground" role="status"><Skeleton className="absolute inset-0 rounded-none" /><span className="relative">{t('photobook.loading')}</span></div>}
         {spread.map((n, position) =>
           (layout.pages[n - 1]?.slots ?? []).map((slot, i, all) => {
             const on = selected?.page === n && selected.slot === i;

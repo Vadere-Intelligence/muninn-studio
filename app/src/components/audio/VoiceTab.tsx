@@ -1,21 +1,23 @@
 import { ExtrasLink } from './ExtrasLink';
-import { FileAudio, Loader2, Mic, Square, Wand2 } from 'lucide-react';
+import { FileAudio, Mic, Square, Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CommitSlider, Field, type Transport } from '@/components/audio/shared';
 import { useAudioTools } from '@/components/audio/useVoices';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { addClip, nextClipId, updateClip } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { toastError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
 import { useRecorder } from '@/lib/recorder';
-import { rpc } from '@/lib/rpc';
+import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { callWorking } from '@/lib/workingCall';
 
 const NEW_VOICE: Partial<AudioClip> = { fadeIn: 0.03, fadeOut: 0.12 };
 
@@ -84,7 +86,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
     onStop: () => transport.pause(),
     onSaved: async (file, start, seconds) => {
       try {
-        const r = await rpc<{ file: string; duration: number }>('audio.fromRecording', { path: file }).promise;
+        const r = await callWorking(t('audio.voice.saving'), () => rpc<{ file: string; duration: number }>('audio.fromRecording', { path: file }));
         const target = replaceRef.current;
         if (target) {
           sessionRef.current.edit((p) => updateClip(p, target.id, { file: r.file, duration: r.duration, in: 0, start }), { kind: 'none' });
@@ -108,11 +110,13 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
   const speak = async (): Promise<void> => {
     setSpeaking(true);
     try {
-      const r = await rpc<{ file: string; duration: number; voice: string; credit?: string | null }>('tts.speak', { text, voice: voice || undefined, speed }).promise;
+      const r = await callWorking(t('audio.voice.creating'), () => rpc<{ file: string; duration: number; voice: string; credit?: string | null }>('tts.speak', { text, voice: voice || undefined, speed }), { cancel: true });
       place(r.file, r.duration, { origin: 'speech', text, voice: r.voice, label: t('audio.lanes.voiceOver'), credit: r.credit ?? undefined }, transport.time());
       toast.success(t('audio.voice.voiceReady'));
     } catch (e) {
-      toastError(t('audio.clip.speakFailed'), e);
+      if (!isCancelled(e)) {
+        toastError(t('audio.clip.speakFailed'), e);
+      }
     } finally {
       setSpeaking(false);
     }
@@ -124,7 +128,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
       return;
     }
     try {
-      const { items } = await rpc<{ items: { file: string; title: string; duration: number }[] }>('audio.import', { files }).promise;
+      const { items } = await callWorking(t('audio.voice.adding'), () => rpc<{ items: { file: string; title: string; duration: number }[] }>('audio.import', { files }));
       let at = transport.time();
       for (const item of items) {
         place(item.file, item.duration, { origin: 'import', label: item.title }, at);
@@ -154,7 +158,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
             )}
           >
             {recording ? <span className="absolute -inset-1 animate-pulse rounded-full border-2 border-destructive/60" /> : null}
-            {counting ? <span className="font-display text-2xl font-bold tabular">{recorder.count}</span> : recording ? <Square className="relative size-6 fill-current" /> : recorder.state === 'saving' ? <Loader2 className="size-6 animate-spin" /> : <Mic className="size-7" />}
+            {counting ? <span className="font-display text-2xl font-bold tabular">{recorder.count}</span> : recording ? <Square className="relative size-6 fill-current" /> : recorder.state === 'saving' ? <Spinner className="size-6" /> : <Mic className="size-7" />}
           </button>
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-baseline justify-between text-sm">
@@ -218,7 +222,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
                 </div>
                 <CommitSlider label={t('common.speed')} value={speed} min={0.7} max={1.4} step={0.05} onCommit={setSpeed} format={(v) => (v === 1 ? t('audio.voice.speedNormal') : f.percent(v))} />
                 <Button variant="primary" className="w-full" disabled={speaking || !text.trim() || voices.length === 0} onClick={() => void speak()}>
-                  {speaking ? <Loader2 className="animate-spin" /> : <Wand2 />} {t('audio.voice.create')}
+                  {speaking ? <Spinner /> : <Wand2 />} {t('audio.voice.create')}
                 </Button>
               </>
             )}

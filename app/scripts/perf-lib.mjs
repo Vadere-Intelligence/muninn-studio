@@ -24,7 +24,8 @@ mkdirSync(base, { recursive: true });
 mkdirSync(outDir, { recursive: true });
 const userData = mkdtempSync(path.join(base, 'ud-'));
 // the edits of the run are saved to a copy next to the project (its photos may be relative paths)
-export const project = source ? path.join(path.dirname(path.resolve(source)), `perf-ui-${process.pid}.muninn.json`) : null;
+// (named after the run's own folder: the process number is the same in every container, and a copy in use is locked)
+export const project = source ? path.join(path.dirname(path.resolve(source)), `perf-ui-${path.basename(userData)}.muninn.json`) : null;
 if (project) {
   copyFileSync(path.resolve(source), project);
 }

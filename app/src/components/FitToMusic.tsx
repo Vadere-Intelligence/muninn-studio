@@ -1,9 +1,10 @@
-import { Loader2, Scaling, TriangleAlert } from 'lucide-react';
+import { Scaling, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { clock } from '@/lib/format';
 import { useEditBusy } from '@/lib/editBusy';
@@ -103,7 +104,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="secondary" className={cn('h-8 shrink-0 gap-1.5 px-3 text-xs', report.active && 'text-accent-text')} data-testid="fit-music-button" aria-label={t('editor.fit.button')}>
-          {work.busy ? <Loader2 className="animate-spin" /> : <Scaling />}
+          {work.busy ? <Spinner /> : <Scaling />}
           {t('editor.fit.button')}
           {showProblem ? <TriangleAlert className="text-destructive" aria-label={t('editor.fit.hasProblem')} /> : null}
         </Button>
@@ -154,7 +155,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
         </label>
 
         <Button variant="primary" className="w-full" disabled={work.busy || (exact && !cut)} onClick={cut ? fitWhole : fitNow} data-testid="fit-music-apply">
-          {work.busy ? <Loader2 className="animate-spin" /> : <Scaling />} {work.busy ? t('editor.fit.working') : cut ? t('editor.fit.applyWhole', { length: clock(Math.round(wholeSeconds)) }) : t('editor.fit.apply')}
+          {work.busy ? <Spinner /> : <Scaling />} {work.busy ? t('editor.fit.working') : cut ? t('editor.fit.applyWhole', { length: clock(Math.round(wholeSeconds)) }) : t('editor.fit.apply')}
         </Button>
         {cut && !exact && !work.busy ? (
           // songs cut on purpose («Recortar la música»): the film can still follow the music as it sounds now
