@@ -84,9 +84,9 @@ test.describe('music lane of the timeline', () => {
     await songs.nth(1).click();
     await expect(songs.nth(1)).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Delete');
+    await expect(page.getByText(/Canción quitada/).first()).toBeVisible();
     await m.settle();
     expect(music(m).files).toEqual([first]);
-    await expect(page.getByText(/Canción quitada/)).toBeVisible();
     await m.shot('removed', info);
     await page.keyboard.press('Control+z');
     await m.settle();
