@@ -805,15 +805,18 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
           </SummaryFold>
         ) : null}
         <SummaryFold title={t('inspector.settings.cover')} summary={portadaOn ? t('inspector.settings.coverWith') : t('inspector.settings.coverWithout')}>
-          <label className="flex min-h-10 items-center justify-between gap-4">
+          {/* the label is only the words: with the button inside, the browser gave the button to the label, and pressing the words opened the text instead of the switch */}
+          <div className="flex min-h-10 items-center justify-between gap-4">
             <span>
-              <span className="block text-sm font-medium">{t('inspector.settings.coverPlaceDate')}</span>
+              <label htmlFor="film-cover" className="block text-sm font-medium">
+                {t('inspector.settings.coverPlaceDate')}
+              </label>
               <Button variant="ghost" className="-ml-3 h-8 text-xs text-accent-text" onClick={() => onSelect({ type: 'intro' })}>
                 {t('inspector.settings.editText')}
               </Button>
             </span>
-            <Switch checked={portadaOn} onCheckedChange={(on) => edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label={t('inspector.settings.coverPlaceDate')} />
-          </label>
+            <Switch id="film-cover" checked={portadaOn} onCheckedChange={(on) => edit((p) => setIntro(p, { enabled: on }), { kind: 'update' })} aria-label={t('inspector.settings.coverPlaceDate')} />
+          </div>
         </SummaryFold>
         <SummaryFold title={t('inspector.settings.titlesCredits')} summary={autoTextSummary(film)}>
           <AutoTextSettings session={session} />

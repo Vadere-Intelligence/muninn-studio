@@ -414,7 +414,7 @@ export class Muninn {
     } else {
       await this.page.getByRole('button', { name: 'Ajustes' }).click();
       await this.settingsFold('Portada');
-      await this.page.getByRole('button', { name: 'Editar el texto' }).click();
+      await this.page.getByRole('button', { name: /Editar el texto$/ }).click();
     }
     await this.page.getByRole('textbox', { name: 'Título', exact: true }).waitFor();
   }
