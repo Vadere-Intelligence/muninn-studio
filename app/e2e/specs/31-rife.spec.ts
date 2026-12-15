@@ -45,6 +45,8 @@ test.describe('AI slow motion', () => {
     expect(Math.abs(p.duration - (await m.duration()))).toBeLessThan(1.5);
     const plan = await m.plan();
     const clip = plan.clips.filter((c) => c.kind === 'video').at(-1)!;
-    expect(frameAt(file, clip.at + clip.len * 0.5).meanLuma).toBeGreaterThan(0.05);
+    // the sample video goes to black between shots: the picture is looked for in several moments of the scene
+    const lumas = [0.1, 0.3, 0.5, 0.7, 0.9].map((k) => frameAt(file, clip.at + clip.len * k).meanLuma);
+    expect(Math.max(...lumas), `the slowed scene has a picture (${lumas.map((l) => l.toFixed(1)).join(', ')})`).toBeGreaterThan(10);
   });
 });
