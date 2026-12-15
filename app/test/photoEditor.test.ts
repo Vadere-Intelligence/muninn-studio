@@ -1,7 +1,7 @@
 import type { EraseOp } from 'muninn-renderer';
 import { describe, expect, it } from 'vitest';
 import { chainOps, chainResult, keepRemoving, opsToApply, patchNow, record, redo, startHistory, undo, withSelection, pendingSelection } from '../src/lib/eraseChain';
-import { canEditPhoto, neighbourPhoto, sceneIdFromTarget } from '../src/lib/photoEditor';
+import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, PREVIEW_WIDTH, sceneIdFromTarget } from '../src/lib/photoEditor';
 import { clampSplit, getCompareStep, getSplit, setCompareStep, setSplit, splitFromKey, splitFromPointer, SPLIT_MIN, stopCompareStep, subscribeSplit } from '../src/lib/splitView';
 import { clampView, fittedSize, FIT_VIEW, maxScaleFor, oneToOneScale, panBy, viewTransform, wheelFactor, zoomAt, zoomPercent } from '../src/lib/zoomPan';
 
@@ -56,6 +56,9 @@ describe('zoom and pan of a picture', () => {
     expect(maxScaleFor(16000, 1000)).toBe(64);
     expect(maxScaleFor(1000, 1000)).toBe(16);
     expect(zoomPercent(2.504)).toBe(250);
+    // relative to the photo's own pixels: the «100 %» button and the number agree (R1-3)
+    expect(zoomPercent(3.7, 3.7)).toBe(100);
+    expect(zoomPercent(1, 4)).toBe(25);
     expect(viewTransform({ scale: 2, x: 10, y: -5 })).toBe('translate(10px, -5px) scale(2)');
   });
 });
@@ -229,5 +232,18 @@ describe('opening the big photo editor', () => {
     expect(sceneIdFromTarget(el([{ 'data-stop': 'chip:p1' }]))).toBeNull();
     expect(sceneIdFromTarget(el([]))).toBeNull();
     expect(sceneIdFromTarget(null)).toBeNull();
+  });
+});
+
+describe('the big photo editor draws at the size it is looked at (R1-3)', () => {
+  it('is as sharp as the screen when fitted, and grows with the zoom up to the photo\'s own pixels', () => {
+    // a 1600 px wide frame on a 2x screen: 3200 px, rounded up to 3584
+    expect(detailWidth(1600, 2, 1, 8000)).toBe(3584);
+    // zoomed in, more pixels, never past the photo's own (4100 → 4608) nor the limit
+    expect(detailWidth(1600, 2, 4, 4100)).toBe(4608);
+    expect(detailWidth(1600, 2, 8, 20000)).toBe(DETAIL_MAX_WIDTH);
+    // a small photo is still drawn at the screen's size, and never below the film's preview
+    expect(detailWidth(1600, 1, 3, 800)).toBe(2048);
+    expect(detailWidth(300, 1, 1, 400)).toBe(PREVIEW_WIDTH);
   });
 });

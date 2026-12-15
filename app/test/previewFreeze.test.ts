@@ -31,4 +31,13 @@ describe('preview freeze (no black flash between previews)', () => {
     expect(f.frozen).toBe(false);
     expect(f.replace(200)).toBe(false);
   });
+
+  it('lets the kept frame go at once when the new film is empty (R1-22)', () => {
+    const f = new PreviewFreeze();
+    f.markCaptured(0);
+    expect(f.replace(10)).toBe(true);
+    expect(f.planReady(3)).toBe(true);
+    expect(f.planReady(0)).toBe(false);
+    expect(f.frozen).toBe(false);
+  });
 });
