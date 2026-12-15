@@ -8,7 +8,7 @@ import { frameAt, frameDiff, probe, run } from '../lib/media-tools';
 /**
  * «Perspectiva» and «Desenfoque de fondo»: the sliders and «Automático» write the look, and the export (the same shader as the preview) shows the
  * building straightened and the background of a photo blurred while the rest of the picture stays as it was.
- * The film is written by the spec: scene 0 is a building seen from the street (drawn: a front of windows whose verticals meet at the top), and scene 2 a
+ * The film is written by the spec: scene 0 is a building seen from the street (drawn: a front of pillars that lean towards each other), and scene 2 a
  * photo with a clear subject when the sample library has one.
  */
 const j = journey({ name: '37-perspective-blur' }, (m) => m.openProject(writeFilm(m)));
@@ -18,7 +18,7 @@ function building(dir: string): string {
   const out = path.join(dir, 'building.jpg');
   const r = run('ffmpeg', [
     '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x9aa7b5:s=1600x1200',
-    '-vf', 'drawgrid=w=160:h=150:t=14:c=0x2b333c,perspective=x0=210:y0=0:x1=W-210:y1=0:x2=0:y2=H:x3=W:y3=H:sense=destination',
+    '-vf', 'drawgrid=w=160:h=4000:t=24:c=0x2b333c,perspective=x0=150:y0=0:x1=W-150:y1=0:x2=0:y2=H:x3=W:y3=H:sense=destination',
     '-frames:v', '1', '-q:v', '2', out,
   ]);
   expect(r.status, r.stderr).toBe(0);
