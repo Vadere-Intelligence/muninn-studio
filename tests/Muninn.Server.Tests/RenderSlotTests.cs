@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Muninn.Core.Model;
+using Muninn.Core.Processing;
 using Muninn.Server;
 
 namespace Muninn.Server.Tests;
@@ -89,5 +90,34 @@ public sealed class RenderSlotTests : IDisposable
         // the photo does not exist, so the GIF fails, but not because the server was busy
         Assert.NotEqual("render-busy", answer["error"]!["data"]?["code"]?.GetValue<string>());
         await _methods.PictureGivesWayAsync(CancellationToken.None);
+    }
+
+    /// <summary>A picture that waits for a file to be prepared ends inside the cancellation itself: giving way failed with a null reference (R6-1).</summary>
+    [Fact]
+    public async Task APictureThatIsPreparingItsFilesGivesWayToo()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var waiting = new CountdownEvent(4);
+            async Task Picture()
+            {
+                using var slot = _methods.TakeRenderSlot(CancellationToken.None, picture: true);
+                // the way the pipeline prepares the photos and videos of a film
+                await Parallel.ForEachAsync(Enumerable.Range(0, 4), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = slot.Token }, async (_, token) =>
+                {
+                    var wait = CacheFile.SingleFlightAsync("render-slot-" + Guid.NewGuid(), _ => never.Task, token);
+                    waiting.Signal();
+                    await wait.ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+
+            var picture = Task.Run(Picture);
+            Assert.True(waiting.Wait(TimeSpan.FromSeconds(30)));
+            await Task.Delay(50);
+            await _methods.PictureGivesWayAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => picture);
+            using var next = _methods.TakeRenderSlot(CancellationToken.None);
+        }
     }
 }

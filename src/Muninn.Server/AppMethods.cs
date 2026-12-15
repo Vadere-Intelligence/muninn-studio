@@ -1003,19 +1003,24 @@ public sealed partial class AppMethods
     /// </summary>
     internal async Task PictureGivesWayAsync(CancellationToken ct)
     {
-        Task done;
-        lock (_renderLock)
+        while (true)
         {
-            if (_pictureDone is null)
+            Task done;
+            lock (_renderLock)
             {
-                return;
+                if (_pictureDone is null)
+                {
+                    return;
+                }
+
+                // Read before cancelling: a picture that was waiting for a file lets go inside Cancel() itself, on this thread, and clears it.
+                done = _pictureDone.Task;
+                _render?.Cancel();
             }
 
-            _render?.Cancel();
-            done = _pictureDone.Task;
+            // Looked at again afterwards: the next picture of the panel may have taken the slot meanwhile.
+            await done.WaitAsync(ct).ConfigureAwait(false);
         }
-
-        await done.WaitAsync(ct).ConfigureAwait(false);
     }
 
     internal sealed class RenderSlot : IDisposable
