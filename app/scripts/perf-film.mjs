@@ -158,9 +158,12 @@ if (wants('play')) {
   });
   await phase('seekDrag', async () => {
     const bar = await centre(page.getByRole('slider', { name: 'Posición en la película' }));
+    const drawn = () => page.evaluate(() => window.__muninn.stats().framesDrawn);
+    const before = await drawn();
     const step = await dragBy({ x: bar.left + 20, y: bar.y }, bar.w * 0.8, 30);
+    const filmFrames = (await drawn()) - before;
     await page.mouse.up();
-    return { step };
+    return { step, filmFrames };
   });
   await phase('seekKeys', async () => {
     const times = [];
