@@ -88,6 +88,14 @@ chmod +x Muninn-*.AppImage
 
 If the AppImage does not start, install FUSE 2 (`libfuse2` on Debian and Ubuntu, `fuse2` on Arch) or run it with `--appimage-extract-and-run`. The Linux build does not bundle ffmpeg: install `ffmpeg` (with libx264, libx265 and vid.stab) from your distribution. For HEIC photos you also want `libheif` (`heif-convert`); for DVDs `dvdauthor` and `xorriso` or `genisoimage`; for burning `growisofs` or `xorriso`. The first-run screen lists what is missing and the command that fixes it.
 
+On the first start Muninn offers to add itself to the applications menu. Each new AppImage updates that launcher and its icon the first time you open it. If the dock still shows an old icon, unpin Muninn, log out and back in, and pin it again. If that is not enough, refresh the icon cache and log in again:
+
+```bash
+touch ~/.local/share/icons/hicolor
+[ -f ~/.local/share/icons/hicolor/icon-theme.cache ] && gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor   # GNOME, Xfce, Cinnamon
+rm -f ~/.cache/icon-cache.kcache && kbuildsycoca6 --noincremental                                                   # KDE Plasma 6
+```
+
 ### Windows
 
 Run the installer. SmartScreen will say it protected your PC because the file is unsigned: choose **More info**, then **Run anyway**. It installs per user and needs no administrator rights. ffmpeg, tsMuxeR, Piper, whisper.cpp and the Blu-ray authoring tools are inside the installer.

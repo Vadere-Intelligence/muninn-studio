@@ -85,6 +85,14 @@ chmod +x Muninn-*.AppImage
 
 Si el AppImage no arranca, instala FUSE 2 (`libfuse2` en Debian y Ubuntu, `fuse2` en Arch) o ejecútalo con `--appimage-extract-and-run`. La versión de Linux no incluye ffmpeg: instala `ffmpeg` (con libx264, libx265 y vid.stab) desde tu distribución. Para fotos HEIC necesitas `libheif` (`heif-convert`); para DVD, `dvdauthor` y `xorriso` o `genisoimage`; para grabar, `growisofs` o `xorriso`. La pantalla del primer arranque indica qué falta y el comando que lo arregla.
 
+En el primer arranque Muninn te ofrece añadirse al menú de aplicaciones. Cada AppImage nuevo actualiza ese lanzador y su icono la primera vez que lo abres. Si el dock sigue mostrando un icono antiguo, desancla Muninn, cierra la sesión, vuelve a entrar y ánclalo otra vez. Si no basta, refresca la caché de iconos y vuelve a iniciar sesión:
+
+```bash
+touch ~/.local/share/icons/hicolor
+[ -f ~/.local/share/icons/hicolor/icon-theme.cache ] && gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor   # GNOME, Xfce, Cinnamon
+rm -f ~/.cache/icon-cache.kcache && kbuildsycoca6 --noincremental                                                   # KDE Plasma 6
+```
+
 ### Windows
 
 Ejecuta el instalador. SmartScreen dirá que ha protegido tu equipo porque el archivo no está firmado: pulsa **Más información** y después **Ejecutar de todas formas**. Se instala para tu usuario y no pide permisos de administrador. ffmpeg, tsMuxeR, Piper, whisper.cpp y las herramientas de Blu-ray vienen dentro del instalador.

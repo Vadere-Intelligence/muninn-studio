@@ -6,8 +6,8 @@ import { en, es } from '../src/locales';
 
 /** Base name of the launcher: the same as `desktopName` in package.json, so the window's app id (Wayland) and WM_CLASS (X11) match it. */
 export const DESKTOP_ID = 'muninn';
-/** The size of the icon we have (build/icon.png). */
-export const ICON_SIZE = 512;
+/** The sizes the launcher installs, so the desktop never shrinks the big one: the same as LINUX_SIZES in scripts/make-icons.mjs. */
+export const ICON_SIZES = [16, 22, 24, 32, 48, 64, 96, 128, 192, 256, 512] as const;
 /** Key of our own launcher that records which AppImage it opens: a launcher without it was not written by Muninn and is never touched. */
 export const APPIMAGE_KEY = 'X-Muninn-AppImage';
 /** Type of the `.muninn` project file (the same as `fileAssociations` in electron-builder.config.cjs): a double click opens it in Muninn. */
@@ -16,8 +16,8 @@ export const PROJECT_MIME = 'application/x-muninn-project';
 export interface DesktopPaths {
   /** `<data>/applications/muninn.desktop` */
   desktopFile: string;
-  /** `<data>/icons/hicolor/512x512/apps/muninn.png` */
-  iconFile: string;
+  /** `<data>/icons/hicolor`, the icon theme every desktop falls back to. */
+  iconTheme: string;
   /** `<data>/mime/packages/muninn.xml`: tells the desktop that `*.muninn` files are Muninn projects. */
   mimeFile: string;
   /** `<data>/mime`, the folder `update-mime-database` rebuilds after the file is written or removed. */
@@ -29,10 +29,15 @@ export function desktopPaths(env: Record<string, string | undefined>, home: stri
   const data = env.XDG_DATA_HOME && path.posix.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path.posix.join(home, '.local', 'share');
   return {
     desktopFile: path.posix.join(data, 'applications', `${DESKTOP_ID}.desktop`),
-    iconFile: path.posix.join(data, 'icons', 'hicolor', `${ICON_SIZE}x${ICON_SIZE}`, 'apps', `${DESKTOP_ID}.png`),
+    iconTheme: path.posix.join(data, 'icons', 'hicolor'),
     mimeFile: path.posix.join(data, 'mime', 'packages', `${DESKTOP_ID}.xml`),
     mimeDir: path.posix.join(data, 'mime'),
   };
+}
+
+/** `<data>/icons/hicolor/<n>x<n>/apps/muninn.png` */
+export function iconFile(paths: DesktopPaths, size: number): string {
+  return path.posix.join(paths.iconTheme, `${size}x${size}`, 'apps', `${DESKTOP_ID}.png`);
 }
 
 /**
@@ -92,7 +97,8 @@ export function launcherTarget(content: string): string | null {
 export type LauncherState = 'missing' | 'current' | 'moved' | 'foreign';
 
 export function launcherState(existing: string | null, appImage: string): LauncherState {
-  if (existing === null) {
+  // an empty file is what a full disk left of ours up to 1.1.0, not someone else's launcher
+  if (existing === null || existing.trim() === '') {
     return 'missing';
   }
   const target = launcherTarget(existing);
@@ -148,6 +154,7 @@ export function runningAppImage(platform: NodeJS.Platform, env: Record<string, s
 /** The file operations, injectable for the tests (node:fs in the app). */
 export interface LauncherFs {
   readText(file: string): string | null;
+  readBytes(file: string): Uint8Array | null;
   write(file: string, data: string | Uint8Array, mode?: number): void;
   remove(file: string): void;
 }
@@ -168,21 +175,60 @@ export function projectMimeXml(): string {
   ].join('\n');
 }
 
-/** Writes the launcher, the icon and the type of the project file (the caller then runs `update-mime-database`). */
-export function writeLauncher(fs: LauncherFs, paths: DesktopPaths, appImage: string, icon: Uint8Array): void {
-  fs.write(paths.iconFile, icon);
-  fs.write(paths.mimeFile, projectMimeXml());
-  fs.write(paths.desktopFile, desktopEntry(appImage), 0o755);
+/** One size of the app's icon, as a PNG. */
+export interface LauncherIcon {
+  size: number;
+  png: Uint8Array;
 }
 
-/** Removes the launcher and the icon, only when the launcher is ours. True when something was removed. */
+/**
+ * `launcherState` of what is on disk, counting the icons too: our launcher for this AppImage with an old or missing icon is «moved», so the
+ * start writes it again. Up to 1.1.0 the icon was the «M» from before the brand; an AppImage replaced under the same name left it there.
+ */
+export function installedState(fs: LauncherFs, paths: DesktopPaths, appImage: string, icons: LauncherIcon[]): LauncherState {
+  const state = launcherState(fs.readText(paths.desktopFile), appImage);
+  if (state !== 'current') {
+    return state;
+  }
+  const same = icons.every(({ size, png }) => {
+    const found = fs.readBytes(iconFile(paths, size));
+    return found !== null && Buffer.compare(found, png) === 0;
+  });
+  return same ? 'current' : 'moved';
+}
+
+/** Writes the icons, the type of the project file and the launcher, in that order: desktops look for the icon when the launcher changes. */
+export function writeLauncher(fs: LauncherFs, paths: DesktopPaths, appImage: string, icons: LauncherIcon[]): void {
+  const entry = desktopEntry(appImage);
+  for (const { size, png } of icons) {
+    fs.write(iconFile(paths, size), png);
+  }
+  fs.write(paths.mimeFile, projectMimeXml());
+  fs.write(paths.desktopFile, entry, 0o755);
+}
+
+/** Removes the launcher and the icons, only when the launcher is ours. True when something was removed. */
 export function removeLauncher(fs: LauncherFs, paths: DesktopPaths): boolean {
   const existing = fs.readText(paths.desktopFile);
   if (existing === null || launcherTarget(existing) === null) {
     return false;
   }
   fs.remove(paths.desktopFile);
-  fs.remove(paths.iconFile);
+  for (const size of ICON_SIZES) {
+    fs.remove(iconFile(paths, size));
+  }
   fs.remove(paths.mimeFile);
   return true;
+}
+
+/**
+ * The programs that make the desktop read again what was written or removed. `gtk-update-icon-cache` only when the user's icon theme has a
+ * cache: GTK would keep answering with it, and creating one where there is none would hide the icons other programs add later.
+ */
+export function refreshCommands(paths: DesktopPaths, hasIconCache: boolean): [tool: string, args: string[]][] {
+  return [
+    ['update-mime-database', [paths.mimeDir]],
+    ['update-desktop-database', [path.posix.dirname(paths.desktopFile)]],
+    ...(hasIconCache ? [['gtk-update-icon-cache', ['-q', '-t', '-f', paths.iconTheme]] as [string, string[]]] : []),
+  ];
 }

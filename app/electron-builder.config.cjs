@@ -7,7 +7,8 @@ const stage = path.join(root, 'out', 'dist', 'stage');
 module.exports = {
   appId: 'ai.vadere.muninn',
   productName: 'Muninn',
-  icon: path.join(__dirname, 'build', 'icons', 'icon'),
+  // Every icon (here, and in linux, win and mac) is drawn from docs/brand/svg by scripts/make-icons.mjs.
+  icon: path.join(__dirname, 'build', 'icons', 'icon.icns'),
   directories: { output: path.join(root, 'out', 'dist'), buildResources: path.join(__dirname, 'build') },
   // The Electron of the target architecture is downloaded (and its checksum verified) by electron-builder, at the version installed in node_modules
   // (the one the exporter was tested with). Pointing electronDist at node_modules would pack the build machine's own Electron and Electron's sample app.
@@ -37,7 +38,8 @@ module.exports = {
     // The launcher inside the AppImage is muninn.desktop, the same name as `desktopName` in package.json: the window's app id (Wayland)
     // and the StartupWMClass then match, so the dock shows Muninn's icon. The launcher Muninn writes on first start uses the same name.
     syncDesktopName: true,
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    // a folder with one PNG per size: all go to usr/share/icons/hicolor of the AppImage, and the largest is its .DirIcon
+    icon: path.join(__dirname, 'build', 'icons', 'linux'),
     maintainer: 'Pedro Manso',
     synopsis: 'Photos, videos and music turned into a film',
     description: 'Photos, videos and music turned into a film',

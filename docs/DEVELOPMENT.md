@@ -133,6 +133,20 @@ node renderer/scripts/look-sheet.mjs photo.jpg sheet.png [looks.json]   # one ph
 
 The AppImage does not bundle ffmpeg, the AI models, CUDA libraries or OpenBDAuth / tsMuxeR: it finds them on the machine (`MUNINN_MODELS`, `MUNINN_CUDA_LIBS`, `MUNINN_TOOLS`, ffmpeg in PATH) and says what is missing on the first-run screen.
 
+### App icons
+
+Every icon is drawn from the official SVG files of `docs/brand/svg` by one script. Do not edit the files of `app/build/icons` by hand.
+
+```bash
+node scripts/make-icons.mjs           # writes app/build/icons: linux/<n>x<n>.png (16 to 512), icon.ico, icon.icns (up to 1024)
+node scripts/make-icons.mjs --check   # writes nothing; fails when a file does not match the SVG (app/test/icons.test.ts does the same in CI)
+```
+
+* The drawing depends on the size, as the brandbook says (page 4): `icono-micro-oscuro.svg` below 48 px, `icono-medio-oscuro.svg` below 128 px, `isotipo-oscuro.svg` from 128 px.
+* `linux/` goes to the AppImage (`usr/share/icons/hicolor` and `.DirIcon`) and to `dist/icons`, where the app takes the window icon (on Windows the window uses the one of `Muninn.exe`, which has a drawing per size) and the icons of the launcher it writes under `~/.local/share` (`app/electron/desktopIntegration.ts`).
+* On every start the launcher is written again when its AppImage, its text or any of its icons has changed. Then the date of `~/.local/share/icons/hicolor` is changed and `gtk-update-icon-cache` runs if that folder has a cache.
+* `scripts/verify-dist.mjs` checks the icon inside each packed app.
+
 ## Run
 
 ```bash

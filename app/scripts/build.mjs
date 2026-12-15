@@ -1,7 +1,7 @@
 // Builds the Electron main process + preload (esbuild) and the UI (Vite) into app/dist-electron and app/dist.
 import { build as esbuild } from 'esbuild';
 import { build as vite } from 'vite';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,14 +15,14 @@ export async function buildElectron() {
 }
 
 /**
- * The window icon: electron/main.ts loads dist/icon.png (dist is what the app packs), and build/icon.png is only read by electron-builder.
- * Without this copy the window and the dock showed Electron's generic icon. Fails the build when the icon is missing.
+ * The icons of the window and of the launcher: electron/main.ts loads them from dist/icons (dist is what the app packs), and build/icons is only
+ * read by electron-builder. Without this copy the window and the dock showed Electron's generic icon. Fails the build when they are missing.
  */
-export function copyWindowIcon(outDir = path.join(root, 'dist')) {
-  const target = path.join(outDir, 'icon.png');
-  mkdirSync(outDir, { recursive: true });
-  copyFileSync(path.join(root, 'build', 'icon.png'), target);
-  if (!existsSync(target)) {
+export function copyIcons(outDir = path.join(root, 'dist')) {
+  const target = path.join(outDir, 'icons');
+  rmSync(target, { recursive: true, force: true });
+  cpSync(path.join(root, 'build', 'icons', 'linux'), target, { recursive: true });
+  if (!existsSync(path.join(target, '512x512.png'))) {
     throw new Error(`window icon missing: ${target}`);
   }
   return target;
@@ -31,5 +31,5 @@ export function copyWindowIcon(outDir = path.join(root, 'dist')) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await buildElectron();
   await vite({ root, logLevel: 'info' });
-  copyWindowIcon();
+  copyIcons();
 }

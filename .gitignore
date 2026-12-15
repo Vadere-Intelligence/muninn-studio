@@ -11,7 +11,7 @@ dist/
 *.iso
 *.mkv
 *.png
-!app/build/icon.png
+!app/build/icons/linux/*.png
 !docs/**/*.png
 renderer/dist/
 __pycache__/
