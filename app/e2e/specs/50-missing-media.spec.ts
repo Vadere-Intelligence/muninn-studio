@@ -62,6 +62,7 @@ test.describe('a film whose photos are not where they were', () => {
     await expect(dialog(m).getByRole('listitem')).toHaveCount(2);
     await expect(dialog(m)).toContainText(photos[0]);
     await expect(dialog(m)).toContainText(`Estaba en ${trip}`);
+    await m.page.waitForTimeout(1200); // software GL paints the dialog late
     await m.shot('some-missing', info);
     await dialog(m).getByRole('button', { name: 'Seguir sin ellos' }).click();
     await expect(dialog(m)).toBeHidden();
@@ -82,6 +83,7 @@ test.describe('a film whose photos are not where they were', () => {
     await expect(m.page.getByTestId('missing-result')).toContainText('Se ha encontrado 1 archivo.');
     await expect(dialog(m)).toContainText('Falta 1 archivo de los');
     await expect(dialog(m)).toContainText('Hay un archivo con este nombre, pero no parece el mismo.');
+    await m.page.waitForTimeout(1200); // software GL paints the dialog late
     await m.shot('one-found', info);
 
     await m.setDialogs({ folder: at('disk2') });
@@ -106,12 +108,13 @@ test.describe('a film whose photos are not where they were', () => {
     await openWithMissing(m, file);
     await expect(dialog(m)).toContainText('No se encuentra ningún archivo de la película');
     await expect(dialog(m)).toContainText('song.mp3');
+    await m.page.waitForTimeout(1200); // software GL paints the dialog late
     await m.shot('all-missing', info);
 
     await m.setDialogs({ folder: away });
     await dialog(m).getByRole('button', { name: 'Buscar en otra carpeta' }).click();
     await expect(dialog(m)).toBeHidden({ timeout: 60000 });
-    await expect(m.page.getByText('Se han encontrado todos: ya no falta ningún archivo')).toBeVisible();
+    await expect(m.page.getByText('Se han encontrado todos: ya no falta ningún archivo').last()).toBeVisible();
     await m.settle();
     expect(sources(file).filter((s) => /\.jpe?g$/i.test(s)).every((s) => s.startsWith(away))).toBe(true);
   });
