@@ -379,3 +379,15 @@ describe('the real editor: a film that opens without some of its files (#46)', (
     expect(sources()).toEqual(['/new/a.jpg', '/new/b.jpg']);
   }, 20_000);
 });
+
+describe('the real editor: files of the folder that could not be used', () => {
+  it('are told when the premiere is over, not over the film', async () => {
+    const said = () => toast.getHistory().map((x) => String((x as { title?: unknown }).title ?? ''));
+    const request = { mediaFolder: '/p', songs: [] } as unknown as Loaded['request'];
+    await open(loaded({ path: null, request, skipped: [{ file: '/p/texto.jpg', message: 'No es una foto' }, { file: '/p/basura.mp4', message: 'No se puede leer' }] }));
+    const notice = t('misc.app.skipped', { count: 2 });
+    expect(said()).not.toContain(notice);
+    await press([...document.querySelectorAll('button')].find((b) => b.textContent === t('editor.fullOverlay.skip')) ?? null);
+    await until(() => expect(said()).toContain(notice));
+  });
+});

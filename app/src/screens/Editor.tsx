@@ -50,7 +50,7 @@ import { companionId } from '@/lib/pair';
 import { PreviewFreeze } from '@/lib/previewFreeze';
 import { addOverlay, collageSources, overlays as overlayItems, overlayStartSeconds, patchOverlay, removeOverlay, type OverlayItem } from '@/lib/overlay';
 import { createOverlay } from '@/lib/overlayActions';
-import { clock, songTitle } from '@/lib/format';
+import { baseName, clock, songTitle } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
@@ -1836,6 +1836,29 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       .catch(() => say(missing.map((f) => songTitle(f))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNewFilm, view, openExport, film.tracks.audio, loaded.request, duration]);
+
+  // Files of the folder that could not be used: said when the editor is in view too, because during the premiere the notice came and went over the film.
+  const skippedShown = useRef(false);
+  useEffect(() => {
+    const list = loaded.skipped ?? [];
+    if (list.length === 0 || view !== 'normal' || openExport || skippedShown.current) {
+      return;
+    }
+    skippedShown.current = true;
+    toast(t('misc.app.skipped', { count: list.length }), {
+      duration: 20000,
+      description: (
+        <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto break-words select-text text-xs">
+          {list.map((s) => (
+            <li key={s.file}>
+              <span className="font-medium">{baseName(s.file)}</span>: {s.message}
+            </li>
+          ))}
+        </ul>
+      ),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, openExport, loaded.skipped]);
 
   // What Muninn proposes: one place for all of it (a dot in the header), shown once in the row under the preview.
   const suggestions = useMemo(() => {

@@ -336,22 +336,6 @@ export function App(): React.JSX.Element {
               }
               editorPath.current = loaded.path;
               editorLoaded.current = loaded;
-              if (loaded.skipped && loaded.skipped.length > 0) {
-                const list = loaded.skipped;
-                toast(t('misc.app.skipped', { count: list.length }), {
-                  duration: 20000,
-                  description: (
-                    <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto break-words select-text text-xs">
-                      {list.map((s) => (
-                        <li key={s.file}>
-                          <span className="font-medium">{baseName(s.file)}</span>: {s.message}
-                        </li>
-                      ))}
-                    </ul>
-                  ),
-                });
-              }
-
               if (screen.back) {
                 const back = screen.back;
                 const was = screen.fromName;
