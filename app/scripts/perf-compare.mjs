@@ -1,10 +1,13 @@
 // Compares versions of the app with perf-first-use.mjs: the versions take turns (first, second, first, second…), every run opens the app anew, and the
 // result is the median and the range of each number.
 // Usage: node app/scripts/perf-compare.mjs --open project.json --app 1.1.0=/path/v110/app --app main=/path/main/app
-//          [--runs 5] [--host electron|chromium] [--out dir] [--parts drag,transitions]
+//          [--runs 5] [--host electron|chromium] [--out dir] [--parts drag,transitions] [--cold]
+// Mesa (Linux) keeps the compiled shaders on disk: with --cold every run starts without them, as the first time Muninn is used on a computer;
+// without it, as any other day.
 // Every version keeps its own cache (<out>/cache-<name>): one run of each, not counted, fills it.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -22,10 +25,14 @@ if (apps.length === 0 || !opt('open')) {
 /** One run in a process of its own; null when it fails (it is said, and tried once more). */
 function run(name, folder, part, tag) {
   const file = path.join(out, `${tag}-${name}-first-use-${part}-result.json`);
+  const shaders = path.join(os.tmpdir(), args.includes('--cold') ? 'muninn-perf-shaders-cold' : `muninn-perf-shaders-${name}`);
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (args.includes('--cold')) {
+      rmSync(shaders, { recursive: true, force: true });
+    }
     rmSync(file, { force: true });
     const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'perf-first-use.mjs'), '--open', opt('open'), '--host', opt('host', 'electron'), '--out', out, '--cache', path.join(out, `cache-${name}`), '--tag', `${tag}-${name}`, '--part', part], {
-      env: { ...process.env, MUNINN_PERF_APP: path.resolve(folder), MUNINN_PERF_HOME: process.env.MUNINN_PERF_HOME ?? path.join(out, 'home') },
+      env: { ...process.env, MUNINN_PERF_APP: path.resolve(folder), MESA_SHADER_CACHE_DIR: shaders, MUNINN_PERF_HOME: process.env.MUNINN_PERF_HOME ?? path.join(out, 'home') },
       encoding: 'utf8',
       timeout: 600000,
     });
@@ -63,7 +70,7 @@ const ROWS = [
   ['firstDrag.median', 'Primer arrastre, mediana de los pasos'],
   ['firstDrag.max', 'Primer arrastre, el paso más largo'],
   ['selectAndDragMs', 'Elegir 20 fotos y terminar el primer arrastre'],
-  ['firstDrag.blockedMs', 'Página parada mientras tanto'],
+  ['firstDrag.longestTaskMs', 'Primer arrastre, la tarea más larga de la página'],
   ['filters.ms', 'Todos los filtros del panel dibujados'],
   ['secondDrag.p95', 'Segundo arrastre, p95'],
   ['lengthAppliedMs', 'Aplicar la duración a 20 fotos'],
@@ -71,7 +78,8 @@ const ROWS = [
   ['transitions.listMs', 'Transiciones: aparece la lista'],
   ['transitions.firstMs', 'Transiciones: primera miniatura'],
   ['transitions.allMs', 'Transiciones: las 27 miniaturas'],
-  ['transitions.longestFrameMs', 'Transiciones: la parada más larga'],
+  ['transitions.longestTaskMs', 'Transiciones: la tarea más larga de la página'],
+  ['transitions.longestFrameMs', 'Transiciones: el fotograma más largo'],
 ];
 const table = [
   `Medianas (mínimo–máximo) de ${runs} repeticiones alternadas, en ms. ${opt('host', 'electron')}, ${gpu}`,
