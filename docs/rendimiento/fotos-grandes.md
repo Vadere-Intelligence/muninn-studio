@@ -78,3 +78,30 @@ rápida) y la causa no está aislada; el cambio en ese camino es el filtro con e
 
 Los 49 s de antes eran de la mejora por IA (solo si su modelo está instalado): ampliaba la foto reducida y la volvía a dejar en 3840, sin ganar resolución. Ya no se
 lanza con fotos que tienen esos píxeles.
+
+## Lo que se ve en el vídeo
+
+Fotogramas dibujados por el exportador real (WebGL2 por software, en GitHub), comparados con una reducción ideal del original. «Detalle fino» es el contraste entre
+píxeles vecinos que queda (100 % = el de la reducción ideal). «Textura» es una imagen sintética de 200 Mpx con detalle a todos los tamaños, como una escena real;
+«carta», la de rayas de un píxel. Zoom lineal de la foto entera a una cuarta parte.
+
+| Fotograma | Textura, antes | Textura, después | Carta, antes | Carta, después |
+| --- | --- | --- | --- | --- |
+| Full HD, cámara quieta | 37,6 dB · 62 % | idéntico · 100 % | 39,4 dB · 73 % | idéntico · 100 % |
+| Full HD, final del zoom | 33,7 dB · 22 % | idéntico · 100 % | 35,6 dB · 27 % | idéntico · 100 % |
+| Full HD, principio del zoom | 37,6 dB · 62 % | 43,7 dB · 105 % | 39,4 dB · 73 % | 45,7 dB · 102 % |
+| 4K, cámara quieta | 42,1 dB · 72 % | idéntico · 100 % | 49,1 dB · 98 % | idéntico · 100 % |
+| 4K, final del zoom | 32,6 dB · 9 % | 40,1 dB · 40 % | 20,5 dB · 1 % | 20,0 dB · 10 % |
+| 4K, principio del zoom | 42,1 dB · 72 % | 45,3 dB · 86 % | **49,1 dB · 98 %** | **44,5 dB · 86 %** |
+
+- Un píxel de foto por cada píxel del fotograma da el mejor resultado: con 1,25 o 1,6 la tarjeta promedia y queda entre el 67 y el 75 % del detalle.
+- **Peor que antes:** el principio del zoom en 4K con la carta de rayas. La 1.1.1 tenía ahí justo un píxel por punto y lo perdía en cuanto la cámara avanzaba.
+- **Final del zoom en 4K:** ese encuadre tiene 4080 píxeles para 3840. El 60 % que falta se atribuye a que la tarjeta lee entre dos píxeles; no está comprobado.
+  Las rayas de un píxel no caben en esos 3840, así que la carta da una trama falsa en cualquier caso.
+- La tarjeta recibe, además de la foto a 3840, partes de 8192 píxeles de lado y 48 Mpx como mucho. Un barrido muy largo a mucho aumento puede quedarse en ese tope.
+
+## Sin verificar
+
+- Una tarjeta gráfica real, Windows y Linux fuera de la CI, y una foto auténtica de 200 Mpx: las de prueba son sintéticas o ampliadas.
+- «Calidad alta» del borrado (Stable Diffusion): no se descargó. Usa el mismo camino que LaMa.
+- JPEG progresivos, PNG y HEIC de 200 Mpx. Los que no se pueden leer por filas se decodifican enteros (800 MB), de uno en uno en todo el programa.
