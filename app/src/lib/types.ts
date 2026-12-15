@@ -1,3 +1,4 @@
+import type { PackageState } from './projectFile';
 import type { CollageSpec, Look, MapSpec, MapTransport, MiniMapCorner, OverlayItem, RenderPlan, TextItem } from 'muninn-renderer';
 import type { RetouchHistory } from './retouchHistory';
 
@@ -495,6 +496,8 @@ export interface ProjectReply {
   relinked?: number;
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** project.open of a `.muninn`: what the person must know about the photos and videos of the file (see `PackageState`). */
+  package?: PackageState | null;
   /** A `.muninn` project: the undo history it was saved with (see `projectFile.ts`), or null. */
   history?: unknown;
   /** A `.muninn` project: files that had moved and were found again. */
@@ -606,6 +609,8 @@ export interface Loaded {
   /** Set when the project was rebuilt from the last saved copy: a calm one-time notice for the editor. */
   notice?: string | null;
   recoveredFrom?: string | null;
+  /** A `.muninn`: what happened to the photos and videos inside it (a dialog when it opens, and a line in «Fichero del proyecto»). */
+  package?: PackageState | null;
   /** The undo history saved in a `.muninn` (restored by the editor's session). */
   history?: unknown;
 }

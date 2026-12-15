@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey } from '../src/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '../src/lib/detailPreview';
 import { DETAIL_MAX_WIDTH } from '../src/lib/photoEditor';
 import { oneToOneScale, sharpestScale, zoomPercent } from '../src/lib/zoomPan';
 
@@ -146,5 +146,97 @@ describe('«100 %» says how far the detail goes (R2-7)', () => {
     expect(landscape).toBeLessThan(DETAIL_MAX_WIDTH);
     expect(sharpestScale(landscape, DETAIL_MAX_WIDTH, 1000)).toBe(oneToOneScale(landscape, 1000));
     expect(sharpestScale(natural, undefined, 1000)).toBe(oneToOneScale(natural, 1000));
+  });
+});
+
+describe('«Foto siguiente / anterior» moves the film’s playhead too (R3-1)', () => {
+  // Two photos, A from 0 to 4 s and B from 4 to 8 s. A stand-in for the editor as it runs: the film's player reports where it is with its ticks;
+  // the detail's player draws one photo alone and reports nothing (`onTick` returns at once for it); a new player of the film starts where the
+  // editor's playhead is (`timeRef`), and the camera points are drawn only while the playhead is on their scene (`cameraShown`).
+  const scenes = { A: [0, 4], B: [4, 8] } as Record<'A' | 'B', [number, number]>;
+  class Editor {
+    time = 0;
+    player: { kind: 'film' | 'detail'; at: number; seek(t: number): void; pause(): void } = this.filmPlayer(this.time);
+    open: 'A' | 'B' | null = null;
+    constructor(readonly fixed: boolean) {}
+    filmPlayer(at: number): Editor['player'] {
+      const self = this;
+      return {
+        kind: 'film',
+        at,
+        pause: () => undefined,
+        seek(t: number) {
+          this.at = t;
+          self.time = t; // its tick
+        },
+      };
+    }
+    detailPlayer(): Editor['player'] {
+      return { kind: 'detail', at: 0, pause: () => undefined, seek: () => undefined };
+    }
+    /** `openPhotoEditor` → `select` with a seek */
+    openPhoto(id: 'A' | 'B'): void {
+      const at = scenes[id][0] + 0.05;
+      if (this.fixed) {
+        seekFilm(at, { set: (t) => (this.time = t) }, this.player);
+      } else {
+        // before the fix: only the player on screen was told
+        this.player.pause();
+        this.player.seek(at);
+      }
+      this.open = id;
+      // the detail of the photo before is not of the photo open now: the film's preview is drawn (from the playhead) until the new one comes
+      this.player = this.filmPlayer(this.time);
+    }
+    detailArrives(): void {
+      this.player = this.detailPlayer();
+    }
+    /** a retouch: a new version, so the film's preview (with the change) is drawn from the playhead until the new detail comes */
+    retouch(): void {
+      this.player = this.filmPlayer(Math.min(this.time, 8 - 0.05));
+    }
+    photoOnScreen(): string {
+      return (['A', 'B'] as const).find((k) => this.player.at >= scenes[k][0] && this.player.at < scenes[k][1])!;
+    }
+    cameraShown(): boolean {
+      const [start, end] = scenes[this.open!];
+      return this.time >= start - 0.001 && this.time < end;
+    }
+  }
+
+  function nextAfterTheDetail(editor: Editor): Editor {
+    editor.openPhoto('A');
+    editor.detailArrives();
+    editor.openPhoto('B'); // «Foto siguiente», with A's detail on screen
+    return editor;
+  }
+
+  it('before the fix the photo before showed after «siguiente» and after each retouch, and B’s camera points were not drawn', () => {
+    const editor = nextAfterTheDetail(new Editor(false));
+    expect(editor.photoOnScreen()).toBe('A');
+    editor.detailArrives();
+    editor.retouch();
+    expect(editor.photoOnScreen()).toBe('A');
+    expect(editor.cameraShown()).toBe(false);
+  });
+
+  it('now the film’s preview is on the new photo, also after a retouch, and its camera points are drawn', () => {
+    const editor = nextAfterTheDetail(new Editor(true));
+    expect(editor.photoOnScreen()).toBe('B');
+    expect(editor.cameraShown()).toBe(true);
+    editor.detailArrives();
+    editor.retouch();
+    expect(editor.photoOnScreen()).toBe('B');
+    expect(editor.cameraShown()).toBe(true);
+    // «Foto anterior» back to A, with B's detail on screen
+    editor.openPhoto('A');
+    expect(editor.photoOnScreen()).toBe('A');
+    expect(editor.cameraShown()).toBe(true);
+  });
+
+  it('seekFilm sets the playhead even when no player is there', () => {
+    let time = 0;
+    seekFilm(4.05, { set: (t) => (time = t) }, null);
+    expect(time).toBe(4.05);
   });
 });

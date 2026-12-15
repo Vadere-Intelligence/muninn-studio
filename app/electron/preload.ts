@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { FLUSH_ALIVE_EVERY_MS } from '../shared/api';
 import type { CloseReply, LibraryDownloadProgress, LibraryDownloadResult, ModelsDownloadResult, ModelsProgress, MuninnApi, RpcEvent } from '../shared/api';
 
 const api: MuninnApi = {
@@ -91,9 +92,14 @@ const api: MuninnApi = {
   debugHooks: process.argv.includes('--muninn-debug-hooks'),
   onCloseRequest: (handler) => {
     const listener = (_event: unknown, token: string): void => {
+      // while the last save runs, the window is told every couple of seconds that it is still at it (it may take long: R3-7)
+      const alive = setInterval(() => ipcRenderer.send('app:flushing', token), FLUSH_ALIVE_EVERY_MS);
       void handler()
         .catch((): CloseReply => ({ unsaved: true, busy: null }))
-        .then((reply) => ipcRenderer.send('app:flushed', token, reply));
+        .then((reply) => {
+          clearInterval(alive);
+          ipcRenderer.send('app:flushed', token, reply);
+        });
     };
     ipcRenderer.on('app:flush', listener);
     return () => ipcRenderer.removeListener('app:flush', listener);

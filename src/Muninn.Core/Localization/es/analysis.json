@@ -5,7 +5,7 @@
   "analysis.erase.fewFrames": "El vídeo tiene menos fotogramas de los esperados en este tramo ({found} de {expected}). Prueba con un tramo algo más corto.",
   "analysis.erase.filling": "Rellenando el hueco ({done}/{total})",
   "analysis.erase.licence": "Uso no comercial",
-  "analysis.erase.noDisk": "No hay espacio libre suficiente en el disco para este borrado: necesita unos {needed} GB y solo hay {free} GB libres. Libera espacio o vacía la caché en Ajustes.",
+  "analysis.erase.noDisk": "No hay espacio libre suficiente en el disco para este borrado: necesita unos {needed} GB y solo hay {free} GB libres. Libera espacio y vuelve a probar.",
   "analysis.erase.noFrames": "ProPainter no ha dejado fotogramas.",
   "analysis.erase.packMissing": "El paquete de borrado de vídeo no está instalado.",
   "analysis.erase.pasting": "Pegando el resultado y codificando",

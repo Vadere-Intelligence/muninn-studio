@@ -5,7 +5,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('sonner', () => ({ toast: Object.assign(() => undefined, { error: () => undefined }) }));
 
-import { closeQuestion } from '../electron/closing';
+import { closeQuestion, FLUSH_IDLE_MS, FLUSH_MAX_MS, flushWaitLeft } from '../electron/closing';
+import { FLUSH_ALIVE_EVERY_MS } from '../shared/api';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from '../electron/guards';
 import { setMainLocale } from '../electron/language';
 import { busyLabel, markBusy } from '../src/lib/busy';
@@ -223,6 +224,18 @@ describe('main process guards (SE-1, SE-4)', () => {
     expect(closeQuestion('crashed')).toBeNull();
     setMainLocale('es');
     expect(closeQuestion('late')?.message).toMatch(/todavía está guardando/);
+  });
+
+  it('a last save that takes long but is alive is waited for, a page that stops answering is not, and nothing waits for ever (R3-7)', () => {
+    // a page that hangs: asked after ten seconds, as before
+    expect(flushWaitLeft(10_000, 0, 0)).toBe(0);
+    // still saving (it said so two seconds ago) after thirty seconds: the wait goes on
+    expect(flushWaitLeft(30_000, 0, 28_000)).toBe(8_000);
+    // silent for ten seconds: asked
+    expect(flushWaitLeft(40_000, 0, 30_000)).toBe(0);
+    // alive, but three minutes have gone by: asked anyway
+    expect(flushWaitLeft(FLUSH_MAX_MS, 0, FLUSH_MAX_MS - 1_000)).toBe(0);
+    expect(FLUSH_ALIVE_EVERY_MS * 3).toBeLessThan(FLUSH_IDLE_MS);
   });
 
   it('muninn-file:// serves files of the cache only: no links out of it, no folders, no malformed addresses', () => {

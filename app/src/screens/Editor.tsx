@@ -29,6 +29,7 @@ import { SplitHandle } from '@/components/photo/SplitHandle';
 import { useZoomPan } from '@/components/photo/useZoomPan';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProjectFileButton } from '@/components/project/ProjectFileButton';
 import { Tip } from '@/components/ui/tooltip';
@@ -58,7 +59,8 @@ import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey } from '@/lib/detailPreview';
+import { noticeMustStay } from '@/lib/projectFile';
+import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
@@ -909,8 +911,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const at = shownAt(seek.clipId);
         if (at !== null) {
           rangeEnd.current = null;
-          playerRef.current?.pause();
-          playerRef.current?.seek(at);
+          // the editor's playhead too: the big editor's detail player does not report where the film is (R3-1)
+          seekFilm(
+            at,
+            {
+              set: (t) => {
+                timeRef.current = t;
+                setTime(t);
+              },
+            },
+            playerRef.current,
+          );
         }
       }
       if (sel?.type === 'transition') {
@@ -1246,9 +1257,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
   }, [session]);
 
-  // The project was put back from its last saved copy: say so once, calmly.
+  // The project was put back from its last saved copy: say so once, calmly. When the file stops carrying the photos the person put in it, or some
+  // are only inside it, the notice waits for «Entendido» (it is the one time this is told; «Fichero del proyecto» keeps a line of it: R3-5).
+  const [packageNotice, setPackageNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (loaded.notice || loaded.recoveredFrom) {
+    if (loaded.notice && noticeMustStay(loaded.package)) {
+      setPackageNotice(loaded.notice);
+    } else if (loaded.notice || loaded.recoveredFrom) {
       toast(loaded.notice || t('editor.toast.recovered'), { duration: 12000, action: { label: t('editor.toast.gotIt'), onClick: () => undefined } });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1796,7 +1811,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
-          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} project={session.project} saveCopy={session.saveCopy} />
+          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} project={session.project} saveCopy={session.saveCopy} packageState={loaded.package} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
@@ -2292,10 +2307,28 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setSelection({ type: 'clips', ids: [id] });
           const at = shownAt(id);
           if (at !== null) {
-            playerRef.current?.seek(at);
+            seekFilm(
+              at,
+              {
+                set: (t) => {
+                  timeRef.current = t;
+                  setTime(t);
+                },
+              },
+              playerRef.current,
+            );
           }
         }}
       />
+      <Dialog open={packageNotice !== null} onOpenChange={(open) => (open ? undefined : setPackageNotice(null))}>
+        <DialogContent role="alertdialog" title={t('editor.toast.packageTitle')} description={packageNotice ?? ''} closable className="w-[min(520px,calc(100vw-48px))]" data-testid="package-notice">
+          <div className="flex justify-end">
+            <Button variant="primary" autoFocus onClick={() => setPackageNotice(null)}>
+              {t('editor.toast.understood')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
     </CameraEditContext.Provider>
   );

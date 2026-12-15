@@ -52,3 +52,21 @@ export function currentDetail<P>(detail: DetailPicture<P> | null, photoEdit: str
 export function detailRequestKey(photoEdit: string | null, hasPhoto: boolean, width: number, version: number): string | null {
   return photoEdit && hasPhoto && width > 0 ? `${photoEdit}@${width}#${version}` : null;
 }
+
+/** The players of the preview, as far as moving them goes. */
+export interface Seekable {
+  pause(): void;
+  seek(t: number): void;
+}
+
+/**
+ * Moves the film's playhead to `at` (a photo picked in the timeline, «Foto siguiente / anterior» in the big editor). The time is the editor's own,
+ * not the player's: in the big editor the player on screen is the detail's, which draws one photo alone and does not report where the film is,
+ * so a playhead that waited for its ticks would stay on the photo before. The next preview of the film then starts on the photo of before (it
+ * shows for a moment after each retouch) and the camera points of the new photo are not drawn, as they are only shown on their scene (R3-1).
+ */
+export function seekFilm(at: number, film: { set(t: number): void }, player: Seekable | null): void {
+  film.set(at);
+  player?.pause();
+  player?.seek(at);
+}

@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { RPC_METHODS, type AppInfo, type DesktopIntegrationStatus, type LibraryDownloadResult, type LibraryDownloadState, type ModelsDownloadResult, type ModelsSnapshot, type PathInfo, type RecentProject } from '../shared/api';
-import { closeQuestion } from './closing';
+import { closeQuestion, flushWaitLeft } from './closing';
 import { PendingOpen, projectFromArgs } from './openFiles';
 import { ModelDownloadManager, packStates } from './modelDownloader';
 import { LibraryDownloadManager } from './libraryInstaller';
@@ -804,28 +804,50 @@ interface CloseReply {
   busy: string | null;
 }
 
-/** Asks the UI to finish saving before the window closes: its answer, `crashed` when the page is gone, `late` when it did not answer in time. */
-function askUiToFlush(win: BrowserWindow, timeoutMs: number): Promise<CloseReply | 'crashed' | 'late'> {
+/**
+ * Asks the UI to finish saving before the window closes: its answer, `crashed` when the page is gone, `late` when it did not answer in time. The
+ * page says it is still saving every couple of seconds; the wait goes on while it does, up to a limit (`flushWaitLeft`, R3-7).
+ */
+function askUiToFlush(win: BrowserWindow): Promise<CloseReply | 'crashed' | 'late'> {
   return new Promise((resolve) => {
     if (win.webContents.isCrashed()) {
       resolve('crashed');
       return;
     }
     const token = Math.random().toString(36).slice(2);
-    const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
-      if (answer !== token || event.sender !== win.webContents) {
-        return;
+    const startedAt = Date.now();
+    let lastAlive = startedAt;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = (reply: CloseReply | 'crashed' | 'late'): void => {
+      if (timer) {
+        clearTimeout(timer);
       }
-      clearTimeout(timer);
       ipcMain.removeListener('app:flushed', onReply);
+      ipcMain.removeListener('app:flushing', onAlive);
       resolve(reply);
     };
-    const timer = setTimeout(() => {
-      ipcMain.removeListener('app:flushed', onReply);
-      resolve(win.webContents.isCrashed() ? 'crashed' : 'late');
-    }, timeoutMs);
+    const wait = (): void => {
+      const left = flushWaitLeft(Date.now(), startedAt, lastAlive);
+      if (left <= 0) {
+        done(win.webContents.isCrashed() ? 'crashed' : 'late');
+        return;
+      }
+      timer = setTimeout(wait, left);
+    };
+    const onReply = (event: Electron.IpcMainEvent, answer: string, reply: CloseReply): void => {
+      if (answer === token && event.sender === win.webContents) {
+        done(reply);
+      }
+    };
+    const onAlive = (event: Electron.IpcMainEvent, answer: string): void => {
+      if (answer === token && event.sender === win.webContents) {
+        lastAlive = Date.now();
+      }
+    };
     ipcMain.on('app:flushed', onReply);
+    ipcMain.on('app:flushing', onAlive);
     win.webContents.send('app:flush', token);
+    wait();
   });
 }
 
@@ -839,7 +861,7 @@ async function closeWhenSafe(win: BrowserWindow): Promise<void> {
   }
   closeAsked = true;
   try {
-    const question = closeQuestion(await askUiToFlush(win, 10000));
+    const question = closeQuestion(await askUiToFlush(win));
     if (question && !win.isDestroyed()) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
