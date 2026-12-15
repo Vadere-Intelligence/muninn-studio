@@ -326,6 +326,8 @@
   "editor.photo.close": "Cerrar el editor de foto",
   "editor.photo.fit": "Ajustar",
   "editor.photo.oneToOne": "100 %",
+  "editor.photo.sharpest": "Máx. {percent} %",
+  "editor.photo.sharpestHint": "El máximo detalle que el editor puede mostrar de esta foto: es más grande (o más vertical) de lo que cabe en un fotograma de 5K.",
   "editor.photo.zoomIn": "Acercar",
   "editor.photo.zoomOut": "Alejar",
   "editor.photo.zoom": "Zoom {percent} %",
